@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -55,6 +56,7 @@ class ConjunctionExpression : public ParsedExpression {
   }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -63,9 +65,6 @@ class ConjunctionExpression : public ParsedExpression {
     Deserializer& deserializer);
 
  private:
-  ConjunctionExpression()
-    : ParsedExpression(ExpressionType::INVALID, ExpressionClass::CONJUNCTION) {}
-
   void VerifyType(const Deserializer& deserializer) const;
 
  private:
@@ -74,6 +73,7 @@ class ConjunctionExpression : public ParsedExpression {
  public:
   template<typename T, typename BASE>
   static std::string ToString(const T& entry) {
+    StackDepth::Check();
     auto& children = entry.GetChildren();
     const auto separator = absl::StrCat(
       " ", ExpressionTypeToOperator(entry.GetExpressionType()), " ");

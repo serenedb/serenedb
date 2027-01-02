@@ -54,9 +54,11 @@
 #include "server/parser/qualified_name_set.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/statement/cursor.hpp"
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/set.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
@@ -68,7 +70,6 @@ namespace duckdb {
 // Forward declare
 struct QualifiedName;
 struct MatcherToken;
-struct GroupingExpressionMap;
 
 enum class GroupByExpressionInfoType : uint8_t {
   EXPRESSION,
@@ -103,8 +104,7 @@ class PEGTransformer {
     : options(options_p), tokens(tokens_p) {}
 
  public:
-  //! Bridges between string-typed and Identifier-typed rule results, and takes
-  //! a rule's strings as Identifiers.
+  //! Bridges between string-typed and Identifier-typed rule results.
   template<typename T>
   T Transform(ParseResult& parse_result) {
     if constexpr (std::is_same_v<T, std::string> ||
@@ -133,11 +133,6 @@ class PEGTransformer {
     } else if constexpr (std::is_same_v<T, Identifier>) {
       if (transform.template Returns<std::string>()) {
         return Identifier(Run<std::string>(transform, parse_result));
-      }
-    } else if constexpr (std::is_same_v<T, std::vector<Identifier>>) {
-      if (transform.template Returns<std::vector<std::string>>()) {
-        return StringsToIdentifiers(
-          Run<std::vector<std::string>>(transform, parse_result));
       }
     }
     ThrowUnexpectedResult(parse_result);
@@ -183,20 +178,16 @@ class PEGTransformer {
   }
 
   void ClearParameters();
-  static void ParamTypeCheck(PreparedParamType last_type,
-                             PreparedParamType new_type);
-  void SetParam(const Identifier& name, idx_t index, PreparedParamType type);
-  bool GetParam(const Identifier& name, idx_t& index, PreparedParamType type);
-  void SetParamCount(idx_t new_count) {
-    prepared_statement_parameter_index = new_count;
-  }
+  //! A parameter gets `new_index` where the statement names it first
+  std::unique_ptr<ParsedExpression> Parameter(Identifier name, idx_t new_index,
+                                              PreparedParamType type);
   idx_t ParamCount() const { return prepared_statement_parameter_index; }
   void PivotEntryCheck(std::string_view type) const;
-  std::unique_ptr<BaseTableRef> TakeInto(const QueryNode& query);
+  std::unique_ptr<CreateTableInfo> TakeInto(const QueryNode& query);
   void RequireNoInto() const;
   bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
   void RegisterWindowClause(const Identifier& window_name,
-                            const WindowExpression& window);
+                            std::unique_ptr<WindowExpression> window);
   std::unique_ptr<WindowExpression> GetWindowClause(
     const Identifier& window_name);
   static std::string FoldKeyword(ParseResult& keyword) {
@@ -276,7 +267,7 @@ class PEGTransformer {
 
   std::string pivot_on_data;
 
-  std::unique_ptr<BaseTableRef> into;
+  std::unique_ptr<CreateTableInfo> into;
   const QueryNode* into_of = nullptr;
 
   PreparedParamType last_param_type = PreparedParamType::INVALID;
@@ -318,6 +309,17 @@ class PEGTransformerFactory {
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
 
   [[noreturn]] static void ThrowRedundantOptions();
+  template<typename T>
+  static void TakeOnce(std::optional<T>& merged,
+                       const std::optional<T>& added) {
+    if (!added) {
+      return;
+    }
+    if (merged) {
+      ThrowRedundantOptions();
+    }
+    merged = added;
+  }
   static void RequireName(std::string_view name);
   static std::string KeywordsOf(ParseResult& parse_result);
   static ObjectType ObjectTypeOf(ParseResult& parse_result);
@@ -326,6 +328,8 @@ class PEGTransformerFactory {
                                  std::span<const Identifier> schemas,
                                  const Identifier& name);
   static std::string ConstantText(const ParsedExpression& expression);
+  static std::unique_ptr<ParsedExpression> NameAsText(
+    std::unique_ptr<ParsedExpression> value);
   static int64_t IntegerOf(const ParsedExpression& expression);
   static sdb::catalog::Options ValuesOf(const ParsedOptions& options);
   static ObjectName NameOf(ObjectType type, const QualifiedName& name);
@@ -343,22 +347,14 @@ class PEGTransformerFactory {
   static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
   static FunctionClause Merge(const std::vector<FunctionClause>& clauses);
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
+  static void Merge(SequenceChange& merged, const SequenceChange& added);
 
-  static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
-                                   GroupingExpressionMap& map,
-                                   GroupByNode& result,
-                                   std::vector<ProjectionIndex>& result_set);
-  static std::vector<GroupingSet> GroupByExpressionUnfolding(
-    GroupByExpressionInfo& group_by_expr, GroupingExpressionMap& map,
-    GroupByNode& result);
   static std::unique_ptr<ResultModifier> VerifyLimitOffset(
     LimitPercentResult& limit, LimitPercentResult& offset);
   static std::unique_ptr<QueryNode> ToRecursiveCTE(
     std::unique_ptr<QueryNode> node, const Identifier& name,
     const std::vector<Identifier>& aliases,
     std::vector<std::unique_ptr<ParsedExpression>> key_targets);
-  static void RemoveOrderQualificationRecursive(
-    std::unique_ptr<ParsedExpression>& root_expr);
   static bool TransformPivotInList(std::unique_ptr<ParsedExpression>& expr,
                                    PivotColumnEntry& entry);
 

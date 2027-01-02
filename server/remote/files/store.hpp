@@ -32,7 +32,9 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/network/http/client.hpp"
 
 namespace irs::httpfs {
@@ -88,6 +90,10 @@ enum class Op : uint8_t {
   Abort,
   Copy,
 };
+
+constexpr bool Settles(Op op) noexcept {
+  return op == Op::Put || op == Op::Begin || op == Op::Complete;
+}
 
 struct Call {
   http::Method method = http::Method::Get;
@@ -159,12 +165,6 @@ struct UploadPolicy {
 struct UploadPart {
   std::string id;
   uint32_t crc = 0;
-};
-
-class AmbiguousUpload : public duckdb::IOException {
- public:
-  explicit AmbiguousUpload(const std::string& message)
-    : duckdb::IOException{message} {}
 };
 
 using Body = std::span<const std::span<const char>>;
@@ -328,6 +328,7 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
     Capture<Sink> capture{sink, failure};
     auto result =
       http::Send({.method = call.method,
+                  .settles = Settles(call.op),
                   .url = url,
                   .headers = headers.View(),
                   .body = call.body,
@@ -335,7 +336,8 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
                   .budget = &attempts.budget},
                  attempts.options ? *attempts.options : _options, capture);
     if (result.interrupted) {
-      throw duckdb::InterruptException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG(irs::pg::kCanceledByUser));
     }
     if (result.status == 0) {
       failure.status = 0;
@@ -359,5 +361,7 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
                                               const http::Options& options);
 
 void ReadMeta(const http::Head& head, ObjectMeta& meta);
+
+std::string Base64BigEndian(uint32_t value);
 
 }  // namespace irs::httpfs

@@ -986,7 +986,7 @@ Reduce a list of tokens to a [MinHash](./tokenizers/minhash.md) signature and re
 | `tokens` | `LIST(VARCHAR)` or `LIST(BLOB)` | — | The token set to summarize. A `NULL` list yields `NULL`; `NULL` elements are skipped. |
 | `num_hashes` | `INTEGER` | — | Signature width: a constant of at least `1`, or the query fails. |
 
-Every element is hashed to a 64-bit value and the `num_hashes` smallest distinct hashes are kept, each returned as 8 bytes. The result depends only on which distinct tokens the input holds, not on their order or their frequency, and it is shorter than `num_hashes` when the input holds fewer distinct tokens. The components are opaque hashes, so match whole signatures — index the signature as an expression, or build it in the `expression` of a [`sql`](../../statements/create-text-search-dictionary/sql.md) dictionary, and compare with [`ts_any`](#ts_any) where `min_match` is the similarity threshold. The [`minhash` page](./tokenizers/minhash.md) works both shapes through.
+Every element is hashed to a 64-bit value, the same on every server of one SereneDB version, and the `num_hashes` smallest distinct hashes are kept, each returned as 8 bytes. The result depends only on which distinct tokens the input holds, not on their order or their frequency, and it is shorter than `num_hashes` when the input holds fewer distinct tokens. The components are opaque hashes, so match whole signatures — index the signature as an expression, or build it in the `expression` of a [`sql`](../../statements/create-text-search-dictionary/sql.md) dictionary, and compare with [`ts_any`](#ts_any) where `min_match` is the similarity threshold. The [`minhash` page](./tokenizers/minhash.md) works both shapes through.
 
 ## Coming from Elasticsearch {#mapping}
 

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "server/parser/group_by_node.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/operator/visitor.hpp"
@@ -25,24 +26,41 @@ class Optimizer;
 //! one branch per grouping set over a shared materialized input.
 class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  public:
-  explicit GroupingSetsOptimizer(Optimizer& optimizer_p,
-                                 bool mandatory_aggregate_lowering_p = false)
-    : optimizer(optimizer_p),
-      mandatory_aggregate_lowering(mandatory_aggregate_lowering_p) {}
+  enum class Expanded : uint8_t {
+    //! A single set, and those with an aggregate that has to be lowered
+    MANDATORY,
+    //! Those with a DISTINCT aggregate, which becomes GROUP BYs
+    DISTINCT,
+    //! Those whose sets can be computed from each other
+    SHARED,
+    //! All that are left
+    REST,
+  };
+
+  GroupingSetsOptimizer(Optimizer& optimizer, Expanded expanded)
+    : optimizer(optimizer), expanded(expanded) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
+  bool LeavesSets() const { return leaves_sets; }
 
  private:
-  bool TryRewriteGroupingSets(std::unique_ptr<LogicalOperator>& op);
-  bool TryExpandGroupingSets(std::unique_ptr<LogicalOperator>& op);
-  void MapOutputs(const LogicalAggregate& aggr, TableIndex outputs);
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr,
-    std::unique_ptr<Expression>* expr_ptr) override;
+  bool ExpandsNow(const LogicalAggregate& aggr) const;
+  bool TryCascade(std::unique_ptr<LogicalOperator>& op);
+  void ExpandOverInput(std::unique_ptr<LogicalOperator>& op);
+  std::unique_ptr<LogicalOperator> CreateBranch(
+    const LogicalAggregate& aggr, const GroupingSet& grouping_set,
+    std::unique_ptr<LogicalOperator> source, TableIndex groups,
+    std::vector<std::unique_ptr<Expression>> values);
+  std::unique_ptr<LogicalOperator> CreateRowBranch(
+    const LogicalAggregate& aggr);
+  std::unique_ptr<LogicalOperator> UnionBranches(
+    const LogicalAggregate& aggr,
+    std::vector<std::unique_ptr<LogicalOperator>> branches);
 
  private:
   Optimizer& optimizer;
-  bool mandatory_aggregate_lowering;
+  const Expanded expanded;
+  bool leaves_sets = false;
   column_binding_map_t<ColumnBinding> replacement_map;
 };
 

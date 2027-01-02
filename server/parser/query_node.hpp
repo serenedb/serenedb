@@ -67,7 +67,11 @@ class QueryNode {
   //! Convert the query node to a string
   virtual std::string ToString() const = 0;
 
-  virtual bool Equals(const QueryNode* other) const;
+  virtual bool Equals(const QueryNode& other) const;
+  bool Equals(const QueryNode* other) const {
+    return this == other || (other && Equals(*other));
+  }
+  bool WritesInWith() const;
 
   //! Create a copy of this QueryNode
   virtual std::unique_ptr<QueryNode> Copy() const = 0;
@@ -82,7 +86,7 @@ class QueryNode {
  protected:
   //! Copy base QueryNode properties from another expression to this one,
   //! used in Copy method
-  void CopyProperties(QueryNode& other) const;
+  void CopyBase(const QueryNode& other);
 
  public:
   template<typename T>

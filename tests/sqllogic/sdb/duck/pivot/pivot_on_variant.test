@@ -1,0 +1,35 @@
+control substitution on
+
+# VARIANT values that compare as equal are one value for PIVOT and for the
+# partitions of COPY, whatever the types they hold.
+
+statement ok
+CREATE TABLE answers AS
+SELECT * FROM (VALUES (1::INTEGER::VARIANT, 10), (2::INTEGER::VARIANT, 20), (1::BIGINT::VARIANT, 30)) t(answer, points);
+
+
+query
+PIVOT answers ON answer USING sum(points);
+----
+1	2
+40	20
+
+
+query
+PIVOT (SELECT {'a': answer} AS answer, points FROM answers) ON answer USING sum(points);
+----
+{'a': 1}	{'a': 2}
+40	20
+
+
+statement ok
+COPY answers TO '${__TEST_DIR__}/by_answer' (FORMAT parquet, PARTITION_BY answer);
+
+
+query
+SELECT parse_path(parse_dirpath(file))[-1] AS directory, sum(points) AS points
+FROM read_parquet('${__TEST_DIR__}/by_answer/*/*.parquet', filename = 'file') GROUP BY directory ORDER BY directory;
+----
+directory	points
+answer=1	40
+answer=2	20

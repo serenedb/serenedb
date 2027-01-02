@@ -36,10 +36,19 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 namespace irs {
+namespace {
+
+auto WriteOf(std::string_view content) {
+  return [content](duckdb::FileHandle& handle) {
+    handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
+                 content.size(), 0);
+  };
+}
+
+}  // namespace
 
 void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   std::shared_ptr<const Released> released;
@@ -159,13 +168,7 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 std::string_view content, bool durable) {
-  WriteWhole(
-    fs, path,
-    [&](duckdb::FileHandle& handle) {
-      handle.Write(duckdb::QueryContext{}, const_cast<char*>(content.data()),
-                   content.size(), 0);
-    },
-    durable);
+  WriteWhole(fs, path, WriteOf(content), durable);
 }
 
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
@@ -195,13 +198,17 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
     try {
       fs.TryRemoveFile(target);
     } catch (const std::exception& e) {
-      SDB_WARN(GENERAL, "could not remove '", target,
-               "': ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(GENERAL, "could not remove '", target, "': ", e.what());
     }
   };
   fs.MoveFile(target, path);
   std::move(drop_temp).Cancel();
   fs.SyncDirectory(fs.JoinPath(path, ".."));
+}
+
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 std::string_view content) {
+  CreateWhole(fs, path, WriteOf(content));
 }
 
 void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
@@ -230,7 +237,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
     return true;
   } catch (const std::exception& e) {
     SDB_WARN(IRESEARCH, "Failed to remove index files of '", root,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+             "': ", e.what());
     return false;
   }
 }

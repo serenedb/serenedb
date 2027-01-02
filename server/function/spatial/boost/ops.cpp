@@ -32,13 +32,14 @@
 #include <numbers>
 #include <ranges>
 #include <span>
-#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -61,8 +62,9 @@ int DimOf(const BoostSingle& geom) {
 }
 
 [[noreturn]] void RejectCollection() {
-  throw std::runtime_error(
-    "this function does not support GEOMETRYCOLLECTION arguments");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("this function does not support GEOMETRYCOLLECTION arguments"));
 }
 
 const BoostSingle& Only(const BoostGeometry& geom) {
@@ -158,17 +160,13 @@ struct OverlayOut<2> {
   using type = BoostMultiPolygon;
 };
 
-template<int OUT_DIM>
-OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
-                                          const BoostSingle& rhs) {
+template<int OUT_DIM, typename RUN>
+OverlayOut<OUT_DIM>::type RunPair(const BoostSingle& lhs,
+                                  const BoostSingle& rhs, RUN&& run) {
   typename OverlayOut<OUT_DIM>::type out;
   boost::variant2::visit(
-    [&](const auto& a, const auto& b) {
-      using A = std::decay_t<decltype(a)>;
-      using B = std::decay_t<decltype(b)>;
-      if constexpr (std::min(DimOfType<A>(), DimOfType<B>()) >= OUT_DIM) {
-        bg::intersection(a, b, out);
-      }
+    [&]<typename A, typename B>(const A& a, const B& b) {
+      run.template operator()<DimOfType<A>(), DimOfType<B>()>(a, b, out);
     },
     lhs, rhs);
   Prune(out);
@@ -176,42 +174,41 @@ OverlayOut<OUT_DIM>::type RunIntersection(const BoostSingle& lhs,
 }
 
 template<int OUT_DIM>
-OverlayOut<OUT_DIM>::type RunSameDim(const BoostOverlay op,
-                                     const BoostSingle& lhs,
-                                     const BoostSingle& rhs) {
-  typename OverlayOut<OUT_DIM>::type out;
-  boost::variant2::visit(
-    [&](const auto& a, const auto& b) {
-      using A = std::decay_t<decltype(a)>;
-      using B = std::decay_t<decltype(b)>;
-      if constexpr (DimOfType<A>() == OUT_DIM && DimOfType<B>() == OUT_DIM) {
+auto RunIntersection(const BoostSingle& lhs, const BoostSingle& rhs) {
+  return RunPair<OUT_DIM>(
+    lhs, rhs,
+    []<int A_DIM, int B_DIM>(const auto& a, const auto& b, auto& out) {
+      if constexpr (std::min(A_DIM, B_DIM) >= OUT_DIM) {
+        bg::intersection(a, b, out);
+      }
+    });
+}
+
+template<int OUT_DIM>
+auto RunSameDim(const BoostOverlay op, const BoostSingle& lhs,
+                const BoostSingle& rhs) {
+  return RunPair<OUT_DIM>(
+    lhs, rhs,
+    [op]<int A_DIM, int B_DIM>(const auto& a, const auto& b, auto& out) {
+      if constexpr (A_DIM == OUT_DIM && B_DIM == OUT_DIM) {
         if (op == BoostOverlay::UNION) {
           bg::union_(a, b, out);
         } else {
           bg::sym_difference(a, b, out);
         }
       }
-    },
-    lhs, rhs);
-  Prune(out);
-  return out;
+    });
 }
 
 template<int OUT_DIM>
-OverlayOut<OUT_DIM>::type RunDifference(const BoostSingle& lhs,
-                                        const BoostSingle& rhs) {
-  typename OverlayOut<OUT_DIM>::type out;
-  boost::variant2::visit(
-    [&](const auto& a, const auto& b) {
-      using A = std::decay_t<decltype(a)>;
-      using B = std::decay_t<decltype(b)>;
-      if constexpr (DimOfType<A>() == OUT_DIM && DimOfType<B>() >= OUT_DIM) {
+auto RunDifference(const BoostSingle& lhs, const BoostSingle& rhs) {
+  return RunPair<OUT_DIM>(
+    lhs, rhs,
+    []<int A_DIM, int B_DIM>(const auto& a, const auto& b, auto& out) {
+      if constexpr (A_DIM == OUT_DIM && B_DIM >= OUT_DIM) {
         bg::difference(a, b, out);
       }
-    },
-    lhs, rhs);
-  Prune(out);
-  return out;
+    });
 }
 
 BoostLinestring AsLine(const BoostPolygon::ring_type& ring) {
@@ -450,14 +447,16 @@ BoostPoint InteriorPointOfLines(std::span<const BoostLinestring> lines) {
     }
   }
   if (!closest.Found()) {
-    throw std::runtime_error("ST_PointOnSurface: geometry is empty");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_PointOnSurface: geometry is empty"));
   }
   return closest.Closest();
 }
 
 BoostPoint InteriorPointOfPoints(std::span<const BoostPoint> points) {
   if (points.empty()) {
-    throw std::runtime_error("ST_PointOnSurface: geometry is empty");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_PointOnSurface: geometry is empty"));
   }
   ClosestToCentroid closest(PointCentroid(points));
   for (const auto& point : points) {
@@ -531,9 +530,9 @@ InteriorSection WidestInteriorSection(const BoostPolygon& polygon) {
     AddScanLineCrossings(hole, y, crossings);
   }
   if (crossings.size() % 2 != 0) {
-    throw std::runtime_error(
-      "ST_PointOnSurface: odd number of scan-line crossings, the polygon is "
-      "invalid");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_PointOnSurface: odd number of scan-line "
+                            "crossings, the polygon is invalid"));
   }
   absl::c_sort(crossings);
   for (size_t i = 0; i < crossings.size(); i += 2) {
@@ -560,7 +559,8 @@ BoostPoint InteriorPointOfPolygons(std::span<const BoostPolygon> polygons) {
     }
   }
   if (max_width < 0) {
-    throw std::runtime_error("ST_PointOnSurface: geometry is empty");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_PointOnSurface: geometry is empty"));
   }
   return point;
 }
@@ -822,11 +822,12 @@ BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle& lhs,
     case BoostOverlay::UNION:
     case BoostOverlay::SYM_DIFFERENCE: {
       if (ldim != rdim) {
-        throw std::runtime_error(
-          "this function needs both geometries to have the same dimension: "
-          "mixing points, lines and polygons "
-          "would produce a GEOMETRYCOLLECTION, which the geometry engine "
-          "cannot build");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("this function needs both geometries to have the same "
+                  "dimension: mixing points, lines and polygons would produce "
+                  "a GEOMETRYCOLLECTION, which the geometry engine cannot "
+                  "build"));
       }
       switch (ldim) {
         case 2:
@@ -843,7 +844,8 @@ BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle& lhs,
       }
     }
     default:
-      throw std::runtime_error("unknown overlay operation");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("unknown overlay operation"));
   }
 }
 

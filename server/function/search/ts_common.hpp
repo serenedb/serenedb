@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include <utility>
 
 #include "iresearch/analysis/token_attributes.hpp"
@@ -43,6 +44,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/text_unit.hpp"
 #include "server/catalog/lookup.hpp"
+#include "server/catalog/tokenizer/pool.hpp"
 #include "server/function/search/ts_query_codec.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -71,8 +73,8 @@ H AbslHashValue(H h, const ExprCacheKey& key) {
 }
 
 using ColumnCache =
-  irs::containers::NodeHashMap<duckdb::ColumnBinding, SearchColumnInfo,
-                               duckdb::ColumnBindingHashFunction>;
+  irs::containers::NodeHashMap<duckdb::ColumnBinding,
+                               std::optional<SearchColumnInfo>>;
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
 
 struct FilterContext {
@@ -157,12 +159,13 @@ inline BoolTarget MaybeNegated(BoolTarget parent, const FilterContext& ctx,
   return ctx.negated ? NegateScoped(parent, info) : parent;
 }
 
-inline const irs::Scorer* LeafScorer(const SearchColumnInfo& info) {
-  const auto type = info.logical_type.id();
+inline bool IsText(duckdb::LogicalTypeId type) noexcept {
   return type == duckdb::LogicalTypeId::VARCHAR ||
-             type == duckdb::LogicalTypeId::BLOB
-           ? nullptr
-           : &irs::ForceConstScore();
+         type == duckdb::LogicalTypeId::BLOB;
+}
+
+inline const irs::Scorer* LeafScorer(const SearchColumnInfo& info) {
+  return IsText(info.logical_type.id()) ? nullptr : &irs::ForceConstScore();
 }
 
 inline void SetLeafScorer(irs::Filter& filter, const SearchColumnInfo& info) {
@@ -209,6 +212,8 @@ struct ArgError {
   std::string_view hint;
 };
 
+void RequireText(const SearchColumnInfo& column_info, ArgError err);
+
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err);
 inline bool IsBlob(const duckdb::Expression& expr) {
@@ -238,6 +243,7 @@ void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info,
                   const duckdb::Value& value);
+[[noreturn]] void ThrowRejectedText(std::string_view text, ArgError err);
 bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text);
 
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
@@ -246,6 +252,10 @@ void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsWord(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info, std::string_view text);
 bool MatchesPhrases(const SearchColumnInfo& column_info);
+
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
+  const FilterContext& ctx, std::string_view name,
+  const SearchColumnInfo& column_info, std::string_view call);
 
 using TokenGroups = std::vector<std::vector<irs::bstring>>;
 
@@ -299,6 +309,15 @@ struct RegexpArgs {
 RegexpArgs ParseRegexpArgs(const duckdb::BoundFunctionExpression& func);
 
 void CheckLikePattern(std::string_view pattern);
+
+inline bool MakesList(const duckdb::BoundFunctionExpression& call) {
+  const auto name = call.Function().GetPrimaryName();
+  return name == "list_value" || name == "array_value";
+}
+bool AppendListItems(
+  const duckdb::Expression& list, ArgError err,
+  std::vector<const duckdb::Expression*>& items,
+  std::vector<std::unique_ptr<duckdb::Expression>>& synthesised);
 
 // ts_any/ts_all arg unpacker: handles single TSQUERY, TSQUERY[]
 // (extracts elements), and the optional min_should_match suffix.

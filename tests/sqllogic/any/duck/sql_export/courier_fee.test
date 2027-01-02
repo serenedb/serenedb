@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE courier_tips (hero TEXT, coins INTEGER);
+
+statement ok
+INSERT INTO courier_tips VALUES ('Pudge', 2), ('Riki', NULL), ('Chinchopa', 1);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT hero FROM courier_tips ORDER BY hero
+LIMIT (SELECT max(union_extract(union_value(tip := coins), 'tip')) FROM courier_tips);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT hero FROM courier_tips ORDER BY hero
+LIMIT (SELECT max(union_extract(union_value(tip := coins), 'tip')) FROM courier_tips);
+----
+hero
+Chinchopa
+Pudge
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT hero, first_value(union_extract(union_value(tip := coins), 'tip'))
+    OVER (ORDER BY coins DESC NULLS LAST) AS best
+FROM courier_tips ORDER BY hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT hero, first_value(union_extract(union_value(tip := coins), 'tip'))
+    OVER (ORDER BY coins DESC NULLS LAST) AS best
+FROM courier_tips ORDER BY hero;
+----
+hero	best
+Chinchopa	2
+Pudge	2
+Riki	2
+
+statement ok
+DROP TABLE courier_tips;

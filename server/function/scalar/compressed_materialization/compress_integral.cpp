@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
@@ -73,8 +75,9 @@ scalar_function_t ResolveWidths(const LogicalType& wide,
         if constexpr (sizeof(NARROW) < sizeof(WIDE)) {
           return function.template operator()<WIDE, NARROW>();
         } else {
-          throw InternalException("%s is not wider than %s", wide.ToString(),
-                                  narrow.ToString());
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(wide.ToString(), " is not wider than ", narrow.ToString()));
         }
       });
   });

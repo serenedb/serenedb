@@ -1,0 +1,67 @@
+statement ok
+CREATE TABLE replays AS SELECT * FROM (VALUES
+    ('pudge', 'hook', 1), ('pudge', 'hook', 2), ('chinchopa', 'deny', 3)
+) r(hero, play, tick);
+
+statement ok
+CREATE TABLE picks AS SELECT * FROM (VALUES ('pudge'), ('chinchopa'), ('riki')) p(hero);
+
+query
+SELECT p.hero, r.tick
+FROM picks p LEFT JOIN LATERAL (
+    SELECT tick FROM replays WHERE hero = p.hero ORDER BY tick LIMIT 1 OFFSET 1
+) r ON true ORDER BY p.hero;
+----
+hero	tick
+chinchopa	NULL
+pudge	2
+riki	NULL
+
+statement error
+SELECT * FROM picks p, LATERAL (
+    SELECT tick FROM replays WHERE hero = p.hero ORDER BY tick LIMIT 50%
+) r;
+----
+db error: ERROR: Limit percent operator not supported in correlated subquery
+
+
+query
+SELECT * FROM picks p, LATERAL (
+    SELECT tick FROM replays WHERE hero = p.hero ORDER BY tick LIMIT (SELECT max(tick) FROM replays)
+) r ORDER BY p.hero, r.tick;
+----
+hero	tick
+chinchopa	3
+pudge	1
+pudge	2
+
+query
+SELECT * FROM picks p, LATERAL (
+    SELECT tick FROM replays WHERE hero = p.hero ORDER BY tick OFFSET (SELECT min(tick) FROM replays)
+) r;
+----
+hero	tick
+pudge	2
+
+statement error
+SELECT * FROM picks p, LATERAL (
+    SELECT * FROM (SELECT tick FROM replays WHERE hero = p.hero) plays USING SAMPLE 1 ROWS
+) r;
+----
+db error: ERROR: Sampling in correlated subqueries is not (yet) supported
+
+
+statement ok
+SET pivot_filter_threshold = 0;
+
+statement error
+SELECT * FROM picks p, LATERAL (
+    SELECT * FROM (SELECT play, tick FROM replays WHERE hero = p.hero) plays
+    PIVOT (max(tick) FOR play IN ('hook', 'deny'))
+) r;
+----
+db error: ERROR: PIVOT is not supported in correlated subqueries yet
+
+
+statement ok
+RESET pivot_filter_threshold;

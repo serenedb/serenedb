@@ -17,6 +17,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -27,6 +29,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/function/window/aggregator/aggregate_states.hpp"
+#include "server/function/window/boundaries_state.hpp"
 #include "server/function/window/functions.hpp"
 #include "server/function/window/match_recognize_matcher.hpp"
 #include "server/function/window/shared_expressions.hpp"
@@ -183,11 +186,11 @@ std::unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Bind(
   BindWindowFunctionInput& input) {
   // the MATCH_RECOGNIZE binder hands its configuration over as bind data, so
   // nothing reaching here came from a MATCH_RECOGNIZE clause
-  throw BinderException(
-    "%s is how the MATCH_RECOGNIZE clause is planned rather than a function to "
-    "call, so it "
-    "cannot be used directly",
-    MatchRecognizeFun::Name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(MatchRecognizeFun::Name,
+            " is how the MATCH_RECOGNIZE clause is planned rather than a "
+            "function to call, so it cannot be used directly"));
 }
 
 //===--------------------------------------------------------------------===//
@@ -417,18 +420,18 @@ static idx_t SkipTo(const MatchRecognizeFunctionData& config,
       const auto variable =
         MatchRecognizeSymbolName(config.after_match_variable);
       if (!target.IsValid()) {
-        throw InvalidInputException(
-          "AFTER MATCH SKIP TO %s found a match with no row matched to %s, so "
-          "there is "
-          "nowhere to resume from",
-          variable, variable);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATA_EXCEPTION),
+          ERR_MSG("AFTER MATCH SKIP TO ", variable,
+                  " found a match with no row matched to ", variable,
+                  ", so there is nowhere to resume from"));
       }
       resume = target.GetIndex();
       if (resume == match_start) {
-        throw InvalidInputException(
-          "AFTER MATCH SKIP TO %s resumes at the row the match started on, so "
-          "matching cannot advance",
-          variable);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                        ERR_MSG("AFTER MATCH SKIP TO ", variable,
+                                " resumes at the row the match started on, so "
+                                "matching cannot advance"));
       }
       break;
     }
@@ -450,16 +453,11 @@ static void PrepareHashGroup(WindowMatchRecognizeGlobalState& gstate) {
   }
   gstate.prepared = true;
 
-  idx_t partition_start = 0;
-  for (idx_t payload_idx = 1; payload_idx <= gstate.payload_count;
-       payload_idx++) {
-    const auto at_end = payload_idx == gstate.payload_count;
-    if (!at_end && !gstate.partition_mask.RowIsValid(payload_idx)) {
-      continue;
-    }
-    gstate.partitions.emplace_back(partition_start, payload_idx - 1);
-    partition_start = payload_idx;
-  }
+  WindowBoundariesState::VisitPartitions(
+    gstate.partition_mask, 0, gstate.payload_count,
+    [&](const idx_t begin, const idx_t end) {
+      gstate.partitions.emplace_back(begin, end - 1);
+    });
 }
 
 //! Decides whether a row can be a given symbol. Conditions that do not depend
@@ -567,9 +565,9 @@ class RowConditions {
       if (object.function.HasStateDestructorCallback()) {
         // its state owns memory the matcher would have to hand back on every
         // rewind
-        throw NotImplementedException(
-          "An aggregate whose state holds its own memory is not supported in a "
-          "DEFINE condition yet");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("An aggregate whose state holds its own memory "
+                                "is not supported in a DEFINE condition yet"));
       }
       // an aggregate over the match as a whole folds every row up to the one
       // being tested, so only one over a named variable needs its rows recorded
@@ -1069,6 +1067,7 @@ class RowConditions {
   //! Whether any field of the row holds its values outside the vector's own
   //! data
   bool row_grows = false;
+  bool ready = false;
   //! Where each field of row_chunk takes its value from
   std::vector<FieldPlan> field_plan;
   //! One view per field that reads a collected row, and the NULL a navigation
@@ -1128,7 +1127,6 @@ class RowConditions {
     std::unique_ptr<DataChunk> operand;
   };
   std::vector<std::unique_ptr<AggregateRun>> aggregate_runs;
-  bool ready = false;
 };
 
 //! How long a walked state stays proof of a dead end, which is as long as the

@@ -70,28 +70,13 @@ class TemplatedColumnReader : public ColumnReader {
 
 template<typename PARQUET_PHYSICAL_TYPE, typename DUCKDB_PHYSICAL_TYPE,
          DUCKDB_PHYSICAL_TYPE (*FUNC)(const PARQUET_PHYSICAL_TYPE& input)>
-struct CallbackParquetValueConversion {
+struct CallbackParquetValueConversion
+  : TemplatedParquetValueConversion<PARQUET_PHYSICAL_TYPE> {
   template<bool CHECKED>
   static DUCKDB_PHYSICAL_TYPE PlainRead(ByteBuffer& plain_data,
                                         ColumnReader& reader) {
-    if constexpr (CHECKED) {
-      return FUNC(plain_data.read<PARQUET_PHYSICAL_TYPE>());
-    } else {
-      return FUNC(plain_data.unsafe_read<PARQUET_PHYSICAL_TYPE>());
-    }
-  }
-
-  template<bool CHECKED>
-  static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    if constexpr (CHECKED) {
-      plain_data.inc(sizeof(PARQUET_PHYSICAL_TYPE));
-    } else {
-      plain_data.unsafe_inc(sizeof(PARQUET_PHYSICAL_TYPE));
-    }
-  }
-
-  static bool PlainAvailable(const ByteBuffer& plain_data, const idx_t count) {
-    return plain_data.check_available(count * sizeof(PARQUET_PHYSICAL_TYPE));
+    using Plain = TemplatedParquetValueConversion<PARQUET_PHYSICAL_TYPE>;
+    return FUNC(Plain::template PlainRead<CHECKED>(plain_data, reader));
   }
 
   static idx_t PlainConstantSize() { return 0; }

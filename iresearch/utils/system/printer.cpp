@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 #include <stdio.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/windows.hpp"
 #include "iresearch/utils/system/windows_util.hpp"
 
@@ -41,7 +43,6 @@ void Printer::RawPrint(OutputStream stream, const std::string& str) {
 
 line_printer_f Printer::line_printer = Printer::DefaultLinePrint;
 
-// LCOV_EXCL_START
 void Printer::Print(OutputStream stream, const std::string& str) {
   Printer::line_printer(stream, str);
 }
@@ -81,6 +82,5 @@ idx_t Printer::TerminalWidth() {
   return w.ws_col;
 #endif
 }
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

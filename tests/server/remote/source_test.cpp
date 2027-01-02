@@ -30,7 +30,6 @@
 #include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/session.hpp"
 #include "server/session/connection.hpp"
@@ -69,10 +68,7 @@ class SourceTest : public ::testing::Test {
   void TearDown() final { Run("DROP SERVER far"); }
 
   static int Error(duckdb::Connection& connection, std::string_view sql) {
-    const auto result = connection.Query(sql);
-    return result->HasError()
-             ? irs::pg::ToSqlError(result->GetErrorObject()).errcode
-             : 0;
+    return connection.Query(sql)->GetErrorObject().errcode;
   }
 
   static int64_t Number(duckdb::Connection& connection, std::string_view sql) {

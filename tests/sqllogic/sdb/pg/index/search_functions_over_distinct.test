@@ -231,11 +231,9 @@ query
 EXPLAIN (FORMAT compact) SELECT q.id FROM (SELECT DISTINCT id, body, tableoid FROM sfn_idx) q WHERE q.body @@ ts_phrase('quick') AND BM25(q.tableoid) > 0.9;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
-  HASH_GROUP_BY (est=1) Groups: #0, #1, #2
-    IRESEARCH_SCAN (est=1) Index: sfn_idx; Lookup: search; Column Filter: (sdb_inverted_index_score > 0.9); Score: bm25(k1=1.2, b=0.75); Min Score: 0.9; Projections: id, body, tableoid
-      Index Filter:
-        Term {Field: body(string); Value: quick}
+IRESEARCH_SCAN (est=1) Index: sfn_idx; Lookup: search; Column Filter: (sdb_inverted_index_score > 0.9); Score: bm25(k1=1.2, b=0.75); Min Score: 0.9; Projections: id
+  Index Filter:
+    Term {Field: body(string); Value: quick}
 
 
 query

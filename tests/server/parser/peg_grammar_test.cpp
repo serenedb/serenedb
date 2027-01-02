@@ -25,7 +25,6 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/parser.hpp"
@@ -55,6 +54,7 @@ ParsedGrammar SmallGrammar(std::string_view rules) {
                                            "ColumnNameKeyword <- 'KW4'\n"
                                            "TypeNameKeyword <- 'KW5'\n"
                                            "BareLabelKeyword <- 'KW6'\n"
+                                           "TableOperatorKeyword <- 'KW8'\n"
                                            "Identifier <- 'KW7'\n",
                                            rules)
                                 .c_str());
@@ -74,7 +74,7 @@ std::string ErrorOf(Function&& function) {
   try {
     function();
   } catch (const std::exception& e) {
-    return duckdb::ErrorData{e}.RawMessage();
+    return e.what();
   }
   return {};
 }

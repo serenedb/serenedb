@@ -75,6 +75,7 @@ class FieldInverter : util::Noncopyable {
 
   const auto& Meta() const noexcept { return _meta; }
   std::string_view Error() const noexcept { return _error; }
+  int ErrorCode() const noexcept { return _errcode; }
   doc_id_t LastDoc() const noexcept { return _state.last_doc; }
   const TermDictionary& Dictionary() const noexcept { return _dict; }
 
@@ -456,6 +457,7 @@ class FieldInverter : util::Noncopyable {
     if (last_pos > pos_limits::max()) [[unlikely]] {
       _error = absl::StrCat("the document has more than ", pos_limits::max(),
                             " token positions");
+      _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
       return false;
     }
     return true;
@@ -538,6 +540,7 @@ class FieldInverter : util::Noncopyable {
       [[unlikely]] {
       _error = absl::StrCat("the document has more than ",
                             std::numeric_limits<int32_t>::max(), " tokens");
+      _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
       return false;
     }
     return true;
@@ -747,6 +750,7 @@ class FieldInverter : util::Noncopyable {
   uint32_t _dict_size = 0;
   uint32_t _fill_entry = kNoEntry;
   uint32_t _fill_last_start = 0;
+  mutable int _errcode = ERRCODE_INTERNAL_ERROR;
   bool _one_to_one = false;
   bool _dense_pos = true;
   DocState _state;

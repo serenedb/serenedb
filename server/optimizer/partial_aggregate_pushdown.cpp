@@ -188,11 +188,12 @@ static idx_t CollectLowerSideGroups(
   column_binding_map_t<ColumnBinding>& out_map,
   column_binding_map_t<LogicalType>& out_types) {
   auto add = [&](ColumnBinding binding, const LogicalType& type) {
-    if (out_map.find(binding) != out_map.end()) {
+    if (!out_map
+           .try_emplace(binding, group_index,
+                        ProjectionIndex(out_groups.size()))
+           .second) {
       return;
     }
-    out_map[binding] =
-      ColumnBinding(group_index, ProjectionIndex(out_groups.size()));
     out_types[binding] = type;
     out_groups.push_back(
       std::make_unique<BoundColumnRefExpression>(type, binding));
@@ -994,10 +995,8 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   if ((join.join_type != JoinType::LEFT && join.join_type != JoinType::RIGHT) ||
       join.conditions.size() != 1 || join.HasProjectionMap() ||
       join.HasArbitraryConditions() || aggr.groups.size() != 1 ||
-      aggr.expressions.size() != 1 || aggr.grouping_sets.size() > 1 ||
-      !aggr.grouping_functions.empty() ||
-      (!aggr.grouping_sets.empty() &&
-       !aggr.grouping_sets[0].contains(ProjectionIndex(0)))) {
+      aggr.expressions.size() != 1 || !aggr.HasOneGrouping() ||
+      !aggr.GroupsByAll()) {
     return false;
   }
   auto& condition = join.conditions[0];
@@ -1226,26 +1225,19 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
 
 void PartialAggregatePushdown::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
-  LogicalOperatorVisitor::VisitOperator(op);
+  VisitOperatorChildren(*op);
+  RebindColumns(*op, replacement_map);
   FuseInterveningProjections(*op);
   if (TryDoubleEagerPushdown(op) || TryOwnerOuterCountPushdown(op) ||
       TryPushdownAggregate(op)) {
     // Revisit rewritten subtrees so nested aggregate-over-join shapes can be
     // pushed too.
-    LogicalOperatorVisitor::VisitOperator(op);
+    VisitOperatorChildren(*op);
+    RebindColumns(*op, replacement_map);
     final_projections.insert(downCast<LogicalProjection>(*op).table_index);
   } else {
     LogicalProjection::TryInlineChild(*op, final_projections);
   }
-}
-
-std::unique_ptr<Expression> PartialAggregatePushdown::VisitReplace(
-  BoundColumnRefExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
-  auto entry = replacement_map.find(expr.Binding());
-  if (entry != replacement_map.end()) {
-    expr.BindingMutable() = entry->second;
-  }
-  return nullptr;
 }
 
 bool PartialAggregatePushdown::TryPushdownAggregate(

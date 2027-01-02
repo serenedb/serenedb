@@ -20,13 +20,18 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "iresearch/index/column_info.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/runtime/set_scope.hpp"
 #include "iresearch/runtime/setting_info.hpp"
@@ -36,16 +41,18 @@
 #include "iresearch/utils/sort/order_type.hpp"
 #include "server/catalog/rights/role_graph.hpp"
 #include "server/catalog/scope.hpp"
+#include "server/catalog/trigger_type.hpp"
 #include "server/execution/explain/output_type.hpp"
 #include "server/formats/arrow/version.hpp"
 #include "server/function/integer_overflow_mode.hpp"
+#include "server/function/types/bytea.hpp"
+#include "server/function/types/xml_option.hpp"
 #include "server/parser/info/transaction.hpp"
+#include "server/session/settings/config.hpp"
 
 namespace duckdb {
 
 #include "server/session/settings/settings.gen.inc"
-
-std::vector<ConfigurationOption> GeneratedSettings();
 
 }  // namespace duckdb
 namespace sdb {
@@ -121,5 +128,23 @@ struct SessionSettings {
   static void CheckRead(const catalog::RoleAccess& role, std::string_view name);
   static bool IsVisible(const catalog::RoleAccess& role, std::string_view name);
 };
+
+inline auto KeepSettings(duckdb::ClientContext& context,
+                         std::span<const std::string_view> names) {
+  std::vector<duckdb::OwnSetting> own;
+  own.reserve(names.size());
+  const auto& settings = context.config.user_settings;
+  for (const auto name : names) {
+    const auto index = duckdb::Settings::IndexOf(name);
+    const auto* set = settings.Find(index);
+    own.emplace_back(set ? set->value : duckdb::Value{},
+                     settings.IsChosen(index));
+  }
+  return absl::Cleanup{[&context, names, own = std::move(own)] {
+    for (size_t i = 0; i != names.size(); ++i) {
+      SessionSettings::Restore(context, names[i], own[i]);
+    }
+  }};
+}
 
 }  // namespace sdb

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/types/statistics/base.hpp"
@@ -59,18 +60,21 @@ class StatisticsPropagator {
   //! statistics.
   static std::unique_ptr<BaseStatistics> PropagateConstantInputs(
     ClientContext& context, const BoundFunctionExpression& func,
-    const std::vector<BaseStatistics>& child_stats);
+    std::span<const BaseStatistics> child_stats);
   //! Derive output statistics of a monotone function by evaluating it at the
   //! corners of its argument ranges (see ArgProperties). Returns nullptr when
   //! the bounds cannot be derived.
   static std::unique_ptr<BaseStatistics> PropagateMonotoneBounds(
     ClientContext& context, const BoundFunctionExpression& func,
-    const std::vector<BaseStatistics>& child_stats);
+    std::span<const BaseStatistics> child_stats);
   //! Compare two sets of statistics and return whether the comparison is always
   //! true or false
   static FilterPropagateResult PropagateComparison(const BaseStatistics& left,
                                                    const BaseStatistics& right,
                                                    ExpressionType comparison);
+  static double MatchingShareOfRange(const BaseStatistics& column,
+                                     const BaseStatistics& other,
+                                     ExpressionType comparison);
 
  private:
   //! Propagate statistics through an operator
@@ -126,8 +130,9 @@ class StatisticsPropagator {
                               ExpressionType comparison_type,
                               const Value& constant);
   //! Update statistics from a filter between two stats
-  void UpdateFilterStatistics(BaseStatistics& lstats, BaseStatistics& rstats,
-                              ExpressionType comparison_type);
+  static void UpdateFilterStatistics(BaseStatistics& lstats,
+                                     BaseStatistics& rstats,
+                                     ExpressionType comparison_type);
   //! Update filter statistics from a generic comparison
   void UpdateFilterStatistics(const Expression& left, const Expression& right,
                               ExpressionType comparison_type);
@@ -181,6 +186,8 @@ class StatisticsPropagator {
                                  const BaseStatistics& stats_after,
                                  double max_kept_share);
 
+  std::vector<BaseStatistics> PropagateArguments(
+    std::span<std::unique_ptr<Expression>> arguments);
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
   std::unique_ptr<BaseStatistics> PropagateExpression(
@@ -204,7 +211,7 @@ class StatisticsPropagator {
   std::unique_ptr<BaseStatistics> PropagateExpression(
     BoundOperatorExpression& expr, std::unique_ptr<Expression>& expr_ptr);
   std::unique_ptr<BaseStatistics> PropagateInvoke(
-    BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats);
+    BoundFunctionExpression& invoke);
 
   std::unique_ptr<BaseStatistics> PropagateComparison(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>& expr_ptr);
@@ -223,13 +230,11 @@ class StatisticsPropagator {
  private:
   Optimizer& optimizer;
   ClientContext& context;
-  StatisticsPropagationMode mode;
   //! Reference to the owning pointer so root replacements remain visible
   std::unique_ptr<LogicalOperator>& root;
   //! The map of ColumnBinding -> statistics for the various nodes
   column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
   optional_ptr<const std::vector<BaseStatistics>> lambda_columns;
-  bool types_resolved = true;
   std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path;
   optional_ptr<LogicalOperator> uncompressed;
   //! The statistics of a materialized CTE definition, which hold for every
@@ -242,17 +247,22 @@ class StatisticsPropagator {
   };
   //! The map of CTE index -> statistics of its definition
   irs::containers::FlatHashMap<TableIndex, CTEStatistics> cte_stats_map;
+  //! Node stats for the current node
+  std::unique_ptr<NodeStatistics> node_stats;
+  StatisticsPropagationMode mode;
+  bool types_resolved = true;
+  //! Whether statistics changed which relations a filter depends on
+  bool filter_bindings_changed = false;
+  bool inside_try = false;
+  //! False inside an expression without volatile parts, so that its parts
+  //! aren't asked again
+  bool may_be_volatile = true;
+  bool statistics_hidden = false;
+  bool whole_columns = false;
   //! Whether any expression, filter or join condition was removed, leaving
   //! columns that may now be unused
   bool removed_expressions = false;
   bool emptied_operators = false;
-  //! Node stats for the current node
-  std::unique_ptr<NodeStatistics> node_stats;
-  //! Whether statistics changed which relations a filter depends on
-  bool filter_bindings_changed = false;
-  bool inside_try = false;
-  bool statistics_hidden = false;
-  bool whole_columns = false;
 };
 
 }  // namespace duckdb

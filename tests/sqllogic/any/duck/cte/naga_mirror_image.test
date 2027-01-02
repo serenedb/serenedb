@@ -1,0 +1,23 @@
+query
+WITH RECURSIVE illusions AS (
+    (SELECT hero, 1, copies + 1
+     FROM (VALUES ('Naga Siren', 3)) AS cast_one(hero, copies)
+     UNION ALL BY NAME
+     SELECT 1, hero, copies + 1
+     FROM (VALUES ('Phantom Lancer', 1)) AS cast_two(hero, copies))
+    UNION ALL
+    SELECT hero, wave + 1, units * 2
+    FROM illusions AS army(hero, wave, units)
+    WHERE wave < 3
+)
+SELECT hero, wave, units
+FROM illusions AS result(hero, wave, units)
+ORDER BY hero, wave;
+----
+hero	wave	units
+Naga Siren	1	4
+Naga Siren	2	8
+Naga Siren	3	16
+Phantom Lancer	1	2
+Phantom Lancer	2	4
+Phantom Lancer	3	8

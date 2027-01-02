@@ -32,12 +32,16 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/column_id.hpp"
+#include "server/catalog/definition/tree.hpp"
+#include "server/catalog/statement/table.hpp"
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/collate.hpp"
@@ -48,6 +52,7 @@
 #include "server/parser/expression/default.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -63,8 +68,10 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder/row.hpp"
 #include "server/planner/index/expression.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
@@ -94,6 +101,14 @@ std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
   return columns;
 }
 
+[[noreturn]] void ThrowDeferrable() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+    ERR_MSG("ON CONFLICT does not support deferrable unique "
+            "constraints/exclusion constraints as arbiters"),
+    ERR_HINT("Name the columns of a constraint that is not deferrable."));
+}
+
 std::vector<RelationKey> ArbitersOf(const CatalogView& view,
                                     const OnConflictInfo& conflict,
                                     const WriteTarget& target,
@@ -102,12 +117,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   const auto* local = std::get_if<LocalRelation>(&target.relation);
   if (conflict.target.empty()) {
     if (absl::c_any_of(keys,
-                       [](const RelationKey& key) { return key.deferred; })) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-        ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON "
-                "CONFLICT targets, specify the ON CONFLICT columns of a "
-                "constraint that is not DEFERRED"));
+                       [](const RelationKey& key) { return key.deferrable; })) {
+      ThrowDeferrable();
     }
     return local && conflict.action_type == OnConflictAction::NOTHING
              ? sdb::connector::ArbitersOf(view, *local->object, named.form)
@@ -119,8 +130,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   const auto wanted = SetOf(named.columns);
   std::erase_if(
     keys, [&](const RelationKey& key) { return SetOf(key.columns) != wanted; });
-  const auto deferred =
-    std::erase_if(keys, [](const RelationKey& key) { return key.deferred; });
+  const auto deferrable =
+    std::erase_if(keys, [](const RelationKey& key) { return key.deferrable; });
   auto arbiters =
     local ? sdb::connector::ArbitersOf(view, *local->object, named.form)
           : std::move(keys);
@@ -133,15 +144,37 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
   if (!arbiters.empty()) {
     return arbiters;
   }
-  if (deferred != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                    ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot "
-                            "be ON CONFLICT targets"));
+  if (deferrable != 0) {
+    ThrowDeferrable();
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
     ERR_MSG("The specified columns as conflict target are not referenced by a "
             "UNIQUE/PRIMARY KEY CONSTRAINT or INDEX"));
+}
+
+RelationKey KeyNamed(const WriteTarget& target, std::string_view constraint) {
+  const auto* local = std::get_if<LocalRelation>(&target.relation);
+  if (!local) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("ON CONFLICT ON CONSTRAINT is not supported for a table of "
+              "another server, specify the ON CONFLICT columns"));
+  }
+  const auto oid =
+    sdb::catalog::RequireConstraint(*local->object, constraint, "for table")
+      .oid;
+  auto keys = sdb::connector::KeysOf(target.relation);
+  auto* key = irs::FindBy(keys, &RelationKey::constraint, oid);
+  if (!key) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("constraint in ON CONFLICT clause has no associated index"));
+  }
+  if (key->deferrable) {
+    ThrowDeferrable();
+  }
+  return std::move(*key);
 }
 
 void SpellClause(const WriteTarget& target, OnConflictInfo& clause) {
@@ -342,11 +375,8 @@ class KeyComparison final {
     const RelationKey& key, const RelationKey::Computed& part, auto&& over) {
     auto value = over(*part.expression);
     if (key.predicate) {
-      auto kept = std::make_unique<CaseExpression>();
-      kept->CaseChecksMutable().emplace_back(over(*key.predicate),
-                                             std::move(value));
-      kept->ElseMutable() = ConstantExpression::Null();
-      value = std::move(kept);
+      value = std::make_unique<CaseExpression>(
+        over(*key.predicate), std::move(value), ConstantExpression::Null());
     }
     return InBinary(*part.type, std::move(value));
   }
@@ -405,9 +435,9 @@ class ConflictExpressions final {
       case ExpressionClass::COLUMN_REF:
         return Rewrite(expression, downCast<ColumnRefExpression>(*expression));
       case ExpressionClass::SUBQUERY:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("DO UPDATE SET clause cannot contain a subquery"));
+        Rewrite(
+          *downCast<SubqueryExpression>(*expression).SubqueryMutable()->node);
+        break;
       case ExpressionClass::FUNCTION:
         if (auto& call = downCast<FunctionExpression>(*expression);
             call.IsLambdaFunction()) {
@@ -432,7 +462,37 @@ class ConflictExpressions final {
       parts.insert(parts.begin(), _table);
       return;
     }
-    if (parts.front() != kExcluded) {
+    RewriteExcluded(expression, column);
+  }
+
+  void Rewrite(QueryNode& subquery) {
+    const auto pass = [](const auto&) {};
+    bool has_own = false;
+    const auto relation = [&](const TableRef& relation) {
+      const auto* table = relation.type == TableReferenceType::BASE_TABLE
+                            ? &downCast<BaseTableRef>(relation)
+                            : nullptr;
+      has_own |= relation.alias.empty() && table ? table->Table() == kExcluded
+                                                 : relation.alias == kExcluded;
+    };
+    sdb::catalog::VisitTree(std::as_const(subquery),
+                            sdb::catalog::TreeReader{pass, relation, pass});
+    if (has_own) {
+      return;
+    }
+    const auto replace = [&](std::unique_ptr<ParsedExpression>& expression) {
+      if (expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+        RewriteExcluded(expression, downCast<ColumnRefExpression>(*expression));
+      }
+    };
+    sdb::catalog::VisitTree(subquery, sdb::catalog::ReplacingTreeVisitor{
+                                        {pass, pass, pass}, replace});
+  }
+
+  void RewriteExcluded(std::unique_ptr<ParsedExpression>& expression,
+                       ColumnRefExpression& column) {
+    const auto& parts = column.ColumnNames();
+    if (parts.size() == 1 || parts.front() != kExcluded) {
       return;
     }
     auto value = _excluded(column);
@@ -559,6 +619,14 @@ std::vector<uint32_t> Binder::BindInsertColumns(
   return columns;
 }
 
+void Binder::Omit(const WriteTarget& target, uint32_t column,
+                  RowIndexes& indexes) {
+  for (auto next = indexes.size(); next < target.rows.size(); ++next) {
+    indexes.push_back(next);
+  }
+  indexes[PhysicalIndex{target.columns[column].in_row}] = kOmitted;
+}
+
 void Binder::OmitServerDefaults(
   const WriteTarget& target, std::span<const uint32_t> columns,
   std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
@@ -572,10 +640,7 @@ void Binder::OmitServerDefaults(
         return row[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
       }));
     if (defaults == rows.size()) {
-      for (auto next = indexes.size(); next < target.rows.size(); ++next) {
-        indexes.push_back(next);
-      }
-      indexes[PhysicalIndex{target.columns[columns[i]].in_row}] = kOmitted;
+      Omit(target, columns[i], indexes);
     } else if (defaults != 0 && target.HasUnknownDefault(columns[i])) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -588,6 +653,7 @@ void Binder::OmitServerDefaults(
 
 void Binder::BindValuesList(ExpressionListRef& values,
                             const WriteTarget& target,
+                            InsertOverriding overriding,
                             std::span<const uint32_t> columns,
                             RowIndexes& indexes) {
   SDB_ASSERT(!values.values.empty());
@@ -609,7 +675,9 @@ void Binder::BindValuesList(ExpressionListRef& values,
         if (target.IsGenerated(column)) {
           target.RefuseInsert(column);
         }
-        continue;
+        if (!target.KeepsOwnValue(column, overriding)) {
+          continue;
+        }
       }
       if (!default_value) {
         default_value = DefaultOf(target, column);
@@ -647,6 +715,29 @@ std::vector<std::unique_ptr<Expression>> Binder::BindInsertedRow(
     row.push_back(std::move(value));
   }
   return row;
+}
+
+void Binder::TypeBareParameters(BoundStatement& query,
+                                absl::FunctionRef<LogicalType(idx_t)> type_of) {
+  if (query.plan->type != LogicalOperatorType::LOGICAL_PROJECTION) {
+    return;
+  }
+  auto& outputs = query.plan->expressions;
+  for (idx_t i = 0; i < query.types.size(); ++i) {
+    BoundParameterExpression::TakeKnownType(*outputs[i]);
+  }
+  for (idx_t i = 0; i < query.types.size(); ++i) {
+    auto& output = outputs[i];
+    if (BoundParameterExpression::IsUntyped(*output)) {
+      if (const auto type = type_of(i); !type.IsUnknown()) {
+        output =
+          BoundCastExpression::AddCastToType(*this, std::move(output), type);
+      }
+    }
+    if (query.types[i].IsUnknown()) {
+      query.types[i] = output->GetReturnType();
+    }
+  }
 }
 
 std::unique_ptr<LogicalOperator> Binder::BindInsertedRows(
@@ -822,7 +913,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
   }
   merge->actions[MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET].push_back(
     std::move(insert));
-  merge->returning_list = std::move(node.returning_list);
+  merge->SetReturning(node.TakeReturning());
   if (conflict.action_type == OnConflictAction::NOTHING) {
     return merge;
   }
@@ -972,7 +1063,22 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
                           std::span<const uint32_t> columns,
                           std::vector<RelationKey>& arbiters,
                           LogicalInsert& insert) {
-  const auto& conflict = *node.on_conflict_info;
+  auto& conflict = *node.on_conflict_info;
+  if (!conflict.constraint.empty()) {
+    const auto key = KeyNamed(target, conflict.constraint);
+    for (const auto column : key.columns) {
+      conflict.target.push_back(
+        std::make_unique<ColumnRefExpression>(target.names.bound[column]));
+    }
+    if (auto recorder = GetRecorder(); recorder && target.node != 0) {
+      for (const auto& column : conflict.target) {
+        column->node = recorder->NextNode();
+      }
+      recorder->ConflictTarget(target.node,
+                               irs::utils::CopyOf(conflict.target));
+    }
+    conflict.constraint = {};
+  }
   const auto written = WrittenColumns(node, target, columns);
   auto named = BindConflictTarget(node, target);
   if (const auto* remote = std::get_if<RemoteRelation>(&target.relation)) {
@@ -1002,13 +1108,13 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
 
   arbiters = ArbitersOf(View(), conflict, target, named);
+  insert.conflict_target = std::move(named.form);
   if (target.source || conflict.action_type == OnConflictAction::UPDATE) {
     return false;
   }
   if (conflict.action_type == OnConflictAction::NOTHING) {
     if (!arbiters.empty()) {
       insert.action_type = OnConflictAction::NOTHING;
-      insert.conflict_target = std::move(named.form);
     }
     return true;
   }
@@ -1024,10 +1130,12 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   for (const auto column : replaced.columns) {
     known[target.rows[column.index]] = true;
   }
+  const auto old_row = node.returning_names.OldRow();
   if ((!replaced.whole_row && replaced.generated) ||
       !(in_place || (replaced.whole_row && exact_key)) ||
       !absl::c_all_of(node.returning_list, [&](const auto& expression) {
-        return ReadsOnly(*expression, target, known);
+        return ReadsOnly(*expression, target, known) &&
+               !ReturningClause::MayRead(*expression, old_row);
       })) {
     return false;
   }
@@ -1041,6 +1149,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
   RequireColumns(target, AclMode::Update, updated);
   insert.action_type = OnConflictAction::REPLACE;
+  insert.conflict_target = {};
   for (const auto column : key.columns) {
     insert.conflict_target.columns.push_back(target.columns[column].storage);
   }
@@ -1121,11 +1230,14 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   auto indexes = IndexesOf(target, columns);
   if (values) {
-    BindValuesList(*values, target, columns, indexes);
+    BindValuesList(*values, target, node.overriding, columns, indexes);
   } else if (node.select_statement) {
     for (const auto column : columns) {
       if (target.IsGenerated(column)) {
         target.RefuseInsert(column);
+      }
+      if (target.KeepsOwnValue(column, node.overriding)) {
+        Omit(target, column, indexes);
       }
     }
   }
@@ -1134,6 +1246,11 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       bind_source();
     }
     CheckInsertCount(target, columns.size(), source.types.size());
+    TypeBareParameters(source, [&](idx_t i) {
+      return target.KeepsGivenType(columns[i])
+               ? LogicalType{LogicalTypeId::UNKNOWN}
+               : *target.columns[columns[i]].type;
+    });
   }
   RequireColumns(target, AclMode::Insert, columns);
 
@@ -1179,11 +1296,12 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       if (bases.contains(&node)) {
         bases.try_emplace(merge.get());
       }
-      auto result = BindNode(*merge, true);
+      auto result = BindNode(*merge, &insert->conflict_target);
       bases.erase(merge.get());
       return result;
     }
   }
+  scope->writes.push_back(insert->table_index);
   RequireIndexCalls(target, nullptr);
 
   insert->AddChild(bind_rows());
@@ -1193,9 +1311,11 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   insert->return_chunk = true;
   auto returned = target.RowColumns();
   auto result =
-    BindReturning(std::move(node.returning_list),
-                  WrittenRows(node, target, insert->table_index, returned));
-  result.plan->AddChild(std::move(insert));
+    BindReturning(node.TakeReturning(), {.node = node,
+                                         .target = target,
+                                         .index = insert->table_index,
+                                         .columns = returned});
+  ReturnFrom(std::move(insert), result);
   return result;
 }
 

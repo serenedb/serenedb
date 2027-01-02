@@ -31,7 +31,8 @@
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -304,8 +305,12 @@ class Value {
   //! Return a copy of this value
   Value Copy() const { return Value(*this); }
 
-  //! Hashes the Value
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const Value& value) {
+    value.HashTo(absl::HashState::Create(&state));
+    return state;
+  }
+  void HashTo(absl::HashState state) const;
   //! Convert this value to a string
   std::string ToString() const;
   //! Convert this value to a SQL-parseable string
@@ -438,13 +443,9 @@ class Value {
   template<typename T>
   T GetOtherValue() const;
   const std::vector<Value>& Children(PhysicalType type) const;
-};
 
-// Abseil hash support: delegates to Value::Hash(). Found via ADL.
-template<typename H>
-H AbslHashValue(H h, const Value& v) {
-  return H::combine(std::move(h), v.Hash());
-}
+  absl::HashState HashDataTo(absl::HashState state) const;
+};
 
 //===--------------------------------------------------------------------===//
 // Type-specific getters
@@ -463,8 +464,9 @@ struct FixedValue {
 
  private:
   [[noreturn, gnu::noinline]] static void ThrowNull(const LogicalType& type) {
-    throw InternalException("Calling a getter of type %s on a NULL value",
-                            type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling a getter of type ", type.ToString(),
+                            " on a NULL value"));
   }
 };
 
@@ -518,6 +520,9 @@ struct TypeValue {
 struct VariantValue {
   //! Convert a (non-null) VARIANT-typed Value back to a plain Value
   static Value GetValue(const Value& variant_val);
+  //! What decides whether two (non-null) VARIANT-typed Values are equal and
+  //! which one comes first (see VariantKeyEncoder)
+  static std::string GetKey(const Value& variant_val);
 };
 
 //! Return the internal integral value for any type that is stored as an

@@ -45,6 +45,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/instance_directory.hpp"
@@ -55,6 +56,7 @@
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/catalog/secret/secrets_of.hpp"
 #include "server/catalog/table_column.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/function/table_function.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/sql_statement.hpp"
@@ -192,8 +194,8 @@ struct RemoteOrder {
   bool operator==(const RemoteOrder&) const = default;
 
   uint32_t column = 0;
-  bool descending = false;
-  bool nulls_first = false;
+  duckdb::OrderType direction = duckdb::OrderType::ASCENDING;
+  duckdb::OrderByNullType nulls = duckdb::OrderByNullType::NULLS_LAST;
 };
 
 struct ReadRequest {
@@ -230,7 +232,10 @@ class RemoteSink {
 
   virtual std::unique_ptr<RemoteSink> Another();
   virtual void Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
-  virtual void Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
+  virtual void Written(
+    std::span<const std::unique_ptr<duckdb::CopyToFileInfo>>) {
+    SDB_ASSERT(false);
+  }
   virtual uint64_t Finish() = 0;
 };
 
@@ -254,27 +259,21 @@ struct RemoteName {
   std::string at;
 };
 
-struct RemoteNameHash {
-  using is_transparent = void;
+inline bool operator==(const RemoteNameView& left,
+                       const RemoteNameView& right) noexcept {
+  return left.set == right.set && left.at == right.at &&
+         absl::c_equal(left.path, right.path);
+}
 
-  size_t operator()(const RemoteNameView& name) const noexcept {
-    return absl::HashOf(name.set, name.at, absl::MakeConstSpan(name.path));
-  }
-};
-
-struct RemoteNameEqual {
-  using is_transparent = void;
-
-  bool operator()(const RemoteNameView& left,
-                  const RemoteNameView& right) const noexcept {
-    return left.set == right.set && left.at == right.at &&
-           absl::c_equal(left.path, right.path);
-  }
-};
+template<typename H>
+H AbslHashValue(H state, const RemoteNameView& name) {
+  return H::combine(std::move(state), name.set, name.at,
+                    absl::MakeConstSpan(name.path));
+}
 
 template<typename T>
-using RemoteNames =
-  irs::containers::NodeHashMap<RemoteName, T, RemoteNameHash, RemoteNameEqual>;
+using RemoteNames = irs::containers::NodeHashMap<
+  RemoteName, T, absl::TransparentHash<RemoteName, RemoteNameView>>;
 
 using RemoteList = std::vector<std::shared_ptr<const RemoteObject>>;
 
@@ -414,10 +413,10 @@ class Descriptions final {
       return entry->name;
     }
     size_t operator()(const auto& named) const noexcept {
-      return RemoteNameHash{}(Of(named));
+      return absl::HashOf(Of(named));
     }
     bool operator()(const auto& left, const auto& right) const noexcept {
-      return RemoteNameEqual{}(Of(left), Of(right));
+      return Of(left) == Of(right);
     }
   };
 
@@ -437,7 +436,7 @@ class Descriptions final {
   absl::Mutex _mutex;
   irs::containers::FlatHashSet<EntryPtr, ByName, ByName> _entries
     ABSL_GUARDED_BY(_mutex);
-  irs::containers::FlatHashMap<uint64_t, Entry*> _numbers
+  irs::containers::FlatHashMap<uint64_t, EntryPtr> _numbers
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<std::string, Query> _queries
     ABSL_GUARDED_BY(_mutex);

@@ -19,12 +19,17 @@ namespace duckdb {
 //! RETURNING statement
 class ReturningBinder : public ExpressionBinder {
  public:
-  ReturningBinder(Binder& binder, ClientContext& context)
-    : ExpressionBinder(binder, context) {}
+  ReturningBinder(Binder& binder, ClientContext& context, TableBinding& rows)
+    : ExpressionBinder(binder, context), _rows{rows} {}
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression = false) override;
+
+ private:
+  std::unique_ptr<Expression> MergeAction(const FunctionExpression& call);
+
+  TableBinding& _rows;
 };
 
 }  // namespace duckdb

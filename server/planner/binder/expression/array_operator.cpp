@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -265,12 +266,12 @@ std::unique_ptr<Expression> ExpressionBinder::BindElementOperator(
   const std::string_view symbol = expr.Operator();
   if (const auto comparison = OperatorToExpressionType(symbol);
       comparison != ExpressionType::INVALID) {
-    ErrorData error;
+    std::unique_ptr<irs::pg::SqlErrorData> error;
     auto result = CreateBoundComparison(comparison, std::move(left),
                                         std::move(element), error);
     if (!result) {
-      error.AddQueryLocation(expr);
-      error.Throw();
+      SetLocation(*error, expr);
+      irs::ThrowSqlError(std::move(*error));
     }
     return result;
   }
@@ -302,16 +303,16 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
   const bool is_subquery =
     expr.Array().GetExpressionClass() == ExpressionClass::SUBQUERY;
   auto left_copy = is_membership ? expr.Left().Copy() : nullptr;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto left = BindChild(expr.LeftMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   const auto left_type = GetExpressionReturnType(*left);
   CastUnknownArray(expr.ArrayMutable(), left_type);
   auto array_copy = is_membership ? expr.Array().Copy() : nullptr;
   auto array = BindChild(expr.ArrayMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   if (array->GetReturnType().id() == LogicalTypeId::SQLNULL) {
@@ -320,13 +321,11 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       LogicalType::LIST(LogicalType::NormalizeType(left_type)));
   }
   array = BoundCastExpression::AddArrayCastToList(context, std::move(array));
-  if (array->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(array->GetReturnType());
   if (array->GetReturnType().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("op ANY/ALL (array) requires array on right side"),
-                    CURSOR_POS(expr.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(expr.GetQueryLocation()));
   }
 
   const auto element_type = ListType::GetChildType(array->GetReturnType());
@@ -339,18 +338,17 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       context, std::move(predicate), LogicalType::BOOLEAN);
   }
   if (predicate->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-    const auto position = expr.GetQueryLocation().CursorPosition();
     if (is_subquery) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("row comparison operator must yield type boolean, not type ",
                 irs::pg::TypeName(context, predicate->GetReturnType())),
-        CURSOR_POS(position));
+        CURSOR_POS(expr.GetQueryLocation()));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("op ANY/ALL (array) requires operator to yield boolean"),
-      CURSOR_POS(position));
+      CURSOR_POS(expr.GetQueryLocation()));
   }
 
   Value elements;

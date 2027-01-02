@@ -96,7 +96,7 @@ class CLIResultRenderer : public CLIHighlightRenderer {
     } else {
       // not a console - emit plain text so redirected output has no escape
       // codes
-      state.Print(output, text.data(), text.size());
+      state.Print(output, text);
     }
   }
 
@@ -172,7 +172,7 @@ class ShellExplainPrinter : public duckdb::TextTreeRenderer {
   void RenderProfiler(const duckdb::QueryProfiler& profiler,
                       duckdb::BaseTreeRenderer& ss) override {
     HighlightStringRenderer highlighted;
-    profiler.RenderQueryTree(highlighted);
+    profiler.RenderQueryTree(highlighted, parts);
     // remember whether the tree folded anything (so ".last" is only offered
     // when there is more to show) and its rendered width (so the shell can page
     // when it is too wide for the terminal)
@@ -301,6 +301,7 @@ class WebTreeRenderer : public duckdb::TreeRenderer {
   void RenderProfiler(const duckdb::QueryProfiler& profiler,
                       duckdb::BaseTreeRenderer& ss) override {
     ShellHTMLTreeRenderer html_renderer;
+    html_renderer.parts = parts;
     duckdb::StringTreeRenderer sink;
     html_renderer.RenderProfiler(profiler, sink);
     html = sink.str();

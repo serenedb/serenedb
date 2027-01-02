@@ -13,6 +13,8 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -32,9 +34,11 @@ void TemplateDispatch(PhysicalType type, ARGS&&... args) {
       OP::template Operation<T>(std::forward<ARGS>(args)...);
     },
     [&] {
-      throw NotImplementedException(
-        "Unsupported physical type for default aggregate state export: %s",
-        magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Unsupported physical type for default aggregate state export: ",
+          magic_enum::enum_name(type)));
     });
 }
 
@@ -115,8 +119,7 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
       break;
     case AggregateFieldKind::LIST: {
       // linked list field: build the result LIST vector from each state's
-      // linked list an empty linked list is exported as NULL, matching the
-      // finalize semantics of list aggregates
+      // linked list
       D_ASSERT(type.id() == LogicalTypeId::LIST);
       D_ASSERT(field.children.size() == 1);
       std::vector<LinkedList> linked_lists;
@@ -130,7 +133,8 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
         // elements are stored directly - build the result LIST vector from each
         // state's linked list (BuildLists appends to the result's child,
         // writing the list entries at [offset, offset + count))
-        field.list_functions.BuildLists(linked_lists, result, offset);
+        field.list_functions.BuildLists(linked_lists, result, offset,
+                                        field.empty_list_is_null);
         break;
       }
       // the elements are sort keys: build the physically stored (BLOB) elements
@@ -293,9 +297,9 @@ void DeserializeField(const LogicalType& type, const AggregateStateField& field,
           const auto elements = entry.GetValue();
           for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
             if (!elements_validity.IsValid(elements.offset + at)) {
-              throw InvalidInputException(
-                "Invalid aggregate state - the list cannot contain NULL "
-                "values");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                              ERR_MSG("Invalid aggregate state - the list "
+                                      "cannot contain NULL values"));
             }
           }
           // NULL inputs keep an empty linked list

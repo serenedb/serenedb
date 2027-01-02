@@ -1,0 +1,106 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS id, 'Pudge' AS hero)
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, weather 'pord');
+
+statement ok
+CREATE VIEW first_pick AS
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/draft') JOIN range(1, 3) t(id) USING (id);
+
+let db
+SELECT current_database();
+
+query
+SELECT sequence_number, operation FROM iceberg_snapshots('${db}.public.first_pick');
+----
+sequence_number	operation
+1	append
+
+statement ok
+CREATE VIEW blind_pick AS SELECT hero FROM iceberg_scan(concat('${__TEST_DIR__}/', 'draft'));
+
+statement error
+SELECT * FROM iceberg_snapshots('${db}.public.blind_pick');
+----
+db error: ERROR: view "<slt:ignore>.public.blind_pick" does not read an Iceberg table
+
+
+statement ok
+COPY (
+  SELECT encode(json_object('/v1/namespaces/db/tables/events', json_object(
+    'metadata-location', filename, 'metadata', content::JSON,
+    'config', json('{"captain":"Pudge","scan-planning-mode":"client"}'),
+    'storage-credentials', json('[
+      {"prefix":"s3://radiant/mid","config":{"hero":"Chinchopa","role":"carry"}},
+      {"prefix":"s3://dire/rosh","config":{"hero":"Rubick"}}
+    ]')
+  ))::VARCHAR) FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json')
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement ok
+BEGIN;
+
+query
+SELECT contains(metadata_location, '/draft/metadata/') AS local_file, metadata.properties.weather::VARCHAR AS weather,
+       map_extract_value(config, 'captain') AS captain, ends_with(request_url, '/db/tables/events') AS correct_url
+FROM iceberg_load_table_response('radiant.db.events');
+----
+local_file	weather	captain	correct_url
+t	pord	Pudge	t
+
+query
+SELECT ward.prefix AS location, map_extract_value(ward.config, 'hero') AS hero, map_extract_value(ward.config, 'role') AS role
+FROM (SELECT unnest(storage_credentials) AS ward FROM iceberg_load_table_response('radiant.db.events')) t
+ORDER BY location;
+----
+location	hero	role
+s3://dire/rosh	Rubick	NULL
+s3://radiant/mid	Chinchopa	carry
+
+statement ok
+COPY (SELECT '{"/v1/namespaces/db/tables/events":{"config":{},"storage-credentials":[]}}'::BLOB)
+TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+query
+SELECT metadata_location IS NULL AS missing_path, metadata IS NULL AS missing_table,
+       cardinality(config) AS settings, len(storage_credentials) AS credentials
+FROM iceberg_load_table_response('radiant.db.events');
+----
+missing_path	missing_table	settings	credentials
+t	t	0	0
+
+statement ok
+COPY (SELECT encode('{
+  "/v1/namespaces/db/tables/events":[403,{"error":{"code":403,"type":"ForbiddenException","message":"Ward denied"}}]
+}')) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement error
+SELECT * FROM iceberg_load_table_response('radiant.db.events');
+----
+db error: ERROR: server "radiant" answered with HTTP 403 (Forbidden): Ward denied
+DETAIL: The request was GET http://127.0.0.1:<slt:ignore>/v1/namespaces/db/tables/events.
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+DETACH radiant;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

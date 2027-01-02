@@ -1,0 +1,131 @@
+# ON CONFLICT ON CONSTRAINT names the key of a table by its constraint
+
+statement ok
+CREATE TABLE occ (id INT PRIMARY KEY, a INT CONSTRAINT occ_one_a UNIQUE, b INT CONSTRAINT occ_positive CHECK (b > 0), c INT, CONSTRAINT occ_pair UNIQUE (c, b));
+
+
+statement ok
+INSERT INTO occ VALUES (1, 10, 100, 1000), (2, 20, 200, 2000);
+
+
+query
+INSERT INTO occ VALUES (1, 11, 101, 1001) ON CONFLICT ON CONSTRAINT occ_pkey DO NOTHING RETURNING id;
+----
+id
+
+
+query
+INSERT INTO occ VALUES (1, 11, 101, 1001) ON CONFLICT ON CONSTRAINT occ_pkey DO UPDATE SET a = excluded.a, b = occ.b + 1 RETURNING *;
+----
+id	a	b	c
+1	11	101	1000
+
+
+query
+INSERT INTO occ (id, a) VALUES (3, 20), (4, 40) ON CONFLICT ON CONSTRAINT occ_one_a DO UPDATE SET c = excluded.id WHERE occ.b = 200 RETURNING id, a, c;
+----
+id	a	c
+2	20	3
+4	40	NULL
+
+
+query
+INSERT INTO occ AS old VALUES (5, 50, 101, 1000) ON CONFLICT ON CONSTRAINT occ_pair DO UPDATE SET (id, a) = (excluded.id, old.a + 1) RETURNING id, a;
+----
+id	a
+5	12
+
+
+query
+WITH written AS (INSERT INTO occ (id, a) SELECT n, 100 + n FROM generate_series(1, 5) AS s(n) ON CONFLICT ON CONSTRAINT occ_pkey DO UPDATE SET a = -excluded.a RETURNING id, a) SELECT id, a FROM written ORDER BY id;
+----
+id	a
+1	101
+2	-102
+3	103
+4	-104
+5	-105
+
+
+# A conflict on another key fails
+
+statement error (23505)
+INSERT INTO occ (id, a) VALUES (1, 7) ON CONFLICT ON CONSTRAINT occ_one_a DO NOTHING;
+
+
+statement error (23505)
+INSERT INTO occ (id, a) VALUES (1, 101), (9, 103) ON CONFLICT ON CONSTRAINT occ_pkey DO UPDATE SET a = excluded.a;
+
+
+# The name is the one of a primary key or unique constraint
+
+statement error
+INSERT INTO occ (id) VALUES (1) ON CONFLICT ON CONSTRAINT occ_nothing DO NOTHING;
+----
+db error: ERROR: constraint "occ_nothing" for table "occ" does not exist
+
+
+statement error
+INSERT INTO occ (id) VALUES (1) ON CONFLICT ON CONSTRAINT occ_positive DO NOTHING;
+----
+db error: ERROR: constraint in ON CONFLICT clause has no associated index
+
+
+statement ok
+CREATE UNIQUE INDEX occ_index ON occ (b);
+
+
+statement error (42704)
+INSERT INTO occ (id) VALUES (1) ON CONFLICT ON CONSTRAINT occ_index DO NOTHING;
+
+
+statement ok
+CREATE TABLE occ_later (id INT, CONSTRAINT occ_at_the_end UNIQUE (id) DEFERRABLE INITIALLY DEFERRED);
+
+
+statement error (55000)
+INSERT INTO occ_later VALUES (1) ON CONFLICT ON CONSTRAINT occ_at_the_end DO NOTHING;
+
+
+statement error (42601)
+INSERT INTO occ (id) VALUES (1) ON CONFLICT ON CONSTRAINT occ_pkey WHERE id > 0 DO NOTHING;
+
+
+# A constraint takes a new name
+
+statement ok
+ALTER TABLE occ RENAME CONSTRAINT occ_pkey TO occ_key;
+
+
+statement error (42704)
+INSERT INTO occ (id) VALUES (1) ON CONFLICT ON CONSTRAINT occ_pkey DO NOTHING;
+
+
+statement ok
+PREPARE put (INT, INT) AS INSERT INTO occ (id, a) VALUES ($1, $2) ON CONFLICT ON CONSTRAINT occ_key DO UPDATE SET a = excluded.a RETURNING id, a;
+
+
+query
+EXECUTE put(1, 7);
+----
+id	a
+1	7
+
+
+query
+EXECUTE put(1, 8);
+----
+id	a
+1	8
+
+
+statement ok
+DEALLOCATE put;
+
+
+statement ok
+DROP TABLE occ_later;
+
+
+statement ok
+DROP TABLE occ;

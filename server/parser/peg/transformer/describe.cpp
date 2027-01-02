@@ -146,11 +146,6 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(
   return Describe(type, SelectNode::AllOf(std::move(*target)));
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeBaseTableName(
-  PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table) {
-  return table;
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
   PEGTransformer& transformer, std::string path) {
   if (path.empty()) {
@@ -165,24 +160,6 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(
   return Show(ShowType::SHOW,
               Identifier{AliasedSetting(
                 downCast<ListParseResult>(parse_result).GetChild(1))});
-}
-
-ShowType PEGTransformerFactory::TransformSummarizeRule(
-  PEGTransformer& transformer) {
-  return ShowType::SUMMARY;
-}
-
-ShowType PEGTransformerFactory::TransformShowRule(PEGTransformer& transformer) {
-  return ShowType::SHOW;
-}
-
-ShowType PEGTransformerFactory::TransformDescribeLongRule(
-  PEGTransformer& transformer) {
-  return ShowType::DESCRIBE;
-}
-
-ShowType PEGTransformerFactory::TransformDescRule(PEGTransformer& transformer) {
-  return ShowType::DESCRIBE;
 }
 
 }  // namespace duckdb

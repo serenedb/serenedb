@@ -14,7 +14,6 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/formats/arrow/batch_stats.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"

@@ -17,7 +17,9 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -102,8 +104,9 @@ struct ArrowBuffer {
       new_ptr = data_ptr_cast(malloc(bytes));
     }
     if (!new_ptr) {
-      throw OutOfMemoryException("ArrowBuffer: failed to allocate %llu bytes",
-                                 bytes);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                      ERR_MSG("ArrowBuffer: failed to allocate ", bytes,
+                              " bytes", irs::pg::kOutOfMemoryAdvice));
     }
     dataptr = new_ptr;
     capacity = bytes;

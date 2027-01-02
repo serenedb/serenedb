@@ -26,11 +26,15 @@
 #include <bit>
 
 #include "iresearch/io/cache/cached_file.hpp"
+#include "iresearch/io/cache/read_ahead_window.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/rows/stream.hpp"
 
@@ -85,9 +89,9 @@ idx_t ReadFileToEnd(ClientContext& context, FileHandle& handle,
       handle.Read(context, data.get() + size, capacity - size));
     if (read == 0) {
       if (!until_end) {
-        throw IOException(
-          "Failed to read file '%s' at offset %llu, unexpected EOF", path,
-          size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("Failed to read file '", path, "' at offset ",
+                                size, ", unexpected EOF"));
       }
       break;
     }
@@ -200,7 +204,9 @@ class PiecedRowCursor : public RowSourceCursor {
   explicit PiecedRowCursor(const PiecedRowSource& source_p)
     : source(source_p), decompressor(source.decompressors.TakeOr([&] {
         return source.compressed.CreateDecompressor();
-      })) {}
+      })) {
+    window.Until(source.mapping->Size());
+  }
 
   idx_t Read(char* out, idx_t count, idx_t offset) override {
     if (offset >= source.size) {
@@ -219,9 +225,10 @@ class PiecedRowCursor : public RowSourceCursor {
       D_ASSERT(take > 0);
       const auto target = data_ptr_cast(out + done);
       if (!begun) {
-        source.mapping->PrefetchMissing(
-          span.offset,
-          std::min(ROW_PREFETCH_BYTES, source.mapping->Size() - span.offset));
+        if (const auto range = window.Follow(span.offset, span.offset);
+            range.size != 0) {
+          source.mapping->PrefetchMissing(range.offset, range.size);
+        }
         if (position == span.output_offset && take == span.output_size) {
           decompressor->DecompressAll(source.data + span.offset, span, target);
           done += take;
@@ -247,6 +254,7 @@ class PiecedRowCursor : public RowSourceCursor {
 
   const PiecedRowSource& source;
   BlockCodecPool<PieceDecompressor>::Lease decompressor;
+  ReadAheadWindow<SteppedRefill<ROW_PREFETCH_BYTES, ROW_PREFETCH_STEP>> window;
   idx_t index = 0;
   idx_t next = 0;
   bool begun = false;
@@ -312,18 +320,18 @@ void FileRowSource::Produce() const {
     }
     AllocatedData bytes;
     idx_t got = 0;
-    ErrorData failure;
+    std::exception_ptr failure;
     try {
       bytes = BufferAllocator::Get(manager.context)
                 .Allocate(STREAM_CHUNK_BYTES + RowWindow::PADDING);
       got =
         manager.ReadInOrder(char_ptr_cast(bytes.get()), STREAM_CHUNK_BYTES, at);
       memset(bytes.get() + got, 0, RowWindow::PADDING);
-    } catch (std::exception& ex) {
-      failure = ErrorData(ex);
+    } catch (...) {
+      failure = std::current_exception();
     }
     absl::MutexLock guard(ahead_lock);
-    if (failure.HasError()) {
+    if (failure) {
       error = std::move(failure);
       ended = true;
       producing = false;
@@ -346,7 +354,7 @@ void FileRowSource::Restart(idx_t offset) const {
   produced_to = offset;
   wanted_to = offset;
   ended = false;
-  error = ErrorData();
+  error = nullptr;
   started = true;
 }
 
@@ -401,8 +409,8 @@ idx_t FileRowSource::View(idx_t offset, idx_t want,
     }
     await(absl::Condition(&settled));
   }
-  if (error.HasError() && produced_to <= offset) {
-    error.Throw();
+  if (error && produced_to <= offset) {
+    std::rethrow_exception(error);
   }
   const idx_t end = offset + want;
   idx_t covered = 0;

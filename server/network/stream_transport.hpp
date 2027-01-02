@@ -143,7 +143,7 @@ class StreamTransport : public TransportBase {
     auto& self = *session;
     self._cancel_token = std::make_shared<CancelToken>(session);
     if (self._cancel) {
-      self._cancel_key = self._cancel->Register(self._cancel_token);
+      self._cancel_pid = self._cancel->Register(self._cancel_token);
     }
     self._sessions->template Consume<false>(self.Run(std::move(session)));
     self._task->Start();
@@ -222,8 +222,8 @@ class StreamTransport : public TransportBase {
   auto CancelGuard() {
     return absl::Cleanup{[this] {
       _cancel_token->End();
-      if (_cancel && _cancel_key) {
-        _cancel->Unregister(_cancel_key);
+      if (_cancel && _cancel_pid) {
+        _cancel->Unregister(_cancel_pid);
       }
     }};
   }
@@ -324,8 +324,6 @@ class StreamTransport : public TransportBase {
     }
     co_return {};
   }
-
-  yaclib::Task<> DrainSendOnTask() { return Flush(); }
 
   yaclib::Task<> AwaitSendBelowHighWater() {
     Poll();
@@ -614,7 +612,7 @@ class StreamTransport : public TransportBase {
   CancelRegistry* _cancel = nullptr;
   yaclib::WaitGroup<>* _sessions = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
-  uint64_t _cancel_key = 0;
+  uint32_t _cancel_pid = 0;
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }

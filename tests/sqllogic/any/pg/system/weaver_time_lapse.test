@@ -1,0 +1,17 @@
+statement error (already been provided as a positional argument|function pg_backup_start.*does not exist)
+PREPARE time_lapse AS SELECT pg_backup_start('Weaver', label => 'Rubick');
+
+statement error (Invalid named parameter "wait_for_archvie"|function pg_backup_stop.*does not exist)
+PREPARE time_lapse AS SELECT labelfile FROM pg_backup_stop(wait_for_archvie => false);
+
+statement ok
+PREPARE time_lapse AS SELECT pg_backup_start('Weaver', fast => false);
+
+statement ok
+DEALLOCATE time_lapse;
+
+statement ok
+PREPARE rewind AS SELECT labelfile FROM pg_backup_stop(wait_for_archive => false);
+
+statement ok
+DEALLOCATE rewind;

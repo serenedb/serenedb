@@ -15,6 +15,8 @@
 
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/optimizer/join_order/cardinality_estimator.hpp"
 #include "server/optimizer/join_order/cost_model.hpp"
@@ -130,8 +132,9 @@ bool JoinOrderOptimizer::AddMaterializedCTEStats(TableIndex index,
 RelationStats JoinOrderOptimizer::GetMaterializedCTEStats(TableIndex index) {
   auto it = cte_scopes->materialized_cte_stats.find(index);
   if (it == cte_scopes->materialized_cte_stats.end()) {
-    throw InternalException(
-      "Unable to find materialized CTE stats with index %llu", index.index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unable to find materialized CTE stats with index ",
+                            index.index));
   }
   return it->second;
 }

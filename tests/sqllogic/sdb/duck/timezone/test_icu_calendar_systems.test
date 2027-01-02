@@ -1,4 +1,5 @@
 show-column-names false
+control substitution on
 
 # description: The calendar systems that are derived from the Gregorian calendar
 
@@ -251,6 +252,65 @@ SELECT ts, year(ts), month(ts), day(ts), dayofyear(ts) FROM (VALUES
 1500-02-28 12:00:00+00	1500	2	28	59
 1582-10-04 12:00:00+00	1582	10	4	277
 1582-10-15 12:00:00+00	1582	10	15	288
+
+# a month that lacks microseconds isn't complete, in every calendar with these months
+foreach calendar gregorian buddhist roc
+
+statement ok
+SET Calendar='${calendar}'
+
+query
+SELECT part, date_sub(part, a, b), date_sub(part, b, a), date_sub(part, a, c)
+FROM (VALUES ('month'), ('quarter'), ('year'), ('decade')) p(part),
+  (VALUES ('1960-01-01 00:00:00.000999+00'::TIMESTAMPTZ, '1970-01-01 00:00:00.0001+00'::TIMESTAMPTZ, '1970-01-01 00:00:00.001+00'::TIMESTAMPTZ)) t(a, b, c)
+ORDER BY 1
+----
+decade	0	0	1
+month	119	-119	120
+quarter	39	-39	40
+year	9	-9	10
+
+# counting backwards gives the opposite number, also from the last day of a month
+query
+SELECT part, date_sub(part, late, early), date_sub(part, early, late)
+FROM (VALUES ('month', '2021-03-31 00:00:00.0001+00'::TIMESTAMPTZ, '2021-02-28 00:00:00.0005+00'::TIMESTAMPTZ),
+  ('month', '2021-03-31 00:00:00+00', '2021-02-28 12:00:00+00'), ('month', '2021-03-28 00:00:00.0005+00', '2021-02-28 00:00:00.0009+00'),
+  ('quarter', '2021-05-31 00:00:00.0001+00', '2021-02-28 00:00:00.0005+00'), ('year', '2024-02-29 00:00:00.0001+00', '2023-02-28 00:00:00.0005+00')) t(part, late, early)
+ORDER BY 1, 2
+----
+month	-1	1
+month	-1	1
+month	0	0
+quarter	-1	1
+year	-1	1
+
+endloop
+
+statement ok
+SET TimeZone='Pacific/Kiritimati'
+
+# the clocks of Kiritimati skipped the first 40 minutes of October 1979
+foreach calendar gregorian buddhist roc
+
+statement ok
+SET Calendar='${calendar}'
+
+query
+SELECT part, date_diff(part, early, late), date_diff(part, late, early)
+FROM (SELECT unnest(['month', 'quarter', 'year']) AS part, '1979-10-15 12:00:00+00'::TIMESTAMPTZ AS early, '2000-01-15 12:00:00+00'::TIMESTAMPTZ AS late)
+ORDER BY 1
+----
+month	243	-243
+quarter	81	-81
+year	21	-21
+
+endloop
+
+statement ok
+SET TimeZone='UTC'
+
+statement ok
+SET Calendar='gregorian'
 
 # calendar names
 query

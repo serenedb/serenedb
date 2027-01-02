@@ -41,7 +41,10 @@
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -54,8 +57,10 @@
 #include "server/execution/thread_context.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/session/connection.hpp"
+#include "server/session/result/query_result_state.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/test_functions.hpp"
 
@@ -127,8 +132,9 @@ CopyFunction Writer(const char* name, bool batch) {
                                GlobalFunctionData& state) {
     auto& output = downCast<OutputData>(bind);
     if (output.attempts->fetch_add(1) >= output.fail_after) {
-      throw IOException("injected finalization failure after %d files",
-                        output.fail_after);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("injected finalization failure after ",
+                              output.fail_after, " files"));
     }
     downCast<OutputFile>(state).file->Close();
   };
@@ -228,7 +234,7 @@ class PartitionFiles final : public FileSystem {
     return path.starts_with("s3://partition-copy-test/");
   }
   FileExistence TryFileExists(const std::string& path, optional_ptr<FileOpener>,
-                              optional_ptr<ErrorData>) final {
+                              optional_ptr<irs::pg::SqlErrorData>) final {
     return path.ends_with("forbidden") ? FileExistence::FORBIDDEN
                                        : FileExistence::MISSING;
   }
@@ -350,7 +356,8 @@ std::unique_ptr<PreparedBatchData> HoldFirstFlush(
   if (!gate.first.test_and_set()) {
     gate.entered.Notify();
     if (!gate.release.WaitForNotificationWithTimeout(absl::Seconds(10))) {
-      throw IOException("partition writer was not released");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("partition writer was not released"));
     }
   }
   auto batch = std::make_unique<PendingBatch>();
@@ -381,6 +388,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   absl::Cleanup rollback = [&] { con.Rollback(); };
   auto pending = con.Submit("SELECT 1");
   pending->ThrowIfError();
+  ASSERT_EQ(test::RunUntilObservable(*pending), QueryResultState::READY);
   auto& context = *con.context;
   FlushGate gate;
   auto writer = Writer("stalled_output", false);
@@ -401,7 +409,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   copy.partition_columns = {0};
   copy.write_partition_columns = false;
   copy.hive_file_pattern = true;
-  copy.use_tmp_file = false;
+  copy.temp_file = CopyTempFile::Never;
   copy.write_empty_file = true;
   copy.overwrite_mode = CopyOverwriteMode::COPY_OVERWRITE;
   copy.return_type = CopyFunctionReturnType::CHANGED_ROWS;
@@ -451,7 +459,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   ASSERT_EQ(sink(6), BLOCKED);
   EXPECT_EQ(task->wakeups.load(), 0);
   con.Interrupt();
-  EXPECT_THROW(copy.Sink(first, chunk, input), InterruptException);
+  EXPECT_THROW(copy.Sink(first, chunk, input), irs::QueryCanceled);
   context.ClearInterrupt();
   std::move(release).Invoke();
   ASSERT_EQ(stalled.get(), NEED_MORE_INPUT);
@@ -466,7 +474,7 @@ TEST_F(CopyOutputTest, AStalledPartitionBoundsInputAndWakesBothProducers) {
   EXPECT_GT(task->wakeups.load(), wakeups);
   EXPECT_EQ(peer->wakeups.load(), 0);
   con.Interrupt();
-  EXPECT_THROW(copy.Combine(second, combine_peer), InterruptException);
+  EXPECT_THROW(copy.Combine(second, combine_peer), irs::QueryCanceled);
   context.ClearInterrupt();
   ASSERT_EQ(copy.Sink(first, chunk, input), NEED_MORE_INPUT);
   ASSERT_EQ(sink(9), NEED_MORE_INPUT);

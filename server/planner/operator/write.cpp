@@ -20,27 +20,16 @@
 
 #include "server/planner/operator/write.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
+#include <utility>
 #include <variant>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/planner/relation/plan.hpp"
 
 namespace duckdb {
-
-std::string LogicalWrite::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
-}
 
 void LogicalWrite::Serialize(Serializer& serializer) const {
   LogicalOperator::Serialize(serializer);
@@ -65,6 +54,33 @@ std::vector<LogicalType> LogicalWrite::RowTypes() const {
     row.push_back(column.type);
   }
   return row;
+}
+
+bool LogicalWrite::ReturnOnly(std::vector<idx_t> columns) {
+  if (const auto before = std::exchange(returned, {}); !before.empty()) {
+    for (auto& column : columns) {
+      column = before[column];
+    }
+  }
+  std::vector<bool> is_returned(GetColumnBindings().size());
+  for (const auto column : columns) {
+    is_returned[column] = true;
+  }
+  returned = std::move(columns);
+  return DropInputs(is_returned);
+}
+
+std::vector<LogicalType> LogicalWrite::TypesOfReturned(
+  std::vector<LogicalType> row) const {
+  row.append_range(passed);
+  return PickReturned(std::move(row));
+}
+
+std::vector<ColumnBinding> LogicalWrite::BindingsOfReturned(
+  idx_t row_columns) const {
+  return GenerateColumnBindings(table_index, returned.empty()
+                                               ? row_columns + passed.size()
+                                               : returned.size());
 }
 
 }  // namespace duckdb

@@ -11,10 +11,12 @@
 
 #pragma once
 
+#include <exception>
 #include <tuple>
 #include <utility>
 
 #include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {
@@ -47,7 +49,7 @@ struct VectorWriter {
   }
   ~VectorWriter() {
     // ensure that all values we said we were going to write have been written
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   void WriteValue(const T& value) {
@@ -100,7 +102,7 @@ struct VectorWriter<string_t> {
     other.count = other.current_idx;
   }
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   const string_t& WriteValue(string_t val) {
@@ -170,7 +172,7 @@ struct VectorWriter<VectorStructType<Args...>> {
       children(MakeChildren(vector, count, offset,
                             std::index_sequence_for<Args...>{})) {}
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   //! Write a NULL for this struct row. Also writes NULL to every child so all
@@ -310,7 +312,7 @@ struct VectorWriter<VectorListType<T>> {
     other.count = other.current_idx;
   }
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   void WriteNull() {
@@ -461,7 +463,7 @@ struct VectorWriter<list_entry_t> {
     other.count = other.current_idx;
   }
   ~VectorWriter() {
-    D_ASSERT(Exception::UncaughtException() || current_idx == count);
+    D_ASSERT(std::uncaught_exceptions() > 0 || current_idx == count);
   }
 
   void WriteValue(const list_entry_t& value) {
@@ -541,19 +543,6 @@ class DynamicListAppender {
     child_vec.Copy(source, source_sel, source_offset, target_offset,
                    copy_count);
     current_length += copy_count;
-  }
-
-  //! Append `count` NULL elements to the list under construction. Used to pad a
-  //! list to a target length when no source value is available. Goes through
-  //! FlatVector::SetNulls so NULL propagates correctly to struct/array
-  //! children.
-  void AppendNulls(idx_t count) {
-    const idx_t target_offset = base_offset + current_length;
-    VectorWriterReserveList(parent.list_vec, target_offset + count);
-    VectorWriterSetListSize(parent.list_vec, target_offset + count);
-    Vector& child_vec = VectorWriterGetListChild(parent.list_vec);
-    FlatVector::SetNulls(child_vec, target_offset, target_offset + count);
-    current_length += count;
   }
 
  private:

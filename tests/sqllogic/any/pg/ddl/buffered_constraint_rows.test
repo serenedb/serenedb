@@ -1,0 +1,108 @@
+statement ok
+CREATE TABLE bcr_parent (code text PRIMARY KEY);
+
+statement ok
+INSERT INTO bcr_parent VALUES ('a parent code longer than twenty-two bytes');
+
+statement ok
+CREATE TABLE bcr_rows (id int PRIMARY KEY, label text UNIQUE, parent text REFERENCES bcr_parent);
+
+statement ok
+BEGIN;
+
+statement count 3
+INSERT INTO bcr_rows VALUES (2049, NULL, NULL), (2050, NULL, NULL), (2051, NULL, NULL);
+
+statement count 2048
+INSERT INTO bcr_rows
+SELECT i, CASE WHEN i % 5 <> 0 THEN 'a label longer than twenty-two bytes ' || i END,
+       CASE WHEN i % 3 = 0 THEN 'a parent code longer than twenty-two bytes' END
+FROM generate_series(1, 2048) AS g(i) ORDER BY i DESC;
+
+statement count 1
+INSERT INTO bcr_rows VALUES (3000, 'a label longer than twenty-two bytes 2048', 'a parent code longer than twenty-two bytes')
+ON CONFLICT (label) DO UPDATE SET parent = excluded.parent;
+
+query
+SELECT id, label, parent FROM bcr_rows WHERE id >= 2048 ORDER BY id;
+----
+id	label	parent
+2048	a label longer than twenty-two bytes 2048	a parent code longer than twenty-two bytes
+2049	NULL	NULL
+2050	NULL	NULL
+2051	NULL	NULL
+
+statement ok
+COMMIT;
+
+statement error
+WITH added AS (
+    INSERT INTO bcr_rows VALUES (3001, NULL, 'a missing parent code longer than twenty-two bytes')
+    RETURNING id
+)
+INSERT INTO bcr_rows SELECT id + 1, NULL, 'a parent code longer than twenty-two bytes' FROM added;
+----
+db error: ERROR: insert or update on table "bcr_rows" violates foreign key constraint "bcr_rows_parent_fkey"
+DETAIL: Key (parent)=(a missing parent code longer than twenty-two bytes) is not present in table "bcr_parent".
+
+
+query
+SELECT count(*) AS rows, count(label) AS labels, count(parent) AS parents FROM bcr_rows;
+----
+rows	labels	parents
+2051	1639	683
+
+statement count 2049
+INSERT INTO bcr_parent SELECT 'another parent code ' || i FROM generate_series(1, 2049) AS g(i);
+
+statement ok
+BEGIN;
+
+statement count 2049
+INSERT INTO bcr_rows SELECT 4000 + i, NULL, 'another parent code ' || i FROM generate_series(1, 2049) AS g(i);
+
+statement count 2049
+INSERT INTO bcr_rows SELECT 7000 + i, NULL, 'another parent code ' || i FROM generate_series(1, 2049) AS g(i);
+
+statement count 1
+INSERT INTO bcr_rows VALUES (10000, NULL, 'a parent code longer than twenty-two bytes');
+
+query
+SELECT count(*) AS rows, count(DISTINCT parent) AS parents FROM bcr_rows WHERE id > 4000;
+----
+rows	parents
+4099	2050
+
+statement ok
+COMMIT;
+
+statement ok
+DROP TABLE bcr_rows, bcr_parent;
+
+statement ok
+CREATE TABLE bcr_nullable (a int UNIQUE, b text UNIQUE, c int UNIQUE);
+
+statement ok
+BEGIN;
+
+statement count 2048
+INSERT INTO bcr_nullable SELECT NULL, NULL, NULL FROM generate_series(1, 2048);
+
+statement count 1
+INSERT INTO bcr_nullable VALUES (NULL, 'a label longer than twenty-two bytes', NULL);
+
+statement count 1
+INSERT INTO bcr_nullable VALUES (NULL, 'a label longer than twenty-two bytes', 7)
+ON CONFLICT (b) DO UPDATE SET c = excluded.c;
+
+query
+SELECT count(*) AS rows, count(a) AS a, count(b) AS b, sum(c) AS c FROM bcr_nullable;
+----
+rows	a	b	c
+2049	0	1	7
+
+statement ok
+COMMIT;
+
+statement ok
+DROP TABLE bcr_nullable;

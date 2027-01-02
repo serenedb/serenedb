@@ -12,7 +12,7 @@
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/optimizer/filter_pushdown/combiner.hpp"

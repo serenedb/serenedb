@@ -27,8 +27,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -47,19 +47,14 @@ static bool OnlySpaceRemains(const char* buf, idx_t len, idx_t& pos) {
 static bool TryParseOffsetSuffix(const char* buf, idx_t len, idx_t& pos,
                                  int32_t& offset, bool& has_offset) {
   has_offset = !OnlySpaceRemains(buf, len, pos);
-  int hh = 0;
-  int mm = 0;
-  int ss = 0;
+  // Offsets are in seconds in the open interval (-16:00:00, +16:00:00)
+  offset = 0;
   if (has_offset && (buf[pos] == 'Z' || buf[pos] == 'z')) {
     pos++;
   } else if (has_offset &&
-             !Timestamp::TryParseUTCOffset(buf, pos, len, hh, mm, ss, false)) {
+             !Timestamp::TryParseUTCOffset(buf, pos, len, offset)) {
     return false;
   }
-
-  // Offsets are in seconds in the open interval (-16:00:00, +16:00:00)
-  offset =
-    ((hh * Interval::MINS_PER_HOUR) + mm) * Interval::SECS_PER_MINUTE + ss;
   return OnlySpaceRemains(buf, len, pos);
 }
 
@@ -366,10 +361,47 @@ std::string Time::ConversionError(std::string_view str) {
                       "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");
 }
 
+int Time::ConversionErrcode(std::string_view str) {
+  const auto end = FieldsEnd(str.data(), str.size());
+  int separators = 0;
+  bool digits = false;
+  for (const char c : absl::StripAsciiWhitespace(str.substr(0, end))) {
+    if (absl::ascii_isdigit(c)) {
+      digits = true;
+      continue;
+    }
+    if (!digits || (c == ':' ? separators > 1 : separators != 2)) {
+      return ERRCODE_INVALID_DATETIME_FORMAT;
+    }
+    separators++;
+    digits = c == '.';
+  }
+  if (separators == 0 || !digits) {
+    return ERRCODE_INVALID_DATETIME_FORMAT;
+  }
+  const auto suffix = absl::StripAsciiWhitespace(str.substr(end));
+  if (suffix.empty() || absl::EqualsIgnoreCase(suffix, "am") ||
+      absl::EqualsIgnoreCase(suffix, "pm")) {
+    return ERRCODE_DATETIME_FIELD_OVERFLOW;
+  }
+  if ((suffix.front() != '+' && suffix.front() != '-') || suffix.size() == 1 ||
+      !absl::ascii_isdigit(suffix[1])) {
+    return ERRCODE_INVALID_DATETIME_FORMAT;
+  }
+  idx_t pos = 0;
+  int32_t offset;
+  bool has_offset;
+  return TryParseOffsetSuffix(suffix.data(), suffix.size(), pos, offset,
+                              has_offset)
+           ? ERRCODE_DATETIME_FIELD_OVERFLOW
+           : ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE;
+}
+
 idx_t Time::WriteUTCOffset(int32_t offset_secs, char* data) {
   const auto magnitude = static_cast<uint32_t>(std::abs(offset_secs));
   if (magnitude >= 100 * Interval::SECS_PER_HOUR) [[unlikely]] {
-    throw OutOfRangeException("UTC offset %d is out of range", offset_secs);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("UTC offset ", offset_secs, " is out of range"));
   }
   char* out = data;
   *out++ = offset_secs < 0 ? '-' : '+';
@@ -414,8 +446,8 @@ int64_t Time::ToNanoTime(int32_t hour, int32_t minute, int32_t second,
 }
 
 void Time::ThrowOutsideDay(const char* source, int64_t value) {
-  throw InvalidInputException("%s time %lld is outside of a day", source,
-                              value);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(source, " time ", value, " is outside of a day"));
 }
 
 bool Time::IsValidTime(int32_t hour, int32_t minute, int32_t second,
@@ -453,7 +485,8 @@ dtime_t Time::FromTimeMs(int64_t time_ms) {
   int64_t result;
   if (!TryMultiplyOperator::Operation(time_ms, Interval::MICROS_PER_MSEC,
                                       result)) {
-    throw ConversionException("Could not convert Time(MS) to Time(US)");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Could not convert Time(MS) to Time(US)"));
   }
   return dtime_t(result);
 }

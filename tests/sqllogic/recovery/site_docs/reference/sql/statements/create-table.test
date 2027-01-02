@@ -167,6 +167,34 @@ CREATE TEMP TABLE t1 AS
     SELECT *
     FROM read_csv('${__TEST_DIR__}/sql_statements_create_table_index_example_009_1_file_csv.csv');
 
+# DOCS_TEST: temporary_on_commit
+
+statement ok
+DROP TABLE IF EXISTS prices;
+
+statement ok
+CREATE TABLE prices (item TEXT PRIMARY KEY, price INT);
+
+statement ok
+INSERT INTO prices VALUES ('pen', 2), ('book', 15);
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE new_prices (item TEXT, price INT) ON COMMIT DROP;
+
+statement ok
+INSERT INTO new_prices VALUES ('pen', 3), ('lamp', 40);
+
+statement ok
+INSERT INTO prices SELECT * FROM new_prices ON CONFLICT (item) DO UPDATE SET price = excluded.price;
+
+statement ok
+COMMIT;
+
 # DOCS_TEST: example_010
 
 # DOCS_TEST_BODY
@@ -251,6 +279,29 @@ statement ok
 CREATE OR REPLACE TABLE flights AS
     FROM '${__TEST_DIR__}/sql_statements_create_table_index_example_015_1_flights_csv.csv';
 
+# DOCS_TEST: select_into_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE into_orders (id INTEGER, total INTEGER);
+
+statement ok
+INSERT INTO into_orders VALUES (1, 40), (2, 250), (3, 900);
+
+# DOCS_TEST_BODY
+
+statement count 2
+SELECT id, total INTO TEMP TABLE large_orders FROM into_orders WHERE total > 100;
+
+query
+SELECT * FROM large_orders ORDER BY id;
+----
+id	total
+2	250
+3	900
+
 # DOCS_TEST: example_016
 
 statement ok
@@ -280,6 +331,22 @@ statement ok
 CREATE TABLE t1 AS
     FROM t2
     LIMIT 0;
+
+# DOCS_TEST: like_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE like_orders (id INTEGER PRIMARY KEY, total DECIMAL(10, 2) NOT NULL DEFAULT 0 CHECK (total >= 0));
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE archived_orders (
+    LIKE like_orders INCLUDING ALL EXCLUDING INDEXES,
+    archived_at TIMESTAMP DEFAULT now()
+);
 
 # DOCS_TEST: example_018
 

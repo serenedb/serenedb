@@ -66,6 +66,8 @@ class BlockingOnce {
     }
   }
 
+  void Reset() noexcept { _state.store(kIdle, std::memory_order_release); }
+
  private:
   static constexpr uint8_t kIdle = 0;
   static constexpr uint8_t kRunning = 1;

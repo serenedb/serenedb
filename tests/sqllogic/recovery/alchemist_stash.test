@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+SET arrow_output_version = '1.5';
+
+statement ok
+COPY (
+    SELECT ipc FROM to_arrow_ipc((
+        SELECT slot, gold::DECIMAL(38, 4) AS gold
+        FROM (VALUES
+            (1, '9999999999999999999999999999999999.9999'),
+            (2, '-9999999999999999999999999999999999.9999'),
+            (3, NULL)
+        ) AS stash(slot, gold)
+    )) ORDER BY header DESC
+) TO '${__TEST_DIR__}/gold.arrows' (FORMAT blob);
+
+statement ok
+RESET arrow_output_version;
+
+query
+SELECT slot, gold FROM read_arrow('${__TEST_DIR__}/gold.arrows') ORDER BY slot;
+----
+slot	gold
+1	9999999999999999999999999999999999.9999
+2	-9999999999999999999999999999999999.9999
+3	NULL

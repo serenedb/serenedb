@@ -1,0 +1,38 @@
+control substitution on
+
+statement count 4
+COPY (SELECT * FROM (VALUES
+    (1, 'fountain'), (2, 'stairs'), (3, 'pit'), (4, 'jungle')
+) mines(tick, spot) ORDER BY tick)
+TO '${__TEST_DIR__}/mine_grid.parquet' (FORMAT parquet);
+
+onlyif serenedb
+statement ok
+SET SESSION explain_output = 'optimized_only';
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact)
+SELECT spot FROM read_parquet('${__TEST_DIR__}/mine_grid.parquet')
+WHERE file_row_number BETWEEN 1 AND 2;
+----
+QUERY PLAN
+PROJECTION (est=1) Expressions: spot
+  READ_PARQUET (est=1) Column Filter: ((file_row_number >= 1) AND (file_row_number <= 2))
+
+onlyif serenedb
+query
+SELECT spot FROM read_parquet('${__TEST_DIR__}/mine_grid.parquet')
+WHERE file_row_number BETWEEN 1 AND 2 ORDER BY file_row_number;
+----
+spot
+stairs
+pit
+
+query
+SELECT file_row_number, spot FROM read_parquet('${__TEST_DIR__}/mine_grid.parquet', file_row_number = true)
+WHERE file_row_number BETWEEN 1 AND 2 ORDER BY file_row_number;
+----
+file_row_number	spot
+1	stairs
+2	pit

@@ -34,14 +34,14 @@
 
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/remote/cloud/xml_reader.hpp"
-#include "server/remote/files/http_exception.hpp"
-#include "server/remote/files/upload.hpp"
 
 namespace irs::httpfs::s3 {
 namespace {
@@ -141,8 +141,7 @@ std::string CompletionXml(std::span<const UploadPart> parts, bool checksums) {
   for (size_t i = 0; i != parts.size(); ++i) {
     xml += "<Part>";
     if (checksums) {
-      absl::StrAppend(&xml, "<ChecksumCRC32C>",
-                      Upload::EncodeChecksum(absl::crc32c_t{parts[i].crc}),
+      absl::StrAppend(&xml, "<ChecksumCRC32C>", Base64BigEndian(parts[i].crc),
                       "</ChecksumCRC32C>");
     }
     absl::StrAppend(&xml, "<ETag>",
@@ -193,7 +192,8 @@ Recovery WaitForRetry(const Failure& failure, Attempts& attempts) {
   }
   if (!attempts.budget.Wait(throttled,
                             failure.Header("Retry-After").value_or(""))) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
   return Recovery::Retry;
 }
@@ -219,14 +219,15 @@ auto TakeHeaders(http::Options& options, Kind kind) {
   for (size_t i = 0; i != extra.size(); ++i) {
     const auto& name = extra[i].first;
     if (i != 0 && absl::EqualsIgnoreCase(extra[i - 1].first, name)) {
-      throw duckdb::InvalidInputException(
-        "Configured S3 headers \"%s\" and \"%s\" differ only by case",
-        extra[i - 1].first, name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Configured S3 headers \"", extra[i - 1].first,
+                              "\" and \"", name, "\" differ only by case"));
     }
     if (auto owned = Owned(name, kind)) {
-      throw duckdb::InvalidInputException(
-        "Configured S3 header \"%s\" conflicts with HTTPFS-owned header \"%s\"",
-        name, std::string{*owned});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Configured S3 header \"", name,
+                "\" conflicts with HTTPFS-owned header \"", *owned, "\""));
     }
   }
   return extra;
@@ -295,6 +296,7 @@ void S3Store::Prepare(const Call& call, std::string& url,
   const auto& endpoint = config->endpoint;
   const bool bucket_level = call.op == Op::List || call.op == Op::DeleteMany;
   const bool vhost = config->style == Style::Virtual && !endpoint.Address() &&
+                     IsHostName(_bucket) &&
                      !(endpoint.https && _bucket.contains('.'));
   std::string host = vhost ? absl::StrCat(_bucket, ".", endpoint.Authority())
                            : endpoint.Authority();
@@ -557,8 +559,9 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
   const auto kind = Settings()->route.kind;
   if (read.version && read.version->IsSet()) {
     if (read.version->kind == VersionKind::GcsGeneration && kind != Kind::Gcs) {
-      throw duckdb::InvalidInputException(
-        "GCS generation selection requires a GCS provider");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("GCS generation selection requires a GCS provider"));
     }
     call.query.emplace_back(read.version->kind == VersionKind::S3VersionId
                               ? "versionId"
@@ -569,8 +572,8 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
     call.headers.Set("If-Match", read.condition_value);
   } else if (read.condition == Condition::Generation) {
     if (kind != Kind::Gcs) {
-      throw duckdb::InvalidInputException(
-        "GCS generation checks require a GCS provider");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("GCS generation checks require a GCS provider"));
     }
     call.headers.Set("x-goog-if-generation-match", read.condition_value);
   }
@@ -586,13 +589,15 @@ Version S3Store::VersionOf(const http::Headers& headers) const {
       }
       uint64_t generation = 0;
       if (!absl::SimpleAtoi(header.value, &generation) || generation == 0) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation must be a positive uint64 decimal");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+          ERR_MSG("gcs_generation must be a positive uint64 decimal"));
       }
       Version version{VersionKind::GcsGeneration, absl::StrCat(generation)};
       if (result.IsSet() && result != version) {
-        throw duckdb::IOException(
-          "Conflicting x-goog-generation response headers");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+          ERR_MSG("Conflicting x-goog-generation response headers"));
       }
       result = std::move(version);
     }
@@ -689,22 +694,25 @@ void S3Store::List(std::string_view prefix, bool delimited,
           result.token = text;
         } else if (entry == Entry::Contents) {
           if (!has_key || key.empty()) {
-            throw duckdb::IOException("Malformed S3 list response for \"%s\"",
-                                      Display(prefix));
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("Malformed S3 list response for \"",
+                                    Display(prefix), "\""));
           }
           auto& object = result.objects.emplace_back();
           object.key = duckdb::StringUtil::URLDecode(key, true);
           object.etag = std::move(etag);
           if (!absl::SimpleAtoi(size, &object.size)) {
-            throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", key);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+              ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
           if (!modified.empty() &&
               duckdb::Timestamp::TryConvertTimestamp(
                 modified.data(), modified.size(), object.last_modified, true) !=
                 duckdb::TimestampCastResult::SUCCESS) {
-            throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", key);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+              ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
         } else if (entry == Entry::Common && !common.empty()) {
           result.prefixes.push_back(
@@ -718,8 +726,9 @@ void S3Store::List(std::string_view prefix, bool delimited,
       return;
     }
     if (WaitForRetry(failure, attempts) == Recovery::Fail) {
-      throw duckdb::IOException("Malformed S3 list response for \"%s\"",
-                                Display(prefix));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed S3 list response for \"", Display(prefix), "\""));
     }
   }
 }
@@ -795,12 +804,14 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
         }
       });
     if (!parsed || !deleted) {
-      throw duckdb::IOException("Malformed S3 bulk delete response for \"%s\"",
-                                Display({}));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed S3 bulk delete response for \"", Display({}), "\""));
     }
     if (!errors.empty()) {
-      throw duckdb::IOException("S3 bulk delete for \"%s\" failed: %s",
-                                Display({}), errors);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("S3 bulk delete for \"", Display({}), "\" failed: ", errors));
     }
   }
 }
@@ -816,11 +827,12 @@ bool S3Store::TryPostXml(Call& call, std::string_view xml, std::string& body,
   }
   if (!failure.Received() && !failure.unsent &&
       (call.op == Op::Complete || call.op == Op::Begin)) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 ", Verb(call.op), " \"", Display(call.key),
-      "\" has an unknown outcome because the response was not received; "
-      "the request was not retried: ",
-      failure.error));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 ", Verb(call.op), " \"", Display(call.key),
+              "\" has an unknown outcome because the response was not "
+              "received; the request was not retried: ",
+              failure.error));
   }
   return false;
 }
@@ -861,8 +873,7 @@ void S3Store::Copy(std::string_view source, std::string_view target) {
 bool S3Store::MakeDirectory(std::string_view key) {
   Call call{.method = http::Method::Put, .op = Op::Put, .key = key};
   if (Policy().checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{0}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(0));
   }
   call.payload_hash = aws::kEmptyPayloadHash;
   return CreateMarker(call, "x-amz-meta-duckdb-create-id");
@@ -883,10 +894,11 @@ std::string S3Store::UploadBegin(std::string_view key, bool checksum,
                   ? std::optional<std::string>{std::move(root->value)}
                   : std::nullopt;
   if (!upload || upload->empty()) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload initialization for \"", Display(key),
-      "\" returned an unrecognized response; the request was not retried and "
-      "cannot be aborted without an upload ID"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload initialization for \"", Display(key),
+              "\" returned an unrecognized response; the request was not "
+              "retried and cannot be aborted without an upload ID"));
   }
   return std::string{*upload};
 }
@@ -900,8 +912,7 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
   call.query.emplace_back("uploadId", upload);
   decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(crc));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);
@@ -909,7 +920,8 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
   }
   UploadPart part{.id = MustReturn(call, "ETag", false), .crc = crc};
   if (part.id.empty()) {
-    throw duckdb::IOException("Unexpected response when uploading to S3");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("Unexpected response when uploading to S3"));
   }
   return part;
 }
@@ -923,8 +935,7 @@ std::string S3Store::UploadComplete(std::string_view key,
   call.query.emplace_back("uploadId", upload);
   call.headers.Set("Content-Type", "application/octet-stream");
   if (checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(crc));
     call.headers.Set("x-amz-checksum-type", "FULL_OBJECT");
   }
   if (exclusive) {
@@ -944,25 +955,29 @@ std::string S3Store::UploadComplete(std::string_view key,
   }
   auto root = cloud::ParseXmlRoot(response, "ETag");
   if (!root) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key),
-      "\" returned malformed XML; the request was not retried or aborted"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" returned malformed XML; the request was not retried or "
+              "aborted"));
   }
   if (root->name == "Error") {
-    throw duckdb::HTTPException(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key), "\" failed: ",
-      root->code.empty() ? std::string{"S3 returned an embedded error"}
-                         : root->code,
-      root->message.empty() ? "" : ": ", root->message));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_ERROR),
+                    ERR_MSG("S3 multipart upload completion for \"",
+                            Display(key), "\" failed: ",
+                            root->code.empty() ? "S3 returned an embedded error"
+                                               : std::string_view{root->code},
+                            root->message.empty() ? "" : ": ", root->message));
   }
   auto etag = root->name == "CompleteMultipartUploadResult"
                 ? std::optional<std::string>{std::move(root->value)}
                 : std::nullopt;
   if (!etag || etag->empty()) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key),
-      "\" returned an unrecognized response; the request was not retried or "
-      "aborted"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" returned an unrecognized response; the request was not "
+              "retried or aborted"));
   }
   return std::string{*etag};
 }
@@ -980,8 +995,7 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   call.headers.Set("Content-Type", "application/octet-stream");
   decltype(aws::PayloadHash(body)) hash;
   if (checksum) {
-    call.headers.Set("x-amz-checksum-crc32c",
-                     Upload::EncodeChecksum(absl::crc32c_t{crc}));
+    call.headers.Set("x-amz-checksum-crc32c", Base64BigEndian(crc));
     call.payload_hash = aws::kUnsignedPayload;
   } else {
     hash = aws::PayloadHash(body);

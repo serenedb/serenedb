@@ -15,18 +15,17 @@
 #include <bit>
 #include <limits>
 #include <span>
-#include <type_traits>
 #include <utility>
 
 #include "iresearch/types/datetime.hpp"
-#include "iresearch/types/double_na_equal.hpp"
-#include "iresearch/types/hash.hpp"
+#include "iresearch/types/float_bits.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -40,7 +39,6 @@
 #include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/array.hpp"
 #include "server/formats/parquet/writer/boolean.hpp"
-#include "server/formats/parquet/writer/decimal.hpp"
 #include "server/formats/parquet/writer/enum.hpp"
 #include "server/formats/parquet/writer/list.hpp"
 #include "server/formats/parquet/writer/operators.hpp"
@@ -63,14 +61,6 @@ using duckdb_parquet::Type;
 //===--------------------------------------------------------------------===//
 // ColumnWriterStatistics
 //===--------------------------------------------------------------------===//
-
-std::string ColumnWriterStatistics::GetMin() { return {}; }
-
-std::string ColumnWriterStatistics::GetMax() { return {}; }
-
-std::string ColumnWriterStatistics::GetMinValue() { return {}; }
-
-std::string ColumnWriterStatistics::GetMaxValue() { return {}; }
 
 void ColumnWriterStatistics::WriteGeoStats(
   ParquetWriter& writer, duckdb_parquet::GeospatialStatistics& stats) {
@@ -140,6 +130,22 @@ void ColumnWriter::DecrementMaxDefineRecursive() {
   }
 }
 
+duckdb_parquet::SchemaElement& ColumnWriter::AddSchemaElement(
+  std::vector<duckdb_parquet::SchemaElement>& schemas) {
+  column_schema.SetSchemaIndex(schemas.size());
+  auto& element = schemas.emplace_back();
+  element.__set_repetition_type(column_schema.repetition_type);
+  element.name = writer.KeepString(column_schema.name);
+  if (!child_writers.empty()) {
+    element.__set_num_children(NumericCast<int32_t>(child_writers.size()));
+  }
+  if (column_schema.field_id.IsValid()) {
+    element.__set_field_id(
+      NumericCast<int32_t>(column_schema.field_id.GetIndex()));
+  }
+  return element;
+}
+
 bool ColumnWriter::TryExportPreparedShreddingType(ShreddingType& result) const {
   bool has_shredding = false;
   auto writer_shredding_type = ShreddingType(Type());
@@ -177,13 +183,15 @@ void ColumnWriter::CompressPage(MemoryStream& temp_writer,
                            compressed_buf.get(), bound);
     compressed_data = compressed_buf.get();
   } else {
-    throw InternalException("Unsupported codec for Parquet Writer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported codec for Parquet Writer"));
   }
 
   if (compressed_size > idx_t(std::numeric_limits<int32_t>::max())) {
-    throw InternalException(
-      "Parquet writer: %d compressed page size out of range for type integer",
-      temp_writer.GetPosition());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
+              " compressed page size out of range for type integer"));
   }
 }
 
@@ -233,10 +241,11 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
       } else {
         //! Produce a null define
         if (!can_have_nulls) {
-          throw IOException(
-            "Parquet writer: a REQUIRED column (a map key, or a field "
-            "FIELD_IDS marks as not "
-            "nullable) is not allowed to contain NULL values");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+            ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field "
+                    "FIELD_IDS marks as not nullable) is not allowed to "
+                    "contain NULL values"));
         }
         null_count++;
         levels[i] = null_value;
@@ -265,10 +274,11 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
     state.null_count += null_count;
   }
   if (!can_have_nulls && state.null_count != 0) {
-    throw IOException(
-      "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
-      "marks as not nullable) "
-      "is not allowed to contain NULL values");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+      ERR_MSG(
+        "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
+        "marks as not nullable) is not allowed to contain NULL values"));
   }
 }
 
@@ -302,6 +312,11 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
   if (shredding_types) {
     shredding_type = shredding_types->GetChild(name);
   }
+  auto schema = ParquetColumnSchema::FromLogicalType(
+    name, type, max_define, max_repeat, 0, null_type, allow_geometry);
+  if (field_id && field_id->set) {
+    schema.field_id = field_id->field_id;
+  }
 
   if (type.id() == LogicalTypeId::VARIANT) {
     const bool is_shredded =
@@ -319,16 +334,9 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         VariantColumnWriter::TransformTypedValueRecursive(typed_value_type));
     }
 
-    //! Construct the column schema
-    auto variant_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      variant_column.field_id = field_id->field_id;
-    }
+    //! Construct the child writers for the Parquet VARIANT
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(child_types.size());
-
-    //! Then construct the child writers for the Parquet VARIANT
     for (auto& [child_name, child_type] : child_types) {
       optional_ptr<const ShreddingType> child_shredding;
       bool is_optional;
@@ -355,20 +363,17 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         is_optional));
     }
     return std::make_unique<VariantColumnWriter>(
-      writer, std::move(variant_column), path_in_schema,
-      std::move(child_writers), !shredding_type);
+      writer, std::move(schema), path_in_schema, std::move(child_writers),
+      !shredding_type);
   }
 
   if (StructType::IsStruct(type.id()) || type.id() == LogicalTypeId::UNION) {
     if (StructType::IsStruct(type.id()) &&
         StructType::GetChildTypes(type).empty()) {
-      throw InvalidInputException(
-        "Empty STRUCT columns are not supported in the Parquet format");
-    }
-    auto struct_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      struct_column.field_id = field_id->field_id;
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Empty STRUCT columns are not supported in the Parquet format"));
     }
 
     // construct the child schemas recursively
@@ -383,8 +388,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         child_field_ids, shredding_type, max_repeat, max_define + 1, true));
     }
     return std::make_unique<StructColumnWriter>(
-      writer, std::move(struct_column), path_in_schema,
-      std::move(child_writers));
+      writer, std::move(schema), path_in_schema, std::move(child_writers));
   }
 
   if (type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY) {
@@ -395,20 +399,12 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       context, writer, path_in_schema, child_type, "element", allow_geometry,
       child_field_ids, shredding_type, max_repeat + 1, max_define + 2, true);
 
-    auto list_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      list_column.field_id = field_id->field_id;
-    }
-
     if (type.id() == LogicalTypeId::LIST) {
-      return std::make_unique<ListColumnWriter>(writer, std::move(list_column),
-                                                path_in_schema,
-                                                std::move(child_writer));
+      return std::make_unique<ListColumnWriter>(
+        writer, std::move(schema), path_in_schema, std::move(child_writer));
     } else {
-      return std::make_unique<ArrayColumnWriter>(writer, std::move(list_column),
-                                                 path_in_schema,
-                                                 std::move(child_writer));
+      return std::make_unique<ArrayColumnWriter>(
+        writer, std::move(schema), path_in_schema, std::move(child_writer));
     }
   }
 
@@ -418,12 +414,6 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     // construct the child types recursively
     auto key_value = LogicalType::GetNamedChildTypes(type);
     auto key_value_type = LogicalType::STRUCT(key_value);
-
-    auto map_column = ParquetColumnSchema::FromLogicalType(
-      name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-    if (field_id && field_id->set) {
-      map_column.field_id = field_id->field_id;
-    }
 
     std::vector<std::unique_ptr<ColumnWriter>> child_writers;
     child_writers.reserve(2);
@@ -447,13 +437,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       writer, std::move(key_value_schema), path_in_schema,
       std::move(child_writers));
     return std::make_unique<ListColumnWriter>(
-      writer, std::move(map_column), path_in_schema, std::move(struct_writer));
-  }
-
-  auto schema = ParquetColumnSchema::FromLogicalType(
-    name, type, max_define, max_repeat, 0, null_type, allow_geometry);
-  if (field_id && field_id->set) {
-    schema.field_id = field_id->field_id;
+      writer, std::move(schema), path_in_schema, std::move(struct_writer));
   }
 
   switch (type.id()) {
@@ -478,8 +462,9 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ:
       if (parquet_write_timestamp_as_int96) {
-        return std::make_unique<
-          StandardColumnWriter<int64_t, Int96, ParquetTimestampInt96Operator>>(
+        return std::make_unique<StandardColumnWriter<
+          int64_t, Int96,
+          ParquetInt96Operator<Timestamp::FromEpochMicroSeconds>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
@@ -487,7 +472,8 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     case LogicalTypeId::TIMESTAMP_MS:
       if (parquet_write_timestamp_as_int96) {
         return std::make_unique<StandardColumnWriter<
-          int64_t, Int96, ParquetTimestampMSInt96Operator>>(
+          int64_t, Int96,
+          ParquetInt96Operator<Timestamp::FromEpochMsPossiblyInfinite>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
@@ -502,21 +488,24 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::UHUGEINT:
       return std::make_unique<
-        StandardColumnWriter<uhugeint_t, double, ParquetUhugeintOperator>>(
+        StandardColumnWriter<uhugeint_t, double, ParquetHugeintOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
       if (parquet_write_timestamp_as_int96) {
         return std::make_unique<StandardColumnWriter<
-          int64_t, Int96, ParquetTimestampNSInt96Operator>>(
+          int64_t, Int96,
+          ParquetInt96Operator<
+            Timestamp::FromEpochNanoSecondsPossiblyInfinite>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::TIMESTAMP_SEC:
       if (parquet_write_timestamp_as_int96) {
-        return std::make_unique<
-          StandardColumnWriter<int64_t, Int96, ParquetTimestampSInt96Operator>>(
+        return std::make_unique<StandardColumnWriter<
+          int64_t, Int96,
+          ParquetInt96Operator<Timestamp::FromEpochSecondsPossiblyInfinite>>>(
           writer, std::move(schema), path_in_schema);
       }
       return std::make_unique<
@@ -536,11 +525,11 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::FLOAT:
       return std::make_unique<
-        StandardColumnWriter<float_na_equal, float, FloatingPointOperator>>(
+        StandardColumnWriter<FloatBits<float>, float, FloatingPointOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::DOUBLE:
       return std::make_unique<
-        StandardColumnWriter<double_na_equal, double, FloatingPointOperator>>(
+        StandardColumnWriter<FloatBits<double>, double, FloatingPointOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::DECIMAL:
       switch (type.InternalType()) {
@@ -554,7 +543,8 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
           return std::make_unique<StandardColumnWriter<int64_t, int64_t>>(
             writer, std::move(schema), path_in_schema);
         default:
-          return std::make_unique<FixedDecimalColumnWriter>(
+          return std::make_unique<StandardColumnWriter<
+            hugeint_t, ParquetDecimalBytes, ParquetDecimalOperator>>(
             writer, std::move(schema), path_in_schema);
       }
     case LogicalTypeId::BLOB:
@@ -570,12 +560,12 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         StandardColumnWriter<string_t, string_t, ParquetStringOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::UUID:
-      return std::make_unique<StandardColumnWriter<
-        hugeint_t, ParquetUUIDTargetType, ParquetUUIDOperator>>(
+      return std::make_unique<
+        StandardColumnWriter<hugeint_t, ParquetUUIDBytes, ParquetUUIDOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::INTERVAL:
       return std::make_unique<StandardColumnWriter<
-        interval_exact_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
+        interval_exact_t, ParquetIntervalBytes, ParquetIntervalOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::ENUM:
       return std::make_unique<EnumColumnWriter>(writer, std::move(schema),
@@ -586,56 +576,10 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
       return std::make_unique<StandardColumnWriter<int32_t, int32_t>>(
         writer, std::move(schema), path_in_schema);
     default:
-      throw InternalException("Unsupported type \"%s\" in Parquet writer",
-                              type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type \"", type.ToString(),
+                              "\" in Parquet writer"));
   }
-}
-
-template<>
-struct NumericLimits<float_na_equal> {
-  static constexpr float Minimum() { return NumericLimits<float>::Minimum(); }
-  static constexpr float Maximum() { return NumericLimits<float>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed_v<float>; }
-  static constexpr bool IsIntegral() { return std::is_integral_v<float>; }
-};
-
-template<>
-struct NumericLimits<double_na_equal> {
-  static constexpr double Minimum() { return NumericLimits<double>::Minimum(); }
-  static constexpr double Maximum() { return NumericLimits<double>::Maximum(); }
-  static constexpr bool IsSigned() { return std::is_signed_v<double>; }
-  static constexpr bool IsIntegral() { return std::is_integral_v<double>; }
-};
-
-template<>
-hash_t Hash(interval_exact_t val) {
-  const auto months_and_days =
-    static_cast<uint64_t>(static_cast<uint32_t>(val.months)) << 32 |
-    static_cast<uint32_t>(val.days);
-  return CombineHash(Hash<uint64_t>(months_and_days),
-                     Hash<int64_t>(val.micros));
-}
-
-template<>
-hash_t Hash(ParquetIntervalTargetType val) {
-  return Hash(const_char_ptr_cast(val.bytes),
-              ParquetIntervalTargetType::PARQUET_INTERVAL_SIZE);
-}
-
-template<>
-hash_t Hash(ParquetUUIDTargetType val) {
-  return Hash(const_char_ptr_cast(val.bytes),
-              ParquetUUIDTargetType::PARQUET_UUID_SIZE);
-}
-
-template<>
-hash_t Hash(float_na_equal val) {
-  return Hash(std::bit_cast<uint32_t>(val.val));
-}
-
-template<>
-hash_t Hash(double_na_equal val) {
-  return Hash(std::bit_cast<uint64_t>(val.val));
 }
 
 }  // namespace duckdb

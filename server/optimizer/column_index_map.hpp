@@ -11,33 +11,15 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
-
-#include <cstddef>
-
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
-struct ColumnIndexHashFunction {
-  size_t operator()(const ColumnIndex& index) const {
-    size_t result = index.HasPrimaryIndex()
-                      ? absl::HashOf(index.GetPrimaryIndex())
-                      : absl::HashOf(index.GetFieldName());
-    for (auto& child : index.GetChildIndexes()) {
-      result = absl::HashOf(result, (*this)(child));
-    }
-    return result;
-  }
-};
-
 template<typename T>
-using column_index_map =
-  irs::containers::FlatHashMap<ColumnIndex, T, ColumnIndexHashFunction>;
+using column_index_map = irs::containers::FlatHashMap<ColumnIndex, T>;
 
-using column_index_set =
-  irs::containers::FlatHashSet<ColumnIndex, ColumnIndexHashFunction>;
+using column_index_set = irs::containers::FlatHashSet<ColumnIndex>;
 
 }  // namespace duckdb

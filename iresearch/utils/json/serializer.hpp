@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -140,6 +141,9 @@ struct JsonSerializer final : Serializer {
   void WriteDataPtr(const_data_ptr_t ptr, idx_t count) final;
 };
 
-void WriteJSONError(JSONStringWriter& writer, const std::exception& exception);
+void WriteJSONErrorFields(JSONStringWriter& writer,
+                          const irs::pg::SqlErrorData& error);
+void WriteJSONError(JSONStringWriter& writer,
+                    const irs::pg::SqlErrorData& error);
 
 }  // namespace duckdb

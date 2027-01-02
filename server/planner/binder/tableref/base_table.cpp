@@ -35,6 +35,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -54,6 +55,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/planner/relation/sequence_scan.hpp"
 #include "server/planner/stored_definition.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/planner/tableref/at_clause.hpp"
@@ -379,6 +381,9 @@ std::unique_ptr<BoundAtClause> Binder::BindAtClause(
   }
   ConstantBinder binder{*this, context, "AT clause"};
   const auto expression = binder.Bind(at_clause->GetExpression());
+  if (expression->HasParameter()) {
+    throw irs::ParameterNotResolved{};
+  }
   return std::make_unique<BoundAtClause>(
     at_clause->Unit(),
     ExpressionExecutor::EvaluateScalar(context, *expression));
@@ -393,7 +398,7 @@ std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
       ERR_HINT("If this file is a supported file format you can explicitly use "
                "the reader functions, such as read_csv, read_json or "
                "read_parquet"),
-      CURSOR_POS(file.query_location.CursorPosition()));
+      CURSOR_POS(file.query_location));
   }
   if (!file.alias.empty()) {
     reader->alias = file.alias;
@@ -459,9 +464,6 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
   }
   if (!scan.location.empty()) {
     AllowLocation(scan.location);
-  }
-  if (scan.bind_data && !scan.bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
   }
   auto virtual_columns =
     scan.function.get_virtual_columns
@@ -677,6 +679,31 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
                         std::move(bound));
 }
 
+BoundStatement Binder::BindSequence(BaseTableRef& ref, Relation relation) {
+  if (ref.of_copy) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("cannot copy from sequence \"",
+                            sdb::connector::NameOf(relation), "\""));
+  }
+  const auto checks =
+    ReadChecks(relation, TableRefUse::READ, sdb::catalog::AclMode::NoRights);
+  auto rows = sdb::connector::ScanSequence(std::get<LocalRelation>(relation),
+                                           GenerateTableIndex());
+  std::vector<RelationColumn> columns;
+  columns.reserve(rows->names.size());
+  for (size_t i = 0; i != rows->names.size(); ++i) {
+    columns.push_back({
+      .name = rows->names[i],
+      .type = &rows->returned_types[i],
+      .not_null = true,
+    });
+  }
+  BoundStatement bound{.types = rows->returned_types, .names = rows->names};
+  bound.plan = std::move(rows);
+  return AddViewBinding(ref, std::move(relation), std::move(columns), checks,
+                        std::move(bound));
+}
+
 BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
                                       std::vector<RelationColumn> columns,
                                       RelationChecks checks,
@@ -776,11 +803,19 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
     });
   }();
   if (!found && cte) {
+    if (cte->IsOutsideRecursiveTerm()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_RECURSION),
+        ERR_MSG("recursive query \"", ref.Table().GetIdentifierName(),
+                "\" does not have the form non-recursive-term UNION [ALL] "
+                "recursive-term"),
+        CURSOR_POS(ref.query_location));
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),
       ERR_MSG("Circular reference to CTE \"", ref.Table().GetIdentifierName(),
               "\", use WITH RECURSIVE to use recursive CTEs."),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (!found && !ref.reference && use == TableRefUse::READ &&
       !name.IsQualified() && !GetRecorder()) {
@@ -817,9 +852,14 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   const auto* local = std::get_if<LocalRelation>(&relation);
   const auto& object =
     local ? *local->object : *std::get<SystemRelation>(relation).object;
-  return object.header.kind == sdb::catalog::Kind::View
-           ? BindView(ref, std::move(relation), use, target, at)
-           : BindTable(ref, std::move(relation), use, target, at);
+  if (object.header.kind == sdb::catalog::Kind::View) {
+    return BindView(ref, std::move(relation), use, target, at);
+  }
+  if (object.header.kind == sdb::catalog::Kind::Sequence &&
+      use == TableRefUse::READ) {
+    return BindSequence(ref, std::move(relation));
+  }
+  return BindTable(ref, std::move(relation), use, target, at);
 }
 
 WriteTarget Binder::BindInsertTarget(InsertQueryNode& node) {

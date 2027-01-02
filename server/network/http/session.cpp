@@ -20,6 +20,8 @@
 
 #include "server/network/http/session.hpp"
 
+#include "server/network/http/common.hpp"
+
 namespace sdb::network {
 
 yaclib::Task<bool> HttpSession::Negotiate() {
@@ -160,15 +162,12 @@ auto HttpSession::DecodeRequestBody(HttpRequest& request) -> BodyDecoding {
     out.Commit(false);
     request.body = _decoded.Written();
     return {};
+  } catch (const irs::ProgramLimitExceeded&) {
+    return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
+  } catch (const irs::DataException&) {
+    return {http::HttpStatus::BadRequest, "bad_content_encoding"};
   } catch (const irs::SqlException& error) {
-    switch (error.error().errcode) {
-      case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
-        return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
-      case ERRCODE_DATA_EXCEPTION:
-        return {http::HttpStatus::BadRequest, "bad_content_encoding"};
-      default:
-        return {http::HttpStatus::InternalServerError, "internal"};
-    }
+    return {http::StatusOf(error.Code()), "internal"};
   }
 }
 
@@ -189,7 +188,7 @@ yaclib::Task<> HttpSession::Serve() {
                                               /*keep_alive=*/false,
                                               /*head_only=*/false};
         error_writer.Error(_codec.ErrorStatus(), "bad_request");
-        co_await DrainSendOnTask();
+        co_await Flush();
         break;
       }
       if (_codec.ExpectsContinue()) {
@@ -203,7 +202,7 @@ yaclib::Task<> HttpSession::Serve() {
         if (!SendBroken()) {
           http::HttpResponseWriter error_writer{_send, *this, false, false};
           error_writer.Error(_codec.ErrorStatus(), "bad_request");
-          co_await DrainSendOnTask();
+          co_await Flush();
         }
         break;
       }
@@ -219,19 +218,19 @@ yaclib::Task<> HttpSession::Serve() {
           NegotiateCoding(request.Header(HttpHeader::AcceptEncoding));
         if (negotiated.acceptance == http::Acceptance::Malformed) {
           writer.Error(http::HttpStatus::BadRequest, "bad_accept_encoding");
-          co_await DrainSendOnTask();
+          co_await Flush();
           break;
         }
         if (negotiated.acceptance == http::Acceptance::UnsupportedLevel) {
           writer.Error(http::HttpStatus::BadRequest,
                        "unsupported_compression_level");
-          co_await DrainSendOnTask();
+          co_await Flush();
           break;
         }
         if (negotiated.acceptance == http::Acceptance::NotAcceptable) {
           writer.Error(http::HttpStatus::NotAcceptable,
                        "no_acceptable_content_coding");
-          co_await DrainSendOnTask();
+          co_await Flush();
           break;
         }
         writer.SetContentCoding(negotiated.coding, negotiated.level);
@@ -240,14 +239,14 @@ yaclib::Task<> HttpSession::Serve() {
           writer.Fixed(http::HttpStatus::ServiceUnavailable,
                        http::kJsonContentType,
                        R"({"error":"too_many_connections"})", "");
-          co_await DrainSendOnTask();
+          co_await Flush();
           close = true;
           break;
         }
-        if (_cancel && _cancel_key == 0) {
+        if (_cancel && _cancel_pid == 0) {
           writer.Error(http::HttpStatus::InternalServerError,
                        "random_cancel_key_failed");
-          co_await DrainSendOnTask();
+          co_await Flush();
           close = true;
           break;
         }
@@ -264,7 +263,7 @@ yaclib::Task<> HttpSession::Serve() {
                   "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, HEAD, "
                   "OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, "
                   "Authorization\r\nAccess-Control-Max-Age: 86400\r\n"));
-              co_await DrainSendOnTask();
+              co_await Flush();
               break;
             }
             writer.SetExtraHeaders(cors_headers);
@@ -327,10 +326,11 @@ yaclib::Task<> HttpSession::Serve() {
           try {
             co_await route.handler->Handle(*this, request, writer);
           } catch (const std::exception& e) {
-            SDB_ERROR(HTTP, "request handler failed: ",
-                      duckdb::ErrorData{e}.RawMessage());
+            const auto error = irs::pg::ToSqlError(e);
+            SDB_ERROR(HTTP,
+                      "request handler failed: ", irs::pg::FullMessage(error));
             if (!writer.HeadWritten()) {
-              writer.Error(http::HttpStatus::InternalServerError, "internal");
+              writer.Error(http::StatusOf(error.errcode), "internal");
             }
           }
           if (_connection_ctx) {
@@ -369,9 +369,9 @@ yaclib::Task<> HttpSession::Serve() {
     }
   } catch (const std::exception& e) {
     SDB_ERROR(HTTP, "http session terminated by exception: ",
-              duckdb::ErrorData{e}.RawMessage());
+              irs::pg::FullMessage(irs::pg::ToSqlError(e)));
   }
-  co_await DrainSendOnTask();
+  co_await Flush();
   co_return {};
 }
 

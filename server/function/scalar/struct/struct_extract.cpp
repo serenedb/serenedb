@@ -9,7 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -42,17 +45,17 @@ void ExtractFieldFunction(DataChunk& args, ExpressionState& state,
 
 static const child_list_t<LogicalType>& FieldsToExtract(
   const LogicalType& type) {
-  if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(type);
   if (!StructType::IsStruct(type)) {
-    throw BinderException(
-      "struct_extract can only be used on a STRUCT, not on %s",
-      type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("struct_extract can only be used on a STRUCT, not on ",
+              type.ToString()));
   }
   auto& fields = StructType::GetChildTypes(type);
   if (fields.empty()) {
-    throw BinderException("Can't extract something from an empty struct");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Can't extract something from an empty struct"));
   }
   return fields;
 }
@@ -71,7 +74,9 @@ std::unique_ptr<FunctionData> BindNamedField(BindScalarFunctionInput& input,
   D_ASSERT(key_value.type().id() == LogicalTypeId::VARCHAR);
   const Identifier key{StringValue::Get(key_value)};
   if (key.GetIdentifierName().empty()) {
-    throw BinderException("Key name for %s_extract must not be empty", kind);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Key name for ", kind, "_extract must not be empty"));
   }
   const auto field = absl::c_find_if(
     fields, [&](const auto& each) { return each.first == key; });
@@ -81,10 +86,13 @@ std::unique_ptr<FunctionData> BindNamedField(BindScalarFunctionInput& input,
     for (const auto& each : fields) {
       candidates.emplace_back(each.first);
     }
-    throw BinderException(
-      "Could not find key %s in %s\n%s", key, kind,
-      StringUtil::CandidatesMessage(
-        StringUtil::TopNJaroWinkler(candidates, key), "Candidate Entries"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG(
+        "Could not find key ", SQLQuotedIdentifier::ToString(key), " in ", kind,
+        "\n",
+        StringUtil::CandidatesMessage(
+          StringUtil::TopNJaroWinkler(candidates, key), "Candidate Entries")));
   }
   bound_function.SetReturnType(field->second);
   return StructExtractAtFun::GetBindData(first_field +
@@ -96,9 +104,10 @@ static std::unique_ptr<FunctionData> StructExtractBind(
   const auto& type = input.GetArguments()[0]->GetReturnType();
   FieldsToExtract(type);
   if (type.id() == LogicalTypeId::TUPLE) {
-    throw BinderException(
-      "struct_extract with a string key cannot be used on an unnamed struct, "
-      "use a numeric index instead");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("struct_extract with a string key cannot be used on an unnamed "
+              "struct, use a numeric index instead"));
   }
   return BindNamedField(input, "struct", 0);
 }
@@ -112,19 +121,22 @@ static std::unique_ptr<FunctionData> BindFieldIndex(
   auto& child_type = arguments[0]->GetReturnType();
   auto& struct_children = FieldsToExtract(child_type);
   if (TUPLES_ONLY && child_type.id() != LogicalTypeId::TUPLE) {
-    throw BinderException(
-      "struct_extract with an integer key can only be used on unnamed structs, "
-      "use a string key instead");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("struct_extract with an integer key can only be used on unnamed "
+              "structs, use a string key instead"));
   }
   bound_function.GetArguments()[0] = child_type;
 
   Value key_val = input.GetConstant(1);
   auto index = key_val.GetValue<int64_t>();
   if (index <= 0 || idx_t(index) > struct_children.size()) {
-    throw BinderException(
-      "Key index %lld for struct_extract out of range - expected an index "
-      "between 1 and %llu",
-      index, struct_children.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG(
+        "Key index ", index,
+        " for struct_extract out of range - expected an index between 1 and ",
+        struct_children.size()));
   }
   bound_function.SetReturnType(
     struct_children[NumericCast<idx_t>(index - 1)].second);

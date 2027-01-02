@@ -1,0 +1,14 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'hero,gold,GOLD\nAlchemist,321.5,17.5\nBounty Hunter,41.2,0.5\n'))
+TO '${__TEST_DIR__}/gold.csv' (FORMAT blob);
+
+query
+SELECT hero, gold::VARCHAR AS earned, "GOLD"::VARCHAR AS spent
+FROM read_csv('${__TEST_DIR__}/gold.csv', header = true, types = {'gold':'INTEGER'})
+ORDER BY hero;
+----
+hero	earned	spent
+Alchemist	322	17.5
+Bounty Hunter	41	0.5

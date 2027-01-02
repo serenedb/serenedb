@@ -22,7 +22,6 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -134,6 +133,8 @@ class QueryProfiler {
 
   //! Adds the timings gathered by an OperatorProfiler to this query profiler
   void Flush(OperatorProfiler& profiler);
+  static void FlushOperator(ExecutionContext& context,
+                            const PhysicalOperator& op);
   //! Adds the top level query information to the global profiler.
   void SetBlockedTime(const double& blocked_thread_time);
   //! Record the peak bytes a streaming result buffered. Called just before the
@@ -145,7 +146,8 @@ class QueryProfiler {
   //! Render the framed query tree (total time + operator tree) into the given
   //! sink. Folding/expansion of the tree is controlled by the renderer
   //! (configured via the profiling renderer settings), not here.
-  void RenderQueryTree(BaseTreeRenderer& ss) const;
+  void RenderQueryTree(BaseTreeRenderer& ss,
+                       const ExplainParts& parts = {}) const;
 
   //! Render the profiler output as a string, formatted based on the given
   //! ProfilerPrintFormat (or the configured default profiler format when
@@ -169,7 +171,7 @@ class QueryProfiler {
     return JSONSanitize(std::string_view(text));
   }
   static std::string DrawPadded(std::string_view str, idx_t width);
-  std::string ToJSON() const;
+  std::string ToJSON(const ExplainParts& parts = {}) const;
   void WriteToFile(const char* path, std::string& info) const;
 
   //! Returns true if the last query produced a profiling tree (i.e. profiling
@@ -179,7 +181,9 @@ class QueryProfiler {
  private:
   std::unique_ptr<ProfilingNode> CreateTree(const PhysicalOperator& root,
                                             const idx_t depth = 0);
-  void Render(const ProfilingNode& node, BaseTreeRenderer& str) const;
+  void RenderSummary(BaseTreeRenderer& ss) const;
+  void Render(const ProfilingNode& node, BaseTreeRenderer& str,
+              const ExplainParts& parts) const;
   //! Render the profiler output to a string via the given renderer (nullptr
   //! renders nothing), handling the disabled case. Used for the programmatic /
   //! string paths.
@@ -242,7 +246,8 @@ class QueryProfiler {
   //! held).
   void ToLogInternal() const;
 
-  std::unique_ptr<QueryProfileResult> ToResultTree() const;
+  std::unique_ptr<QueryProfileResult> ToResultTree(
+    const ExplainParts& parts) const;
 
   //! Check whether or not an operator type requires query profiling. If none of
   //! the ops in a query require profiling no profiling information is output.

@@ -20,7 +20,7 @@ WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
 MERGE INTO Stock USING initial_stocks ON FALSE
 WHEN MATCHED THEN DO NOTHING
 WHEN NOT MATCHED THEN INSERT VALUES (initial_stocks.item_id, initial_stocks.balance)
-RETURNING merge_action, *
+RETURNING merge_action, Stock.*
 ----
 INSERT	10	2200
 INSERT	20	1900
@@ -30,7 +30,7 @@ query
 WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
 MERGE INTO Stock USING initial_stocks ON (Stock.item_id = initial_stocks.item_id)
 WHEN NOT MATCHED THEN INSERT VALUES (initial_stocks.item_id, initial_stocks.balance)
-RETURNING *
+RETURNING Stock.*
 ----
 
 # update and insert
@@ -38,7 +38,7 @@ query rowsort
 MERGE INTO Stock AS s USING Buy AS b ON s.item_id = b.item_id
 WHEN MATCHED THEN UPDATE SET balance = balance + b.volume
 WHEN NOT MATCHED THEN INSERT VALUES (b.item_id, b.volume)
-RETURNING *, merge_action;
+RETURNING s.*, merge_action;
 ----
 10	3200	UPDATE
 30	300	INSERT
@@ -69,6 +69,6 @@ query
 WITH deleted_stocks(item_id) AS (VALUES (30))
 MERGE INTO Stock USING deleted_stocks ON Stock.item_id = deleted_stocks.item_id
 WHEN MATCHED THEN DELETE
-RETURNING *, merge_action;
+RETURNING Stock.*, merge_action;
 ----
 30	300	DELETE

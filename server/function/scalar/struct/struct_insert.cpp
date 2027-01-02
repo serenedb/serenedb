@@ -48,11 +48,7 @@ static std::unique_ptr<FunctionData> StructInsertBind(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (const auto& argument : arguments) {
-    if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
-    }
-  }
+  input.RequireKnownTypes();
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

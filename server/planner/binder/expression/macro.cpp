@@ -23,7 +23,6 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/find.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -62,6 +61,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -252,11 +252,11 @@ void RenameCaught(
 [[noreturn]] void ThrowNotOfBody(Binder& binder,
                                  std::span<const Identifier> column) {
   if (column.size() == 1) {
-    throw BinderException::ColumnNotFound(column.front(), {});
+    irs::ThrowSqlError(std::move(*ColumnNotFound(column.front(), {}).error));
   }
   const auto table =
     column.first(std::min<size_t>(column.size() - 1, kTableNameParts));
-  BindContext{binder}.NotFound(QualifiedNameView{table}).Throw();
+  irs::ThrowSqlError(BindContext{binder}.NotFound(QualifiedNameView{table}));
 }
 
 bool FindsColumns(ExpressionBinder& caller, ParsedExpression& argument,
@@ -659,7 +659,7 @@ const MacroBodyUse& ExpressionBinder::GetMacroBodyUse(const Object& function) {
   const auto body = [&] -> optional_ptr<const RoutineBody> {
     try {
       return RoutineBody::Of(function);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return nullptr;
     }
   }();
@@ -1055,12 +1055,12 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
       scan.lambda_body = false;
       scan.subquery = true;
       auto& subquery = downCast<SubqueryExpression>(argument).SubqueryMutable();
+      const bool in_query = std::exchange(scan.in_query, true);
       ParsedExpressionIterator::EnumerateQueryNodeChildren(
         *subquery->node, [&](std::unique_ptr<ParsedExpression>& child) {
-          if (!scan.blocked) {
-            ScanMacroArgument(*child, scan);
-          }
+          ScanMacroArgument(*child, scan);
         });
+      scan.in_query = in_query;
       break;
     }
     case ExpressionClass::WINDOW:
@@ -1068,9 +1068,9 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
       scan.lambda_body = false;
       break;
     case ExpressionClass::STAR:
-      scan.blocked = true;
+      scan.blocked |= !scan.in_query;
       scan.lambda_body = false;
-      return;
+      break;
     case ExpressionClass::FUNCTION: {
       const auto lookup =
         LookupMacroFunction(downCast<FunctionExpression>(argument));
@@ -1098,12 +1098,12 @@ void ExpressionBinder::ScanMacroArgument(ParsedExpression& argument,
         case MacroFunctionKind::SET_RETURNING:
           scan.constant = false;
           scan.lambda_body = false;
-          scan.set_returning = true;
+          scan.set_returning |= !scan.in_query;
           break;
         case MacroFunctionKind::OTHER:
-          scan.blocked = true;
+          scan.blocked |= !scan.in_query;
           scan.lambda_body = false;
-          return;
+          break;
       }
       break;
     }
@@ -1218,7 +1218,7 @@ std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(
             names[i], "\""),
           ERR_DETAIL("The macro aggregates the rows of its caller and has a "
                      "query of its own."),
-          CURSOR_POS(argument->GetQueryLocation().CursorPosition()));
+          CURSOR_POS(argument->GetQueryLocation()));
       }
       continue;
     }
@@ -1226,12 +1226,12 @@ std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(
     if (prebound[i]) {
       bound = std::move(prebound[i]);
     } else {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       bound = aggregated ? BindAggregateInput(*argument, depth, error)
                          : BindSubqueryArgument(*argument, depth, error);
       if (!bound) {
         if (!takes_names || in_both) {
-          error.Throw();
+          irs::ThrowSqlError(std::move(*error));
         }
         continue;
       }
@@ -1316,16 +1316,17 @@ void ExpressionBinder::LiftCallerExpressions(
       }
       break;
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto bound = BindSubqueryArgument(*expr, depth, error);
   if (!bound) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   expr = binder.KeepBound(std::move(bound), *this);
 }
 
 std::unique_ptr<Expression> ExpressionBinder::BindSubqueryArgument(
-  const ParsedExpression& argument, idx_t depth, ErrorData& error) {
+  const ParsedExpression& argument, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   const bool binding_argument = binding_subquery_argument;
   binding_subquery_argument = true;
   absl::Cleanup restore = [&] { binding_subquery_argument = binding_argument; };
@@ -1338,10 +1339,10 @@ void ExpressionBinder::BindInCaller(std::unique_ptr<ParsedExpression>& expr,
   if (BindsAnywhere(*expr)) {
     return;
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto bound = BindSubqueryArgument(*expr, depth, error);
   if (!bound) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   expr = binder.KeepBound(std::move(bound), *this);
 }
@@ -1385,9 +1386,9 @@ static void RecordUnused(ExpressionBinder& caller,
     return;
   }
   auto copy = argument.Copy();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   if (!caller.BindChild(copy, depth, error)) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
 }
 
@@ -1447,11 +1448,11 @@ std::unique_ptr<SubqueryRef> ExpressionBinder::BindTableMacroArguments(
     if (scan.blocked) {
       value = AsWritten(std::move(argument), site);
     } else {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       auto bound = BindSubqueryArgument(*argument, 0, error);
       if (!bound) {
         if (!takes_names) {
-          error.Throw();
+          irs::ThrowSqlError(std::move(*error));
         }
         continue;
       }
@@ -1526,6 +1527,10 @@ void ExpressionBinder::ExpandSubqueryArguments(
   std::vector<identifier_set_t> lambda_params;
   ReplaceMacroParameters(expr, lambda_params, call);
   if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
+    if (auto& array = downCast<SubqueryExpression>(*expr);
+        array.GetSubqueryType() == SubqueryType::ARRAY) {
+      expr = array.ArrayAsScalar();
+    }
     auto& subquery = downCast<SubqueryExpression>(*expr);
     const auto subquery_type = subquery.GetSubqueryType();
     if (subquery_type == SubqueryType::SCALAR ||
@@ -1731,28 +1736,37 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(function.FunctionName(), "() is a procedure"),
                     ERR_HINT("To call a procedure, use CALL."),
-                    CURSOR_POS(function.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(function.GetQueryLocation()));
   }
   if (is_window && definition.type != FunctionDefinition::Type::ScalarMacro) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("OVER specified, but ", function.FunctionName(),
               " is not a window function nor an aggregate function"),
-      CURSOR_POS(function.GetQueryLocation().CursorPosition()));
+      CURSOR_POS(function.GetQueryLocation()));
   }
   binder.Call(routine, function.node);
   auto& scope = binder.ScopeOf(routine);
   UnfoldedRoutine result{.function = &routine, .scope = scope};
   const bool probing = binder.global_binder_state->macro_type_probing != 0;
   const bool left = !probing && binder.LeavesBodyOf(definition);
-  if ((probing || left) && !is_window &&
-      IsExactType(ResultTypeOf(definition))) {
-    if (left) {
-      for (auto& argument : call.arguments) {
-        RecordUnused(*this, *argument, depth);
-      }
+  if (const auto declared = ResultTypeOf(definition);
+      (probing || left) && !is_window && IsExactType(declared)) {
+    if (probing) {
+      result.placeholder =
+        std::make_unique<BoundReferenceExpression>(declared, 0);
+      return result;
     }
-    result.probed = true;
+    const auto& orders = function.OrderBy();
+    if (function.Distinct() || function.Filter() ||
+        (orders && !orders->orders.empty())) {
+      ThrowNoModifiers(routine.header, function.GetQueryLocation());
+    }
+    for (auto& argument : call.arguments) {
+      RecordUnused(*this, *argument, depth);
+    }
+    result.placeholder = BoundParameterExpression::OfResult(
+      Identifier{routine.header.name}, declared);
     return result;
   }
 
@@ -1828,7 +1842,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("Window function macro bodies must contain exactly "
                             "one aggregate function"),
-                    CURSOR_POS(window->GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(window->GetQueryLocation()));
   }
 
   for (idx_t i = 0; use && i < positional_arguments.size(); i++) {
@@ -1893,7 +1907,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
         continue;
       }
       auto parsed = argument->Copy();
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       std::unique_ptr<Expression> bound;
       if (prebound_argument) {
         bound = std::move(prebound[i]);
@@ -1936,7 +1950,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
       std::unique_ptr<Expression> bound;
       auto parsed = argument->Copy();
       if (!scan.blocked && !scan.set_returning && parameter->second.shareable) {
-        ErrorData error;
+        std::unique_ptr<irs::pg::SqlErrorData> error;
         bound = BindChild(parsed, depth, error);
       }
       if (!bound) {
@@ -2033,8 +2047,8 @@ BindResult ExpressionBinder::BindMacro(
   const auto& routine = *unfolded.function;
   const auto& definition = routine.As<FunctionDefinition>();
   const auto declared = ResultTypeOf(definition);
-  if (unfolded.probed) {
-    return BindResult(std::make_unique<BoundReferenceExpression>(declared, 0));
+  if (unfolded.placeholder) {
+    return BindResult(std::move(unfolded.placeholder));
   }
   if (!unfolded.scope) {
     return Bind(expr, depth);

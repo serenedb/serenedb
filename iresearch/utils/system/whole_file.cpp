@@ -36,7 +36,11 @@ std::optional<std::string> ReadFile(const std::string& path) {
   if (fd < 0) {
     return std::nullopt;
   }
-  absl::Cleanup close_file = [&] { ::close(fd); };
+  absl::Cleanup close_file = [&] {
+    const int error = errno;
+    ::close(fd);
+    errno = error;
+  };
   std::string content;
   char buffer[16 * 1024];
   while (true) {

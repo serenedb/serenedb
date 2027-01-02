@@ -22,7 +22,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/compression/bitpack.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
@@ -49,7 +50,8 @@ void CheckWidth(uint32_t width) {
   static_assert(std::is_integral_v<T> && !std::is_same_v<T, bool>,
                 "Unsupported type for bitpacking");
   if (width > 8 * sizeof(T)) {
-    throw InternalException("Invalid bit width for bitpacking");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid bit width for bitpacking"));
   }
 }
 

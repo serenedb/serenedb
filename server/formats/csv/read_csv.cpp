@@ -18,6 +18,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/csv/reader/error.hpp"
@@ -51,55 +53,22 @@ void ReadCSVTableFunction::ReadCSVAddNamedParameters(
   // option the call leaves out is not passed
   table_function.GetSignature().WithTypedKwargs(
     "options", [](TypedKwargs& options) {
-      options.Add("sep", LogicalType::VARCHAR)
-        .Add("delim", LogicalType::VARCHAR)
-        .Add("separator", LogicalType::VARCHAR)
-        .Add("delimiter", LogicalType::VARCHAR)
-        .Add("null", LogicalType::ANY)
-        .Add("date_format", LogicalType::VARCHAR)
-        .Add("timestamp_format", LogicalType::VARCHAR)
-        .Add("quote", LogicalType::VARCHAR)
-        .Add("new_line", LogicalType::VARCHAR)
-        .Add("escape", LogicalType::VARCHAR)
-        .Add("nullstr", LogicalType::ANY)
-        .Add("columns", LogicalType::ANY)
+      for (const auto& option : CsvOptions()) {
+        if (option.uses & CsvOption::READ_CSV) {
+          options.Add(option.name, option.type == LogicalTypeId::LIST
+                                     ? LogicalType::LIST(LogicalType::VARCHAR)
+                                     : LogicalType{option.type});
+        }
+      }
+      options.Add("columns", LogicalType::ANY)
         .Add("auto_type_candidates", LogicalType::ANY)
-        .Add("header", LogicalType::BOOLEAN)
-        .Add("auto_detect", LogicalType::BOOLEAN)
-        .Add("sample_size", LogicalType::BIGINT)
         .Add("all_varchar", LogicalType::BOOLEAN)
-        .Add("dateformat", LogicalType::VARCHAR)
-        .Add("timestampformat", LogicalType::VARCHAR)
         .Add("normalize_names", LogicalType::BOOLEAN)
-        .Add("compression", LogicalType::VARCHAR)
-        .Add("skip", LogicalType::BIGINT)
-        .Add("max_line_size", LogicalType::BIGINT)
-        .Add("maximum_line_size", LogicalType::BIGINT)
-        .Add("ignore_errors", LogicalType::BOOLEAN)
-        .Add("store_rejects", LogicalType::BOOLEAN)
-        .Add("rejects_table", LogicalType::VARCHAR)
-        .Add("rejects_scan", LogicalType::VARCHAR)
-        .Add("rejects_limit", LogicalType::BIGINT)
-        .Add("rejects_line_size_limit", LogicalType::BIGINT)
-        .Add("force_not_null", LogicalType::LIST(LogicalType::VARCHAR))
-        .Add("force_null", LogicalType::LIST(LogicalType::VARCHAR))
-        .Add("escape_sequences", LogicalType::BOOLEAN)
-        .Add("buffer_size", LogicalType::BIGINT)
-        .Add("decimal_separator", LogicalType::VARCHAR)
-        .Add("parallel", LogicalType::BOOLEAN)
-        .Add("rendering", LogicalType::VARCHAR)
-        .Add("null_padding", LogicalType::BOOLEAN)
-        .Add("allow_quoted_nulls", LogicalType::BOOLEAN)
         .Add("column_types", LogicalType::ANY)
         .Add("dtypes", LogicalType::ANY)
         .Add("types", LogicalType::ANY)
         .Add("names", LogicalType::LIST(LogicalType::VARCHAR))
         .Add("column_names", LogicalType::LIST(LogicalType::VARCHAR))
-        .Add("comment", LogicalType::VARCHAR)
-        .Add("encoding", LogicalType::VARCHAR)
-        .Add("utf8_validation", LogicalType::VARCHAR)
-        .Add("strict_mode", LogicalType::BOOLEAN)
-        .Add("thousands", LogicalType::VARCHAR)
         .Add("files_to_sniff", LogicalType::BIGINT);
     });
 }
@@ -107,17 +76,13 @@ void ReadCSVTableFunction::ReadCSVAddNamedParameters(
 static void CSVReaderSerialize(Serializer& serializer,
                                const optional_ptr<FunctionData> bind_data_p,
                                const BoundTableFunction& function) {
-  throw NotImplementedException("CSVReaderSerialize not implemented");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("CSVReaderSerialize not implemented"));
 }
 
-static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
+static bool ColumnTypeWasSpecified(const CSVReaderOptions& options,
+                                   const MultiFileBindData& bind_data,
                                    idx_t idx) {
-  const auto* file_bind_data =
-    TableFunctionMultiFileData::FileBindData(bind_data);
-  if (!file_bind_data) {
-    return false;
-  }
-  auto& options = downCast<ReadCSVData>(*file_bind_data).options;
   if (options.columns_set) {
     return true;
   }
@@ -125,6 +90,39 @@ static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
     return idx < options.sql_type_list.size();
   }
   return options.DeclaresType(bind_data.names, idx);
+}
+
+static bool ReadsTextAsTheCastDoes(const CSVReaderOptions* options,
+                                   const MultiFileBindData& bind_data,
+                                   const BoundFunctionExpression& cast) {
+  if (BoundCastExpression::IsTryCast(cast)) {
+    return false;
+  }
+  const auto detected = BoundCastExpression::SourceType(cast).id();
+  const auto& target = cast.GetReturnType();
+  if (detected == LogicalTypeId::VARCHAR ||
+      (target.id() == LogicalTypeId::VARCHAR && !target.IsJSONType()) ||
+      BoundCastExpression::GetBoundCast(cast).IsNullCast()) {
+    return true;
+  }
+  const auto has_usual_format = [&] {
+    return options && !bind_data.file_options.union_by_name &&
+           options->dialect_options.date_format.at(detected).GetValue().Empty();
+  };
+  switch (detected) {
+    case LogicalTypeId::DATE:
+      return target.IsTimestamp() && has_usual_format();
+    case LogicalTypeId::TIMESTAMP:
+      return (target.IsTimestamp() || target.id() == LogicalTypeId::DATE ||
+              target.id() == LogicalTypeId::TIME) &&
+             has_usual_format();
+    case LogicalTypeId::DOUBLE:
+      return target.IsNumeric() && !target.IsIntegral();
+    default:
+      return (LogicalType::IsIntegral(detected) ||
+              detected == LogicalTypeId::BIGNUM) &&
+             (target.IsNumeric() || target.id() == LogicalTypeId::BIGNUM);
+  }
 }
 
 static bool PushdownProjectionExpression(
@@ -144,7 +142,12 @@ static bool PushdownProjectionExpression(
   if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
-  if (ColumnTypeWasSpecified(bind_data, idx)) {
+  const auto* file_bind_data =
+    TableFunctionMultiFileData::FileBindData(bind_data);
+  const auto* options =
+    file_bind_data ? &downCast<ReadCSVData>(*file_bind_data).options : nullptr;
+  if ((options && ColumnTypeWasSpecified(*options, bind_data, idx)) ||
+      !ReadsTextAsTheCastDoes(options, bind_data, cast)) {
     return false;
   }
   TableFunctionMultiFileWrapper::SetColumnType(bind_data, idx, target_type);
@@ -155,7 +158,7 @@ static std::unique_ptr<FunctionData> ReadCSVBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   for (auto option : {"store_rejects", "rejects_table", "rejects_scan"}) {
-    if (input.named_parameters.contains(Identifier(option))) {
+    if (input.named_parameters.contains(option)) {
       input.table_function.stability.reset();
     }
   }
@@ -191,7 +194,6 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions& set) {
 }
 
 void RegisterReadFunctions(BuiltinFunctions& builtins) {
-  CSVCopyFunction::RegisterFunction(builtins);
   ReadCSVTableFunction::RegisterFunction(builtins);
 }
 

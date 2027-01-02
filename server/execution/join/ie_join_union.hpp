@@ -97,20 +97,6 @@ struct IEJoinUnion {
   using WriteIds =
     absl::FunctionRef<void(idx_t row, const DataChunk& rows, Vector& ids)>;
 
-  // Comparison utilities
-  static bool IsStrictComparison(ExpressionType comparison) {
-    switch (comparison) {
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-        return true;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return false;
-      default:
-        throw InternalException("Unimplemented comparison type for IEJoin!");
-    }
-  }
-
   static void AppendKey(ExecutionContext& context, InterruptState& interrupt,
                         SortedTable& table, ExpressionExecutor& executor,
                         SortedTable& marked, const ChunkRange& range,

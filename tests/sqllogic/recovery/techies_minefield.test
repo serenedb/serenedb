@@ -1,0 +1,68 @@
+statement ok
+SET hba = 'host radiant techies 192.0.2.0 255.255.255.0 reject
+host dire pudge 2001:db8::/64 reject';
+
+statement error
+SET hba = 'host,local radiant techies all reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: multiple values specified for connection type
+
+
+statement error
+SET hba = 'host radiant techies 192.0.2.1,192.0.2.2 reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: multiple values specified for host address
+
+
+statement error
+SET hba = 'host radiant techies pit.example/24 reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: specifying both host name and CIDR mask is invalid: "pit.example/24"
+
+
+statement error
+SET hba = 'host radiant techies 2001:db8::/129 reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid CIDR mask in address "2001:db8::/129"
+
+
+statement error
+SET hba = 'host radiant techies 192.0.2.0';
+----
+db error: ERROR: invalid hba ruleset: line 1: end-of-line before netmask specification
+
+
+statement error
+SET hba = 'host radiant techies 192.0.2.0 255.255.255.0,255.255.0.0 reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: multiple values specified for netmask
+
+
+statement error
+SET hba = 'host radiant techies 192.0.2.0 255.255.322.0 reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid IP mask "255.255.322.0": Name or service not known
+
+
+statement error
+SET hba = 'host radiant techies 192.0.2.0 ffff:: reject';
+----
+db error: ERROR: invalid hba ruleset: line 1: IP address and mask do not match
+
+
+statement error
+SET hba = 'host radiant techies all reject,trust';
+----
+db error: ERROR: invalid hba ruleset: line 1: multiple values specified for authentication type
+
+
+query
+SELECT database, user_name, address, netmask, auth_method
+FROM pg_hba_file_rules WHERE line_number IS NOT NULL ORDER BY line_number;
+----
+database	user_name	address	netmask	auth_method
+{radiant}	{techies}	192.0.2.0	255.255.255.0	reject
+{dire}	{pudge}	2001:db8::	ffff:ffff:ffff:ffff::	reject
+
+statement ok
+RESET hba;

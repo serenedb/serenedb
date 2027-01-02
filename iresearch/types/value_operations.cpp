@@ -14,14 +14,14 @@
 #include <algorithm>
 #include <optional>
 #include <span>
+#include <string_view>
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
@@ -59,24 +59,19 @@ std::optional<int> CompareEach(std::span<const Value> left,
   return CompareAs(left.size(), right.size());
 }
 
-Value FromVariant(const Value& variant) {
-  const Vector vector(variant, count_t(1));
-  RecursiveUnifiedVectorFormat format;
-  Vector::RecursiveToUnifiedFormat(vector, format);
-  return VariantUtils::ConvertVariantToValue(UnifiedVariantVectorData(format),
-                                             0, 0);
+int CompareTexts(std::string_view left, std::string_view right) {
+  const auto order = left.compare(right);
+  return (order > 0) - (order < 0);
 }
 
 std::optional<int> CompareVariableSize(const Value& left, const Value& right) {
   switch (left.type().InternalType()) {
-    case PhysicalType::VARCHAR: {
-      const auto order =
-        StringValue::Get(left).compare(StringValue::Get(right));
-      return (order > 0) - (order < 0);
-    }
+    case PhysicalType::VARCHAR:
+      return CompareTexts(StringValue::Get(left), StringValue::Get(right));
     case PhysicalType::STRUCT:
       if (left.type().id() == LogicalTypeId::VARIANT) {
-        return CompareNullable(FromVariant(left), FromVariant(right));
+        return CompareTexts(VariantValue::GetKey(left),
+                            VariantValue::GetKey(right));
       }
       return CompareEach(StructValue::GetChildren(left),
                          StructValue::GetChildren(right));
@@ -87,7 +82,8 @@ std::optional<int> CompareVariableSize(const Value& left, const Value& right) {
       return CompareEach(ArrayValue::GetChildren(left),
                          ArrayValue::GetChildren(right));
     default:
-      throw InternalException("Unimplemented type for value comparison");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for value comparison"));
   }
 }
 
@@ -116,14 +112,16 @@ std::optional<int> Compare(const Value& left, const Value& right) {
 
 bool ValueOperations::Equals(const Value& left, const Value& right) {
   if (left.IsNull() || right.IsNull()) {
-    throw InternalException("Comparison on NULL values");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Comparison on NULL values"));
   }
   return Compare(left, right) == 0;
 }
 
 bool ValueOperations::GreaterThan(const Value& left, const Value& right) {
   if (left.IsNull() || right.IsNull()) {
-    throw InternalException("Comparison on NULL values");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Comparison on NULL values"));
   }
   return Compare(left, right) > 0;
 }

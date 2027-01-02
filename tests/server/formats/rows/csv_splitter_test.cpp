@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
@@ -26,7 +27,9 @@
 #include <cstdint>
 #include <limits>
 #include <random>
+#include <set>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -1969,6 +1972,11 @@ TEST_P(CsvSplitterTest, ReferenceSplitTransferAndSkip) {
   ASSERT_GT(coverage.unterminated, count / 100);
 }
 
+std::string DelimiterOf(const RowDialect& dialect) {
+  return std::string(1, dialect.delimiter) +
+         std::string(dialect.delimiter_tail, dialect.delimiter_size - 1);
+}
+
 struct ReferenceRow {
   idx_t start = 0;
   std::vector<std::tuple<idx_t, idx_t, bool>> fields;
@@ -1983,11 +1991,23 @@ bool ReferencePostgresRows(const RowDialect& dialect, const std::string& input,
   bool escaped_next = false;
   bool open = false;
   bool flagged = false;
+  bool in_comment = false;
   idx_t field_begin = 0;
   idx_t plain_cr = DConstants::INVALID_INDEX;
   ReferenceRow row;
+  const auto field_end = [&](idx_t at) {
+    return dialect.line_break == '\n' && plain_cr == at - 1 && at > 0 ? at - 1
+                                                                      : at;
+  };
   for (idx_t i = 0; i < input.size(); i++) {
     const char ch = input[i];
+    if (in_comment) {
+      if (ch == dialect.line_break) {
+        in_comment = false;
+        lines++;
+      }
+      continue;
+    }
     if (!open) {
       row = ReferenceRow();
       row.start = i;
@@ -2023,18 +2043,27 @@ bool ReferencePostgresRows(const RowDialect& dialect, const std::string& input,
     if (in_quotes) {
       continue;
     }
-    if (ch == dialect.delimiter) {
+    if (input.compare(i, dialect.delimiter_size, DelimiterOf(dialect)) == 0) {
       row.fields.emplace_back(field_begin, i, flagged);
+      i += dialect.delimiter_size - 1;
       field_begin = i + 1;
       flagged = false;
       continue;
     }
-    if (ch == dialect.line_break) {
-      idx_t end = i;
-      if (dialect.line_break == '\n' && plain_cr == i - 1 && i > 0) {
-        end--;
+    if (dialect.comment && ch == dialect.comment) {
+      const auto field =
+        std::string_view{input}.substr(field_begin, i - field_begin);
+      if (!row.fields.empty() ||
+          field.find_first_not_of(' ') != std::string_view::npos) {
+        row.fields.emplace_back(field_begin, field_end(i), flagged);
+        rows.push_back(row);
       }
-      row.fields.emplace_back(field_begin, end, flagged);
+      in_comment = true;
+      open = false;
+      continue;
+    }
+    if (ch == dialect.line_break) {
+      row.fields.emplace_back(field_begin, field_end(i), flagged);
       rows.push_back(row);
       lines++;
       open = false;
@@ -2055,17 +2084,22 @@ bool ReferencePostgresRows(const RowDialect& dialect, const std::string& input,
     rows.push_back(row);
     lines++;
   }
+  lines += in_comment;
   if (dialect.physical_lines) {
     lines = NumericCast<idx_t>(
               std::count(input.begin(), input.end(), dialect.line_break)) +
-            (open ? 1 : 0);
+            (open || in_comment ? 1 : 0);
   }
   return true;
 }
 
 std::string PostgresInput(std::mt19937_64& rng, const RowDialect& dialect) {
   std::string alphabet = std::string(2, dialect.delimiter) +
-                         std::string(2, dialect.line_break) + "\n\r ab";
+                         std::string(2, dialect.line_break) + "\n\r ab" +
+                         DelimiterOf(dialect).substr(1);
+  if (dialect.comment) {
+    alphabet += dialect.comment;
+  }
   if (dialect.quote) {
     alphabet += std::string(2, dialect.quote);
   }
@@ -2074,8 +2108,12 @@ std::string PostgresInput(std::mt19937_64& rng, const RowDialect& dialect) {
   }
   const idx_t size = rng() % 4 == 0 ? rng() % 300 : rng() % 70;
   std::string input;
-  for (idx_t i = 0; i < size; i++) {
-    input += alphabet[rng() % alphabet.size()];
+  while (input.size() < size) {
+    if (dialect.delimiter_size > 1 && rng() % 4 == 0) {
+      input += DelimiterOf(dialect);
+    } else {
+      input += alphabet[rng() % alphabet.size()];
+    }
   }
   return input;
 }
@@ -2148,7 +2186,8 @@ TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
                     rng, dialect, blocks * CSV_BLOCK_BYTES, ending);
                   const auto expected =
                     CountReference(FixedGrammar(grammar), input);
-                  for (const idx_t piece : {CSV_BLOCK_BYTES, input.size()}) {
+                  for (const idx_t piece :
+                       {CSV_BLOCK_BYTES, idx_t{input.size()}}) {
                     RowLexer lexer(RowDialect::DuckDB(grammar), 1,
                                    idx_t(1) << 20, false);
                     RowCursor cursor;
@@ -2156,7 +2195,7 @@ TEST_P(CsvSplitterTest, BlockBoundaryCounts) {
                     cursor.file_start = true;
                     std::vector<RowCount> rows;
                     for (idx_t end = piece; !cursor.invalid;
-                         end = std::min(end + piece, input.size())) {
+                         end = std::min<idx_t>(end + piece, input.size())) {
                       RowShapes shapes{rows, std::numeric_limits<idx_t>::max()};
                       lexer.CountRows(cursor, input.data(), 0, end,
                                       end == input.size(), shapes);
@@ -2332,6 +2371,19 @@ static void SplitLikeThePostgresRules(
       dialect = RowDialect::PostgresCsv(delimiter, quote,
                                         rng() % 2 ? quote : '\\', line_break);
     }
+    if (rng() % 2) {
+      const std::string_view tails[] = {"-", "|", "-|", "||", "-=-"};
+      const auto tail = tails[rng() % 5];
+      dialect.delimiter_size = tail.size() + 1;
+      std::copy(tail.begin(), tail.end(), dialect.delimiter_tail);
+      const auto whole = DelimiterOf(dialect);
+      dialect.distinct_delimiter =
+        std::set<char>(whole.begin(), whole.end()).size() == whole.size();
+    }
+    if (rng() % 2) {
+      dialect.comment = '#';
+      dialect.empty_space = true;
+    }
     const auto input = generate(rng, dialect);
     std::vector<ReferenceRow> expected;
     idx_t expected_lines = 0;
@@ -2346,7 +2398,8 @@ static void SplitLikeThePostgresRules(
     const idx_t piece = 64 * (1 + rng() % 3);
     bool ok = true;
     while (ok && cursor.pos < input.size()) {
-      const idx_t end = std::min<idx_t>(cursor.pos + piece, input.size());
+      const idx_t end =
+        std::min<idx_t>(cursor.pos + piece + lexer.Lookahead(), input.size());
       ok =
         lexer.Feed(cursor, input.data(), 0, end, end == input.size(), &fields);
     }
@@ -2361,7 +2414,8 @@ static void SplitLikeThePostgresRules(
     lexer.Start(counted, 0, true, check_arity);
     bool counted_ok = true;
     while (counted_ok && counted.pos < input.size()) {
-      const idx_t end = std::min<idx_t>(counted.pos + piece, input.size());
+      const idx_t end =
+        std::min<idx_t>(counted.pos + piece + lexer.Lookahead(), input.size());
       counted_ok =
         lexer.Feed(counted, input.data(), 0, end, end == input.size(), nullptr);
     }
@@ -2383,7 +2437,8 @@ static void SplitLikeThePostgresRules(
     }
     const std::string description =
       std::string("dialect text=") + std::to_string(dialect.backslash) +
-      " delimiter=" + std::to_string(int(dialect.delimiter)) +
+      " delimiter=" + absl::CEscape(DelimiterOf(dialect)) +
+      " comment=" + std::to_string(int(dialect.comment)) +
       " quote=" + std::to_string(int(dialect.quote)) +
       " escape=" + std::to_string(int(dialect.escape)) +
       " columns=" + std::to_string(columns) +
@@ -2435,7 +2490,7 @@ static void SplitLikeThePostgresRules(
                       std::to_string(std::get<2>(expected_field)) +
                       "]: " + description;
         }
-        begin = end + 1;
+        begin = end + dialect.delimiter_size;
       }
     }
     if (field != fields.end_count) {

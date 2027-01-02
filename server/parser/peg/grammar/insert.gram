@@ -1,4 +1,4 @@
-InsertStatement <- WithClause? 'INSERT' OrAction? 'INTO' InsertTarget ByNameOrPosition? InsertColumnList? OverridingClause? InsertValues OnConflictClause? ReturningClause?
+InsertStatement <- WithClause? 'INSERT' OrAction? 'INTO' InsertTarget ByNameOrPosition? ParenthesizedColumnList? OverridingClause? InsertValues OnConflictClause? ReturningClause?
 
 OrAction <- InsertOrReplace / InsertOrIgnore
 InsertOrReplace <- 'OR' 'REPLACE'
@@ -11,9 +11,6 @@ InsertByPosition <- 'POSITION'
 
 InsertTarget <- BaseTableName InsertAlias?
 InsertAlias <- 'AS' Identifier
-
-ColumnList <- List(ColId)
-InsertColumnList <- Parens(ColumnList)
 
 OverridingClause <- 'OVERRIDING' OverridingKind 'VALUE'
 OverridingKind <- OverridingSystem / OverridingUser
@@ -36,4 +33,8 @@ OnConflictAction <- OnConflictUpdate / OnConflictNothing
 OnConflictUpdate <- 'DO' 'UPDATE' 'SET' UpdateSetClauseList WhereClause?
 OnConflictNothing <- 'DO' 'NOTHING'
 
-ReturningClause <- 'RETURNING' TargetList
+ReturningClause <- 'RETURNING' ReturningNames? TargetList
+ReturningNames <- 'WITH' Parens(List(ReturningName))
+ReturningName <- OldRowName / NewRowName
+OldRowName <- 'OLD' 'AS' ColId
+NewRowName <- 'NEW' 'AS' ColId

@@ -12,7 +12,9 @@
 #include "server/execution/expression/state.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -59,9 +61,12 @@ void ExpressionState::InterruptCheck() {
 
 ClientContext& ExpressionState::GetContext() {
   if (!HasContext()) {
-    throw BinderException(
-      "Cannot use %s in this context",
-      (downCast<BoundFunctionExpression>(expr)).Function().GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot use ",
+              SQLQuotedIdentifier::ToString(
+                downCast<BoundFunctionExpression>(expr).Function().GetName()),
+              " in this context"));
   }
   return root.executor->GetContext();
 }

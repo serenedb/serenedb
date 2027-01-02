@@ -19,6 +19,8 @@ import DocCallout from "@site/src/components/DocCallout";
 
 SereneDB works with Apache Iceberg tables in two ways. `iceberg_scan` reads a single table from the path of its metadata file. An [Iceberg REST catalog](https://iceberg.apache.org/rest-catalog-spec/) attached with [`CREATE SERVER`](../../reference/sql/statements/create-server.md) gives you all tables of the catalog as schemas and tables, for reading and writing.
 
+On tables partitioned by a `REAL` or `DOUBLE` column, a single `DELETE` can remove matching rows from both the `NaN` partition and other partitions. Iceberg partition summaries record `NaN` in `contains_nan` and leave it out of the lower and upper bounds.
+
 ## Read one table with iceberg_scan
 
 <a id="credentials"></a>
@@ -42,6 +44,8 @@ ERROR:  Failed to read iceberg table. No version was provided and no version-hin
 ```
 
 To read a table that was copied or moved after it was written, pass `allow_moved_paths = true`. Its files are then found by their place in the table: `orders/metadata/v2.metadata.json` selects that snapshot and reads its files under `orders/`. The same holds for a metadata file directly in `orders/`, and for one in the directory the table's `write.metadata.path` names inside `orders/`. A file recorded outside the table's location is looked up by its last `data/` or `metadata/` directory; one with neither fails the scan with `Could not create full path from Iceberg Path (…) and the relative path (…)`.
+
+If `iceberg_partition_stats` reports that a manifest `references 'partition_spec_id' 0 which doesn't exist`, the table metadata lacks the partition specification of that manifest. Check that the metadata and the manifest list belong to the same snapshot.
 
 ### Save a scan plan for a copied table
 

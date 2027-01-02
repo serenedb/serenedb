@@ -229,6 +229,18 @@ async def test_other_statements_run_while_a_cursor_is_open(conn):
 
 
 @pytest.mark.asyncio
+async def test_a_cursor_skips_rows(conn):
+    async with conn.transaction():
+        cursor = await conn.cursor("SELECT i::int4 AS i FROM generate_series(1, $1) g(i)", 20)
+        assert await cursor.forward(5) == 5
+        assert [record["i"] for record in await cursor.fetch(3)] == [6, 7, 8]
+        assert await cursor.forward(2) == 2
+        assert (await cursor.fetchrow())["i"] == 11
+        assert await cursor.forward(100) == 9
+        assert await cursor.fetch(1) == []
+
+
+@pytest.mark.asyncio
 async def test_fixed_size_array_parameter_of_the_wrong_length(conn):
     with pytest.raises(asyncpg.exceptions.InvalidBinaryRepresentationError):
         await conn.fetchval("SELECT $1::FLOAT[3]", [1.0, 2.0])
@@ -291,3 +303,49 @@ async def test_a_result_whose_type_depends_on_a_value_is_read_as_text(conn):
         7,
         "2024-01-01 22:00:00+00",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change, columns",
+    [
+        ("COPY ({}) TO '{}' (FORMAT parquet)", 0),
+        ("INSERT INTO read_ids {}", 0),
+        ("INSERT INTO read_ids {} RETURNING id", 1),
+        ("CREATE TABLE read_copy AS {}", 0),
+        ("DELETE FROM read_ids USING ({}) r WHERE r.id = read_ids.id", 0),
+        ("UPDATE read_ids SET id = r.id FROM ({}) r WHERE r.id = read_ids.id", 0),
+    ],
+    ids=["copy", "insert", "returning", "create", "delete", "update"],
+)
+async def test_a_change_that_waits_for_a_value_says_whether_it_returns_rows(
+    conn, tmp_path, change, columns
+):
+    source = tmp_path / "in.parquet"
+    await conn.execute("CREATE TEMP TABLE read_ids (id INT8)")
+    await conn.execute(
+        f"COPY (SELECT i::INT8 AS id FROM range(3) t(i)) TO '{source}' (FORMAT parquet)"
+    )
+
+    def sql(prefix, file):
+        query = f"SELECT id FROM read_parquet({file})"
+        return prefix + change.format(query, tmp_path / "out.parquet")
+
+    plan = [tuple(r) for r in await conn.fetch(sql("EXPLAIN ", f"'{source}'"))]
+    statement = await conn.prepare(sql("EXPLAIN ", "$1"))
+    assert len(statement.get_attributes()) == 1
+    assert [tuple(r) for r in await statement.fetch(str(source))] == plan
+
+    transaction = conn.transaction()
+    await transaction.start()
+    statement = await conn.prepare(sql("EXPLAIN ANALYZE ", "$1"))
+    assert len(statement.get_attributes()) == 1
+    assert await statement.fetch(str(source))
+    await transaction.rollback()
+
+    transaction = conn.transaction()
+    await transaction.start()
+    statement = await conn.prepare(sql("", "$1"))
+    assert len(statement.get_attributes()) == columns
+    assert len(await statement.fetch(str(source))) == 3 * columns
+    await transaction.rollback()

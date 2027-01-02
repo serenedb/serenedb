@@ -24,11 +24,11 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/text/civil_date.hpp"
+#include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/windows.hpp"
@@ -53,6 +53,41 @@ static bool DateTookEra(const char* str, idx_t pos) {
                                   Date::TryParseEra(str + pos - 2, 2, bc)));
 }
 
+static bool TryConvertUsualForm(const char* str, idx_t len, timestamp_t& result,
+                                bool use_offset, bool& has_offset) {
+  static constexpr idx_t SECONDS_END = 19;
+  idx_t end = SECONDS_END;
+  if (end < len && str[end] == '.') {
+    do {
+      end++;
+    } while (end < len && absl::ascii_isdigit(str[end]));
+  }
+  if (len < end ||
+      (len > end && str[end] != 'Z' && str[end] != '+' && str[end] != '-')) {
+    return false;
+  }
+  if (!FastTimestamp(str, end, result)) {
+    return false;
+  }
+  if (end == len) {
+    return true;
+  }
+  int32_t offset = 0;
+  if (str[end] == 'Z') {
+    end++;
+  } else if (!Timestamp::TryParseUTCOffset(str, end, len, offset)) {
+    return false;
+  }
+  if (end != len) {
+    return false;
+  }
+  has_offset = true;
+  if (use_offset) {
+    result.value -= offset * Interval::MICROS_PER_SEC;
+  }
+  return true;
+}
+
 // timestamp/datetime uses 64 bits, high 32 bits for date and low 32 bits for
 // time string format is YYYY-MM-DDThh:mm:ssZ T may be a space Z is optional ISO
 // 8601
@@ -70,6 +105,8 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
   }
   if (time_of_day) {
     *time_of_day = dtime_t(0);
+  } else if (TryConvertUsualForm(str, len, result, use_offset, has_offset)) {
+    return TimestampCastResult::SUCCESS;
   }
   bool bc = false;
   const bool cut_era = Date::TryCutEra(str, len, bc);
@@ -140,7 +177,7 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
     *time_of_day = time;
   }
   if (pos < len) {
-    int hh, mm, ss;
+    int32_t offset;
     auto zone_pos = pos;
     while (zone_pos < len && str[zone_pos] == ' ') {
       zone_pos++;
@@ -156,12 +193,10 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
       // skip a "Z" at the end (as per the ISO8601 specs)
       pos = zone_pos + 1;
       has_offset = true;
-    } else if ((!spaced || sign) && Timestamp::TryParseUTCOffset(
-                                      str, zone_pos, len, hh, mm, ss, false)) {
+    } else if ((!spaced || sign) &&
+               Timestamp::TryParseUTCOffset(str, zone_pos, len, offset)) {
       pos = zone_pos;
-      const int64_t delta = hh * Interval::MICROS_PER_HOUR +
-                            mm * Interval::MICROS_PER_MINUTE +
-                            ss * Interval::MICROS_PER_SEC;
+      const int64_t delta = offset * Interval::MICROS_PER_SEC;
       if (use_offset &&
           !TrySubtractOperator::Operation(result.value, delta, result.value)) {
         return TimestampCastResult::ERROR_RANGE;
@@ -253,8 +288,8 @@ std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
                       "to handle non-UTC timestamps.");
 }
 
-static bool TryParsePostgresUTCOffset(const char* str, idx_t& pos, idx_t len,
-                                      int& hh, int& mm, int& ss) {
+bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
+                                  int32_t& offset_secs) {
   idx_t curpos = pos;
   if (curpos >= len || (str[curpos] != '+' && str[curpos] != '-')) {
     return false;
@@ -295,98 +330,10 @@ static bool TryParsePostgresUTCOffset(const char* str, idx_t& pos, idx_t len,
   if (hours > 15 || minutes >= 60 || seconds >= 60) {
     return false;
   }
-  hh = sign * hours;
-  mm = sign * minutes;
-  ss = sign * seconds;
+  offset_secs = sign * ((hours * Interval::MINS_PER_HOUR + minutes) *
+                          Interval::SECS_PER_MINUTE +
+                        seconds);
   pos = curpos;
-  return true;
-}
-
-bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
-                                  int& hh, int& mm, int& ss, bool strict) {
-  hh = 0;
-  mm = 0;
-  ss = 0;
-  if (!strict) {
-    return TryParsePostgresUTCOffset(str, pos, len, hh, mm, ss);
-  }
-  idx_t curpos = pos;
-  // parse the next 3 characters
-  if (curpos + 3 > len) {
-    // no characters left to parse
-    return false;
-  }
-  char sign_char = str[curpos];
-  if (sign_char != '+' && sign_char != '-') {
-    // expected either + or -
-    return false;
-  }
-  curpos++;
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected H
-    return false;
-  }
-  hh = (str[curpos++] - '0');
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected HH
-    return false;
-  }
-  hh = hh * 10 + +(str[curpos++] - '0');
-  if (sign_char == '-') {
-    hh = -hh;
-  }
-
-  // optional minute specifier: expected either "MM" or ":MM"
-  if (curpos >= len) {
-    // done, nothing left
-    pos = curpos;
-    return true;
-  }
-  const bool colons_used = (str[curpos] == ':');
-  if (colons_used) {
-    curpos++;
-  }
-  if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
-    // no MM specifier
-    pos = curpos;
-    return colons_used ? false : true;
-  }
-  // we have an MM specifier: parse it
-  mm = (str[curpos++] - '0');
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected MM
-    return false;
-  }
-  mm = mm * 10 + +(str[curpos++] - '0');
-  if (sign_char == '-') {
-    mm = -mm;
-  }
-
-  // optional seconds specifier: must be ":SS"
-  if (curpos >= len || !colons_used || (str[curpos] != ':')) {
-    // done, nothing left
-    pos = curpos;
-    return true;
-  }
-  // Skip colon and read seconds
-  curpos++;
-  if (curpos + 2 > len || !absl::ascii_isdigit(str[curpos])) {
-    // no SS specifier
-    pos = curpos;
-    return colons_used ? false : true;
-  }
-  // we have an SS specifier: parse it
-  ss = (str[curpos++] - '0');
-  if (!absl::ascii_isdigit(str[curpos])) {
-    // expected SS
-    return false;
-  }
-  ss = ss * 10 + +(str[curpos++] - '0');
-  if (sign_char == '-') {
-    ss = -ss;
-  }
-  pos = curpos;
-
   return true;
 }
 
@@ -402,7 +349,8 @@ std::string Timestamp::ToString(timestamp_t timestamp) {
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
   const char* type) {
-  throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
@@ -419,13 +367,15 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
-  throw ConversionException("Date and time not in timestamp range");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Date and time not in timestamp range"));
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
                         dtime_t& out_time) {
   if (!timestamp.IsFinite()) [[unlikely]] {
-    throw ConversionException("Date out of range in timestamp conversion");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range in timestamp conversion"));
   }
   int64_t days = 0;
   SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
@@ -454,8 +404,9 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
-  throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)",
-                            unit);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
 }
 
 int64_t Timestamp::GetEpochMs(timestamp_t timestamp) {

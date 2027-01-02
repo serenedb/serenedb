@@ -1,3 +1,4 @@
+
 statement ok
 CREATE TABLE offsets_test (id INTEGER PRIMARY KEY, title VARCHAR, body VARCHAR, wordcount INTEGER);
 
@@ -547,7 +548,7 @@ ORDER BY BM25(offsets_test_idx.tableoid) DESC, id LIMIT 3;
 QUERY PLAN
 PROJECTION (est=1) Projections: id, bo, pos
   TOP_N (est=1) Top: 3; Order By: sdb_inverted_index_score DESC, id ASC
-    IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score >= ?); Score: bm25(k1=1.2, b=0.75); Offsets: body; Projections: id, sdb_inverted_index_offsets$body, sdb_inverted_index_score
+    IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score >= ?); Score: bm25(k1=1.2, b=0.75); Offsets: body; Projections: id, sdb_inverted_index_score, sdb_inverted_index_offsets$body
       Index Filter:
         Term {Field: body(string); Value: fox}
 
@@ -563,7 +564,7 @@ ORDER BY BM25(offsets_test_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: id, bo, pos
-  IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Offsets: body; Projections: id, sdb_inverted_index_offsets$body, sdb_inverted_index_score
+  IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Offsets: body; Projections: id, sdb_inverted_index_score, sdb_inverted_index_offsets$body
     Index Filter:
       Term {Field: body(string); Value: fox}
 
@@ -1186,3 +1187,26 @@ DROP TABLE ngram_docs;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ngram_offs;
+
+
+# Without an index, too, every term of the query counts by itself, also under an AND of two ranges or of a prefix and a similar word.
+statement ok
+CREATE TEXT SEARCH DICTIONARY offsets_words AS split_text(case := 'lower') WITH (frequency, position, offset);
+
+
+query
+SELECT ts_offsets('offsets_words', 'abc xyz', ts_gt('m') && ts_lt('b')) AS ranges, ts_offsets('offsets_words', 'abc xyz', ts_gt('a') && ts_lt('ac')) AS overlapping, ts_offsets('offsets_words', 'abc xyz', to_tsquery('{m TO *] AND [* TO b}')) AS parsed;
+----
+ranges	overlapping	parsed
+{0,3,4,7}	{0,3,4,7}	{0,3,4,7}
+
+
+query
+SELECT ts_offsets('offsets_words', 'abc xbd', ts_starts_with('ab') && ts_levenshtein('abd', 1)) AS prefix_and_similar, ts_highlight('abc xyz', ts_offsets('offsets_words', 'abc xyz', ts_gt('m') && ts_lt('b'))) AS highlighted;
+----
+prefix_and_similar	highlighted
+{0,3,4,7}	<b>abc xyz</b>
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY offsets_words;

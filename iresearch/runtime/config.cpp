@@ -47,6 +47,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -159,8 +160,10 @@ void RuntimeConfig::SetOption(const ConfigurationOption& option,
   auto input = value.DefaultCastAs(option.type);
   if (!option.IsGeneric()) {
     absl::MutexLock lock{_set_mutex};
-    if (!option.reset_global && !_start_values.contains(option.index)) {
-      _start_values.emplace(option.index, CustomStart(option));
+    if (!option.reset_global) {
+      irs::containers::FindOrMake(_start_values, option.index, [&] {
+        return std::pair{option.index, CustomStart(option)};
+      });
     }
     option.set_global(*this, input);
     return;

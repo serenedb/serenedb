@@ -52,10 +52,13 @@ using Expressions = std::vector<std::unique_ptr<Expression>>;
 
 constexpr std::string_view kSchemaPrefix = "pg_catalog.";
 constexpr std::string_view kElement = "x";
+constexpr std::string_view kByCodePoint[]{
+  "",          "binary",          "c",     "default",
+  "pg_c_utf8", "pg_unicode_fast", "posix", "ucs_basic",
+};
 
 bool IsBinary(std::string_view collation) {
-  return collation.empty() || collation == "binary" || collation == "c" ||
-         collation == "posix" || collation == "default";
+  return absl::c_linear_search(kByCodePoint, collation);
 }
 
 const CollationDefinition& FindCollation(ClientContext& context,
@@ -117,27 +120,28 @@ std::vector<std::string> FunctionsOfText(ClientContext& context,
 std::vector<std::string> FunctionsOf(ClientContext& context,
                                      const LogicalType& type,
                                      CollationType use) {
-  auto functions = [&] -> std::vector<std::string> {
-    switch (type.id()) {
-      case LogicalTypeId::VARCHAR:
-        return FunctionsOfText(context, type, use);
-      case LogicalTypeId::TIME_TZ:
-        return {"timetz_byte_comparable"};
-      case LogicalTypeId::BIT:
-        return {"bitstring_byte_comparable"};
-      case LogicalTypeId::INTERVAL:
-        if (use == CollationType::SORT_KEY_COLLATIONS) {
-          return {};
-        }
-        return {"normalized_interval"};
-      case LogicalTypeId::VARIANT:
-        return {"variant_comparator"};
-      default:
+  if (type.id() == LogicalTypeId::VARCHAR) {
+    return FunctionsOfText(context, type, use);
+  }
+  if (type.id() == LogicalTypeId::VARIANT) {
+    return {"variant_comparator"};
+  }
+  if (use == CollationType::EQUALITY_COLLATIONS) {
+    return {};
+  }
+  switch (type.id()) {
+    case LogicalTypeId::TIME_TZ:
+      return {"timetz_byte_comparable"};
+    case LogicalTypeId::BIT:
+      return {"bitstring_byte_comparable"};
+    case LogicalTypeId::INTERVAL:
+      if (use == CollationType::SORT_KEY_COLLATIONS) {
         return {};
-    }
-  }();
-  return functions.empty() ? GetInetCollationFunctions(context, type, use)
-                           : std::move(functions);
+      }
+      return {"normalized_interval"};
+    default:
+      return GetInetCollationFunctions(context, type, use);
+  }
 }
 
 template<typename... Arguments>

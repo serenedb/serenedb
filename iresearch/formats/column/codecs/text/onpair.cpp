@@ -47,6 +47,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -424,9 +425,9 @@ void Table::Corrupted() { ThrowCorrupted("text", "entry is inconsistent"); }
 Codec::Codec() : _lengths{std::make_unique<std::array<uint16_t, 65536>>()} {}
 
 void Codec::Reset() {
-  _ids.clear();
+  containers::EmptyFor(_ids, _ids.size());
   _tokens.clear();
-  _pairs.clear();
+  containers::EmptyFor(_pairs, _pairs.size());
   _lengths->fill(0);
   for (uint32_t b = 0; b < kSingles; ++b) {
     const auto byte = static_cast<char>(b);
@@ -496,18 +497,16 @@ void Codec::Train(std::span<const duckdb::string_t> entries, uint64_t raw) {
         }
         const auto pair_len = prev.len + cur.len;
         if (pair_len <= kMaxToken) {
-          const auto key = PairKey(prev.id, cur.id);
-          auto& count = _pairs[key];
-          SDB_ASSERT(count < std::numeric_limits<uint8_t>::max());
-          ++count;
-          if (count >= ctrl.Threshold()) {
+          const auto pair = _pairs.try_emplace(PairKey(prev.id, cur.id)).first;
+          SDB_ASSERT(pair->second < std::numeric_limits<uint8_t>::max());
+          if (++pair->second >= ctrl.Threshold()) {
             const auto id = Insert({data + pos - prev.len, pair_len});
             if (_tokens.size() == cap) {
               stop = true;
               break;
             }
             ctrl.Created();
-            _pairs.erase(key);
+            _pairs.erase(pair);
             prev = {id, pair_len};
             pos += cur.len;
             continue;
@@ -532,11 +531,9 @@ void Codec::Finalize() {
     sorted.emplace_back(std::move(_tokens[t]));
   }
   _tokens = std::move(sorted);
-  _ids.clear();
   for (uint32_t id = 0; id < _tokens.size(); ++id) {
-    _ids.try_emplace(_tokens[id], id);
+    _ids[_tokens[id]] = id;
   }
-  _pairs.clear();
   _bits =
     static_cast<uint8_t>(std::max<int>(1, std::bit_width(_tokens.size() - 1)));
   const auto n = static_cast<uint32_t>(_tokens.size());

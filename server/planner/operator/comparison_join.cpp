@@ -15,7 +15,8 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/expression/comparison.hpp"
 
 namespace duckdb {
@@ -60,7 +61,8 @@ bool LogicalComparisonJoin::HasEquality(idx_t& range_count) const {
         case ExpressionType::COMPARE_DISTINCT_FROM:
           break;
         default:
-          throw NotImplementedException("Unimplemented comparison join");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unimplemented comparison join"));
       }
     }
   }
@@ -74,34 +76,6 @@ bool LogicalComparisonJoin::HasArbitraryConditions() const {
     }
   }
   return false;
-}
-
-static bool MarkJoinTypesMatch(const LogicalType& left,
-                               const LogicalType& right) {
-  if (left != right) {
-    return false;
-  }
-  std::vector<std::string_view> collations;
-  TypeVisitor::Contains(left, [&](const LogicalType& type) {
-    if (type.id() == LogicalTypeId::VARCHAR) {
-      collations.push_back(StringType::GetCollation(type));
-    }
-    return false;
-  });
-  idx_t index = 0;
-  const auto mismatch =
-    TypeVisitor::Contains(right, [&](const LogicalType& type) {
-      if (type.id() != LogicalTypeId::VARCHAR) {
-        return false;
-      }
-      if (index >= collations.size()) {
-        return true;
-      }
-      const auto& collation = collations[index];
-      index++;
-      return collation != StringType::GetCollation(type);
-    });
-  return !mismatch && index == collations.size();
 }
 
 bool LogicalComparisonJoin::TryGetMarkJoinGroupTypes(
@@ -122,8 +96,8 @@ bool LogicalComparisonJoin::TryGetMarkJoinGroupTypes(
     if (i + 1 < conditions.size()) {
       if (condition.GetComparisonType() !=
             ExpressionType::COMPARE_NOT_DISTINCT_FROM ||
-          !MarkJoinTypesMatch(condition.GetLHS().GetReturnType(),
-                              condition.GetRHS().GetReturnType())) {
+          !condition.GetLHS().GetReturnType().EqualsIncludingCollation(
+            condition.GetRHS().GetReturnType())) {
         return false;
       }
       result.push_back(condition.GetLHS().GetReturnType());

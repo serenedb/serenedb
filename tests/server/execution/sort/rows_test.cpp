@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -57,7 +58,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -707,14 +708,24 @@ class SortTest : public ::testing::Test {
                  const std::vector<duckdb::idx_t>& projection, size_t threads,
                  duckdb::optional_idx batch_size = {},
                  const std::optional<duckdb::SortTop>& top = {}) {
+    CheckCollected(
+      SortTable(table, orders, projection, threads, batch_size, top), table,
+      orders, projection, threads, top);
+  }
+
+  void CheckCollected(const Sorted& sorted, const Table& table,
+                      const std::vector<Order>& orders,
+                      const std::vector<duckdb::idx_t>& projection,
+                      size_t threads,
+                      const std::optional<duckdb::SortTop>& top = {}) {
     auto& context = *_connection.context;
-    const auto sorted =
-      SortTable(table, orders, projection, threads, batch_size, top);
     const auto& sort = *sorted.sort;
+    std::latch started{static_cast<std::ptrdiff_t>(threads)};
     OnThreads(threads, [&](size_t, duckdb::ExecutionContext& execution) {
       duckdb::InterruptState interrupt;
       auto local = sort.GetLocalSourceState(execution, *sorted.source);
       duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
+      started.arrive_and_wait();
       sort.MaterializeColumnData(execution, input);
     });
     duckdb::InterruptState interrupt;
@@ -819,7 +830,7 @@ class SortTest : public ::testing::Test {
     duckdb::OperatorSinkInput input{*sink, *local, interrupt};
     sort->Sink(execution, *known.chunks[0], input);
     EXPECT_THROW(sort->Sink(execution, *table.chunks[0], input),
-                 duckdb::InvalidInputException);
+                 irs::DataCorrupted);
   }
 
   duckdb::Connection _connection;
@@ -1096,6 +1107,21 @@ TEST_F(SortTest, ThreadsThatJoinLateFindRoom) {
   }
 }
 
+TEST_F(SortTest, ThreadsThatCollectLeaveRoomForEachOther) {
+  constexpr size_t kSinks = 2;
+  constexpr size_t kCollectors = 16;
+  Run("SET threads = 16");
+  Run("SET memory_limit = '16MB'");
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const size_t chunks : {16, 18, 20}) {
+    SCOPED_TRACE(chunks);
+    const auto table = LongTexts(chunks);
+    CheckCollected(SortTable(table, orders, {0, 1, 2}, kSinks), table, orders,
+                   {0, 1, 2}, kCollectors);
+  }
+}
+
 TEST_F(SortTest, BlocksThatLeaveMemoryForASortCountForItsQuery) {
   constexpr size_t kMiB = size_t{1} << 20;
   constexpr size_t kBlocks = 70;
@@ -1146,14 +1172,14 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   auto longer = range;
   ++longer.size;
   EXPECT_THROW(file->Read(context, longer, read.data(), compressed),
-               duckdb::IOException);
+               irs::DataCorrupted);
   {
     std::fstream damaged{path, std::ios::in | std::ios::out | std::ios::binary};
     damaged.seekp(static_cast<std::streamoff>(range.offset));
     damaged << std::string(range.stored_size, 'x');
   }
   EXPECT_THROW(file->Read(context, range, read.data(), compressed),
-               duckdb::IOException);
+               irs::DataCorrupted);
 }
 
 TEST(TemporaryCompressionTest, PagesOfEveryCodecAreReadBack) {

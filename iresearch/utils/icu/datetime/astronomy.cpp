@@ -43,7 +43,7 @@ static constexpr double MOON_I = 5.145366 * DEGREES;
 
 //! Reduces an angle to a single turn
 static double Normalize(double value, double range) {
-  return value - range * FloorDiv::Divide(value, range);
+  return value - range * std::floor(value / range);
 }
 static double Norm2PI(double angle) { return Normalize(angle, PI2); }
 static double NormPI(double angle) {

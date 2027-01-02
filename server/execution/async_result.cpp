@@ -16,6 +16,8 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
@@ -96,8 +98,10 @@ AsyncResult::AsyncResult(SourceResultType t)
 
 AsyncResult::AsyncResult(AsyncResultType t) : result_type(t) {
   if (result_type == AsyncResultType::BLOCKED) {
-    throw InternalException(
-      "AsyncResult constructed with a BLOCKED state, do provide AsyncTasks");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "AsyncResult constructed with a BLOCKED state, do provide AsyncTasks"));
   }
 }
 
@@ -107,8 +111,9 @@ AsyncResult::AsyncResult(std::vector<std::unique_ptr<AsyncTask>>&& tasks,
     pool_type(pool_type_p),
     async_tasks(std::move(tasks)) {
   if (async_tasks.empty()) {
-    throw InternalException(
-      "AsyncResult constructed from empty vector of tasks");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("AsyncResult constructed from empty vector of tasks"));
   }
 }
 
@@ -121,13 +126,15 @@ AsyncResult& AsyncResult::operator=(duckdb::SourceResultType t) {
 void AsyncResult::ScheduleTasks(InterruptState& interrupt_state,
                                 Executor& executor) {
   if (result_type != AsyncResultType::BLOCKED) {
-    throw InternalException(
-      "AsyncResult::ScheduleTasks called on non BLOCKED AsyncResult");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("AsyncResult::ScheduleTasks called on non BLOCKED AsyncResult"));
   }
 
   if (async_tasks.empty()) {
-    throw InternalException(
-      "AsyncResult::ScheduleTasks called with no available tasks");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("AsyncResult::ScheduleTasks called with no available tasks"));
   }
 
   const auto target_pool = pool_type == TaskSchedulerType::ASYNC
@@ -152,14 +159,15 @@ void AsyncResult::ScheduleTasks(InterruptState& interrupt_state,
 
 void AsyncResult::ExecuteTasksSynchronously() {
   if (result_type != AsyncResultType::BLOCKED) {
-    throw InternalException(
-      "AsyncResult::ExecuteTasksSynchronously called on non BLOCKED "
-      "AsyncResult");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("AsyncResult::ExecuteTasksSynchronously called on "
+                            "non BLOCKED AsyncResult"));
   }
 
   if (async_tasks.empty()) {
-    throw InternalException(
-      "AsyncResult::ExecuteTasksSynchronously called with no available tasks");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("AsyncResult::ExecuteTasksSynchronously called "
+                            "with no available tasks"));
   }
 
   for (auto& async_task : async_tasks) {
@@ -196,9 +204,10 @@ SourceResultType AsyncResult::GetSourceResultType(AsyncResultType type,
     case AsyncResultType::FINISHED:
       return SourceResultType::FINISHED;
     default:
-      throw InternalException(
-        "Unexpected AsyncResultType %s in GetSourceResultType",
-        magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected AsyncResultType ", magic_enum::enum_name(type),
+                " in GetSourceResultType"));
   }
 }
 
@@ -211,7 +220,8 @@ AsyncResultType AsyncResult::GetAsyncResultType(SourceResultType s) {
     case SourceResultType::BLOCKED:
       return AsyncResultType::BLOCKED;
   }
-  throw InternalException("GetAsyncResultType has an unexpected input");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("GetAsyncResultType has an unexpected input"));
 }
 
 bool AsyncResult::HasTasks() const {
@@ -233,8 +243,10 @@ AsyncResultsExecutionMode AsyncResult::ConvertToAsyncResultExecutionMode(
     case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
       return AsyncResultsExecutionMode::SYNCHRONOUS;
   }
-  throw InternalException(
-    "ConvertToAsyncResultExecutionMode passed an unexpected execution_mode");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "ConvertToAsyncResultExecutionMode passed an unexpected execution_mode"));
 }
 
 }  // namespace duckdb

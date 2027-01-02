@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -129,7 +130,7 @@ TEST(StringUtilTest, SplitOutsideNestedParentheses) {
   for (const auto* invalid :
        {"(", ")", "aa(bb", "aa)bb", "(aa)bb)", "(aa(bb)"}) {
     EXPECT_THROW(StringUtil::SplitWithParentheses(invalid),
-                 duckdb::InvalidInputException)
+                 irs::InvalidTextRepresentation)
       << invalid;
   }
 }
@@ -214,7 +215,7 @@ TEST(StringUtilTest, JsonReplacesEachMaximalInvalidUtf8Subpart) {
   EXPECT_TRUE(json_map["code"] == "18446744073709551616.000000");
 
   EXPECT_THROW(StringUtil::ParseJSONMap("{\"message\": \"cut \xE9"),
-               duckdb::SerializationException);
+               irs::InvalidTextRepresentation);
   EXPECT_TRUE(
     StringUtil::ParseJSONMap("{\"message\": \"cut \xE9", true).empty());
 }

@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE type_labels(
+    id INTEGER,
+    details STRUCT("a field with spaces" INTEGER, "q""uoted" VARCHAR[], steps SMALLINT[3]),
+    amounts MAP(VARCHAR, STRUCT(items INTEGER[], prices DECIMAL(18,3)[])),
+    flags UNION(n INTEGER, wrapped MAP(VARCHAR, INTEGER[]))
+);
+
+onlyif duckdb
+query
+SELECT name AS column_name, type AS data_type
+FROM pragma_table_info('type_labels') ORDER BY cid;
+----
+column_name	data_type
+id	INTEGER
+details	STRUCT("a field with spaces" INTEGER, "q""uoted" VARCHAR[], steps SMALLINT[3])
+amounts	MAP(VARCHAR, STRUCT(items INTEGER[], prices DECIMAL(18,3)[]))
+flags	UNION(n INTEGER, wrapped MAP(VARCHAR, INTEGER[]))
+
+skipif duckdb
+query
+SELECT column_name, data_type FROM sdb_columns()
+WHERE table_name = 'type_labels' AND database_name = current_database()
+ORDER BY column_index;
+----
+column_name	data_type
+id	INTEGER
+details	STRUCT("a field with spaces" INTEGER, "q""uoted" VARCHAR[], steps SMALLINT[3])
+amounts	MAP(VARCHAR, STRUCT(items INTEGER[], prices DECIMAL(18,3)[]))
+flags	UNION(n INTEGER, wrapped MAP(VARCHAR, INTEGER[]))
+
+query
+SELECT typeof(NULL::STRUCT("select" INTEGER[][][][][][][][][][], tail VARCHAR)) AS deep,
+       typeof(NULL::MAP(VARCHAR, UNION(n INTEGER[2][], "a b" BOOLEAN))) AS nested;
+----
+deep	nested
+STRUCT("select" INTEGER[][][][][][][][][][], tail VARCHAR)	MAP(VARCHAR, UNION(n INTEGER[2][], "a b" BOOLEAN))
+
+statement ok
+DROP TABLE type_labels;

@@ -101,29 +101,34 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(
   bool has_collation = false;
   if (clauses) {
     for (auto& clause : *clauses) {
-      std::visit(absl::Overload{
-                   [&](NullClause) { explicit_null = true; },
-                   [&](DefaultClause& value) {
-                     if (domain.default_value) {
-                       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                                       ERR_MSG("multiple default expressions"));
-                     }
-                     domain.default_value = std::move(value.value);
-                   },
-                   [&](const CollationClause& collation) {
-                     if (std::exchange(has_collation, true)) {
-                       THROW_SQL_ERROR(
-                         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                         ERR_MSG("multiple COLLATE clauses not allowed"));
-                     }
-                     info->type = WithCollation(info->type, collation.name);
-                   },
-                   [](const CompressionClause&) {},
-                   [&](ParsedConstraint& constraint) {
-                     domain.constraints.push_back(std::move(constraint));
-                   },
-                 },
-                 clause);
+      std::visit(
+        absl::Overload{
+          [&](NullClause) { explicit_null = true; },
+          [&](DefaultClause& value) {
+            if (domain.default_value) {
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                              ERR_MSG("multiple default expressions"));
+            }
+            domain.default_value = std::move(value.value);
+          },
+          [&](const CollationClause& collation) {
+            if (std::exchange(has_collation, true)) {
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                              ERR_MSG("multiple COLLATE clauses not allowed"));
+            }
+            info->type = WithCollation(info->type, collation.name);
+          },
+          [](const CompressionClause&) {},
+          [](const ParsedIdentity&) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("specifying GENERATED not supported for domains"));
+          },
+          [&](ParsedConstraint& constraint) {
+            domain.constraints.push_back(std::move(constraint));
+          },
+        },
+        clause);
     }
   }
   if (explicit_null &&
@@ -134,11 +139,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(
                     ERR_MSG("conflicting NULL/NOT NULL constraints"));
   }
   return info;
-}
-
-ColumnClause PEGTransformerFactory::TransformNamedDomainConstraint(
-  PEGTransformer& transformer, const Identifier& name, ColumnClause clause) {
-  return TransformNamedColumnConstraint(transformer, name, std::move(clause));
 }
 
 }  // namespace duckdb

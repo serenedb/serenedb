@@ -18,6 +18,7 @@
 #include "server/catalog/relation.hpp"
 #include "server/execution/scan/row_group_order_options.hpp"
 #include "server/function/table_function.hpp"
+#include "server/parser/statement_type.hpp"
 #include "server/parser/tableref/ordinality_request_type.hpp"
 #include "server/planner/filter/set.hpp"
 #include "server/planner/operator/extra_operator_info.hpp"
@@ -28,6 +29,13 @@ namespace duckdb {
 
 class DynamicTableFilterSet;
 struct LogicalPlanSQLExportField;
+
+struct FileScan {
+  const sdb::catalog::RoleAccess* role = nullptr;
+  sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
+  std::vector<Identifier> names;
+  StatementProperties files;
+};
 
 //! LogicalGet represents a scan operation from a data source
 class LogicalGet : public LogicalOperator {
@@ -66,6 +74,7 @@ class LogicalGet : public LogicalOperator {
   BoundTableFunction function;
   //! The bind data of the function
   std::unique_ptr<FunctionData> bind_data;
+  std::unique_ptr<FileScan> file_scan;
   //! Process-local input that cannot be reconstructed from SQL parameters
   std::shared_ptr<TableFunctionInfo> bind_info;
   //! The types of ALL columns that can be returned by the table function
@@ -124,6 +133,7 @@ class LogicalGet : public LogicalOperator {
   //! This is used when we are running e.g. a COUNT(*) and don't care about the
   //! contents of any columns in the table
   column_t GetAnyColumn() const;
+  FieldReads GetFieldReads(const ColumnIndex& column) const;
 
   const LogicalType& GetColumnType(const ColumnIndex& column_index) const;
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;
@@ -153,7 +163,7 @@ class LogicalGet : public LogicalOperator {
   bool FiltersBeforeLimit();
   bool EmitsRowsAsRead() const;
 
-  std::vector<TableIndex> GetTableIndex() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   bool SupportSerialization() const final {
     return function.verify_serialization && !bind_info;
   }

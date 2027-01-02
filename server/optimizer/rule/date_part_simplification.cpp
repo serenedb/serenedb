@@ -12,7 +12,6 @@
 #include "server/optimizer/rule/date_part_simplification.hpp"
 
 #include "iresearch/types/date_part_specifier.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/function.hpp"
@@ -35,68 +34,26 @@ std::unique_ptr<Expression> DatePartSimplificationRule::Apply(
       Value(date_part.GetReturnType()));
   }
   // otherwise check the specifier
-  auto specifier = GetDatePartSpecifier(StringValue::Get(constant));
-  Identifier new_function_name;
+  const auto specifier = GetDatePartSpecifier(StringValue::Get(constant));
   switch (specifier) {
-    case DatePartSpecifier::YEAR:
-      new_function_name = "year";
-      break;
-    case DatePartSpecifier::MONTH:
-      new_function_name = "month";
-      break;
-    case DatePartSpecifier::DAY:
-      new_function_name = "day";
-      break;
-    case DatePartSpecifier::DECADE:
-      new_function_name = "decade";
-      break;
-    case DatePartSpecifier::CENTURY:
-      new_function_name = "century";
-      break;
-    case DatePartSpecifier::MILLENNIUM:
-      new_function_name = "millennium";
-      break;
-    case DatePartSpecifier::QUARTER:
-      new_function_name = "quarter";
-      break;
-    case DatePartSpecifier::WEEK:
-      new_function_name = "week";
-      break;
-    case DatePartSpecifier::YEARWEEK:
-      new_function_name = "yearweek";
-      break;
-    case DatePartSpecifier::DOW:
-      new_function_name = "dayofweek";
-      break;
-    case DatePartSpecifier::ISODOW:
-      new_function_name = "isodow";
-      break;
-    case DatePartSpecifier::DOY:
-      new_function_name = "dayofyear";
-      break;
-    case DatePartSpecifier::MICROSECONDS:
-      new_function_name = "microsecond";
-      break;
-    case DatePartSpecifier::MILLISECONDS:
-      new_function_name = "millisecond";
-      break;
-    case DatePartSpecifier::SECOND:
-      new_function_name = "second";
-      break;
-    case DatePartSpecifier::MINUTE:
-      new_function_name = "minute";
-      break;
-    case DatePartSpecifier::HOUR:
-      new_function_name = "hour";
-      break;
-    default:
+    case DatePartSpecifier::ISOYEAR:
+    case DatePartSpecifier::ERA:
+    case DatePartSpecifier::TIMEZONE:
+    case DatePartSpecifier::TIMEZONE_HOUR:
+    case DatePartSpecifier::TIMEZONE_MINUTE:
+    case DatePartSpecifier::EPOCH:
+    case DatePartSpecifier::JULIAN_DAY:
+    case DatePartSpecifier::INVALID:
       return nullptr;
+    default:
+      break;
   }
   // found a replacement function: bind it
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(date_part.GetChildrenMutable()[1]));
 
-  return BindBuiltinScalarExpression(rewriter.context, new_function_name,
+  return BindBuiltinScalarExpression(rewriter.context,
+                                     DatePartUnaryFunctionName(specifier),
                                      std::move(children));
 }
 

@@ -21,6 +21,7 @@
 #include "server/network/pg/command_tag.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/info/alter.hpp"
@@ -35,6 +36,7 @@
 #include "server/parser/info/object_name.hpp"
 #include "server/parser/statement/alter.hpp"
 #include "server/parser/statement/create.hpp"
+#include "server/parser/statement/cursor.hpp"
 #include "server/parser/statement/deallocate.hpp"
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/drop.hpp"
@@ -109,14 +111,6 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
   using catalog::Kind;
   using duckdb::ObjectType;
   switch (info.kind) {
-    case Kind::Table:
-      return ObjectType::Table;
-    case Kind::View:
-      return ObjectType::View;
-    case Kind::Sequence:
-      return ObjectType::Sequence;
-    case Kind::Index:
-      return ObjectType::Index;
     case Kind::Type:
       return irs::utils::downCast<duckdb::CreateTypeInfo>(info).domain
                ? ObjectType::Domain
@@ -126,28 +120,11 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
                  catalog::FunctionDefinition::Type::Procedure
                ? ObjectType::Procedure
                : ObjectType::Function;
-    case Kind::Dictionary:
-      return ObjectType::Dictionary;
-    case Kind::Job:
-      return ObjectType::Job;
-    case Kind::Trigger:
-      return ObjectType::Trigger;
-    case Kind::Schema:
-      return ObjectType::Schema;
-    case Kind::Database:
-      return ObjectType::Database;
-    case Kind::Server:
-      return ObjectType::Server;
-    case Kind::Tablespace:
-      return ObjectType::Tablespace;
-    case Kind::Role:
-      return ObjectType::Role;
-    case Kind::Secret:
-      return ObjectType::Secret;
-    case Kind::Subscription:
-      return ObjectType::Subscription;
-    default:
-      SDB_UNREACHABLE();
+    default: {
+      const auto type = duckdb::ObjectTypeOf(info.kind);
+      SDB_ASSERT(duckdb::KindOf(type) == info.kind);
+      return type;
+    }
   }
 }
 
@@ -161,6 +138,8 @@ std::string_view DiscardTag(duckdb::DiscardTarget target) {
       return "DISCARD SEQUENCES";
     case duckdb::DiscardTarget::TEMP:
       return "DISCARD TEMP";
+    case duckdb::DiscardTarget::LISTENERS:
+      return "UNLISTEN";
   }
   SDB_UNREACHABLE();
 }
@@ -189,6 +168,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return "ALTER SEQUENCE";
     case Domain:
       return "ALTER DOMAIN";
+    case Enum:
+      return "ALTER TYPE";
     case Job:
       return "ALTER JOB";
     case Schema:
@@ -286,6 +267,22 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       return make("ANALYZE");
     case StatementType::REINDEX_STATEMENT:
       return make("REINDEX");
+    case StatementType::LOCK_STATEMENT:
+      return make("LOCK TABLE");
+    case StatementType::SET_CONSTRAINTS_STATEMENT:
+      return make("SET CONSTRAINTS");
+    case StatementType::DECLARE_CURSOR_STATEMENT:
+      return make("DECLARE CURSOR");
+    case StatementType::FETCH_STATEMENT:
+      return make(irs::utils::downCast<duckdb::FetchStatement>(statement).moves
+                    ? "MOVE"
+                    : "FETCH",
+                  true);
+    case StatementType::CLOSE_CURSOR_STATEMENT:
+      return make(irs::utils::downCast<duckdb::CloseCursorStatement>(statement)
+                      .cursor.empty()
+                    ? "CLOSE CURSOR ALL"
+                    : "CLOSE CURSOR");
     case StatementType::ATTACH_STATEMENT:
       return make("ATTACH");
     case StatementType::DETACH_STATEMENT:

@@ -142,4 +142,8 @@ inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   }
 }
 
+inline bool IsInnerDimension(const duckdb::LogicalType& element) {
+  return !element.IsDomain() && IsArrayDimension(element);
+}
+
 }  // namespace irs::pg

@@ -1,0 +1,52 @@
+statement ok
+CREATE SEQUENCE chinchopa_pick;
+
+query
+SELECT CASE WHEN nextval('chinchopa_pick') % 4 IN (0, 1)
+            THEN 'Radiant' ELSE 'Dire' END AS team,
+       count(*) AS heroes
+FROM generate_series(1, 10) AS lobby(slot)
+GROUP BY 1 ORDER BY 1;
+----
+team	heroes
+Dire	5
+Radiant	5
+
+query
+SELECT currval('chinchopa_pick') AS picks;
+----
+picks
+10
+
+statement ok
+DROP SEQUENCE chinchopa_pick;
+
+statement ok
+CREATE TABLE pick_times(hero TEXT, picked_at TIMESTAMP);
+
+statement ok
+INSERT INTO pick_times VALUES
+    ('Riki', '2025-01-01 14:59:59'), ('Pudge', '2025-01-01 14:59:59'),
+    ('Luna', '2025-01-01 15:00:00'), ('Invoker', NULL);
+
+query
+SELECT INTERVAL '1 hour' + date_trunc('hour', picked_at) AS next_round, count(*) AS heroes
+FROM pick_times GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+next_round	heroes
+2025-01-01 15:00:00	2
+2025-01-01 16:00:00	1
+NULL	1
+
+query
+SELECT min(hero) AS first_name, count(*) AS simultaneous_picks
+FROM pick_times WHERE picked_at IS NOT NULL
+GROUP BY floor(date_part('epoch', picked_at) * 1000000000)
+ORDER BY first_name;
+----
+first_name	simultaneous_picks
+Luna	1
+Pudge	2
+
+statement ok
+DROP TABLE pick_times;

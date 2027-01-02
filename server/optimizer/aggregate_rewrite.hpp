@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/table_index.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/optimizer/type.hpp"
 #include "server/planner/expression/expression.hpp"
@@ -21,7 +22,6 @@ class BoundAggregateExpression;
 class ClientContext;
 class LogicalAggregate;
 class Optimizer;
-class BaseStatistics;
 
 enum class AggregateRewriteSourceType : uint8_t {
   INPUT,
@@ -80,20 +80,6 @@ struct AggregateRewriteInput {
   const BoundAggregateExpression& aggregate;
 };
 
-//! Statistics exposed to a cost-based aggregate rewrite callback.
-struct AggregateRewriteCostInput {
-  AggregateRewriteCostInput(
-    AggregateRewriteInput& rewrite_input_p, optional_idx input_cardinality_p,
-    std::vector<optional_ptr<const BaseStatistics>> argument_statistics_p)
-    : rewrite_input(rewrite_input_p),
-      input_cardinality(input_cardinality_p),
-      argument_statistics(std::move(argument_statistics_p)) {}
-
-  AggregateRewriteInput& rewrite_input;
-  optional_idx input_cardinality;
-  std::vector<optional_ptr<const BaseStatistics>> argument_statistics;
-};
-
 //! Applies a direct aggregate callback and returns its replacement expression,
 //! if any.
 std::unique_ptr<Expression> TryDirectAggregateRewrite(
@@ -133,7 +119,7 @@ using frequency_aggregate_finalize_t =
 //! aggregates and projection to the function.
 struct FrequencyAggregateRewrite {
   static std::unique_ptr<AggregateRewritePlan> Create(
-    AggregateRewriteInput& input, bool ignore_nulls, bool retain_order,
+    AggregateRewriteInput& input, bool retain_order,
     frequency_aggregate_finalize_t finalize);
 };
 

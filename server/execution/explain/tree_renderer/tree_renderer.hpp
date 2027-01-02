@@ -11,20 +11,23 @@
 
 #pragma once
 
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/execution/explain/render_tree.hpp"
 #include "server/execution/explain/tree_renderer/base.hpp"
+#include "server/session/profiler/print_format.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class QueryProfiler;
 class ProfilingNode;
-struct ProfilerPrintFormat;
 
 //! TreeRenderer renders a plan/operator tree (for EXPLAIN) or a query
 //! profiler's output in a particular format. It is the single renderer
@@ -75,6 +78,22 @@ class TreeRenderer {
   static std::unique_ptr<TreeRenderer> CreateRenderer(
     const ProfilerPrintFormat& format);
 
+  template<typename T>
+  static std::string RenderPlan(const T& op,
+                                optional_ptr<ClientContext> context,
+                                const ProfilerPrintFormat& format) {
+    auto renderer =
+      context ? CreateRenderer(*context, format) : CreateRenderer(format);
+    if (!renderer) {
+      // formats without output (e.g. "no_output") render nothing
+      return std::string();
+    }
+    StringTreeRenderer ss;
+    auto tree = RenderTree::CreateRenderTree(op);
+    renderer->ToStream(*tree, ss);
+    return ss.str();
+  }
+
   //! Generic configuration of the renderer: passes renderer settings (e.g. from
   //! the "profiling_renderer_settings" setting) to the renderer. Renderers
   //! override this to handle the settings they support, and throw on invalid
@@ -93,6 +112,8 @@ class TreeRenderer {
                               BaseTreeRenderer& ss);
   //! The message shown (in this format) when profiling is disabled.
   virtual std::string RenderProfilerDisabled();
+
+  ExplainParts parts;
 };
 
 }  // namespace duckdb

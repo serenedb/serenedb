@@ -13,6 +13,8 @@
 
 #include <absl/strings/match.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/peg/keywords/keywords.hpp"
 #include "server/parser/peg/matcher/end_of_input.hpp"
@@ -26,8 +28,9 @@ namespace duckdb {
 
 static void ValidateParsedGrammarRoot(const ParsedGrammar& grammar) {
   if (!grammar.GetRule("TopLevelStatement")) {
-    throw InvalidInputException(
-      "Grammar is missing required root rule 'TopLevelStatement'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Grammar is missing required root rule 'TopLevelStatement'"));
   }
 }
 
@@ -47,9 +50,10 @@ static void CheckReference(const ParsedGrammar& grammar,
       break;
     }
     if (!grammar.GetRule(expression.text.AsView())) {
-      throw InvalidInputException(
-        "Grammar rule '%s' references missing rule '%s'", parsed_rule.name,
-        expression.text.AsView());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Grammar rule '", parsed_rule.name,
+                "' references missing rule '", expression.text.AsView(), "'"));
     }
   } while (false);
   for (auto& child : expression.children) {

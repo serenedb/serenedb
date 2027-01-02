@@ -207,20 +207,18 @@ FROM specials;
 ----
 {-infinity,"1970-01-01 00:00:00",infinity}	{-infinity,"1970-01-01 00:00:00+00",infinity}	{-infinity,1970-01-01,infinity}
 
-# read as text: over the extended protocol the runner prints a value before 1 AD itself, in PostgreSQL's style
-# serened's QUANTILE_CONT interpolates the first quartile to 09:59:32.612096, as DuckDB's test expects, where DuckDB 2.0.1 gives 09:59:32.612097
+# between an infinity and 1970 lies that infinity, where DuckDB 2.0.1 gives 144170-06-28 (BC) and 148108-07-06
 query
 SELECT QUANTILE_CONT(ts, 0.25)::VARCHAR, QUANTILE_CONT(tstz, 0.25)::VARCHAR, QUANTILE_CONT(dt, 0.25)::VARCHAR
 FROM specials;
 ----
-144170-06-28 (BC) 09:59:32.612096	144170-06-28 (BC) 09:59:32.612096+00	144170-06-28 (BC) 09:59:32.612096
+-infinity	-infinity	-infinity
 
-# as above
 query
 SELECT QUANTILE_CONT(ts, [0.25, 0.5, 0.75])::VARCHAR[], QUANTILE_CONT(tstz, [0.25, 0.5, 0.75])::VARCHAR[], QUANTILE_CONT(dt, [0.25, 0.5, 0.75])::VARCHAR[]
 FROM specials;
 ----
-{"144170-06-28 (BC) 09:59:32.612096","1970-01-01 00:00:00","148108-07-06 14:00:27.387904"}	{"144170-06-28 (BC) 09:59:32.612096+00","1970-01-01 00:00:00+00","148108-07-06 14:00:27.387904+00"}	{"144170-06-28 (BC) 09:59:32.612096","1970-01-01 00:00:00","148108-07-06 14:00:27.387904"}
+{-infinity,"1970-01-01 00:00:00",infinity}	{-infinity,"1970-01-01 00:00:00+00",infinity}	{-infinity,"1970-01-01 00:00:00",infinity}
 
 query
 SELECT MAD(ts), MAD(tstz), MAD(dt)

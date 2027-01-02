@@ -21,6 +21,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <thread>
 
@@ -32,11 +33,9 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/heap.hpp"
-#include "iresearch/utils/system/thread.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "lightweightsemaphore.h"
 
@@ -958,7 +957,7 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
     return static_cast<idx_t>(cpu);
   }
 #endif
-  return std::hash<std::thread::id>()(std::this_thread::get_id());
+  return absl::HashOf(std::this_thread::get_id());
 #endif
 }
 

@@ -24,6 +24,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -50,9 +52,10 @@ PhysicalBatchCopyToFile::PhysicalBatchCopyToFile(
     function(std::move(function_p)),
     bind_data(std::move(bind_data_p)) {
   if (!function.flush_batch || !function.prepare_batch) {
-    throw InternalException(
-      "PhysicalFixedBatchCopy created for copy function that does not have "
-      "prepare_batch/flush_batch defined");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("PhysicalFixedBatchCopy created for copy function that does not "
+              "have prepare_batch/flush_batch defined"));
   }
 }
 
@@ -96,9 +99,11 @@ struct FixedPreparedBatchData {
 
 class FixedBatchCopyGlobalState : public GlobalSinkState {
  public:
-  explicit FixedBatchCopyGlobalState(ClientContext& context_p,
-                                     idx_t minimum_memory_per_thread)
+  FixedBatchCopyGlobalState(ClientContext& context_p,
+                            const PhysicalBatchCopyToFile& op,
+                            idx_t minimum_memory_per_thread)
     : initialized(false),
+      output_file(context_p, op.file_path, op.temp_file),
       output_lifecycle(context_p),
       memory_manager(context_p, minimum_memory_per_thread),
       rows_copied(0),
@@ -110,6 +115,7 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
 
   //! Whether or not the copy has been initialized
   std::atomic<bool> initialized;
+  const CopyOutputFile output_file;
   //! Destroy after global_state so its handle closes before cleanup.
   CopyOutputLifecycle output_lifecycle;
   BatchMemoryManager memory_manager;
@@ -147,9 +153,9 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
       return;
     }
     // initialize writing to the file
-    output_lifecycle.RegisterFile(op.file_path);
+    output_lifecycle.RegisterFile(output_file.Path());
     global_state = op.function.copy_to_initialize_global(context, *op.bind_data,
-                                                         op.file_path);
+                                                         output_file.Path());
     if (op.function.initialize_operator) {
       op.function.initialize_operator(*global_state, op);
     }
@@ -173,9 +179,9 @@ class FixedBatchCopyGlobalState : public GlobalSinkState {
       memory_usage, std::move(new_batch), batch_analyzer);
     auto entry = batch_data.emplace(batch_index, std::move(prepared_data));
     if (!entry.second) {
-      throw InternalException(
-        "Duplicate batch index %llu encountered in PhysicalFixedBatchCopy",
-        batch_index);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Duplicate batch index ", batch_index,
+                              " encountered in PhysicalFixedBatchCopy"));
     }
   }
 
@@ -281,8 +287,9 @@ SinkResultType PhysicalBatchCopyToFile::Sink(ExecutionContext& context,
                                            state.local_memory_usage);
     state.local_memory_usage = new_memory_usage;
   } else if (new_memory_usage < state.local_memory_usage) {
-    throw InternalException(
-      "PhysicalFixedBatchCopy - memory usage decreased somehow?");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("PhysicalFixedBatchCopy - memory usage decreased somehow?"));
   }
   return SinkResultType::NEED_MORE_INPUT;
 }
@@ -391,21 +398,22 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
   ClientContext& context, GlobalSinkState& gstate_p) const {
   auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
   if (gstate.task_manager.TaskCount() != 0) {
-    throw InternalException(
-      "Unexecuted tasks are remaining in PhysicalFixedBatchCopy::FinalFlush!?");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unexecuted tasks are remaining in "
+                            "PhysicalFixedBatchCopy::FinalFlush!?"));
   }
 
   FlushBatchData(context, gstate_p, nullptr);
   if (gstate.scheduled_batch_index != gstate.flushed_batch_index) {
-    throw InternalException(
-      "Not all batches were flushed to disk - incomplete file?");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Not all batches were flushed to disk - incomplete file?"));
   }
   gstate.memory_manager.FinalCheck();
   if (function.copy_to_finalize && gstate.global_state) {
     function.copy_to_finalize(context, *bind_data, *gstate.global_state);
-    if (use_tmp_file) {
-      PhysicalCopyToFile::MoveTmpFile(context, file_path);
-    }
+    context.InterruptCheck();
+    gstate.output_file.MoveToTarget();
   }
   gstate.output_lifecycle.MarkSuccessful();
   return SinkFinalizeType::READY;
@@ -486,9 +494,9 @@ void PhysicalBatchCopyToFile::AddRawBatchData(
   absl::MutexLock l(gstate.lock);
   auto entry = gstate.raw_batches.emplace(batch_index, std::move(raw_batch));
   if (!entry.second) {
-    throw InternalException(
-      "Duplicate batch index %llu encountered in PhysicalFixedBatchCopy",
-      batch_index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Duplicate batch index ", batch_index,
+                            " encountered in PhysicalFixedBatchCopy"));
   }
 }
 
@@ -690,7 +698,8 @@ bool PhysicalBatchCopyToFile::FlushBatchData(
         break;
       }
       if (entry->first < gstate.flushed_batch_index) {
-        throw InternalException("Batch index was out of order!?");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Batch index was out of order!?"));
       }
       if (gate) {
         if (interrupt_state && interrupt_state->CanCallback()) {
@@ -707,7 +716,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(
     DUCKDB_LOG(
       context, PhysicalOperatorLogType, *this, "PhysicalBatchCopyToFile",
       "FlushBatch",
-      {{"file", file_path},
+      {{"file", gstate.output_file.Path()},
        {"rows", absl::StrCat(batch_data->batch_analyzer.current_batch_size)},
        {"size",
         absl::StrCat(batch_data->batch_analyzer.current_batch_size_bytes)},
@@ -819,9 +828,9 @@ std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(
     BatchMemoryManager::MINIMUM_MEMORY_PER_COLUMN_PER_THREAD *
     children[0].get().GetTypes().size();
   auto result = std::make_unique<FixedBatchCopyGlobalState>(
-    context, minimum_memory_per_thread);
-  result->output_gate =
-    sdb::ConnectionContext::Get(context).GetCopyOutputGate(file_path);
+    context, *this, minimum_memory_per_thread);
+  result->output_gate = sdb::ConnectionContext::Get(context).GetCopyOutputGate(
+    result->output_file.Path());
   if (write_empty_file) {
     // if we are writing the file also if it is empty - initialize now
     result->Initialize(context, *this);
@@ -836,9 +845,6 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
   auto& g = downCast<FixedBatchCopyGlobalState>(*sink_state);
-  auto fp = use_tmp_file
-              ? PhysicalCopyToFile::GetNonTmpFile(context.client, file_path)
-              : file_path;
   switch (return_type) {
     case CopyFunctionReturnType::CHANGED_ROWS:
       chunk.data[0].Append(
@@ -847,7 +853,7 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
     case CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST: {
       std::vector<Value> file_list;
       if (g.global_state) {
-        file_list.emplace_back(std::move(fp));
+        file_list.emplace_back(file_path);
       }
       chunk.data[0].Append(
         Value::BIGINT(NumericCast<int64_t>(g.rows_copied.load())));
@@ -857,13 +863,14 @@ SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
     }
     case CopyFunctionReturnType::WRITTEN_FILE_STATISTICS: {
       if (g.written_file_info) {
-        g.written_file_info->file_path = std::move(fp);
-        PhysicalCopyToFile::ReturnStatistics(chunk, *g.written_file_info);
+        PhysicalCopyToFile::ReturnStatistics(chunk, *g.written_file_info,
+                                             Value());
       }
       break;
     }
     default:
-      throw NotImplementedException("Unknown CopyFunctionReturnType");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown CopyFunctionReturnType"));
   }
 
   return SourceResultType::FINISHED;

@@ -23,6 +23,7 @@
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace {
 
@@ -44,7 +45,8 @@ TEST(ValueTest, StoredNumbersOfTemporalTypes) {
   EXPECT_EQ(Value::TIMESTAMPSEC(timestamp_sec_t(19)).GetValue<int64_t>(), 19);
   EXPECT_EQ(Value::TIMESTAMPTZNS(timestamp_tz_ns_t(20)).GetValue<int64_t>(),
             20);
-  EXPECT_THROW(Value(LogicalType::DATE).GetValue<int32_t>(), InternalException);
+  EXPECT_THROW(Value(LogicalType::DATE).GetValue<int32_t>(),
+               irs::InternalError);
 }
 
 TEST(ValueTest, BoundsOfEveryKind) {
@@ -59,7 +61,7 @@ TEST(ValueTest, BoundsOfEveryKind) {
             Value::MaximumValue(LogicalType::TIMESTAMP).GetValue<int64_t>() /
               1'000'000);
   EXPECT_EQ(text(Value::NegativeInfinity(LogicalType::DATE)), "-infinity");
-  EXPECT_THROW(Value::Infinity(LogicalType::INTEGER), InvalidTypeException);
+  EXPECT_THROW(Value::Infinity(LogicalType::INTEGER), irs::InternalError);
 }
 
 TEST(ValueTest, NumericGivesTheTypeItIsAskedFor) {
@@ -72,9 +74,9 @@ TEST(ValueTest, NumericGivesTheTypeItIsAskedFor) {
     EXPECT_FALSE(value.IsNull());
   }
   EXPECT_THROW(Value::Numeric(LogicalType::UBIGINT, int64_t{-1}),
-               InternalException);
+               irs::InternalError);
   EXPECT_THROW(Value::Numeric(LogicalType::TIME_TZ, int64_t{1}),
-               InvalidTypeException);
+               irs::InternalError);
 }
 
 }  // namespace

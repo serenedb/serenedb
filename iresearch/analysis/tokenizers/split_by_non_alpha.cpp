@@ -25,8 +25,17 @@
 
 namespace irs::analysis {
 
-SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(Options opts) noexcept
-  : TypedTokenizer{ResolveTraits(opts)}, _options{opts} {}
+Tokenizer::ptr SplitByNonAlphaTokenizer::Make(const Options& opts,
+                                              const MakeContext& ctx) {
+  return std::make_unique<SplitByNonAlphaTokenizer>(
+    opts, ctx.input != duckdb::LogicalTypeId::BLOB);
+}
+
+SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(Options opts,
+                                                   bool is_valid_utf8) noexcept
+  : TypedTokenizer{ResolveTraits(opts)},
+    _options{opts},
+    _is_valid_utf8{is_valid_utf8} {}
 
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
                                     ScanSink& sink, BlockTraits known) {
@@ -45,8 +54,11 @@ bool SplitByNonAlphaTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink,
   } else if constexpr (W == Chars::Whitespace) {
     words::SplitByNonSpaceFill<Layout, C, KnownAscii>(raw, sink, progress);
   } else {
-    words::SplitByNonAlnumFill<Layout, C, W == Chars::Letters, KnownAscii>(
-      raw, sink, progress);
+    irs::Resolve(
+      KnownAscii || _is_valid_utf8, [&]<bool IsValid> IRS_FORCE_INLINE {
+        words::SplitByNonAlnumFill<Layout, C, W == Chars::Letters, KnownAscii,
+                                   KnownAscii || IsValid>(raw, sink, progress);
+      });
   }
   return true;
 }

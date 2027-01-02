@@ -29,6 +29,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/integer_overflow_mode.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar_function.hpp"
@@ -59,11 +61,6 @@ struct AddWrappingOperator {
       return result;
     }
   }
-
-  template<typename T>
-  static inline T DenseOperation(T left, T right, bool& overflow) {
-    return Operation(left, right, overflow);
-  }
 };
 
 struct SubtractWrappingOperator {
@@ -89,11 +86,6 @@ struct SubtractWrappingOperator {
       return result;
     }
   }
-
-  template<typename T>
-  static inline T DenseOperation(T left, T right, bool& overflow) {
-    return Operation(left, right, overflow);
-  }
 };
 
 struct MultiplyWrappingOperator {
@@ -106,24 +98,16 @@ struct MultiplyWrappingOperator {
         overflow = true;
         result = left * right;
       }
+    } else if constexpr (std::is_signed_v<T> && sizeof(T) <= sizeof(int32_t)) {
+      using WIDE =
+        std::conditional_t<sizeof(T) == sizeof(int32_t), int64_t, int32_t>;
+      auto product = static_cast<WIDE>(left) * static_cast<WIDE>(right);
+      result = static_cast<T>(product);
+      overflow |= static_cast<WIDE>(result) != product;
     } else {
       overflow |= __builtin_mul_overflow(left, right, &result);
     }
     return result;
-  }
-
-  template<typename T>
-  static inline T DenseOperation(T left, T right, bool& overflow) {
-    if constexpr (std::is_signed_v<T> && sizeof(T) <= sizeof(int32_t)) {
-      using WIDE =
-        std::conditional_t<sizeof(T) == sizeof(int32_t), int64_t, int32_t>;
-      auto product = static_cast<WIDE>(left) * static_cast<WIDE>(right);
-      auto result = static_cast<T>(product);
-      overflow |= static_cast<WIDE>(result) != product;
-      return result;
-    } else {
-      return Operation(left, right, overflow);
-    }
   }
 };
 
@@ -159,10 +143,10 @@ bool OverflowCheckFlatLoop(const T* IRS_RESTRICT left_data,
                            T* IRS_RESTRICT result_data,
                            const ValidityMask& mask, idx_t count) {
   bool overflow = false;
-  auto compute_row = [&](idx_t row) {
-    result_data[row] = WRAPPING_OP::DenseOperation(
-      left_data[LEFT_CONSTANT ? 0 : row], right_data[RIGHT_CONSTANT ? 0 : row],
-      overflow);
+  auto compute_row = [&](idx_t row) IRS_FORCE_INLINE {
+    result_data[row] =
+      WRAPPING_OP::Operation(left_data[LEFT_CONSTANT ? 0 : row],
+                             right_data[RIGHT_CONSTANT ? 0 : row], overflow);
   };
   if (!mask.CanHaveNull()) {
     for (idx_t row = 0; row < count; row++) {
@@ -170,27 +154,7 @@ bool OverflowCheckFlatLoop(const T* IRS_RESTRICT left_data,
     }
     return overflow;
   }
-  idx_t row = 0;
-  auto entry_count = ValidityMask::EntryCount(count);
-  for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-    auto validity_entry = mask.GetValidityEntry(entry_idx);
-    auto entry_start = row;
-    auto entry_end =
-      std::min<idx_t>(entry_start + ValidityMask::BITS_PER_VALUE, count);
-    if (ValidityMask::AllValid(validity_entry)) {
-      for (; row < entry_end; row++) {
-        compute_row(row);
-      }
-    } else if (ValidityMask::NoneValid(validity_entry)) {
-      row = entry_end;
-    } else {
-      for (; row < entry_end; row++) {
-        if (ValidityMask::RowIsValid(validity_entry, row - entry_start)) {
-          compute_row(row);
-        }
-      }
-    }
-  }
+  mask.ForEachValidRow(0, count, compute_row);
   return overflow;
 }
 
@@ -312,9 +276,10 @@ scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
     type,
     [&]<typename T> { return &OverflowCheckFunction<T, CHECKED_OP, MODE>; },
     [&] {
-      throw NotImplementedException(
-        "Unimplemented type for GetOverflowCheckFunction: %s",
-        magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for GetOverflowCheckFunction: ",
+                magic_enum::enum_name(type)));
     });
 }
 

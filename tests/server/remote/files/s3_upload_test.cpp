@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -32,7 +33,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/files/upload.hpp"
 #include "server/session/connection.hpp"
 #include "tests/server/remote/files/remote_file_test_helpers.hpp"
@@ -70,6 +71,9 @@ struct UploadServer {
     EXPECT_TRUE(head.contains("uploadId=a%26b%2Fc%2B ")) << head;
     if (head.starts_with("DELETE ")) {
       ++aborts;
+      if (drop_abort) {
+        return {.close = true};
+      }
       return deny_abort ? Respond("400 Bad Request", kFailure)
                         : Respond("204 No Content", "");
     }
@@ -101,6 +105,7 @@ struct UploadServer {
   int aborts = 0;
   bool empty_etag = false;
   bool deny_abort = false;
+  bool drop_abort = false;
   bool deny_put = false;
   bool transient = false;
   Server server{[this](const std::string& head, const std::string& body) {
@@ -122,7 +127,7 @@ struct S3UploadTest : testing::Test {
       ADD_FAILURE() << "Expected upload failure";
       return {};
     } catch (const std::exception& ex) {
-      return duckdb::ErrorData{ex}.RawMessage();
+      return irs::pg::ToSqlError(ex).errmsg;
     }
   }
 
@@ -134,12 +139,13 @@ struct S3UploadTest : testing::Test {
                       .parts_in_flight = 1,
                       .initial_part_size = 4,
                       .maximum_part_size = 16};
+  std::shared_ptr<QueryState> query = std::make_shared<QueryState>();
 };
 
 TEST_F(S3UploadTest, a_full_first_part_stays_buffered_until_more_bytes_arrive) {
   for (auto bytes : {"", "abc", "abcd"}) {
     UploadServer mock;
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     Write(upload, bytes, 0);
     EXPECT_EQ(mock.server.Requests(), 0);
     EXPECT_EQ(upload.Finalize(), "\"done\"");
@@ -157,7 +163,7 @@ TEST_F(S3UploadTest, fixed_parts_follow_offsets_across_fragmented_writes) {
                              {"a", "bcdefghi", "j"},
                              {"ab", "c", "d", "ef", "ghij"}}) {
     UploadServer mock;
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     uint64_t offset = 0;
     for (const auto& piece : writes) {
       Write(upload, piece, offset);
@@ -177,7 +183,7 @@ TEST_F(S3UploadTest, fixed_parts_follow_offsets_across_fragmented_writes) {
 TEST_F(S3UploadTest, adaptive_direct_parts_stop_at_the_provider_maximum) {
   UploadServer mock;
   config.growth_interval = 1;
-  Upload upload{LocalStore(mock.server), "key", buffers, config};
+  Upload upload{LocalStore(mock.server), "key", buffers, config, query};
   Write(upload, "abcdefghijklmnopqrstuvwx", 0);
   EXPECT_EQ(upload.Finalize(), "\"done\"");
   std::lock_guard lock{mock.mutex};
@@ -188,14 +194,14 @@ TEST_F(S3UploadTest, adaptive_direct_parts_stop_at_the_provider_maximum) {
 TEST_F(S3UploadTest, abort_and_destruction_do_not_publish_buffered_data) {
   UploadServer mock;
   for (auto bytes : {"", "abcd"}) {
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     Write(upload, bytes, 0);
     EXPECT_TRUE(upload.Abort());
     EXPECT_TRUE(upload.Abort());
     EXPECT_TRUE(Error([&] { upload.Finalize(); }).contains("aborted"));
   }
   {
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     Write(upload, "abc", 0);
   }
   EXPECT_EQ(mock.server.Requests(), 0);
@@ -204,7 +210,7 @@ TEST_F(S3UploadTest, abort_and_destruction_do_not_publish_buffered_data) {
 TEST_F(S3UploadTest, abort_detaches_the_upload_even_when_cleanup_fails) {
   for (bool fail : {false, true}) {
     UploadServer mock{.deny_abort = fail};
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     Write(upload, "abcde", 0);
     if (fail) {
       EXPECT_TRUE(Error([&] { upload.Abort(); }).contains("Denied"));
@@ -219,10 +225,29 @@ TEST_F(S3UploadTest, abort_detaches_the_upload_even_when_cleanup_fails) {
   }
 }
 
+TEST_F(S3UploadTest, an_abort_without_an_answer_is_the_last_one_of_its_query) {
+  for (bool drop : {false, true}) {
+    query = std::make_shared<QueryState>();
+    for (bool is_first : {true, false}) {
+      UploadServer mock{.deny_abort = !drop, .drop_abort = drop};
+      Upload upload{LocalStore(mock.server), "key", buffers, config, query};
+      Write(upload, "abcde", 0);
+      const auto error = Error([&] { upload.Abort(); });
+      const bool is_sent = is_first || !drop;
+      EXPECT_NE(error.contains("did not answer the abort of another upload"),
+                is_sent)
+        << error;
+      std::lock_guard lock{mock.mutex};
+      EXPECT_EQ(mock.starts, 1);
+      EXPECT_EQ(mock.aborts != 0, is_sent);
+    }
+  }
+}
+
 TEST_F(S3UploadTest, limits_and_duplicate_offsets_fail_without_publishing) {
   for (bool started : {false, true}) {
     UploadServer mock;
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     if (started) {
       Write(upload, "abcde", 0);
     }
@@ -236,7 +261,7 @@ TEST_F(S3UploadTest, limits_and_duplicate_offsets_fail_without_publishing) {
     EXPECT_TRUE(mock.puts.empty());
   }
   UploadServer mock;
-  Upload upload{LocalStore(mock.server), "key", buffers, config};
+  Upload upload{LocalStore(mock.server), "key", buffers, config, query};
   Write(upload, "abcde", 0);
   const auto error = Error([&] { Write(upload, "x", 0); });
   EXPECT_TRUE(error.contains("sequential")) << error;
@@ -248,7 +273,7 @@ TEST_F(S3UploadTest, limits_and_duplicate_offsets_fail_without_publishing) {
 TEST_F(S3UploadTest, primary_and_abort_failures_are_stable) {
   for (bool fail_abort : {false, true}) {
     UploadServer mock{.empty_etag = true, .deny_abort = fail_abort};
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     const auto error = Error([&] { Write(upload, "abcde", 0); });
     EXPECT_TRUE(error.contains("Unexpected response")) << error;
     EXPECT_EQ(error.contains("Failed to abort"), fail_abort);
@@ -261,7 +286,7 @@ TEST_F(S3UploadTest, primary_and_abort_failures_are_stable) {
 
 TEST_F(S3UploadTest, a_failed_single_put_is_not_replayed) {
   UploadServer mock{.deny_put = true};
-  Upload upload{LocalStore(mock.server), "key", buffers, config};
+  Upload upload{LocalStore(mock.server), "key", buffers, config, query};
   Write(upload, "abc", 0);
   const auto error = Error([&] { upload.Finalize(); });
   EXPECT_TRUE(error.contains("Denied")) << error;
@@ -277,7 +302,7 @@ TEST_F(S3UploadTest, ambiguous_initialization_has_no_upload_id_to_abort) {
         Reply{"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n", true},
         Reply{.close = true}}) {
     UploadServer mock{.start = response};
-    Upload upload{LocalStore(mock.server), "key", buffers, config};
+    Upload upload{LocalStore(mock.server), "key", buffers, config, query};
     const auto error = Error([&] { Write(upload, "abcde", 0); });
     EXPECT_TRUE(error.contains("not retried")) << error;
     EXPECT_EQ(Error([&] { upload.Finalize(); }), error);
@@ -302,7 +327,7 @@ TEST_F(S3UploadTest,
         Case{Reply{.close = true}, true},
         Case{Respond("200 OK", kFailure), false, true}}) {
     UploadServer mock{.finish = response, .transient = transient};
-    Upload upload{LocalStore(mock.server, 1), "key", buffers, config};
+    Upload upload{LocalStore(mock.server, 1), "key", buffers, config, query};
     Write(upload, "abcde", 0);
     const auto error = Error([&] { upload.Finalize(); });
     EXPECT_EQ(Error([&] { upload.Finalize(); }), error);
@@ -331,7 +356,7 @@ TEST_F(S3UploadTest, abort_waits_for_an_active_part) {
     release.WaitForNotification();
     return Respond("200 OK", "", "ETag: part\r\n");
   }};
-  Upload upload{LocalStore(server), "key", buffers, config};
+  Upload upload{LocalStore(server), "key", buffers, config, query};
   std::jthread writer{[&] { EXPECT_NO_THROW(Write(upload, "abcde", 0)); }};
   started.WaitForNotification();
   std::jthread abort{[&] {

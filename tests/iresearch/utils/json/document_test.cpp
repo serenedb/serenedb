@@ -27,7 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/bits/read_within_page.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
@@ -84,7 +84,7 @@ TEST(JsonDocumentTest, MoveParserDocumentAndWriter) {
   try {
     duckdb::JSONCommon::ReadDocument(parser, "[1,", 3);
     FAIL() << "An unfinished array must fail to parse";
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::InvalidTextRepresentation& error) {
     EXPECT_TRUE(std::string_view{error.what()}.contains("Malformed JSON"))
       << error.what();
   }
@@ -96,18 +96,14 @@ TEST(JsonDocumentTest, MoveParserDocumentAndWriter) {
   constexpr std::array kNumbers{1.0, -2.0, 2.5, 0.0};
   size_t index = 0;
   // The numeric predicates and conversion now belong to JSONNode.
-  final_document.GetRoot().IterateArray([&](duckdb::JSONValue value) {
+  for (const auto& node : final_document.GetRoot().Elements()) {
     ASSERT_LT(index, kNumbers.size());
-    const auto* node = value.GetNode();
-    ASSERT_TRUE(node);
-    EXPECT_EQ(node->IsNumber(), kNumeric[index]);
-    EXPECT_EQ(node->GetNumber(), kNumbers[index]);
+    EXPECT_EQ(node.IsNumber(), kNumeric[index]);
+    EXPECT_EQ(node.GetNumber(), kNumbers[index]);
     ++index;
-  });
+  }
   EXPECT_EQ(index, kNumbers.size());
-  const duckdb::JSONValue missing;
-  ASSERT_FALSE(missing.IsValid());
-  const duckdb::JSONNode invalid{.type = missing.GetType()};
+  const duckdb::JSONNode invalid{.type = duckdb::JSONValueType::INVALID};
   EXPECT_FALSE(invalid.IsNumber());
   EXPECT_EQ(invalid.GetNumber(), 0);
 

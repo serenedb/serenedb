@@ -24,7 +24,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -80,10 +81,8 @@ struct VariantShreddingStats {
   }
 
  private:
-  void Add(const UnifiedVariantVectorData& variant, idx_t row,
-           uint32_t values_idx, VariantColumnStatsData& column, idx_t depth);
-  void AddDetails(const UnifiedVariantVectorData& variant, idx_t row,
-                  uint32_t values_idx, VariantLogicalType type_id,
+  void Add(PlainVariantNode value, VariantColumnStatsData& column, idx_t depth);
+  void AddDetails(PlainVariantNode value, VariantLogicalType type_id,
                   VariantColumnStatsData& column, idx_t depth);
   VariantColumnStatsData& GetOrCreateField(VariantColumnStatsData& column,
                                            std::string_view name, size_t& next);
@@ -94,9 +93,9 @@ struct VariantShreddingStats {
                                        idx_t total_count, idx_t depth) const {
     const auto column_count = column.TotalCount();
     if (column_count > total_count) {
-      throw InternalException(
-        "Column count is larger than parent count - this should not be "
-        "possible");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Column count is larger than parent count - this "
+                              "should not be possible"));
     }
     const auto null_count = column.CountOf(VariantLogicalType::VARIANT_NULL);
     if (null_count == column_count) {

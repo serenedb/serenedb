@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE blind_hooks (hero TEXT, hooks INTEGER);
+
+statement count 2
+INSERT INTO blind_hooks VALUES ('Pudge', 2), ('Rubick', 1);
+
+statement error (42P20)
+SELECT hero FROM blind_hooks b
+CROSS JOIN LATERAL (VALUES (row_number() OVER (ORDER BY b.hero))) AS hook(attempt);
+
+statement error (42601)
+SELECT hero FROM blind_hooks b CROSS JOIN LATERAL (VALUES (b.hooks), (DEFAULT)) AS hook(attempt);
+
+query
+SELECT hero, attempt
+FROM (SELECT hero, row_number() OVER (ORDER BY hooks) AS attempts FROM blind_hooks) b
+CROSS JOIN LATERAL generate_series(1, attempts) AS hook(attempt)
+ORDER BY hero, attempt;
+----
+hero	attempt
+Pudge	1
+Pudge	2
+Rubick	1
+
+statement ok
+DROP TABLE blind_hooks;

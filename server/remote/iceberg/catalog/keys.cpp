@@ -36,6 +36,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -152,7 +153,7 @@ void AddExpiration(const IcebergProperties& config, std::string_view name,
   int64_t expires = 0;
   if (const auto* text = Find(config, name);
       text && absl::SimpleAtoi(*text, &expires)) {
-    values.insert_or_assign(duckdb::Identifier{"expiration_epoch_ms"},
+    values.insert_or_assign("expiration_epoch_ms",
                             duckdb::Value::BIGINT(expires));
   }
 }
@@ -174,7 +175,7 @@ void AddS3(const duckdb::ClientContext& context,
   };
   for (const auto& [property, name] : kNames) {
     if (const auto* value = Find(config, property)) {
-      values.insert_or_assign(duckdb::Identifier{name}, duckdb::Value{*value});
+      values.insert_or_assign(name, duckdb::Value{*value});
     }
   }
   AddExpiration(config, "s3.session-token-expires-at-ms", values);
@@ -186,22 +187,22 @@ void AddS3(const duckdb::ClientContext& context,
                               "') for 's3.path-style-access' in 'config' "
                               "property"));
     }
-    values.insert_or_assign(duckdb::Identifier{"use_ssl"},
-                            duckdb::Value::BOOLEAN(!by_path));
+    values.insert_or_assign("use_ssl", duckdb::Value::BOOLEAN(!by_path));
     if (by_path) {
-      values.insert_or_assign(duckdb::Identifier{"url_style"},
-                              duckdb::Value{"path"});
+      values.insert_or_assign("url_style", duckdb::Value{"path"});
     }
   }
-  if (!config.empty() && !values.contains("region")) {
-    values.emplace(duckdb::Identifier{"region"}, KnownRegion(context));
+  if (!config.empty()) {
+    const auto [region, is_new] = values.try_emplace("region");
+    if (is_new) {
+      region->second = KnownRegion(context);
+    }
   }
 }
 
 void AddGcs(const IcebergProperties& config, Values& values) {
   if (const auto* token = Find(config, "gcs.oauth2.token")) {
-    values.insert_or_assign(duckdb::Identifier{"bearer_token"},
-                            duckdb::Value{*token});
+    values.insert_or_assign("bearer_token", duckdb::Value{*token});
     AddExpiration(config, "gcs.oauth2.token-expires-at", values);
   }
 }
@@ -221,10 +222,10 @@ void AddAzure(const IcebergProperties& config, Values& values) {
     const auto suffix = service == std::string_view::npos
                           ? std::string_view{}
                           : host.substr(service + 1);
-    values.insert_or_assign(duckdb::Identifier{"account_name"},
+    values.insert_or_assign("account_name",
                             duckdb::Value{std::string{account}});
     values.insert_or_assign(
-      duckdb::Identifier{"connection_string"},
+      "connection_string",
       duckdb::Value{
         absl::StrCat("AccountName=", account, ";SharedAccessSignature=", token,
                      suffix.empty() ? "" : ";EndpointSuffix=", suffix)});
@@ -270,7 +271,7 @@ Values DefaultsOf(const IcebergSettings& settings,
   const auto& region =
     signer ? settings.signing_region : settings.default_region;
   if (!region.empty()) {
-    values.emplace(duckdb::Identifier{"region"}, duckdb::Value{region});
+    values.try_emplace("region", region);
   }
   return values;
 }
@@ -298,13 +299,13 @@ void CompleteUnnamed(catalog::RemoteCall& call, const IcebergSettings& settings,
   if (const auto own = FindOwn(call, KindOf(storage).type, location)) {
     Complete(*own, values);
   }
-  const auto host = WithoutScheme(settings.uri);
+  const auto host = irs::url::Split(settings.uri).authority;
   const bool tables = host.starts_with("s3tables");
   if (tables || host.starts_with("glue")) {
-    values.erase(duckdb::Identifier{"endpoint"});
+    values.erase("endpoint");
   }
   if (tables) {
-    values.insert_or_assign(duckdb::Identifier{"region"},
+    values.insert_or_assign("region",
                             duckdb::Value{RegionOfTables(settings.warehouse)});
   }
 }

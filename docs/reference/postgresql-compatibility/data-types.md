@@ -15,7 +15,7 @@ sidebar_position: 2
 - 🟡 Supported, with the differences described in Details
 - 🔴 Not supported: the type is in `pg_type` and its name resolves (`'point'::regtype`, `format_type(600, NULL)`), but no value, cast or column can use it
 
-The array type of each type, `<type>[]` or, by its name in the catalog, `_<type>`, has the same support as the type, and the column shorthands `smallserial`, `serial` and `bigserial` work as in PostgreSQL. An array type has a fixed number of dimensions, where a PostgreSQL array type takes any: `int4[]` holds one-dimensional arrays and `int4[][]` two-dimensional ones, so `'{{1,2},{3,4}}'::int4[]`, or a two-dimensional array a client sends for an `int4[]` parameter, is an error. A call of a type's name with one argument, such as `int4('42')` or `text(123)`, is not a cast and fails: write `CAST('42' AS int4)` or `'42'::int4`. These calls work:
+The array type of each type, `<type>[]` or, by its name in the catalog, `_<type>`, has the same support as the type, and the column shorthands `smallserial`, `serial` and `bigserial` work as in PostgreSQL. An array type has a fixed number of dimensions, where a PostgreSQL array type takes any: `int4[]` holds one-dimensional arrays and `int4[][]` two-dimensional ones, so `'{{1,2},{3,4}}'::int4[]`, or a two-dimensional array a client sends for an `int4[]` parameter, is an error. A call of a built-in type's name with one argument, such as `int4('42')` or `text(123)`, is a cast, as in PostgreSQL. These names belong to functions of their own:
 
 - `date`, `interval` and `macaddr` return the value, as in `date('2020-01-01')`.
 - `json` returns the value without its whitespace, which the cast keeps: `json('{"a":   1 }')` is `{"a":1}`.
@@ -60,7 +60,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | int8                         | 🟢            | `bigint` |
 | int8multirange               | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | int8range                    | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
-| interval                     | 🟡            | Field restrictions are ignored: `'1 year 2 mons'::interval year` keeps the months. |
+| interval                     | 🟡            | Field restrictions and a precision are ignored: `'1 year 2 mons'::interval year` keeps the months, and `interval(2)` keeps six fractional digits. |
 | json                         | 🟡            | A `json` value can hold trailing commas, such as `'[1,]'`, and `NaN` and `Infinity` as numbers, which PostgreSQL refuses as input. The `json` operators and functions read such values too: `NaN` and `Infinity` are numbers, and a trailing comma ends its array or object. |
 | jsonb                        | 🟡            | A `jsonb` value is a `json` value: it keeps its text as written, where PostgreSQL normalizes key order, duplicate keys and whitespace, and the operators and functions on it, `to_jsonb` included, return `json`. |
 | jsonpath                     | 🔴            |         |
@@ -100,10 +100,10 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | regtype                      | 🟢            |         |
 | text                         | 🟢            |         |
 | tid                          | 🟢            |         |
-| time                         | 🟡            | A precision such as `time(2)` is not accepted. |
+| time                         | 🟡            | A precision is ignored: `time(2)` keeps six fractional digits. |
 | timestamp                    | 🟡            | A precision keeps milliseconds or microseconds: `timestamp(2)` keeps three fractional digits. A cast to `text` before year 1 gives `0044-03-15 (BC) 12:00:00`, where PostgreSQL gives `0044-03-15 12:00:00 BC`. |
 | timestamptz                  | 🟡            | A precision is ignored: `timestamptz(2)` keeps six fractional digits. A cast to `text` before year 1 gives `0044-03-15 (BC) 12:00:00+00`, where PostgreSQL gives `0044-03-15 12:00:00+00 BC`. |
-| timetz                       | 🟢            |         |
+| timetz                       | 🟡            | A precision is ignored: `timetz(2)` keeps six fractional digits. |
 | tsmultirange                 | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
 | tsquery                      | 🟡            | SereneDB's own [`TSQUERY`](../sql/types/tsquery.md), a query for inverted-index search, not PostgreSQL's. |
 | tsrange                      | 🟡            | A column of this type cannot be indexed, nor be a `PRIMARY KEY` or `UNIQUE` column. |
@@ -112,7 +112,7 @@ The coordinates of the geometric types print as `float8` values do, so `point(1e
 | tsvector                     | 🔴            |         |
 | txid_snapshot                | 🔴            |         |
 | uuid                         | 🟢            |         |
-| varbit                       | 🟡            | A length such as `varbit(3)` is not accepted. |
+| varbit                       | 🟡            | A length is not enforced: `'1011'::varbit(3)` stays `1011`. |
 | varchar                      | 🟡            | A length is not enforced: `'abc'::varchar(2)` stays `abc`. |
 | xid                          | 🟢            |         |
 | xid8                         | 🟢            |         |

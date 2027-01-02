@@ -21,6 +21,7 @@
 #include "server/function/window/aggregator/count.hpp"
 
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -72,11 +73,7 @@ bool WindowCountAggregator::CanAggregate(const BoundWindowExpression& wexpr,
 
 WindowCountAggregator::WindowCountAggregator(const BoundWindowExpression& wexpr,
                                              WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr) {
-  for (auto& child : wexpr.GetChildren()) {
-    child_idx.emplace_back(shared.RegisterSink(child));
-  }
-}
+  : WindowAggregator(wexpr, shared, true) {}
 
 std::unique_ptr<GlobalSinkState> WindowCountAggregator::GetGlobalState(
   ClientContext& client, const idx_t group_count, const ValidityMask&) const {
@@ -106,6 +103,16 @@ void WindowCountAggregator::Sink(ExecutionContext& context,
   rows.AddTo(gstate.counted, input_idx);
 }
 
+void WindowCountAggregator::KeepMasked(GlobalSinkState& gstate,
+                                       const idx_t begin,
+                                       const idx_t end) const {
+  auto& cgstate = downCast<WindowCountGlobalState>(gstate);
+  cgstate.filter_mask.VisitWords(begin, end,
+                                 [&](const idx_t word, const uint64_t rows) {
+                                   cgstate.counted.KeepInWord(word, rows);
+                                 });
+}
+
 void WindowCountAggregator::Finalize(ExecutionContext& context,
                                      CollectionPtr collection,
                                      const FrameStats& stats,
@@ -131,20 +138,35 @@ void WindowCountAggregator::Evaluate(ExecutionContext& context,
   const auto peer_ends =
     FlatVector::GetData<const idx_t>(bounds.data[PEER_END]);
   auto results = FlatVector::GetDataMutable<int64_t>(result);
+  if (exclude_mode == WindowExcludeMode::NO_OTHER) {
+    irs::Resolve(gstate.counts_all, [&]<bool COUNTS_ALL> {
+      const auto rows_before = [&](const idx_t row) -> idx_t {
+        return COUNTS_ALL ? row : gstate.counted.Rank1(row);
+      };
+      idx_t begin = 0;
+      idx_t skipped = 0;
+      for (idx_t i = 0; i < count; ++i) {
+        if (begins[i] != begin) {
+          begin = begins[i];
+          skipped = rows_before(begin);
+        }
+        results[i] = ends[i] > begin ? rows_before(ends[i]) - skipped : 0;
+      }
+    });
+    return;
+  }
   for (idx_t i = 0; i < count; ++i) {
     auto rows = gstate.Count(begins[i], ends[i]);
-    if (exclude_mode != WindowExcludeMode::NO_OTHER) {
-      const auto count_within = [&](const idx_t begin, const idx_t end) {
-        return gstate.Count(std::max(begins[i], begin), std::min(ends[i], end));
-      };
-      const auto row = row_idx + i;
-      const auto current = count_within(row, row + 1);
-      if (exclude_mode == WindowExcludeMode::CURRENT_ROW) {
-        rows -= current;
-      } else {
-        rows -= count_within(peer_begins[i], peer_ends[i]);
-        rows += exclude_mode == WindowExcludeMode::TIES ? current : 0;
-      }
+    const auto count_within = [&](const idx_t begin, const idx_t end) {
+      return gstate.Count(std::max(begins[i], begin), std::min(ends[i], end));
+    };
+    const auto row = row_idx + i;
+    const auto current = count_within(row, row + 1);
+    if (exclude_mode == WindowExcludeMode::CURRENT_ROW) {
+      rows -= current;
+    } else {
+      rows -= count_within(peer_begins[i], peer_ends[i]);
+      rows += exclude_mode == WindowExcludeMode::TIES ? current : 0;
     }
     results[i] = UnsafeNumericCast<int64_t>(rows);
   }

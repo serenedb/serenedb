@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -18,7 +19,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace duckdb {
 
@@ -75,15 +76,30 @@ class Uhugeint {
   template<typename T>
   static uhugeint_t Convert(T value) {
     uhugeint_t result;
-    if (!TryConvert(value, result)) {  // LCOV_EXCL_START
-      throw OutOfRangeException(double(value), GetTypeId<T>(),
-                                GetTypeId<uhugeint_t>());
-    }  // LCOV_EXCL_STOP
+    if (!TryConvert(value, result)) {
+      ThrowConvertOutOfRange(double(value), GetTypeId<T>());
+    }
     return result;
   }
 
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(const char* format,
+  template<typename T>
+  IRS_FORCE_INLINE static uhugeint_t Distance(T high, T low) {
+    if constexpr (sizeof(T) == sizeof(uhugeint_t)) {
+      return uhugeint_t(static_cast<uint64_t>(high.upper), high.lower) -
+             uhugeint_t(static_cast<uint64_t>(low.upper), low.lower);
+    } else {
+      using Unsigned = std::make_unsigned_t<
+        std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>>;
+      return uhugeint_t(0, static_cast<Unsigned>(static_cast<Unsigned>(high) -
+                                                 static_cast<Unsigned>(low)));
+    }
+  }
+
+  [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(
+    double value, PhysicalType source);
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(std::string_view what,
                                                           uhugeint_t lhs,
+                                                          std::string_view op,
                                                           uhugeint_t rhs);
 
   static bool TryMultiply(uhugeint_t lhs, uhugeint_t rhs, uhugeint_t& result) {
@@ -119,7 +135,7 @@ class Uhugeint {
   static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TryAddInPlace(result, rhs)) {
-      ThrowOutOfRange("Overflow in UHUGEINT addition: %s + %s", lhs, rhs);
+      ThrowOutOfRange("Overflow in UHUGEINT addition", lhs, "+", rhs);
     }
     return result;
   }
@@ -135,7 +151,7 @@ class Uhugeint {
   static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TrySubtractInPlace(result, rhs)) {
-      ThrowOutOfRange("Underflow in UHUGEINT subtraction: %s - %s", lhs, rhs);
+      ThrowOutOfRange("Underflow in UHUGEINT subtraction", lhs, "-", rhs);
     }
     return result;
   }

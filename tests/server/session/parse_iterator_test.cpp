@@ -27,11 +27,10 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/common_table_expression_info.hpp"
 #include "server/parser/expression/columnref.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/highlight.hpp"
@@ -93,7 +92,7 @@ TEST(ParseIteratorTest, EmbeddedSemicolonsAndSkippedSeparators) {
   ParseIterator bad{*con.context, "SELECT 1; SELECT * FROM"};
   ASSERT_TRUE(bad.Peek());
   ASSERT_TRUE(bad.GetStatement());
-  EXPECT_THROW(bad.Peek(), ParserException);
+  EXPECT_THROW(bad.Peek(), irs::SyntaxError);
 }
 
 TEST(ParseIteratorTest, TokensIncludeCommentsButNoEndSentinel) {
@@ -259,11 +258,10 @@ TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliases) {
   }
 }
 
-TEST(ParseIteratorTest, CteCopiesOwnTheirAliasesPayloadAndSelectList) {
+TEST(ParseIteratorTest, CteCopiesOwnTheirAliasesAndSelectList) {
   SelectNode query;
   auto entry = std::make_unique<CommonTableExpressionInfo>();
   entry->aliases.emplace_back("cte_alias");
-  entry->payload_aggregates.push_back(ConstantExpression::Integer(42));
   auto select = std::make_unique<SelectNode>();
   select->select_list.push_back(
     std::make_unique<ColumnRefExpression>(Identifier{"result_column"}));
@@ -283,17 +281,12 @@ TEST(ParseIteratorTest, CteCopiesOwnTheirAliasesPayloadAndSelectList) {
   EXPECT_EQ(copy.is_at_top_of_body, original.is_at_top_of_body);
   EXPECT_EQ(copy.rows_of, original.rows_of);
   ASSERT_EQ(copy.aliases, original.aliases);
-  ASSERT_EQ(copy.payload_aggregates.size(), 1);
-  EXPECT_NE(copy.payload_aggregates[0].get(),
-            original.payload_aggregates[0].get());
   EXPECT_NE(copy.query_node.get(), original.query_node.get());
   auto& output = downCast<SelectNode>(*copy.query_node).select_list;
   ASSERT_EQ(output.size(), 1);
   copy.aliases[0] = "changed";
-  copy.payload_aggregates[0]->SetAlias("changed");
   output[0]->SetAlias("changed");
   EXPECT_EQ(original.aliases[0], "cte_alias");
-  EXPECT_FALSE(original.payload_aggregates[0]->HasAlias());
   EXPECT_FALSE(
     downCast<SelectNode>(*original.query_node).select_list[0]->HasAlias());
 }

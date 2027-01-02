@@ -38,8 +38,10 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -291,8 +293,9 @@ void BufferPool::CountEviction(const BlockMemory& memory) {
 }
 
 void BufferPool::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
-  throw InternalException(
-    "Released %llu evicted bytes, but only %llu were evicted", size, evicted);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Released ", size, " evicted bytes, but only ",
+                          evicted, " were evicted"));
 }
 
 EvictionQueue& BufferPool::GetEvictionQueueForBlockMemory(
@@ -329,9 +332,11 @@ void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
     failure = Reclaim(charge);
   }
   if (failure) {
-    throw OutOfMemoryException("failed to allocate data of size %s (%s)",
-                               StringUtil::BytesToHumanReadableString(bytes),
-                               failure.full->Usage());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("failed to allocate data of size ",
+              StringUtil::BytesToHumanReadableString(bytes), " (",
+              failure.full->Usage(), ")", irs::pg::kOutOfMemoryAdvice));
   }
 }
 
@@ -356,13 +361,19 @@ SharedBudget::Failure BufferPool::Reclaim(
   TryChargeFunction charge, const GlobalObjectCache::Handle& requester) {
   return EvictUntil(charge, [&](auto failure, EvictionGenerations seen) {
     FlushOnBulkDeallocation();
+    const auto fail = [&] [[noreturn]] (const irs::SqlException& error) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+        ERR_MSG("failed to free ",
+                StringUtil::BytesToHumanReadableString(failure.missing),
+                " of memory: ", error.Message(), irs::pg::kOutOfMemoryAdvice));
+    };
     try {
       return EvictAny(QueryContext(), failure, seen, requester);
-    } catch (const IOException& e) {
-      throw OutOfMemoryException(
-        "failed to free %s of memory: %s",
-        StringUtil::BytesToHumanReadableString(failure.missing),
-        ErrorData(e).RawMessage());
+    } catch (const irs::SqlError& error) {
+      fail(error);
+    } catch (const irs::DiskFull& error) {
+      fail(error);
     }
   });
 }
@@ -534,13 +545,17 @@ idx_t BufferPool::EvictQueue(EvictionRequest& request, EvictionQueue& queue,
     }
     const auto size = victim->GetMemoryUsage();
     std::unique_ptr<FileBuffer> unloaded;
-    try {
-      unloaded = victim->UnloadAndTakeBlock(lock, request.context);
-    } catch (const OutOfMemoryException&) {
+    const auto postpone = [&] {
       if (!request.spill_error) {
         request.spill_error = std::current_exception();
       }
-      continue;
+    };
+    try {
+      unloaded = victim->UnloadAndTakeBlock(lock, request.context);
+    } catch (const irs::OutOfMemory&) {
+      postpone();
+    } catch (const irs::ConfigurationLimitExceeded&) {
+      postpone();
     }
     if (!unloaded) {
       continue;
@@ -571,10 +586,11 @@ void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
     return {missing ? &root : nullptr, missing};
   };
   if (Reclaim(charge)) {
-    throw OutOfMemoryException(
-      "Failed to change memory limit to %lld: could not free up enough memory "
-      "for the new limit%s",
-      limit, exception_postscript);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("Failed to change memory limit to ", limit,
+              ": could not free up enough memory for the new limit",
+              exception_postscript, irs::pg::kOutOfMemoryAdvice));
   }
   GlobalObjectCache::Get().FollowMemoryLimit(limit);
 }

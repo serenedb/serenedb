@@ -14,6 +14,7 @@
 #include "iresearch/io/files/local_file_system.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/formats/copy/overwrite_mode.hpp"
+#include "server/formats/copy/temp_file.hpp"
 #include "server/formats/multi_file/filename_pattern.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -38,7 +39,7 @@ class LogicalCopyToFile : public LogicalOperator {
       table_index(table_index) {}
 
  public:
-  bool use_tmp_file;
+  CopyTempFile temp_file;
   CopyOverwriteMode overwrite_mode;
   bool per_thread_output;
   CopyFunction function;
@@ -75,7 +76,7 @@ class LogicalCopyToFile : public LogicalOperator {
   std::vector<ColumnBinding> GetColumnBindings() override;
   idx_t EstimateCardinality(ClientContext& context) override { return 1; }
   void Serialize(Serializer& serializer) const override;
-  std::vector<TableIndex> GetTableIndex() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
 
  protected:
   void ResolveTypes() override {

@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE spawns(hero TEXT, mana INT);
+
+statement ok
+INSERT INTO spawns VALUES ('Wisp', 32), ('Chinchopa', 69), ('Pudge', 42);
+
+query
+WITH RECURSIVE tethers(hero, tick, mana) AS (
+    SELECT hero, 0, mana FROM spawns
+    UNION ALL (
+        WITH pulse AS MATERIALIZED (
+            SELECT hero, tick + 1 AS tick, mana - 10 AS mana
+            FROM tethers WHERE tick < 3 AND mana >= 10
+        )
+        SELECT hero, tick, mana FROM pulse
+    )
+)
+SELECT hero, tick, mana FROM tethers
+WHERE hero = 'Wisp' AND mana < 30 ORDER BY tick;
+----
+hero	tick	mana
+Wisp	1	22
+Wisp	2	12
+Wisp	3	2
+
+query
+WITH RECURSIVE tethers(hero, tick, mana) AS (
+    SELECT hero, 0, mana FROM spawns
+    UNION ALL (
+        WITH drain AS MATERIALIZED (SELECT mana FROM spawns WHERE hero = 'Wisp')
+        SELECT t.hero, t.tick + 1, t.mana - d.mana
+        FROM tethers t CROSS JOIN drain d WHERE t.mana >= d.mana
+    )
+)
+SELECT hero, tick, mana FROM tethers
+WHERE hero = 'Chinchopa' AND tick > 0 ORDER BY tick;
+----
+hero	tick	mana
+Chinchopa	1	37
+Chinchopa	2	5

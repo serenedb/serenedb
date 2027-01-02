@@ -22,7 +22,6 @@
 
 #include <array>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
@@ -50,19 +49,6 @@ enum class CodebookUse : uint8_t {
   Search,
   Range,
 };
-
-inline std::shared_ptr<const QuantizerCodebook> ReadQuantizerCodebook(
-  const CentroidsTree& ivf, duckdb::InputFileReader& idx_in,
-  VectorQuantization quant, uint32_t d, VectorMetric metric,
-  std::span<const float> query, CodebookUse use) {
-  idx_in.Seek(ivf.QuantStatsOffset());
-  auto quant_stats = ReadQuantizerStats(idx_in, quant, d, metric);
-  if (!quant_stats) {
-    return nullptr;
-  }
-  return use == CodebookUse::Range ? quant_stats->MakeRangeCodebook(query)
-                                   : quant_stats->MakeCodebook(query);
-}
 
 inline bool PrepareVectorState(const CentroidsTree& ivf,
                                const SegmentView& segment,
@@ -92,9 +78,8 @@ inline bool PrepareVectorState(const CentroidsTree& ivf,
     query = normalized_query;
   }
 
-  auto codebook =
-    ReadQuantizerCodebook(ivf, idx_in, opts.quant, d, opts.metric, query, use);
-  if (!codebook) {
+  const auto stats = ivf.Stats(idx_in, opts.quant);
+  if (!stats) {
     return false;
   }
   const bool needs_centroids = QuantizerNeedsCentroid(opts.quant);
@@ -122,7 +107,8 @@ inline bool PrepareVectorState(const CentroidsTree& ivf,
   state.col_reader = &segment.Base().Reader();
   state.quant = opts.quant;
   state.d = d;
-  state.codebook = std::move(codebook);
+  state.codebook = use == CodebookUse::Range ? stats->MakeRangeCodebook(query)
+                                             : stats->MakeCodebook(query);
 
   state.cookies.reserve(fine_ids.size());
   state.pay_starts.reserve(fine_ids.size());

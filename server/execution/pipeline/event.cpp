@@ -14,7 +14,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
@@ -40,9 +42,9 @@ void Event::Finish() {
   // on this pipeline
   for (auto& parent_entry : parents) {
     auto parent = parent_entry.lock();
-    if (!parent) {  // LCOV_EXCL_START
+    if (!parent) {
       continue;
-    }  // LCOV_EXCL_STOP
+    }
     // mark a dependency as completed for each of the parents
     parent->CompleteDependency();
   }
@@ -87,7 +89,8 @@ std::shared_ptr<Event> Event::LastInsertedEvent() const {
   for (auto event = this; !event->parents.empty(); event = last.get()) {
     last = event->parents.back().lock();
     if (!last) {
-      throw InterruptException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG(irs::pg::kCanceledByUser));
     }
   }
   return last;

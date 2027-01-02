@@ -24,6 +24,7 @@
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/io/cache/caching_file_system.hpp"
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -31,7 +32,6 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -409,7 +409,6 @@ class ParquetReader : public BaseFileReader {
     std::vector<PartitionStatistics>& result,
     optional_ptr<ParquetColumnSchema> root_schema = nullptr,
     optional_ptr<ParquetOptions> parquet_options = nullptr);
-  static bool MetadataCacheEnabled(ClientContext& context);
   static std::shared_ptr<ParquetFileMetadataCache> GetMetadataCacheEntry(
     ClientContext& context, const OpenFileInfo& file);
 
@@ -433,10 +432,6 @@ class ParquetReader : public BaseFileReader {
     const ParquetColumnSchema& schema) const;
   const duckdb_parquet::RowGroup& GetGroup(ParquetReaderScanState& state);
   uint64_t GetGroupCompressedSize(ParquetReaderScanState& state);
-  idx_t GetGroupOffset(ParquetReaderScanState& state);
-  //! Group span is the distance between the min page offset and the max page
-  //! offset plus the max page compressed size
-  uint64_t GetGroupSpan(ParquetReaderScanState& state);
   void PrepareRowGroupBuffer(ClientContext& context,
                              ParquetReaderScanState& state, idx_t out_col_idx);
   //! What the statistics of a column in the row group being scanned say about
@@ -451,7 +446,7 @@ class ParquetReader : public BaseFileReader {
   //! Whole-group prefetch strategy.
   ParquetPrefetchStrategy WholeGroupPrefetch(
     ParquetReaderScanState& state, ThriftFileTransport& trans,
-    const duckdb_parquet::RowGroup& group, uint64_t total_row_group_span,
+    const duckdb_parquet::RowGroup& group, FileRange group_range,
     bool log_prefetch);
   //! Column-wise prefetch strategy.
   ParquetPrefetchStrategy ColumnWisePrefetch(

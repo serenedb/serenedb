@@ -14,12 +14,11 @@
 #include <absl/base/attributes.h>
 
 #include <optional>
-#include <span>
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 
@@ -130,9 +129,6 @@ struct StringStats {
 
   static child_list_t<Value> ToStruct(const BaseStatistics& stats);
 
-  static FilterPropagateResult CheckZonemap(const BaseStatistics& stats,
-                                            ExpressionType comparison_type,
-                                            std::span<const Value> constants);
   static FilterPropagateResult CheckZonemap(const BaseStatistics& stats,
                                             ExpressionType comparison_type,
                                             string_t constant);

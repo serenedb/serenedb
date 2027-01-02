@@ -21,7 +21,9 @@
 #include "server/remote/files/store.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -30,11 +32,11 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/network/http/header.hpp"
 #include "server/network/http/status.hpp"
-#include "server/remote/files/http_exception.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -64,8 +66,8 @@ void Store::Select(Call& call, const ReadOptions& read) const {
 Version Store::VersionOf(const http::Headers&) const { return {}; }
 
 void Store::Unsupported(std::string_view what) const {
-  throw duckdb::NotImplementedException("%s is not supported for '%s'",
-                                        std::string{what}, Display({}));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(what, " is not supported for '", Display({}), "'"));
 }
 
 void Store::DeleteMany(std::span<const std::string> keys) {
@@ -91,8 +93,9 @@ bool Store::Execute(const Call& call, std::string& body, Failure& failure) {
 void Store::ThrowCreate(const Call& call, const Failure& failure,
                         bool exclusive) const {
   if (exclusive && AlreadyExists(failure)) {
-    throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                              Display(call.key));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
+      ERR_MSG("Cannot create file \"", Display(call.key), "\": File exists"));
   }
   Throw(call, failure);
 }
@@ -154,23 +157,20 @@ bool Store::CreateMarker(Call& call, std::string_view id_header) {
 
 void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
-  const auto display = Display(call.key);
+  const auto address = http::RedactUrl(failure.Received() || failure.url.empty()
+                                         ? Display(call.key)
+                                         : failure.url);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s for HTTP %s to '%s'", failure.error,
-                              std::string{method},
-                              failure.url.empty() ? display : failure.url);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+      ERR_MSG(failure.error, " for HTTP ", method, " to '", address, "'"));
   }
-  const std::string reason{sdb::network::http::ReasonPhrase(failure.status)};
-  std::vector<std::pair<std::string, std::string>> headers;
-  headers.reserve(failure.headers.size());
-  for (const auto& [name, value] : failure.headers) {
-    headers.emplace_back(name, value);
-  }
-  throw duckdb::HTTPException(failure.status, failure.body, headers, reason,
-                              "HTTP %s error %s '%s' (HTTP %d %s)%s",
-                              std::string{method}, std::string{Verb(call.op)},
-                              display, static_cast<int>(failure.status), reason,
-                              Explain(call, failure));
+  THROW_SQL_ERROR(ERR_REMOTE(), ERR_HTTP_STATUS(failure.status),
+                  ERR_CODE(sdb::network::http::ErrcodeOf(failure.status)),
+                  ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '",
+                          address, "' (HTTP ", failure.status, " ",
+                          sdb::network::http::ReasonPhrase(failure.status), ")",
+                          Explain(call, failure)));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {
@@ -279,6 +279,12 @@ void ReadMeta(const http::Head& head, ObjectMeta& meta) {
     meta.ranges =
       absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(*ranges), "bytes");
   }
+}
+
+std::string Base64BigEndian(uint32_t value) {
+  char bytes[sizeof(value)];
+  absl::big_endian::Store32(bytes, value);
+  return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
 }  // namespace irs::httpfs

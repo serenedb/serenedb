@@ -30,7 +30,6 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/query_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/typedefs.hpp"

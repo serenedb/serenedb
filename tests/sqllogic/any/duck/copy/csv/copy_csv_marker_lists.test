@@ -42,11 +42,24 @@ COPY dst FROM '${__TEST_DIR__}/markers.csv'
      NULLSTR ['NA', 'skip'], ALLOW_QUOTED_NULLS false, FORCE_NOT_NULL (a));
 
 
+onlyif duckdb
 query
 SELECT id, a, b FROM dst ORDER BY id;
 ----
 id	a	b
 1	(empty)	skip
+2	NA	NULL
+3	(empty)	(empty)
+4	ok	text
+
+
+# serened's FORCE_NOT_NULL keeps the text of a value that matches the NULL string, as PostgreSQL's does
+skipif duckdb
+query
+SELECT id, a, b FROM dst ORDER BY id;
+----
+id	a	b
+1	NA	skip
 2	NA	NULL
 3	(empty)	(empty)
 4	ok	text

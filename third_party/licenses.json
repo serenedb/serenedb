@@ -338,13 +338,7 @@
       "url": "https://www.tpc.org/tpch",
       "license": "LicenseRef-TPC-EULA",
       "files": ["third_party/dbgen/LICENSE"],
-      "paths": ["third_party/dbgen"]
-    },
-    {
-      "name": "wyhash",
-      "url": "https://github.com/wangyi-fudan/wyhash",
-      "license": "Unlicense",
-      "files": ["resources/licenses/wyhash/LICENSE"]
+      "paths": ["third_party/dbgen", "third_party/dbgen-cmake"]
     },
     {
       "name": "YACLib",

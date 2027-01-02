@@ -32,8 +32,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/function/function.hpp"
 #include "server/function/set_base.hpp"
@@ -76,9 +76,16 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
 
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments);
+//! How a parameter without a type gets the one of its place
+enum class Inference : uint8_t {
+  None,
+  Function,
+  Operator,
+};
+
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
-                          bool infer_parameters);
+                          Inference inference);
 using SignatureAt = absl::FunctionRef<const FunctionSignature&(uint32_t)>;
 
 optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
@@ -86,10 +93,9 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
                                 std::span<const ArgumentType> arguments,
                                 std::span<const uint32_t> cheapest);
 
-ErrorData OverloadError(const Identifier& name,
-                        std::span<const SimpleFunction* const> functions,
-                        std::span<const ArgumentType> arguments,
-                        std::span<const uint32_t> cheapest);
+irs::pg::SqlErrorData OverloadError(
+  const Identifier& name, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest);
 [[noreturn]] void ThrowUnknownParameter(
   const Identifier& name, std::span<const SimpleFunction* const> functions,
   const Identifier& argument, QueryLocation location);
@@ -138,7 +144,7 @@ std::vector<const SimpleFunction*> FunctionsOf(const FunctionSet<T>& set) {
 template<typename T>
 OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
                                 std::span<const ArgumentType> arguments,
-                                bool infer_parameters = false) {
+                                Inference inference = Inference::None) {
   const bool has_named_type = HasNamedType(arguments);
   OverloadIndexes cheapest;
   auto lowest = kNoMatch;
@@ -164,16 +170,16 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
   for (const auto i : cheapest) {
     signatures.push_back(&set.functions[i]->GetSignature());
   }
-  return {
-    cheapest[ChooseForParameters(signatures, arguments, infer_parameters)]};
+  return {cheapest[ChooseForParameters(signatures, arguments, inference)]};
 }
 
 template<typename T>
 optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             const FunctionSet<T>& set,
                             std::span<const ArgumentType> arguments,
-                            ErrorData& error, bool infer_parameters = false) {
-  const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
+                            std::unique_ptr<irs::pg::SqlErrorData>& error,
+                            Inference inference = Inference::None) {
+  const auto cheapest = ChooseOverloads(set, arguments, inference);
   if (set.functions.size() > 1 &&
       (cheapest.size() > 1 || HasUntypedBesideTyped(arguments))) {
     const auto chosen = ChooseForConstants(
@@ -193,7 +199,8 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
     const auto types = ToCallTypes(arguments);
     set.no_match_error(context, set, types.positional, types.named);
   }
-  error = OverloadError(name, FunctionsOf(set), arguments, cheapest);
+  error = std::make_unique<irs::pg::SqlErrorData>(
+    OverloadError(name, FunctionsOf(set), arguments, cheapest));
   return {};
 }
 

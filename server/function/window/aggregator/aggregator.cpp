@@ -21,22 +21,20 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // WindowAggregator
 //===--------------------------------------------------------------------===//
-WindowAggregator::WindowAggregator(const BoundWindowExpression& wexpr)
+WindowAggregator::WindowAggregator(const BoundWindowExpression& wexpr,
+                                   WindowSharedExpressions& shared,
+                                   const bool arguments_in_sink)
   : wexpr(wexpr),
     aggr(wexpr),
     result_type(wexpr.GetReturnType()),
     state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
-    exclude_mode(wexpr.WindowExclude()) {
+    exclude_mode(wexpr.WindowExclude()),
+    arguments_in_sink(arguments_in_sink) {
   for (auto& child : wexpr.GetChildren()) {
     arg_types.emplace_back(child->GetReturnType());
-  }
-}
-
-WindowAggregator::WindowAggregator(const BoundWindowExpression& wexpr,
-                                   WindowSharedExpressions& shared)
-  : WindowAggregator(wexpr) {
-  for (auto& child : wexpr.GetChildren()) {
-    child_idx.emplace_back(shared.RegisterCollection(child, false));
+    child_idx.emplace_back(arguments_in_sink
+                             ? shared.RegisterSink(child)
+                             : shared.RegisterCollection(child, false));
   }
 }
 

@@ -33,11 +33,15 @@
 #include <openssl/pkcs12.h>
 #include <openssl/x509.h>
 
+#include <cerrno>
+#include <cstring>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
@@ -52,9 +56,10 @@ constexpr std::string_view kResource = "https://storage.azure.com";
 constexpr std::string_view kAssertionType =
   "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
-[[noreturn]] void Unavailable(std::string_view source, std::string_view why) {
-  throw duckdb::IOException("%s is unavailable: %s", std::string{source},
-                            std::string{why});
+[[noreturn]] void Unavailable(
+  std::string_view source, std::string_view why,
+  int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION) {
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(source, " is unavailable: ", why));
 }
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
@@ -157,8 +162,9 @@ class Certificate final : public cloud::TokenSource {
   Pair Read() const {
     auto content = ReadFile(_path);
     if (!content) {
-      throw duckdb::IOException("Could not read the client certificate '%s'",
-                                _path);
+      THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
+                      ERR_MSG("Could not read the client certificate '", _path,
+                              "': ", strerror(errno)));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),
@@ -191,10 +197,10 @@ class Certificate final : public cloud::TokenSource {
       }
     }
     if (!certificate || result.key.empty()) {
-      throw duckdb::InvalidConfigurationException(
-        "The client certificate '%s' needs a certificate and its private key "
-        "in PEM or an unencrypted PKCS#12 file",
-        _path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("The client certificate '", _path,
+                              "' needs a certificate and its private key in "
+                              "PEM or an unencrypted PKCS#12 file"));
     }
     const auto size = i2d_X509(certificate.get(), nullptr);
     std::string der;
@@ -232,8 +238,11 @@ class Workload final : public cloud::TokenSource {
     }
     auto assertion = ReadFile(file);
     if (!assertion) {
+      const int error = errno;
       Unavailable("Workload identity",
-                  absl::StrCat("cannot read the token file '", file, "'"));
+                  absl::StrCat("cannot read the token file '", file,
+                               "': ", strerror(error)),
+                  pg::ErrcodeForFileAccess(error));
     }
     const http::Header credential[] = {
       {"client_assertion_type", kAssertionType},
@@ -267,7 +276,8 @@ class ManagedSource final : public cloud::TokenSource {
       headers.push_back({"X-IDENTITY-HEADER", header});
     } else if (!endpoint.empty() && !cloud::Env("IMDS_ENDPOINT").empty()) {
       Unavailable("Managed identity",
-                  "Azure Arc managed identities are not supported");
+                  "Azure Arc managed identities are not supported",
+                  ERRCODE_FEATURE_NOT_SUPPORTED);
     } else if (!msi.empty() && !cloud::Env("MSI_SECRET").empty()) {
       url = absl::StrCat(msi, "?api-version=2017-09-01");
       url::AppendParameter(url, "resource", kResource);
@@ -297,9 +307,9 @@ class ManagedSource final : public cloud::TokenSource {
         : cloud::Post(options, url, "application/x-www-form-urlencoded", body,
                       headers);
     if (response.status == 0) {
-      Unavailable(
-        "Managed identity",
-        absl::StrCat("the endpoint did not answer: ", response.error));
+      Unavailable("Managed identity",
+                  absl::StrCat("the endpoint did not answer: ", response.error),
+                  ERRCODE_CONNECTION_FAILURE);
     }
     return cloud::ParseToken(response, "the managed identity endpoint",
                              "access_token");
@@ -397,18 +407,18 @@ class Chained final : public cloud::TokenSource {
           return *token;
         }
         errors.push_back(absl::StrCat(name, ": no token"));
-      } catch (const std::exception& ex) {
-        errors.push_back(
-          absl::StrCat(name, ": ", duckdb::ErrorData{ex}.RawMessage()));
+      } catch (const SqlError& ex) {
+        errors.push_back(absl::StrCat(name, ": ", ex.Message()));
       }
     }
-    throw duckdb::IOException(
-      "No Azure credential of the chain '%s' provided a token: %s",
-      absl::StrJoin(_sources, ";",
-                    [](std::string* out, const Named& source) {
-                      absl::StrAppend(out, source.name);
-                    }),
-      absl::StrJoin(errors, "; "));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+      ERR_MSG("No Azure credential of the chain '",
+              absl::StrJoin(_sources, ";",
+                            [](std::string* out, const Named& source) {
+                              absl::StrAppend(out, source.name);
+                            }),
+              "' provided a token: ", absl::StrJoin(errors, "; ")));
   }
 
  private:
@@ -432,8 +442,8 @@ std::shared_ptr<cloud::TokenSource> Item(std::string_view item,
   if (item == "default") {
     return Chain("env;workload_identity;managed_identity;cli", proxy);
   }
-  throw duckdb::InvalidInputException("Unknown credential provider found: %s",
-                                      std::string{item});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown credential provider found: ", item));
 }
 
 }  // namespace
@@ -465,8 +475,9 @@ std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
     sources.emplace_back(std::string{item}, Item(item, proxy));
   }
   if (sources.empty()) {
-    throw duckdb::InvalidInputException(
-      "The Azure credential chain '%s' names no provider", std::string{chain});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The Azure credential chain '", chain, "' names no provider"));
   }
   return std::make_shared<Chained>(std::move(sources));
 }

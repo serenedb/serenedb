@@ -11,6 +11,7 @@
 
 #include "server/planner/expression_binder/where.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/expression_binder/column_alias.hpp"
 
@@ -28,12 +29,10 @@ BindResult WhereBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, "WHERE clause cannot contain DEFAULT clause");
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, "WHERE clause cannot contain window functions!");
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        "WHERE clause cannot contain window functions!");
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }

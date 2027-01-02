@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <span>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -35,6 +36,14 @@ struct FileRead {
   idx_t size;
   idx_t location;
 };
+
+template<typename Visit>
+void SplitRead(const FileRead& read, idx_t most, Visit&& visit) {
+  for (idx_t done = 0; done < read.size; done += most) {
+    visit(FileRead{read.target + done, std::min(most, read.size - done),
+                   read.location + done});
+  }
+}
 
 void ReadFileAt(FileHandle& handle, const FileRead& read,
                 QueryContext context = QueryContext());

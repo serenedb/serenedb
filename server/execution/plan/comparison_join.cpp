@@ -15,6 +15,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/cte/recursive.hpp"
 #include "server/execution/join/blockwise_nl_join.hpp"
@@ -197,8 +199,9 @@ CreateRecursiveKeyProbeNormalizers(
     if (normalized != state_scan.key_requires_normalization[state_key_idx] ||
         normalizer->GetReturnType() !=
           state_scan.hash_key_types[state_key_idx]) {
-      throw InternalException(
-        "Inconsistent USING KEY probe collation normalization");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Inconsistent USING KEY probe collation normalization"));
     }
     requires_normalization = requires_normalization || normalized;
     normalizers.push_back(std::move(normalizer));
@@ -269,8 +272,12 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   switch (op.join_type) {
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::MARK:
       can_merge = can_merge && op.conditions.size() == 1;
+      break;
+    case JoinType::MARK:
+      can_merge =
+        can_merge && op.conditions.size() == 1 &&
+        op.conditions[0].GetLHS().GetReturnType().id() != LogicalTypeId::UNION;
       break;
     case JoinType::RIGHT_ANTI:
     case JoinType::RIGHT_SEMI:
@@ -512,8 +519,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalComparisonJoin& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return PlanComparisonJoin(op);
     default:
-      throw InternalException(
-        "Unrecognized operator type for LogicalComparisonJoin");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized operator type for LogicalComparisonJoin"));
   }
 }
 

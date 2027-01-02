@@ -1,0 +1,23 @@
+statement ok
+CREATE SEQUENCE hook_attempt START 322;
+
+query
+SELECT hero, list_extract([nextval('hook_attempt'), fallback], -1) AS backup,
+       list_extract([slot, fallback], -2) AS first_choice,
+       list_extract([slot, fallback], -3) AS out_of_range
+FROM (VALUES ('Pudge', 4, 2), ('Rubick', 1, 3), ('Riki', NULL, 5)) AS hooks(hero, slot, fallback)
+ORDER BY hero;
+----
+hero	backup	first_choice	out_of_range
+Pudge	2	4	NULL
+Riki	5	NULL	NULL
+Rubick	3	1	NULL
+
+query
+SELECT currval('hook_attempt') AS last_attempt;
+----
+last_attempt
+324
+
+statement ok
+DROP SEQUENCE hook_attempt;

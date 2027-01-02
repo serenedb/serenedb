@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE river_runes (rune TEXT);
+
+statement count 3
+INSERT INTO river_runes VALUES ('Haste'), ('Illusion'), ('Regeneration');
+
+onlyif serenedb
+statement ok
+EXPLAIN (SQL)
+SELECT rune FROM river_runes USING SAMPLE 2 ROWS (reservoir, 9223372036854775807);
+
+query
+SELECT count(*) AS runes, count(DISTINCT rune) AS kinds
+FROM (SELECT rune FROM river_runes USING SAMPLE 2 ROWS (reservoir, 9223372036854775807)) picked;
+----
+runes	kinds
+2	2
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT rune FROM river_runes USING SAMPLE 2 ROWS (reservoir, 9223372036854775808);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The sampling seed has no SQL spelling
+
+
+onlyif duckdb
+statement error
+SELECT rune FROM river_runes USING SAMPLE 2 ROWS (reservoir, 9223372036854775808);
+----
+Parser Error: REPEATABLE seed 9223372036854775808 is out of range, the maximum is 9223372036854775807
+
+
+onlyif serenedb
+query
+SELECT count(*) AS runes, count(DISTINCT rune) AS kinds
+FROM (SELECT rune FROM river_runes USING SAMPLE 2 ROWS (reservoir, 9223372036854775808)) picked;
+----
+runes	kinds
+2	2
+
+statement ok
+DROP TABLE river_runes;

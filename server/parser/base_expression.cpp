@@ -11,7 +11,6 @@
 
 #include "server/parser/base_expression.hpp"
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -142,6 +141,9 @@ static int FigureColnameInternal(const BaseExpression& expr,
             name = BaseExpression::ANONYMOUS_COLUMN_NAME;
           }
           return 2;
+        case SubqueryType::ARRAY:
+          name = "array";
+          return 2;
         // As with other operator-like nodes, these have no names
         default:
           return 0;
@@ -204,11 +206,6 @@ static int FigureColnameInternal(const BaseExpression& expr,
 }
 
 Identifier BaseExpression::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return Identifier(ToString());
-  }
-#endif
   return !alias.empty() ? alias : Identifier(ToString());
 }
 

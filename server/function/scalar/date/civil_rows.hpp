@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -46,7 +48,8 @@ inline constexpr size_t kSegmentBytes = 16;
 inline constexpr int64_t kMicrosPerSecond = 1'000'000;
 
 template<typename T, size_t kRows = kMaxRows>
-struct alignas(kRows == 1 ? alignof(T) : 64) Column : std::array<T, kRows> {};
+struct alignas(kRows == 1 ? alignof(T) : ABSL_CACHELINE_SIZE) Column
+  : std::array<T, kRows> {};
 
 using Words = Column<uint32_t>;
 
@@ -56,10 +59,6 @@ constexpr uint32_t PackWord(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
 
 constexpr uint32_t WordPart(uint32_t word, uint32_t part) {
   return word >> (8 * part) & 0xFF;
-}
-
-constexpr bool IsLeap(uint32_t century, uint32_t year) {
-  return ((year ? year : century) & 3) == 0;
 }
 
 IRS_FORCE_INLINE inline uint64_t SinceFirstDay(int64_t micros) {
@@ -88,10 +87,9 @@ inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
 
 inline void DateWords(const uint32_t* IRS_RESTRICT days, size_t rows,
                       uint32_t* IRS_RESTRICT words) {
-  constexpr uint32_t kDaysMarchToDecember = 306;
   for (size_t i = 0; i < rows; ++i) {
     const auto civil = SplitDay(days[i]);
-    const uint32_t next_year = civil.day_of_year >= kDaysMarchToDecember;
+    const uint32_t next_year = civil.NextYear();
     const uint32_t next_century = civil.year + next_year == 100;
     words[i] = PackWord(civil.century + next_century,
                         civil.year + next_year - 100 * next_century,
@@ -126,10 +124,6 @@ IRS_FORCE_INLINE inline uint32_t DayOfYear(uint32_t date) {
   const uint32_t before =
     month <= 2 ? 31 * (month - 1) : DaysBeforeMonth(month) + 59 + leap;
   return before + WordPart(date, 3);
-}
-
-IRS_FORCE_INLINE inline uint32_t IsoWeekday(uint32_t day) {
-  return (day + 2) % 7 + 1;
 }
 
 inline void DayWords(const uint32_t* IRS_RESTRICT days,

@@ -13,13 +13,16 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 
@@ -47,10 +50,10 @@ T OpenOptionAs(const std::string& name, const Value& value) {
       ? std::optional{value}
       : value.DefaultTryCastAs(type, &error_message);
   if (!cast || cast->IsNull()) {
-    throw InvalidInputException(
-      "Invalid value for file option \"%s\" - expected a %s, but \"%s\" was "
-      "provided",
-      name, type.ToString(), value.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Invalid value for file option \"", name,
+                            "\" - expected a ", type.ToString(), ", but \"",
+                            value.ToString(), "\" was provided"));
   }
   if constexpr (kText) {
     return StringValue::Get(*cast);
@@ -101,5 +104,7 @@ struct OpenFileInfo {
   }
   bool operator<(const OpenFileInfo& rhs) const { return path < rhs.path; }
 };
+
+OpenFileInfo ImmutableFile(std::string path, optional_idx size = {});
 
 }  // namespace duckdb

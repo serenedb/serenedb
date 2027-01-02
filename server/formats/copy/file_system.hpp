@@ -67,7 +67,7 @@ class SereneDBCopyFileSystem final : public duckdb::FileSystem {
   duckdb::FileExistence TryFileExists(
     const std::string& filename,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
-    duckdb::optional_ptr<duckdb::ErrorData> error) final;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error) final;
   std::vector<duckdb::OpenFileInfo> Glob(const std::string& path,
                                          duckdb::FileOpener* opener) final;
 

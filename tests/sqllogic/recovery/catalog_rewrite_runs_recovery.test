@@ -173,7 +173,7 @@ CREATE TABLE pudge_hook (x INT);
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -183,7 +183,7 @@ CREATE TABLE donsimon_first (x INT);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection default
@@ -201,7 +201,7 @@ ROLLBACK;
 
 connection default
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 connection default
@@ -211,7 +211,7 @@ CREATE TABLE donsimon_second (x INT);
 
 connection default
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 connection default
@@ -224,7 +224,7 @@ t
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

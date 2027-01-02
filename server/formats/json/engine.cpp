@@ -21,6 +21,7 @@
 #include "server/formats/json/engine.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -32,14 +33,19 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/bits/csv_simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -198,8 +204,7 @@ bool ParseJsonPath(const Value& key, std::vector<std::string>& path) {
       len == 0 || text[0] != '$') {
     return false;
   }
-  for (auto& element :
-       JSONCommon::ParsePathElements(text.c_str(), len, false)) {
+  for (auto& element : JSONCommon::ParsePathElements(text.c_str(), len)) {
     if (element.type != JSONPathElementType::KEY || element.key.empty()) {
       return false;
     }
@@ -240,8 +245,14 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     if (!PathOf(*children[0], path, text) || text) {
       return false;
     }
-    path.push_back(StringValue::Get(*key));
-    return true;
+    const auto& field = StringValue::Get(*key);
+    path.push_back(field);
+    return absl::c_count_if(
+             StructType::GetChildTypes(children[0]->GetReturnType()),
+             [&](const auto& child) {
+               return absl::EqualsIgnoreCase(child.first.GetIdentifierName(),
+                                             field);
+             }) == 1;
   }
   const bool is_member = name == "json_extract_path_text";
   if (!is_member && name != "json_extract_string" && name != "->>") {
@@ -442,20 +453,9 @@ bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
     return false;
   }
   const T value = LeafConstant<T>(predicate, 0);
-  switch (predicate.compare) {
-    case ExpressionType::COMPARE_EQUAL:
-      return Equals::Operation(leaf, value);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NotEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return LessThan::Operation(leaf, value);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return LessThanEquals::Operation(leaf, value);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return GreaterThan::Operation(leaf, value);
-    default:
-      return GreaterThanEquals::Operation(leaf, value);
-  }
+  return irs::Resolve<ValueComparisons>(
+    predicate.compare,
+    [&]<typename OP> IRS_FORCE_INLINE { return OP::Operation(leaf, value); });
 }
 
 std::optional<bool> FollowsBrokenLine(const char* data, idx_t size,
@@ -643,14 +643,27 @@ void JsonScanGlobal::PlanDirect() {
   }
   key_names.resize(column_count);
   for (idx_t i = 0; i < column_count; i++) {
+    const auto position = columns.column_indices[i].GetPrimaryIndex();
     if (features) {
       const auto& feature = columns.feature_columns[i];
       key_names[i] = feature.key;
-      (feature.from_properties ? property_keys : keys).Add(feature.key, i);
+      (feature.from_properties ? property_keys : keys)
+        .Add(feature.key, position, i);
       has_properties = has_properties || feature.from_properties;
     } else {
       key_names[i] = columns.names[i];
-      keys.Add(columns.names[i], i);
+      keys.Add(columns.names[i], position, i);
+    }
+  }
+  if (bind.names_differ_only_in_case) {
+    for (idx_t i = 0; i < bind.key_names.size(); i++) {
+      if (features) {
+        const auto& feature = bind.feature_columns[i];
+        (feature.from_properties ? property_keys : keys)
+          .AddUnread(feature.key, i);
+      } else {
+        keys.AddUnread(bind.key_names[i], i);
+      }
     }
   }
   walked.assign(column_count, false);
@@ -677,6 +690,7 @@ void JsonScanGlobal::PlanDirect() {
   }
   JsonPlanOptions plan;
   plan.rendering = options.rendering != ValueRendering::NATIVE;
+  plan.names_differ_only_in_case = bind.names_differ_only_in_case;
   plan.date_format_map = columns.transform_options.date_format_map;
   const optional_ptr<const JSONStructureNode> sampled =
     plan.date_format_map ? plan.date_format_map->sampled.get() : nullptr;
@@ -779,8 +793,9 @@ bool JsonScanGlobal::Claim(idx_t& unit, idx_t& begin) {
 }
 
 static void ThrowJsonError(const std::string& message, idx_t line) {
-  throw InvalidInputException(
-    absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}}));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}})));
 }
 
 void JsonScanGlobal::Finish(idx_t unit, idx_t records) {
@@ -793,24 +808,25 @@ void JsonScanGlobal::AddError(idx_t unit, idx_t record, std::string message) {
 }
 
 void JsonScanGlobal::ThrowObjectSizeError(idx_t object_size) const {
-  throw InvalidInputException(
-    "\"maximum_object_size\" of %llu bytes exceeded while reading file \"%s\" "
-    "(>%llu bytes)."
-    "\n Try increasing \"maximum_object_size\".",
-    options.maximum_object_size, source->Path(), object_size);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+    ERR_MSG("\"maximum_object_size\" of ", options.maximum_object_size,
+            " bytes exceeded while reading file \"", source->Path(), "\" (>",
+            object_size, " bytes).\n Try increasing \"maximum_object_size\"."));
 }
 
 JsonScan::JsonScan(JsonScanGlobal& global_p)
   : global(global_p),
     options(global_p.options),
     window(*global_p.ranges),
+    intake(window),
     arena(BufferAllocator::Get(global_p.context)),
     parser(global_p.read_flags, BufferAllocator::Get(global_p.context)),
     writer(JSONCommon::WRITE_FLAG),
     transform_options(global_p.columns.transform_options),
     direct_memory(BufferAllocator::Get(global_p.context)),
     decoder(global_p.nodes, transform_options, parser, writer) {
-  transform_options.parameters.context = &global.context;
+  transform_options.context = &global.context;
   parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
   pushed_filters.Initialize(global.context, global.columns.filter_set);
   if (global.direct) {
@@ -843,17 +859,6 @@ JsonScan::JsonScan(JsonScanGlobal& global_p)
   }
 }
 
-JsonScan::~JsonScan() {
-  if (claimed && !loaded && global.ranges->Intake()) {
-    global.ranges->FailIntake();
-  }
-}
-
-bool JsonScan::Park(TableFunctionInput& input) {
-  return claimed && !loaded && !intake && global.ranges->Intake() &&
-         global.ranges->Park(unit, input);
-}
-
 bool JsonScan::Claim() {
   claimed = false;
   done = false;
@@ -861,6 +866,9 @@ bool JsonScan::Claim() {
   unit_records = 0;
   if (!global.Claim(unit, begin)) {
     return false;
+  }
+  if (global.ranges->Intake()) {
+    intake.Reserve(unit);
   }
   loaded = false;
   claimed = true;
@@ -870,24 +878,15 @@ bool JsonScan::Claim() {
 void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
   auto& ranges = *global.ranges;
   if (ranges.Intake()) {
-    if (!intake) {
-      intake.emplace(window);
-      if (!intake->Read(unit, global.stream_bytes)) {
-        intake.reset();
-        claimed = false;
-        return;
-      }
-    }
-    const auto turn = intake->Claim(input);
+    const auto turn = intake.Take(global.stream_bytes, input);
     if (turn == RowTurn::PARKED) {
       return;
     }
-    absl::Cleanup done_intake = [this] { intake.reset(); };
     if (turn == RowTurn::ENDED) {
       claimed = false;
       return;
     }
-    const auto& claim = intake->claim;
+    const auto& claim = intake.claim;
     begin = claim.begin;
     first = begin == 0;
     data = window.bytes->data;
@@ -899,12 +898,12 @@ void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
     search.searched_to = claim.resumed ? claim.search.searched_to : begin;
     limit = CutRecords(search.searched_to);
     if (limit == DConstants::INVALID_INDEX) {
-      intake->CarryOn(search);
+      intake.CarryOn(search);
       global.Finish(unit, 0);
       claimed = false;
       return;
     }
-    intake->Cut(limit);
+    intake.Cut(limit);
     Begin();
     return;
   }
@@ -1088,35 +1087,38 @@ void JsonScan::SkipArrayStart() {
     idx_t features_offset;
     if (!FindFeatureCollectionArray(data + cursor, size - cursor,
                                     features_offset)) {
-      throw InvalidInputException(
-        "Expected a GeoJSON FeatureCollection in file \"%s\"",
-        global.source->Path());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Expected a GeoJSON FeatureCollection in file \"",
+                              global.source->Path(), "\""));
     }
     cursor += features_offset;
   }
   if (data[cursor] != '[') {
-    throw InvalidInputException(
-      "Expected top-level JSON array with format='array', but first character "
-      "is '%c' in file \"%s\"."
-      "\n Try setting format='auto' or format='newline_delimited'.",
-      data[cursor], global.source->Path());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Expected top-level JSON array with format='array', but first "
+        "character is '",
+        std::string_view(data + cursor, 1), "' in file \"",
+        global.source->Path(),
+        "\".\n Try setting format='auto' or format='newline_delimited'."));
   }
   cursor++;
   SkipBlank();
   if (cursor >= size) {
-    throw InvalidInputException(
-      "Missing closing brace ']' in JSON array with format='array' in file "
-      "\"%s\"",
-      global.source->Path());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Missing closing brace ']' in JSON array with "
+                            "format='array' in file \"",
+                            global.source->Path(), "\""));
   }
   if (data[cursor] == ']') {
     cursor++;
     SkipBlank();
     if (cursor != size && !global.features_prefix) {
-      throw InvalidInputException(
-        "Empty array with trailing data when parsing JSON array with "
-        "format='array' in file \"%s\"",
-        global.source->Path());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Empty array with trailing data when parsing "
+                              "JSON array with format='array' in file \"",
+                              global.source->Path(), "\""));
     }
     cursor = size;
     done = true;
@@ -2017,9 +2019,10 @@ JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row,
                : JsonRecordResult::SYNTAX;
     }
     if (result == JsonRecordResult::SYNTAX) {
-      throw InternalException(
-        "JSON that parses does not decode: %s",
-        std::string_view(data + starts[record], lengths[record]));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("JSON that parses does not decode: ",
+                std::string_view(data + starts[record], lengths[record])));
     }
   }
   if (result == JsonRecordResult::CONVERSION) {
@@ -2399,8 +2402,9 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
         result = Rewrite(start, len, found, JsonDirectPass::ALL, vectors, error,
                          parsed);
         if (parsed && result == JsonRecordResult::SYNTAX) {
-          throw InternalException("JSON that parses does not decode: %s",
-                                  std::string_view(start, len));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("JSON that parses does not decode: ",
+                                  std::string_view(start, len)));
         }
       }
     } else {
@@ -2414,11 +2418,12 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
           global.format == JSONFormat::NEWLINE_DELIMITED) {
         continue;
       }
-      throw InvalidInputException(
-        "Malformed JSON in file \"%s\", at byte %llu in %s at file offset "
-        "%llu: %s",
-        global.source->Path(), error.position + 1, UnitName(global.format),
-        offset, error.message);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Malformed JSON in file \"", global.source->Path(),
+                "\", at byte ", error.position + 1, " in ",
+                UnitName(global.format), " at file offset ", offset, ": ",
+                error.message));
     }
     if (result == JsonRecordResult::CONVERSION) {
       failed = true;
@@ -2431,8 +2436,9 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
     found++;
   }
   if (failed) {
-    throw InvalidInputException("JSON transform error in file \"%s\": %s",
-                                global.source->Path(), failure);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("JSON transform error in file \"",
+                            global.source->Path(), "\": ", failure));
   }
   if (columns.file_row_number != DConstants::INVALID_INDEX) {
     auto numbers =
@@ -2462,9 +2468,10 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
         success = decoder.Finish(global.column_nodes[column], found) && success;
       }
       if (!success) {
-        throw InvalidInputException("JSON transform error in file \"%s\": %s",
-                                    global.source->Path(),
-                                    transform_options.error_message);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("JSON transform error in file \"", global.source->Path(),
+                  "\": ", transform_options.error_message));
       }
     }
   }

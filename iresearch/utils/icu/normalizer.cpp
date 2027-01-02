@@ -30,6 +30,7 @@
 #include <cstring>
 #include <span>
 
+#include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/data.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
@@ -42,20 +43,16 @@ namespace duckdb::text {
 
 namespace classify = irs::analysis::classify;
 
-constexpr std::array<classify::NibbleClasses, STRIP_MODE + 1>
-  UNSAFE_LEAD_CLASSES = [] {
+constexpr std::array<irs::ByteClassifier, STRIP_MODE + 1> UNSAFE_LEAD_CLASSES =
+  [] {
     static_assert(std::size(normalization_unsafe_leads) == STRIP_MODE + 1);
-    std::array<classify::NibbleClasses, STRIP_MODE + 1> result;
+    std::array<irs::ByteClassifier, STRIP_MODE + 1> result;
     for (size_t mode = 0; mode < result.size(); mode++) {
-      result[mode] =
-        classify::NibbleClasses::FromBits(normalization_unsafe_leads[mode]);
+      result[mode] = *irs::ByteClassifier::Of(
+        {.words = std::to_array(normalization_unsafe_leads[mode])});
     }
     return result;
   }();
-static_assert(absl::c_all_of(UNSAFE_LEAD_CLASSES,
-                             [](const classify::NibbleClasses& leads) {
-                               return leads.Blockable();
-                             }));
 
 namespace {
 
@@ -507,7 +504,7 @@ size_t NormalizeUtf8(NormalizationForm form, std::string_view input,
   const auto flush = [&](size_t end) {
     if (fold_ascii) {
       absl::ascii_internal::AsciiStrToLower(
-        output + length, input.data() + copied, end - copied);
+        output + length, {input.data() + copied, end - copied});
     } else {
       std::memcpy(output + length, input.data() + copied, end - copied);
     }

@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <optional>
 #include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -21,6 +22,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -32,8 +35,10 @@
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
+#include "server/execution/collection/row_appender.hpp"
 
 namespace duckdb {
 
@@ -219,10 +224,11 @@ ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
 ColumnDataChunkIterationHelper::ColumnDataChunkIterator::
   ColumnDataChunkIterator(optional_ptr<const ColumnDataCollection> collection_p,
                           std::vector<column_t> column_ids_p)
-  : collection(collection_p), scan_chunk(std::make_unique<DataChunk>()) {
+  : collection(collection_p) {
   if (!collection) {
     return;
   }
+  scan_chunk = std::make_unique<DataChunk>();
   collection->InitializeScan(scan_state, std::move(column_ids_p));
   collection->InitializeScanChunk(scan_state, *scan_chunk);
   collection->Scan(scan_state, *scan_chunk);
@@ -783,6 +789,23 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData& meta_data,
   }
 }
 
+static std::optional<list_entry_t> RepeatedList(const VectorRows& rows,
+                                                const list_entry_t lists[],
+                                                idx_t row, const idx_t end) {
+  std::optional<list_entry_t> repeated;
+  for (; row < end; ++row) {
+    const auto idx = rows.Index(row);
+    if (!rows.Valid(idx)) {
+      continue;
+    }
+    if (repeated && *repeated != lists[idx]) {
+      return {};
+    }
+    repeated = lists[idx];
+  }
+  return repeated;
+}
+
 template<>
 void ColumnDataCopy<list_entry_t>(ColumnDataMetaData& meta_data,
                                   const UnifiedVectorFormat& source_data,
@@ -816,33 +839,25 @@ void ColumnDataCopy<list_entry_t>(ColumnDataMetaData& meta_data,
   // set the child vector
   UnifiedVectorFormat child_vector_data;
   ColumnDataMetaData child_meta_data(child_function, meta_data, child_index);
-  auto info =
-    ListVector::GetConsecutiveChildListInfo(source, offset, copy_count);
-
-  if (info.needs_slicing) {
-    SelectionVector sel(info.child_list_info.length);
-    ListVector::GetConsecutiveChildSelVector(source, sel, offset, copy_count);
-
-    auto sliced_child_vector =
-      Vector(child_vector, sel, info.child_list_info.length);
-    sliced_child_vector.Flatten();
-    info.child_list_info.offset = 0;
-
-    sliced_child_vector.ToUnifiedFormat(child_vector_data);
-    child_function.function(child_meta_data, child_vector_data,
-                            sliced_child_vector, info.child_list_info.offset,
-                            info.child_list_info.length);
-
-  } else {
-    child_vector.ToUnifiedFormat(child_vector_data);
-    child_function.function(child_meta_data, child_vector_data, child_vector,
-                            info.child_list_info.offset,
-                            info.child_list_info.length);
+  const VectorRows rows(source_data);
+  const auto* const lists =
+    UnifiedVectorFormat::GetData<list_entry_t>(source_data);
+  const auto repeated = RepeatedList(rows, lists, offset, offset + copy_count);
+  auto elements = repeated
+                    ? Vector(child_vector, repeated->offset,
+                             repeated->offset + repeated->length)
+                    : ListVector::ElementsOf(child_vector, lists, rows, offset,
+                                             offset + copy_count);
+  if (elements.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+    elements.Flatten();
   }
+  elements.ToUnifiedFormat(child_vector_data);
+  child_function.function(child_meta_data, child_vector_data, elements, 0,
+                          elements.size());
 
   // now copy the list entries
   meta_data.child_list_size = current_list_size;
-  if (info.is_constant) {
+  if (repeated) {
     TemplatedColumnDataCopy<ConstListValueCopy>(meta_data, source_data, source,
                                                 offset, copy_count);
   } else {
@@ -970,9 +985,11 @@ ColumnDataCopyFunction ColumnDataCollection::GetCopyFunction(
           break;
         }
         default:
-          throw InternalException(
-            "Unsupported type %s for ColumnDataCollection::GetCopyFunction",
-            magic_enum::enum_name(type.InternalType()));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unsupported type ",
+                    magic_enum::enum_name(type.InternalType()),
+                    " for ColumnDataCollection::GetCopyFunction"));
       }
     });
   result.function = function;
@@ -1049,12 +1066,7 @@ void ColumnDataCollection::Append(const ColumnDataCollection& other) {
 //===--------------------------------------------------------------------===//
 void ColumnDataCollection::InitializeScan(
   ColumnDataScanState& state, ColumnDataScanProperties properties) const {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
-  InitializeScan(state, std::move(column_ids), properties);
+  InitializeScan(state, irs::Indexes<column_t>(ColumnCount()), properties);
 }
 
 void ColumnDataCollection::InitializeScan(
@@ -1095,13 +1107,7 @@ void ColumnDataCollection::InitializeScanChunk(DataChunk& chunk) const {
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState& state,
                                                DataChunk& chunk) const {
-  std::vector<LogicalType> chunk_types;
-  chunk_types.reserve(state.column_ids.size());
-  for (const auto column_idx : state.column_ids) {
-    D_ASSERT(column_idx < types.size());
-    chunk_types.push_back(types[column_idx]);
-  }
-  chunk.Initialize(allocator->GetAllocator(), chunk_types);
+  chunk.InitializeProjected(allocator->GetAllocator(), types, state.column_ids);
 }
 
 bool ColumnDataCollection::NextScanIndex(ColumnDataScanState& state,
@@ -1203,7 +1209,7 @@ bool ColumnDataCollection::Scan(ColumnDataScanState& state,
 bool ColumnDataCollection::Seek(idx_t seek_idx, ColumnDataScanState& state,
                                 DataChunk& result) const {
   // Idempotency: Don't change anything if the row is already in range
-  if (state.current_row_index <= seek_idx && seek_idx < state.next_row_index) {
+  if (state.Contains(seek_idx)) {
     return true;
   }
 
@@ -1244,8 +1250,9 @@ Value ColumnDataCollection::GetValue(idx_t column, idx_t index) const {
   DataChunk chunk;
   InitializeScanChunk(state, chunk);
   if (!Seek(index, state, chunk)) {
-    throw InternalException(
-      "ColumnDataCollection::GetValue - row %llu is out of range", index);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ColumnDataCollection::GetValue - row ", index,
+                            " is out of range"));
   }
   return chunk.GetValue(0, index - state.current_row_index);
 }
@@ -1258,8 +1265,10 @@ void ColumnDataCollection::Combine(ColumnDataCollection& other) {
     return;
   }
   if (types != other.types) {
-    throw InternalException(
-      "Attempting to combine ColumnDataCollections with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to combine ColumnDataCollections with mismatching types"));
   }
   this->count += other.count;
   segments.append_range(std::views::as_rvalue(other.segments));
@@ -1269,8 +1278,10 @@ void ColumnDataCollection::Combine(ColumnDataCollection& other) {
 
 void ColumnDataCollection::Swap(ColumnDataCollection& other) {
   if (types != other.types) {
-    throw InternalException(
-      "Attempting to swap ColumnDataCollections with mismatching types");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Attempting to swap ColumnDataCollections with mismatching types"));
   }
   std::swap(allocator, other.allocator);
   std::swap(types, other.types);
@@ -1304,7 +1315,8 @@ void ColumnDataCollection::FetchChunk(idx_t chunk_idx,
       return;
     }
   }
-  throw InternalException("Failed to find chunk in ColumnDataCollection");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Failed to find chunk in ColumnDataCollection"));
 }
 
 //===--------------------------------------------------------------------===//
@@ -1323,7 +1335,6 @@ void ColumnDataCollection::Verify() {
 #endif
 }
 
-// LCOV_EXCL_START
 std::string ColumnDataCollection::ToString() const {
   DataChunk chunk;
   InitializeScanChunk(chunk);
@@ -1344,7 +1355,6 @@ std::string ColumnDataCollection::ToString() const {
 
   return result;
 }
-// LCOV_EXCL_STOP
 
 void ColumnDataCollection::Reset() {
   count = 0;
@@ -1418,6 +1428,9 @@ void ColumnDataCollection::Serialize(Serializer& serializer) const {
 
 std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   Deserializer& deserializer) {
+  if (deserializer.IsText()) {
+    deserializer.ThrowInvalid("A statement can't hold a collection of rows");
+  }
   auto types =
     deserializer.ReadProperty<std::vector<LogicalType>>(100, "types");
   auto values =
@@ -1438,23 +1451,13 @@ std::unique_ptr<ColumnDataCollection> ColumnDataCollection::Deserialize(
   if (values.empty()) {
     return collection;
   }
-  DataChunk chunk;
-  chunk.Initialize(Allocator::DefaultAllocator(), types);
-
+  RowAppender rows{*collection};
   for (idx_t r = 0; r < values[0].size(); r++) {
-    for (idx_t c = 0; c < types.size(); c++) {
-      chunk.data[c].Append(values[c][r]);
-    }
-    // the appends above already grow the child vectors, so chunk.size()
-    // reflects the new cardinality
-    if (chunk.size() == STANDARD_VECTOR_SIZE) {
-      collection->Append(chunk);
-      chunk.Reset();
+    for (const auto& column : values) {
+      rows.Append(column[r]);
     }
   }
-  if (chunk.size() > 0) {
-    collection->Append(chunk);
-  }
+  rows.Finish();
   return collection;
 }
 

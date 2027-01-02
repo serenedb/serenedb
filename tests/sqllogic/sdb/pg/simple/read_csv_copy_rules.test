@@ -1,0 +1,222 @@
+# read_csv takes what COPY ... FROM can do with a file that isn't tied to a table: the check of the header, skipping only
+# the rows whose values don't convert, notices about skipped rows, PostgreSQL's quotes and all of its text format.
+
+control substitution on
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+# header = 'match' compares the first line with the names given
+statement ok
+COPY (SELECT encode(E'id,name\n1,x')) TO '${__TEST_DIR__}/rcc_header.csv' (FORMAT blob);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'match', columns := {'id': 'INTEGER', 'name': 'VARCHAR'});
+----
+id	name
+1	x
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'match', names := ['id', 'name']);
+----
+id	name
+1	x
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'match', names := ['id', 'title']);
+----
+db error: ERROR: column name mismatch in header line field 2: got "name", expected "title"
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'match');
+----
+db error: ERROR: read_csv: header := 'match' compares the first line with names or columns, give one of them
+
+
+# header takes a Boolean value or 'match', and nothing else
+foreach value 'maybe' ['match'] [true] [] NULL
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := ${value});
+----
+db error: ERROR: header requires a Boolean value or "match"
+
+
+endloop
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_header.csv', header := 'yes', all_varchar := true);
+----
+id	name
+1	x
+
+
+# on_error = 'ignore' skips a row whose value doesn't convert, and a malformed row still fails
+statement ok
+COPY (SELECT encode(E'1,2\nx,7\n8,9\ny,1')) TO '${__TEST_DIR__}/rcc_values.csv' (FORMAT blob);
+
+
+statement ok
+COPY (SELECT encode(E'1,2\nx,7\n8')) TO '${__TEST_DIR__}/rcc_short.csv' (FORMAT blob);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_values.csv', columns := {'a': 'INTEGER', 'b': 'INTEGER'}, on_error := 'ignore', log_verbosity := 'verbose');
+----
+a	b
+1	2
+8	9
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_values.csv', columns := {'a': 'INTEGER', 'b': 'INTEGER'}, on_error := 'ignore', reject_limit := 1);
+----
+<slt:ignore>skipped more than REJECT_LIMIT (1) rows due to data type incompatibility<slt:ignore>
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_short.csv', columns := {'a': 'INTEGER', 'b': 'INTEGER'}, auto_detect := false, on_error := 'ignore');
+----
+<slt:ignore>Expected Number of Columns: 2 Found: 1<slt:ignore>
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_short.csv', columns := {'a': 'INTEGER', 'b': 'INTEGER'}, auto_detect := false, ignore_errors := true);
+----
+a	b
+1	2
+
+
+# quoting = 'postgres' reads a quote anywhere in a value, also while the dialect is detected
+statement ok
+COPY (SELECT encode(E'1;a"b;c"d\n2;"x"y\n3;"p""q"')) TO '${__TEST_DIR__}/rcc_quoting.csv' (FORMAT blob);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_quoting.csv', quoting := 'postgres', names := ['a', 'b']);
+----
+a	b
+1	ab;cd
+2	xy
+3	p"q
+
+
+query
+SELECT delimiter, quote, escape FROM sniff_csv('${__TEST_DIR__}/rcc_quoting.csv', quoting := 'postgres');
+----
+delimiter	quote	escape
+;	"	"
+
+
+# PostgreSQL's text format: escaped delimiters while detecting, comments, padding, several NULL strings, long lines and
+# the end-of-data line
+statement ok
+COPY (SELECT encode(E'1;a\\;b\n2;\\N\n3;c\n\\.\n')) TO '${__TEST_DIR__}/rcc_marker.txt' (FORMAT blob);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_marker.txt', escape_sequences := true, quote := '', escape := '\', nullstr := '\N', names := ['a', 'b']);
+----
+a	b
+1	a;b
+2	NULL
+3	c
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_marker.txt', escape_sequences := true, quote := '', escape := '\', nullstr := '\N', auto_detect := false, delim := ';', columns := {'a': 'INTEGER', 'b': 'VARCHAR'});
+----
+a	b
+1	a;b
+2	NULL
+3	c
+
+
+statement ok
+COPY (SELECT encode(E'1||a\\|b||x\n  # note\n2||NA||\\N # rest\n3||c')) TO '${__TEST_DIR__}/rcc_text.txt' (FORMAT blob);
+
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_text.txt', escape_sequences := true, quote := '', escape := '\', nullstr := ['\N ', 'NA'], delim := '||', comment := '#', null_padding := true, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'});
+----
+a	b	c
+1	a|b	x
+2	NULL	NULL
+3	c	NULL
+
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_text.txt', escape_sequences := true, quote := '', escape := '\', delim := '||', max_line_size := 4, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'VARCHAR', 'c': 'VARCHAR'});
+----
+<slt:ignore>Maximum line size of 4 bytes exceeded<slt:ignore>
+
+
+# two names of one option
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/rcc_values.csv', dateformat := '%d', date_format := '%m');
+----
+<slt:ignore>was already supplied under another name<slt:ignore>
+
+
+# comment lines after the first rows don't stop the detection
+statement ok
+COPY (SELECT CASE WHEN i % 1000 = 999 THEN '# note, with, commas' ELSE i || ',' || i * 2 END FROM range(10000) r(i) ORDER BY i)
+TO '${__TEST_DIR__}/rcc_comments.csv' (FORMAT csv, QUOTE '', DELIMITER E'\t', HEADER false);
+
+
+query
+SELECT count(*) AS rows, sum(column0) AS a, sum(column1) AS b FROM read_csv('${__TEST_DIR__}/rcc_comments.csv', comment := '#');
+----
+rows	a	b
+9990	49940010	99880020
+
+
+query
+SELECT count(*) AS rows, sum(column0) AS a, sum(column1) AS b FROM read_csv('${__TEST_DIR__}/rcc_comments.csv');
+----
+rows	a	b
+9990	49940010	99880020
+
+
+# a line counts once, whatever number of its values fail and whenever they are converted
+statement ok
+COPY (SELECT encode(E'1;2\nx;y\nz;w\n3;4')) TO '${__TEST_DIR__}/rcc_two_bad.csv' (FORMAT blob);
+
+
+query
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rcc_two_bad.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER'}, rendering := 'postgres', ignore_errors := true, reject_limit := 2) ORDER BY a;
+----
+a	b
+1	2
+3	4
+
+
+statement error
+SELECT a, b FROM read_csv('${__TEST_DIR__}/rcc_two_bad.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER'}, rendering := 'postgres', ignore_errors := true, reject_limit := 1);
+----
+<REGEX>:db error: ERROR: skipped more than REJECT_LIMIT \(1\) rows due to data type incompatibility(?s).*
+
+
+statement ok
+COPY (SELECT encode(E'1;[1,2];[3]\nx;[y];[z]\n2;[a];[b]\n3;[4];[5]\nq;[6];[7]')) TO '${__TEST_DIR__}/rcc_lists.csv' (FORMAT blob);
+
+
+query
+SELECT a, b, c FROM read_csv('${__TEST_DIR__}/rcc_lists.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER[]', 'c': 'INTEGER[]'}, ignore_errors := true, reject_limit := 3) ORDER BY a;
+----
+a	b	c
+1	{1,2}	{3}
+3	{4}	{5}
+
+
+statement error
+SELECT a, b, c FROM read_csv('${__TEST_DIR__}/rcc_lists.csv', delim := ';', header := false, auto_detect := false, columns := {'a': 'INTEGER', 'b': 'INTEGER[]', 'c': 'INTEGER[]'}, ignore_errors := true, reject_limit := 2);
+----
+<REGEX>:db error: ERROR: skipped more than REJECT_LIMIT \(2\) rows due to data type incompatibility(?s).*

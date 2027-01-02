@@ -111,21 +111,6 @@ struct Constant {
   score_t scale = 1;
 };
 
-uint32_t ConstantFreq(const SegmentView& segment, const TermReader& field,
-                      const detail::ScoreArgs& args) {
-  if (args.scorer->Constant({
-        .segment = segment,
-        .field = field.meta(),
-        .doc_attrs = detail::NoAttributes(),
-        .fetcher = *args.fetcher,
-        .stats = args.stats,
-        .boost = args.boost,
-      })) {
-    return 0;
-  }
-  return 1;
-}
-
 Constant ConstantOf(const detail::PostingClause& clause,
                     const SegmentView& segment, const detail::ScoreArgs& args) {
   const auto& meta = clause.state.cookie;
@@ -133,7 +118,8 @@ Constant ConstantOf(const detail::PostingClause& clause,
   if (meta.docs_count == 1) {
     return {.field = &field, .freq = detail::FreqOf(field) ? meta.freq : 1};
   }
-  return {.field = &field, .freq = ConstantFreq(segment, field, args)};
+  return {.field = &field,
+          .freq = detail::ScorerConstant(segment, field, args) ? 0U : 1U};
 }
 
 using Planner = absl::AnyInvocable<probe::Node::ptr()>;
@@ -428,9 +414,10 @@ class Builder {
     }
     Constant constant;
     if (scored && reader) {
-      constant = {.field = reader,
-                  .freq = ConstantFreq(_segment, *reader, args),
-                  .scale = scale};
+      constant = {
+        .field = reader,
+        .freq = detail::ScorerConstant(_segment, *reader, args) ? 0U : 1U,
+        .scale = scale};
     }
     return LeafPart{[&query, scoring = Scoring(), scored] {
                       return query.PlanProbe(

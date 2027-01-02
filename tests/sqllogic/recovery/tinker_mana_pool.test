@@ -1,0 +1,33 @@
+control substitution on
+
+system ok
+NO_COLOR=1 SDB_HISTORY="$__TEST_DIR__/history" "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --bail \
+    --cmd ".read_line_version fallback" --cmd ".startup_text version" \
+    --cmd "CREATE DATABASE tinker; USE tinker;" \
+    --cmd "CREATE SCHEMA dire; CREATE SCHEMA radiant; SET search_path = dire;" \
+    --cmd ".prompt '\{Tinker\} {setting:current_database_and_schema} [{setting:current_database}/{setting:current_schema}]> '" \
+    > "$__TEST_DIR__/fountain" <<'DRAFT'
+.print blink
+SET search_path = radiant;
+.print rearm
+.prompt 'mana={setting:memory_usage}/{setting:memory_limit};swap={setting:swap_usage}/{setting:swap_max};in={setting:bytes_read};out={setting:bytes_written}> '
+.print refill
+DRAFT
+
+query
+SELECT regexp_extract(line, '\{Tinker\} tinker\.[a-z]+ \[tinker/[a-z]+\]> [a-z]+$') AS prompt
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/fountain'))
+WHERE ends_with(line, 'blink') OR ends_with(line, 'rearm')
+ORDER BY prompt;
+----
+prompt
+{Tinker} tinker.dire [tinker/dire]> blink
+{Tinker} tinker.radiant [tinker/radiant]> rearm
+
+query
+SELECT regexp_replace(regexp_extract(content, 'mana=.*> refill'),
+                      '[0-9]+(\.[0-9]+)? (bytes?|[kMGTP]B)|INF', '#', 'g') AS counters
+FROM read_text('${__TEST_DIR__}/fountain');
+----
+counters
+mana=#/#;swap=#/#;in=#;out=#> refill

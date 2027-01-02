@@ -61,9 +61,8 @@ struct RuntimeOptions {
   idx_t external_file_cache_min_memory = DConstants::INVALID_INDEX;
   idx_t allocator_bulk_deallocation_flush_threshold =
     kBulkDeallocationFlushThreshold;
-  irs::containers::FlatHashSet<uint32_t> allowed_configs;
+  irs::containers::FlatHashMap<uint32_t, uint32_t> allowed_configs;
 
-  inline static bool debug_print_bindings = false;
   inline static DebugVerificationMode global_verification_mode =
     DebugVerificationMode::NONE;
 };

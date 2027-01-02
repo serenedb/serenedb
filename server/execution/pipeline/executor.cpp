@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <chrono>
+#include <exception>
 #include <thread>
 
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -21,6 +22,8 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/execution/context.hpp"
@@ -96,7 +99,7 @@ Executor::Executor(ClientContext& context)
   : context(context), executor_tasks(0), blocked_thread_time(0) {}
 
 Executor::~Executor() {
-  D_ASSERT(Exception::UncaughtException() || executor_tasks == 0);
+  D_ASSERT(std::uncaught_exceptions() > 0 || executor_tasks == 0);
 }
 
 Executor& Executor::Get(ClientContext& context) {
@@ -144,7 +147,8 @@ static std::shared_ptr<Event> CreatePipelineScheduleEvent(
       return std::make_shared<PipelineCompleteEvent>(stage.pipeline->executor,
                                                      initial_schedule);
     default:
-      throw InternalException("Unsupported pipeline schedule stage");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported pipeline schedule stage"));
   }
 }
 
@@ -154,7 +158,8 @@ void Executor::ScheduleEventsInternal(ScheduleEventData& event_data) {
 
   auto schedule = BuildPipelineSchedule(event_data.meta_pipelines);
   if (schedule->HasCycle(PipelineScheduleGraph::SCHEDULED)) {
-    throw InternalException("Cyclic dependency in pipeline schedule");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cyclic dependency in pipeline schedule"));
   }
   if (event_data.initial_schedule && recursive_ctes.empty()) {
     ScheduleRuntimeFilters(*schedule);
@@ -549,14 +554,10 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task>& task_p) {
                                                              task_p);
       wake = TakeListener(Listener::Driver);
     } else {
-      if (to_be_rescheduled_tasks.find(*task_p) !=
-          to_be_rescheduled_tasks.end()) {
+      if (!to_be_rescheduled_tasks.try_emplace(*task_p, std::move(task_p))
+             .second) {
         return;
       }
-      // Save the reference before move -- evaluation order of operator[] key
-      // and assignment value is unspecified pre-C++17
-      auto& task_ref = *task_p;
-      to_be_rescheduled_tasks[task_ref] = std::move(task_p);
       // Only a result-sink park needs the consumer, so only a store that can
       // park wakes it
       if (ResultStoreCanPark()) {
@@ -645,10 +646,11 @@ QueryResultState Executor::ExecuteTask(
         if (!HasError()) {
           // This is very much unexpected, TASK_ERROR means this executor should
           // have an Error
-          throw InternalException(
-            "A task executed within Executor::ExecuteTask, from own producer, "
-            "returned "
-            "TASK_ERROR without setting error on the Executor");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("A task executed within Executor::ExecuteTask, from own "
+                    "producer, returned TASK_ERROR without setting error on "
+                    "the Executor"));
         }
       }
     }
@@ -720,16 +722,16 @@ QueryResultState Executor::FinishExecution() {
   if (progress_verifier && !HasError()) {
     auto progress_error = progress_verifier->Finalize(pipelines);
     if (!progress_error.empty()) {
-      error_manager.PushError(
-        ErrorData(ExceptionType::INVALID_INPUT, progress_error));
+      error_manager.PushError(SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                                             ERR_MSG(progress_error)));
     }
   }
   NextExecutor();
-  if (HasError()) {  // LCOV_EXCL_START
+  if (HasError()) {
     // an exception has occurred executing one of the pipelines
     execution_result = QueryResultState::EXECUTION_ERROR;
     ThrowException();
-  }  // LCOV_EXCL_STOP
+  }
   execution_result = QueryResultState::FINISHED;
   return execution_result;
 }
@@ -782,7 +784,7 @@ std::vector<LogicalType> Executor::GetTypes() {
   return physical_plan->GetTypes();
 }
 
-void Executor::PushError(ErrorData exception) {
+void Executor::PushError(irs::pg::SqlErrorData exception) {
   // push the exception onto the stack
   error_manager.PushError(std::move(exception));
   // interrupt execution of any other pipelines that belong to this executor
@@ -813,8 +815,7 @@ void Executor::Flush(ThreadContext& thread_context) {
   }
 }
 
-idx_t Executor::GetPipelinesProgress(
-  ProgressData& progress) {  // LCOV_EXCL_START
+idx_t Executor::GetPipelinesProgress(ProgressData& progress) {
   absl::MutexLock elock(executor_lock);
 
   progress.done = 0;
@@ -829,7 +830,7 @@ idx_t Executor::GetPipelinesProgress(
     }
   }
   return count_invalid;
-}  // LCOV_EXCL_STOP
+}
 
 bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {

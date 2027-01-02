@@ -102,7 +102,7 @@ A product with an empty list has no rows in the result.
 
 <SqlLogicTest id="reference/sql/types/arrays-and-lists/change_lists" />
 
-`||` joins two lists, and also a list and an element of its type, such as `tags || 'new'::TEXT`. The type is needed there: like PostgreSQL, SereneDB reads a quoted constant beside a list as a list, so `tags || '{new,red}'` adds two elements and `tags || 'new'` fails. `list_append(tags, 'new')` always adds one element. All of them treat a `NULL` list as empty.
+`||` joins two lists, and also a list and an element of its type, such as `tags || 'new'::TEXT`. The type is needed there: like PostgreSQL, SereneDB reads a quoted constant beside a list as a list, so `tags || '{new,red}'` adds two elements and `tags || 'new'` fails. `list_append(tags, 'new')` always adds one element, and reads the constant as the type of the elements: `list_append(sizes, '42')` adds a number to a list of integers. All of them treat a `NULL` list as empty.
 
 Beside a list of lists, `||` adds a list as one row: `[[1, 2]] || [3, 4]` and `[[1, 2]] || '{3,4}'` both give `{{1,2},{3,4}}`. A `NULL` or empty list adds no row, while a `NULL` element is added as an element.
 
@@ -155,6 +155,8 @@ An array casts to a list on its own, so list functions and `[i]` work on it:
 A list casts to an array when it has the length of the array:
 
 <SqlLogicTest id="reference/sql/types/arrays-and-lists/example_003" />
+
+When you cast a list slice to an array, only the elements in the slice must convert to the target type. A `NULL` element counts toward the length and stays `NULL`.
 
 An array can hold arrays:
 

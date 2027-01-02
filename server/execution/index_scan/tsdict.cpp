@@ -51,7 +51,6 @@ struct TsDictLocalState final : public ScanLocalState {
     : fields{fields} {}
 
   std::span<const TsDictField> fields;
-  CountMode count_mode = CountMode::Meta;
   const irs::QueryBuilder* where_query = nullptr;
 
   void StartSegment(const irs::SegmentView& seg, uint32_t seg_idx,
@@ -91,10 +90,8 @@ struct TsDictLocalState final : public ScanLocalState {
   std::vector<irs::count::TermCounts::ptr> _term_counts_cache;
   irs::QueryBuilder::ptr _all_query;
   irs::detail::FoldReach _reach = 0;
-  bool _null_pending = false;
   const TsDictField* _field = nullptr;
   const TsDictField* _next_field = nullptr;
-  CountMode _cursor_mode = CountMode::Meta;
   irs::TermIterator::ptr _cursor;
 
  public:
@@ -103,6 +100,7 @@ struct TsDictLocalState final : public ScanLocalState {
   void BeginEmit(ScanGlobalState& g);
   uint32_t TermCount(irs::TermIterator& it, bool count_all);
 
+  CountMode count_mode = CountMode::Meta;
   bool counting = false;
   bool emitting = false;
 
@@ -113,13 +111,15 @@ struct TsDictLocalState final : public ScanLocalState {
   ScanGlobalState::TsDictCounts* CountsFor(ScanGlobalState& g) const;
 
   irs::DocRange _range;
-  uint32_t _term_ordinal = 0;
   ScanGlobalState* _g = nullptr;
   const ScanGlobalState::TsDictCounts* _counts = nullptr;
   const TsDictField* _emit_fields = nullptr;
+  CountMode _cursor_mode = CountMode::Meta;
+  uint32_t _term_ordinal = 0;
   uint32_t _seg_idx = 0;
   uint32_t _bound_seg = std::numeric_limits<uint32_t>::max();
   irs::doc_id_t _bound_end = 0;
+  bool _null_pending = false;
   bool _segment_live = false;
   bool _from_counts = false;
 };
@@ -127,6 +127,20 @@ struct TsDictLocalState final : public ScanLocalState {
 namespace {
 
 constexpr uint32_t kPlanBatch = STANDARD_VECTOR_SIZE;
+
+IRS_FORCE_INLINE uint32_t DocsOfTerm(irs::count::TermCounts& counts,
+                                     const irs::PostingMeta& term,
+                                     const irs::DocRange& range,
+                                     uint32_t ordinal, bool count_all) {
+  if (count_all) {
+    return static_cast<uint32_t>(counts.Count(term, range.begin, range.end));
+  }
+  if (range.begin == irs::doc_limits::kMin && irs::doc_limits::eof(range.end)) {
+    return static_cast<uint32_t>(counts.Any(term));
+  }
+  return static_cast<uint32_t>(
+    counts.Any(ordinal, term, range.begin, range.end));
+}
 
 class MinMaxTermsIterator : public irs::TermIterator {
  public:
@@ -334,17 +348,8 @@ uint32_t TsDictLocalState::NullDocs(const irs::TermReader& reader,
   if (_col_verify.Empty() && irs::detail::DocOf(reader)) {
     if (auto counts =
           irs::count::MakeTermCounts(Live(), reader, reader.size())) {
-      const auto& term = it->cookie();
-      if (count_all) {
-        return static_cast<uint32_t>(
-          counts->Count(term, _range.begin, _range.end));
-      }
-      if (_range.begin == irs::doc_limits::kMin &&
-          irs::doc_limits::eof(_range.end)) {
-        return static_cast<uint32_t>(counts->Any(term));
-      }
-      return static_cast<uint32_t>(counts->Any(
-        irs::count::TermCounts::kNoOrdinal, term, _range.begin, _range.end));
+      return DocsOfTerm(*counts, it->cookie(), _range,
+                        irs::count::TermCounts::kNoOrdinal, count_all);
     }
   }
   return WalkLive(reader, *it, count_all);
@@ -464,17 +469,7 @@ uint32_t TsDictLocalState::TermCount(irs::TermIterator& it, bool count_all) {
 uint32_t TsDictLocalState::LiveDocs(irs::TermIterator& it, bool count_all,
                                     uint32_t ordinal) {
   if (_term_counts) {
-    const auto& term = it.cookie();
-    if (count_all) {
-      return static_cast<uint32_t>(
-        _term_counts->Count(term, _range.begin, _range.end));
-    }
-    if (_range.begin == irs::doc_limits::kMin &&
-        irs::doc_limits::eof(_range.end)) {
-      return static_cast<uint32_t>(_term_counts->Any(term));
-    }
-    return static_cast<uint32_t>(
-      _term_counts->Any(ordinal, term, _range.begin, _range.end));
+    return DocsOfTerm(*_term_counts, it.cookie(), _range, ordinal, count_all);
   }
   SDB_ASSERT(_reader);
   return WalkLive(*_reader, it, count_all);
@@ -772,6 +767,7 @@ void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,
         exhausted = true;
         break;
       }
+      g.units.PassHalf(l.unit);
       l.StartUnit(g);
       if (l.counting) {
         l.CountUnit(g);

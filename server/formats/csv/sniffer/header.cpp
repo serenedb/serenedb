@@ -15,7 +15,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/text/to_string.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -122,8 +123,7 @@ static std::string NormalizeColumnName(const std::string& col_name) {
 
 static void ReplaceNames(
   std::vector<Identifier>& detected_names, CSVStateMachine& state_machine,
-  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-    best_sql_types_candidates_per_column_idx,
+  TypeCandidates& best_sql_types_candidates_per_column_idx,
   CSVReaderOptions& options, const MultiFileOptions& file_options,
   std::span<const HeaderValue> best_header_row,
   CSVErrorHandler& error_handler) {
@@ -147,7 +147,8 @@ static void ReplaceNames(
              i++) {
           detected_names.emplace_back(
             GenerateColumnName(options.name_list.size(), col++));
-          best_sql_types_candidates_per_column_idx[i] = {LogicalType::VARCHAR};
+          best_sql_types_candidates_per_column_idx.push_back(
+            {LogicalType::VARCHAR});
         }
         dialect_options.num_cols = options.name_list.size();
       } else {
@@ -257,8 +258,7 @@ bool EmptyHeader(const std::string& col_name, bool is_null, bool normalize) {
 std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
   ClientContext& context, std::span<HeaderValue> best_header_row,
   CSVStateMachine& state_machine, const SetColumns& set_columns,
-  irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
-    best_sql_types_candidates_per_column_idx,
+  TypeCandidates& best_sql_types_candidates_per_column_idx,
   CSVReaderOptions& options, const MultiFileOptions& file_options,
   CSVErrorHandler& error_handler) {
   std::vector<Identifier> detected_names;
@@ -391,8 +391,9 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
           GenerateColumnName(dialect_options.num_cols, col));
       }
     } else if (best_header_row.size() < dialect_options.num_cols) {
-      throw InternalException(
-        "Detected header has number of columns inferior to dialect detection");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Detected header has number of columns inferior "
+                              "to dialect detection"));
     }
 
   } else {

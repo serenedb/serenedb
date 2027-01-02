@@ -1,11 +1,18 @@
+import json
 import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from inline_grammar import KEYWORDS, keyword_rule, parse_peg_grammar
-from grammar_types import load_grammar_types, load_matcher_rule_overrides, load_rule_name_list
+from inline_grammar import KEYWORDS, PEGTokenType, keyword_rule, parse_peg_grammar
+from grammar_types import (
+    load_grammar_types,
+    load_matcher_rule_overrides,
+    load_rule_name_list,
+    load_shared_transforms,
+)
+from node_rules import NodeRules
 from transformer_plan import (
     ChoiceNode,
     LiteralNode,
@@ -35,6 +42,7 @@ def norm_ws(value):
 
 @dataclass
 class HandWrittenBody:
+    function: str
     declaration: str
     parameters: str
 
@@ -82,7 +90,9 @@ def load_hand_written_bodies(paths):
             signature = text[signature_start(text, match.start()) : paren_end + 1].strip()
             signature = signature.replace("PEGTransformerFactory::", "", 1).replace("\n", "\n\t")
             bodies[match.group(1)] = HandWrittenBody(
-                f"\tstatic {signature};\n", norm_ws(text[match.end() : paren_end])
+                f"PEGTransformerFactory::Transform{match.group(1)}",
+                f"\tstatic {signature};\n",
+                norm_ws(text[match.end() : paren_end]),
             )
     return bodies
 
@@ -101,23 +111,38 @@ def load_grammar_rules(statements_dir):
     return rules
 
 
+def cpp_constant(cpp_type, constant):
+    if cpp_type in TEXT_TYPES:
+        if not isinstance(constant, str):
+            raise UnsupportedRule(f"needs its text in quotes, YAML reads it as {constant}")
+        return json.dumps(constant)
+    return str(constant).lower() if isinstance(constant, bool) else str(constant)
+
+
 class TransformGenerator:
-    def __init__(self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies):
+    def __init__(
+        self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies, shared_transforms, headers
+    ):
         self.rules = rules
         self.keyword_rules = keyword_rules
         self.rule_types = rule_types
         self.excluded_rules = excluded_rules
         self.matcher_overrides = matcher_overrides
         self.bodies = bodies
-        self.asts = {
-            rule_name: tokens_to_ast(rule.tokens)
-            for rule_name, rule in rules.items()
-            if rule_name not in matcher_overrides and rule_name not in excluded_rules
-        }
+        self.shared_transforms = shared_transforms
+        self.asts = self.parse_rules(lambda token: token.type != PEGTokenType.NAME)
         self.syntax_only_rules = self.collect_syntax_only_rules()
+        self.node_rules = NodeRules(self, self.parse_rules(), headers)
         self.forwarding_choice_rules = set()
         self.functions = []
         self.transforms = {}
+
+    def parse_rules(self, takes_token=lambda token: True):
+        return {
+            rule_name: tokens_to_ast(list(filter(takes_token, rule.tokens)))
+            for rule_name, rule in self.rules.items()
+            if rule_name not in self.matcher_overrides and rule_name not in self.excluded_rules
+        }
 
     def collect_syntax_only_rules(self):
         result = self.excluded_rules - self.rule_types.keys()
@@ -139,12 +164,13 @@ class TransformGenerator:
             f"  {rule_name}: not a rule of the grammar"
             for rule_name in sorted((self.rule_types.keys() | self.excluded_rules) - known_rules)
         ]
+        errors += self.share_bodies()
         for rule_name in self.keyword_rules:
             if rule_name in self.rule_types and rule_name not in self.matcher_overrides:
                 self.transforms[rule_name] = f"TransformChoice<{self.rule_types[rule_name].cpp_type}>"
         for rule_name in self.matcher_overrides:
             if rule_name in self.bodies:
-                self.transforms[rule_name] = f"PEGTransformerFactory::Transform{rule_name}"
+                self.transforms[rule_name] = self.bodies[rule_name].function
         for rule_name, ast in self.asts.items():
             if rule_name in self.syntax_only_rules:
                 continue
@@ -155,24 +181,49 @@ class TransformGenerator:
         if errors:
             sys.exit("\n".join(["Error: grammar_types.yml and the hand-written transforms do not fit the grammar:"] + errors))
 
+    def share_bodies(self):
+        errors = []
+        written = dict(self.bodies)
+        for rule_name, function in self.shared_transforms.items():
+            if rule_name not in self.rule_types:
+                errors.append(f"  {rule_name}: shares Transform{function}, but has no return type")
+            elif rule_name in written:
+                errors.append(f"  {rule_name}: shares Transform{function}, but has a hand-written transform too")
+            elif function not in written:
+                errors.append(f"  {rule_name}: shares Transform{function}, which does not exist")
+            else:
+                self.bodies[rule_name] = written[function]
+        return errors
+
     def generate_rule(self, rule_name, ast):
         if rule_name not in self.rule_types:
             raise UnsupportedRule("has no return type in grammar_types.yml")
         cpp_type = self.rule_types[rule_name].cpp_type
         body = self.bodies.get(rule_name)
+        if self.rule_types[rule_name].constant is not None:
+            if body:
+                raise UnsupportedRule("has both a constant and a hand-written transform")
+            return self.generate_without_values(rule_name, ast, self.constant_text(rule_name))
         if body and body.takes_nothing():
-            if not is_syntax_only_rule_body(ast, self.syntax_only_rules):
-                raise UnsupportedRule("holds values that its hand-written transform does not take")
-            return self.add_function(
-                rule_name, "ParseResult &", [f"return PEGTransformerFactory::Transform{rule_name}(transformer);"]
-            )
+            return self.generate_without_values(rule_name, ast, f"{body.function}(transformer)")
         if isinstance(ast, ChoiceNode):
             return self.generate_choice(rule_name, cpp_type, ast, body)
         if body and body.takes_parse_result():
-            return f"PEGTransformerFactory::Transform{rule_name}"
+            return body.function
         if isinstance(ast, LiteralNode) and cpp_type == "std::string" and not body:
             return self.add_function(rule_name, "ParseResult &", [f'return "{ast.text}";'])
+        if not body and self.node_rules.fills(rule_name):
+            return self.add_function(rule_name, "ParseResult &parse_result", self.node_rules.fill(rule_name))
         return self.generate_sequence(rule_name, ast, body)
+
+    def constant_text(self, rule_name):
+        info = self.rule_types[rule_name]
+        return cpp_constant(info.cpp_type, info.constant)
+
+    def generate_without_values(self, rule_name, ast, result):
+        if not is_syntax_only_rule_body(ast, self.syntax_only_rules):
+            raise UnsupportedRule("holds values that its constant or hand-written transform does not take")
+        return self.add_function(rule_name, "ParseResult &", [f"return {result};"])
 
     def add_function(self, rule_name, parse_result_parameter, lines):
         function = f"Run{rule_name}"
@@ -217,7 +268,14 @@ class TransformGenerator:
             return self.add_function(
                 rule_name,
                 "ParseResult &parse_result",
-                [f"return PEGTransformerFactory::Transform{rule_name}(transformer, {argument});"],
+                [f"return {body.function}(transformer, {argument});"],
+            )
+        choice_transform = self.rule_types[rule_name].choice_transform
+        if choice_transform:
+            return self.add_function(
+                rule_name,
+                "ParseResult &parse_result",
+                [f"return PEGTransformerFactory::{choice_transform}(GetChoiceResult(parse_result));"],
             )
         transform = "TransformChoice"
         for alternative in ast.alternatives:
@@ -247,6 +305,8 @@ class TransformGenerator:
         args = plan_sequence(ast, self.syntax_only_rules)
         lines = ["auto &list_pr = downCast<ListParseResult>(parse_result);"]
         if not body:
+            if not args:
+                raise UnsupportedRule("holds no value and needs a constant or a hand-written transform")
             if len(args) != 1 or args[0].is_optional or self.value_type(args[0].value) != info.cpp_type:
                 raise UnsupportedRule("needs a hand-written transform")
             lines.append(f"return {self.value_expr(args[0].value)};")
@@ -268,7 +328,7 @@ class TransformGenerator:
             call_args.append(f"std::move({arg.var_name})")
         if info.pass_tokens:
             call_args.append("transformer.TokensOf(parse_result)")
-        lines.append(f"return PEGTransformerFactory::Transform{rule_name}({', '.join(call_args)});")
+        lines.append(f"return {body.function}({', '.join(call_args)});")
         return self.add_function(rule_name, "ParseResult &parse_result", lines)
 
     def collapsible_choice_rules(self):
@@ -296,7 +356,11 @@ class TransformGenerator:
         return f'{{"{rule_name}", RuleTransform::Create({transform}), true}}'
 
     def declarations(self):
-        return "".join(self.bodies[rule_name].declaration for rule_name in self.transforms if rule_name in self.bodies)
+        return "".join(
+            dict.fromkeys(
+                self.bodies[rule_name].declaration for rule_name in self.transforms if rule_name in self.bodies
+            )
+        )
 
     def source(self, collapsible_rules):
         entries = "".join(
@@ -305,10 +369,13 @@ class TransformGenerator:
         )
         return (
             f"{GENERATED_HEADER}\n"
-            '#include "server/parser/peg/transformer/transformer.hpp"\n'
-            '#include "server/parser/expression/star.hpp"\n'
-            '#include "server/parser/expression/columnref.hpp"\n\n'
-            "namespace duckdb {\n\nnamespace {\n\n" + "\n".join(self.functions) + "\n} // namespace\n\n"
+            + self.node_rules.includes(
+                "server/parser/expression/columnref.hpp",
+                "server/parser/expression/star.hpp",
+                "server/parser/peg/transformer/fill.hpp",
+                "server/parser/peg/transformer/transformer.hpp",
+            )
+            + "\nnamespace duckdb {\n\nnamespace {\n\n" + "\n".join(self.functions) + "\n} // namespace\n\n"
             "std::span<const GeneratedRuleTransform> PEGTransformerFactory::GeneratedTransforms() {\n"
             "\tstatic const GeneratedRuleTransform result[] = {\n" + entries + "\t};\n\treturn result;\n}\n\n"
             "} // namespace duckdb\n"
@@ -352,6 +419,7 @@ def main():
     args = codegen_args("Generate the transform of every grammar rule.")
     peg_dir = Path(args.root, PEG)
     grammar_types_file = Path(__file__).resolve().parent / "grammar_types.yml"
+    headers = {str(path.relative_to(args.root)): path.read_text() for path in Path(args.root, "server/parser").rglob("*.hpp")}
     rule_types, excluded_rules = load_grammar_types(grammar_types_file)
     matcher_overrides = load_matcher_rule_overrides(grammar_types_file)
     generator = TransformGenerator(
@@ -361,6 +429,8 @@ def main():
         excluded_rules,
         matcher_overrides,
         load_hand_written_bodies(sorted((peg_dir / "transformer").glob("*.cpp"))),
+        load_shared_transforms(grammar_types_file),
+        headers,
     )
     generator.generate()
     collapsible_rules = load_rule_name_list(grammar_types_file, "collapsible_rules", generator.transforms)
@@ -370,6 +440,7 @@ def main():
         "transformer/generated.cpp": generator.source(
             generator.collapsible_choice_rules().union(collapsible_rules)
         ),
+        "transformer/to_string.cpp": generator.node_rules.source(GENERATED_HEADER),
         "compiled_grammar_overrides.gen.inc": matcher_rule_override_lines(matcher_overrides),
         "matcher/factory_packrat.gen.inc": packrat_memoized_rule_lines(packrat_rules),
     }

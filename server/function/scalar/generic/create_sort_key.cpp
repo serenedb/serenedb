@@ -12,11 +12,10 @@
 #include "iresearch/vector/operations/create_sort_key.hpp"
 
 #include <memory>
-#include <utility>
 #include <vector>
 
-#include "iresearch/types/type_util.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/generic/functions.hpp"
@@ -26,32 +25,16 @@
 namespace duckdb {
 namespace {
 
-struct SortKeyBindData : public FunctionData {
+struct SortKeyBindData final : FunctionData {
   std::vector<OrderModifiers> modifiers;
-  bool all_constant = false;
 
-  bool Equals(const FunctionData& other_p) const override {
-    auto& other = downCast<SortKeyBindData>(other_p);
-    return modifiers == other.modifiers && all_constant == other.all_constant;
+  bool Equals(const FunctionData& other) const final {
+    return modifiers == downCast<SortKeyBindData>(other).modifiers;
   }
-  std::unique_ptr<FunctionData> Copy() const override {
-    auto result = std::make_unique<SortKeyBindData>();
-    result->modifiers = modifiers;
-    result->all_constant = all_constant;
-    return std::move(result);
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<SortKeyBindData>(*this);
   }
 };
-
-void AccumulateSortKeyWidth(const LogicalType& type, bool& all_constant,
-                            idx_t& constant_size) {
-  const auto physical_type = type.InternalType();
-  if (!TypeIsConstantSize(physical_type)) {
-    all_constant = false;
-    return;
-  }
-  // we always add one byte for the validity
-  constant_size += GetTypeIdSize(physical_type) + 1;
-}
 
 std::unique_ptr<FunctionData> CreateSortKeyBind(
   BindScalarFunctionInput& input) {
@@ -59,35 +42,33 @@ std::unique_ptr<FunctionData> CreateSortKeyBind(
   auto& function = input.GetBoundFunction();
 
   if (arguments.size() % 2 != 0) {
-    throw BinderException(
-      "Arguments to create_sort_key must be [key1, sort_specifier1, key2, "
-      "sort_specifier2, ...]");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Arguments to create_sort_key must be [key1, "
+                            "sort_specifier1, key2, sort_specifier2, ...]"));
   }
   auto result = std::make_unique<SortKeyBindData>();
-  for (idx_t i = 1; i < arguments.size(); i += 2) {
-    auto sort_specifier = input.GetNonNullConstant(i);
-    auto sort_specifier_str = sort_specifier.ToString();
-    result->modifiers.push_back(OrderModifiers::Parse(sort_specifier_str));
-  }
-  // check if all types are constant
+  result->modifiers.reserve(arguments.size() / 2);
   bool all_constant = true;
   idx_t constant_size = 0;
   for (idx_t i = 0; i < arguments.size(); i += 2) {
-    AccumulateSortKeyWidth(arguments[i]->GetReturnType(), all_constant,
-                           constant_size);
+    result->modifiers.push_back(
+      OrderModifiers::Parse(input.GetNonNullConstant(i + 1).ToString()));
+    const auto width = CreateSortKeyHelpers::FixedWidth(
+      arguments[i]->GetReturnType().InternalType());
+    all_constant &= width != 0;
+    constant_size += width;
   }
   const bool fits_bigint = all_constant && constant_size <= sizeof(int64_t);
   function.SetReturnType(fits_bigint ? LogicalType::BIGINT : LogicalType::BLOB);
-  result->all_constant = all_constant;
-  return std::move(result);
+  return result;
 }
 
 void CreateSortKeyFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
   auto& bind_data = downCast<SortKeyBindData>(
     *downCast<BoundFunctionExpression>(state.expr).BindInfo());
-  CreateSortKeyHelpers::CreateSortKeyOfArguments(
-    args, bind_data.modifiers, bind_data.all_constant, result);
+  CreateSortKeyHelpers::CreateSortKeyOfArguments(args, bind_data.modifiers,
+                                                 result);
 }
 
 std::unique_ptr<BaseStatistics> SortKeyIsNeverNull(

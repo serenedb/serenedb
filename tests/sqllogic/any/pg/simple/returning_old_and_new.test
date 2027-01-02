@@ -1,0 +1,227 @@
+# RETURNING reads the rows before and after the change as old and new.
+statement ok
+CREATE TABLE ron_t (id INT PRIMARY KEY, a INT, b TEXT DEFAULT 'none');
+
+
+query
+INSERT INTO ron_t VALUES (1, 10, 'one'), (2, 20, 'two'), (3, 30, 'three') RETURNING old.id AS was, new.id, id AS plain, old.a IS NULL AS is_new;
+----
+was	id	plain	is_new
+NULL	1	1	t
+NULL	2	2	t
+NULL	3	3	t
+
+
+query
+UPDATE ron_t SET a = a + 1 WHERE id = 1 RETURNING old.a, new.a, a, new.a - old.a AS more;
+----
+a	a	a	more
+10	11	11	1
+
+
+query
+UPDATE ron_t SET a = a + 1, b = upper(b) WHERE id = 1 RETURNING old.*, new.*;
+----
+id	a	b	id	a	b
+1	11	one	1	12	ONE
+
+
+query
+UPDATE ron_t SET id = id + 10 WHERE id = 3 RETURNING old.id AS was, new.id;
+----
+was	id
+3	13
+
+
+query
+UPDATE ron_t SET a = 0 WHERE id = 2 RETURNING *;
+----
+id	a	b
+2	0	two
+
+
+query
+UPDATE ron_t t SET a = s.x FROM (VALUES (1, 100), (2, 200)) s(id, x) WHERE t.id = s.id AND t.id = 2 RETURNING old.a, new.a, s.x, t.b;
+----
+a	a	x	b
+0	200	200	two
+
+
+query
+UPDATE ron_t SET a = 5 WHERE id = 2 RETURNING WITH (OLD AS o, NEW AS n) o.a AS before, n.a AS after;
+----
+before	after
+200	5
+
+
+query
+UPDATE ron_t SET a = 6 WHERE id = 2 RETURNING WITH (OLD AS before) before.a, new.a;
+----
+a	a
+5	6
+
+
+query
+DELETE FROM ron_t WHERE id = 13 RETURNING old.a, new.a, a, new.id IS NULL AS gone;
+----
+a	a	a	gone
+30	NULL	30	t
+
+
+query
+DELETE FROM ron_t WHERE id = 1 RETURNING old.*, new.*;
+----
+id	a	b	id	a	b
+1	12	ONE	NULL	NULL	NULL
+
+
+query
+INSERT INTO ron_t VALUES (2, 7, 'again'), (4, 40, 'four') ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING old.a, new.a, new.b, old.id IS NULL AS inserted;
+----
+a	a	b	inserted
+6	7	two	f
+NULL	40	four	t
+
+
+query
+INSERT INTO ron_t VALUES (2, 8, 'again'), (5, 50, 'five') ON CONFLICT DO NOTHING RETURNING old.a, new.a;
+----
+a	a
+NULL	50
+
+
+query rowsort
+MERGE INTO ron_t t USING (VALUES (2, 1), (4, 2), (6, 3)) s(id, x) ON t.id = s.id
+  WHEN MATCHED AND s.id = 4 THEN DELETE
+  WHEN MATCHED THEN UPDATE SET a = t.a + s.x
+  WHEN NOT MATCHED THEN INSERT (id, a) VALUES (s.id, s.x)
+  RETURNING merge_action(), old.id AS old_id, new.id AS new_id, old.a AS old_a, new.a AS new_a, t.a, s.x;
+----
+merge_action	old_id	new_id	old_a	new_a	a	x
+DELETE	4	NULL	40	NULL	40	2
+INSERT	NULL	6	NULL	3	3	3
+UPDATE	2	2	7	8	8	1
+
+
+query
+WITH changed AS (UPDATE ron_t SET a = a * 2 RETURNING old.a AS before, new.a AS after) SELECT sum(before) AS before, sum(after) AS after FROM changed;
+----
+before	after
+61	122
+
+
+# A table of this name comes first, and a name can be given only once.
+statement ok
+CREATE TABLE old (id INT, note TEXT);
+
+
+statement ok
+INSERT INTO old VALUES (2, 'a table');
+
+
+query
+UPDATE ron_t t SET a = 1 FROM old WHERE t.id = old.id RETURNING old.note, new.a;
+----
+note	a
+a table	1
+
+
+query
+UPDATE ron_t t SET a = 2 FROM old WHERE t.id = old.id RETURNING WITH (OLD AS o) old.note, o.a, new.a;
+----
+note	a	a
+a table	1	2
+
+
+statement error (42712)
+UPDATE ron_t t SET a = 2 FROM old WHERE t.id = old.id RETURNING WITH (NEW AS old) old.note;
+
+
+statement error (42712)
+UPDATE ron_t SET a = 2 RETURNING WITH (OLD AS x, NEW AS x) x.a;
+
+
+statement error (42601)
+UPDATE ron_t SET a = 2 RETURNING WITH (OLD AS o, NEW AS n, OLD AS p) o.a;
+
+
+statement error (42601)
+UPDATE ron_t SET a = 2 RETURNING WITH (nonsuch AS o) a;
+
+
+statement error (42P01)
+UPDATE ron_t SET a = 2 RETURNING WITH (OLD AS o) old.a;
+
+
+statement ok
+DROP TABLE old;
+
+
+statement error (42P01)
+UPDATE ron_t SET a = old.a;
+
+
+# A version that doesn't exist is NULL as a whole, not a row of NULLs
+
+statement ok
+CREATE TABLE ron_w (id INT PRIMARY KEY, a INT);
+
+
+query
+INSERT INTO ron_w VALUES (1, 1) RETURNING old IS NULL AS no_old, new IS NULL AS no_new, num_nulls(old.id, old.a) AS nulls;
+----
+no_old	no_new	nulls
+t	f	2
+
+
+query
+INSERT INTO ron_w VALUES (1, 5), (2, 2) ON CONFLICT (id) DO UPDATE SET a = excluded.a RETURNING id, old IS NULL AS no_old, new IS NULL AS no_new;
+----
+id	no_old	no_new
+1	f	f
+2	t	f
+
+
+query
+WITH merged AS (MERGE INTO ron_w USING (VALUES (2), (3)) AS s(k) ON ron_w.id = s.k WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (s.k, 0) RETURNING s.k, merge_action() AS done, old IS NULL AS no_old, new IS NULL AS no_new, new.id) SELECT * FROM merged ORDER BY k;
+----
+k	done	no_old	no_new	id
+2	DELETE	f	t	NULL
+3	INSERT	t	f	3
+
+
+query
+UPDATE ron_w SET a = 7 WHERE id = 1 RETURNING old IS NULL AS no_old, new IS NULL AS no_new;
+----
+no_old	no_new
+f	f
+
+
+query
+DELETE FROM ron_w WHERE id = 1 RETURNING old IS NULL AS no_old, new IS NULL AS no_new;
+----
+no_old	no_new
+f	t
+
+
+statement ok
+DROP TABLE ron_w;
+
+
+statement ok
+CREATE FUNCTION ron_double(wanted INT) RETURNS TABLE (before INT, after INT) LANGUAGE sql AS $$ UPDATE ron_t SET a = a * 2 WHERE id = wanted RETURNING WITH (OLD AS o) o.a, new.a $$;
+
+
+query
+SELECT * FROM ron_double(2);
+----
+before	after
+2	4
+
+
+statement ok
+DROP FUNCTION ron_double;
+
+
+statement ok
+DROP TABLE ron_t;

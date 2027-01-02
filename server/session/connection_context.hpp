@@ -42,7 +42,6 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/pointer_union.hpp"
@@ -50,6 +49,7 @@
 #include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/utils/system/profiler.hpp"
 #include "server/catalog/login.hpp"
+#include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/rights/role_graph.hpp"
 #include "server/catalog/role_capability.hpp"
@@ -63,6 +63,7 @@
 #include "server/session/client_properties.hpp"
 #include "server/session/connection_lock.hpp"
 #include "server/session/file_opener.hpp"
+#include "server/session/open_cursor.hpp"
 #include "server/session/progress/bar.hpp"
 #include "server/session/progress/registry.hpp"
 #include "server/session/query_parameters.hpp"
@@ -89,6 +90,7 @@ class SQLStatement;
 struct ActiveQueryContext;
 struct BoundStatement;
 struct ParserOptions;
+struct PlannedAhead;
 
 }  // namespace duckdb
 namespace irs::httpfs {
@@ -228,6 +230,8 @@ class ConnectionContext final
     catalog::SecretsOf secrets = catalog::SecretsOf::Session;
     bool catalog = false;
     bool during_execution = false;
+    mutable std::atomic<bool> uses_files = false;
+    mutable std::atomic<bool> looks_at_files = false;
     duckdb::optional_ptr<duckdb::StatementProperties> properties;
     mutable std::vector<std::string> storage_locations;
     mutable absl::Mutex recording;
@@ -275,12 +279,15 @@ class ConnectionContext final
   bool IsExecuting() const noexcept;
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
+  duckdb::StatementType ActiveStatementType() const;
   void CheckFileAccess(const std::string& path,
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;
+  bool MayUse(const catalog::Object& secret) const;
+  bool OpensAnyFile() const;
 
-  void NameTimeout(duckdb::ErrorData& error) const;
-  void ProcessError(duckdb::ErrorData& error, std::string_view query) const;
+  void NameTimeout(irs::pg::SqlErrorData& error) const;
+  void ProcessError(irs::pg::SqlErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();
   [[noreturn]] static void ThrowPreparedExists(std::string_view name);
@@ -313,8 +320,9 @@ class ConnectionContext final
   void FailBlock();
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<duckdb::LogicalOperator> ExtractPlan(std::string_view query);
-  std::shared_ptr<const duckdb::PreparedStatementData> BindStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement);
+  std::shared_ptr<const duckdb::PreparedStatementData> DescribeExecution(
+    std::unique_ptr<duckdb::SQLStatement> execute,
+    std::shared_ptr<const duckdb::PreparedStatementData> statement);
   void Destroy();
 
   std::unique_ptr<duckdb::PreparedStatement> Prepare(
@@ -347,6 +355,10 @@ class ConnectionContext final
   std::shared_ptr<catalog::PlanUses> SwapUses(
     std::shared_ptr<catalog::PlanUses> uses) noexcept;
   void OutdatePlan() noexcept;
+
+  std::unique_ptr<duckdb::PlannedAhead> TakePlannedAhead(
+    std::string_view query);
+  void ForgetPlannedAhead() noexcept;
 
   duckdb::SettingLookupResult TryGetCurrentSetting(
     const catalog::RunScope* scope, std::string_view name,
@@ -440,6 +452,18 @@ class ConnectionContext final
     ++_internal_statements;
     return absl::Cleanup{[this] { --_internal_statements; }};
   }
+
+  struct ShownCommand {
+    pg::ProgressCommand command = pg::ProgressCommand::None;
+    pg::ProgressIoType io = pg::ProgressIoType::None;
+    catalog::Oid relid = 0;
+  };
+  [[nodiscard]] auto ShowNextQueryAs(const ShownCommand& shown) noexcept {
+    if (shown.command != pg::ProgressCommand::None) {
+      _next_shown = shown;
+    }
+    return absl::Cleanup{[this] { _next_shown = {}; }};
+  }
   pg::ProgressMetrics& Progress() const noexcept { return _progress->metrics; }
   const std::shared_ptr<pg::ProgressSource>& ProgressSource() const noexcept {
     return _progress;
@@ -453,10 +477,8 @@ class ConnectionContext final
 
   irs::Lazy<std::shared_ptr<connector::ai::AIQuery>> ai_query;
 
-  pg::ProgressCommand pending_copy_command = pg::ProgressCommand::None;
-  pg::ProgressIoType pending_copy_io = pg::ProgressIoType::None;
-  catalog::Oid pending_copy_relid = 0;
-
+  bool plans_ahead = false;
+  bool replays_rows = false;
   uint32_t job_depth = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
@@ -487,9 +509,9 @@ class ConnectionContext final
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<duckdb::PreparedStatementEntry>>
     prepared_statements;
+  irs::containers::FlatHashMap<std::string, OpenCursor> cursors;
   duckdb::optional_ptr<const AccessScope> access_scope;
   duckdb::optional_ptr<const duckdb::StatementProperties> planned_properties;
-  bool replays_rows = false;
 
  private:
   class NestedQuery;
@@ -522,6 +544,8 @@ class ConnectionContext final
 
   ConnectionLock LockContext() { return ConnectionLock{_context_lock}; }
   bool HidesSecrets() const;
+  bool EachFileRole(
+    absl::FunctionRef<bool(const catalog::RoleAccess&)> matches) const;
 
   const duckdb::SQLStatement& ExecutedBy(
     const duckdb::SQLStatement& statement) const;
@@ -533,8 +557,8 @@ class ConnectionContext final
 
   void StartQuery(std::string_view query, bool failure_keeps_block = false);
   void StartDeadline();
-  duckdb::ErrorData EndQuery(QueryEnd end);
-  void FinishQuery(duckdb::ErrorData& error);
+  irs::pg::SqlErrorData EndQuery(QueryEnd end);
+  void FinishQuery(irs::pg::SqlErrorData& error);
   void CleanupInternal(ConnectionLock& lock,
                        duckdb::BaseQueryResult* result = nullptr);
   void InitialCleanup(ConnectionLock& lock);
@@ -542,6 +566,9 @@ class ConnectionContext final
   void OnQueryEnd();
   void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
                    duckdb::PreparedStatementData& prepared);
+  void StartReads(std::string_view query);
+  void ForgetRemoteFiles() noexcept;
+  void PlanAhead(duckdb::PlannedAhead planned);
 
   std::unique_ptr<duckdb::SQLStatement> ParseStatement(std::string_view query);
   std::unique_ptr<duckdb::SQLStatement> VerifyPrepared(
@@ -599,11 +626,12 @@ class ConnectionContext final
     ConnectionLock& lock, duckdb::BaseQueryResult& result,
     std::function<void()> on_reschedule = {});
   duckdb::QueryResultState FailQuery(duckdb::BaseQueryResult& result,
-                                     duckdb::ErrorData error);
+                                     irs::pg::SqlErrorData error);
   void UpdateProgress(duckdb::QueryResultState state);
   void StopReadingProgress();
 
-  duckdb::ErrorData Failed(const std::exception& ex, std::string_view query);
+  irs::pg::SqlErrorData Failed(const std::exception& ex,
+                               std::string_view query);
   std::unique_ptr<duckdb::QueryResult> EmptyResult(duckdb::StatementType type);
 
   void PublishSuperuser();
@@ -619,6 +647,7 @@ class ConnectionContext final
   ConnectionFileSystem _files{*this};
   absl::Mutex _context_lock;
   std::unique_ptr<duckdb::ActiveQueryContext> _active_query;
+  std::unique_ptr<duckdb::PlannedAhead> _planned_ahead;
   std::shared_ptr<catalog::PlanUses> _uses;
   absl::Mutex _query_progress_lock;
   duckdb::QueryProgress _query_progress;
@@ -641,6 +670,7 @@ class ConnectionContext final
                                duckdb::CaseInsensitiveStringEquality>
     _changed_settings;
   uint64_t _published_settings = 0;
+  ShownCommand _next_shown;
   uint32_t _internal_statements = 0;
   bool _query_in_transaction = false;
 };

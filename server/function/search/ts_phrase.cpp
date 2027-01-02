@@ -377,8 +377,7 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
                       ERR_MSG("ts_phrase argument ", i, " must be a constant"),
                       ERR_HINT(hint));
     }
-    if (const_val->type().id() == duckdb::LogicalTypeId::VARCHAR ||
-        const_val->type().id() == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(const_val->type().id())) {
       value_analyzer.Analyze(
         analyzer, const_val->GetValueUnsafe<duckdb::string_t>(), tokens);
       if (!tokens.terms().empty()) {
@@ -430,13 +429,7 @@ void FromPhrase(BoolTarget filter, const FilterContext& ctx,
     "(incompatible with interval gaps); `maxwidth := W` keeps the whole "
     "match within W positions.";
   SDB_ASSERT(!func.GetChildren().empty());
-
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_phrase field is not VARCHAR"),
-                    ERR_HINT(kSyntaxHint));
-  }
+  RequireText(column_info, {"ts_phrase", kSyntaxHint});
 
   std::optional<int64_t> arg_slop;
   if (const auto* named = NamedArgument(func, "slop")) {
@@ -511,9 +504,8 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
   PositionedTokens tokens{analyzer.Traits()};
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_phrase failed to analyse '", text, "'"),
-                    ERR_HINT("The column's analyzer rejected the input text."));
+    ThrowRejectedText(
+      text, {"ts_phrase", "The column's analyzer rejected the input text."});
   }
   AppendTokenSlots(options, tokens, base_gap);
   if (tokens.terms().empty()) {
@@ -530,11 +522,7 @@ void EmitPhraseTokens(irs::ByPhraseOptions& options, const FilterContext& ctx,
 void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info,
                     std::string_view text) {
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_phrase field is not VARCHAR"));
-  }
+  RequireText(column_info, {"ts_phrase", {}});
   irs::ByPhraseOptions options;
   EmitPhraseTokens(options, ctx, column_info, text, PhraseGap{});
   EmitPhrase(parent, ctx, column_info, std::move(options), "ts_phrase",
@@ -721,11 +709,7 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                             "part"),
                     ERR_HINT(kSyntaxHint));
   }
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("## field is not VARCHAR"), ERR_HINT(kSyntaxHint));
-  }
+  RequireText(column_info, {"##", kSyntaxHint});
   irs::ByPhraseOptions options;
   const auto reject_slop = [] {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -769,11 +753,9 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
                             duckdb::ExpressionClass::BOUND_FUNCTION) {
           part = &UnwrapTSQueryCast(*structured);
         } else {
-          bare_text = std::move(parts->text);
+          bare_text = parts->text;
         }
-      } else if (!val->IsNull() &&
-                 (val->type().id() == duckdb::LogicalTypeId::VARCHAR ||
-                  val->type().id() == duckdb::LogicalTypeId::BLOB)) {
+      } else if (!val->IsNull() && IsText(val->type().id())) {
         bare_text = duckdb::StringValue::Get(*val);
       } else {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -913,12 +895,8 @@ void EmitPhraseSeq(BoolTarget parent, const FilterContext& ctx,
           ERR_HINT(kSyntaxHint));
       case TSQueryOp::Between: {
         auto args = ParseRangeArgs(*f);
-        if ((args.min &&
-             args.min->type().id() != duckdb::LogicalTypeId::VARCHAR &&
-             args.min->type().id() != duckdb::LogicalTypeId::BLOB) ||
-            (args.max &&
-             args.max->type().id() != duckdb::LogicalTypeId::VARCHAR &&
-             args.max->type().id() != duckdb::LogicalTypeId::BLOB)) {
+        if ((args.min && !IsText(args.min->type().id())) ||
+            (args.max && !IsText(args.max->type().id()))) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG("## ts_between phrase part requires VARCHAR bounds"),

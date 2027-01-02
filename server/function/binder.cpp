@@ -34,6 +34,7 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -42,6 +43,8 @@
 #include "server/catalog/types/mapping.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -120,28 +123,34 @@ bool HasAnUnknownValue(const Expression& argument) {
          argument.GetExpressionClass() != ExpressionClass::BOUND_PARAMETER;
 }
 
+Inference InferenceOf(bool is_operator) {
+  return is_operator ? Inference::Operator : Inference::Function;
+}
+
 template<typename T>
 optional_idx ChooseForCall(
   ClientContext& context, const FunctionSet<T>& functions,
   const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>&
     arguments,
-  ErrorData& error) {
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  Inference inference = Inference::Function) {
   ArgumentTypes types;
   types.reserve(arguments.size());
-  bool infer_parameters = true;
   for (const auto& [name, argument] : arguments) {
     if (name.empty() && !types.empty() && !types.back().name.empty()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Positional argument '", argument->ToString(),
                 "' cannot follow named arguments in function call."),
-        CURSOR_POS(argument->GetQueryLocation().CursorPosition()));
+        CURSOR_POS(argument->GetQueryLocation()));
     }
     types.push_back(ArgumentTypeOf(name, *argument));
-    infer_parameters &= !HasAnUnknownValue(*argument);
+    if (HasAnUnknownValue(*argument)) {
+      inference = Inference::None;
+    }
   }
   return ChooseOverload(context, functions.name, functions, types, error,
-                        infer_parameters);
+                        inference);
 }
 
 bool TakesAliasesAsNames(const ScalarFunctionSet& functions) {
@@ -155,10 +164,19 @@ bool IsPlannerOnly(const Expression& expr) {
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
 }
 
-bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
-  bool folded = true;
+enum class Inputs : uint8_t {
+  Foldable,
+  Failing,
+  PlannerOnly,
+};
+
+Inputs FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
+  auto inputs = Inputs::Foldable;
+  idx_t input_no = 0;
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& input) {
+      const bool is_guarded =
+        ExpressionIterator::IsGuarded(expr, *input, input_no++);
       if (BoundConstantExpression::TryGet(*input) ||
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
@@ -166,11 +184,22 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
              downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
+      auto own = Inputs::Failing;
+      if (IsPlannerOnly(*input)) {
+        own = Inputs::PlannerOnly;
+      } else if (foldable || input->IsFoldable()) {
+        own = FoldInputs(context, *input, true);
+      }
       Value value;
-      if (IsPlannerOnly(*input) || !(foldable || input->IsFoldable()) ||
-          !FoldInputs(context, *input, true) ||
+      if (own == Inputs::Foldable &&
           !ExpressionExecutor::TryEvaluateFoldable(context, *input, value)) {
-        folded = false;
+        own = Inputs::Failing;
+      }
+      if (own != Inputs::Foldable) {
+        // the expression may have a value without a guarded input
+        if (own == Inputs::PlannerOnly || !is_guarded) {
+          inputs = std::max(inputs, own);
+        }
         return;
       }
       auto constant =
@@ -179,7 +208,7 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
       constant->SetQueryLocation(input->GetQueryLocation());
       input = std::move(constant);
     });
-  return folded;
+  return inputs;
 }
 
 bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
@@ -196,7 +225,8 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   const auto copy = keep ? argument.Copy() : nullptr;
   auto& probe = copy ? *copy : argument;
   Value value;
-  return FoldInputs(context, probe, true) && !IsPlannerOnly(probe) &&
+  return FoldInputs(context, probe, true) == Inputs::Foldable &&
+         !IsPlannerOnly(probe) &&
          ExpressionExecutor::TryEvaluateFoldable(context, probe, value) &&
          value.IsNull();
 }
@@ -299,7 +329,7 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
                             " to named parameter ",
                             SQLQuotedIdentifier::ToString(option.name),
                             " of type ", option.type.ToString(), ": ", error),
-                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(argument.GetQueryLocation()));
   }
   return *std::move(cast);
 }
@@ -326,7 +356,7 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
             StringUtil::CandidatesMessage(
               StringUtil::TopNStrings(std::move(scores), 3, kSimilar),
               "Did you mean")),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
@@ -343,7 +373,7 @@ NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
                                                            : name),
                 " in function call to ",
                 SQLQuotedIdentifier::ToString(function.GetName())),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+        CURSOR_POS(argument.GetQueryLocation()));
     case NameConflict::GivenByPosition:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -354,7 +384,7 @@ NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
           " because it has already been provided as a positional argument "
           "in function call to ",
           SQLQuotedIdentifier::ToString(function.GetName())),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+        CURSOR_POS(argument.GetQueryLocation()));
   }
   return place;
 }
@@ -523,9 +553,10 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      SDB_ENSURE(StructType::IsStruct(given) && StructType::IsUnnamed(declared),
-                 "the template types of ", declared.ToString(),
-                 " can't be inferred from ", given.ToString());
+      SDB_ASSERT(StructType::IsUnnamed(declared));
+      if (!StructType::IsStruct(given)) {
+        return;
+      }
       const auto& fields = StructType::GetChildTypes(declared);
       const auto& given_fields = StructType::GetChildTypes(given);
       for (idx_t i = 0; i < std::min(fields.size(), given_fields.size()); ++i) {
@@ -534,8 +565,7 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     }
     default:
-      SDB_ENSURE(declared.id() != LogicalTypeId::UNION,
-                 "the members of a union can't be template types");
+      SDB_ASSERT(declared.id() != LogicalTypeId::UNION);
       return;
   }
 }
@@ -591,7 +621,7 @@ void TemplateTypes::ThrowDiffers(const Template& bound,
             _function.ToString(), "'\nType '", bound.name,
             "' was inferred to be:\n", inferred, " - '", given.ToString(),
             "', which is incompatible with previously inferred type!"),
-    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    CURSOR_POS(argument.GetQueryLocation()));
 }
 
 void ResolveTemplates(
@@ -711,8 +741,7 @@ void ApplyDeclaredTypes(ClientContext& context,
                         std::vector<std::unique_ptr<Expression>>& arguments) {
   for (idx_t i = 0; i < arguments.size(); ++i) {
     auto& argument = arguments[i];
-    if (argument->GetExpressionClass() != ExpressionClass::BOUND_PARAMETER ||
-        !argument->GetReturnType().IsUnknown()) {
+    if (!BoundParameterExpression::IsUntyped(*argument)) {
       continue;
     }
     const auto declared = DeclaredType(function.GetArguments()[i]);
@@ -781,7 +810,7 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
       continue;
     }
     if (argument->GetReturnType().IsUnknown() && HoldsAny(type)) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (argument->GetReturnType().id() == LogicalTypeId::VARIANT &&
         HoldsAny(type)) {
@@ -797,6 +826,10 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
 
 bool IsPlainText(const LogicalType& type) {
   return type.id() == LogicalTypeId::VARCHAR && !type.IsNamed();
+}
+
+bool IsText(const LogicalType& type) {
+  return type.id() == LogicalTypeId::VARCHAR && !type.Base().IsNamed();
 }
 
 void MergeCollation(auto& into, std::string_view collation) {
@@ -820,6 +853,10 @@ const LogicalType* CollatedElementOf(const LogicalType& type) {
 
 void ExtractCollations(const LogicalType& source, const LogicalType& target,
                        Collations& collations) {
+  if (source.HasBase() || target.HasBase()) {
+    ExtractCollations(source.Base(), target.Base(), collations);
+    return;
+  }
   if (source.IsNamed() || target.IsNamed()) {
     return;
   }
@@ -862,14 +899,16 @@ void ExtractCollations(const LogicalType& source, const LogicalType& target,
 
 LogicalType WithCollations(const LogicalType& type,
                            const Collations& collations) {
+  if (IsText(type)) {
+    return collations.collation.empty() ||
+               !StringType::GetCollation(type).empty()
+             ? type
+             : LogicalType::VARCHAR_COLLATION(type, collations.collation);
+  }
   if (type.IsNamed()) {
     return type;
   }
   switch (type.id()) {
-    case LogicalTypeId::VARCHAR:
-      return collations.collation.empty()
-               ? type
-               : LogicalType::VARCHAR_COLLATION(collations.collation);
     case LogicalTypeId::LIST:
       return LogicalType::LIST(
         WithCollations(ListType::GetChildType(type), collations));
@@ -912,7 +951,7 @@ void PropagateCollation(
   std::string_view collation;
   for (const auto& argument : arguments) {
     const auto& type = argument->GetReturnType();
-    if (IsPlainText(type)) {
+    if (IsText(type)) {
       MergeCollation(collation, StringType::GetCollation(type));
     }
   }
@@ -1005,6 +1044,8 @@ ResolvedFunction<BoundScalarFunction> Resolve(
     binder->GetStatementProperties().parallel_unsafe = true;
   }
   switch (bound.GetCollationHandling()) {
+    case FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS:
+    case FunctionCollationHandling::COMPARE_ARGUMENTS:
     case FunctionCollationHandling::IGNORE_COLLATIONS:
       break;
     case FunctionCollationHandling::PROPAGATE_COLLATIONS:
@@ -1076,10 +1117,19 @@ std::unique_ptr<BoundWindowExpression> BindWindow(
   return window;
 }
 
+bool ReturnsItsArgument(const BoundScalarFunction& function) {
+  const auto* callback = function.GetFunctionCallback()
+                           .target<decltype(&ScalarFunction::NopFunction)>();
+  return callback && *callback == &ScalarFunction::NopFunction;
+}
+
 std::unique_ptr<Expression> BindScalar(
   ClientContext& context, optional_ptr<Binder> binder,
   std::shared_ptr<const ScalarFunction> function, Call call, bool is_operator) {
   auto resolved = Resolve(context, binder, std::move(function), call);
+  if (ReturnsItsArgument(resolved.function)) {
+    return std::move(call.positional.front());
+  }
   auto bound = std::make_unique<BoundFunctionExpression>(
     std::move(resolved.function), std::move(call.positional),
     std::move(resolved.bind_data), is_operator);
@@ -1151,7 +1201,7 @@ std::unique_ptr<Expression> BindChosen(
   std::unique_ptr<Expression> bound;
   try {
     bound = BindScalar(context, binder, function, std::move(call), is_operator);
-  } catch (const ParameterNotResolvedException&) {
+  } catch (const irs::ParameterNotResolved&) {
     if (!binder || !binder->TryAssumeResultType()) {
       throw;
     }
@@ -1182,6 +1232,16 @@ std::unique_ptr<BoundAggregateExpression> BindAggregate(
   ClientContext& context, optional_ptr<Binder> binder,
   std::shared_ptr<const AggregateFunction> function, Call call,
   std::unique_ptr<Expression> filter, AggregateType type) {
+  const auto handling = function->GetCollationHandling();
+  if (handling == FunctionCollationHandling::COMPARE_ARGUMENTS ||
+      (handling == FunctionCollationHandling::COMPARE_DISTINCT_ARGUMENTS &&
+       type == AggregateType::DISTINCT)) {
+    for (auto& argument : call.positional) {
+      ExpressionBinder::PushCollation(context, argument,
+                                      argument->GetReturnType(),
+                                      CollationType::EQUALITY_COLLATIONS);
+    }
+  }
   auto resolved = Resolve(context, binder, std::move(function), call);
   return std::make_unique<BoundAggregateExpression>(
     std::move(resolved.function), std::move(call.positional), std::move(filter),
@@ -1227,6 +1287,19 @@ FunctionBinder::WithNames(std::span<const FunctionArgument> arguments,
     named.emplace_back(argument.GetName(), std::move(value));
   }
   return named;
+}
+
+LogicalType FunctionBinder::KeepCollations(const LogicalType& from,
+                                           const LogicalType& to) {
+  if (from.id() != to.id() ||
+      !TypeVisitor::Contains(from, [](const LogicalType& part) {
+        return !StringType::GetCollation(part).empty();
+      })) {
+    return to;
+  }
+  Collations collations;
+  ExtractCollations(from, to, collations);
+  return WithCollations(to, collations);
 }
 
 void FunctionBinder::DropDomain(ClientContext& context,
@@ -1299,7 +1372,7 @@ void FunctionBinder::PlaceConstants(
 
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
-  ErrorData& error, bool is_operator) const {
+  std::unique_ptr<irs::pg::SqlErrorData>& error, bool is_operator) const {
   const auto* function =
     catalog::Builtins::Get().Find(catalog::Kind::ScalarFunction, builtin);
   SDB_ENSURE(function, "there is no builtin function ", builtin);
@@ -1309,19 +1382,19 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
   bool is_operator) const {
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto bound =
     BindScalarFunction(builtin, std::move(children), error, is_operator);
   if (!bound) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return bound;
 }
 
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   const catalog::Object& function,
-  std::vector<std::unique_ptr<Expression>> children, ErrorData& error,
-  bool is_operator) const {
+  std::vector<std::unique_ptr<Expression>> children,
+  std::unique_ptr<irs::pg::SqlErrorData>& error, bool is_operator) const {
   const auto& functions =
     function.As<catalog::ScalarFunctionDefinition>().functions;
   if (TakesAliasesAsNames(functions)) {
@@ -1338,10 +1411,11 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   for (const auto& child : children) {
     types.push_back(ArgumentTypeOf({}, *child));
   }
-  const bool infer_parameters = absl::c_none_of(
+  const bool has_unknown_value = absl::c_any_of(
     children, [](const auto& child) { return HasAnUnknownValue(*child); });
-  const auto chosen = ChooseOverload(_context, functions.name, functions, types,
-                                     error, infer_parameters);
+  const auto chosen = ChooseOverload(
+    _context, functions.name, functions, types, error,
+    has_unknown_value ? Inference::None : InferenceOf(is_operator));
   if (!chosen.IsValid()) {
     return nullptr;
   }
@@ -1354,7 +1428,7 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   const catalog::Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-  ErrorData& error, bool is_operator) const {
+  std::unique_ptr<irs::pg::SqlErrorData>& error, bool is_operator) const {
   const auto& functions =
     function.As<catalog::ScalarFunctionDefinition>().functions;
   if (TakesAliasesAsNames(functions) &&
@@ -1367,7 +1441,8 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
       }
     }
   }
-  const auto chosen = ChooseForCall(_context, functions, arguments, error);
+  const auto chosen = ChooseForCall(_context, functions, arguments, error,
+                                    InferenceOf(is_operator));
   if (!chosen.IsValid()) {
     return nullptr;
   }
@@ -1395,8 +1470,8 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
 std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   const catalog::Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-  ErrorData& error, std::unique_ptr<Expression> filter,
-  AggregateType type) const {
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  std::unique_ptr<Expression> filter, AggregateType type) const {
   const auto& functions = function.As<catalog::AggregateDefinition>().functions;
   const auto chosen = ChooseForCall(_context, functions, arguments, error);
   if (!chosen.IsValid()) {
@@ -1407,7 +1482,7 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   try {
     return BindAggregate(_context, _binder, overload,
                          Call{std::move(arguments)}, std::move(filter), type);
-  } catch (const ParameterNotResolvedException&) {
+  } catch (const irs::ParameterNotResolved&) {
     if (!_binder || !_binder->TryAssumeResultType()) {
       throw;
     }
@@ -1417,6 +1492,15 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   return std::make_unique<BoundAggregateExpression>(
     std::move(unresolved), std::vector<std::unique_ptr<Expression>>{}, nullptr,
     nullptr, type);
+}
+
+std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindFirst(
+  std::unique_ptr<Expression> value) const {
+  auto first = GetBuiltinAggregateFunction(_context, FirstFun::Name,
+                                           {value->GetReturnType()});
+  std::vector<std::unique_ptr<Expression>> children;
+  children.push_back(std::move(value));
+  return BindAggregateFunction(std::move(first), std::move(children));
 }
 
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
@@ -1432,7 +1516,8 @@ std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
   const catalog::Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-  ErrorData& error, const std::vector<LogicalType>& order_types,
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  const std::vector<LogicalType>& order_types,
   const std::vector<LogicalType>& argument_order_types) const {
   const auto& functions =
     function.As<catalog::WindowFunctionDefinition>().functions;

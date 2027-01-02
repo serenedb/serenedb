@@ -8,5 +8,11 @@ CREATE TABLE t0 (c0 INT);
 statement ok
 CREATE TABLE t1 (c0 INT);
 
+onlyif duckdb
 statement error Correlated
 SELECT (SELECT 1 LIMIT t1.rowid) FROM t1 NATURAL JOIN t0;
+
+skipif duckdb
+query
+SELECT (SELECT 1 LIMIT t1.rowid) FROM t1 NATURAL JOIN t0;
+----

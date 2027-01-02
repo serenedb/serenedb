@@ -237,6 +237,62 @@ def test_copy_from_stdin_csv_reader_option_and_encoding(
         _drop(conn, table_name)
 
 
+@pytest.mark.parametrize(
+    "fmt,head,row",
+    [
+        ("csv", 'Title, "quoted\nx||label\n', '{0}||"a|b {0}"\n'),
+        ("text", "Title\\\\\nx||label\n", "{0}||a\\|b {0}\n"),
+    ],
+    ids=["csv", "text"],
+)
+def test_copy_from_stdin_takes_the_options_of_read_csv(
+        conn: psycopg.Connection, table_name: str, fmt: str, head: str,
+        row: str) -> None:
+    _create_int_varchar(conn, table_name)
+    conn.execute("SET threads = 8")
+    rows = 200_000
+    try:
+        payload = head + "".join(
+            row.format(i) + ('# it is "odd\n' if i % 7 == 0 else "")
+            for i in range(rows))
+        with conn.cursor() as cur:
+            with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                          f"(FORMAT {fmt}, SKIP 1, HEADER MATCH, COMMENT '#', "
+                          "DELIMITER '||')") as cp:
+                for at in range(0, len(payload), 50_000):
+                    cp.write(payload[at:at + 50_000].encode())
+            cur.execute("SELECT count(*), sum(x), "
+                        "count(*) FILTER (WHERE label = 'a|b ' || x) "
+                        f'FROM public."{table_name}"')
+            assert cur.fetchone() == (rows, rows * (rows - 1) // 2, rows)
+            with pytest.raises(psycopg.Error, match="column name mismatch"):
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"(FORMAT {fmt}, SKIP 2, HEADER MATCH, "
+                              "COMMENT '#', DELIMITER '||')") as cp:
+                    cp.write(payload[:100].encode())
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("fmt,separator", [("csv", b","), ("text", b"\t")])
+def test_copy_to_stdout_takes_every_option_of_the_format(
+        conn: psycopg.Connection, fmt: str, separator: bytes) -> None:
+    query = "SELECT 1 AS a, DATE '2024-01-02' AS b"
+    with conn.cursor() as cur:
+        with cur.copy(f"COPY ({query}) TO STDOUT (FORMAT {fmt}, PREFIX '<', "
+                      "SUFFIX '>', DATE_FORMAT '%d.%m.%Y')") as cp:
+            assert b"".join(bytes(chunk) for chunk in cp) == (
+                b"<1" + separator + b"02.01.2024>")
+        with cur.copy(f"COPY ({query}) TO STDOUT "
+                      f"(FORMAT {fmt}, NEW_LINE '\\r\\n')") as cp:
+            assert b"".join(bytes(chunk) for chunk in cp) == (
+                b"1" + separator + b"2024-01-02\r\n")
+        with cur.copy(f"COPY ({query}) TO STDOUT "
+                      f"(FORMAT {fmt}, COMPRESSION gzip)") as cp:
+            written = b"".join(bytes(chunk) for chunk in cp)
+    assert gzip.decompress(written) == b"1" + separator + b"2024-01-02\n"
+
+
 def test_copy_from_stdin_format_without_a_reader(conn: psycopg.Connection,
                                                  table_name: str) -> None:
     _create_int_varchar(conn, table_name)
@@ -374,7 +430,7 @@ def _await_parked(control: psycopg.Connection, point: str) -> None:
     deadline = time.time() + 30
     while True:
         try:
-            control.execute(f"SET sdb_faults = '-{point}:parked'")
+            control.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.time() < deadline, f"{point} was never reached"
@@ -426,19 +482,19 @@ def test_copy_from_stdin_keeps_rows_that_arrive_with_the_end(
 
     control = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
-        control.execute("SET sdb_faults = 'pause_copy_take_empty'")
+        control.execute("SET GLOBAL sdb_faults = 'pause_copy_take_empty'")
         loader = threading.Thread(target=load, daemon=True)
         loader.start()
         _await_parked(control, "pause_copy_take_empty")
         parked.set()
         time.sleep(0.5)
-        control.execute("SET sdb_faults = 'pause_copy_take_empty:release'")
+        control.execute("SET GLOBAL sdb_faults = 'pause_copy_take_empty:release'")
         loader.join(timeout=60)
         assert not loader.is_alive() and not failures, failures
         assert conn.execute(f'SELECT count(*) FROM public."{table_name}"'
                             ).fetchone() == (len(rows),)
     finally:
-        control.execute("RESET sdb_faults")
+        control.execute("RESET GLOBAL sdb_faults")
         control.close()
         _drop(conn, table_name)
 
@@ -476,20 +532,20 @@ def test_copy_from_stdin_range_waiting_for_its_cut_parks_its_task(
 
     control = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
-        control.execute("SET sdb_faults = 'hold_intake_cut'")
-        control.execute("SET sdb_faults = 'intake_cut_parked'")
+        control.execute("SET GLOBAL sdb_faults = 'hold_intake_cut'")
+        control.execute("SET GLOBAL sdb_faults = 'intake_cut_parked'")
         loader = threading.Thread(target=load, daemon=True)
         loader.start()
         _await_parked(control, "hold_intake_cut")
         _await_parked(control, "intake_cut_parked")
-        control.execute("SET sdb_faults = 'intake_cut_parked:release'")
-        control.execute("SET sdb_faults = 'hold_intake_cut:release'")
+        control.execute("SET GLOBAL sdb_faults = 'intake_cut_parked:release'")
+        control.execute("SET GLOBAL sdb_faults = 'hold_intake_cut:release'")
         loader.join(timeout=60)
         assert not loader.is_alive() and not failures, failures
         assert conn.execute(f'SELECT count(*), sum(x) FROM public."{table_name}"'
                             ).fetchone() == (rows, rows * (rows - 1) // 2)
     finally:
-        control.execute("RESET sdb_faults")
+        control.execute("RESET GLOBAL sdb_faults")
         control.close()
         _drop(conn, table_name)
 
@@ -889,6 +945,71 @@ def test_copy_to_stdout(conn: psycopg.Connection, table_name: str,
             assert rows[0] == header_row, \
                 f"expected header {header_row!r}, got {rows[0]!r}"
             assert sorted(rows[1:]) == sorted(data_rows)
+    finally:
+        _drop(conn, table_name)
+
+
+_RETURNED = [
+    ("INSERT INTO {t} VALUES (4, 'four'), (5, NULL) RETURNING x, label, x",
+     "x,label,x", ["4,four,4", "5,,5"],
+     ["1,one", "2,two", "3,three", "4,four", "5,"]),
+    ("UPDATE {t} SET x = x * 10 WHERE x > 1 RETURNING label AS was, x",
+     "was,x", ["three,30", "two,20"], ["1,one", "20,two", "30,three"]),
+    ("DELETE FROM {t} WHERE x = 2 RETURNING *", "x,label", ["2,two"],
+     ["1,one", "3,three"]),
+    ("MERGE INTO {t} t USING (VALUES (1), (9)) v(x) ON t.x = v.x "
+     "WHEN MATCHED THEN DELETE WHEN NOT MATCHED THEN INSERT VALUES (v.x, 'new') "
+     "RETURNING t.label, t.x", "label,x",
+     ["new,9", "one,1"], ["2,two", "3,three", "9,new"]),
+    ("WITH gone AS (DELETE FROM {t} WHERE x < 3 RETURNING x) "
+     "INSERT INTO {t} SELECT x + 5, 'moved' FROM gone RETURNING x", "x",
+     ["6", "7"], ["3,three", "6,moved", "7,moved"]),
+    ("INSERT INTO {t} SELECT 1, 'none' WHERE false RETURNING x", "x", [],
+     ["1,one", "2,two", "3,three"]),
+]
+
+
+@pytest.mark.parametrize("change,header,returned,left", _RETURNED,
+                         ids=["insert", "update", "delete", "merge", "with",
+                              "nothing"])
+def test_copy_to_stdout_rows_of_a_change(
+        conn: psycopg.Connection, table_name: str, change: str, header: str,
+        returned: list[str], left: list[str]) -> None:
+    table = f'public."{table_name}"'
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(f"INSERT INTO {table} VALUES "
+                        "(1, 'one'), (2, 'two'), (3, 'three')")
+
+            def copied(query: str) -> list[str]:
+                with cur.copy(f"COPY ({query}) TO STDOUT "
+                              "(FORMAT csv, HEADER)") as cp:
+                    return b"".join(bytes(c) for c in cp).decode().splitlines()
+
+            lines = copied(change.format(t=table))
+            assert lines[0] == header
+            assert sorted(lines[1:]) == returned
+            assert cur.rowcount == len(returned)
+            assert sorted(copied(f"SELECT * FROM {table}")[1:]) == left
+    finally:
+        _drop(conn, table_name)
+
+
+@pytest.mark.parametrize("change,message", [
+    ("INSERT INTO {t} VALUES (4, 'four')", "must have a RETURNING clause"),
+    ("DELETE FROM {t}", "must have a RETURNING clause"),
+    ("CREATE TABLE never (a int)", "syntax error|COPY takes a SELECT"),
+], ids=["insert", "delete", "create"])
+def test_copy_to_stdout_takes_only_queries(conn: psycopg.Connection,
+                                           table_name: str, change: str,
+                                           message: str) -> None:
+    table = f'public."{table_name}"'
+    _create_int_varchar(conn, table_name)
+    try:
+        with conn.cursor() as cur, pytest.raises(psycopg.Error, match=message):
+            with cur.copy(f"COPY ({change.format(t=table)}) TO STDOUT") as cp:
+                list(cp)
     finally:
         _drop(conn, table_name)
 

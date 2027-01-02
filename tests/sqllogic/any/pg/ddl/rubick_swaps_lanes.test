@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE draft_order(hero text, pick_no integer);
+
+statement ok
+INSERT INTO draft_order VALUES ('Pudge', 2), ('Riki', 1), ('Rubick', 3);
+
+statement ok
+CREATE VIEW lane_picks AS
+SELECT s.team, string_agg(d.hero, ', ' ORDER BY d.pick_no) AS heroes
+FROM draft_order d
+JOIN (VALUES ('Pudge', 'mid'), ('Riki', 'mid'), ('Rubick', 'top')) p(hero, lane) USING (hero)
+JOIN (VALUES ('mid', 'Dire'), ('top', 'Radiant')) s(lane, team) USING (lane)
+GROUP BY s.team;
+
+statement ok
+ALTER TABLE draft_order RENAME COLUMN pick_no TO lane;
+
+statement ok
+ALTER TABLE draft_order RENAME TO final_draft;
+
+query
+SELECT team, heroes, strpos(pg_get_viewdef('lane_picks'::regclass), 'final_draft') > 0 AS renamed
+FROM lane_picks ORDER BY team;
+----
+team	heroes	renamed
+Dire	Riki, Pudge	t
+Radiant	Rubick	t
+
+statement ok
+DROP VIEW lane_picks;
+
+statement ok
+DROP TABLE final_draft;

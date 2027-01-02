@@ -11,19 +11,26 @@
 
 #pragma once
 
-#include "iresearch/types/expression_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 
 namespace duckdb {
+
+//! What the compared vectors are of the rows
+enum class RowPart : uint8_t {
+  Whole,
+  //! A NULL makes the comparison unknown
+  Column,
+  //! Of a row that is a column: one value with its other fields, so a NULL
+  //! equals a NULL
+  Field,
+};
 
 struct MarkJoinRowComparison {
   static bool CanBeUnknown(const LogicalType& type) {
     return type.id() == LogicalTypeId::TUPLE ||
            type.id() == LogicalTypeId::UNION;
   }
-  static void Compare(const Vector& left, const Vector& right,
-                      ExpressionType comparison_type, Vector& result);
-  static void CompareEquality(const Vector& left, idx_t left_row,
+  static void CompareEquality(RowPart part, const Vector& left, idx_t left_row,
                               idx_t left_count, const Vector& right,
                               idx_t right_count, bool row_is_false[],
                               bool row_is_unknown[]);

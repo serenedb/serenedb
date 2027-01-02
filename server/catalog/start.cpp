@@ -43,7 +43,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -87,19 +86,17 @@ std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
 void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
                      const UniqueId& wal_id, bool replace) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
-  auto bytes = wal_id.Bytes();
+  const auto bytes = wal_id.Bytes();
   try {
     if (replace) {
       irs::WriteWhole(fs, path, bytes, true);
     } else {
-      irs::CreateWhole(fs, path, [&](duckdb::FileHandle& file) {
-        file.Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
-      });
+      irs::CreateWhole(fs, path, bytes);
     }
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "could not take the server directory '",
               layout.directory, "' for the WAL directory ", wal_id.Hex(), ": ",
-              duckdb::ErrorData{e}.RawMessage());
+              e.what());
   }
 }
 
@@ -198,7 +195,7 @@ void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
               kOwnerFile, ", and its WAL directory '", layout.wal,
-              "' can't be read: ", duckdb::ErrorData{e}.RawMessage(),
+              "' can't be read: ", e.what(),
               "; to drop what it holds, start with --abandon_wal=", wal_id);
   }
   if (past) {
@@ -455,7 +452,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
         nullptr, {.strict = true});
     } catch (const std::exception& e) {
       SDB_FATAL(STARTUP, "cannot list directory '", listing.directory,
-                "': ", duckdb::ErrorData{e}.RawMessage());
+                "': ", e.what());
     }
   });
   for (const auto& listing : listings) {
@@ -548,7 +545,7 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
   try {
     location.Claim();
   } catch (const std::exception& e) {
-    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    SDB_FATAL(STARTUP, e.what());
   }
   if (!remote && !fs.DirectoryExists(StoreDirOf(path))) {
     SDB_WARN(STARTUP, "the tablespace location '", path, "' has no directory '",
@@ -594,7 +591,7 @@ void StartCatalog(const CatalogStart& start) {
     try {
       return OpenServer(fs, start);
     } catch (const std::exception& e) {
-      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+      SDB_FATAL(STARTUP, e.what());
     }
   }();
 
@@ -631,7 +628,7 @@ void StartCatalog(const CatalogStart& start) {
     Pins::Get().Load(fs, directory.BackupsDir());
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "cannot read the backups of '", directory.directory,
-              "': ", duckdb::ErrorData{e}.RawMessage());
+              "': ", e.what());
   }
 
   const auto version = VersionOf(contents);

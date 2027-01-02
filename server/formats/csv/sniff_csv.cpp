@@ -13,6 +13,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/csv/read_csv.hpp"
@@ -53,8 +56,9 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto result = std::make_unique<CSVSniffFunctionData>();
   if (input.inputs[0].IsNull()) {
-    throw BinderException(
-      "sniff_csv cannot take NULL as a file path parameter");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("sniff_csv cannot take NULL as a file path parameter"));
   }
   result->path = input.inputs[0].ToString();
   sdb::ConnectionContext::Get(context).CheckFileAccess(
@@ -62,12 +66,15 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
   auto it = input.named_parameters.find("auto_detect");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
-      throw BinderException(
-        "%s expects a non-null boolean value (e.g. TRUE or 1)", it->first);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG(SQLQuotedIdentifier::ToString(it->first),
+                " expects a non-null boolean value (e.g. TRUE or 1)"));
     }
     if (!it->second.GetValue<bool>()) {
-      throw InvalidInputException(
-        "sniff_csv function does not accept auto_detect variable set to false");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("sniff_csv function does not accept auto_detect "
+                              "variable set to false"));
     }
     // otherwise remove it
     input.named_parameters.erase(it);
@@ -77,8 +84,10 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
   it = input.named_parameters.find("force_match");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
-      throw BinderException(
-        "%s expects a non-null boolean value (e.g. TRUE or 1)", it->first);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG(SQLQuotedIdentifier::ToString(it->first),
+                " expects a non-null boolean value (e.g. TRUE or 1)"));
     }
     result->force_match = it->second.GetValue<bool>();
     input.named_parameters.erase(it);
@@ -130,8 +139,9 @@ static void CSVSniffFunction(ClientContext& context, TableFunctionInput& data_p,
   auto& fs = FileSystem::GetFileSystem(context);
   auto files = fs.GlobFiles(data.path, FileGlobOptions::DISALLOW_EMPTY);
   if (files.size() > 1) {
-    throw NotImplementedException(
-      "sniff_csv does not operate on more than one file yet");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("sniff_csv does not operate on more than one file yet"));
   }
 
   // We must run the sniffer.

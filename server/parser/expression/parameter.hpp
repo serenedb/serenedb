@@ -55,9 +55,9 @@ class ParameterExpression : public ParsedExpression {
   }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
-  hash_t NodeHash() const override;
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<ParsedExpression> Deserialize(

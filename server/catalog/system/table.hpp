@@ -922,19 +922,15 @@ class SystemScan {
   template<duckdb::PhysicalType E, typename R>
   void PutList(const SystemVector& target, R& items) {
     auto& vector = *target.vector;
-    const auto offset = duckdb::ListVector::GetListSize(vector);
-    duckdb::ListVector::Reserve(
-      vector, offset + static_cast<duckdb::idx_t>(std::ranges::size(items)));
+    auto row =
+      duckdb::ListVector::AppendList(vector, _row, std::ranges::size(items));
     auto& child = duckdb::ListVector::GetChildMutable(vector);
     const SystemVector elements{&child,
                                 duckdb::FlatVector::GetDataMutable(child),
                                 &duckdb::FlatVector::ValidityMutable(child)};
-    auto row = offset;
     for (const auto& item : items) {
       Put<E>(elements, row++, item);
     }
-    Cells<duckdb::list_entry_t>(target)[_row] = {offset, row - offset};
-    duckdb::ListVector::SetListSize(vector, row);
   }
 
   template<const SystemSql& Sql, uint32_t C>
@@ -979,13 +975,14 @@ class SystemScan {
   const SystemTable& _table;
   const catalog::RunScope* _scope;
   const catalog::RoleAccess& _role;
-  catalog::Oid _place;
   std::deque<catalog::CatalogView> _views;
   std::deque<SystemArea> _areas;
   SystemArea* _area = nullptr;
   std::optional<catalog::Lookup> _reader;
+  catalog::Oid _place;
   bool _has_other_sessions = false;
   bool _all_columns = false;
+  bool _full = false;
   const catalog::Object* _columns_of = nullptr;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};
@@ -994,7 +991,6 @@ class SystemScan {
   std::vector<SystemVector> _vectors;
   duckdb::idx_t _row = 0;
   size_t _skip = 0;
-  bool _full = false;
   uint64_t _needed = 0;
   uint64_t _filtered = 0;
   uint64_t _rejecting = 0;

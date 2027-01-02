@@ -20,6 +20,9 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
@@ -110,9 +113,9 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       continue;
     }
     if (file.equality_values.ColumnCount() != file.equality_ids.size()) {
-      throw InvalidConfigurationException(
-        "Equality delete file '%s' contains an unexpected number of columns",
-        file.file_path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Equality delete file '", file.file_path,
+                              "' contains an unexpected number of columns"));
     }
 
     std::vector<EqualityDeleteField> fields;
@@ -153,17 +156,14 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       field_ids.push_back(field.field_id);
       types.push_back(target_types[field.target_index]);
     }
-    auto layout_entry = layout_indexes.find(columns);
-    idx_t layout_idx;
-    if (layout_entry == layout_indexes.end()) {
-      layout_idx = layout_groups.size();
-      layout_indexes.emplace(columns, layout_idx);
+    const auto [layout, is_new] =
+      layout_indexes.try_emplace(columns, layout_groups.size());
+    if (is_new) {
       layout_groups.push_back(
         {std::move(columns), std::move(field_ids), std::move(types), {}});
-    } else {
-      layout_idx = layout_entry->second;
     }
-    layout_groups[layout_idx].files.push_back({file_idx, std::move(sources)});
+    layout_groups[layout->second].files.push_back(
+      {file_idx, std::move(sources)});
   }
 
   for (auto& group : layout_groups) {
@@ -200,9 +200,11 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
             AddDeleteFile(*layout->hash_table, layout->types, file,
                           descriptor.source_indices);
         } catch (const std::exception& error) {
-          ErrorData{error}.Throw(absl::StrCat(
-            "Failed to build an equality-delete hash filter for file '",
-            file.file_path, "': "));
+          irs::pg::ThrowWithContext(
+            absl::StrCat(
+              "Failed to build an equality-delete hash filter for file '",
+              file.file_path, "'"),
+            error);
         }
       }
       built.layout = std::move(layout);

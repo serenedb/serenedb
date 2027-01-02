@@ -22,7 +22,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -143,11 +144,11 @@ bool FlattenDependentJoins::IsCorrelated(const Expression& expr) const {
 
 FlattenDependentJoins::SubtreeAccess FlattenDependentJoins::GetSubtreeAccess(
   LogicalOperator& op) const {
-  auto entry = access_cache.find(op);
-  if (entry != access_cache.end()) {
-    return entry->second;
+  const auto [entry, is_new] = access_cache.try_emplace(op);
+  auto& result = entry->second;
+  if (!is_new) {
+    return result;
   }
-  SubtreeAccess result;
   if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& dependent_join = downCast<LogicalDependentJoin>(op);
     for (auto& column : dependent_join.correlated_columns) {
@@ -188,7 +189,6 @@ FlattenDependentJoins::SubtreeAccess FlattenDependentJoins::GetSubtreeAccess(
       op.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN) {
     result.volatile_expression = false;
   }
-  access_cache.emplace(op, result);
   return result;
 }
 
@@ -620,24 +620,27 @@ std::vector<optional_idx> FlattenDependentJoins::GetCTERefCorrelatedPositions(
   }
   auto rec_cte = binder.recursive_ctes.find(cteref.cte_index);
   if (rec_cte == binder.recursive_ctes.end()) {
-    throw InternalException(
-      "Correlated CTE reference has no CTE metadata (CTE index: %llu, "
-      "reference correlated columns: "
-      "%llu, reference columns: %llu, required correlated columns: %llu)",
-      cteref.cte_index.index, cteref.correlated_columns,
-      cteref.chunk_types.size(), correlated_columns.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Correlated CTE reference has no CTE metadata (CTE index: ",
+              cteref.cte_index.index,
+              ", reference correlated columns: ", cteref.correlated_columns,
+              ", reference columns: ", cteref.chunk_types.size(),
+              ", required correlated columns: ", correlated_columns.size(),
+              ")"));
   }
   auto& cte_corr_cols =
     downCast<LogicalCTE>(*rec_cte->second).correlated_columns;
   if (cteref.correlated_columns > cte_corr_cols.size() ||
       cteref.correlated_columns > cteref.chunk_types.size()) {
-    throw InternalException(
-      "Correlated CTE reference has inconsistent column counts (CTE index: "
-      "%llu, reference "
-      "correlated columns: %llu, CTE correlated columns: %llu, reference "
-      "columns: %llu)",
-      cteref.cte_index.index, cteref.correlated_columns, cte_corr_cols.size(),
-      cteref.chunk_types.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Correlated CTE reference has inconsistent column counts (CTE index: ",
+        cteref.cte_index.index,
+        ", reference correlated columns: ", cteref.correlated_columns,
+        ", CTE correlated columns: ", cte_corr_cols.size(),
+        ", reference columns: ", cteref.chunk_types.size(), ")"));
   }
   // A nested dependent join can request a different order or subset of the
   // CTE's correlated columns. Match their original bindings instead of assuming
@@ -1100,15 +1103,17 @@ FlattenDependentJoins::FinalizeDependentJoin(
     auto in_left = left_output.positions.count(binding) > 0;
     auto in_right = right_output.positions.count(binding) > 0;
     if (in_left == in_right) {
-      throw InternalException(
-        "Dependent-join state binding %s must be owned by exactly one input",
-        binding.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Dependent-join state binding ", binding.ToString(),
+                " must be owned by exactly one input"));
     }
     if (in_left) {
       if (op.join_type == JoinType::RIGHT_SEMI ||
           op.join_type == JoinType::RIGHT_ANTI) {
-        throw InternalException(
-          "Dependent-join state is not emitted by the right-only join output");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Dependent-join state is not emitted by the "
+                                "right-only join output"));
       }
       if (!absl::c_linear_search(left_selected, binding)) {
         left_selected.push_back(binding);
@@ -1116,8 +1121,9 @@ FlattenDependentJoins::FinalizeDependentJoin(
     } else {
       if (op.join_type == JoinType::SEMI || op.join_type == JoinType::ANTI ||
           op.join_type == JoinType::MARK) {
-        throw InternalException(
-          "Dependent-join state is not emitted by the left-only join output");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Dependent-join state is not emitted by the "
+                                "left-only join output"));
       }
       if (!absl::c_linear_search(right_selected, binding)) {
         right_selected.push_back(binding);
@@ -1147,13 +1153,15 @@ FlattenDependentJoins::FinalizeDependentJoin(
   }
   if (op.condition) {
     if (op.any_join) {
-      D_ASSERT(BoundComparisonExpression::IsComparison(*op.condition));
-      auto comparison_type = op.condition->GetExpressionType();
-      auto& comparison = downCast<BoundFunctionExpression>(*op.condition);
-      conditions.emplace_back(
-        std::move(BoundComparisonExpression::LeftMutable(comparison)),
-        std::move(BoundComparisonExpression::RightMutable(comparison)),
-        comparison_type);
+      std::vector<std::unique_ptr<Expression>> comparisons;
+      comparisons.push_back(std::move(op.condition));
+      LogicalFilter::SplitPredicates(comparisons);
+      for (auto& comparison : comparisons) {
+        conditions.push_back(
+          BoundComparisonExpression::IsComparison(*comparison)
+            ? JoinCondition::FromComparison(*comparison)
+            : JoinCondition(std::move(comparison)));
+      }
     } else {
       LogicalComparisonJoin::ExtractJoinConditions(
         binder.context, op.join_type, JoinRefType::REGULAR, op.children[0],
@@ -1709,8 +1717,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownJoin(
 
   if (join_type != JoinType::INNER && join_type != JoinType::LEFT &&
       join_type != JoinType::RIGHT) {
-    throw NotImplementedException(
-      "Unsupported join type for flattening correlated subquery");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Unsupported join type for flattening correlated subquery"));
   }
 
   auto left_state = PushDownChild(plan, state, false);
@@ -1919,8 +1928,36 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
   return reads_unbounded || read_width > computed_width;
 }
 
+static bool ReadsLimitedRows(const BoundLimitNode& count) {
+  return count.GetExpression() &&
+         ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+           *count.GetExpression(), [](const BoundColumnRefExpression& column) {
+             return column.Depth() == 0;
+           });
+}
+
+static std::unique_ptr<Expression> CountOf(ClientContext& context,
+                                           const BoundLimitNode& count,
+                                           int64_t of_null) {
+  if (count.Type() == LimitNodeType::CONSTANT_VALUE) {
+    return std::make_unique<BoundConstantExpression>(
+      static_cast<int64_t>(count.GetConstantValue()));
+  }
+  auto positive = BoundCastExpression::AddCastToType(
+    context, count.GetValueExpression().Copy(), LogicalType::UBIGINT);
+  return std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_COALESCE, LogicalType::BIGINT,
+    BoundCastExpression::AddCastToType(context, std::move(positive),
+                                       LogicalType::BIGINT),
+    std::make_unique<BoundConstantExpression>(of_null));
+}
+
 bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
   std::unique_ptr<LogicalOperator>& plan) const {
+  const auto& limit = downCast<LogicalLimit>(*plan);
+  if (ReadsLimitedRows(limit.limit_val) || ReadsLimitedRows(limit.offset_val)) {
+    return false;
+  }
   auto& limited = plan->children[0];
   const bool is_sorted = limited->type == LogicalOperatorType::LOGICAL_ORDER_BY;
   auto& input = is_sorted ? limited->children[0] : limited;
@@ -1948,9 +1985,7 @@ bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
     [](const std::unique_ptr<Expression>& expr) { return expr->CanThrow(); });
   const auto costs_more = [&] {
     return !runs_once &&
-           ReadsMoreThanItReturns(
-             projection,
-             BecomesAggregate(downCast<LogicalLimit>(*plan), orders));
+           ReadsMoreThanItReturns(projection, BecomesAggregate(limit, orders));
   };
   if ((can_fail ? is_sorted : costs_more()) ||
       !projection.TryLiftAboveSort(orders)) {
@@ -1969,21 +2004,17 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
   switch (limit.limit_val.Type()) {
     case LimitNodeType::CONSTANT_PERCENTAGE:
     case LimitNodeType::EXPRESSION_PERCENTAGE:
-      throw ParserException(
-        "Limit percent operator not supported in correlated subquery");
-    case LimitNodeType::EXPRESSION_VALUE:
-      throw ParserException(
-        "Non-constant limit not supported in correlated subquery");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Limit percent operator not supported in correlated subquery"));
     default:
       break;
   }
   switch (limit.offset_val.Type()) {
-    case LimitNodeType::EXPRESSION_VALUE:
-      throw ParserException(
-        "Non-constant offset not supported in correlated subquery");
     case LimitNodeType::CONSTANT_PERCENTAGE:
     case LimitNodeType::EXPRESSION_PERCENTAGE:
-      throw InternalException("Percentage offset in FlattenDependentJoin");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Percentage offset in FlattenDependentJoin"));
     default:
       break;
   }
@@ -2003,6 +2034,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
     ColumnBindingRewrite::ApplyToOperatorBindings(*order_by,
                                                   result.replacement_graph);
   }
+  ColumnBindingRewrite::ApplyToOperatorBindings(limit,
+                                                result.replacement_graph);
+  RewriteCorrelatedBindings(limit, result.bindings);
   auto child = std::move(plan->children[0]);
   auto child_column_count = child->GetColumnBindings().size();
 
@@ -2025,7 +2059,22 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
     ColumnBinding(window_index, ProjectionIndex(0)));
   std::unique_ptr<Expression> condition = nullptr;
 
-  if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+  if (limit.limit_val.Type() == LimitNodeType::EXPRESSION_VALUE ||
+      (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+       limit.offset_val.Type() == LimitNodeType::EXPRESSION_VALUE)) {
+    std::unique_ptr<Expression> taken = row_num_ref->Copy();
+    if (limit.offset_val.Type() != LimitNodeType::UNSET) {
+      std::vector<std::unique_ptr<Expression>> children;
+      children.push_back(std::move(taken));
+      children.push_back(CountOf(binder.context, limit.offset_val, 0));
+      taken = FunctionBinder{binder.context}.BindScalarFunction(
+        "-", std::move(children), true);
+    }
+    condition = BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_LESSTHANOREQUALTO, std::move(taken),
+      CountOf(binder.context, limit.limit_val,
+              std::numeric_limits<int64_t>::max()));
+  } else if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
     auto limit_val = limit.limit_val.GetConstantValue();
     if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
         !TryAddOperator::Operation(
@@ -2041,12 +2090,10 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
       std::move(upper_bound));
   }
 
-  if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto lower_bound = std::make_unique<BoundConstantExpression>(
-      int64_t(limit.offset_val.GetConstantValue()));
+  if (limit.offset_val.Type() != LimitNodeType::UNSET) {
     auto lower_comp = BoundComparisonExpression::Create(
       ExpressionType::COMPARE_GREATERTHAN, row_num_ref->Copy(),
-      std::move(lower_bound));
+      CountOf(binder.context, limit.offset_val, 0));
 
     // Stitch together with AND if both bounds exist
     condition = BoundConjunctionExpression::Combine(
@@ -2199,8 +2246,10 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
   std::unique_ptr<LogicalOperator>& plan, std::vector<ColumnBinding> state) {
   auto& get = downCast<LogicalGet>(*plan);
   if (get.children.size() != 1) {
-    throw InternalException(
-      "Flatten dependent joins - logical get encountered without children");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Flatten dependent joins - logical get encountered without children"));
   }
   auto old_child_bindings = plan->children[0]->GetColumnBindings();
   auto result = PushDownCorrelatedNode(plan->children[0], std::move(state));
@@ -2435,8 +2484,9 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
       return PushDownDML(plan, std::move(state));
     }
     case LogicalOperatorType::LOGICAL_PIVOT:
-      throw BinderException(
-        "PIVOT is not supported in correlated subqueries yet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
     case LogicalOperatorType::LOGICAL_GET: {
       return PushDownGet(plan, std::move(state));
     }
@@ -2448,14 +2498,19 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
       return PushDownCTERef(plan);
     }
     case LogicalOperatorType::LOGICAL_SAMPLE:
-      throw BinderException(
-        "Sampling in correlated subqueries is not (yet) supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Sampling in correlated subqueries is not (yet) supported"));
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
-      throw BinderException(
-        "Positional join in correlated subqueries is not (yet) supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Positional join in correlated subqueries is not (yet) supported"));
     default:
-      throw InternalException("Logical operator type \"%s\" for dependent join",
-                              LogicalOperatorToString(plan->type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Logical operator type \"", LogicalOperatorToString(plan->type),
+                "\" for dependent join"));
   }
 }
 

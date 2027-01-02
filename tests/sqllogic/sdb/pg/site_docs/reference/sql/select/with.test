@@ -447,3 +447,67 @@ id	comp
 6	4
 7	1
 8	1
+
+# DOCS_TEST: changing_data_move
+
+statement ok
+CREATE TABLE orders (id INTEGER, state TEXT);
+
+statement ok
+CREATE TABLE archive (id INTEGER, state TEXT);
+
+statement ok
+INSERT INTO orders VALUES (1, 'shipped'), (2, 'open'), (3, 'shipped');
+
+# DOCS_TEST_BODY
+
+statement ok
+WITH shipped AS (
+    DELETE FROM orders
+    WHERE state = 'shipped'
+    RETURNING id, state
+)
+INSERT INTO archive
+SELECT id, state
+FROM shipped;
+
+query
+SELECT id, state
+FROM archive
+ORDER BY id;
+----
+id	state
+1	shipped
+3	shipped
+
+# DOCS_TEST: changing_data_once
+
+statement ok
+CREATE TABLE tasks (id INTEGER, state TEXT);
+
+statement ok
+INSERT INTO tasks VALUES (1, 'open'), (2, 'open'), (3, 'open');
+
+# DOCS_TEST_BODY
+
+query
+WITH closed AS (
+    UPDATE tasks
+    SET state = 'closed'
+    WHERE id <= 2
+)
+DELETE FROM tasks
+WHERE id = 1
+RETURNING id, state;
+----
+id	state
+1	open
+
+query
+SELECT id, state
+FROM tasks
+ORDER BY id;
+----
+id	state
+2	closed
+3	open

@@ -1,0 +1,34 @@
+control substitution on
+
+system ok
+status=0
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch \
+    > "$__TEST_DIR__/lobby.csv" 2> "$__TEST_DIR__/errors.jsonl" <<'SQL' || status=$?
+SET errors_as_json = true;
+CREATE DATABASE dire CONNECTION LIMIT 5;
+CREATE DATABASE dire ALLOW_CONNECTIONS false;
+CREATE DATABASE dire TABLESPACE pg_default;
+CREATE DATABASE dire;
+ALTER DATABASE dire CONNECTION LIMIT 5;
+CREATE TABLE dire.public.members(hero TEXT);
+INSERT INTO dire.public.members VALUES ('Pudge'), ('Chinchopa');
+COPY (SELECT hero FROM dire.public.members ORDER BY hero) TO STDOUT (FORMAT csv, HEADER);
+DROP DATABASE dire;
+SQL
+test "$status" -eq 1
+
+query
+SELECT sqlstate, message, count(*) AS rejected
+FROM read_json('${__TEST_DIR__}/errors.jsonl', format := 'newline_delimited')
+GROUP BY sqlstate, message ORDER BY sqlstate, message;
+----
+sqlstate	message	rejected
+0A000	a temporary database has no limits of connections	1
+0A000	a temporary database has no tablespace and no limits of connections	3
+
+query
+SELECT hero FROM read_csv('${__TEST_DIR__}/lobby.csv', header := true) ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge

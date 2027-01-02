@@ -16,6 +16,8 @@
 
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
@@ -97,7 +99,8 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
   for (auto& result : top_strings) {
     auto entry = matches.find(result);
     if (entry == matches.end()) {
-      throw InternalException("Auto-complete match not found");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Auto-complete match not found"));
     }
     if (results.size() > fuzzy_suggestion_count) {
       // after we exceed the "fuzzy_suggestion_count" we only accept exact
@@ -192,6 +195,7 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(
     switch (suggestion.type) {
       case SuggestionState::SUGGEST_VARIABLE:
       case SuggestionState::SUGGEST_BARE_LABEL:
+      case SuggestionState::SUGGEST_BARE_ALIAS:
         // variables have no suggestions available
         break;
       case SuggestionState::SUGGEST_KEYWORD:
@@ -232,7 +236,8 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(
         new_suggestions = provider.SuggestSettingName();
         break;
       default:
-        throw InternalException("Unrecognized suggestion state");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized suggestion state"));
     }
     for (auto& new_suggestion : new_suggestions) {
       if (new_suggestion.extra_char == '\0') {

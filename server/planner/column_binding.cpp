@@ -14,7 +14,13 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace duckdb {
 
@@ -35,11 +41,51 @@ ProjectionIndex ColumnBinding::PushExpression(
   std::vector<std::unique_ptr<Expression>>& expressions,
   std::unique_ptr<Expression> new_expr) {
   if (!new_expr) {
-    throw InternalException("No expression to push");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("No expression to push"));
   }
   auto result_idx = expressions.size();
   expressions.push_back(std::move(new_expr));
   return ProjectionIndex(result_idx);
+}
+
+void RebindColumns(std::unique_ptr<Expression>& expr,
+                   const column_binding_map_t<ColumnBinding>& bindings) {
+  if (!expr || bindings.empty()) {
+    return;
+  }
+  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+    expr, [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>&) {
+      const auto entry = bindings.find(column.Binding());
+      if (entry != bindings.end()) {
+        column.BindingMutable() = entry->second;
+      }
+    });
+}
+
+void RebindColumns(LogicalOperator& op,
+                   const column_binding_map_t<ColumnBinding>& bindings) {
+  if (bindings.empty()) {
+    return;
+  }
+  LogicalOperatorVisitor::EnumerateExpressions(
+    op,
+    [&](std::unique_ptr<Expression>* expr) { RebindColumns(*expr, bindings); });
+}
+
+void CollectColumns(const Expression& expr, column_binding_set_t& columns) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      columns.insert(column.Binding());
+    });
+}
+
+void CollectColumns(const Expression& expr,
+                    std::vector<ColumnBinding>& columns) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      columns.push_back(column.Binding());
+    });
 }
 
 }  // namespace duckdb

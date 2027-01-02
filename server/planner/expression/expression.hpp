@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
+#include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "server/parser/base_expression.hpp"
 #include "server/parser/tree_delete.hpp"
@@ -69,20 +72,26 @@ class Expression : public BaseExpression {
   bool HasParameter() const override;
 
   bool IsVolatile() const;
-  template<typename F>
-  bool IsVolatile(F&& child_is_volatile) const;
+  virtual bool IsNodeVolatile() const { return false; }
   virtual bool IsConsistent() const;
   virtual bool PropagatesNullValues() const;
-  virtual bool IsFoldable() const;
-  static bool IsNeverFoldable(ExpressionClass expression_class);
+  //! Whether the expression can be replaced by a constant. A volatile function
+  //! can't, because it has to be executed for every row
+  bool IsFoldable() const;
   virtual bool CanThrow() const;
   bool IsObservable() const { return CanThrow() || IsVolatile(); }
   virtual bool RequiresOrderedExecution() const;
   virtual bool IsParallelUnsafe() const;
 
+  template<typename H>
+  friend H AbslHashValue(H state, const Expression& expr) {
+    return H::combine(std::move(state), expr.Hash());
+  }
   hash_t Hash() const;
   template<typename F>
   hash_t Hash(F&& child_hash) const;
+  virtual void HashNode(absl::Hasher& hasher) const;
+  idx_t CountNodes(idx_t limit = NumericLimits<idx_t>::Maximum()) const;
 
   bool Equals(const BaseExpression& other) const override {
     if (!BaseExpression::Equals(other)) {
@@ -105,9 +114,6 @@ class Expression : public BaseExpression {
   static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
  protected:
-  virtual bool IsNodeVolatile() const { return false; }
-  hash_t NodeHash() const override;
-
   //! Copy base Expression properties from another expression to this one,
   //! used in Copy method
   void CopyProperties(const Expression& other) {

@@ -1,0 +1,43 @@
+# a pattern may nest as deeply as it is long
+query
+SELECT 'xxaxx' ~ (repeat('(?:a|b', 1100) || 'a' || repeat(')', 1100)) AS alternatives_1100,
+       'xxaxx' ~ (repeat('(?:a|b', 20000) || 'a' || repeat(')', 20000)) AS alternatives_20000,
+       'xxaxx' ~ (repeat('(?:a|b', 200000) || 'a' || repeat(')', 200000)) AS alternatives_200000,
+       'xxaxx' ~ (repeat('(', 30000) || 'a' || repeat(')', 30000)) AS groups_30000,
+       'xxaxx' SIMILAR TO ('%' || repeat('(a|b', 200000) || 'a' || repeat(')', 200000) || '%') AS similar_to
+----
+alternatives_1100	alternatives_20000	alternatives_200000	groups_30000	similar_to
+t	t	t	t	t
+
+
+query
+SELECT regexp_replace('xxaxx', repeat('(', 1100) || 'a' || repeat(')', 1100), 'y') AS groups_1100,
+       regexp_replace('xxaxx', repeat('(', 200000) || 'a' || repeat(')', 200000), 'y') AS groups_200000,
+       regexp_replace('xbbax', repeat('(?:a|b', 200000) || 'a' || repeat(')', 200000), 'y', 'g') AS alternatives_200000
+----
+groups_1100	groups_200000	alternatives_200000
+xxyxx	xxyxx	xyx
+
+
+query
+SELECT count(*) AS returned, count(g) AS matched, min(g) AS first, max(g) AS last
+FROM unnest(regexp_match('xxaxx', repeat('(', 200000) || 'a' || repeat(')', 200000))) AS u(g)
+----
+returned	matched	first	last
+200000	200000	a	a
+
+
+# also where every row has a pattern of its own
+query
+SELECT levels,
+       'xbbax' ~ (repeat('(?:a|b', levels) || 'a' || repeat(')', levels)) AS found,
+       'xbbxx' ~ (repeat('(?:a|b', levels) || 'c' || repeat(')', levels)) AS not_found,
+       regexp_count('xbbaxa', repeat('(?:b|a', levels) || 'a' || repeat(')', levels)) AS matches,
+       regexp_substr('xbbax', repeat('(?:c|', levels) || 'b+' || repeat(')', levels)) AS first_match,
+       regexp_split_to_array('xbbaxx', repeat('(', levels) || 'a' || repeat(')', levels)) AS parts
+FROM (VALUES (20000), (200000)) AS t(levels)
+ORDER BY levels
+----
+levels	found	not_found	matches	first_match	parts
+20000	t	f	2	bb	{xbb,xx}
+200000	t	f	2	bb	{xbb,xx}

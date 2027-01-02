@@ -1,0 +1,60 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY callouts AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE plays (id INT PRIMARY KEY, message TEXT NOT NULL);
+
+statement count 5
+INSERT INTO plays VALUES
+    (1, 'hook hooked ward'), (2, 'hook'), (3, 'blink hook'),
+    (4, 'blink ward'), (5, 'hook blink ward');
+
+statement ok
+CREATE INDEX replay ON plays USING inverted (id, message callouts);
+
+query
+SELECT id FROM replay
+WHERE message @@ ts_compound(ts_starts_with('hook'), NULL,
+    [ts_starts_with('hook'), ts_like('%ward'), ts_like('blink%')], 2)
+ORDER BY id;
+----
+id
+1
+3
+5
+
+query
+SELECT id, bm25(replay.tableoid) AS points FROM replay
+WHERE message @@ ts_compound(ts_starts_with('hook')::score('constant(2)'), NULL,
+    [ts_starts_with('hook')::score('constant(5)'), ts_like('%ward')::score('constant(3)'),
+     ts_like('blink%')::score('constant(11)')], 2)
+ORDER BY id;
+----
+id	points
+1	10
+3	18
+5	21
+
+query
+SELECT id, bm25(replay.tableoid) AS points FROM replay
+WHERE message @@ (ts_starts_with('hook')::merge('sum') || ts_like('%ward'))::merge('max')
+ORDER BY id;
+----
+id	points
+1	2
+2	1
+3	1
+4	1
+5	1
+
+query
+SELECT id, bm25(replay.tableoid) AS points FROM replay
+WHERE message @@ (ts_starts_with('hook') || (ts_like('%ward') ^ 4.0))::merge('max')
+ORDER BY id;
+----
+id	points
+1	4
+2	1
+3	1
+4	4
+5	4

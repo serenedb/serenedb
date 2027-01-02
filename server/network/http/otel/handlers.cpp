@@ -39,11 +39,11 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "server/formats/otlp/model.hpp"
-#include "server/formats/otlp/protobuf.hpp"
-#include "server/formats/otlp/protojson.hpp"
+#include "server/formats/otlp/request.hpp"
 #include "server/formats/protobuf.hpp"
 #include "server/function/table/otel.hpp"
 #include "server/network/http/common.hpp"
@@ -73,6 +73,7 @@ using network::RequestContext;
 using network::http::FlattenBody;
 using network::http::HttpResponseWriter;
 using network::http::HttpStatus;
+using network::http::StatusOf;
 
 namespace {
 
@@ -166,38 +167,36 @@ struct InsertOutcome {
 };
 
 // https://opentelemetry.io/docs/specs/otlp/#failures-1
-InsertOutcome Failed(const duckdb::ErrorData& error) {
-  auto sql = irs::pg::ToSqlError(error);
-  if (sql.errcode == ERRCODE_UNDEFINED_TABLE) {
+InsertOutcome Failed(const irs::pg::SqlErrorData& error) {
+  const auto errcode = error.errcode;
+  const auto& message = error.errmsg;
+  if (errcode == ERRCODE_UNDEFINED_TABLE) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
-            absl::StrCat("the OpenTelemetry schema is missing: ", sql.errmsg)};
+            absl::StrCat("the OpenTelemetry schema is missing: ", message)};
   }
-  if (sql.errcode == ERRCODE_INVALID_TABLE_DEFINITION) {
-    return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
-            std::move(sql.errmsg)};
+  if (errcode == ERRCODE_INVALID_TABLE_DEFINITION) {
+    return {HttpStatus::ServiceUnavailable, kCodeUnavailable, message};
   }
-  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE ||
-      sql.errcode == ERRCODE_INVALID_CATALOG_NAME) {
-    return {HttpStatus::Forbidden, kCodePermissionDenied,
-            std::move(sql.errmsg)};
+  if (errcode == ERRCODE_INVALID_CATALOG_NAME) {
+    return {HttpStatus::Forbidden, kCodePermissionDenied, message};
   }
-  char state[irs::pg::kSqlStateSize];
-  irs::pg::UnpackSqlState(state, sql.errcode);
-  const std::string_view sql_class{state, 2};
-  if (sql_class == "22" || sql_class == "23") {
-    return {HttpStatus::BadRequest, kCodeInvalidArgument,
-            std::move(sql.errmsg)};
+  const auto category = ERRCODE_TO_CATEGORY(errcode);
+  if (category == ERRCODE_DATA_EXCEPTION ||
+      category == ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION) {
+    return {HttpStatus::BadRequest, kCodeInvalidArgument, message};
   }
-  if (sql_class == "40" || sql_class == "53" || sql_class == "57" ||
-      sql_class == "58") {
-    return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
-            std::move(sql.errmsg)};
+  switch (StatusOf(errcode)) {
+    case HttpStatus::Forbidden:
+      return {HttpStatus::Forbidden, kCodePermissionDenied, message};
+    case HttpStatus::TooManyRequests:
+    case HttpStatus::ServiceUnavailable:
+      return {HttpStatus::ServiceUnavailable, kCodeUnavailable, message};
+    default:
+      return {HttpStatus::InternalServerError, kCodeInternal, message};
   }
-  return {HttpStatus::InternalServerError, kCodeInternal,
-          std::move(sql.errmsg)};
 }
 
-InsertOutcome NotPrepared(const duckdb::ErrorData& error) {
+InsertOutcome NotPrepared(const irs::pg::SqlErrorData& error) {
   auto outcome = Failed(error);
   if (outcome.code != kCodePermissionDenied) {
     outcome.status = HttpStatus::ServiceUnavailable;
@@ -210,8 +209,8 @@ yaclib::Task<InsertOutcome> RunTransaction(RequestContext& ctx,
                                            PreparedSlotId slot,
                                            std::string_view sql) {
   auto prepared = network::PrepareCached(ctx, slot, sql);
-  if (prepared.error) {
-    co_return NotPrepared(*prepared.error);
+  if (!prepared.statement) {
+    co_return NotPrepared(prepared.error);
   }
   auto result = co_await ctx.RunPrepared(*prepared.statement);
   if (!result->HasError()) {
@@ -232,7 +231,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   const network::CachedStatement prepared =
     network::PrepareCached(ctx, Signal::kSlots[target], sql);
   if (!prepared.connection) {
-    co_return NotPrepared(*prepared.error);
+    co_return NotPrepared(prepared.error);
   }
   auto& connection = ConnectionContext::Get(*prepared.connection->context);
   const auto denied_or = [&](InsertOutcome outcome) -> InsertOutcome {
@@ -242,8 +241,8 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
     }
     return outcome;
   };
-  if (prepared.error) {
-    co_return denied_or(NotPrepared(*prepared.error));
+  if (!prepared.statement) {
+    co_return denied_or(NotPrepared(prepared.error));
   }
   connection.SetSideChannel(&request);
   const absl::Cleanup clear = [&] {
@@ -265,15 +264,6 @@ struct LogsSignal {
     connector::kOtelSourceLogsFunction};
   static constexpr std::array<PreparedSlotId, 1> kSlots{
     PreparedSlotId::OtelLogs};
-
-  static void Decode(std::string_view raw, bool protobuf,
-                     utils::JsonParser& parser, Request& out) {
-    if (protobuf) {
-      DecodeLogsRequest(raw, out);
-    } else {
-      ParseLogsRequest(raw, parser, out);
-    }
-  }
 };
 
 struct TracesSignal {
@@ -285,15 +275,6 @@ struct TracesSignal {
     connector::kOtelSourceTracesFunction};
   static constexpr std::array<PreparedSlotId, 1> kSlots{
     PreparedSlotId::OtelTraces};
-
-  static void Decode(std::string_view raw, bool protobuf,
-                     utils::JsonParser& parser, Request& out) {
-    if (protobuf) {
-      DecodeTracesRequest(raw, out);
-    } else {
-      ParseTracesRequest(raw, parser, out);
-    }
-  }
 };
 
 // One payload feeds five tables; it is decoded once and each table's insert
@@ -310,15 +291,6 @@ struct MetricsSignal {
     PreparedSlotId::OtelMetricsExponentialHistogram,
     PreparedSlotId::OtelMetricsSummary,
   };
-
-  static void Decode(std::string_view raw, bool protobuf,
-                     utils::JsonParser& parser, Request& out) {
-    if (protobuf) {
-      DecodeMetricsRequest(raw, out);
-    } else {
-      ParseMetricsRequest(raw, parser, out);
-    }
-  }
 
   static std::array<bool, kSlots.size()> Present(const Request& request) {
     std::array<bool, kSlots.size()> present{};
@@ -379,11 +351,10 @@ class ExportHandler final : public HttpHandler {
     utils::JsonParser parser;
     typename Signal::Request decoded;
     try {
-      Signal::Decode(raw, protobuf, parser, decoded);
-      decoded.wire_bytes = raw.size();
-    } catch (const std::exception& error) {
+      ReadRequest(raw, protobuf, parser, decoded);
+    } catch (const irs::SqlError& error) {
       WriteStatus(writer, HttpStatus::BadRequest, kCodeInvalidArgument,
-                  error.what(), protobuf);
+                  error.Message(), protobuf);
       co_return {};
     }
     if constexpr (Signal::kTargets.size() == 1) {

@@ -38,7 +38,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/options.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 #include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace sdb::remote {
@@ -116,22 +115,15 @@ std::vector<Bin> BinsOf(std::vector<IcebergManifestListEntry>& manifests,
   return bins;
 }
 
-void SetRowIds(IcebergManifestListEntry& manifest) {
-  if (!manifest.file.first_row_id) {
-    return;
-  }
-  auto next = *manifest.file.first_row_id;
-  for (auto& entry : manifest.GetManifestEntries()) {
-    if (!entry.data_file.HasFirstRowId()) {
-      entry.data_file.SetFirstRowId(next);
-      next += entry.data_file.record_count;
+IcebergManifestListEntry::Entries& MakeExplicit(
+  IcebergManifestListEntry& manifest) {
+  auto& entries = manifest.GetOrCreateManifestEntries();
+  auto next = manifest.file.first_row_id;
+  for (auto& entry : entries) {
+    if (next && !entry.data_file.HasFirstRowId()) {
+      entry.data_file.SetFirstRowId(*next);
+      *next += entry.data_file.record_count;
     }
-  }
-}
-
-void MakeExplicit(IcebergManifestListEntry& manifest) {
-  SetRowIds(manifest);
-  for (auto& entry : manifest.GetManifestEntries()) {
     entry.SetSnapshotId(entry.GetSnapshotId(manifest.file));
     if (entry.status == IcebergManifestEntryStatusType::ADDED) {
       entry.SetSequenceNumber(entry.GetSequenceNumber(manifest.file));
@@ -139,6 +131,7 @@ void MakeExplicit(IcebergManifestListEntry& manifest) {
       entry.status = IcebergManifestEntryStatusType::EXISTING;
     }
   }
+  return entries;
 }
 
 IcebergManifestListEntry RewriteManifest(
@@ -159,11 +152,10 @@ IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
   std::vector<duckdb::IcebergManifestEntry> merged;
   std::optional<int64_t> first_row_id;
   for (auto* manifest : bin) {
-    MakeExplicit(*manifest);
+    auto& entries = MakeExplicit(*manifest);
     if (const auto id = manifest->file.first_row_id) {
       first_row_id = std::min(first_row_id.value_or(*id), *id);
     }
-    auto& entries = manifest->GetManifestEntries();
     irs::containers::ReserveMore(merged, entries.size());
     merged.append_range(std::views::as_rvalue(entries));
     entries.clear();
@@ -211,14 +203,10 @@ void LoadEntries(duckdb::ClientContext& context,
     }
     std::vector<IcebergManifestListEntry> scanned;
     scanned.push_back(std::move(manifest));
-    const auto scan = duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "",
-                                                     metadata, context);
-    duckdb::manifest_file::ManifestReader reader{*scan};
-    while (!reader.Finished()) {
-      reader.Read();
-    }
+    duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "", metadata, context)
+      ->ReadAll();
     manifest = std::move(scanned.front());
-    manifest.file.SetCountsFromEntries(manifest.GetOrCreateManifestEntries());
+    manifest.file.SetCountsFromEntries(manifest.GetManifestEntries());
   });
 }
 
@@ -229,8 +217,8 @@ IcebergManifests LoadManifests(duckdb::ClientContext& context,
   if (!snapshot.snapshot) {
     return manifests;
   }
-  duckdb::IcebergManifestList::LoadManifestFiles(snapshot, metadata, context,
-                                                 manifests.entries);
+  duckdb::IcebergManifestList::LoadManifestFiles(
+    "", metadata, snapshot, context, {}, manifests.entries);
   std::vector<IcebergManifestListEntry*> without_counts;
   for (auto& manifest : manifests.entries) {
     if (!manifest.file.counts.Complete()) {
@@ -273,16 +261,15 @@ std::optional<IcebergManifestListEntry> WithoutFiles(
   const IcebergWriter& writer, IcebergManifestListEntry& manifest,
   absl::FunctionRef<bool(const duckdb::IcebergFileIdentity&)> replaced,
   duckdb::IcebergSnapshotMetrics& metrics) {
-  auto& entries = manifest.GetManifestEntries();
   const auto goes = [&](const duckdb::IcebergManifestEntry& entry) {
     return entry.status != IcebergManifestEntryStatusType::DELETED &&
            replaced(
              {entry.data_file.file_path, entry.data_file.content_offset});
   };
-  if (absl::c_none_of(entries, goes)) {
+  if (absl::c_none_of(manifest.GetManifestEntries(), goes)) {
     return std::nullopt;
   }
-  MakeExplicit(manifest);
+  auto& entries = MakeExplicit(manifest);
   for (auto& entry : entries) {
     if (goes(entry)) {
       metrics.RemoveManifestEntry(entry);

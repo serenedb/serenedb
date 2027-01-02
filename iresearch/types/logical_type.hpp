@@ -12,6 +12,7 @@
 #pragma once
 
 #include <absl/base/attributes.h>
+#include <absl/hash/hash.h>
 
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -289,28 +290,32 @@ struct LogicalTypeInfo {
   explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
   virtual ~LogicalTypeInfo();
 
-  // the 1-byte fields and the ref count are declared first so they pack into
-  // one word after the vtable pointer
+  // the 1-byte fields and the flags fill a word with the ref count, and the
+  // hash one with the three oids, so nothing is padded
   const LogicalTypeInfoType type;
 
  private:
   friend struct LogicalType;
-  //! The id and physical type of the LogicalType that owns this info - set when
-  //! a LogicalType adopts it
+  //! The id, physical type and hash of the LogicalType that owns this info -
+  //! set when a LogicalType adopts it
   LogicalTypeId id = LogicalTypeId::INVALID;
   PhysicalType physical_type = PhysicalType::INVALID;
   //! Immortal infos (e.g. the one behind LogicalType::INTEGER) are shared
   //! without ref-counting and never freed.
-  bool immortal = false;
-  //! Atomic intrusive ref-count. This comes after the other members to avoid
-  //! extra padding.
+  bool immortal : 1 = false;
+
+ public:
+  bool is_domain : 1 = false;
+
+ private:
+  //! Atomic intrusive ref-count
   mutable std::atomic<uint32_t> ref_count{0};
+  uint32_t hash = 0;
 
  public:
   sdb::catalog::Oid oid = 0;
   sdb::catalog::Oid array_oid = 0;
   sdb::catalog::Oid server = 0;
-  bool is_domain = false;
   std::string name;
   std::unique_ptr<const LogicalType> base;
   std::unique_ptr<ExtensionTypeInfo> extension_info;
@@ -474,7 +479,10 @@ struct LogicalType {
   bool IsTimestamp() const { return IsTimestamp(id()); }
   bool IsTemporal() const { return IsTemporal(id()); }
 
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const LogicalType& type) {
+    return H::combine(std::move(state), type.type_info_.get().hash);
+  }
 
   bool IsNamed() const {
     auto& info = type_info_.get();
@@ -700,6 +708,9 @@ struct EnumType {
   static int64_t GetPos(const LogicalType& type, const string_t& key);
   static const Vector& GetValuesInsertOrder(const LogicalType& type);
   static idx_t GetSize(const LogicalType& type);
+  static bool HaveSameLabels(const LogicalType& left, const LogicalType& right);
+  static uint32_t GetLayout(const LogicalType& type);
+  static LogicalType WithLayout(const LogicalType& type, uint32_t layout);
   static const std::string GetValue(const Value& val);
   static PhysicalType GetPhysicalType(const LogicalType& type);
   static string_t GetString(const LogicalType& type, idx_t pos);

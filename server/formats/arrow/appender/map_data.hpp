@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/appender/list_data.hpp"
 
@@ -24,7 +26,8 @@ struct ArrowMapData : ArrowListData<int32_t> {
     ArrowListData<int32_t>::Finalize(append_data, type, result);
     const auto& keys = *result->children[0]->children[0];
     if (keys.null_count > 0) {
-      throw std::runtime_error("Arrow doesn't accept NULL keys on Maps");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Arrow doesn't accept NULL keys on Maps"));
     }
   }
 };

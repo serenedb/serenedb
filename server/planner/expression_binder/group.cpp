@@ -13,6 +13,9 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -31,12 +34,10 @@ BindResult GroupBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, "GROUP BY clause cannot contain DEFAULT clause");
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, "GROUP BY clause cannot contain window functions!");
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        "GROUP BY clause cannot contain window functions!");
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
   }
@@ -82,8 +83,9 @@ void GroupBinder::ReplaceSelectRef(
       break;
     }
     case ExpressionClass::PARAMETER:
-      throw ParameterNotAllowedException(
-        "Parameter not supported in GROUP BY clause");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Parameter not supported in GROUP BY clause"),
+                      CURSOR_POS(expr));
     default:
       return;
   }
@@ -92,9 +94,11 @@ void GroupBinder::ReplaceSelectRef(
   // a group it will then instead refer to the group entry
 
   if (select_list_idx >= node.select_list.size()) {
-    throw BinderException(
-      "GROUP BY term out of range - should be between 1 and %d",
-      (int)node.select_list.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+      ERR_MSG("GROUP BY term out of range - should be between 1 and ",
+              node.select_list.size()),
+      CURSOR_POS(expr));
   }
   // check if we already have a reference to this group
   if (!bind_state.used_group_aliases.insert(select_list_idx).second) {
@@ -131,11 +135,13 @@ bool GroupBinder::TryResolveAliasReference(
     // no matching alias found
     return false;
   }
-  result = BindResult(
-    BinderException(colref,
-                    "Alias with name %s exists, but aliases cannot be used as "
-                    "part of an expression in the GROUP BY",
-                    colref.GetColumnName()));
+  result = BIND_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("Alias with name ",
+            SQLQuotedIdentifier::ToString(colref.GetColumnName()),
+            " exists, but aliases cannot be used as part of an expression in "
+            "the GROUP BY"),
+    CURSOR_POS(colref));
   return true;
 }
 

@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Rubick' AS player, '{"damage": 322, "mana": 50}' AS notes)
+TO '${__TEST_DIR__}/before.parquet'
+(FORMAT PARQUET, FIELD_IDS {player: 1, notes: 2});
+
+statement ok
+COPY (SELECT {cost: 90, power: 280} AS spell, 'Pudge' AS caster)
+TO '${__TEST_DIR__}/after.parquet'
+(FORMAT PARQUET, FIELD_IDS {spell: {__duckdb_field_id: 2, cost: 4, power: 3}, caster: 1});
+
+statement ok
+CREATE VIEW stolen_spells AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/*.parquet', schema = MAP {
+    1: {name: 'hero', type: 'VARCHAR', default_value: NULL, children: NULL},
+    2: {name: 'spell', type: 'STRUCT(damage INTEGER, mana INTEGER)', default_value: NULL, children: MAP {
+        3: {name: 'damage', type: 'INTEGER', default_value: NULL},
+        4: {name: 'mana', type: 'INTEGER', default_value: NULL}
+    }}
+});
+
+query
+SELECT hero, spell.damage AS damage FROM stolen_spells ORDER BY hero;
+----
+hero	damage
+Pudge	280
+Rubick	322
+
+query
+SELECT hero, spell.mana AS mana FROM stolen_spells WHERE spell.damage > 300 ORDER BY hero;
+----
+hero	mana
+Rubick	50

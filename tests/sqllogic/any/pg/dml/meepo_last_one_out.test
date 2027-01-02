@@ -1,0 +1,39 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 1;
+
+statement ok
+CREATE TABLE meepos (clone INT PRIMARY KEY, lane TEXT, health INT);
+
+statement count 3
+INSERT INTO meepos VALUES (1, 'mid', 322), (2, 'jungle', 98), (3, 'top', 80);
+
+query rowsort
+MERGE INTO meepos AS m
+USING (VALUES (1, 'bot', 322), (2, 'jungle', 98), (4, 'top', 42)) AS poof(clone, lane, health)
+ON m.clone = poof.clone
+WHEN MATCHED AND m.lane = poof.lane THEN DO NOTHING
+WHEN MATCHED THEN UPDATE SET lane = poof.lane, health = poof.health
+WHEN NOT MATCHED BY TARGET THEN INSERT VALUES (poof.clone, poof.lane, poof.health)
+WHEN NOT MATCHED BY SOURCE THEN DELETE
+RETURNING m.clone, m.lane, m.health;
+----
+clone	lane	health
+1	bot	322
+3	top	80
+4	top	42
+
+query
+SELECT clone, lane, health FROM meepos ORDER BY clone;
+----
+clone	lane	health
+1	bot	322
+2	jungle	98
+4	top	42
+
+statement ok
+DROP TABLE meepos;
+
+onlyif serenedb
+statement ok
+RESET threads;

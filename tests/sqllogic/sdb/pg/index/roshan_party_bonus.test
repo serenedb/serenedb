@@ -1,0 +1,56 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY party_words AS split_text() WITH (frequency, norm);
+
+statement ok
+CREATE TABLE parties (id INT PRIMARY KEY, lineup TEXT NOT NULL);
+
+statement count 4096
+INSERT INTO parties
+SELECT i, CASE
+    WHEN i % 128 < 32 THEN 'pudge axe lina zeus'
+    WHEN i % 128 < 64 THEN 'pudge axe roshan'
+    WHEN i % 128 = 80 THEN 'lina axe zeus roshan'
+    WHEN i % 128 = 96 THEN 'pudge'
+    ELSE 'riki'
+END
+FROM range(4096) t(i);
+
+statement ok
+CREATE INDEX party_idx ON parties USING inverted (id, lineup party_words);
+
+query
+SELECT bonus, count(*) AS parties, min(id) AS first_party
+FROM (
+    SELECT id, bm25(party_idx.tableoid) AS bonus FROM party_idx
+    WHERE (lineup @@ 'pudge' OR lineup @@ 'axe' OR lineup @@ 'lina'
+           OR lineup @@ 'zeus')::min_match(3)::score('constant(1)')
+       OR (lineup @@ 'roshan')::score('constant(8)')
+) AS recruits
+GROUP BY bonus ORDER BY bonus;
+----
+bonus	parties	first_party
+4	1024	0
+8	1024	32
+11	32	80
+
+statement ok
+PREPARE party_finder AS
+SELECT bm25(party_idx.tableoid) AS votes FROM party_idx
+WHERE lineup @@ ts_compound(NULL, ts_phrase('roshan'),
+    [ts_phrase('axe'), ts_phrase('pudge'), ts_phrase('lina')], 2)::score('constant(1)')
+ORDER BY votes DESC LIMIT $1;
+
+query
+EXPLAIN (FORMAT json) EXECUTE party_finder(1::BIGINT);
+----
+QUERY PLAN
+<slt:ignore>"name": "Should"<slt:ignore>"Min Match": "2"<slt:ignore>"name": "Must Not"<slt:ignore>"Top": "$1"<slt:ignore>
+
+query
+EXECUTE party_finder(1::BIGINT);
+----
+votes
+3
+
+statement ok
+DEALLOCATE party_finder;

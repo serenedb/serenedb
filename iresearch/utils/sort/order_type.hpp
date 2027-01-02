@@ -12,9 +12,9 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
+#include <string_view>
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 
 namespace duckdb {
@@ -52,6 +52,28 @@ inline constexpr EnumAlias<OrderByNullType> kOrderByNullTypeAliases[] = {
 template<>
 inline constexpr std::span<const EnumAlias<OrderByNullType>>
   kEnumAliases<OrderByNullType> = kOrderByNullTypeAliases;
+
+constexpr std::string_view OrderSuffix(OrderType type) noexcept {
+  switch (type) {
+    case OrderType::ASCENDING:
+      return " ASC";
+    case OrderType::DESCENDING:
+      return " DESC";
+    default:
+      return {};
+  }
+}
+
+constexpr std::string_view OrderSuffix(OrderByNullType nulls) noexcept {
+  switch (nulls) {
+    case OrderByNullType::NULLS_FIRST:
+      return " NULLS FIRST";
+    case OrderByNullType::NULLS_LAST:
+      return " NULLS LAST";
+    default:
+      return {};
+  }
+}
 
 enum class DefaultOrderByNullType : uint8_t {
   INVALID = 0,

@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE courier(hero VARCHAR, inventory UNION(ward VARCHAR)[]);
+
+statement count 3
+INSERT INTO courier VALUES
+    ('Tusk', [union_value(ward := 'Tusk'), union_value(ward := 'Pudge')]),
+    ('Meepo', []),
+    ('Riki', NULL);
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL) SELECT list_grade_up(inventory) FROM courier;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The function cannot reconstruct its bound invocation
+
+
+query
+SELECT hero, len(inventory) AS wards, union_extract(list_sort(inventory)[1], 'ward') AS scout,
+       list_grade_up(inventory)[1] AS slot
+FROM courier ORDER BY hero;
+----
+hero	wards	scout	slot
+Meepo	0	NULL	NULL
+Riki	NULL	NULL	NULL
+Tusk	2	Pudge	2
+
+statement ok
+DROP TABLE courier;

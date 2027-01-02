@@ -140,36 +140,24 @@ class FilterPushdown {
   }
   // Pushdown an inner join
   std::unique_ptr<LogicalOperator> PushdownInnerJoin(
-    std::unique_ptr<LogicalOperator> op,
-    irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    irs::containers::FlatHashSet<TableIndex>& right_bindings);
+    std::unique_ptr<LogicalOperator> op);
   // Pushdown a left join
   std::unique_ptr<LogicalOperator> PushdownLeftJoin(
-    std::unique_ptr<LogicalOperator> op,
-    irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    irs::containers::FlatHashSet<TableIndex>& right_bindings);
+    std::unique_ptr<LogicalOperator> op);
 
   // Pushdown an outer join
   std::unique_ptr<LogicalOperator> PushdownOuterJoin(
-    std::unique_ptr<LogicalOperator> op,
-    irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    irs::containers::FlatHashSet<TableIndex>& right_bindings);
+    std::unique_ptr<LogicalOperator> op);
   std::unique_ptr<LogicalOperator> PushdownSemiAntiJoin(
     std::unique_ptr<LogicalOperator> op);
   std::unique_ptr<LogicalOperator> PushdownFlippedJoin(
-    std::unique_ptr<LogicalOperator> op,
-    irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    irs::containers::FlatHashSet<TableIndex>& right_bindings);
+    std::unique_ptr<LogicalOperator> op);
   // Pushdown a mark join
   std::unique_ptr<LogicalOperator> PushdownMarkJoin(
-    std::unique_ptr<LogicalOperator> op,
-    irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    irs::containers::FlatHashSet<TableIndex>& right_bindings);
+    std::unique_ptr<LogicalOperator> op);
   // Pushdown a single join
   std::unique_ptr<LogicalOperator> PushdownSingleJoin(
-    std::unique_ptr<LogicalOperator> op,
-    irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    irs::containers::FlatHashSet<TableIndex>& right_bindings);
+    std::unique_ptr<LogicalOperator> op);
 
   // AddLogicalFilter used to add an extra LogicalFilter at this level,
   // because in some cases, some expressions can not be pushed down.
@@ -191,10 +179,6 @@ class FilterPushdown {
   FilterResult AddFilter(std::unique_ptr<Expression> expr);
   FilterResult RewriteAndAddFilter(std::unique_ptr<Expression> expr,
                                    bool require_infallible);
-  //! Extract filter bindings to compare them with expressions in an operator
-  //! and determine if the filter can be pushed down
-  void ExtractFilterBindings(const Expression& expr,
-                             std::vector<ColumnBinding>& bindings);
   //! Generate filters from the current set of filters stored in the
   //! FilterCombiner
   void GenerateFilters();
@@ -202,7 +186,6 @@ class FilterPushdown {
   //! combiner. Returns FilterResult::UNSATISFIABLE if the subtree should be
   //! stripped, or FilterResult::SUCCESS otherwise
   FilterResult PushFilters();
-  static bool AgreesOnEqualValues(const Expression& expr);
 
   template<typename OP, typename F>
   static bool ReferencesExpression(OP& op, const Expression& filter,

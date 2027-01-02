@@ -1,0 +1,43 @@
+control substitution on
+
+system ok
+PYTHONPATH=../drivers/harness python3 - '$__TEST_DIR__' <<'PY'
+import os
+import subprocess
+import sys
+from pathlib import Path
+from serened import Serened
+root = Path(sys.argv[1])
+for level in ("wArN", "warning", "ERROR", "fatal"):
+    server = Serened(os.environ["SDB_DRV_SERENED_BIN"], datadir_root=root,
+                     extra_args=["--cpu_threads=2", "--log_storage=memory", f"--log_level={level}"],
+                     log_path=root / f"{level}.log")
+    with server.start():
+        subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-d", server.dsn()], check=True, text=True, input=f"""
+            SELECT write_log('Pudge: mid', level := 'info'),
+                   write_log('Pudge: missing', level := 'warning'),
+                   write_log('Pudge: hook missed', level := 'error'),
+                   write_log('Pudge: no buyback', level := 'fatal');
+            COPY (
+                SELECT '{level}' AS flag, current_setting('logging_level') AS threshold, log_level, message
+                FROM sdb_logs WHERE starts_with(message, 'Pudge: ')
+            ) TO '{root}/{level}.csv' (FORMAT csv, HEADER);
+        """)
+    if server.last_exit != 0:
+        raise RuntimeError(f"serened exited with {server.last_exit}")
+PY
+
+query
+SELECT flag, threshold, log_level, message FROM read_csv('${__TEST_DIR__}/*.csv', header := true)
+ORDER BY flag, log_level;
+----
+flag	threshold	log_level	message
+ERROR	ERROR	ERROR	Pudge: hook missed
+ERROR	ERROR	FATAL	Pudge: no buyback
+fatal	FATAL	FATAL	Pudge: no buyback
+wArN	WARNING	ERROR	Pudge: hook missed
+wArN	WARNING	FATAL	Pudge: no buyback
+wArN	WARNING	WARNING	Pudge: missing
+warning	WARNING	ERROR	Pudge: hook missed
+warning	WARNING	FATAL	Pudge: no buyback
+warning	WARNING	WARNING	Pudge: missing

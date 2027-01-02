@@ -33,10 +33,11 @@
 #include "iresearch/formats/column/columns_writer.hpp"
 #include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
-#include "iresearch/index/file_names.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
@@ -45,7 +46,6 @@
 #include "iresearch/search/filters/vector_exact.hpp"
 #include "iresearch/search/filters/vector_radius.hpp"
 #include "iresearch/search/filters/vector_similarity.hpp"
-#include "iresearch/search/filters/vector_util.hpp"
 #include "iresearch/search/hits/make.hpp"
 #include "iresearch/search/match/vector_slots.hpp"
 #include "iresearch/search/queries/vector_similarity.hpp"
@@ -162,21 +162,15 @@ irs::ByVectorSimilarity MakeKnnFilter() {
 // The bug only exists on the quantized path; assert the segment provides
 // everything PrepareSegment needs to stay on it, so the test cannot silently
 // degrade to the raw-rerank path and pass vacuously.
-void AssertQuantizedPath(const tests::IndexDir& dir,
-                         const irs::SegmentView& segment) {
+void AssertQuantizedPath(const irs::SegmentView& segment) {
   const auto* tree = segment.Centroids(kVec);
   ASSERT_NE(nullptr, tree);
   ASSERT_FALSE(tree->Empty());
-  const auto idx_file =
-    dir.Open(irs::FileName(irs::FileName(segment.Id()), irs::kIdxFormatExt),
-             duckdb::MappedFileAccess::RANDOM);
-  ASSERT_TRUE(idx_file);
-  duckdb::InputFileReader idx_in{*idx_file};
-  const std::vector<float> query(kDim, 0.f);
-  ASSERT_NE(nullptr,
-            irs::ReadQuantizerCodebook(
-              *tree, idx_in, irs::VectorQuantization::SQ8, kDim,
-              irs::VectorMetric::L2Sqr, query, irs::CodebookUse::Search));
+  duckdb::InputFileReader idx_in{tree->File()};
+  const auto stats = tree->Stats(idx_in, irs::VectorQuantization::SQ8);
+  ASSERT_NE(nullptr, stats);
+  constexpr std::array<float, kDim> kQuery{};
+  ASSERT_NE(nullptr, stats->MakeCodebook(kQuery));
   const auto* postings = segment.Field(kVec);
   ASSERT_NE(nullptr, postings);
   ASSERT_NE(irs::IndexFeatures::None,
@@ -191,7 +185,7 @@ class VectorSimilarityQueryTest : public ::testing::Test {
     _reader = BuildIndex(_dir, n);
     ASSERT_EQ(1U, _reader.size());
     ASSERT_EQ(n, _reader.Docs());
-    AssertQuantizedPath(_dir, _reader[0]);
+    AssertQuantizedPath(_reader[0]);
     _filter = MakeKnnFilter();
     _prepared.emplace(_filter, _reader, nullptr, nullptr,
                       tests::PreparedFilter::CollectMode::Single);

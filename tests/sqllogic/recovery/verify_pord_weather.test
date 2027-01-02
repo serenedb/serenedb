@@ -1,0 +1,52 @@
+statement ok
+SET GLOBAL variant_minimum_shredding_size = 0;
+
+statement ok
+CREATE TABLE lobby (id INT, nickname VARIANT, forecast VARIANT, badge VARIANT, report TEXT);
+
+statement count 3
+INSERT INTO lobby
+SELECT id, nick::VARIANT, weather::VARIANT,
+       (repeat(chr(1114111), 3) || nick)::VARIANT, weather
+FROM (VALUES
+  (1, 'pudge hook 🪝', 'pord weather fog'),
+  (2, 'chinchopa: 🐟', 'pord weather rain'),
+  (3, 'pudge hook 🐟', 'pord weather snow')
+) chat(id, nick, weather);
+
+statement ok
+VACUUM (FLUSH_TABLE) lobby;
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_stats';
+
+query
+SELECT id, nickname::TEXT AS hero, forecast::TEXT AS local_weather
+FROM lobby
+WHERE nickname >= 'chinchopa: 🐟'::VARIANT
+  AND forecast > 'pord weather'::VARIANT
+  AND badge > repeat(chr(1114111), 3)::VARIANT
+ORDER BY nickname;
+----
+id	hero	local_weather
+2	chinchopa: 🐟	pord weather rain
+3	pudge hook 🐟	pord weather snow
+1	pudge hook 🪝	pord weather fog
+
+query
+SELECT count(*) AS missing_forecasts FROM lobby WHERE report <= 'pord weather';
+----
+missing_forecasts
+0
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET debug_verification;
+
+statement ok
+RESET GLOBAL variant_minimum_shredding_size;

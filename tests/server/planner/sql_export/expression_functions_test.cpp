@@ -18,6 +18,9 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -95,6 +98,11 @@ static std::unique_ptr<FunctionData> BindDropLastAggregateArgument(
   BindAggregateFunctionInput& input) {
   input.GetBoundFunction().GetArguments().pop_back();
   return std::make_unique<OpaqueSQLFunctionData>();
+}
+
+static void KeepFirstArgument(DataChunk& args, ExpressionState&,
+                              Vector& result) {
+  result.Reference(args.data[0]);
 }
 
 static std::unique_ptr<ParsedExpression> PositionalSQLUnbind(
@@ -186,7 +194,7 @@ using InvocationArguments = std::vector<std::unique_ptr<Expression>>;
 static void RegisterSQLExportFunctions(BuiltinFunctions& loader) {
   const Identifier name("incremental_sql_identity");
   auto make_function = [&](const LogicalType& type) {
-    return ScalarFunction(name, {type}, type, ScalarFunction::NopFunction);
+    return ScalarFunction(name, {type}, type, KeepFirstArgument);
   };
   loader.AddFunction(make_function(LogicalType::INTEGER));
   loader.AddFunction(make_function(LogicalType::BIGINT));
@@ -199,11 +207,11 @@ static void RegisterSQLExportFunctions(BuiltinFunctions& loader) {
   loader.AddFunction(ScalarFunction(
     Identifier("ordinary_bound_scalar"),
     {LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
-    ScalarFunction::NopFunction, BindOpaqueSQLFunction));
+    KeepFirstArgument, BindOpaqueSQLFunction));
   loader.AddFunction(ScalarFunction(
     Identifier("lost_scalar_argument"),
     {LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
-    ScalarFunction::NopFunction, BindDropLastScalarArgument));
+    KeepFirstArgument, BindDropLastScalarArgument));
   auto ordinary_sum = SyntheticSum(Identifier("ordinary_bound_sum"), 0);
   ordinary_sum.SetBindCallback(BindOpaqueSQLAggregate);
   loader.AddFunction(std::move(ordinary_sum));
@@ -217,7 +225,7 @@ static void RegisterSQLExportFunctions(BuiltinFunctions& loader) {
     ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t,
                                    SubtractOperation>));
   ScalarFunction function("throwing_deserializer", {LogicalType::INTEGER},
-                          LogicalType::INTEGER, ScalarFunction::NopFunction);
+                          LogicalType::INTEGER, KeepFirstArgument);
   function.SetSerializeCallback([](Serializer&,
                                    const optional_ptr<FunctionData>,
                                    const BoundScalarFunction&) {});
@@ -229,7 +237,8 @@ static void RegisterSQLExportFunctions(BuiltinFunctions& loader) {
       auto& children = deserializer.Get<const InvocationArguments&>();
       EXPECT_TRUE(children.size() == 1);
       EXPECT_TRUE(children.at(0)->GetReturnType() == LogicalType::INTEGER);
-      throw InvalidInputException("Synthetic deserialization failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Synthetic deserialization failure"));
     });
   loader.AddFunction(std::move(function));
 }
@@ -291,7 +300,7 @@ TEST(SqlExportExpressionFunctionsTest,
     CheckRegisteredCall(target, exported, value);
   }
   ScalarFunction standalone(name, {LogicalType::INTEGER}, LogicalType::INTEGER,
-                            ScalarFunction::NopFunction);
+                            KeepFirstArgument);
   InvocationArguments children;
   children.push_back(Constant(Value::INTEGER(-7)));
   auto bound = standalone.Bind(*source.context, std::move(children));
@@ -390,8 +399,7 @@ TEST(SqlExportExpressionFunctionsTest,
   Connection connection;
   sdb::test::BeginStatement(*connection.context);
   ScalarFunction standalone_scalar(Identifier("abs"), {LogicalType::INTEGER},
-                                   LogicalType::INTEGER,
-                                   ScalarFunction::NopFunction);
+                                   LogicalType::INTEGER, KeepFirstArgument);
   InvocationArguments scalar_children;
   scalar_children.push_back(Constant(Value::INTEGER(-7)));
   auto scalar =
@@ -665,7 +673,8 @@ TEST(SqlExportExpressionFunctionsTest,
   enclosing_children.push_back(Constant(Value::BIGINT(42)));
   deserializer.Set<const LogicalType&>(enclosing_type);
   deserializer.Set<const InvocationArguments&>(enclosing_children);
-  ASSERT_THROW(deserializer.Deserialize<Expression>(), InvalidInputException);
+  ASSERT_THROW(deserializer.Deserialize<Expression>(),
+               irs::InvalidParameterValue);
   ASSERT_TRUE(&deserializer.Get<const LogicalType&>() == &enclosing_type);
   ASSERT_TRUE(&deserializer.Get<const InvocationArguments&>() ==
               &enclosing_children);

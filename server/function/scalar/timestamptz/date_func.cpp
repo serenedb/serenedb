@@ -13,18 +13,19 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <limits>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/text.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -43,21 +44,13 @@ ICUDateFunc::BindData::BindData(const std::string& tz_setting_p,
 }
 
 ICUDateFunc::BindData::BindData(ClientContext& context)
-  : cal_setting("gregorian") {
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                            tz_setting);
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("Calendar",
-                                                            cal_setting);
-
-  InitCalendar();
-}
+  : BindData(Settings::Get<TimeZoneSetting>(context),
+             Settings::Get<CalendarSetting>(context)) {}
 
 std::unique_ptr<ICUDateFunc::BindData> ICUDateFunc::BindData::Gregorian(
   ClientContext& context) {
-  std::string tz_setting;
-  sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
-                                                            tz_setting);
-  return std::make_unique<BindData>(tz_setting, "gregorian");
+  return std::make_unique<BindData>(Settings::Get<TimeZoneSetting>(context),
+                                    "gregorian");
 }
 
 void ICUDateFunc::BindData::InitCalendar() {
@@ -67,7 +60,8 @@ void ICUDateFunc::BindData::InitCalendar() {
   calendar = Calendar::TryCreate(
     cal_setting, tz ? std::move(tz) : TimeZone::TryCreate("UTC"));
   if (!calendar) {
-    throw InternalException("Unable to create calendar.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unable to create calendar."));
   }
   if (calendar->IsGregorian()) {
     lut = ZoneLUT::Get(calendar->GetTimeZone());
@@ -90,47 +84,34 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
       memcmp(last->first.data(), tz_id.GetData(), tz_id.GetSize()) == 0) {
     return last->second;
   }
-  auto entry = cache.find(tz_id.AsView());
-  if (entry == cache.end()) {
-    auto tz_str = tz_id.GetString();
-    CacheEntry new_entry;
+  const auto [found, is_new] = cache.try_emplace(tz_id.AsView());
+  auto& entry = found->second;
+  if (is_new) {
     // GetTimeZone may normalize the name - keep the original as the cache key
-    auto resolved = tz_str;
-    new_entry.tz = ICUHelpers::GetInputTimeZone(resolved, &new_entry.error);
-    if (new_entry.tz) {
+    auto resolved = tz_id.GetString();
+    entry.tz = ICUHelpers::GetInputTimeZone(resolved, &entry.error);
+    if (entry.tz) {
       auto* calendar =
-        new_entry.calendar.emplace(*base_calendar, cal_setting).GetCalendar();
-      calendar->SetTimeZone(new_entry.tz->Copy());
-      new_entry.zone = TimestampTzZone::WithoutTable(*calendar);
+        entry.calendar.emplace(*GetBaseCalendar(), cal_setting).GetCalendar();
+      calendar->SetTimeZone(entry.tz->Copy());
+      entry.zone = TimestampTzZone::WithoutTable(*calendar);
     }
-    entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
   }
-  last = &*entry;
-  return entry->second;
+  last = &*found;
+  return entry;
 }
 
-TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(
-  const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.calendar) {
-    throw NotImplementedException(entry.error);
-  }
-  return *entry.calendar;
-}
-
-const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
-  const string_t& tz_id) {
-  auto& entry = GetEntry(tz_id);
-  if (!entry.zone) {
-    throw NotImplementedException(entry.error);
-  }
-  return entry.zone.get();
+void ICUDateFunc::CalendarCacheState::ThrowUnknownZone(
+  const CacheEntry& entry) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(entry.error));
 }
 
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
   BindCastInput& input) {
   if (!input.context) {
-    throw InternalException("Missing context for a cast with a time zone.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing context for a cast with a time zone."));
   }
   return std::make_unique<CastData>(BindData::Gregorian(*input.context));
 }
@@ -139,10 +120,10 @@ std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindImplicitZone(
   BindCastInput& input, std::string_view source, std::string_view target) {
   auto result = BindCastZone(input);
   if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-    throw BinderException(
-      "Casting from %s to %s without an explicit time zone has been disabled  "
-      "- use \"AT TIME ZONE ...\"",
-      source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Casting from ", source, " to ", target,
+                            " without an explicit time zone has been "
+                            "disabled  - use \"AT TIME ZONE ...\""));
   }
   return result;
 }
@@ -154,11 +135,17 @@ static bool TryAddMicros(int64_t millis, uint64_t micros, int64_t& result) {
            result, int64_t(micros), result);
 }
 
+void ICUDateFunc::ThrowInstantOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(INSTANT_OUT_OF_RANGE));
+}
+
 timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   // Extract the new time
   const auto millis = calendar->GetTime();
   if (calendar->HasFailed()) {
-    throw InternalException("Unable to get calendar time.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unable to get calendar time."));
   }
   int64_t result;
   if (!TryAddMicros(millis, micros, result)) {
@@ -183,35 +170,28 @@ bool ICUDateFunc::TryGetTime(Calendar* calendar, uint64_t micros,
 
   // Now make sure the value is in range
   result.value = millis;
-  date_t out_date = Timestamp::GetDate(timestamp_t(millis));
-  int64_t days_micros;
-  return TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
-    out_date.days, Interval::MICROS_PER_DAY, days_micros);
+  return IsInRange(result);
 }
 
 timestamp_tz_t ICUDateFunc::GetTime(Calendar* calendar, uint64_t micros) {
   timestamp_tz_t result;
   if (!TryGetTime(calendar, micros, result)) {
-    throw ConversionException("ICU date overflows timestamp range");
+    ThrowInstantOutOfRange();
   }
   return result;
 }
 
-bool ICUDateFunc::TryGetTimeNS(Calendar* calendar, uint64_t nanos,
-                               timestamp_tz_ns_t& result) {
-  timestamp_tz_t tstz_micros;
-  if (!TryGetTime(calendar, nanos / Interval::NANOS_PER_MICRO, tstz_micros)) {
-    return false;
+bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
+                               timestamp_tz_t& result) {
+  if (!naive.IsFinite()) {
+    result = timestamp_tz_t(naive);
+    return true;
   }
-
-  nanos %= Interval::NANOS_PER_MICRO;
-  timestamp_t us(tstz_micros);
-  timestamp_ns_t ns;
-  if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-    return false;
+  if (calendar->IsGregorian()) {
+    return TryFromNaive(calendar->GetTimeZone(), naive, result);
   }
-  result.value = ns.value;
-  return true;
+  return TryGetTime(
+    calendar, SetComponents(calendar, Timestamp::GetComponents(naive)), result);
 }
 
 uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {
@@ -243,14 +223,11 @@ bool ICUDateFunc::TryGetTimeTZInputOffset(const TimeZone& zone,
                              transition)) {
     return false;
   }
-  auto millis = local.value / Interval::MICROS_PER_MSEC;
-  if (local.value % Interval::MICROS_PER_MSEC < 0) {
-    --millis;
-  }
   int32_t raw_offset;
   int32_t dst_offset;
-  zone.GetOffsetFromLocal(millis, LocalOption::FORMER, LocalOption::LATTER,
-                          raw_offset, dst_offset);
+  zone.GetOffsetFromLocal(
+    DateTrunc::FloorDiv(local.value, Interval::MICROS_PER_MSEC), raw_offset,
+    dst_offset);
   offset = (raw_offset + dst_offset) / Interval::MSECS_PER_SEC;
   return true;
 }
@@ -267,7 +244,7 @@ timestamp_t ICUDateFunc::LocalToday(const TimeZone& zone, int64_t now) {
 int32_t ICUDateFunc::GetTimeTZOffset(Calendar* calendar) {
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
-    throw OutOfRangeException(TimeTZOffsetError(offset));
+    ThrowTimeTZOffset(offset);
   }
   return offset;
 }
@@ -279,13 +256,19 @@ std::string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
     " is out of range, expected a value between -15:59:59 and +15:59:59");
 }
 
+void ICUDateFunc::ThrowTimeTZOffset(int32_t offset) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+                  ERR_MSG(TimeTZOffsetError(offset)));
+}
+
 int32_t ICUDateFunc::SubtractField(Calendar* calendar, CalendarField field,
                                    timestamp_tz_t end_date) {
   const auto millis =
     DateTrunc::FloorDiv(end_date.value, Interval::MICROS_PER_MSEC);
   const auto sub = calendar->FieldDifference(millis, field);
   if (calendar->HasFailed()) {
-    throw ConversionException("Unable to subtract calendar part");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Unable to subtract calendar part"));
   }
   return sub;
 }

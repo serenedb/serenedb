@@ -21,6 +21,8 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/marked_name.hpp"
@@ -120,7 +122,8 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
     case TokenizeState::DOLLAR_QUOTED_STRING:
       return TokenType::STRING_LITERAL;
     default:
-      throw InternalException("Unknown token type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown token type"));
   }
 }
 
@@ -815,7 +818,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior& behavior) const {
         break;
       }
       default:
-        throw InternalException("unrecognized tokenize state");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unrecognized tokenize state"));
     }
   }
 

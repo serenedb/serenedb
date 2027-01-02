@@ -16,7 +16,8 @@
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/parquet/column_reader.hpp"
 #include "server/formats/parquet/reader.hpp"
@@ -38,10 +39,10 @@ optional_idx ParquetColumnSchema::GetChildIndexByName(
 const ParquetColumnSchema& ParquetColumnSchema::GetChildByIndex(
   idx_t index) const {
   if (index >= children.size()) {
-    throw InternalException(
-      "ParquetColumnSchema::GetChildByIndex: index (%d) out of range (size: "
-      "%d)",
-      index, children.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ParquetColumnSchema::GetChildByIndex: index (", index,
+              ") out of range (size: ", children.size(), ")"));
   }
   return children[index];
 }
@@ -61,27 +62,32 @@ void ParquetColumnSchema::ValidateColumnMetadata(const ColumnChunk& column,
   auto& metadata = column.meta_data;
   if (metadata.num_values < 0) {
     if (file_name) {
-      throw InvalidInputException(
-        "Failed to read file \"%s\": metadata is corrupt. Column has invalid "
-        "number of values (%lld)",
-        file_name, metadata.num_values);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG(
+          "Failed to read file \"", file_name,
+          "\": metadata is corrupt. Column has invalid number of values (",
+          metadata.num_values, ")"));
     }
-    throw InvalidInputException(
-      "Parquet metadata is corrupt. Column has invalid number of values (%lld)",
-      metadata.num_values);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Parquet metadata is corrupt. Column has invalid number of values (",
+        metadata.num_values, ")"));
   }
   if (validate_row_count && !type.IsNested() && max_repeat == 0 &&
       metadata.num_values != row_group_num_rows) {
     if (file_name) {
-      throw InvalidInputException(
-        "Failed to read file \"%s\": metadata is corrupt. Column has %lld "
-        "values but row group has %lld rows",
-        file_name, metadata.num_values, row_group_num_rows);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Failed to read file \"", file_name,
+                "\": metadata is corrupt. Column has ", metadata.num_values,
+                " values but row group has ", row_group_num_rows, " rows"));
     }
-    throw InvalidInputException(
-      "Parquet metadata is corrupt. Column has %lld values but row group has "
-      "%lld rows",
-      metadata.num_values, row_group_num_rows);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Parquet metadata is corrupt. Column has ", metadata.num_values,
+              " values but row group has ", row_group_num_rows, " rows"));
   }
 }
 
@@ -118,6 +124,9 @@ ParquetColumnSchema ParquetColumnSchema::FromSchemaElement(
   res.column_index = column_index;
   res.schema_type = schema_type;
   res.type = ParquetReader::DeriveLogicalType(element, options, res);
+  res.unrecognized_logical_type =
+    element.__isset.logicalType &&
+    element.logicalType.__isset == duckdb_parquet::LogicalType::Isset{};
   if (res.type.id() == LogicalTypeId::VARCHAR &&
       options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
     res.schema_type = ParquetColumnSchemaType::REPAIRED_TEXT;
@@ -159,29 +168,14 @@ ParquetColumnSchema ParquetColumnSchema::FromChildSchemas(
 }
 
 ParquetColumnSchema ParquetColumnSchema::FileRowNumber() {
-  ParquetColumnSchema res;
-  res.name = "file_row_number";
-  res.max_define = 0;
-  res.max_repeat = 0;
-  res.schema_index = 0;
-  res.column_index = 0;
-  res.schema_type = ParquetColumnSchemaType::FILE_ROW_NUMBER;
-  res.type = LogicalType::BIGINT;
-  res.repetition_type = duckdb_parquet::FieldRepetitionType::type::OPTIONAL;
-  return res;
+  return FromChildSchemas("file_row_number", LogicalType::BIGINT, 0, 0, 0, 0,
+                          {}, ParquetColumnSchemaType::FILE_ROW_NUMBER);
 }
 
 ParquetColumnSchema ParquetColumnSchema::FileRowGroupNumber() {
-  ParquetColumnSchema res;
-  res.name = "file_row_group_number";
-  res.max_define = 0;
-  res.max_repeat = 0;
-  res.schema_index = 0;
-  res.column_index = 0;
-  res.schema_type = ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER;
-  res.type = LogicalType::UBIGINT;
-  res.repetition_type = duckdb_parquet::FieldRepetitionType::type::OPTIONAL;
-  return res;
+  return FromChildSchemas("file_row_group_number", LogicalType::UBIGINT, 0, 0,
+                          0, 0, {},
+                          ParquetColumnSchemaType::FILE_ROW_GROUP_NUMBER);
 }
 
 std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(

@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+CREATE TABLE tempest (hero text, bounty int, route text);
+
+statement count 2
+INSERT INTO tempest VALUES ('Arc Warden', 312, 'mid'), ('Meepo', 50, 'bot');
+
+statement ok
+CREATE TABLE towers (lane text, tier int);
+
+statement count 3
+INSERT INTO towers VALUES ('mid', 1), ('mid', 2), ('bot', 1);
+
+statement ok
+CREATE TABLE wards (lane text);
+
+statement count 2
+INSERT INTO wards VALUES ('top'), ('mid');
+
+statement ok
+CREATE VIEW tempest_double (hero, clone_gold, combined, vision) AS
+SELECT hero, mirror.gold, mirror.total,
+       (SELECT count(*) FROM wards JOIN towers USING (lane) WHERE lane = route)
+FROM tempest
+CROSS JOIN LATERAL (SELECT 10 AS gold, bounty + 10 AS total) AS mirror;
+
+statement ok
+ALTER TABLE tempest RENAME COLUMN bounty TO gold;
+
+statement ok
+ALTER TABLE tempest RENAME COLUMN route TO lane;
+
+let replay
+SELECT pg_get_viewdef('tempest_double'::regclass);
+
+statement ok
+CREATE VIEW second_double AS ${replay}
+
+query
+SELECT * FROM second_double ORDER BY hero;
+----
+hero	clone_gold	combined	vision
+Arc Warden	10	322	2
+Meepo	10	60	0
+
+statement ok
+DROP VIEW second_double, tempest_double;
+
+statement ok
+DROP TABLE wards, towers, tempest;

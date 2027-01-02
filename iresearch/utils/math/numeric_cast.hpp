@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <cmath>
 #include <limits>
 #include <type_traits>
@@ -19,7 +21,8 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -65,10 +68,11 @@ constexpr bool SAME_INTEGER_TYPE =
 
 template<typename TO, typename FROM>
 [[noreturn]] IRS_NO_INLINE void ThrowNumericCastError(FROM value) {
-  throw InternalException(
-    "Information loss on integer cast: value %d outside of target range [%d, "
-    "%d]",
-    value, NumericLimits<TO>::Minimum(), NumericLimits<TO>::Maximum());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Information loss on integer cast: value ", +value,
+            " outside of target range [", +NumericLimits<TO>::Minimum(), ", ",
+            +NumericLimits<TO>::Maximum(), "]"));
 }
 
 //! Between two integers, or two values of the same type; checks the range
@@ -112,9 +116,10 @@ TO ExactNumericCast(FROM value) {
   const auto result = static_cast<TO>(value);
 #ifdef DEBUG
   if (value != static_cast<FROM>(result)) {
-    throw InternalException("Information loss on the cast of %f to %f",
-                            static_cast<double>(value),
-                            static_cast<double>(result));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Information loss on the cast of ", static_cast<double>(value),
+              " to ", static_cast<double>(result)));
   }
 #endif
   return result;

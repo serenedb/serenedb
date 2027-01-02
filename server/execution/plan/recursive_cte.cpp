@@ -11,7 +11,11 @@
 
 #include "server/planner/operator/recursive_cte.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/perfect_hashtable.hpp"
@@ -32,9 +36,30 @@
 #include "server/planner/operator/cteref.hpp"
 
 namespace duckdb {
+namespace {
+
+bool HasEqualityCollation(ClientContext& context, const LogicalType& type) {
+  std::unique_ptr<Expression> value =
+    std::make_unique<BoundReferenceExpression>(type, 0);
+  return ExpressionBinder::PushCollation(context, value, type,
+                                         CollationType::EQUALITY_COLLATIONS);
+}
+
+}  // namespace
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
   D_ASSERT(op.children.size() == 2);
+
+  if (!op.union_all && op.key_targets.empty() &&
+      absl::c_any_of(op.types, [&](const LogicalType& type) {
+        return HasEqualityCollation(context, type);
+      })) {
+    op.key_targets.reserve(op.types.size());
+    for (idx_t i = 0; i < op.types.size(); i++) {
+      op.key_targets.push_back(
+        std::make_unique<BoundReferenceExpression>(op.types[i], i));
+    }
+  }
 
   // Create the working_table that the PhysicalRecursiveCTE will use for
   // evaluation.
@@ -250,8 +275,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
 
     auto cte = recursive_cte_tables.find(op.cte_index);
     if (cte == recursive_cte_tables.end()) {
-      throw InvalidInputException(
-        "Referenced materialized CTE does not exist.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Referenced materialized CTE does not exist."));
     }
 
     auto& cast_chunk_scan = downCast<PhysicalColumnDataScan>(chunk_scan);
@@ -278,7 +303,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
   // CreatePlan of a LogicalRecursiveCTE must have happened before.
   auto cte = recursive_cte_tables.find(op.cte_index);
   if (cte == recursive_cte_tables.end()) {
-    throw InvalidInputException("Referenced recursive CTE does not exist.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Referenced recursive CTE does not exist."));
   }
   auto planning_entry = recursive_cte_planning.find(op.cte_index);
   if (op.is_recurring && planning_entry != recursive_cte_planning.end() &&
@@ -301,8 +327,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
   if (op.is_recurring) {
     cte = recurring_cte_tables.find(op.cte_index);
     if (cte == recurring_cte_tables.end()) {
-      throw InvalidInputException(
-        "RECURRING can only be used with USING KEY in recursive CTE.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_RECURSION),
+        ERR_MSG("RECURRING can only be used with USING KEY in recursive CTE."));
     }
   }
 

@@ -14,6 +14,8 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 
@@ -170,42 +172,37 @@ struct BitwiseShiftLeftOperator {
   template<typename TA, typename TB>
   [[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
     if (input < 0) {
-      throw OutOfRangeException("Cannot left-shift negative number %s",
-                                NumericHelper::ToString(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Cannot left-shift negative number ",
+                              NumericHelper::ToString(input)));
     }
     if (shift < 0) {
-      throw OutOfRangeException("Cannot left-shift by negative number %s",
-                                NumericHelper::ToString(shift));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Cannot left-shift by negative number ",
+                              NumericHelper::ToString(shift)));
     }
     if (shift >= MaxShift<TA>()) {
-      throw OutOfRangeException("Left-shift value %s is out of range",
-                                NumericHelper::ToString(shift));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Left-shift value ", NumericHelper::ToString(shift),
+                " is out of range"));
     }
-    throw OutOfRangeException("Overflow in left shift (%s << %s)",
-                              NumericHelper::ToString(input),
-                              NumericHelper::ToString(shift));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Overflow in left shift (", NumericHelper::ToString(input),
+              " << ", NumericHelper::ToString(shift), ")"));
   }
 };
 
-void BitwiseShiftLeftOperation(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
+template<bool LEFT>
+void ShiftBits(DataChunk& args, ExpressionState& state, Vector& result) {
   BinaryExecutor::Execute<string_t, int32_t, string_t>(
     args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      auto max_shift = UnsafeNumericCast<int32_t>(Bit::BitLength(input));
       if (shift == 0) {
         return input;
       }
-      if (shift < 0) {
-        throw OutOfRangeException("Cannot left-shift by negative number %s",
-                                  NumericHelper::ToString(shift));
-      }
-      string_t target = StringVector::EmptyString(result, input.GetSize());
-
-      if (shift >= max_shift) {
-        Bit::SetEmptyBitString(target, input);
-        return target;
-      }
-      Bit::LeftShift(input, UnsafeNumericCast<idx_t>(shift), target);
+      auto target = StringVector::EmptyString(result, input.GetSize());
+      Bit::Shift(input, LEFT ? int64_t{shift} : -int64_t{shift}, target);
       return target;
     });
 }
@@ -214,7 +211,7 @@ void BitwiseShiftLeftOperation(DataChunk& args, ExpressionState& state,
 
 ScalarFunctionSet LeftShiftFun::GetFunctions() {
   return IntegerAndBitFunctions<BitwiseShiftLeftOperator>(
-    "input", "shift", BitwiseShiftLeftOperation, LogicalType::INTEGER);
+    "input", "shift", ShiftBits<true>, LogicalType::INTEGER);
 }
 
 //===--------------------------------------------------------------------===//
@@ -234,29 +231,11 @@ struct BitwiseShiftRightOperator {
   }
 };
 
-void BitwiseShiftRightOperation(DataChunk& args, ExpressionState& state,
-                                Vector& result) {
-  BinaryExecutor::Execute<string_t, int32_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      auto max_shift = UnsafeNumericCast<int32_t>(Bit::BitLength(input));
-      if (shift == 0) {
-        return input;
-      }
-      string_t target = StringVector::EmptyString(result, input.GetSize());
-      if (shift < 0 || shift >= max_shift) {
-        Bit::SetEmptyBitString(target, input);
-        return target;
-      }
-      Bit::RightShift(input, UnsafeNumericCast<idx_t>(shift), target);
-      return target;
-    });
-}
-
 }  // namespace
 
 ScalarFunctionSet RightShiftFun::GetFunctions() {
   return IntegerAndBitFunctions<BitwiseShiftRightOperator>(
-    "input", "shift", BitwiseShiftRightOperation, LogicalType::INTEGER);
+    "input", "shift", ShiftBits<false>, LogicalType::INTEGER);
 }
 
 }  // namespace duckdb

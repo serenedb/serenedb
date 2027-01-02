@@ -1,0 +1,24 @@
+statement ok
+CREATE TYPE mirror_image AS (hero text, bounty int);
+
+statement ok
+CREATE TABLE illusions AS
+SELECT i, ('Meepo', i)::mirror_image AS radiant, ('Pudge', -i)::mirror_image AS dire
+FROM generate_series(1, 8192) AS clones(i);
+
+query
+SELECT (image).hero AS hero, count(*) AS clones, sum((image).bounty) AS gold
+FROM (
+    SELECT unnest(ARRAY[radiant, dire]) AS image
+    FROM illusions WHERE i % 3 = 1
+) AS draft GROUP BY (image).hero ORDER BY hero;
+----
+hero	clones	gold
+Meepo	2731	11186176
+Pudge	2731	-11186176
+
+statement ok
+DROP TABLE illusions;
+
+statement ok
+DROP TYPE mirror_image;

@@ -18,6 +18,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/column_definition.hpp"
 #include "server/remote/iceberg/metadata/field_mapping.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
@@ -56,8 +58,10 @@ struct IcebergTableMetadataSchemas {
     : schemas(std::move(schemas_p)) {
     for (auto& [_, schema] : schemas) {
       if (!schema) {
-        throw InternalException(
-          "Can't create IcebergTableMetadataSchemas from NULL schema(s)");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Can't create IcebergTableMetadataSchemas from NULL schema(s)"));
       }
     }
   }
@@ -84,7 +88,6 @@ struct IcebergTableMetadataSchemas {
 //! never within the catalog that lives beyond transactions
 struct IcebergTableMetadata {
  public:
-  IcebergTableMetadata(const IcebergTableMetadata&) = delete;
   IcebergTableMetadata& operator=(const IcebergTableMetadata&) = delete;
   IcebergTableMetadata(IcebergTableMetadata&&) = default;
   IcebergTableMetadata& operator=(IcebergTableMetadata&&) = default;
@@ -95,7 +98,7 @@ struct IcebergTableMetadata {
     const std::string& metadata_compression_codec);
   static IcebergTableMetadata FromTableMetadata(
     const rest_api_objects::TableMetadata& table_metadata);
-  IcebergTableMetadata Copy() const;
+  IcebergTableMetadata Copy() const { return *this; }
   static std::string GetMetaDataPath(ClientContext& context,
                                      const std::string& path, FileSystem& fs,
                                      const IcebergOptions& options);
@@ -103,10 +106,8 @@ struct IcebergTableMetadata {
   const IcebergTableSchema& GetLatestSchema() const {
     return GetSchemaFromId(current_schema_id);
   }
-  const IcebergPartitionSpec& GetLatestPartitionSpec() const;
-  const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
-  GetPartitionSpecs() const {
-    return partition_specs;
+  const IcebergPartitionSpec& GetLatestPartitionSpec() const {
+    return GetPartitionSpecById(default_spec_id);
   }
 
   bool HasSortOrder() const { return default_sort_order_id.IsValid(); }
@@ -118,15 +119,12 @@ struct IcebergTableMetadata {
     timestamp_ms_t timestamp) const;
 
   //! Version extraction and identification
-  static std::string GetTableVersionFromHint(const std::string& path,
+  static std::string GetTableVersionFromHint(std::string_view path,
                                              FileSystem& fs,
                                              const std::string& version_format);
-  static std::string GuessTableVersion(const std::string& meta_path,
+  static std::string GuessTableVersion(std::string_view meta_path,
                                        FileSystem& fs,
                                        const IcebergOptions& options);
-  static std::string PickTableVersion(std::span<OpenFileInfo> found_metadata,
-                                      std::string& version_pattern,
-                                      std::string& glob);
 
   //! Internal JSON parsing functions
   optional_ptr<const IcebergSnapshot> FindSnapshotByIdInternal(
@@ -143,13 +141,18 @@ struct IcebergTableMetadata {
   }
   optional_ptr<const IcebergPartitionSpec> FindPartitionSpecById(
     int32_t spec_id) const;
+  const IcebergPartitionSpec& GetPartitionSpecById(int32_t spec_id) const;
   optional_ptr<const IcebergSortOrder> FindSortOrderById(int32_t sort_id) const;
   IcebergSnapshotScanInfo GetSnapshot(
     const IcebergSnapshotLookup& lookup) const;
 
   const std::string& GetLocation() const { return location; }
-  const std::string GetDataPath(FileSystem& fs) const;
-  const std::string GetMetadataPath(FileSystem& fs) const;
+  std::string GetDataPath(FileSystem& fs) const {
+    return PathOf(fs, "write.data.path", "data");
+  }
+  std::string GetMetadataPath(FileSystem& fs) const {
+    return PathOf(fs, "write.metadata.path", "metadata");
+  }
 
   bool HasLastPartitionId() const { return last_partition_field_id.IsValid(); }
   int32_t GetLastPartitionFieldId() const;
@@ -172,12 +175,10 @@ struct IcebergTableMetadata {
   IcebergTableMetadataSchemas& GetSchemasMutable() { return schemas; }
 
  private:
-  JSONMutableValue SchemasToJSON(JSONWriter& writer) const;
-  JSONMutableValue PartitionsToJSON(JSONWriter& writer) const;
-  JSONMutableValue TablePropertiesToJSON(JSONWriter& writer) const;
-  JSONMutableValue SnapshotsToJSON(JSONWriter& writer) const;
-  JSONMutableValue SnapshotLogToJSON(JSONWriter& writer) const;
-  JSONMutableValue SortOrdersToJSON(JSONWriter& writer) const;
+  IcebergTableMetadata(const IcebergTableMetadata&) = default;
+
+  std::string PathOf(FileSystem& fs, std::string_view property,
+                     std::string_view directory) const;
 
  public:
   std::string table_uuid;

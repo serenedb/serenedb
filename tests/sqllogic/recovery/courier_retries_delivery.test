@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE parcels (id bigint, gift text) WITH (compaction_interval = 0, segment_memory_max = 4096);
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_search_write_out';
+
+statement count 100
+INSERT INTO parcels SELECT i, repeat('Clarity', 16) FROM generate_series(1, 100) AS orders(i);
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_search_write_out:parked';
+
+statement ok
+SET GLOBAL sdb_faults = 'search_sync_segments_fails';
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_search_write_out:release';
+
+statement error
+VACUUM (FLUSH_TABLE) parcels;
+----
+db error: ERROR: intentional debug error
+
+
+query
+SELECT count(*) AS packed, sum(id) AS orders FROM parcels;
+----
+packed	orders
+100	5050
+
+query
+SELECT value AS files FROM sdb_metrics
+WHERE relation_id = 'parcels'::regclass AND metric = 'num_files';
+----
+files
+0
+
+statement ok
+SET GLOBAL sdb_faults = '-search_sync_segments_fails';
+
+statement ok
+VACUUM (FLUSH_TABLE) parcels;
+
+query
+SELECT value > 0 AS delivered FROM sdb_metrics
+WHERE relation_id = 'parcels'::regclass AND metric = 'num_files';
+----
+delivered
+t
+
+query
+SELECT count(*) AS packed, sum(id) AS orders, min(length(gift)) AS letters FROM parcels;
+----
+packed	orders	letters
+100	5050	112

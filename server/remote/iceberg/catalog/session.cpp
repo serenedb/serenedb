@@ -34,7 +34,6 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/log/logger.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -240,10 +239,10 @@ void IcebergSession::DescribeAll(RemoteCall& call,
     irs::ParallelFor(workers, some.size(), [&](size_t i) {
       try {
         loaded[i].object = DescribeRelation(call, some[i], nullptr);
-      } catch (const std::exception& error) {
+      } catch (const irs::SqlError& error) {
         call.session.InterruptCheck();
         loaded[i].object = RemoteObject{.path = some[i], .named_only = true};
-        loaded[i].failure = duckdb::ErrorData{error}.RawMessage();
+        loaded[i].failure = error.Message();
       }
     });
     for (auto& [object, failure] : loaded) {
@@ -355,13 +354,13 @@ std::unique_ptr<IcebergTable> IcebergSession::LoadTable(
   try {
     table->metadata =
       ReadMetadata(call.session, *loaded->metadata_location, "none");
-  } catch (const std::exception& error) {
+  } catch (const irs::SqlError& error) {
     call.session.InterruptCheck();
     DUCKDB_LOG(call.session, duckdb::IcebergLogType,
                "Could not load table metadata from metadata-location '%s': %s "
                "- falling back to the metadata embedded in the catalog "
                "response",
-               *loaded->metadata_location, error.what());
+               *loaded->metadata_location, error.Message());
   }
   return table;
 }
@@ -596,8 +595,7 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
     ThrowDroppedHere(call, "table", absl::StrJoin(target, "."));
   }
   if (!HasSchema(call, target.front())) {
-    THROW_SQL_ERROR_FROM_DATA(
-      catalog::NameMissing(NameSet::Schemas, target.front()));
+    irs::ThrowSqlError(catalog::NameMissing(NameSet::Schemas, target.front()));
   }
   if (!view) {
     CreateTable(call, irs::utils::downCast<duckdb::CreateTableInfo>(info),
@@ -777,8 +775,7 @@ void IcebergSession::Alter(RemoteCall& call, const duckdb::AlterInfo& info,
 void IcebergSession::Rename(RemoteCall& call, const RemoteObject& table,
                             RemotePath to) {
   if (DescribeRelation(call, to, nullptr)) {
-    THROW_SQL_ERROR_FROM_DATA(
-      catalog::NameExists(NameSet::Relations, to.back()));
+    irs::ThrowSqlError(catalog::NameExists(NameSet::Relations, to.back()));
   }
   auto renamed = CopyOf(TableOf(table));
   renamed->changed = true;

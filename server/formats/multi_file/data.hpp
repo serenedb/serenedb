@@ -17,8 +17,12 @@
 #include <span>
 
 #include "iresearch/io/files/open_file_info.hpp"
+#include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/parser/expression/constant.hpp"
 
@@ -93,8 +97,7 @@ struct MultiFileColumnDefinition {
   bool operator==(const MultiFileColumnDefinition& other) const {
     return name == other.name && type == other.type &&
            children == other.children &&
-           ParsedExpression::Equals(default_expression,
-                                    other.default_expression) &&
+           irs::utils::AreEqual(default_expression, other.default_expression) &&
            Value::NotDistinctFrom(identifier, other.identifier) &&
            length_of == other.length_of;
   }
@@ -153,9 +156,8 @@ struct MultiFileColumnDefinition {
   //! Fallback when no file column/field matches this definition. A NULL
   //! fallback must be an explicit ConstantExpression containing a typed NULL,
   //! rather than a nullptr. With field-id mapping, nullptr requires a matching
-  //! field; a missing field raises InvalidInputException. With name mapping,
-  //! nullptr rejects missing root columns but fills missing nested fields with
-  //! NULL.
+  //! field; a missing field is an error. With name mapping, nullptr rejects
+  //! missing root columns but fills missing nested fields with NULL.
   std::unique_ptr<ParsedExpression> default_expression;
 
   //! Either the field_id or the name to map on
@@ -217,8 +219,9 @@ struct MultiFileLocalIndex {
   }
   idx_t GetIndex() const {
     if (!IsValid()) {
-      throw InternalException(
-        "MultiFileLocalIndex::GetIndex called on invalid index");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("MultiFileLocalIndex::GetIndex called on invalid index"));
     }
     return index;
   }
@@ -251,6 +254,10 @@ struct MultiFileGlobalIndex {
   }
 
   auto operator<=>(const MultiFileGlobalIndex& rhs) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const MultiFileGlobalIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
 
  private:
   idx_t index;
@@ -358,13 +365,3 @@ struct MultiFileConstantMap {
 };
 
 }  // namespace duckdb
-namespace std {
-
-template<>
-struct hash<duckdb::MultiFileGlobalIndex> {
-  size_t operator()(const duckdb::MultiFileGlobalIndex& global_idx) const {
-    return std::hash<uint64_t>{}(global_idx.GetIndex());
-  }
-};
-
-}  // namespace std

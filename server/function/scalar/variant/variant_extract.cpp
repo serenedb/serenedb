@@ -11,6 +11,8 @@
 
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/string/regexp.hpp"
 #include "server/function/scalar/variant/bind_data.hpp"
@@ -22,8 +24,9 @@ namespace duckdb {
 VariantExtractBindData::VariantExtractBindData(uint32_t index)
   : FunctionData() {
   if (index == 0) {
-    throw BinderException(
-      "Extracting index 0 from VARIANT(ARRAY) is invalid, indexes are 1-based");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+                    ERR_MSG("Extracting index 0 from VARIANT(ARRAY) is "
+                            "invalid, indexes are 1-based"));
   }
   component = VariantPathComponent(index - 1);
 }
@@ -69,20 +72,18 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
   auto& arguments = input.GetArguments();
 
   if (arguments.size() != 2) {
-    throw BinderException(
-      "'variant_extract' expects two arguments, VARIANT column and VARCHAR "
-      "path");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("'variant_extract' expects two arguments, VARIANT "
+                            "column and VARCHAR path"));
   }
   const auto& path = *arguments[1];
-  if (path.GetReturnType().IsUnknown()) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(path.GetReturnType());
   if (path.GetReturnType().id() != LogicalTypeId::VARCHAR &&
       !path.GetReturnType().IsIntegral()) {
-    throw BinderException(
-      "'variant_extract' expects the second argument to be of type VARCHAR or "
-      "any integer type, not %s",
-      path.GetReturnType().ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("'variant_extract' expects the second argument to "
+                            "be of type VARCHAR or any integer type, not ",
+                            path.GetReturnType().ToString()));
   }
 
   auto constant_arg = input.GetNonNullConstant(1);
@@ -94,8 +95,9 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
     return std::make_unique<VariantExtractBindData>(
       constant_arg.GetValue<uint32_t>());
   } else {
-    throw InternalException(
-      "Constant-folded argument was not of type VARCHAR or any integer type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Constant-folded argument was not of type VARCHAR "
+                            "or any integer type"));
   }
 }
 

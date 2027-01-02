@@ -14,7 +14,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -213,18 +214,6 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(
   return nullptr;
 }
 
-static bool IsOrderedComparison(ExpressionType comparison_type) {
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static bool CanDuplicateForNaNGuard(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF ||
          expr.GetExpressionClass() == ExpressionClass::BOUND_REF;
@@ -286,7 +275,7 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
     } else {
       val = DoubleValue::Get(outer_constant.GetValue());
     }
-    if (IsOrderedComparison(comparison.GetExpressionType())) {
+    if (IsOrderingComparison(comparison.GetExpressionType())) {
       if (Value::IsNan(val)) {
         return nullptr;
       }

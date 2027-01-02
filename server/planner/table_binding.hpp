@@ -113,7 +113,8 @@ struct Binding {
   NameMatch OtherSpelling(const SoughtColumn& sought) const;
   void AddColumnAlias(const Identifier& column_alias, column_t column_index);
 
-  virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;
+  virtual irs::pg::SqlErrorData ColumnNotFoundError(
+    const Identifier& column_name) const;
   virtual BindResult Bind(ColumnRefExpression& colref, idx_t depth);
   virtual const sdb::catalog::Relation* GetRelation() const { return nullptr; }
   virtual ColumnSource SourceOf(column_t column) const;
@@ -212,7 +213,9 @@ struct TableBinding final : public Binding {
   }
 
   BindResult Bind(ColumnRefExpression& colref, idx_t depth) final;
-  ErrorData ColumnNotFoundError(const Identifier& column_name) const final;
+  void SetExists(std::unique_ptr<Expression> condition);
+  irs::pg::SqlErrorData ColumnNotFoundError(
+    const Identifier& column_name) const final;
   const sdb::catalog::Relation* GetRelation() const final {
     return relation ? &*relation : nullptr;
   }
@@ -226,9 +229,11 @@ struct TableBinding final : public Binding {
   std::vector<column_t> row_id_columns;
 
  private:
+  BindResult BindColumn(ColumnRefExpression& colref, idx_t depth);
   idx_t FindBoundColumn(column_t column_index);
 
   irs::containers::FlatHashMap<column_t, idx_t> bound_positions;
+  std::unique_ptr<Expression> exists;
   const ColumnIndex* indexed_ids = nullptr;
   idx_t indexed_count = 0;
 };
@@ -267,6 +272,7 @@ struct DummyBinding final : public Binding {
 enum class CTEType : uint8_t {
   CAN_BE_REFERENCED,
   CANNOT_BE_REFERENCED,
+  OUTSIDE_RECURSIVE_TERM,
 };
 struct CTEBinding;
 
@@ -301,6 +307,9 @@ struct CTEBinding final : public Binding {
 
   bool CanBeReferenced() const {
     return cte_type == CTEType::CAN_BE_REFERENCED;
+  }
+  bool IsOutsideRecursiveTerm() const {
+    return cte_type == CTEType::OUTSIDE_RECURSIVE_TERM;
   }
   bool IsReferenced() const { return reference_count > 0; }
   void Reference();

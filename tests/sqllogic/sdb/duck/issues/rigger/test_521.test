@@ -1,7 +1,7 @@
 # description: Issue 521
 
 # ROUND() evaluates to -nan
-# serened's round keeps the value's one decimal, where PostgreSQL pads it to 1000: https://github.com/serenedb/serenedb/issues/3694
+# round pads to at most 18 decimals, so the value keeps its one, where PostgreSQL pads it to 1000
 query
 SELECT ROUND(0.1, 1000);
 ----

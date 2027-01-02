@@ -1,0 +1,57 @@
+# A number keeps every digit from a text to a BIGNUM and back, whatever its length
+
+statement ok
+CREATE TABLE teol_numbers AS
+SELECT digits, sign || '7' || substr(repeat('0918273645', 41), 1 + digits % 10, digits - 1) AS n
+FROM range(1, 401) d(digits), (VALUES (''), ('-')) s(sign);
+
+
+query
+SELECT count(*) AS numbers,
+       count(*) FILTER (WHERE n::BIGNUM::TEXT = n) AS plain,
+       count(*) FILTER (WHERE (n || '.49')::BIGNUM::TEXT = n) AS rounded,
+       count(*) FILTER (WHERE (' ' || n || '000e-3')::BIGNUM::TEXT = n) AS scaled,
+       count(*) FILTER (WHERE n::BIGNUM::VARIANT::JSON::TEXT = n) AS as_json
+FROM teol_numbers;
+----
+numbers	plain	rounded	scaled	as_json
+800	800	800	800	800
+
+
+query
+SELECT digits, n::BIGNUM AS number FROM teol_numbers WHERE digits IN (1, 19, 20, 38, 39, 58) ORDER BY digits, number;
+----
+digits	number
+1	-7
+1	7
+19	-7509182736450918273
+19	7509182736450918273
+20	-70918273645091827364
+20	70918273645091827364
+38	-74509182736450918273645091827364509182
+38	74509182736450918273645091827364509182
+39	-750918273645091827364509182736450918273
+39	750918273645091827364509182736450918273
+58	-7450918273645091827364509182736450918273645091827364509182
+58	7450918273645091827364509182736450918273645091827364509182
+
+
+query
+SELECT count(*) AS numbers,
+       count(*) FILTER (WHERE (repeat('9', digits) || '.5')::BIGNUM::TEXT = '1' || repeat('0', digits)) AS one_digit_more,
+       count(*) FILTER (WHERE ('-' || repeat('9', digits) || '.5')::BIGNUM::TEXT = '-1' || repeat('0', digits)) AS below_zero
+FROM range(1, 401) d(digits);
+----
+numbers	one_digit_more	below_zero
+400	400	400
+
+# A BIGNUM holds at most 8388607 bytes, which are 20201779 digits
+
+query
+SELECT TRY_CAST(repeat('9', 20201780) AS BIGNUM) IS NULL AS too_long,
+       TRY_CAST('-' || repeat('9', 30000000) || '.5' AS BIGNUM) IS NULL AS far_too_long,
+       TRY_CAST(repeat('9', 20201780) || 'e0' AS BIGNUM) IS NULL AS scaled,
+       (repeat('0', 20201800) || '7')::BIGNUM AS zeros_first;
+----
+too_long	far_too_long	scaled	zeros_first
+t	t	t	7

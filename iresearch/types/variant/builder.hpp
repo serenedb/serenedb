@@ -446,7 +446,8 @@ class VariantBuilder {
 template<typename NODE>
 class VariantEmitter {
  public:
-  void Emit(const NODE& root, VariantBuilder& builder) {
+  template<typename BUILDER>
+  void Emit(const NODE& root, BUILDER& builder) {
     Begin(root, builder);
     while (!stack.empty()) {
       auto& frame = stack.back();
@@ -484,7 +485,8 @@ class VariantEmitter {
     idx_t index = 0;
   };
 
-  void Begin(const NODE& node, VariantBuilder& builder) {
+  template<typename BUILDER>
+  void Begin(const NODE& node, BUILDER& builder) {
     if (node.IsNull() || node.IsMissing()) {
       builder.EmitNull();
       return;

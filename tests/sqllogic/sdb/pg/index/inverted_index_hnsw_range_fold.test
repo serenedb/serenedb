@@ -138,4 +138,36 @@ count
 1173
 
 statement ok
+CREATE TABLE rf_decimals (pk INTEGER PRIMARY KEY, emb FLOAT[2],
+  d16 DECIMAL(4,2), d32 DECIMAL(9,4), d64 DECIMAL(18,6), d128 DECIMAL(30,8));
+
+statement ok
+CREATE INDEX rf_decimals_idx ON rf_decimals
+  USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none'))
+  INCLUDE (d16, d32, d64, d128);
+
+statement ok
+INSERT INTO rf_decimals SELECT i, [i, 0], (i - 16) * 0.05, 999.9999 + i * 0.0001,
+  (16 - i) * 0.000001, 10000000000000000 + i * 0.00000001
+  FROM range(300) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) rf_decimals;
+
+query
+SELECT
+  ARRAY(SELECT pk FROM rf_decimals_idx WHERE d16 BETWEEN -0.10 AND 0.10
+        ORDER BY emb <-> [16.25, 0]::FLOAT[2] LIMIT 4) AS d16,
+  ARRAY(SELECT pk FROM rf_decimals_idx WHERE d32 BETWEEN 1000.0014 AND 1000.0016
+        ORDER BY emb <-> [16.25, 0]::FLOAT[2] LIMIT 4) AS d32,
+  ARRAY(SELECT pk FROM rf_decimals_idx WHERE d64 <= -0.000002
+        ORDER BY emb <-> [16.25, 0]::FLOAT[2] LIMIT 4) AS d64,
+  ARRAY(SELECT pk FROM rf_decimals_idx
+        WHERE d128 >= 10000000000000000.00000017 AND d128 < 10000000000000000.00000020
+        ORDER BY emb <-> [16.25, 0]::FLOAT[2] LIMIT 4) AS d128;
+----
+d16	d32	d64	d128
+{16,17,15,18}	{16,17,15}	{18,19,20,21}	{17,18,19}
+
+statement ok
 RESET sdb_hnsw_filter_mode;

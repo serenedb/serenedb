@@ -33,10 +33,17 @@ found
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS found FROM ikb_t WHERE lower(t) = 'word 3';
 ----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=200) Table: ikb_t; Output: row-count only
+    Index Filter:
+      Term {Field: lower(t)(string); Value: word 3}
 
 query
 EXPLAIN (FORMAT compact) SELECT lower(t) FROM ikb_i WHERE n + 1 - 1 + 7 = 12;
 ----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Index: ikb_i; Lookup: search; Projections: lower(t); Column Filter: (n = 5)
 
 query
 SELECT id FROM ikb_t WHERE (CASE WHEN s = 'done' THEN n ELSE -1 END) = 7;
@@ -56,6 +63,10 @@ id
 query
 EXPLAIN (FORMAT compact) SELECT id FROM ikb_t WHERE (CASE WHEN s = 'done' THEN n ELSE -1 END) = 9;
 ----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: ikb_t; Projections: id
+  Index Filter:
+    Term {Field: CASE  WHEN ((s = 'done')) THEN (n) ELSE -1 END(numeric); Value: 9}
 
 statement error
 INSERT INTO ikb_t VALUES (5000, 9, 'done', 'x');

@@ -1,0 +1,107 @@
+control substitution on
+
+statement ok
+CREATE TABLE stock (id INTEGER, depot TEXT, item TEXT, qty INTEGER);
+
+statement count 5
+INSERT INTO stock VALUES
+    (1, 'West', 'A', 1), (2, 'West', 'B', 2), (3, NULL, 'A', 4),
+    (4, 'East', 'B', 8), (5, 'East', 'B', NULL);
+
+statement ok
+CREATE SECURE VIEW public_stock AS SELECT * FROM stock;
+
+foreach source stock public_stock
+
+statement error
+EXPLAIN (SQL)
+SELECT id FROM ${source}
+WHERE union_extract(union_value(units := qty), 'units') > 1 ORDER BY id;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT id FROM ${source}
+WHERE union_extract(union_value(units := qty), 'units') > 1 ORDER BY id;
+----
+id
+2
+3
+4
+
+endloop
+
+statement ok
+CREATE TYPE priority AS ENUM ();
+
+statement ok
+CREATE SECURE VIEW unrated AS SELECT id, NULL::priority AS grade FROM stock;
+
+statement error
+EXPLAIN (SQL) SELECT id, grade FROM unrated ORDER BY id;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: A secure view source type cannot be represented in SQL
+
+
+query
+SELECT id, grade FROM unrated ORDER BY id;
+----
+id	grade
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+
+statement ok
+SET SESSION pivot_filter_threshold = 0;
+
+statement error
+EXPLAIN (SQL)
+SELECT * FROM (SELECT depot, item, qty FROM stock) s
+PIVOT (max(union_extract(union_value(units := qty), 'units')) FOR item IN ('A', 'B'))
+ORDER BY depot NULLS LAST;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT * FROM (SELECT depot, item, qty FROM stock) s
+PIVOT (max(union_extract(union_value(units := qty), 'units')) FOR item IN ('A', 'B'))
+ORDER BY depot NULLS LAST;
+----
+depot	A	B
+East	NULL	8
+West	1	2
+NULL	4	NULL
+
+statement error
+EXPLAIN (SQL)
+SELECT * FROM (SELECT depot, item, union_extract(union_value(units := qty), 'units') AS units FROM stock) s
+PIVOT (max(units) FOR item IN ('A', 'B')) ORDER BY depot NULLS LAST;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT * FROM (SELECT depot, item, union_extract(union_value(units := qty), 'units') AS units FROM stock) s
+PIVOT (max(units) FOR item IN ('A', 'B')) ORDER BY depot NULLS LAST;
+----
+depot	A	B
+East	NULL	8
+West	1	2
+NULL	4	NULL
+
+statement error
+EXPLAIN (SQL) SELECT value::JSON AS label FROM repeat('{"":11}'::JSON::VARIANT, 2) AS tags(value) ORDER BY 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render table function "repeat".
+
+
+query
+SELECT value::JSON AS label FROM repeat('{"":11}'::JSON::VARIANT, 2) AS tags(value) ORDER BY 1;
+----
+label
+{"":11}
+{"":11}

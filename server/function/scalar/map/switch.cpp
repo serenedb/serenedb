@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <optional>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -20,6 +22,7 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/invoke.hpp"
 
 namespace duckdb {
 namespace {
@@ -107,11 +110,11 @@ std::unique_ptr<Expression> SwitchBindExpression(
     return std::make_unique<BoundConstantExpression>(Value(return_type));
   }
   auto result = std::make_unique<BoundCaseExpression>(return_type);
-  std::unique_ptr<Expression> base_expr = nullptr;
+  std::optional<OnceComputed> key;
   std::unique_ptr<Expression> default_expr = nullptr;
 
   if (map_index == 1) {
-    base_expr = std::move(input.children[0]);
+    key.emplace(Identifier{"key"}, std::move(input.children[0]));
   }
 
   if (input.children.size() > map_index + 1) {
@@ -148,12 +151,13 @@ std::unique_ptr<Expression> SwitchBindExpression(
   result->CaseChecksMutable().reserve(keys_unpacked.size());
   for (idx_t i = 0; i < keys_unpacked.size(); i++) {
     BoundCaseCheck case_check;
-    if (base_expr) {
+    if (key) {
+      auto tested = key->Read();
       auto max_type =
-        LogicalType::MaxLogicalType(input.context, base_expr->GetReturnType(),
+        LogicalType::MaxLogicalType(input.context, tested->GetReturnType(),
                                     keys_unpacked[i]->GetReturnType());
       case_check.when_expr = BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_EQUAL, base_expr->Copy(),
+        ExpressionType::COMPARE_EQUAL, std::move(tested),
         BoundCastExpression::AddCastToType(
           input.context, std::move(keys_unpacked[i]), max_type));
     } else {
@@ -170,6 +174,9 @@ std::unique_ptr<Expression> SwitchBindExpression(
   }
   result->ElseMutable() = BoundCastExpression::AddCastToType(
     input.context, std::move(default_expr), return_type);
+  if (key) {
+    return std::move(*key).In(input.context, std::move(result));
+  }
   return std::move(result);
 }
 

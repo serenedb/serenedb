@@ -11,12 +11,15 @@
 
 #include "server/parser/expression/case.hpp"
 
+#include <optional>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/invoke.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -24,14 +27,16 @@ namespace duckdb {
 BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
   // first try to bind the children of the case expression
   std::unique_ptr<irs::pg::SqlErrorData> error;
+  std::optional<OnceComputed> operand;
+  if (expr.Operand()) {
+    if (auto bound = BindChild(expr.OperandMutable(), depth, error)) {
+      operand.emplace(Identifier{"operand"}, std::move(bound));
+    }
+  }
   std::vector<BoundCaseCheck> checks;
   checks.reserve(expr.CaseChecksMutable().size());
   for (auto& check : expr.CaseChecksMutable()) {
-    std::unique_ptr<Expression> tested;
-    if (expr.Operand()) {
-      auto operand = expr.Operand()->Copy();
-      tested = BindChild(operand, depth, error);
-    }
+    auto tested = operand ? operand->Read() : nullptr;
     auto when_expr = BindChild(check.when_expr, depth, error);
     auto then_expr = BindChild(check.then_expr, depth, error);
     if (tested && when_expr) {
@@ -73,6 +78,9 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
   auto result = std::make_unique<BoundCaseExpression>(std::move(return_type));
   result->CaseChecksMutable() = std::move(checks);
   result->ElseMutable() = std::move(else_expr);
+  if (operand) {
+    return BindResult(std::move(*operand).In(context, std::move(result)));
+  }
   return BindResult(std::move(result));
 }
 

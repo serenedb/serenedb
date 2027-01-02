@@ -37,6 +37,12 @@ const Expression& LogicalAggregate::GetExpression(ColumnBinding binding) const {
     ERR_MSG("LogicalAggregate::GetExpression - incorrect table index"));
 }
 
+bool LogicalAggregate::LeavesOut(const ProjectionIndex group) const {
+  return absl::c_any_of(grouping_sets, [&](const GroupingSet& grouping_set) {
+    return !grouping_set.contains(group);
+  });
+}
+
 bool LogicalAggregate::IgnoresDuplicates() const {
   return absl::c_none_of(groups,
                          [](const std::unique_ptr<Expression>& group) {

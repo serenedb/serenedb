@@ -1011,6 +1011,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                 LimitValueType value_type, bool is_offset);
   void PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
                         BoundQueryNode& result);
+  std::vector<std::unique_ptr<Expression>> BindDistinctColumns(
+    TableIndex table_index, std::span<const Identifier> names,
+    std::span<const LogicalType> types);
   void BindModifiers(BoundQueryNode& result, TableIndex table_index,
                      const std::vector<Identifier>& names,
                      const std::vector<LogicalType>& sql_types,

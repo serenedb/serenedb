@@ -43,6 +43,7 @@
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/top_n.hpp"
 #include "server/planner/operator/visitor.hpp"
+#include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
 namespace {
@@ -83,13 +84,10 @@ struct RowNeeds {
 
 RowNeeds NeedsOf(const LogicalAggregate& aggregate, const optional_idx limit,
                  const bool ends_at_limit) {
-  const bool limits_groups =
-    limit.IsValid() &&
-    GroupedAggregateData::CanLimitGroups(
-      aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-      !aggregate.grouping_functions.empty());
+  const bool limits_groups = limit.IsValid() && aggregate.GroupsOnce() &&
+                             GroupedAggregateData::CanLimitGroups(
+                               aggregate.groups, aggregate.expressions);
   return {
-    .repeats = !aggregate.IgnoresDuplicates(),
     .may_lose_rows = limits_groups,
     .reads_entries = absl::c_any_of(
       aggregate.expressions,
@@ -131,7 +129,7 @@ class HintWalk {
  public:
   void Visit(LogicalOperator& op, RowNeeds needs, optional_idx limit = {}) {
     StackDepth::Check();
-    RowNeeds subquery;
+    const bool repeats = needs.repeats;
     auto join_type = JoinType::INNER;
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_GET:
@@ -157,19 +155,11 @@ class HintWalk {
         break;
       case LogicalOperatorType::LOGICAL_EXCEPT:
       case LogicalOperatorType::LOGICAL_INTERSECT:
-        needs = {
-          .repeats = downCast<LogicalSetOperation>(op).setop_all,
-          .may_lose_rows = true,
-        };
+        needs = {.may_lose_rows = true};
         break;
       case LogicalOperatorType::LOGICAL_ANY_JOIN:
       case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
         join_type = downCast<LogicalJoin>(op).join_type;
-        needs.repeats |= join_type == JoinType::SINGLE;
-        subquery = {
-          .repeats = OutputsSide(join_type, 0) && OutputsSide(join_type, 1),
-          .may_lose_rows = true,
-        };
         [[fallthrough]];
       case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
         needs.may_lose_rows = true;
@@ -190,17 +180,20 @@ class HintWalk {
       default:
         needs = {};
     }
-    LogicalOperatorVisitor::EnumerateExpressions(
-      op, [&](const std::unique_ptr<Expression>* expression) {
-        needs.Add(**expression);
-        subquery.Add(**expression);
-      });
     if (op.type != LogicalOperatorType::LOGICAL_PROJECTION) {
       limit = {};
     }
     for (idx_t i = 0; i < op.children.size(); i++) {
-      Visit(*op.children[i], OutputsSide(join_type, i) ? needs : subquery,
-            limit);
+      auto below =
+        OutputsSide(join_type, i) ? needs : RowNeeds{.may_lose_rows = true};
+      below.repeats = RepeatsMatter(op, i, repeats);
+      if (!below.repeats) {
+        LogicalOperatorVisitor::EnumerateExpressions(
+          op, [&](const std::unique_ptr<Expression>* expression) {
+            below.Add(**expression);
+          });
+      }
+      Visit(*op.children[i], below, limit);
     }
   }
 

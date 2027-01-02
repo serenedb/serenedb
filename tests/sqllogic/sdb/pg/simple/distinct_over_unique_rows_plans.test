@@ -1,0 +1,273 @@
+control substitution on
+
+# description: a DISTINCT over rows that are distinct already isn't in the plan, nor are keys behind a unique one to sort or partition by
+
+statement ok
+CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+
+statement ok
+INSERT INTO customers SELECT g, 'customer ' || g FROM generate_series(1, 100) AS s (g);
+
+statement ok
+CREATE TABLE orders (
+  id INTEGER PRIMARY KEY,
+  customer INTEGER,
+  amount INTEGER,
+  code TEXT UNIQUE,
+  slot INTEGER NOT NULL UNIQUE,
+  later INTEGER NOT NULL UNIQUE DEFERRABLE
+);
+
+statement ok
+INSERT INTO orders SELECT g, g % 120, g % 50, 'code ' || g, 5000 - g, g FROM generate_series(1, 4000) AS s (g);
+
+statement ok
+CREATE TABLE pairs (a INTEGER, b INTEGER, c INTEGER, d INTEGER, PRIMARY KEY (a, b), UNIQUE (c, d));
+
+statement ok
+INSERT INTO pairs SELECT g / 10, g % 10, g / 20, g % 20 FROM generate_series(1, 4000) AS s (g);
+
+statement ok
+CREATE VIEW by_key AS SELECT DISTINCT id, customer FROM orders;
+
+statement ok
+CREATE VIEW by_unique AS SELECT DISTINCT amount, slot FROM orders;
+
+statement ok
+CREATE VIEW by_pair AS SELECT DISTINCT b, a, c FROM pairs;
+
+statement ok
+CREATE VIEW by_row AS SELECT DISTINCT p FROM pairs AS p;
+
+statement ok
+CREATE VIEW by_cast AS SELECT DISTINCT id::BIGINT AS id, amount FROM orders;
+
+statement ok
+CREATE VIEW filtered AS SELECT DISTINCT id, amount FROM (SELECT * FROM orders WHERE amount > 10 ORDER BY amount, id LIMIT 100) AS q;
+
+statement ok
+CREATE VIEW sampled AS SELECT DISTINCT id FROM orders TABLESAMPLE BERNOULLI (50);
+
+statement ok
+CREATE VIEW joined AS SELECT DISTINCT o.id, c.name FROM orders AS o JOIN customers AS c ON c.id = o.customer;
+
+statement ok
+CREATE VIEW left_joined AS SELECT DISTINCT o.id, c.name FROM orders AS o LEFT JOIN customers AS c ON c.id = o.customer AND c.name <> 'nobody';
+
+statement ok
+CREATE VIEW semi_joined AS SELECT DISTINCT o.id FROM orders AS o WHERE EXISTS (SELECT 1 FROM pairs AS p WHERE p.a = o.customer);
+
+statement ok
+CREATE VIEW one_row AS SELECT DISTINCT o.id, m.top FROM orders AS o CROSS JOIN (SELECT max(id) AS top FROM customers) AS m;
+
+statement ok
+CREATE VIEW intersected AS SELECT id FROM orders INTERSECT SELECT id FROM customers;
+
+statement ok
+CREATE VIEW excepted AS SELECT id FROM orders EXCEPT SELECT id FROM customers;
+
+statement ok
+CREATE VIEW first_rows AS SELECT DISTINCT ON (id) id, customer, code FROM orders;
+
+statement ok
+CREATE VIEW single_values AS SELECT id, max(amount) AS amount, min(code) AS code, any_value(customer) AS customer FROM orders GROUP BY id;
+
+statement ok
+CREATE VIEW numbers AS SELECT DISTINCT i FROM generate_series(1, 5) AS s (i);
+
+statement ok
+CREATE VIEW counted AS SELECT count(DISTINCT id) AS ids, sum(DISTINCT slot) AS sum, count(DISTINCT (amount, id)) AS rows, array_agg(DISTINCT id) AS list FROM orders;
+
+statement ok
+CREATE VIEW counted_casts AS SELECT count(DISTINCT id::BIGINT) AS ids, count(DISTINCT (id::BIGINT, amount)) AS rows FROM orders;
+
+statement ok
+CREATE VIEW counted_without_null AS SELECT count(DISTINCT code) AS codes FROM orders;
+
+statement ok
+CREATE VIEW counted_joined AS SELECT count(DISTINCT o.id) AS ids, count(DISTINCT o.code) AS codes FROM orders AS o JOIN customers AS c ON c.id = o.customer;
+
+statement ok
+CREATE VIEW counted_rows AS SELECT count(DISTINCT top) AS tops FROM (SELECT max(id) AS top FROM orders) AS q;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+foreach view by_key by_unique by_pair by_row by_cast filtered sampled joined left_joined semi_joined one_row intersected excepted first_rows single_values numbers counted counted_casts counted_without_null counted_joined counted_rows
+
+query
+EXPLAIN SELECT * FROM ${view}
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*GROUP_BY.*
+
+endloop
+
+# one GROUP BY is left, and nothing is joined to it
+statement ok
+CREATE VIEW grouped AS SELECT customer, count(DISTINCT id) AS ids, count(DISTINCT code) AS codes, sum(amount) AS amount, sum(DISTINCT slot) AS slots FROM orders GROUP BY customer;
+
+statement ok
+CREATE VIEW grouped_sets AS SELECT customer, amount, count(DISTINCT id) AS ids FROM orders GROUP BY ROLLUP (customer, amount);
+
+statement ok
+CREATE VIEW grouped_pairs AS SELECT a, count(DISTINCT b) AS b, sum(DISTINCT b) AS sum FROM pairs GROUP BY a;
+
+statement ok
+CREATE VIEW over_groups AS SELECT DISTINCT n, customer FROM (SELECT customer, count(*) AS n FROM orders GROUP BY customer) AS q;
+
+foreach view grouped grouped_pairs over_groups
+
+query
+EXPLAIN SELECT * FROM ${view}
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*GROUP_BY.*
+
+query
+EXPLAIN SELECT * FROM ${view}
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*(JOIN|GROUP_BY.*GROUP_BY).*
+
+endloop
+
+query
+EXPLAIN SELECT * FROM grouped_sets
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*JOIN.*
+
+# the rows can repeat
+statement ok
+CREATE VIEW part_of_key AS SELECT DISTINCT a FROM pairs;
+
+statement ok
+CREATE VIEW nullable AS SELECT DISTINCT code FROM orders;
+
+statement ok
+CREATE VIEW nullable_list AS SELECT array_agg(DISTINCT code) AS codes FROM orders;
+
+statement ok
+CREATE VIEW nullable_pairs AS SELECT count(DISTINCT (c, d)) AS pairs FROM pairs;
+
+statement ok
+CREATE VIEW nullable_group AS SELECT c, count(DISTINCT d) AS d, sum(DISTINCT d) AS sum FROM pairs GROUP BY c;
+
+statement ok
+CREATE VIEW can_be_deferred AS SELECT DISTINCT later FROM orders;
+
+statement ok
+CREATE VIEW computed AS SELECT DISTINCT id / 2 AS half FROM orders;
+
+statement ok
+CREATE VIEW cast_down AS SELECT count(DISTINCT id::BOOLEAN) AS n FROM orders;
+
+statement ok
+CREATE VIEW many_partners AS SELECT DISTINCT c.id FROM customers AS c JOIN orders AS o ON c.id = o.customer;
+
+statement ok
+CREATE VIEW without_partner AS SELECT DISTINCT c.id FROM orders AS o LEFT JOIN customers AS c ON c.id = o.customer;
+
+statement ok
+CREATE VIEW full_joined AS SELECT DISTINCT o.id FROM orders AS o FULL JOIN customers AS c ON c.id = o.customer;
+
+statement ok
+CREATE VIEW by_order AS SELECT DISTINCT o.id FROM orders AS o JOIN customers AS c ON c.id < o.customer;
+
+statement ok
+CREATE VIEW unioned AS SELECT DISTINCT id FROM (SELECT id FROM orders UNION ALL SELECT id FROM customers) AS q;
+
+statement ok
+CREATE VIEW several_sets AS SELECT a, b FROM pairs GROUP BY GROUPING SETS ((a, b), (a));
+
+foreach view part_of_key nullable nullable_list nullable_pairs nullable_group can_be_deferred computed cast_down many_partners without_partner full_joined by_order unioned several_sets
+
+query
+EXPLAIN SELECT * FROM ${view}
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*GROUP_BY.*
+
+endloop
+
+# INTERSECT and EXCEPT remove repeated rows once
+foreach operation INTERSECT EXCEPT
+
+query
+EXPLAIN SELECT customer FROM orders ${operation} SELECT id FROM customers
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*GROUP_BY.*HASH_JOIN.*
+
+query
+EXPLAIN SELECT customer FROM orders ${operation} SELECT id FROM customers
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*GROUP_BY.*GROUP_BY.*
+
+endloop
+
+# a series whose step stands still repeats its value
+query
+SELECT count(*) AS rows, count(DISTINCT at) AS times FROM (SELECT at FROM generate_series(TIMESTAMP '2023-02-01', TIMESTAMP '2024-01-01', INTERVAL '1 month -28 days') AS s (at) LIMIT 5) AS q
+----
+rows	times
+5	1
+
+# an aggregate of a window
+query
+EXPLAIN SELECT id, count(DISTINCT id) OVER (PARTITION BY customer ORDER BY amount) AS ids, count(DISTINCT code) OVER (ORDER BY amount) AS codes FROM orders
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*DISTINCT.*
+
+query
+EXPLAIN SELECT id, count(DISTINCT amount) OVER (PARTITION BY customer ORDER BY id) AS amounts FROM orders
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*DISTINCT.*
+
+# the rule has a name
+statement ok
+SET disabled_optimizers = 'redundant_distinct'
+
+query
+EXPLAIN SELECT * FROM by_key
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*GROUP_BY.*
+
+statement ok
+RESET disabled_optimizers
+
+# keys to sort and partition by
+query
+EXPLAIN SELECT o.id, c.name FROM orders AS o JOIN customers AS c ON c.id = o.customer ORDER BY o.id, c.name
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*Order By: [^,\n]* ASC *│.*
+
+query
+EXPLAIN SELECT o.id, c.name FROM orders AS o JOIN customers AS c ON c.id = o.customer ORDER BY c.name, o.id
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*Order By: [^,\n]* ASC, [^\n]*│.*
+
+query
+EXPLAIN SELECT row_number() OVER (PARTITION BY customer, amount, id ORDER BY slot) AS n FROM orders
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*PARTITION BY id .*
+
+query
+EXPLAIN SELECT row_number() OVER (PARTITION BY c, b, d, a ORDER BY b) AS n FROM pairs
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*PARTITION BY c, b.*
+
+query
+EXPLAIN SELECT sum(amount) OVER (PARTITION BY customer ORDER BY slot, amount, id) AS n FROM orders
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*slot ASC NULLS LAST,.*

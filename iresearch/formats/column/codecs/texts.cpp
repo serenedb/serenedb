@@ -124,13 +124,6 @@ std::string KeyOf(const ReadContext::CacheSlot& slot) {
 }
 
 struct OpenedPool final : SegmentScanState {
-  bool SearchedMuch() const noexcept {
-    constexpr size_t kPiecesPerPage = 2048;
-    return searched_pages * kPiecesPerPage >= view.Size();
-  }
-
-  bool PaysToMark() const noexcept { return expects_much || SearchedMuch(); }
-
   std::shared_ptr<const encoding::NeedleMarks> MarksFor(std::string_view needle,
                                                         bool prefix) const {
     for (const auto& known : needles) {
@@ -144,8 +137,6 @@ struct OpenedPool final : SegmentScanState {
 
   duckdb::BufferHandle bytes;
   encoding::PoolView view;
-  bool expects_much = false;
-  mutable size_t searched_pages = 0;
   mutable std::vector<std::shared_ptr<const encoding::NeedleMarks>> needles;
 };
 
@@ -166,9 +157,6 @@ std::shared_ptr<const OpenedPool> PoolOf(const ColumnSegment& segment) {
     in.CheckEnd();
   }
   if (kept) {
-    pool->expects_much =
-      kept->opened &&
-      std::static_pointer_cast<const OpenedPool>(kept->opened)->SearchedMuch();
     kept->cache_id = segment.cache_slot.cache_id;
     kept->offset = segment.shared_offset;
     kept->size = segment.shared_size;
@@ -263,11 +251,6 @@ class TextPart final : private encoding::PieceTables {
   uint64_t RawBytes() const noexcept { return _texts.Bytes(); }
 
   encoding::Texts& Texts() noexcept { return _texts; }
-
-  bool SearchesPieces() {
-    ++_pool->searched_pages;
-    return _pool->PaysToMark();
-  }
 
   std::optional<encoding::PieceSearch> SearchFor(std::string_view needle,
                                                  bool prefix) {
@@ -1655,14 +1638,12 @@ class TextScan final : public SegmentScanState {
     const char* from = texts.PlainAt(page);
     if (!from) {
       bool known = false;
-      if (_part.SearchesPieces()) {
-        for (const auto& search : Searches()) {
-          PageMask found;
-          if (texts.Find(page, search, found)) {
-            known = true;
-            if (!keep(found)) {
-              break;
-            }
+      for (const auto& search : Searches()) {
+        PageMask found;
+        if (texts.Find(page, search, found)) {
+          known = true;
+          if (!keep(found)) {
+            break;
           }
         }
       }

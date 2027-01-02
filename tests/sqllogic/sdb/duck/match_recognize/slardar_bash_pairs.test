@@ -1,0 +1,18 @@
+query
+WITH attacks(tick, damage) AS (
+    VALUES (1, 150), (2, 15), (3, 175), (4, 160), (5, 20),
+           (6, 25), (7, 185), (8, 196), (9, 225)
+)
+SELECT first_tick, last_tick, total_damage
+FROM attacks MATCH_RECOGNIZE (
+    ORDER BY tick
+    MEASURES first(tick) AS first_tick, last(tick) AS last_tick, sum(damage) AS total_damage
+    PATTERN ((hit{,2} bash){2})
+    DEFINE hit AS damage < 100,
+           bash AS damage >= 100 AND (PREV(CLASSIFIER()) IS NULL OR PREV(CLASSIFIER()) = 'hit')
+)
+ORDER BY first_tick;
+----
+first_tick	last_tick	total_damage
+1	3	340
+4	7	390

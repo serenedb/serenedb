@@ -1,0 +1,20 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode('{"hero":"Alchemist","stash":{"gold":-322,"debt":18446744073709551615}}'))
+TO '${__TEST_DIR__}/before.ndjson' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode('{"hero":"Pudge","stash":{"gold":18446744073709551615,"debt":-1}}
+{"hero":"Rubick","stash":{"gold":-1,"debt":9223372036854775808}}'))
+TO '${__TEST_DIR__}/after.ndjson' (FORMAT blob);
+
+query
+SELECT hero, stash.gold AS gold, stash.debt AS debt, stash.gold + stash.debt AS balance
+FROM read_ndjson(['${__TEST_DIR__}/before.ndjson', '${__TEST_DIR__}/after.ndjson'], union_by_name = true)
+ORDER BY hero;
+----
+hero	gold	debt	balance
+Alchemist	-322	18446744073709551615	18446744073709551293
+Pudge	18446744073709551615	-1	18446744073709551614
+Rubick	-1	9223372036854775808	9223372036854775807

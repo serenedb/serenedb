@@ -1,0 +1,14 @@
+query
+SELECT printf('Sniper [% 08.2F]', 322::DOUBLE) AS damage,
+       printf('[%-#7.0F]', 322::DOUBLE) AS range_label,
+       printf('x%G / %A', 1.5::DOUBLE, 1.5::DOUBLE) AS zoom;
+----
+damage	range_label	zoom
+Sniper [ 0322.00]	[322.   ]	x1.5 / 0X1.8P+0
+
+query
+SELECT printf('%#b / %#.6o', 10, 10) AS scope_flags,
+       printf('%.*f', -1, 322.25::DOUBLE) AS rounded_damage;
+----
+scope_flags	rounded_damage
+0b1010 / 000012	322

@@ -36,7 +36,7 @@ endloop
 
 # explicit depth: production is slot-serialized but opens still run detached
 statement ok
-SET read_ahead_depth=1
+SET GLOBAL read_ahead_depth=1
 
 loop x 0 5
 

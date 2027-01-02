@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE targets(hero text, nearby text, hidden boolean);
+
+statement count 5
+INSERT INTO targets VALUES
+    ('Pudge', 'Riki', true), ('Pudge', 'Chinchopa', false),
+    ('Chinchopa', 'Meepo', false), ('Meepo', 'Rubick', false), ('Riki', 'Bounty Hunter', false);
+
+onlyif serenedb
+statement ok
+CREATE SECURE VIEW in_sight AS SELECT hero, nearby FROM targets WHERE NOT hidden;
+
+onlyif postgres
+statement ok
+CREATE VIEW in_sight WITH (security_barrier = true) AS SELECT hero, nearby FROM targets WHERE NOT hidden;
+
+query
+WITH RECURSIVE frost(first_hit, victim, bounce) AS (
+    SELECT hero, hero, 0 FROM targets GROUP BY hero
+    UNION ALL
+    SELECT f.first_hit, t.nearby, f.bounce + 1
+    FROM frost f JOIN in_sight t ON f.victim = t.hero
+    WHERE f.bounce < 5
+)
+SELECT bounce, victim FROM frost WHERE first_hit = 'Pudge' ORDER BY bounce;
+----
+bounce	victim
+0	Pudge
+1	Chinchopa
+2	Meepo
+3	Rubick
+
+statement ok
+CREATE SEQUENCE hits;
+
+query
+WITH RECURSIVE frost(victim, bounce) AS (
+    SELECT 'Pudge'::text, 0
+    UNION ALL (
+        WITH visible AS MATERIALIZED (SELECT hero, nearby FROM in_sight)
+        SELECT v.nearby, f.bounce + 1
+        FROM frost f JOIN visible v ON f.victim = v.hero
+        WHERE f.bounce < 5
+    )
+)
+SELECT count(*) AS charges FROM frost WHERE nextval('hits') <= 2;
+----
+charges
+2
+
+query
+SELECT currval('hits') AS bounces;
+----
+bounces
+4
+
+statement ok
+DROP SEQUENCE hits;
+
+statement ok
+DROP VIEW in_sight;
+
+statement ok
+DROP TABLE targets;

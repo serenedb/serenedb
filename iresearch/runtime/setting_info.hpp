@@ -44,7 +44,6 @@ enum class SettingScope : uint8_t {
 enum class SettingScopeTarget : uint8_t {
   GLOBAL_ONLY,
   LOCAL_ONLY,
-  GLOBAL_DEFAULT,
   LOCAL_DEFAULT,
 };
 

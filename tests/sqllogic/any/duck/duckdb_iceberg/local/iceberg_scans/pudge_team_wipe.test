@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (322, 'Pudge'), (322, 'Riki'), (322, 'Slark')) AS team(game, hero))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+COPY (SELECT 322 AS game)
+TO '${__TEST_DIR__}/game.parquet' (FORMAT parquet, FIELD_IDS {game: 1});
+
+statement ok
+COPY (SELECT 'Riki' AS hero)
+TO '${__TEST_DIR__}/hero.parquet' (FORMAT parquet, FIELD_IDS {hero: 2});
+
+statement ok
+SET VARIABLE draft = (SELECT t FROM iceberg_scan_plan('${__TEST_DIR__}/draft') AS t);
+
+statement ok
+SET VARIABLE bans = (
+    SELECT list({file_path: filename, file_format: 'PARQUET', content: 2,
+                 file_size_in_bytes: size::BIGINT, record_count: 1::BIGINT,
+                 equality_ids: [CASE WHEN filename LIKE '%game.parquet' THEN 1 ELSE 2 END],
+                 referenced_data_file: NULL::VARCHAR, content_offset: NULL::BIGINT, content_size_in_bytes: NULL::BIGINT}
+                ORDER BY filename)
+    FROM read_blob('${__TEST_DIR__}/*.parquet')
+);
+
+query
+SELECT hero FROM iceberg_scan_tasks([struct_update(getvariable('draft'), delete_files := getvariable('bans')[2:2])])
+ORDER BY hero;
+----
+hero
+Pudge
+Slark
+
+query
+SELECT hero FROM iceberg_scan_tasks([struct_update(getvariable('draft'), delete_files := getvariable('bans'))])
+ORDER BY hero;
+----
+hero

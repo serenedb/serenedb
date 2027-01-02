@@ -5,13 +5,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from inline_grammar import KEYWORDS, keyword_rule, parse_peg_grammar
+from inline_grammar import KEYWORDS, PEGTokenType, keyword_rule, parse_peg_grammar
 from grammar_types import (
     load_grammar_types,
+    load_grammar_types_yaml,
     load_matcher_rule_overrides,
     load_rule_name_list,
     load_shared_transforms,
 )
+from node_rules import NodeRules, load_nodes
 from transformer_plan import (
     ChoiceNode,
     LiteralNode,
@@ -120,7 +122,7 @@ def cpp_constant(cpp_type, constant):
 
 class TransformGenerator:
     def __init__(
-        self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies, shared_transforms
+        self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies, shared_transforms, nodes
     ):
         self.rules = rules
         self.keyword_rules = keyword_rules
@@ -129,15 +131,19 @@ class TransformGenerator:
         self.matcher_overrides = matcher_overrides
         self.bodies = bodies
         self.shared_transforms = shared_transforms
-        self.asts = {
-            rule_name: tokens_to_ast(rule.tokens)
-            for rule_name, rule in rules.items()
-            if rule_name not in matcher_overrides and rule_name not in excluded_rules
-        }
+        self.asts = self.parse_rules(lambda token: token.type != PEGTokenType.NAME)
         self.syntax_only_rules = self.collect_syntax_only_rules()
+        self.node_rules = NodeRules(self, self.parse_rules(), nodes)
         self.forwarding_choice_rules = set()
         self.functions = []
         self.transforms = {}
+
+    def parse_rules(self, takes_token=lambda token: True):
+        return {
+            rule_name: tokens_to_ast(list(filter(takes_token, rule.tokens)))
+            for rule_name, rule in self.rules.items()
+            if rule_name not in self.matcher_overrides and rule_name not in self.excluded_rules
+        }
 
     def collect_syntax_only_rules(self):
         result = self.excluded_rules - self.rule_types.keys()
@@ -194,12 +200,11 @@ class TransformGenerator:
         if rule_name not in self.rule_types:
             raise UnsupportedRule("has no return type in grammar_types.yml")
         cpp_type = self.rule_types[rule_name].cpp_type
-        constant = self.rule_types[rule_name].constant
         body = self.bodies.get(rule_name)
-        if constant is not None:
+        if self.rule_types[rule_name].constant is not None:
             if body:
                 raise UnsupportedRule("has both a constant and a hand-written transform")
-            return self.generate_without_values(rule_name, ast, cpp_constant(cpp_type, constant))
+            return self.generate_without_values(rule_name, ast, self.constant_text(rule_name))
         if body and body.takes_nothing():
             return self.generate_without_values(rule_name, ast, f"{body.function}(transformer)")
         if isinstance(ast, ChoiceNode):
@@ -208,7 +213,13 @@ class TransformGenerator:
             return body.function
         if isinstance(ast, LiteralNode) and cpp_type == "std::string" and not body:
             return self.add_function(rule_name, "ParseResult &", [f'return "{ast.text}";'])
+        if not body and self.node_rules.fills(rule_name):
+            return self.add_function(rule_name, "ParseResult &parse_result", self.node_rules.fill(rule_name))
         return self.generate_sequence(rule_name, ast, body)
+
+    def constant_text(self, rule_name):
+        info = self.rule_types[rule_name]
+        return cpp_constant(info.cpp_type, info.constant)
 
     def generate_without_values(self, rule_name, ast, result):
         if not is_syntax_only_rule_body(ast, self.syntax_only_rules):
@@ -359,10 +370,13 @@ class TransformGenerator:
         )
         return (
             f"{GENERATED_HEADER}\n"
-            '#include "server/parser/peg/transformer/transformer.hpp"\n'
-            '#include "server/parser/expression/star.hpp"\n'
-            '#include "server/parser/expression/columnref.hpp"\n\n'
-            "namespace duckdb {\n\nnamespace {\n\n" + "\n".join(self.functions) + "\n} // namespace\n\n"
+            + self.node_rules.includes(
+                "server/parser/expression/columnref.hpp",
+                "server/parser/expression/star.hpp",
+                "server/parser/peg/transformer/fill.hpp",
+                "server/parser/peg/transformer/transformer.hpp",
+            )
+            + "\nnamespace duckdb {\n\nnamespace {\n\n" + "\n".join(self.functions) + "\n} // namespace\n\n"
             "std::span<const GeneratedRuleTransform> PEGTransformerFactory::GeneratedTransforms() {\n"
             "\tstatic const GeneratedRuleTransform result[] = {\n" + entries + "\t};\n\treturn result;\n}\n\n"
             "} // namespace duckdb\n"
@@ -406,6 +420,7 @@ def main():
     args = codegen_args("Generate the transform of every grammar rule.")
     peg_dir = Path(args.root, PEG)
     grammar_types_file = Path(__file__).resolve().parent / "grammar_types.yml"
+    headers = {str(path.relative_to(args.root)): path.read_text() for path in Path(args.root, "server/parser").rglob("*.hpp")}
     rule_types, excluded_rules = load_grammar_types(grammar_types_file)
     matcher_overrides = load_matcher_rule_overrides(grammar_types_file)
     generator = TransformGenerator(
@@ -416,6 +431,7 @@ def main():
         matcher_overrides,
         load_hand_written_bodies(sorted((peg_dir / "transformer").glob("*.cpp"))),
         load_shared_transforms(grammar_types_file),
+        load_nodes(load_grammar_types_yaml(grammar_types_file), headers),
     )
     generator.generate()
     collapsible_rules = load_rule_name_list(grammar_types_file, "collapsible_rules", generator.transforms)
@@ -425,6 +441,7 @@ def main():
         "transformer/generated.cpp": generator.source(
             generator.collapsible_choice_rules().union(collapsible_rules)
         ),
+        "transformer/to_string.cpp": generator.node_rules.source(GENERATED_HEADER),
         "compiled_grammar_overrides.gen.inc": matcher_rule_override_lines(matcher_overrides),
         "matcher/factory_packrat.gen.inc": packrat_memoized_rule_lines(packrat_rules),
     }

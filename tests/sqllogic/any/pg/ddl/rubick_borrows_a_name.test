@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE loot (hero text, gold integer);
+
+statement ok
+CREATE TABLE draft(pick loot);
+
+statement count 4
+INSERT INTO draft VALUES
+    (ROW('Pudge', 322)::loot), (ROW('Rubick', 20)::loot),
+    (ROW('Pudge', 1)::loot), (ROW('Riki', 10)::loot);
+
+statement ok
+CREATE VIEW farm AS
+SELECT (pick::loot).hero AS picker, sum((pick).gold) AS total
+FROM draft
+GROUP BY (pick::loot).hero
+ORDER BY (pick::loot).hero DESC
+LIMIT 2;
+
+query
+SELECT picker, total FROM farm ORDER BY picker;
+----
+picker	total
+Riki	10
+Rubick	20
+
+statement ok
+ALTER TABLE draft RENAME COLUMN pick TO captain;
+
+statement ok
+ALTER TABLE draft ADD COLUMN pick loot;
+
+statement count 1
+INSERT INTO draft VALUES (ROW('Zeus', 100)::loot, ROW('Pudge', 0)::loot);
+
+query
+SELECT picker, total FROM farm ORDER BY picker;
+----
+picker	total
+Rubick	20
+Zeus	100
+
+statement ok
+DROP VIEW farm;
+
+statement ok
+DROP TABLE draft;
+
+statement ok
+DROP TABLE loot;

@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE wallets(hero TEXT, team INT, gold INT);
+
+statement ok
+INSERT INTO wallets VALUES
+    ('Pudge', 1, 319), ('Rubick', 1, 320), ('Riki', 2, 58),
+    ('Chinchopa', 2, 107), ('Chen', 3, 0), ('Axe', 4, 10);
+
+statement ok
+CREATE TABLE bounties(team INT, prize INT);
+
+statement ok
+INSERT INTO bounties VALUES (1, 100), (1, 322), (2, 100), (2, NULL), (3, NULL);
+
+query
+SELECT hero
+FROM wallets w
+WHERE (SELECT max(b.prize)::FLOAT8 - w.gold FROM bounties b WHERE b.team = w.team)
+      IN (0, 1, 3, 7, 13, 42, 69, 322)
+ORDER BY hero;
+----
+hero
+Pudge
+Riki
+
+query
+SELECT hero
+FROM wallets w
+WHERE (SELECT max(b.prize)::FLOAT8 - w.gold FROM bounties b WHERE b.team = w.team
+       HAVING count(b.prize) >= 2)
+      NOT IN (0, 1, 3, 7, 13, 42, 69, 322)
+ORDER BY hero;
+----
+hero
+Rubick

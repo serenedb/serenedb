@@ -21,7 +21,6 @@ reference/sql/statements/update.md copied
 reference/sql/types/map.md copied
 reference/sql/types/numeric.md copied
 reference/sql/types/text.md copied
-reference/sql/types/variant.md copied
 reference/system-catalogs/sdb-functions.md copied
 https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains dropped
 https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped

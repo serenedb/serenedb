@@ -1,0 +1,26 @@
+query
+WITH poofs AS (
+    SELECT tick, tick % 3 AS clone, tick = 1 OR tick >= 4096 AS landed
+    FROM range(4100) AS replay(tick)
+    ORDER BY tick
+)
+SELECT tick,
+       count(DISTINCT clone) FILTER (WHERE landed) OVER (
+           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+       ) AS clones_so_far,
+       count(DISTINCT clone) FILTER (WHERE landed) OVER (
+           ORDER BY tick ROWS BETWEEN CURRENT ROW AND (3 - tick % 4) FOLLOWING
+       ) AS clones_left_in_burst
+FROM poofs
+QUALIFY tick IN (0, 1, 2048) OR tick >= 4095
+ORDER BY tick;
+----
+tick	clones_so_far	clones_left_in_burst
+0	0	1
+1	1	1
+2048	1	0
+4095	1	0
+4096	1	3
+4097	2	3
+4098	3	2
+4099	3	1

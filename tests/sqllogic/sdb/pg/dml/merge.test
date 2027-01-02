@@ -183,7 +183,7 @@ INSERT INTO merge_ret (id, a, b) VALUES (1, 'x', 'y'), (2, 'p', 'q');
 query
 MERGE INTO merge_ret AS d USING (VALUES (1, 'x2', 'y2')) s(id, a, b) ON d.id = s.id
 WHEN MATCHED THEN UPDATE SET a = s.a, b = s.b
-RETURNING merge_action, *;
+RETURNING merge_action, d.*;
 ----
 merge_action	id	a	b	ab	ba
 UPDATE	1	x2	y2	x2+y2	y2+x2

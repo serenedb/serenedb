@@ -29,8 +29,7 @@ PEGTransformerFactory::TransformMergeIntoStatement(
   JoinQualifier join_qualifier,
   std::vector<std::pair<MergeActionCondition, std::unique_ptr<MergeIntoAction>>>
     merge_match,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
-    returning_clause) {
+  std::optional<ReturningClause> returning_clause) {
   auto result = std::make_unique<MergeIntoStatement>();
   auto& node = *result->node;
   if (with_clause) {
@@ -65,7 +64,7 @@ PEGTransformerFactory::TransformMergeIntoStatement(
     node.actions[action_condition].push_back(std::move(action));
   }
   if (returning_clause) {
-    node.returning_list = std::move(*returning_clause);
+    node.SetReturning(std::move(*returning_clause));
   }
   return std::move(result);
 }

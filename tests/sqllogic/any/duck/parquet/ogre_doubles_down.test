@@ -1,0 +1,50 @@
+control substitution on
+
+statement count 3
+COPY (SELECT hero, swing::SMALLINT AS mmr FROM (VALUES
+    ('Ogre', -322), ('Pudge', 322), ('Riki', NULL)) AS t(hero, swing))
+TO '${__TEST_DIR__}/bets_old.parquet' (FORMAT parquet);
+
+statement count 2
+COPY (SELECT swing::BIGINT AS mmr, hero FROM (VALUES
+    ('Chinchopa', 0), ('Techies', -65536)) AS t(hero, swing))
+TO '${__TEST_DIR__}/bets_new.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW bets AS SELECT * FROM read_parquet('${__TEST_DIR__}/bets_*.parquet', union_by_name := true);
+
+query
+SELECT hero, mmr FROM bets WHERE mmr < abs(mmr) ORDER BY hero;
+----
+hero	mmr
+Ogre	-322
+Techies	-65536
+
+query
+SELECT hero FROM bets WHERE CASE WHEN mmr IS NULL THEN 0 ELSE abs(mmr) END = 322 ORDER BY hero;
+----
+hero
+Ogre
+Pudge
+
+query
+SELECT hero, mmr FROM bets WHERE mmr NOT IN (0, 322) ORDER BY hero;
+----
+hero	mmr
+Ogre	-322
+Techies	-65536
+
+query
+SELECT hero FROM bets WHERE mmr IN (322, -mmr) ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+query
+SELECT hero FROM bets WHERE CASE WHEN mmr IS NULL THEN true ELSE mmr < 0 END ORDER BY hero;
+----
+hero
+Ogre
+Riki
+Techies

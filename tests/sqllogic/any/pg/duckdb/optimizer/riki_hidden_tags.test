@@ -1,0 +1,17 @@
+statement ok
+CREATE TABLE nameplates(slot INT, hero TEXT);
+
+statement count 3
+INSERT INTO nameplates VALUES (1, 'Riki'), (2, 'Rubick'), (3, NULL);
+
+query
+SELECT slot, replace(hero, 'Ri', 'Ri') AS visible,
+       replace(hero, CASE WHEN false THEN hero END, '') AS hidden_tag,
+       replace(hero, 'Ri', CASE WHEN false THEN hero END) AS hidden_name,
+       hero || CASE WHEN false THEN hero END AS hidden_suffix
+FROM nameplates ORDER BY slot;
+----
+slot	visible	hidden_tag	hidden_name	hidden_suffix
+1	Riki	NULL	NULL	NULL
+2	Rubick	NULL	NULL	NULL
+3	NULL	NULL	NULL	NULL

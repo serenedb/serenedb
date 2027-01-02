@@ -130,6 +130,11 @@ class FunctionExpression : public ParsedExpression {
   bool& IsOperatorMutable() noexcept { return is_operator; }
   bool IsFromKeyword() const noexcept { return from_keyword; }
   bool& FromKeywordMutable() noexcept { return from_keyword; }
+  static bool NamesHypotheticalSet(std::string_view name);
+  bool IsHypotheticalSet() const {
+    return order_bys && !order_bys->orders.empty() &&
+           NamesHypotheticalSet(qualified_name.name);
+  }
   bool IsBuiltin() const noexcept {
     return reference.builtin != sdb::catalog::Kind::None;
   }

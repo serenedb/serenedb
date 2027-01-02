@@ -1,0 +1,33 @@
+onlyif serenedb
+statement ok
+SET threads = 4;
+
+query
+WITH RECURSIVE radiant(creep, wave) AS (
+    SELECT i, 0 FROM generate_series(1, 8193) AS creeps(i)
+    UNION ALL
+    SELECT creep, wave + 1 FROM radiant
+    WHERE wave < 3 AND creep % (wave + 2) = 0
+), dire(creep, wave) AS (
+    SELECT 0::BIGINT, 0
+    UNION
+    SELECT creep * 8 + i, wave + 1
+    FROM dire CROSS JOIN generate_series(0, 8) AS spawns(i)
+    WHERE wave < 4
+)
+SELECT coalesce(r.wave, d.wave) AS wave,
+       count(r.creep) AS radiant_creeps, count(d.creep) AS dire_creeps,
+       count(*) FILTER (WHERE r.creep IS NOT NULL AND d.creep IS NOT NULL) AS clashes
+FROM radiant r FULL JOIN dire d ON r.wave = d.wave AND r.creep = d.creep
+GROUP BY coalesce(r.wave, d.wave) ORDER BY wave;
+----
+wave	radiant_creeps	dire_creeps	clashes
+0	8193	1	0
+1	4096	9	4
+2	1365	73	12
+3	682	585	48
+4	0	4681	0
+
+onlyif serenedb
+statement ok
+RESET threads;

@@ -84,8 +84,8 @@ struct ICUTimeBucket : public ICUDateFunc {
     auto truncated_origin = GetTimeUnsafe(calendar, tmp_micros);
 
     int32_t ts_months = NumericCast<int64_t, int32_t>(
-      Subtract(calendar, DatePartSpecifier::MONTH, truncated_origin,
-               truncated_ts));  // NOLINT
+      SubtractTruncated(calendar, DatePartSpecifier::MONTH, truncated_origin,
+                        truncated_ts));  // NOLINT
     auto result_months =
       (ts_months / bucket_width_months) * bucket_width_months;
     if (result_months < std::numeric_limits<int32_t>::min() ||

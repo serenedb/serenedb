@@ -47,7 +47,12 @@ physical_plan	<REGEX>:.*constant_or_null\(true, m, 0\).*
 query
 EXPLAIN SELECT g, min(x) AS m FROM t GROUP BY ROLLUP (g) HAVING m >= 0;
 ----
-physical_plan	<REGEX>:.*m >= 0.*
+physical_plan	<REGEX>:.*constant_or_null\(true, m, 0\).*
+
+query
+EXPLAIN SELECT g, min(x) AS m FROM t GROUP BY ROLLUP (g) HAVING m > 20000;
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
 
 query
 SELECT count(*) FROM (SELECT g, min(x) AS m FROM t GROUP BY g HAVING m > 20000) sub;

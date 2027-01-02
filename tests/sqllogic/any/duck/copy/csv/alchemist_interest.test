@@ -1,0 +1,25 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'Alchemist' AS hero, 70000 AS kills, 3000000000 AS coins,
+             4000000000 AS wards, '18446744073709551616' AS damage,
+             '18446744073709551617' AS debt, '18446744073709551618' AS bounty,
+             '18446744073709551619' AS worth, 128 AS rate)
+TO '${__TEST_DIR__}/bank.csv' (FORMAT csv, HEADER);
+
+statement count 1
+COPY (SELECT 'Pudge' AS hero, 9 AS kills, 7 AS coins,
+             322 AS wards, 8 AS damage, 300 AS debt, 60000 AS bounty,
+             4000000001 AS worth, 4 AS rate)
+TO '${__TEST_DIR__}/boots.csv' (FORMAT csv, HEADER);
+
+query
+SELECT hero, kills, coins, wards, damage, debt, bounty, worth, rate
+FROM read_csv(['${__TEST_DIR__}/bank.csv', '${__TEST_DIR__}/boots.csv'],
+              header := true,
+              auto_type_candidates := ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT'])
+ORDER BY hero;
+----
+hero	kills	coins	wards	damage	debt	bounty	worth	rate
+Alchemist	70000	3000000000	4000000000	18446744073709551616	18446744073709551617	18446744073709551618	18446744073709551619	128
+Pudge	9	7	322	8	300	60000	4000000001	4

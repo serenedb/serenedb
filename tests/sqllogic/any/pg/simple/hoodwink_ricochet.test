@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE treeline(origin int, target int, tower text);
+
+statement ok
+INSERT INTO treeline VALUES (1, 2, 'mid'), (2, 3, 'mid'), (3, 4, 'mid');
+
+statement ok
+CREATE TABLE fog(origin int, target int, tower text);
+
+statement ok
+INSERT INTO fog VALUES (1, 2, 'mid'), (2, 3, 'top'), (3, 4, 'mid'), (3, 9, 'top');
+
+query
+WITH RECURSIVE acorns(hero, hop, target, tower) AS (
+    VALUES ('Hoodwink'::text, 0, 1, 'fountain'::text), ('Rubick', 0, 2, 'base')
+    UNION ALL
+    SELECT a.hero, a.hop + 1, path.target, path.tower
+    FROM acorns a
+    JOIN (
+        SELECT * FROM treeline
+        UNION ALL
+        SELECT * FROM fog
+        EXCEPT
+        SELECT 3, 9, 'top'
+    ) path ON a.target = path.origin
+    WHERE a.hop < 3
+)
+SELECT hop, count(*) AS hits, sum(target) AS targets
+FROM acorns WHERE hero = 'Hoodwink'
+GROUP BY hop ORDER BY hop;
+----
+hop	hits	targets
+0	1	1
+1	1	2
+2	2	6
+3	2	8
+
+statement ok
+DROP TABLE treeline, fog;

@@ -1,0 +1,68 @@
+statement ok
+CREATE TYPE grove AS (x integer, y integer);
+
+statement ok
+CREATE TABLE sprout_sites (side varchar(12), spot grove, PRIMARY KEY (side, spot));
+
+statement ok
+CREATE TABLE treants (id serial PRIMARY KEY, side varchar(12), origin grove);
+
+statement ok
+ALTER TABLE treants ADD CONSTRAINT from_sprout
+  FOREIGN KEY (side, origin) REFERENCES sprout_sites DEFERRABLE INITIALLY DEFERRED;
+
+statement ok
+ALTER TABLE sprout_sites RENAME COLUMN spot TO clearing;
+
+statement ok
+ALTER TABLE treants RENAME COLUMN origin TO roots;
+
+query
+SELECT pg_get_constraintdef(oid) AS rule, conindid = 'sprout_sites_pkey'::regclass AS parent_key,
+       conpfeqop[1] AS side_eq, conpfeqop = conppeqop AND conpfeqop = conffeqop AS same_operators
+FROM pg_constraint WHERE conrelid = 'treants'::regclass AND conname = 'from_sprout';
+----
+rule	parent_key	side_eq	same_operators
+FOREIGN KEY (side, roots) REFERENCES sprout_sites(side, clearing) DEFERRABLE INITIALLY DEFERRED	t	98	t
+
+statement ok
+CREATE SEQUENCE reserve_treant_ids OWNED BY treants.id;
+
+query
+SELECT pg_get_serial_sequence('treants', 'id') IN ('public.treants_id_seq', 'public.reserve_treant_ids') AS owned,
+       pg_get_serial_sequence('treants_pkey', 'id') AS index_sequence;
+----
+owned	index_sequence
+t	NULL
+
+statement ok
+BEGIN;
+
+statement count 2
+INSERT INTO treants (side, roots) VALUES
+  ('Radiant', ROW(7, 9)::grove), ('Dire', ROW(9, 7)::grove);
+
+statement count 2
+INSERT INTO sprout_sites VALUES ('Dire', ROW(9, 7)::grove), ('Radiant', ROW(7, 9)::grove);
+
+statement ok
+SET CONSTRAINTS from_sprout IMMEDIATE;
+
+statement ok
+COMMIT;
+
+statement error insert or update on table "treants" violates foreign key constraint "from_sprout"
+UPDATE treants SET roots = ROW(9, 7)::grove WHERE side = 'Radiant';
+
+query
+SELECT side, (roots).x AS x, (roots).y AS y FROM treants ORDER BY side;
+----
+side	x	y
+Dire	9	7
+Radiant	7	9
+
+statement ok
+DROP TABLE treants, sprout_sites;
+
+statement ok
+DROP TYPE grove;

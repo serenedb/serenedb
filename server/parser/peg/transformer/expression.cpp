@@ -418,6 +418,8 @@ PEGTransformerFactory::TransformFunctionExpression(
   if (filter_clause) {
     filter_expr = std::move(*filter_clause);
   }
+  const bool hypothetical_set =
+    builtin && FunctionExpression::NamesHypotheticalSet(name);
   if (within_group_clause) {
     if (distinct) {
       THROW_SQL_ERROR(
@@ -430,7 +432,7 @@ PEGTransformerFactory::TransformFunctionExpression(
         ERR_MSG("Cannot use multiple ORDER BY statements with WITHIN GROUP"));
     }
     orders = std::move(*within_group_clause);
-    if (orders.size() != 1) {
+    if (orders.size() != 1 && !hypothetical_set) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
         ERR_MSG("Cannot use multiple ORDER BY clauses with WITHIN GROUP"));
@@ -528,7 +530,7 @@ PEGTransformerFactory::TransformFunctionExpression(
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                         ERR_MSG("Wrong number of arguments for MODE"));
       }
-    } else {
+    } else if (!hypothetical_set) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("Unknown ordered aggregate \"",
                               name.GetIdentifierName(), "\"."));
@@ -1552,6 +1554,14 @@ PEGTransformerFactory::TransformAtTimeZoneExpression(
   return expr;
 }
 
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAtLocalTail(
+  PEGTransformer& transformer) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(ConstantExpression::String("TimeZone"));
+  return FunctionExpression::Builtin(Identifier{"current_setting"},
+                                     std::move(arguments));
+}
+
 static std::unique_ptr<ParsedExpression> TransformPrefixOperators(
   PEGTransformer& transformer, ParseResult& parse_result,
   bool locate_operators) {
@@ -2042,7 +2052,7 @@ PEGTransformerFactory::TransformWindowFrameContents(
     for (auto& order : result->OrderByMutable()) {
       if (order.expression->GetExpressionType() == ExpressionType::STAR) {
         auto& star = downCast<StarExpression>(*order.expression);
-        if (!star.Expression()) {
+        if (!star.Expression() && !StarExpression::IsRow(star)) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG("Cannot ORDER BY ALL in a window expression"));

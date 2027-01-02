@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE pudge (hook int);
+
+statement ok
+CREATE TABLE rubick (hook int);
+
+statement ok
+SET debug_verification = true;
+
+query
+SELECT a.relname AS thief, b.relname AS caster
+FROM pg_class a JOIN pg_class b ON a.relnamespace = b.relnamespace
+WHERE a.relname = 'rubick' AND b.relname = 'pudge';
+----
+thief	caster
+rubick	pudge
+
+query
+SELECT a.table_name AS thief, b.table_name AS caster
+FROM sdb_tables() a JOIN sdb_tables() b USING (database_name, schema_name)
+WHERE a.database_name = current_database() AND b.database_name = current_database()
+  AND a.table_name = 'rubick' AND b.table_name = 'pudge';
+----
+thief	caster
+rubick	pudge
+
+query
+SELECT count(*) > 0 AS found
+FROM sdb_docs.docs a JOIN sdb_docs.docs b USING (path)
+WHERE lower(a.path) = 'reference/limits.md' AND starts_with(b.path, 'reference/');
+----
+found
+t
+
+query
+SELECT (SELECT count(*) FROM sdb_docs.search('create table', 2)) AS spells,
+       (SELECT count(*) FROM sdb_docs.search('create index', 1)) AS stolen;
+----
+spells	stolen
+2	1
+
+query
+SELECT hero
+FROM unnest(ARRAY['Pudge', 'Rubick']) AS picks(hero)
+JOIN unnest(ARRAY['Pudge', 'Meepo']) AS bans(hero) USING (hero);
+----
+hero
+Pudge
+
+query
+SELECT slot
+FROM unnest(ARRAY[1, 2, 4]::INT[]) AS picks(slot)
+JOIN unnest(ARRAY[2, 3]::BIGINT[]) AS bans(slot) USING (slot);
+----
+slot
+2
+
+statement ok
+RESET debug_verification;

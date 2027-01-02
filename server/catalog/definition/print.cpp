@@ -441,6 +441,7 @@ std::string TableText(const Printer& printer, const Object& object,
     info.options.emplace(name, OptionValue(value));
   }
   info.tablespace = TablespaceOf(printer.View(), table.tablespace);
+  info.on_commit = table.on_commit;
   return TextOf(info);
 }
 

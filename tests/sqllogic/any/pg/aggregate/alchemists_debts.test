@@ -1,0 +1,13 @@
+query
+WITH ledger(hero, gold) AS (
+    VALUES ('Alchemist', '-9223372036854775808'::numeric(38,0)),
+           ('Bounty Hunter', '-9223372036854775808'::numeric(38,0)),
+           ('Bounty Hunter', -1), ('Riki', NULL),
+           ('Rubick', '-9223372036854775808'::numeric(38,0)), ('Rubick', -2)
+)
+SELECT hero, sum(gold) AS balance FROM ledger
+GROUP BY hero HAVING sum(gold) > '-9223372036854775809'::numeric(38,0)
+ORDER BY hero;
+----
+hero	balance
+Alchemist	-9223372036854775808

@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/recursive_cte.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -34,9 +36,30 @@
 #include "server/planner/operator/cteref.hpp"
 
 namespace duckdb {
+namespace {
+
+bool HasEqualityCollation(ClientContext& context, const LogicalType& type) {
+  std::unique_ptr<Expression> value =
+    std::make_unique<BoundReferenceExpression>(type, 0);
+  return ExpressionBinder::PushCollation(context, value, type,
+                                         CollationType::EQUALITY_COLLATIONS);
+}
+
+}  // namespace
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
   D_ASSERT(op.children.size() == 2);
+
+  if (!op.union_all && op.key_targets.empty() &&
+      absl::c_any_of(op.types, [&](const LogicalType& type) {
+        return HasEqualityCollation(context, type);
+      })) {
+    op.key_targets.reserve(op.types.size());
+    for (idx_t i = 0; i < op.types.size(); i++) {
+      op.key_targets.push_back(
+        std::make_unique<BoundReferenceExpression>(op.types[i], i));
+    }
+  }
 
   // Create the working_table that the PhysicalRecursiveCTE will use for
   // evaluation.

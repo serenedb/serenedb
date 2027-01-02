@@ -548,7 +548,7 @@ ORDER BY BM25(offsets_test_idx.tableoid) DESC, id LIMIT 3;
 QUERY PLAN
 PROJECTION (est=1) Projections: id, bo, pos
   TOP_N (est=1) Top: 3; Order By: sdb_inverted_index_score DESC, id ASC
-    IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score >= ?); Score: bm25(k1=1.2, b=0.75); Offsets: body; Projections: id, sdb_inverted_index_offsets$body, sdb_inverted_index_score
+    IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score >= ?); Score: bm25(k1=1.2, b=0.75); Offsets: body; Projections: id, sdb_inverted_index_score, sdb_inverted_index_offsets$body
       Index Filter:
         Term {Field: body(string); Value: fox}
 
@@ -564,7 +564,7 @@ ORDER BY BM25(offsets_test_idx.tableoid) DESC LIMIT 3;
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: id, bo, pos
-  IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Offsets: body; Projections: id, sdb_inverted_index_offsets$body, sdb_inverted_index_score
+  IRESEARCH_SCAN (est=1) Index: offsets_test_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Top: 3; Offsets: body; Projections: id, sdb_inverted_index_score, sdb_inverted_index_offsets$body
     Index Filter:
       Term {Field: body(string); Value: fox}
 

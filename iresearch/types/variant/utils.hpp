@@ -33,39 +33,7 @@ struct VariantUtils {
                               std::span<const VariantNestedData> nested_data,
                               const ValidityMask& validity,
                               SelectionVector& result, ValidityMask& found);
-  template<typename OTHER>
-  static void CollectNestedData(const UnifiedVariantVectorData& variant,
-                                VariantLogicalType expected_type,
-                                const SelectionVector& rows,
-                                const SelectionVector& values, idx_t count,
-                                std::span<VariantNestedData> nested_data,
-                                ValidityMask& validity, OTHER&& other) {
-    for (idx_t i = 0; i < count; i++) {
-      if (!validity.RowIsValid(i)) {
-        continue;
-      }
-      const PlainVariantNode node(variant, rows.get_index(i), values[i]);
-      const auto type_id = node.GetTypeId();
-      if (type_id == expected_type) {
-        nested_data[i] = node.GetNestedData();
-        continue;
-      }
-      validity.SetInvalid(i);
-      if (type_id != VariantLogicalType::VARIANT_NULL) {
-        other(i);
-      }
-    }
-  }
   static Value ConvertVariantToValue(PlainVariantNode variant);
-  //! The index will later be remapped to the sorted idx (see
-  //! FinalizeVariantKeys)
-  static uint32_t GetOrCreateIndex(OrderedOwningStringMap<uint32_t>& dictionary,
-                                   const string_t& key) {
-    return dictionary.emplace({key, dictionary.size()}).first->second;
-  }
-  static void FinalizeVariantKeys(Vector& variant,
-                                  OrderedOwningStringMap<uint32_t>& dictionary,
-                                  SelectionVector& sel, idx_t sel_size);
   static void VariantExtract(const Vector& input,
                              std::span<const VariantPathComponent> components,
                              Vector& result, idx_t count);

@@ -247,8 +247,7 @@ class PhysicalPlanGenerator {
                                                 PrunedJoinProjection info);
   PhysicalOperator& ExtractAggregateExpressions(
     PhysicalOperator& child, std::span<std::unique_ptr<Expression>> expressions,
-    std::span<std::unique_ptr<Expression>> groups,
-    optional_ptr<std::vector<GroupingSet>> grouping_sets);
+    std::span<std::unique_ptr<Expression>> groups);
 
  private:
   ClientContext& context;

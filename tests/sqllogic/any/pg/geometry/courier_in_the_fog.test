@@ -1,0 +1,17 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH pings(hero, pos) AS (
+    VALUES ('Pudge', 'POINT ZM (NaN NaN 12 NaN)'::geometry),
+           ('Riki', 'POINT ZM (NaN NaN NaN 322)'::geometry),
+           ('Rubick', 'POINT ZM EMPTY'::geometry)
+)
+SELECT hero, ST_IsEmpty(pos) AS lost, ST_Z(pos) AS altitude, ST_M(pos) AS tick
+FROM pings ORDER BY hero;
+----
+hero	lost	altitude	tick
+Pudge	f	12	NaN
+Riki	f	NaN	322
+Rubick	t	NULL	NULL

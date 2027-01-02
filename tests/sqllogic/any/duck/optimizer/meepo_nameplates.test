@@ -1,0 +1,21 @@
+statement ok
+CREATE TABLE clones(slot INT, hero TEXT);
+
+statement ok
+INSERT INTO clones VALUES
+    (1, 'Meepo1'), (2, 'Meepo'), (3, 'Meepo🪓'), (4, 'Meepo10'), (5, NULL), (6, 'Pudge');
+
+query
+SELECT slot, hero FROM clones
+WHERE hero[1:-2] = 'Meepo' ORDER BY slot;
+----
+slot	hero
+1	Meepo1
+3	Meepo🪓
+
+query
+SELECT slot, hero FROM clones
+WHERE 'Meepo' = hero[1:-3] ORDER BY slot;
+----
+slot	hero
+4	Meepo10

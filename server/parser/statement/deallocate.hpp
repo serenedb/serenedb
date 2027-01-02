@@ -20,13 +20,9 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
-#include <utility>
 
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/types/name/quoting.hpp"
 #include "server/parser/statement/statement_of.hpp"
 
 namespace duckdb {
@@ -35,12 +31,7 @@ class DeallocateStatement final
   : public StatementOf<DeallocateStatement,
                        StatementType::DEALLOCATE_STATEMENT> {
  public:
-  explicit DeallocateStatement(Identifier name) : name{std::move(name)} {}
-
-  std::string ToString() const final {
-    return absl::StrCat(
-      "DEALLOCATE ", name.empty() ? "ALL" : SQLIdentifier::ToString(name), ";");
-  }
+  std::string ToString() const final;
 
   Identifier name;
 };

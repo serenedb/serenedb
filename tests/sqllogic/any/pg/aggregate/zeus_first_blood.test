@@ -1,0 +1,25 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '32MiB';
+
+query
+SELECT count(*) AS winners, sum(gold) AS purse, min(first_hit) AS earliest,
+       max(first_hit) AS latest, max(player) AS last_slot
+FROM (
+    SELECT i % 450000 AS player,
+           sum(CASE WHEN i % 50 = 0 THEN 100 WHEN i % 50 <= 3 THEN 1 ELSE 0 END) AS gold,
+           min(CASE WHEN i >= 450000 THEN TIME '00:01'
+                    WHEN i % 100 = 0 THEN TIME '00:02'
+                    ELSE TIME '00:03' END) AS first_hit
+    FROM generate_series(0, 450499) AS thunderbolts(i)
+    GROUP BY player
+    ORDER BY gold DESC, first_hit, player
+    LIMIT 350
+) AS leaderboard;
+----
+winners	purse	earliest	latest	last_slot
+350	36000	00:01:00	00:02:00	34400

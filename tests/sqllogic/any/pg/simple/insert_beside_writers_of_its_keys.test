@@ -1,0 +1,77 @@
+# a part of a statement may insert a key that another part frees
+statement ok
+CREATE TABLE ibw (k INT PRIMARY KEY, v TEXT);
+
+
+statement ok
+INSERT INTO ibw VALUES (1, 'old'), (2, 'other');
+
+
+statement count 1
+WITH i AS (INSERT INTO ibw VALUES (1, 'new') RETURNING k) DELETE FROM ibw WHERE k = 1;
+
+
+query
+SELECT * FROM ibw ORDER BY k;
+----
+k	v
+1	new
+2	other
+
+
+statement count 1
+WITH i AS (INSERT INTO ibw VALUES (1, 'newer')) UPDATE ibw SET k = 3 WHERE k = 1;
+
+
+query
+SELECT * FROM ibw ORDER BY k;
+----
+k	v
+1	newer
+2	other
+3	new
+
+
+statement count 2
+WITH i AS (INSERT INTO ibw SELECT k, 'again' FROM ibw WHERE k < 3) MERGE INTO ibw t USING (VALUES (1), (2)) AS s(k) ON t.k = s.k WHEN MATCHED THEN DELETE;
+
+
+query
+WITH i AS (INSERT INTO ibw VALUES (3, 'last')), d AS (DELETE FROM ibw WHERE k = 3 RETURNING k, v) SELECT * FROM d;
+----
+k	v
+3	new
+
+
+query
+SELECT * FROM ibw ORDER BY k;
+----
+k	v
+1	again
+2	again
+3	last
+
+
+statement error (23505)
+WITH i AS (INSERT INTO ibw VALUES (1, 'twice')) UPDATE ibw SET v = 'kept' WHERE k = 1;
+
+
+statement error (23505)
+WITH i AS (INSERT INTO ibw VALUES (4, 'a'), (4, 'b')) DELETE FROM ibw WHERE k = 1;
+
+
+statement error (23505)
+WITH i AS (INSERT INTO ibw VALUES (2, 'twice')) DELETE FROM ibw WHERE k = 1;
+
+
+query
+SELECT * FROM ibw ORDER BY k;
+----
+k	v
+1	again
+2	again
+3	last
+
+
+statement ok
+DROP TABLE ibw;

@@ -42,7 +42,7 @@ ORDER BY
     l_returnflag,
     l_linestatus;
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q01.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q01.csv
 
 query rowsort
 SELECT sum(l_quantity) AS sum FROM lineitem WHERE l_shipdate <= CAST('1998-09-02' AS date)

@@ -1,0 +1,17 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'Riki,"NA","NA"\nBane,NA,NA\nLion,"Blink","Dust"\n'))
+TO '${__TEST_DIR__}/stash.csv' (FORMAT blob);
+
+query
+SELECT hero, inventory, backpack
+FROM read_csv('${__TEST_DIR__}/stash.csv', auto_detect = false, header = false,
+              columns = {'hero':'VARCHAR', 'inventory':'VARCHAR', 'backpack':'VARCHAR'},
+              nullstr = 'NA', allow_quoted_nulls = false, force_null = ['backpack'])
+ORDER BY hero;
+----
+hero	inventory	backpack
+Bane	NULL	NULL
+Lion	Blink	Dust
+Riki	NA	NULL

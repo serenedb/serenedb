@@ -1,0 +1,82 @@
+# Laravel, Hibernate and TypeORM write a precision into the types of the columns they create
+
+statement ok
+CREATE TABLE tp_times (
+  id INT PRIMARY KEY,
+  a time(0), b time(6) without time zone, c time(3) with time zone, d timetz(6), e "time"(3),
+  f timestamp(6) with time zone, g timestamptz(3), h timestamp(0) without time zone,
+  i interval(6), j interval second(3), k interval day to second(6), l interval hour to second(0), m interval minute to second(1),
+  n varbit(16), o bit varying(16));
+
+
+statement ok
+INSERT INTO tp_times VALUES (1,
+  '12:34:56', '12:34:56.789012', '12:34:56.789+02', '01:02:03.4+00', '23:59:59.999',
+  '2024-01-02 03:04:05.678901+00', '2024-01-02 03:04:05.678+00', '2024-01-02 03:04:05',
+  '1 day 02:03:04.5', '00:00:04.5', '1 day 02:03:04.25', '02:03:04', '00:03:04.5',
+  B'1010', B'11');
+
+
+query
+SELECT a, b, c, d, e FROM tp_times;
+----
+a	b	c	d	e
+12:34:56	12:34:56.789012	12:34:56.789+02	01:02:03.4+00	23:59:59.999
+
+
+query
+SELECT f AT TIME ZONE 'UTC' AS f, g AT TIME ZONE 'UTC' AS g, h, i, j, k, l, m, n, o FROM tp_times;
+----
+f	g	h	i	j	k	l	m	n	o
+2024-01-02 03:04:05.678901	2024-01-02 03:04:05.678	2024-01-02 03:04:05	1 day 02:03:04.5	00:00:04.5	1 day 02:03:04.25	02:03:04	00:03:04.5	1010	11
+
+
+query
+SELECT '03:04:05.5'::time(1) AS a, CAST('03:04:05.5+01' AS time(1) with time zone) AS b, '1 day 03:04:05.5'::interval(1) AS c, CAST('03:04:05.5' AS interval hour to second(2)) AS d, ARRAY['03:04:05.5'::time(2), NULL]::time(2)[] AS e, B'101'::varbit(3) AS f;
+----
+a	b	c	d	e	f
+03:04:05.5	03:04:05.5+01	1 day 03:04:05.5	03:04:05.5	{03:04:05.5,NULL}	101
+
+
+# The precision is a part of the type for ALTER TABLE, domains, functions and prepared statements as well
+statement ok
+ALTER TABLE tp_times ADD COLUMN p time(0), ADD COLUMN q interval(0);
+
+
+statement ok
+ALTER TABLE tp_times ALTER COLUMN a TYPE time(3);
+
+
+statement ok
+CREATE DOMAIN tp_hour AS time(0) CHECK (VALUE < '24:00:00');
+
+
+statement ok
+CREATE FUNCTION tp_later(t time(3), d interval(3)) RETURNS time(3) LANGUAGE sql AS 'SELECT t + d';
+
+
+query
+SELECT tp_later('10:00:00', '02:00:00') AS later, '10:00'::tp_hour AS hour, p IS NULL AND q IS NULL AS empty FROM tp_times;
+----
+later	hour	empty
+12:00:00	10:00:00	t
+
+
+statement error
+SELECT '03:04:05'::time(1, 2);
+
+
+statement error (42601)
+SELECT '1 year'::interval year(3);
+
+
+statement ok
+DROP FUNCTION tp_later;
+
+
+statement ok
+DROP DOMAIN tp_hour;
+
+
+statement ok
+DROP TABLE tp_times;

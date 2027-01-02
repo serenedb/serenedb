@@ -62,10 +62,22 @@ struct SearchInsertLocalState : duckdb::LocalSinkState {
   SearchInsertLocalState(duckdb::ClientContext& context, const RowRules& rules)
     : checker{context, rules} {}
 
+  duckdb::DataChunk& RowOf(duckdb::DataChunk& chunk) {
+    if (row.ColumnCount() == 0) {
+      return chunk;
+    }
+    for (duckdb::idx_t i = 0; i != row.ColumnCount(); ++i) {
+      row.data[i].Reference(chunk.data[i]);
+    }
+    row.SetCardinalityUnsafe(chunk.size());
+    return row;
+  }
+
   RowChecker checker;
   SearchSinkRows rows;
   WrittenRows written;
   search::ConflictArbiter::Scratch conflict;
+  duckdb::DataChunk row;
 };
 
 struct SearchUpsertLocalState final : SearchInsertLocalState {
@@ -81,7 +93,7 @@ void AppendChunk(duckdb::ExecutionContext& context,
                  SearchInsertGlobalState& gstate,
                  SearchInsertLocalState& lstate, duckdb::DataChunk& chunk) {
   const auto& batch = lstate.partition_info.batch_index;
-  lstate.rows.Append(context.client, gstate.table, chunk, batch);
+  lstate.rows.Append(context.client, gstate.table, lstate.RowOf(chunk), batch);
   lstate.written.Add(chunk, batch);
 }
 
@@ -153,6 +165,10 @@ std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchInsert::GetLocalSinkState(
   auto lstate =
     std::make_unique<SearchInsertLocalState>(context.client, _rules);
   Start(context.client, lstate->written);
+  if (_passed != 0) {
+    lstate->row.InitializeEmpty(
+      std::vector(GetTypes().begin(), GetTypes().end() - _passed));
+  }
   return lstate;
 }
 
@@ -167,9 +183,10 @@ duckdb::SinkResultType SereneDBSearchInsert::Sink(
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
   ReportProgress(context.client, chunk);
-  lstate.checker.Check(chunk);
+  auto& row = lstate.RowOf(chunk);
+  lstate.checker.Check(row);
   if (gstate.arbiter) {
-    gstate.arbiter->Propose(chunk, gstate.table.column_ids, lstate.conflict);
+    gstate.arbiter->Propose(row, gstate.table.column_ids, lstate.conflict);
   }
   AppendChunk(context, gstate, lstate, chunk);
   return duckdb::SinkResultType::NEED_MORE_INPUT;

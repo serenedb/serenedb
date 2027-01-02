@@ -35,6 +35,7 @@
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/operation.hpp"
+#include "server/catalog/statement/on_commit.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/version_chain_impl.hpp"
@@ -201,6 +202,7 @@ void Session::Commit(duckdb::ClientContext& context) {
     _aborted = false;
   };
   if (_transaction) {
+    EndTemporaryTables(context, *_transaction);
     _transaction->Commit(context);
   }
   committed = true;

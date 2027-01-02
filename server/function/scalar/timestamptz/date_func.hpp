@@ -270,6 +270,11 @@ struct ICUDateFunc : ICUHelpers {
   //! Subtracts the two times at the given part precision
   static int64_t Subtract(Calendar* calendar, DatePartSpecifier part,
                           timestamp_tz_t start_date, timestamp_tz_t end_date);
+  //! Subtracts the first moments of two parts. It counts from the later one:
+  //! where a clock change skips midnight, the earlier part begins after it.
+  static int64_t SubtractTruncated(Calendar* calendar, DatePartSpecifier part,
+                                   timestamp_tz_t start_date,
+                                   timestamp_tz_t end_date);
 };
 
 }  // namespace duckdb

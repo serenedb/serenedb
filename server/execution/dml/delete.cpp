@@ -20,6 +20,8 @@
 
 #include "server/execution/dml/delete.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
@@ -79,20 +81,23 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
     _name{table.header.name},
     _row_id{InputOf(*del.expressions.front())} {
   if (_return_chunk) {
-    _returned.reserve(GetTypes().size());
+    constexpr auto kNoInput = duckdb::DConstants::INVALID_INDEX;
+    std::vector<duckdb::idx_t> inputs;
+    inputs.reserve(del.return_columns.size() +
+                   del.returning_virtual_columns.size() + del.passed.size());
     for (const auto column : del.return_columns) {
-      SDB_ASSERT(column != duckdb::DConstants::INVALID_INDEX);
-      _returned.push_back(InputOf(*del.expressions[column]));
+      inputs.push_back(column == kNoInput ? column
+                                          : InputOf(*del.expressions[column]));
     }
     for (const auto column : del.returning_virtual_columns) {
-      if (column == kColumnIdentifierRowId) {
-        _returned_row_id = _returned.size();
-        _returned.push_back(_row_id);
-        continue;
-      }
-      SDB_ASSERT(column == kColumnIdentifierTableOid);
-      _returned.push_back(duckdb::DConstants::INVALID_INDEX);
+      SDB_ASSERT(column == kColumnIdentifierRowId ||
+                 column == kColumnIdentifierTableOid);
+      inputs.push_back(column == kColumnIdentifierRowId ? _row_id : kNoInput);
     }
+    for (const auto& column : del.PassedInputs()) {
+      inputs.push_back(InputOf(*column));
+    }
+    _returned = del.PickReturned(std::move(inputs));
     SDB_ASSERT(_returned.size() == GetTypes().size());
   }
   children.emplace_back(child);
@@ -152,7 +157,7 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
     if (from == duckdb::DConstants::INVALID_INDEX) {
       row.data[i].Reference(duckdb::Value::BIGINT(static_cast<int64_t>(_table)),
                             duckdb::count_t(chunk.size()));
-    } else if (i == _returned_row_id && gstate.version->insertion_order) {
+    } else if (from == _row_id && gstate.version->insertion_order) {
       row.data[i].Reference(PlacesOf(*gstate.version, chunk.data[from]));
     } else {
       row.data[i].Reference(chunk.data[from]);

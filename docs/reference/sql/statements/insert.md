@@ -150,7 +150,7 @@ The conflicts that don't meet this condition are ignored instead.
 
 A statement that proposes the same key twice fails with `ON CONFLICT DO UPDATE command cannot affect row a second time`, whether or not the key already exists.
 
-With `DO UPDATE`, `RETURNING` returns the updated rows and the inserted rows in an order that is not defined: it can differ from the order of the statement's rows. To match returned rows to the rows you proposed, return the conflict key and join on it.
+With `DO UPDATE`, `RETURNING` returns the updated rows and the inserted rows in an order that is not defined: it can differ from the order of the statement's rows. To match returned rows to the rows you proposed, return the conflict key and join on it. `old` is the row before the update, and NULL for an inserted row, so `RETURNING id, old.id IS NULL AS inserted` tells the two apart.
 
 Because we need a way to refer to both the **to-be-inserted** tuple and the **existing** tuple, we introduce the special `EXCLUDED` qualifier.
 When the `EXCLUDED` qualifier is provided, the reference refers to the **to-be-inserted** tuple, otherwise, it refers to the **existing** tuple.
@@ -220,7 +220,11 @@ A unique index on an expression is named by that expression, such as `ON CONFLIC
 
 <SqlLogicTest id="sql/statements/insert/conflict_target_partial/example_032" />
 
-The target finds every unique index on exactly its columns and expressions whose predicate is part of this condition: of a predicate `a AND b`, the condition has to contain both `a` and `b`, written the same way, and may contain more. Without the condition the target finds only constraints and indexes that hold for every row, and those are found with a condition too. A target that finds nothing fails with `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. A target needs the `SELECT` privilege on the columns that it reads. `ON CONFLICT ON CONSTRAINT` is not supported.
+The target finds every unique index on exactly its columns and expressions whose predicate is part of this condition: of a predicate `a AND b`, the condition has to contain both `a` and `b`, written the same way, and may contain more. Without the condition the target finds only constraints and indexes that hold for every row, and those are found with a condition too. A target that finds nothing fails with `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX`. A target needs the `SELECT` privilege on the columns that it reads.
+
+`ON CONFLICT ON CONSTRAINT name` names a `PRIMARY KEY` or `UNIQUE` constraint of the table instead of its columns. A unique index that `CREATE UNIQUE INDEX` made is not a constraint, so it is named by its columns only:
+
+<SqlLogicTest id="sql/statements/insert/conflict_constraint/example_033" />
 
 ## `RETURNING` Clause
 

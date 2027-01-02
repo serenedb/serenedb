@@ -1,0 +1,43 @@
+# a view that names a schema depends on it
+statement ok
+CREATE SCHEMA snv;
+
+
+statement ok
+CREATE SCHEMA snv_other;
+
+
+statement ok
+CREATE VIEW snv_view AS SELECT 'snv'::regnamespace AS n;
+
+
+query
+SELECT d.deptype, d.refclassid::regclass AS catalog, d.refobjid::regnamespace AS schema FROM pg_depend d JOIN pg_rewrite r ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid WHERE r.ev_class = 'snv_view'::regclass AND d.refclassid = 'pg_namespace'::regclass;
+----
+deptype	catalog	schema
+n	pg_namespace	snv
+
+
+query
+SELECT d.refobjid::regnamespace AS schema FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = 'snv_view'::regclass AND d.refclassid = 'pg_namespace'::regclass;
+----
+schema
+public
+
+
+statement error
+DROP SCHEMA snv;
+----
+<REGEX>:db error: ERROR: cannot drop schema snv because other objects depend on it(?s).*
+
+
+statement ok
+DROP SCHEMA snv_other;
+
+
+statement ok
+DROP VIEW snv_view;
+
+
+statement ok
+DROP SCHEMA snv;

@@ -1238,9 +1238,9 @@ static std::unique_ptr<const RowsRemovedByStatement> CollectRemoved(
 connector::RowPositionDeduplicator& Writes::RowsOfStatement(
   duckdb::ClientContext& context, Store& store) {
   const auto segments = PinnedVersion(context, store).Segments();
-  CheckKeysAtEnd(store.GetId());
   auto& w = *FindStoreWrites(store.GetId());
   absl::MutexLock lock{&w.mutex};
+  w.checks_keys_at_end = true;
   if (!w.rows_of_statement) {
     w.rows_of_statement =
       std::make_unique<connector::RowPositionDeduplicator>(segments);
@@ -1916,13 +1916,15 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     return;
   }
   auto& w = found->second;
+  bool checks_at_end = false;
   {
     absl::ReaderMutexLock lock{&w.mutex};
     if (w.keys.empty() && w.removed_keys.empty()) {
       return;
     }
+    checks_at_end = w.checks_keys_at_end;
   }
-  if (w.checks_keys_at_end) {
+  if (checks_at_end) {
     w.keys_to_check = std::max(w.keys_to_check.value_or(conflict), conflict);
     _statement_checks.store(true, std::memory_order_relaxed);
     return;
@@ -1932,9 +1934,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
 }
 
 void Writes::CheckKeysAtEnd(catalog::Oid table) {
-  absl::MutexLock lock{&_mutex};
-  if (const auto it = _writes.find(table); it != _writes.end()) {
-    it->second.checks_keys_at_end = true;
+  if (auto* w = FindStoreWrites(table)) {
+    absl::MutexLock lock{&w->mutex};
+    w->checks_keys_at_end = true;
   }
 }
 

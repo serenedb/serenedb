@@ -37,11 +37,10 @@ SELECT v.x.y::INTEGER FROM column_paths;
 4
 NULL
 
-# serened's table scan reads a VARIANT as a whole, and pushes its field paths only into an inverted index's scan: https://github.com/serenedb/serenedb/issues/3716
 query
 EXPLAIN SELECT v.x.y::INTEGER FROM column_paths;
 ----
-physical_plan	<REGEX>:.*variant_extract[(]variant_extract[(]v, 'x'[)], 'y'[)].*IRESEARCH_SCAN[^╰]*Projections: v .*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: v[.]x[.]y .*
 
 query rowsort
 SELECT s.y.z,s.y.z::VARCHAR FROM column_paths WHERE s."a'b" IS NULL;

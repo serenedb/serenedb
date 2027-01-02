@@ -39,9 +39,11 @@
 #include "server/parser/expression/lambdaref.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/column_qualifier.hpp"
+#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/lambdaref.hpp"
 #include "server/planner/relation/plan.hpp"
 
@@ -420,7 +422,7 @@ ColumnBinding TableBinding::GetColumnBinding(column_t column_index) {
   return ColumnBinding(index, ProjectionIndex(position));
 }
 
-BindResult TableBinding::Bind(ColumnRefExpression& colref, idx_t depth) {
+BindResult TableBinding::BindColumn(ColumnRefExpression& colref, idx_t depth) {
   column_t column_index;
   if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
     return BindResult(ColumnNotFoundError(colref.GetColumnName()));
@@ -461,6 +463,30 @@ BindResult TableBinding::Bind(ColumnRefExpression& colref, idx_t depth) {
   }
   return BindResult(std::make_unique<BoundColumnRefExpression>(
     colref.GetName(), type, GetColumnBinding(column_index), depth));
+}
+
+BindResult TableBinding::Bind(ColumnRefExpression& colref, idx_t depth) {
+  auto column = BindColumn(colref, depth);
+  if (!exists || column.HasError()) {
+    return column;
+  }
+  auto condition = exists->Copy();
+  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+    condition,
+    [&](BoundColumnRefExpression& read, std::unique_ptr<Expression>&) {
+      read.DepthMutable() = depth;
+    });
+  const Value missing{column.expression->GetReturnType()};
+  auto result = std::make_unique<BoundCaseExpression>(
+    std::move(condition), std::move(column.expression),
+    std::make_unique<BoundConstantExpression>(missing));
+  result->SetAlias(colref.GetName());
+  return BindResult(std::move(result));
+}
+
+void TableBinding::SetExists(std::unique_ptr<Expression> condition) {
+  exists = std::move(condition);
+  SetNullExtended();
 }
 
 optional_idx TableBinding::RowIdColumn() const {

@@ -627,9 +627,6 @@ CallArguments Binder::BindArguments(const Object& function,
     result.input = bind_input(input);
     result.input_types = result.input.types;
     if (waits_for_values) {
-      if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
-        throw irs::ParameterNotResolved{};
-      }
       parameters->rebind |= reads_no_columns;
     }
     if (result.input_types.size() == arguments.size()) {
@@ -716,7 +713,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
-      ? binder.BindFunction(name, functions, arguments.input_types, error)
+      ? binder.BindFunction(name, functions, arguments.input_types, error,
+                            Inference::Function)
       : binder.BindFunction(name, functions, arguments.positional,
                             arguments.named, parameters, named_parameters,
                             error);
@@ -725,6 +723,17 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
     irs::ThrowSqlError(std::move(*error));
   }
   const auto& overload = functions.GetFunctionByOffset(chosen.GetIndex());
+  if (arguments.in_out) {
+    TypeBareParameters(input, [&](idx_t position) {
+      const auto& signature = overload->GetSignature();
+      return position < signature.GetPositionalParameterCount()
+               ? signature.GetParameter(position).GetType()
+               : LogicalType{LogicalTypeId::UNKNOWN};
+    });
+    if (absl::c_linear_search(input.types, LogicalType::UNKNOWN)) {
+      throw irs::ParameterNotResolved{};
+    }
+  }
 
   std::vector<LogicalType> input_types;
   std::vector<Identifier> input_names;

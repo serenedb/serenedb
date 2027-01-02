@@ -1,0 +1,84 @@
+# switch() and CASE x WHEN compute their key once for each row, also inside of a lambda. floor(random()) is always 0, but nobody knows that.
+
+statement ok
+CREATE SEQUENCE sko_s;
+
+
+query
+SELECT switch(nextval('sko_s'), MAP {2: 'two', 1: 'one'}, 'other') AS answer;
+----
+answer
+one
+
+
+query
+SELECT switch(nextval('sko_s'), MAP {4: 'four', 3: 'three', 2: 'two'}) AS answer;
+----
+answer
+two
+
+
+query
+SELECT currval('sko_s') AS calls;
+----
+calls
+2
+
+
+query
+SELECT switch((SELECT 1), MAP {1: 'a', 2: 'b'}) AS constant, switch((SELECT nextval('sko_s')), MAP {4: 'four', 3: 'three'}) AS sequence;
+----
+constant	sequence
+a	three
+
+
+query
+SELECT switch(floor(random())::INT + k, MAP {0: 'zero', 1: 'one'}, t || (SELECT 1)) AS answer FROM (VALUES (1, 'a'), (2, 'b')) v(k, t) ORDER BY k;
+----
+answer
+one
+b1
+
+
+query
+SELECT list_transform([1, 2, 3], lambda e: CASE floor(random())::INT + e WHEN e + 1 THEN 'never' WHEN 1 THEN 'one' WHEN 3 THEN t ELSE 'else' END) AS answers FROM (VALUES ('column')) v(t);
+----
+answers
+{one,else,column}
+
+
+query
+SELECT list_transform([1, 2], lambda e: CASE floor(random())::INT + e WHEN 1 THEN list_transform([10, 20], lambda f: f + e + k) WHEN k THEN [k, k] END) AS answers FROM (VALUES (2)) v(k);
+----
+answers
+{{13,23},{2,2}}
+
+
+query
+SELECT list_transform([1, 2], lambda e: switch(floor(random())::INT + e, MAP {1: 100, 3: 300}, e + k)) AS answers FROM (VALUES (5)) v(k);
+----
+answers
+{100,7}
+
+
+statement ok
+CREATE TABLE sko_t AS SELECT i AS a FROM range(5) r(i);
+
+
+# one subquery, one plan
+query
+EXPLAIN (FORMAT compact) SELECT CASE (SELECT max(a) FROM sko_t) WHEN 1 THEN 'one' WHEN 2 THEN 'two' WHEN 3 THEN 'three' ELSE a::TEXT END FROM sko_t;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: CASE  WHEN ((SUBQUERY = 1)) THEN ('one') WHEN ((SUBQUERY = 2)) THEN ('two') WHEN ((SUBQUERY = 3)) THEN ('three') ELSE CAST(a AS VARCHAR) END
+  CROSS_PRODUCT
+    IRESEARCH_SCAN (est=5) Table: sko_t; Projections: a
+    COLUMN_DATA_SCAN (est=1)
+
+
+statement ok
+DROP TABLE sko_t;
+
+
+statement ok
+DROP SEQUENCE sko_s;

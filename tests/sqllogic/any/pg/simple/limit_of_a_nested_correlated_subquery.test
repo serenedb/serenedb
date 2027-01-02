@@ -1,0 +1,311 @@
+# LIMIT and OFFSET of a correlated subquery inside of LATERAL joins, CTEs, set operations, groups, windows, views and other statements
+
+statement ok
+CREATE TABLE lcs_users (id INT, name TEXT, n INT);
+
+
+statement ok
+INSERT INTO lcs_users VALUES (1, 'ann', 2), (2, 'bob', 0), (3, 'cid', NULL);
+
+
+statement ok
+CREATE TABLE lcs_posts (id INT, user_id INT, title TEXT, likes INT);
+
+
+statement ok
+INSERT INTO lcs_posts VALUES (1, 1, 'a1', 5), (2, 1, 'a2', NULL), (3, 1, 'a3', 5), (4, 2, 'b1', 1), (5, 2, 'b2', 9);
+
+
+query
+SELECT u.id, p.id AS post, x.n AS number FROM lcs_users AS u, LATERAL (SELECT id FROM lcs_posts WHERE user_id = u.id ORDER BY id DESC LIMIT u.id) AS p, LATERAL (SELECT s.n FROM generate_series(1, 6) AS s(n) ORDER BY s.n LIMIT p.id - 2 OFFSET u.id) AS x ORDER BY u.id, p.id, x.n;
+----
+id	post	number
+1	3	2
+2	4	3
+2	4	4
+2	5	3
+2	5	4
+2	5	5
+
+
+query
+SELECT u.id, p.id AS post, x.title FROM lcs_users AS u LEFT JOIN LATERAL (SELECT id, likes FROM lcs_posts WHERE user_id = u.id ORDER BY id LIMIT u.n) AS p ON p.likes > 1 LEFT JOIN LATERAL (SELECT title FROM lcs_posts ORDER BY id OFFSET p.id LIMIT u.id) AS x ON true ORDER BY u.id, p.id, x.title;
+----
+id	post	title
+1	1	a2
+2	NULL	a1
+2	NULL	a2
+3	NULL	a1
+3	NULL	a2
+3	NULL	a3
+
+
+query
+SELECT u.id, (SELECT count(*) FROM (SELECT 1 FROM lcs_posts AS p, LATERAL (SELECT 1 FROM lcs_posts AS o, LATERAL (SELECT 1 FROM generate_series(1, 9) LIMIT u.id + o.id) AS c LIMIT p.id) AS b LIMIT u.id * 5) AS a) AS rows FROM lcs_users AS u ORDER BY u.id;
+----
+id	rows
+1	5
+2	10
+3	15
+
+
+query
+SELECT u.id, (WITH mine AS MATERIALIZED (SELECT title, id FROM lcs_posts WHERE user_id = u.id ORDER BY id LIMIT u.id + 1) SELECT string_agg(a.title || b.title, ',' ORDER BY a.id, b.id) FROM mine AS a, mine AS b) AS pairs FROM lcs_users AS u ORDER BY u.id;
+----
+id	pairs
+1	a1a1,a1a2,a2a1,a2a2
+2	b1b1,b1b2,b2b1,b2b2
+3	NULL
+
+
+query
+SELECT u.id, (WITH mine AS NOT MATERIALIZED (SELECT title, id FROM lcs_posts ORDER BY id LIMIT u.id + 1) SELECT string_agg(a.title, ',' ORDER BY a.id) FROM (SELECT * FROM mine ORDER BY id DESC LIMIT u.id) AS a) AS titles FROM lcs_users AS u ORDER BY u.id;
+----
+id	titles
+1	a2
+2	a2,a3
+3	a2,a3,b1
+
+
+query
+WITH posts AS (SELECT user_id, count(*) AS n FROM lcs_posts GROUP BY user_id) SELECT u.id, ARRAY(SELECT s.x FROM generate_series(1, 9) AS s(x) ORDER BY s.x LIMIT (SELECT n FROM posts WHERE user_id = u.id)) AS counted, ARRAY(SELECT s.x FROM generate_series(1, 4) AS s(x) ORDER BY s.x OFFSET (SELECT n FROM posts WHERE user_id = u.id)) AS rest FROM lcs_users AS u ORDER BY u.id;
+----
+id	counted	rest
+1	{1,2,3}	{4}
+2	{1,2}	{3,4}
+3	{1,2,3,4,5,6,7,8,9}	{1,2,3,4}
+
+
+query
+SELECT u.id, (WITH RECURSIVE down(x) AS (SELECT u.id + 2 UNION ALL SELECT x - 1 FROM down WHERE x > 0) SELECT string_agg(l.x::text, ',' ORDER BY l.x DESC) FROM (SELECT x FROM down ORDER BY x DESC LIMIT u.id OFFSET coalesce(u.n, 1)) AS l) AS steps FROM lcs_users AS u ORDER BY u.id;
+----
+id	steps
+1	1
+2	4,3
+3	4,3,2
+
+
+query
+SELECT u.id, ARRAY((SELECT id FROM lcs_posts WHERE user_id = u.id ORDER BY id LIMIT u.id) UNION ALL (SELECT -id FROM lcs_posts ORDER BY id LIMIT u.n) ORDER BY 1 LIMIT u.id + 2) AS ids FROM lcs_users AS u ORDER BY u.id;
+----
+id	ids
+1	{-2,-1,1}
+2	{4,5}
+3	{-5,-4,-3,-2,-1}
+
+
+query
+SELECT u.id, ARRAY((SELECT id FROM lcs_posts ORDER BY id LIMIT u.id + 1) EXCEPT (SELECT id FROM lcs_posts ORDER BY id LIMIT u.n) ORDER BY 1 DESC LIMIT u.id) AS less, ARRAY((SELECT id FROM lcs_posts ORDER BY id LIMIT 4) INTERSECT (SELECT id FROM lcs_posts ORDER BY id OFFSET u.id) ORDER BY 1 OFFSET coalesce(u.n, 0)) AS both FROM lcs_users AS u ORDER BY u.id;
+----
+id	less	both
+1	{}	{4}
+2	{3,2}	{3,4}
+3	{}	{4}
+
+
+query
+SELECT u.id, ARRAY(SELECT DISTINCT likes FROM lcs_posts WHERE likes IS NOT NULL ORDER BY likes LIMIT u.id) AS likes, ARRAY(SELECT DISTINCT ON (user_id) id FROM lcs_posts ORDER BY user_id, id DESC LIMIT u.id) AS newest FROM lcs_users AS u ORDER BY u.id;
+----
+id	likes	newest
+1	{1}	{3}
+2	{1,5}	{3,5}
+3	{1,5,9}	{3,5}
+
+
+query
+SELECT u.id, ARRAY(SELECT row_number() OVER (ORDER BY id DESC) * 10 + id FROM lcs_posts ORDER BY id LIMIT u.id) AS numbered, (SELECT sum(r) FROM (SELECT rank() OVER (PARTITION BY user_id ORDER BY id) AS r FROM lcs_posts ORDER BY id LIMIT u.id + 1 OFFSET 1) AS q) AS ranks FROM lcs_users AS u ORDER BY u.id;
+----
+id	numbered	ranks
+1	{51}	5
+2	{51,42}	6
+3	{51,42,33}	8
+
+
+query
+SELECT u.id, ARRAY(SELECT count(*) FROM lcs_posts GROUP BY GROUPING SETS ((user_id), ()) ORDER BY 1 LIMIT u.id) AS sets, ARRAY(SELECT sum(likes) FROM lcs_posts GROUP BY user_id HAVING count(*) > u.n ORDER BY 1 LIMIT u.id) AS likes FROM lcs_users AS u ORDER BY u.id;
+----
+id	sets	likes
+1	{2}	{10}
+2	{2,3}	{10,10}
+3	{2,3,5}	{}
+
+
+query
+SELECT p.user_id, (SELECT max(s.x) FROM (SELECT x FROM generate_series(1, 9) AS g(x) ORDER BY x LIMIT count(p.id)) AS s) AS by_count, ARRAY(SELECT x FROM generate_series(1, 9) AS g(x) ORDER BY x LIMIT max(p.id) - min(p.id) OFFSET p.user_id) AS by_span FROM lcs_posts AS p GROUP BY p.user_id ORDER BY p.user_id;
+----
+user_id	by_count	by_span
+1	3	{2,3}
+2	2	{3}
+
+
+query
+SELECT u.id FROM lcs_users AS u WHERE u.id IN (SELECT id FROM lcs_posts ORDER BY id LIMIT u.id) AND NOT EXISTS (SELECT 1 FROM lcs_posts WHERE user_id = u.id ORDER BY id OFFSET u.id + 1) ORDER BY u.id;
+----
+id
+2
+3
+
+
+query
+SELECT u.id, u.id + 1 > ALL (SELECT id FROM lcs_posts ORDER BY id LIMIT u.id) AS above, u.id = ANY (SELECT id FROM lcs_posts ORDER BY id OFFSET u.id) AS later FROM lcs_users AS u ORDER BY u.id;
+----
+id	above	later
+1	t	f
+2	t	f
+3	t	f
+
+
+query
+SELECT u.id, CASE WHEN u.n IS NULL THEN (SELECT max(title) FROM (SELECT title FROM lcs_posts ORDER BY id LIMIT u.id) AS q) ELSE (SELECT title FROM lcs_posts ORDER BY id OFFSET u.n LIMIT 1) END AS title FROM lcs_users AS u ORDER BY (SELECT id FROM lcs_posts ORDER BY id DESC LIMIT 1 OFFSET u.id), u.id;
+----
+id	title
+3	a3
+2	a1
+1	a3
+
+
+query
+SELECT u.id, v.id AS other FROM lcs_users AS u JOIN lcs_users AS v ON v.id = (SELECT max(q.id) FROM (SELECT id FROM lcs_posts ORDER BY id LIMIT u.id) AS q) ORDER BY u.id;
+----
+id	other
+1	1
+2	2
+3	3
+
+
+query
+SELECT u.id, t.a, t.b FROM lcs_users AS u, LATERAL (VALUES (u.id, 1), (u.n, 2), (7, 3) ORDER BY 2 LIMIT u.id) AS t(a, b) ORDER BY u.id, t.b;
+----
+id	a	b
+1	1	1
+2	2	1
+2	0	2
+3	3	1
+3	NULL	2
+3	7	3
+
+
+query
+SELECT u.id, (SELECT (SELECT (SELECT count(*) FROM (SELECT 1 FROM lcs_posts AS p LIMIT u.id + a.x + b.x) AS q) FROM (VALUES (1)) AS b(x) LIMIT u.id) FROM (VALUES (0)) AS a(x) OFFSET u.id - u.id) AS deep FROM lcs_users AS u ORDER BY u.id;
+----
+id	deep
+1	2
+2	3
+3	4
+
+
+statement ok
+CREATE VIEW lcs_first AS SELECT u.id, p.title FROM lcs_users AS u LEFT JOIN LATERAL (SELECT title FROM lcs_posts WHERE user_id = u.id ORDER BY id LIMIT u.id) AS p ON true;
+
+
+query
+SELECT f.id, f.title, (SELECT count(*) FROM (SELECT 1 FROM lcs_first LIMIT f.id) AS q) AS rows FROM lcs_first AS f ORDER BY f.id, f.title;
+----
+id	title	rows
+1	a1	1
+2	b1	2
+2	b2	2
+3	NULL	3
+
+
+statement ok
+DROP VIEW lcs_first;
+
+
+query
+UPDATE lcs_users AS u SET n = (SELECT sum(q.id) FROM (SELECT id FROM lcs_posts ORDER BY id LIMIT u.id) AS q) WHERE EXISTS (SELECT 1 FROM lcs_posts ORDER BY id OFFSET u.id * 2) RETURNING u.id, u.n;
+----
+id	n
+1	1
+2	3
+
+
+query
+DELETE FROM lcs_posts AS p WHERE p.id IN (SELECT o.id FROM lcs_posts AS o WHERE o.user_id = p.user_id ORDER BY o.id OFFSET p.user_id) RETURNING p.id;
+----
+id
+2
+3
+
+
+query
+INSERT INTO lcs_posts (id, title) SELECT u.id + 10, (SELECT string_agg(q.title, '+' ORDER BY q.title) FROM (SELECT title FROM lcs_posts ORDER BY id LIMIT u.id) AS q) FROM lcs_users AS u WHERE u.id < 3 RETURNING id, title;
+----
+id	title
+11	a1
+12	a1+b1
+
+
+query
+WITH gone AS (DELETE FROM lcs_posts WHERE id > 10 RETURNING id, title) SELECT u.id, ARRAY(SELECT g.id FROM gone AS g ORDER BY g.id LIMIT u.id) AS gone FROM lcs_users AS u ORDER BY u.id;
+----
+id	gone
+1	{11}
+2	{11,12}
+3	{11,12}
+
+
+statement ok
+PREPARE lcs_page (INT, INT) AS SELECT u.id, ARRAY((SELECT id FROM lcs_posts WHERE user_id = u.id) UNION ALL (SELECT s.x * $1 FROM generate_series(1, 3) AS s(x)) ORDER BY 1 LIMIT $2 OFFSET u.id - 1) AS ids FROM lcs_users AS u ORDER BY u.id;
+
+
+query
+EXECUTE lcs_page(10, 2);
+----
+id	ids
+1	{1,10}
+2	{5,10}
+3	{30}
+
+
+query
+EXECUTE lcs_page(-1, 1);
+----
+id	ids
+1	{-3}
+2	{-2}
+3	{-1}
+
+
+statement error
+EXECUTE lcs_page(1, -1);
+
+
+statement ok
+DEALLOCATE lcs_page;
+
+
+statement error
+SELECT u.id, (SELECT title FROM lcs_posts ORDER BY id LIMIT 1 OFFSET u.id - 3) AS title FROM lcs_users AS u ORDER BY u.id;
+
+
+statement error
+SELECT u.id, (SELECT title FROM lcs_posts ORDER BY id LIMIT u.id - 2) AS title FROM lcs_users AS u ORDER BY u.id;
+
+
+statement error (21000)
+SELECT u.id, (SELECT title FROM lcs_posts ORDER BY id LIMIT u.id) AS title FROM lcs_users AS u ORDER BY u.id;
+
+
+statement error
+SELECT u.id, (SELECT title FROM lcs_posts ORDER BY id LIMIT u.name) AS title FROM lcs_users AS u ORDER BY u.id;
+
+
+statement error
+SELECT p.id FROM lcs_posts AS p ORDER BY p.id LIMIT p.id;
+
+
+statement error
+SELECT u.id, ARRAY(SELECT p.id FROM lcs_posts AS p ORDER BY p.id LIMIT p.likes) AS ids FROM lcs_users AS u;
+
+
+statement error
+SELECT u.id, ARRAY(SELECT p.id FROM lcs_posts AS p ORDER BY p.id LIMIT count(p.id)) AS ids FROM lcs_users AS u;
+
+
+statement ok
+DROP TABLE lcs_users;
+
+
+statement ok
+DROP TABLE lcs_posts;

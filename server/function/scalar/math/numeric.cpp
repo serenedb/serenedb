@@ -27,6 +27,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -308,6 +309,15 @@ struct BitStringBitCntOperator {
   }
 };
 
+struct BytesBitCntOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA input) {
+    return static_cast<TR>(irs::CountSetBits(
+      input.GetSize(), [](uint64_t word) { return word; },
+      const_data_ptr_cast(input.GetData())));
+  }
+};
+
 }  // namespace
 ScalarFunctionSet BitCountFun::GetFunctions() {
   ScalarFunctionSet functions;
@@ -341,6 +351,11 @@ ScalarFunctionSet BitCountFun::GetFunctions() {
                    ScalarFunction::UnaryFunction<string_t, int64_t,
                                                  BitStringBitCntOperator>),
     LogicalType::BIT));
+  functions.AddFunction(NameXArgument(
+    ScalarFunction(
+      {}, LogicalType::BIGINT,
+      ScalarFunction::UnaryFunction<string_t, int64_t, BytesBitCntOperator>),
+    LogicalType::BLOB));
   return functions;
 }
 

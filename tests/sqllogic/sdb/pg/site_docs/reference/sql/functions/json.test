@@ -88,11 +88,13 @@ FROM (
 document
 {"id":3,"customer":"Ana"}
 
-query error
-SELECT to_json(orders.*)
-FROM orders;
+query
+SELECT to_json(orders.*) AS document
+FROM orders
+WHERE id = 3;
 ----
-db error: ERROR: STAR expression is only allowed as the root element of an expression. Use COLUMNS(*) instead.
+document
+{"id":3,"customer":"Ana","amount":12.39,"ordered_on":"2026-02-02"}
 
 
 # DOCS_TEST: nested_file

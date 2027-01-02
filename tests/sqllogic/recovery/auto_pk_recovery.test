@@ -35,7 +35,7 @@ count
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -112,7 +112,7 @@ count
 # Second crash mid-life: counter advances must persist again.
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

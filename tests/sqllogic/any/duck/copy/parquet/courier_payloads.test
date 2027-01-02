@@ -1,0 +1,30 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, {item: item, packet: packet, notes: notes}::VARIANT AS delivery
+    FROM (VALUES
+        ('Pudge', 322, unhex('0001FF80'), repeat('x', 65536)),
+        ('Chinchopa', 17, unhex('00'), 'ward'),
+        ('Rubick', 7, NULL, '')
+    ) v(hero, item, packet, notes)
+) TO '${__TEST_DIR__}/satchel.parquet' (FORMAT PARQUET, SHREDDING {delivery: 'STRUCT(item INTEGER)'});
+
+query
+SELECT hero, delivery.item::INTEGER AS item,
+       hex(delivery.packet::BLOB) AS packet, length(delivery.notes::VARCHAR) AS size
+FROM read_parquet('${__TEST_DIR__}/satchel.parquet')
+ORDER BY hero;
+----
+hero	item	packet	size
+Chinchopa	17	00	4
+Pudge	322	0001FF80	65536
+Rubick	7	NULL	0
+
+query
+SELECT hero, delivery.item::INTEGER AS item
+FROM read_parquet('${__TEST_DIR__}/satchel.parquet')
+WHERE delivery.packet::BLOB = unhex('0001FF80') AND delivery.item::INTEGER IN (17, 322);
+----
+hero	item
+Pudge	322

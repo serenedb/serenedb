@@ -42,6 +42,7 @@
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 #include "server/session/connection.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/planner/sql_export/plan.hpp"
@@ -307,10 +308,11 @@ TEST(SqlExportPlanSourcesTest, RendersTheRetainedTableATClause) {
 }
 
 TEST(SqlExportPlanSourcesTest, TableRowNumberSQLExportRetainsStreamEffects) {
+  const ::tests::WorkerThreads one_worker{1};
   Connection connection;
   connection
     .Query(
-      "SET GLOBAL threads=1; SET max_streaming_buffer_size='1b'; "
+      "SET max_streaming_buffer_size='1b'; "
       "SET SESSION preserve_insertion_order=true; "
       "CREATE TEMP TABLE stream_numbers WITH (compaction_interval = 0) "
       "AS SELECT i FROM range(10000)t(i); "

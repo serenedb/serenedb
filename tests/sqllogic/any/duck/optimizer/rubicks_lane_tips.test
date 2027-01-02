@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'Pudge', '20', 22), (1, 'Riki', '10', 19), (1, 'Tiny', '30', 11),
+    (2, 'Rubick', '40', 18), (2, 'Chinchopa', '50', 25), (2, 'Lina', '60', 10)
+) t(lane, hero, gold, damage)) TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet);
+
+query
+SELECT lane, hero, tip, damage, row_number() OVER w AS place FROM (
+    SELECT lane, hero, gold::INTEGER AS tip, damage FROM read_parquet('${__TEST_DIR__}/draft.parquet')
+) g WINDOW w AS (PARTITION BY lane ORDER BY damage DESC)
+QUALIFY row_number() OVER w <= 2 ORDER BY lane, place;
+----
+lane	hero	tip	damage	place
+1	Pudge	20	22	1
+1	Riki	10	19	2
+2	Chinchopa	50	25	1
+2	Rubick	40	18	2
+
+query
+SELECT lane, hero, tip, damage FROM (
+    SELECT lane, hero, gold::INTEGER AS tip, damage FROM read_parquet('${__TEST_DIR__}/draft.parquet')
+) g QUALIFY row_number() OVER (PARTITION BY lane ORDER BY tip ASC) = 1 ORDER BY lane;
+----
+lane	hero	tip	damage
+1	Riki	10	19
+2	Rubick	40	18
+
+query
+WITH picks AS MATERIALIZED (
+    SELECT lane, hero, gold::INTEGER AS tip, damage FROM read_parquet('${__TEST_DIR__}/draft.parquet')
+)
+SELECT lane, hero, tip, damage FROM picks
+QUALIFY row_number() OVER (PARTITION BY lane ORDER BY damage DESC) <= 2
+ORDER BY lane, damage DESC;
+----
+lane	hero	tip	damage
+1	Pudge	20	22
+1	Riki	10	19
+2	Chinchopa	50	25
+2	Rubick	40	18

@@ -1,0 +1,25 @@
+control substitution on
+
+system ok
+SDB_PAGER='' PAGER="tee -a '$__TEST_DIR__/replays' >/dev/null" NO_COLOR=1 \
+    python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --bail \
+    -c ".pager automatic" -c ".pager set_row_threshold 2" -c ".maxwidth 80" -c ".headers off" \
+    -c ".mode csv" -c "SELECT 'Pudge' || i FROM range(1, 4) t(i) ORDER BY i;" \
+    -c ".mode markdown" -c "SELECT 'Riki' || i AS scout FROM range(1, 4) t(i) ORDER BY i;" \
+    -c ".pager on" -c "SELECT 'Riki' || i AS scout FROM range(1, 4) t(i) ORDER BY i;" \
+    -c ".mode html" -c "SELECT 'Rubick' AS thief;" \
+    -c "COPY (SELECT 'Morphling') TO STDOUT;" \
+    -c ".pager automatic" -c ".mode column" -c "SELECT 'Techies' || repeat('!', 90) AS alarm;" \
+    -c "COPY (SELECT 'Chen') TO STDOUT;" \
+    </dev/null > "$__TEST_DIR__/live"
+
+query
+SELECT parse_filename(filename) AS channel,
+       array_to_string(regexp_extract_all(content, 'Pudge[0-9]|Riki[0-9]|Rubick|Morphling|Techies|Chen'), ', ') AS picks
+FROM read_text(['${__TEST_DIR__}/live', '${__TEST_DIR__}/replays'])
+ORDER BY channel;
+----
+channel	picks
+live	Pudge1, Pudge2, Pudge3, Riki1, Riki2, Riki3, Chen
+replays	Riki1, Riki2, Riki3, Rubick, Morphling, Techies

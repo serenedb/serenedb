@@ -25,7 +25,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
-#include <initializer_list>
+#include <span>
+#include <string_view>
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -70,15 +71,8 @@ void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
 
 std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  auto scope = input.scope;
-  if (scope.empty()) {
-    scope = {"azure://", "az://", "abfss://", "abfs://"};
-  }
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    std::move(scope), input.type, input.provider, input.name);
-  for (const auto& [name, value] : input.options) {
-    secret->secret_map.emplace(name, value);
-  }
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input, kPrefixes);
+  secret->secret_map.insert(input.options.begin(), input.options.end());
   secret->redact_keys = {"proxy_password", "connection_string", "client_secret",
                          "client_certificate_path", "access_token"};
   return secret;
@@ -88,15 +82,12 @@ void RegisterSecretType(duckdb::BuiltinFunctions& loader) {
   auto type = std::make_shared<sdb::catalog::SecretTypeDefinition>();
   type->module = "azure";
   const auto add = [&](const char* name,
-                       std::initializer_list<const char*> own_parameters) {
+                       std::span<const std::string_view> own_parameters) {
     duckdb::named_parameter_type_map_t parameters;
-    for (const auto* parameter : {"account_name", "endpoint", "http_proxy",
-                                  "proxy_user_name", "proxy_password"}) {
-      parameters.emplace(parameter, duckdb::LogicalType::VARCHAR);
-    }
-    for (const auto* parameter : own_parameters) {
-      parameters.emplace(parameter, duckdb::LogicalType::VARCHAR);
-    }
+    sdb::catalog::AddTextOptions(
+      parameters, {"account_name", "endpoint", "http_proxy", "proxy_user_name",
+                   "proxy_password"});
+    sdb::catalog::AddTextOptions(parameters, own_parameters);
     type->providers.emplace_back(name, &CreateSecret, std::move(parameters));
   };
   add("config", {"connection_string"});
@@ -183,8 +174,8 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
     config.parts_in_flight = static_cast<uint32_t>(std::max<uint64_t>(
       Setting<duckdb::AzureWriteBlocksInFlightSetting>(opener), 1));
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _buffers,
+                                              config, QueryState::Get(opener));
   }
   return handle;
 }
@@ -291,15 +282,7 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
       return duckdb::FileExistence::EXISTS;
     }
     if (_service == Service::Blob) {
-      duckdb::OpenFileInfo marker{path};
-      auto handle =
-        CreateHandle(marker,
-                     duckdb::FileFlags::FILE_FLAGS_READ |
-                       duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                     opener);
-      handle->metadata_only = true;
-      Initialize(*handle, opener);
-      if (!handle->not_found) {
+      if (!OpenMetadata(path, opener)->not_found) {
         return duckdb::FileExistence::EXISTS;
       }
       ListPage page;
@@ -308,14 +291,8 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
                ? duckdb::FileExistence::MISSING
                : duckdb::FileExistence::EXISTS;
     }
-    duckdb::OpenFileInfo file{std::string{url::WithoutSlashes(directory)}};
-    auto handle =
-      CreateHandle(file,
-                   duckdb::FileFlags::FILE_FLAGS_READ |
-                     duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                   opener);
-    handle->metadata_only = true;
-    Initialize(*handle, opener);
+    const auto handle =
+      OpenMetadata(std::string{url::WithoutSlashes(directory)}, opener);
     return !handle->not_found && handle->meta.directory
              ? duckdb::FileExistence::EXISTS
              : duckdb::FileExistence::MISSING;

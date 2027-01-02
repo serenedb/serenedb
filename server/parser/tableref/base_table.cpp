@@ -22,8 +22,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/meta/down_cast.hpp"
-
 namespace duckdb {
 
 std::string BaseTableRef::ToString() const {
@@ -31,26 +29,6 @@ std::string BaseTableRef::ToString() const {
                       AliasToString(column_name_alias), at_clause ? " " : "",
                       at_clause ? at_clause->ToString() : std::string{},
                       SampleToString());
-}
-
-bool BaseTableRef::Equals(const TableRef& other_ref) const {
-  if (!TableRef::Equals(other_ref)) {
-    return false;
-  }
-  const auto& other = downCast<BaseTableRef>(other_ref);
-  return qualified_name == other.qualified_name &&
-         AtClause::Equals(at_clause.get(), other.at_clause.get());
-}
-
-std::unique_ptr<TableRef> BaseTableRef::Copy() {
-  auto copy = std::make_unique<BaseTableRef>(qualified_name);
-  copy->reference = reference;
-  copy->seen = seen;
-  copy->in_text = in_text;
-  copy->of_copy = of_copy;
-  copy->at_clause = at_clause ? at_clause->Copy() : nullptr;
-  CopyProperties(*copy);
-  return copy;
 }
 
 }  // namespace duckdb

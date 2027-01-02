@@ -5,7 +5,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE s_drop (a INTEGER, b TEXT);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement count 3
 INSERT INTO s_drop VALUES (1, 'one'), (2, 'two'), (3, 'three');
@@ -34,7 +34,7 @@ VACUUM (FLUSH_TABLE) s_witness;
 
 
 statement ok
-SET sdb_faults = 'crash_on_drop';
+SET GLOBAL sdb_faults = 'crash_on_drop';
 
 
 statement error connection closed

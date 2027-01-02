@@ -57,8 +57,7 @@ for item in $items; do
 	export SDB_CYCLE_LOADS=4 SDB_CYCLES=3
 	case "$item" in
 	jsonbench=*) export SDB_CYCLE_LOADS=2 ;;
-	clickbench=large) export SDB_CYCLE_LOADS=2 SDB_CYCLES=4 ;;
-	clickbench=*) export SDB_CYCLE_LOADS=1 SDB_CYCLES=5 ;;
+	clickbench=*) export SDB_CYCLE_LOADS=3 SDB_CYCLES=3 ;;
 	esac
 	python3 scripts/ci/test.py --build-dir "$bundle" --config bench --suite bench --test "bench:${item%%=*}" \
 		--bench-published --bench-scale "$item" --bench-entry "$storage" --bench-ref "${SDB_BENCH_REF:-}" \

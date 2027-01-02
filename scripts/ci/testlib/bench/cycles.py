@@ -12,6 +12,15 @@ NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*$")
 HOTS = int(os.environ.get("SDB_CYCLE_HOTS", "6"))
 
 
+def disk_reads(pid):
+    try:
+        own = int(re.search(r"^read_bytes: (\d+)", Path(f"/proc/{pid}/io").read_text(), re.MULTILINE).group(1))
+    except OSError:
+        own = 0
+    stats = [p.read_text().split() for p in Path("/sys/block").glob("nvme*/stat")]
+    return own, sum(int(s[0]) for s in stats), 512 * sum(int(s[2]) for s in stats)
+
+
 class Cycles:
     def __init__(self, entry, env, queries, data_dir, out, log):
         self.entry = Path(entry)
@@ -58,17 +67,19 @@ class Cycles:
         pid = int(pid) if pid else 0
         counted, why = counters.open_counters(pid) if pid else (None, "no pid")
         self.found["counters"] = self.found["counters"] or why
-        times, cpu, instructions, cycles = [], [], [], []
+        times, cpu, instructions, cycles, disk = [], [], [], [], []
         for _ in range(1 + HOTS):
             if counted:
                 counted.refresh()
                 counted.start()
+            read = disk_reads(pid)
             before = counters.cpu_time(pid)
             try:
                 res = self.call("./query", input=sql + "\n", timeout=900)
             except subprocess.TimeoutExpired:
                 res = None
             after = counters.cpu_time(pid)
+            disk.append([b - a for a, b in zip(read, disk_reads(pid))])
             total = counted.stop() if counted else {}
             number = None
             if res is not None and res.returncode == 0:
@@ -80,7 +91,7 @@ class Cycles:
             cycles.append(total.get("cycles"))
         if counted:
             counted.close()
-        return {"t": times, "cpu": cpu, "ins": instructions, "cyc": cycles}
+        return {"t": times, "cpu": cpu, "ins": instructions, "cyc": cycles, "disk": disk}
 
     def plans(self):
         self.stop()

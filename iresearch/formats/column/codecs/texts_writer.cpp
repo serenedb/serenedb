@@ -184,7 +184,7 @@ Stored WriteDictionary(DistinctTexts& values, std::span<uint32_t> codes,
   auto& out = encoder.bytes;
   auto& sorted = encoder.sorted;
   values.Sort(sorted);
-  std::vector<uint32_t> ranks(sorted.ids.size() + 1);
+  ScratchVector<uint32_t> ranks(sorted.ids.size() + 1);
   for (uint32_t rank = 0; rank != sorted.ids.size(); ++rank) {
     ranks[sorted.ids[rank] + 1] = rank;
   }

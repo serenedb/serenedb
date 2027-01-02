@@ -528,7 +528,7 @@ void TextWriter::WriteSizes(TextForm form,
   out.push_back(static_cast<byte_type>(form));
   std::vector<uint64_t> bytes;
   bytes.reserve(PagesOf(texts.size()) + 1);
-  std::vector<uint32_t> sizes(texts.size());
+  ScratchVector<uint32_t> sizes(texts.size());
   uint64_t end = 0;
   for (size_t i = 0; i != texts.size(); ++i) {
     if (i % kPageTexts == 0) {

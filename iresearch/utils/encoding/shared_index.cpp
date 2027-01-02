@@ -103,9 +103,9 @@ class IndexFinder {
   }
 };
 
-std::vector<uint32_t> RunNumbers(PartCursor in, size_t rows,
-                                 const IndexLevel& level) {
-  std::vector<uint32_t> runs(rows);
+ScratchVector<uint32_t> RunNumbers(PartCursor in, size_t rows,
+                                   const IndexLevel& level) {
+  ScratchVector<uint32_t> runs(rows);
   uint32_t run = 0;
   size_t row = 0;
   const auto start_at = [&](size_t start) {
@@ -144,9 +144,9 @@ std::vector<uint32_t> RunNumbers(PartCursor in, size_t rows,
   return runs;
 }
 
-std::vector<uint32_t> EntryNumbers(PartCursor in, size_t rows,
-                                   const IndexLevel& level) {
-  std::vector<uint32_t> entries(rows);
+ScratchVector<uint32_t> EntryNumbers(PartCursor in, size_t rows,
+                                     const IndexLevel& level) {
+  ScratchVector<uint32_t> entries(rows);
   WithWord(level.word, [&]<typename C> {
     const auto numbers = OpenNumbers<C>(in, rows);
     C read[kBlockRows];
@@ -172,9 +172,9 @@ std::vector<SharedIndex> IndexesOf(PartCursor in, size_t rows) {
   return found;
 }
 
-std::vector<uint32_t> GroupsOf(std::span<const byte_type> part, size_t rows,
-                               const SharedIndex& index) {
-  std::vector<uint32_t> groups;
+ScratchVector<uint32_t> GroupsOf(std::span<const byte_type> part, size_t rows,
+                                 const SharedIndex& index) {
+  ScratchVector<uint32_t> groups;
   for (const auto& level : index.levels) {
     PartCursor in{part};
     in.Advance(level.offset);

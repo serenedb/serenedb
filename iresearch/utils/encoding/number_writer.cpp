@@ -160,7 +160,7 @@ Facts<U> FactsOf(std::span<const U> values) {
 }
 
 template<typename Word>
-std::vector<uint32_t> ListRows(uint32_t first, size_t rows, Word&& word_at) {
+ScratchVector<uint32_t> ListRows(uint32_t first, size_t rows, Word&& word_at) {
   std::vector<uint64_t> words((rows + 63) / 64);
   size_t count = 0;
   for (size_t w = 0; w != words.size(); ++w) {
@@ -168,21 +168,21 @@ std::vector<uint32_t> ListRows(uint32_t first, size_t rows, Word&& word_at) {
     count += static_cast<size_t>(std::popcount(words[w]));
   }
   constexpr size_t kPastEnd = 16;
-  std::vector<uint32_t> found(count + kPastEnd);
+  ScratchVector<uint32_t> found(count + kPastEnd);
   MaterializeRange(first, words.data(), words.size(), found.data());
   found.resize(count);
   return found;
 }
 
 template<typename U>
-std::vector<uint32_t> RowsThatChange(std::span<const U> values) {
+ScratchVector<uint32_t> RowsThatChange(std::span<const U> values) {
   return ListRows(1, values.size() - 1, [&](size_t at, size_t count) {
     return Differences(values.data() + at + 1, values.data() + at, count);
   });
 }
 
 template<typename U>
-std::vector<uint32_t> RowsBeside(std::span<const U> values, U usual) {
+ScratchVector<uint32_t> RowsBeside(std::span<const U> values, U usual) {
   std::array<U, 64> same;
   same.fill(usual);
   return ListRows(0, values.size(), [&](size_t at, size_t count) {
@@ -191,9 +191,9 @@ std::vector<uint32_t> RowsBeside(std::span<const U> values, U usual) {
 }
 
 template<typename U>
-std::vector<U> ValuesAt(std::span<const U> values,
-                        std::span<const uint32_t> rows) {
-  std::vector<U> found(rows.size());
+ScratchVector<U> ValuesAt(std::span<const U> values,
+                          std::span<const uint32_t> rows) {
+  ScratchVector<U> found(rows.size());
   for (size_t i = 0; i != rows.size(); ++i) {
     found[i] = values[rows[i]];
   }
@@ -551,8 +551,8 @@ class Outside {
 };
 
 template<typename U>
-PackedRange<U> RangeFor(U* rests, size_t rows, U most,
-                        ReadNanos::OfShare nanos, double price) noexcept {
+PackedRange<U> RangeFor(U* rests, size_t rows, U most, ReadNanos::OfShare nanos,
+                        double price) noexcept {
   return WithAvx512([&] IRS_FORCE_INLINE {
     return BestRange(rests, rows, most, [&](size_t outside) {
       return 8.0 * ShapeOf(outside, rows).bytes +
@@ -1262,7 +1262,7 @@ struct NumberWriter::State {
                           Buffer& out) {
     const auto values = input.values;
     const size_t n = values.size();
-    std::vector<uint32_t> codes(n);
+    ScratchVector<uint32_t> codes(n);
     std::vector<uint64_t> entries;
     NumberTable table;
     U last = values[0];
@@ -1336,7 +1336,7 @@ struct NumberWriter::State {
     const uint32_t inner = off | Bit(NumberKind::Dictionary) |
                            Bit(NumberKind::Cut) | Bit(NumberKind::Decimal);
     const auto written = WithWord(word, [&]<typename C> {
-      std::vector<C> places(n);
+      ScratchVector<C> places(n);
       for (size_t i = 0; i != n; ++i) {
         places[i] = static_cast<C>(order[codes[i]]);
       }
@@ -1366,7 +1366,7 @@ struct NumberWriter::State {
     const auto values = input.values;
     const size_t n = values.size();
     std::vector<U> entries;
-    std::vector<uint16_t> index(n);
+    ScratchVector<uint16_t> index(n);
     std::vector<uint64_t> ends{0};
     size_t most = 1;
     BlockEntries<U> block_entries;
@@ -1418,8 +1418,8 @@ struct NumberWriter::State {
                    unsigned depth, uint32_t off, Buffer& out) {
     const auto values = input.values;
     const size_t n = values.size();
-    std::vector<U> high(n);
-    std::vector<U> low(n);
+    ScratchVector<U> high(n);
+    ScratchVector<U> low(n);
     const auto by = static_cast<U>(unit);
     U most_high = 0;
     U most_low = 0;
@@ -1458,7 +1458,7 @@ struct NumberWriter::State {
     if (traced) {
       absl::StrAppend(&trace, whole ? "scale" : "cut", unit, "(");
     }
-    const auto part = [&](const std::vector<U>& from, unsigned word,
+    const auto part = [&](std::span<const U> from, unsigned word,
                           double any_bits, uint32_t without) {
       return WithWord(word, [&]<typename C> {
         const std::vector<C> narrow(from.begin(), from.end());
@@ -1568,7 +1568,7 @@ struct NumberWriter::State {
     const size_t n = values.size();
     auto least = std::numeric_limits<Signed>::max();
     std::vector<uint64_t> firsts(BlocksOf(n) * stride, values.back());
-    std::vector<U> steps(n);
+    ScratchVector<U> steps(n);
     for (size_t block = 0; block != BlocksOf(n); ++block) {
       const U* const from = values.data() + block * kBlockRows;
       U* const to = steps.data() + block * kBlockRows;
@@ -1647,7 +1647,7 @@ struct NumberWriter::State {
     std::fill(codes.begin() + static_cast<ptrdiff_t>(n), codes.end(),
               codes[n - 1]);
     std::vector<U> entries;
-    std::vector<uint32_t> symbols(count);
+    ScratchVector<uint32_t> symbols(count);
     NumberTable tuples;
     std::vector<uint64_t> seen;
     uint64_t last_key = 0;
@@ -1680,7 +1680,7 @@ struct NumberWriter::State {
         entries.push_back(values[std::min(seen[symbol] * arity + j, n - 1)]);
       }
     }
-    std::vector<uint16_t> places(count);
+    ScratchVector<uint16_t> places(count);
     for (size_t i = 0; i != count; ++i) {
       places[i] = ranks[symbols[i]];
     }
@@ -1704,10 +1704,10 @@ struct NumberWriter::State {
                        unsigned depth, uint32_t off, Buffer& out) {
     using F = std::conditional_t<sizeof(U) == 8, double, float>;
     const size_t n = input.values.size();
-    std::vector<int64_t> numbers(n);
+    ScratchVector<int64_t> numbers(n);
     std::vector<uint32_t> rows;
     std::vector<U> others;
-    std::vector<uint8_t> any(n);
+    ScratchVector<uint8_t> any(n);
     WithAvx512([=, from = input.values.data(), to = numbers.data(),
                 out = any.data()] IRS_FORCE_INLINE {
       const U* IRS_RESTRICT const values = from;
@@ -1780,7 +1780,7 @@ struct NumberWriter::State {
     }
     PutAs(out, static_cast<uint64_t>(least));
     const auto written = WithWord(word, [&]<typename W> {
-      std::vector<W> narrow(n);
+      ScratchVector<W> narrow(n);
       for (size_t i = 0; i != n; ++i) {
         narrow[i] = static_cast<W>(numbers[i] - least);
       }

@@ -496,7 +496,7 @@ class ListedNumbers {
 
  private:
   std::optional<encoding::NumberCursor<U>> _stored;
-  std::vector<U> _values;
+  ScratchVector<U> _values;
 };
 
 template<typename U>

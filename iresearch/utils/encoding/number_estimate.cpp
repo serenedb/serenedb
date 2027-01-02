@@ -429,8 +429,7 @@ class Estimator {
     const auto size = static_cast<double>(outlook.size);
     const double growing =
       std::min(seen * std::pow(1 / sample.share, numbered.Growth()), size);
-    if (!outlook.count_different ||
-        !_config.Allows(NumberKind::Dictionary)) {
+    if (!outlook.count_different || !_config.Allows(NumberKind::Dictionary)) {
       return growing;
     }
     const double least = numbered.LeastDifferent();

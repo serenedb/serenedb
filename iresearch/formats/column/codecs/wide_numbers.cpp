@@ -439,7 +439,7 @@ class WideScan final : public SegmentScanState {
   RowNulls _nulls;
   size_t _entries = 0;
   size_t _taken = 0;
-  std::vector<T> _table;
+  ScratchVector<T> _table;
   encoding::KeptEntries _kept;
   bool _keeps_null = false;
   MarkedRuns<uint32_t> _runs_of_codes;
@@ -576,8 +576,8 @@ std::optional<WideDictionary<T>> FindDictionary(std::span<const T> values) {
   containers::FlatHashMap<absl::uint128, uint32_t> known;
   codes.reserve(values.size());
   for (const auto& value : values) {
-    const auto [place, is_new] = known.try_emplace(
-      KeyOf(value), static_cast<uint32_t>(entries.size()));
+    const auto [place, is_new] =
+      known.try_emplace(KeyOf(value), static_cast<uint32_t>(entries.size()));
     if (is_new) {
       entries.push_back(value);
       if (entries.size() * 2 > values.size()) {
@@ -689,14 +689,15 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   const auto config = NumberConfigFor(target.compression);
   writer.Configure(config);
   constexpr size_t kFields = WideFields<T>::kFields;
-  using Columns = std::array<std::vector<uint64_t>, kFields>;
+  using Columns = std::array<ScratchVector<uint64_t>, kFields>;
   const auto fields = WideFields<T>::Of(_values);
   const auto columns_of = [&](std::span<const T> values) {
     Columns columns;
     for (size_t field = 0; field != kFields; ++field) {
-      columns[field].reserve(values.size());
-      for (const auto& value : values) {
-        columns[field].push_back(fields.Field(value, field));
+      auto& column = columns[field];
+      column.resize(values.size());
+      for (size_t i = 0; i != values.size(); ++i) {
+        column[i] = fields.Field(values[i], field);
       }
     }
     return columns;
@@ -704,7 +705,7 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
   const auto cost_of = [&](const Columns& columns, double nanos) {
     return absl::c_accumulate(
       columns, nanos * static_cast<double>(count) / config.bit_price,
-      [&](double cost, const std::vector<uint64_t>& column) {
+      [&](double cost, const ScratchVector<uint64_t>& column) {
         return cost + writer.BitsAndReading<uint64_t>({.values = column});
       });
   };
@@ -712,8 +713,8 @@ WrittenPart WideCollector<T>::Write(const PartTarget& target) {
     _nulls.empty()
       ? 0
       : 8 * static_cast<double>(encoding::RowSetBytes(_nulls, count));
-  auto head = PartHead{
-    .nulls = _nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet};
+  auto head =
+    PartHead{.nulls = _nulls.empty() ? NullsIn::Nowhere : NullsIn::RowSet};
   const auto put_nulls = [&](const encoding::Written& written) {
     if (written.holds_any) {
       head.nulls = NullsIn::Values;

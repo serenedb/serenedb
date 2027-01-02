@@ -1616,7 +1616,7 @@ class ScaleNumbers final : public Numbers<U> {
   ValueList List() const noexcept final { return _list; }
 
   void ReadList(U* out) final {
-    std::vector<W> values(_list.size);
+    ScratchVector<W> values(_list.size);
     _inner->ReadList(values.data());
     absl::c_transform(values, out, [&](W value) { return ValueOf(value); });
   }
@@ -2253,7 +2253,7 @@ class DecimalNumbers final : public Numbers<U> {
   ValueList List() const noexcept final { return _list; }
 
   void ReadList(U* out) final {
-    std::vector<W> values(_list.size);
+    ScratchVector<W> values(_list.size);
     _inner->ReadList(values.data());
     absl::c_transform(values, out, [&](W value) { return ValueOf(value); });
   }

@@ -83,8 +83,8 @@ class PieceTable {
   static constexpr size_t kFence = 64;
 
   Buffer _rows;
-  std::vector<uint8_t> _sizes;
-  std::vector<uint32_t> _ids;
+  ScratchVector<uint8_t> _sizes;
+  ScratchVector<uint32_t> _ids;
   std::vector<uint32_t> _fences;
   std::vector<uint16_t> _non_ascii;
   CodeBook _codes;

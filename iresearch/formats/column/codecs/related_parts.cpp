@@ -130,7 +130,7 @@ struct Pair {
 
 template<typename U>
 struct DecodedRows {
-  std::vector<U> values;
+  ScratchVector<U> values;
   std::vector<uint8_t> any;
   std::vector<uint32_t> nulls;
 };
@@ -611,7 +611,7 @@ class Relations {
     }
   }
 
-  std::vector<uint32_t> GroupsOver(size_t source, Over over) const {
+  ScratchVector<uint32_t> GroupsOver(size_t source, Over over) const {
     const auto& column = _columns[source];
     return encoding::GroupsOf(BytesOf(*column.part), _rows,
                               column.IndexOver(over));
@@ -656,7 +656,7 @@ class Relations {
     }
     for (size_t source = 0; source != _columns.size(); ++source) {
       for (const auto over : {Over::Runs, Over::Values}) {
-        std::vector<uint32_t> groups;
+        ScratchVector<uint32_t> groups;
         for (size_t to = 0; to != _columns.size(); ++to) {
           const bool offered =
             absl::c_any_of(_partners[to], [&](const Partner& partner) {
@@ -707,8 +707,8 @@ class Relations {
     const size_t blocks = BlocksOf(_rows);
     const size_t taken = std::min(blocks, kEstimatedBlocks);
     WithStored(column, [&]<typename U>(U bias) {
-      std::vector<U> distances(taken * kBlockRows);
-      std::vector<uint8_t> any(distances.size());
+      ScratchVector<U> distances(taken * kBlockRows);
+      ScratchVector<uint8_t> any(distances.size());
       size_t n = 0;
       size_t missing = 0;
       WithDistances<U>(column, bias, from, [&](auto&& read) {
@@ -744,8 +744,8 @@ class Relations {
     const size_t taken = std::min(blocks, kEstimatedBlocks);
     WithStored(column, [&]<typename U>(U bias) {
       StoredRows<U> rows{column, bias};
-      std::vector<U> values(taken * kBlockRows);
-      std::vector<uint32_t> places(taken * kBlockRows);
+      ScratchVector<U> values(taken * kBlockRows);
+      ScratchVector<uint32_t> places(taken * kBlockRows);
       std::vector<uint8_t> any;
       size_t n = 0;
       for (size_t i = 0; i != taken; ++i) {
@@ -837,8 +837,8 @@ class Relations {
 
   template<typename U>
   Buffer RewriteBeside(const Column& column, U bias, const Column& source) {
-    std::vector<U> distances(_rows);
-    std::vector<uint8_t> any(_rows);
+    ScratchVector<U> distances(_rows);
+    ScratchVector<uint8_t> any(_rows);
     size_t missing = 0;
     WithDistances<U>(column, bias, source, [&](auto&& read) {
       for (size_t block = 0; block != BlocksOf(_rows); ++block) {
@@ -877,7 +877,7 @@ class Relations {
                                 : std::pair{a.dependent, a.source} <
                                     std::pair{b.dependent, b.source};
     });
-    std::vector<std::array<std::vector<uint32_t>, 2>> groups(_columns.size());
+    std::vector<std::array<ScratchVector<uint32_t>, 2>> groups(_columns.size());
     for (const auto& pair : _pairs) {
       auto& source = _columns[pair.source];
       auto& column = _columns[pair.dependent];
@@ -890,7 +890,7 @@ class Relations {
   }
 
   bool Relate(const Pair& pair,
-              std::array<std::vector<uint32_t>, 2>& source_groups) {
+              std::array<ScratchVector<uint32_t>, 2>& source_groups) {
     const auto over = pair.over;
     const auto& from = _columns[pair.source];
     const auto& column = _columns[pair.dependent];

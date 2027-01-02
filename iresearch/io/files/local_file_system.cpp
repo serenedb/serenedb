@@ -1180,6 +1180,7 @@ class UnixMemoryMappedFile : public MemoryMappedFile {
   void Evict(idx_t location, idx_t nr_bytes) override;
   void Release(idx_t location, idx_t nr_bytes) override;
   bool IsCached(idx_t location, idx_t nr_bytes) override;
+  bool CountsCachedPages() override;
 
  private:
   std::pair<idx_t, idx_t> DropPages(idx_t location, idx_t nr_bytes);
@@ -1312,6 +1313,17 @@ void UnixMemoryMappedFile::Evict(idx_t location, idx_t nr_bytes) {
 
 void UnixMemoryMappedFile::Release(idx_t location, idx_t nr_bytes) {
   DropPages(location, nr_bytes);
+}
+
+bool UnixMemoryMappedFile::CountsCachedPages() {
+#if defined(__linux__) && defined(__NR_cachestat)
+  struct cachestat_range range = {0, 1};
+  struct cachestat stats = {};
+  return std::getenv("SDB_MINCORE") == nullptr &&
+         ::syscall(__NR_cachestat, fd, &range, &stats, 0) == 0;
+#else
+  return false;
+#endif
 }
 
 bool UnixMemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {

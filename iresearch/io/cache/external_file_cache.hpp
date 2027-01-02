@@ -364,6 +364,8 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
     }
     return IsResidentSlow(offset, nr_bytes);
   }
+  //! Asks the kernel whether the bytes of a paged file are in memory
+  bool InPageCache(idx_t offset, idx_t nr_bytes) const noexcept;
   //! How many of the bytes, from [offset] on, the file knows to be in memory
   idx_t Warm(idx_t offset, idx_t nr_bytes) const noexcept;
   //! Remembers the bytes of a mapped file as in memory

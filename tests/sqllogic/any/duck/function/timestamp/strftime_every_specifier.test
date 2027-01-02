@@ -141,6 +141,13 @@ rows	nanosecond	microsecond	millisecond	moment	mixed
 3000	0	0	0	0	0
 
 query
+SELECT strftime(make_timestamp_ns(-9223372036854775806 + i), '%Y-%m-%d %H:%M:%S.%n') AS smallest, strftime(make_timestamp_ns(9223372036854775806 - i), '%Y-%m-%d %H:%M:%S.%n') AS largest FROM range(2) AS r(i) ORDER BY i;
+----
+smallest	largest
+1677-09-21 00:12:43.145224194	2262-04-11 23:47:16.854775806
+1677-09-21 00:12:43.145224195	2262-04-11 23:47:16.854775805
+
+query
 SELECT step, count(*) AS rows, count(*) FILTER (year(ts) > 9999) AS far, count(*) FILTER (strftime(ts, '%Y-%m-%d %H:%M:%S') <> ts::VARCHAR) AS wrong, count(*) FILTER (strftime(ts::DATE, '%B %-d, %Y') <> monthname(ts) || ' ' || day(ts) || ', ' || year(ts)) AS wrong_dates
 FROM (SELECT step, CASE WHEN i % step = 0 THEN TIMESTAMP '12000-01-01' ELSE TIMESTAMP '2020-01-01' END + INTERVAL (i * 7) HOUR AS ts FROM range(1000) AS r(i), (VALUES (1), (2), (300)) AS s(step))
 GROUP BY step ORDER BY step;

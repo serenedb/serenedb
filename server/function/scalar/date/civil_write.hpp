@@ -258,7 +258,9 @@ template<typename T>
 IRS_FORCE_INLINE inline uint32_t NanosOf(T value) {
   return value.IsFinite()
            ? static_cast<uint32_t>(
-               value.value - duckdb::DateTrunc::ToMicros(value).value * 1000)
+               static_cast<uint64_t>(value.value) -
+               static_cast<uint64_t>(duckdb::DateTrunc::ToMicros(value).value) *
+                 1000)
            : 0;
 }
 

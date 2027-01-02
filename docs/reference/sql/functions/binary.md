@@ -15,7 +15,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 This page covers the operators and functions for [`BITSTRING` and `BLOB` values](../types/binary.md).
 
-The bitwise operators AND, OR and XOR take two bit strings of the same length, and fail with an error such as `Cannot AND bit strings of different sizes` otherwise. A shift keeps the length of the bit string: bits pushed out at one end are lost, and zeros come in at the other.
+The bitwise operators AND, OR and XOR take two bit strings of the same length, and fail with an error such as `Cannot AND bit strings of different sizes` otherwise. A shift keeps the length of the bit string: bits pushed out at one end are lost, and zeros come in at the other. A negative count shifts the other way: `B'1010' << -1` is `B'1010' >> 1`.
 
 ## Bitstring Operators
 

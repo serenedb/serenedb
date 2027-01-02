@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <optional>
+
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
@@ -27,23 +29,20 @@
 
 namespace duckdb {
 
-static const LogicalType& ElementType(const LogicalType& type) {
-  return type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(type)
-                                           : ListType::GetChildType(type);
-}
-
 std::unique_ptr<ChildCastData> ChildCastData::Bind(BindCastInput& input,
                                                    const LogicalType& source,
                                                    const LogicalType& target) {
-  return std::make_unique<ChildCastData>(
-    input.GetCastFunction(ElementType(source), ElementType(target)));
+  return std::make_unique<ChildCastData>(input.GetCastFunction(
+    ListOrArrayChildType(source), ListOrArrayChildType(target)));
 }
 
 std::unique_ptr<ChildCastData> ChildCastData::BindText(
   BindCastInput& input, const LogicalType& source) {
-  auto data = Bind(input, source, LogicalType::LIST(LogicalType::VARCHAR));
-  const auto& element = ElementType(source);
-  data->child_texts = {VectorCastHelpers::BindChildText(input, element)};
+  const auto& element = ListOrArrayChildType(source);
+  auto data = std::make_unique<ChildCastData>(
+    input.GetCastFunction(element, LogicalType::VARCHAR));
+  data->child_texts = {
+    NestedToVarcharCast::BindChildText(input, element, data->child_cast_info)};
   NestedToVarcharCast::WrapChildCast(input, element, data->child_cast_info);
   return data;
 }
@@ -58,9 +57,6 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
   auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
 
-  auto source_data = source.Values<list_entry_t>();
-  auto& source_cc = ListVector::GetChildMutable(source);
-  auto source_size = ListVector::GetListSize(source);
   CastParameters child_parameters(parameters,
                                   cast_data.child_cast_info.GetCastData(),
                                   parameters.local_state);
@@ -71,268 +67,124 @@ bool ListCast::ListToListCast(Vector& source, Vector& result, idx_t count,
   // repeats the same entry for every row, so only the first entry is inspected
   const auto is_constant =
     source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  const idx_t entry_count = is_constant ? std::min<idx_t>(count, 1) : count;
-  idx_t child_count = 0;
-  bool covers_child = true;
-  for (idx_t r = 0; r < entry_count; r++) {
-    auto source_list = source_data[r];
-    if (!source_list.IsValid()) {
-      continue;
-    }
-    auto entry = source_list.GetValue();
-    covers_child = covers_child && entry.offset == child_count;
-    child_count += entry.length;
-  }
-  covers_child = covers_child && child_count == source_size;
+  UnifiedVectorFormat format;
+  source.ToUnifiedFormat(format);
+  const VectorRows rows(format);
+  const auto* const lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+  auto elements =
+    ListVector::ElementsOf(ListVector::GetChild(source), lists, rows, 0,
+                           is_constant ? std::min<idx_t>(count, 1) : count);
 
-  if (covers_child) {
-    // the lists cover the child vector exactly and in order - cast it as-is and
-    // keep the entries
-    auto result_data = FlatVector::Writer<list_entry_t>(result, count);
-    for (idx_t r = 0; r < count; r++) {
-      auto source_list = source_data[r];
-      if (!source_list.IsValid()) {
-        result_data.WriteNull();
-        continue;
-      }
-      result_data.WriteValue(source_list.GetValue());
-    }
-    ListVector::Reserve(result, source_size);
-    auto& append_vector = ListVector::GetChildMutable(result);
-    bool all_succeeded = cast_data.child_cast_info.Cast(
-      source_cc, append_vector, source_size, child_parameters);
-    ListVector::SetListSize(result, source_size);
-    D_ASSERT(ListVector::GetListSize(result) == source_size);
-    return all_succeeded;
+  auto* const packed = FlatVector::GetDataMutable<list_entry_t>(result);
+  if (is_constant) {
+    std::fill_n(packed, count, list_entry_t(0, elements.size()));
+  } else {
+    ListVector::PackLists(lists, rows, 0, count, 0, packed);
   }
+  FlatVector::ValidityMutable(result).CopySel(format.validity, *format.sel, 0,
+                                              0, count);
 
-  // gather the referenced elements in list order, so only those are cast
-  SelectionVector child_sel(child_count);
-  idx_t child_offset = 0;
-  for (idx_t r = 0; r < entry_count; r++) {
-    auto source_list = source_data[r];
-    if (!source_list.IsValid()) {
-      continue;
-    }
-    auto entry = source_list.GetValue();
-    for (idx_t i = 0; i < entry.length; i++) {
-      child_sel.set_index(child_offset + i, entry.offset + i);
-    }
-    child_offset += entry.length;
-  }
-
-  auto result_data = FlatVector::Writer<list_entry_t>(result, count);
-  child_offset = 0;
-  for (idx_t r = 0; r < count; r++) {
-    auto source_list = source_data[r];
-    if (!source_list.IsValid()) {
-      result_data.WriteNull();
-      continue;
-    }
-    auto entry = source_list.GetValue();
-    result_data.WriteValue(list_entry_t(child_offset, entry.length));
-    if (!is_constant) {
-      child_offset += entry.length;
-    }
-  }
-
-  Vector source_slice(source_cc, child_sel, child_count);
-  ListVector::Reserve(result, child_count);
-  auto& append_vector = ListVector::GetChildMutable(result);
-  bool all_succeeded = cast_data.child_cast_info.Cast(
-    source_slice, append_vector, child_count, child_parameters);
-  ListVector::SetListSize(result, child_count);
+  ListVector::Reserve(result, elements.size());
+  const bool all_succeeded = cast_data.child_cast_info.Cast(
+    elements, ListVector::GetChildMutable(result), elements.size(),
+    child_parameters);
+  ListVector::SetListSize(result, elements.size());
   return all_succeeded;
-}
-
-void ListCast::WriteText(const Vector& elements,
-                         const NestedChildText& child_text, Vector& result,
-                         idx_t count) {
-  const auto lists = elements.Values<VectorListType<string_t>>();
-  NestedTextRows rows(result, count);
-  for (idx_t row = 0; row < count; row++) {
-    const auto list = lists[row];
-    if (!list.IsValid()) {
-      rows.WriteNull();
-      continue;
-    }
-    rows.Write(list.GetValue().length, [&](auto& text) IRS_FORCE_INLINE {
-      text.Raw("[");
-      idx_t idx = 0;
-      for (const auto element : list.GetChildValues()) {
-        if (idx > 0) {
-          text.Raw(", ");
-        }
-        text.Value(idx++, child_text, element.IsValid(),
-                   element.GetValueUnsafe());
-      }
-      text.Raw("]");
-    });
-  }
-}
-
-static bool ListToVarcharCast(Vector& source, Vector& result, idx_t count,
-                              CastParameters& parameters) {
-  // first cast the child vector to varchar[]
-  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
-  FlatVector::SetSize(varchar_list, count);
-  ListCast::ListToListCast(source, varchar_list, count, parameters);
-
-  // now construct the actual varchar vector
-  ListCast::WriteText(
-    varchar_list, downCast<ChildCastData>(*parameters.cast_data).child_texts[0],
-    result, count);
-  return true;
 }
 
 static bool ListToArrayCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = downCast<ChildCastData>(*parameters.cast_data);
-  auto array_size = ArrayType::GetSize(result.GetType());
+  const auto array_size = ArrayType::GetSize(result.GetType());
+  const bool is_constant =
+    source.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const idx_t rows = is_constant ? 1 : count;
+  result.SetVectorType(is_constant ? VectorType::CONSTANT_VECTOR
+                                   : VectorType::FLAT_VECTOR);
 
-  // only handle constant and flat vectors here for now
-  if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    result.SetVectorType(source.GetVectorType());
-    if (ConstantVector::IsNull(source)) {
-      ConstantVector::SetNull(result, count_t(count));
-      return true;
-    }
-
-    auto ldata = ConstantVector::GetData<list_entry_t>(source)[0];
-    if (!ConstantVector::IsNull(source) && ldata.length != array_size) {
-      // Cant cast to array, list size mismatch
-      auto msg = absl::StrCat("Cannot cast list with length ", ldata.length,
-                              " to array with length ", array_size);
-      HandleCastError::AssignError(msg, parameters,
-                                   ERRCODE_ARRAY_SUBSCRIPT_ERROR);
-      ConstantVector::SetNull(result, count_t(count));
-      return false;
-    }
-
-    auto& source_cc = ListVector::GetChildMutable(source);
-
-    if (ldata.offset == 0) {
-      // Fast path: offset is zero, we can just cast `array_size` elements of
-      // the child vectors directly Since the list was constant, there can only
-      // be one sequence of data in the child vector
-      return ChildCastData::CastElements(cast_data.child_cast_info, source_cc,
-                                         result, array_size, parameters);
-    }
-
-    // Else, we need to copy the range we want to cast to a new vector and cast
-    // that In theory we could slice the source child to create a dictionary,
-    // but we would then have to flatten the result child which is going to
-    // allocate a temp vector and perform a copy anyway. Since we just want to
-    // copy a single contiguous range with a single offset, this is simpler.
-
-    Vector payload_vector(source_cc.GetType(), array_size);
-    VectorOperations::Copy(source_cc, payload_vector, ldata.offset + array_size,
-                           ldata.offset, 0);
-    return ChildCastData::CastElements(cast_data.child_cast_info,
-                                       payload_vector, result, array_size,
-                                       parameters);
-
-  } else {
-    source.Flatten();
-    result.SetVectorType(VectorType::FLAT_VECTOR);
-
-    auto child_type = ArrayType::GetChildType(result.GetType());
-    auto& source_cc = ListVector::GetChildMutable(source);
-    auto& result_cc = ArrayVector::GetChildMutable(result);
-    auto ldata = FlatVector::GetData<list_entry_t>(source);
-
-    auto child_count = array_size * count;
-    SelectionVector child_sel(child_count);
-
-    bool all_ok = true;
-
-    for (idx_t i = 0; i < count; i++) {
-      if (FlatVector::IsNull(source, i)) {
-        FlatVector::SetNull(result, i, true);
-        for (idx_t array_elem = 0; array_elem < array_size; array_elem++) {
-          FlatVector::SetNull(result_cc, i * array_size + array_elem, true);
-          child_sel.set_index(i * array_size + array_elem, 0);
-        }
-      } else if (ldata[i].length != array_size) {
-        if (all_ok) {
-          all_ok = false;
-          auto msg =
-            absl::StrCat("Cannot cast list with length ", ldata[i].length,
-                         " to array with length ", array_size);
-          HandleCastError::AssignError(msg, parameters,
-                                       ERRCODE_ARRAY_SUBSCRIPT_ERROR);
-        }
-        FlatVector::SetNull(result, i, true);
-        for (idx_t array_elem = 0; array_elem < array_size; array_elem++) {
-          FlatVector::SetNull(result_cc, i * array_size + array_elem, true);
-          child_sel.set_index(i * array_size + array_elem, 0);
-        }
-      } else {
-        for (idx_t array_elem = 0; array_elem < array_size; array_elem++) {
-          child_sel.set_index(i * array_size + array_elem,
-                              ldata[i].offset + array_elem);
-        }
+  const auto lists = source.Values<list_entry_t>();
+  SelectionVector starts(rows);
+  bool all_ok = true;
+  bool in_order = true;
+  idx_t array_count = 0;
+  for (idx_t i = 0; i < rows; i++) {
+    const auto list = lists[i];
+    if (list.IsValid()) {
+      const auto entry = list.GetValue();
+      if (entry.length == array_size) {
+        starts.set_index(array_count, entry.offset);
+        in_order &=
+          entry.offset == starts.get_index_unsafe(0) + array_count * array_size;
+        array_count++;
+        continue;
+      }
+      if (all_ok) {
+        all_ok = false;
+        HandleCastError::AssignError(
+          absl::StrCat("Cannot cast list with length ", entry.length,
+                       " to array with length ", array_size),
+          parameters, ERRCODE_ARRAY_SUBSCRIPT_ERROR);
       }
     }
-
-    CastParameters child_parameters(parameters,
-                                    cast_data.child_cast_info.GetCastData(),
-                                    parameters.local_state);
-
-    // Fast path: No lists are null
-    // We can just cast the child vector directly
-    // Note: Its worth doing a CheckAllValid here, the slow path is
-    // significantly more expensive
-    if (FlatVector::ValidityMutable(result).CheckAllValid(count)) {
-      // Cast the entries the lists actually point at: the source child's size
-      // is unrelated to array_size * count, so casting the first child_count
-      // entries can both overrun the child and touch entries that no list
-      // references.
-      Vector source_slice(source_cc, child_sel, child_count);
-      Vector payload_vector(result_cc.GetType(), child_count);
-
-      all_ok &= cast_data.child_cast_info.Cast(source_slice, payload_vector,
-                                               child_count, child_parameters);
-      // The slice already put the entries in list order, so this is a straight
-      // copy
-      VectorOperations::Copy(payload_vector, result_cc, child_count, 0, 0);
+    if (is_constant) {
+      ConstantVector::SetNull(result, count_t(count));
       return all_ok;
     }
-
-    // Slow path: Some lists are null, so we need to copy the data list by list
-    // to the right place
-    auto list_data = FlatVector::GetData<list_entry_t>(source);
-    DataChunk cast_chunk;
-    cast_chunk.Initialize(Allocator::DefaultAllocator(),
-                          {source_cc.GetType(), result_cc.GetType()},
-                          array_size);
-
-    for (idx_t i = 0; i < count; i++) {
-      if (FlatVector::IsNull(result, i)) {
-        // We've already failed to cast this list above (e.g. length mismatch),
-        // so theres nothing to do here.
-        continue;
-      } else {
-        auto& list_cast_input = cast_chunk.data[0];
-        auto& list_cast_output = cast_chunk.data[1];
-        auto list_entry = list_data[i];
-
-        VectorOperations::Copy(source_cc, list_cast_input,
-                               list_entry.offset + array_size,
-                               list_entry.offset, 0);
-
-        all_ok &= cast_data.child_cast_info.Cast(
-          list_cast_input, list_cast_output, array_size, child_parameters);
-        VectorOperations::Copy(list_cast_output, result_cc, array_size, 0,
-                               i * array_size);
-
-        // Reset the cast_chunk
-        cast_chunk.Reset();
-      }
-    }
-
+    FlatVector::SetNull(result, i, true);
+  }
+  if (array_count == 0) {
     return all_ok;
   }
+
+  // The arrays of a flat vector own their elements, since a caller may fill the
+  // vector of the lists again. A cast of nested or equal types can refer to it.
+  const auto& element_cast =
+    downCast<ChildCastData>(*parameters.cast_data).child_cast_info;
+  auto& source_child = ListVector::GetChildMutable(source);
+  auto& result_child = ArrayVector::GetChildMutable(result);
+  if (!in_order && element_cast.IsNopCast() &&
+      ArrayVector::HasOnlyValues(source_child.Buffer()) &&
+      ArrayVector::HasOnlyValues(result_child.Buffer())) {
+    downCast<StandardVectorBuffer>(result_child.BufferMutable())
+      .CopyLists(FlatVector::GetData(source_child), starts, array_count,
+                 array_size);
+    return all_ok;
+  }
+  const auto element_count = array_count * array_size;
+  const auto first = starts.get_index_unsafe(0);
+  auto elements = in_order ? Vector(source_child, first, first + element_count)
+                           : Vector(source_child,
+                                    ArrayVector::SelectElements(
+                                      starts, 0, array_count, array_size, 1),
+                                    element_count);
+  const bool refers_to_source =
+    element_cast.IsNopCast() ||
+    element_cast.UsesFunction(DefaultCasts::ReinterpretCast) ||
+    result_child.GetType().IsNested();
+  if (is_constant || (array_count == rows && !refers_to_source)) {
+    return ChildCastData::CastElements(element_cast, elements, result,
+                                       element_count, parameters);
+  }
+  std::optional<Vector> converted;
+  if (!element_cast.IsNopCast()) {
+    converted.emplace(result_child.GetType(), element_count);
+    CastParameters element_parameters(parameters, element_cast.GetCastData(),
+                                      parameters.local_state);
+    all_ok &= element_cast.Cast(elements, *converted, element_count,
+                                element_parameters);
+  }
+  const auto& values = converted ? *converted : elements;
+  const auto& validity = FlatVector::Validity(result);
+  for (idx_t row = 0, copied = 0; copied < element_count; row++) {
+    const auto begin = row;
+    while (row < rows && validity.RowIsValid(row)) {
+      row++;
+    }
+    const auto end = copied + (row - begin) * array_size;
+    VectorOperations::Copy(values, result_child, end, copied,
+                           begin * array_size);
+    copied = end;
+  }
+  return all_ok;
 }
 
 BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
@@ -344,7 +196,7 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput& input,
                            ChildCastData::Bind(input, source, target),
                            ChildCastData::InitLocalState);
     case LogicalTypeId::VARCHAR:
-      return BoundCastInfo(ListToVarcharCast,
+      return BoundCastInfo(ListCast::ToVarcharCast<ListCast::ListToListCast>,
                            ChildCastData::BindText(input, source),
                            ChildCastData::InitLocalState);
     case LogicalTypeId::ARRAY:

@@ -22,6 +22,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -44,6 +45,7 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::Scalar(
 }
 
 std::string SubqueryExpression::ToString() const {
+  StackDepth::Check();
   switch (subquery_type) {
     case SubqueryType::ANY:
       return absl::StrCat("(", child->ToString(), " ",
@@ -138,16 +140,14 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::ArrayAsScalar() const {
     }
   }
 
-  CaseCheck empty;
-  empty.when_expr = std::make_unique<OperatorExpression>(
+  auto is_empty = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_IS_NULL, array->Copy());
-  empty.then_expr = std::make_unique<FunctionExpression>(
-    "list_value", std::vector<std::unique_ptr<ParsedExpression>>{});
-  auto result = std::make_unique<CaseExpression>();
-  result->CaseChecksMutable().push_back(std::move(empty));
-  result->ElseMutable() = std::move(array);
   auto node = std::make_unique<SelectNode>();
-  node->select_list.push_back(std::move(result));
+  node->select_list.push_back(std::make_unique<CaseExpression>(
+    std::move(is_empty),
+    std::make_unique<FunctionExpression>(
+      "list_value", std::vector<std::unique_ptr<ParsedExpression>>{}),
+    std::move(array)));
   node->from_table = std::make_unique<SubqueryRef>(std::move(rows));
 
   auto scalar = Scalar(std::move(node));

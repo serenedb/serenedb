@@ -12,6 +12,7 @@
 #pragma once
 
 #include <limits>
+#include <string_view>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
@@ -19,9 +20,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/text/to_string.hpp"
+#include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/timestamp_base.hpp"
-#include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -30,12 +30,20 @@
 namespace duckdb {
 
 struct TrySubtractOperator {
+  static constexpr std::string_view kName = "subtraction";
+  static constexpr std::string_view kSign = " - ";
+
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
     static_assert(SAME_INTEGER_TYPE<TA, TB, TR>,
                   "Unimplemented type for TrySubtractOperator");
     return !__builtin_sub_overflow(left, right, &result);
   }
+
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
+    int64_t left, int64_t right);
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
+    hugeint_t left, hugeint_t right);
 };
 
 template<>
@@ -145,102 +153,9 @@ inline int64_t SubtractOperator::Operation(timestamp_t left,
   return result;
 }
 
-struct SubtractOperatorOverflowCheck {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    TR result;
-    if (!TrySubtractOperator::Operation(left, right, result)) {
-      ThrowOverflow(left, right);
-    }
-    return result;
-  }
-
-  template<typename TA, typename TB>
-  [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Overflow in subtraction of ",
-                            magic_enum::enum_name(GetTypeId<TA>()), " (",
-                            NumericHelper::ToString(left), " - ",
-                            NumericHelper::ToString(right), ")!"));
-  }
-};
-
-struct TryDecimalSubtract {
-  template<typename TA, typename TB, typename TR>
-  static inline bool Operation(TA left, TB right, TR& result) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unimplemented type for TryDecimalSubtract"));
-  }
-};
-
-template<typename T, T min, T max>
-bool TryDecimalSubtractTemplated(T left, T right, T& result) {
-  if (right < 0) {
-    if (max + right < left) {
-      return false;
-    }
-  } else {
-    if (min + right > left) {
-      return false;
-    }
-  }
-  result = left - right;
-  return true;
-}
-
-template<>
-inline bool TryDecimalSubtract::Operation(int16_t left, int16_t right,
-                                          int16_t& result) {
-  return TryDecimalSubtractTemplated<int16_t, -9999, 9999>(left, right, result);
-}
-
-template<>
-inline bool TryDecimalSubtract::Operation(int32_t left, int32_t right,
-                                          int32_t& result) {
-  return TryDecimalSubtractTemplated<int32_t, -999999999, 999999999>(
-    left, right, result);
-}
-
-template<>
-inline bool TryDecimalSubtract::Operation(int64_t left, int64_t right,
-                                          int64_t& result) {
-  return TryDecimalSubtractTemplated<int64_t, -999999999999999999,
-                                     999999999999999999>(left, right, result);
-}
-
-template<>
-inline bool TryDecimalSubtract::Operation(hugeint_t left, hugeint_t right,
-                                          hugeint_t& result) {
-  return TrySubtractOperator::Operation(left, right, result) &&
-         result > -kPowersOfTen<hugeint_t>[38] &&
-         result < kPowersOfTen<hugeint_t>[38];
-}
-
-struct DecimalSubtractOverflowCheck {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    TR result;
-    if (!TryDecimalSubtract::Operation<TA, TB, TR>(left, right, result)) {
-      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
-    }
-    return result;
-  }
-
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
-    int64_t left, int64_t right);
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
-    hugeint_t left, hugeint_t right);
-};
-
-template<>
-inline hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left,
-                                                         hugeint_t right) {
-  hugeint_t result;
-  if (!TryDecimalSubtract::Operation(left, right, result)) {
-    ThrowOverflow(left, right);
-  }
-  return result;
-}
+using SubtractOperatorOverflowCheck = OverflowCheck<TrySubtractOperator>;
+using TryDecimalSubtract = TryDecimal<TrySubtractOperator>;
+using DecimalSubtractOverflowCheck = DecimalOverflowCheck<TrySubtractOperator>;
 
 struct SubtractTimeOperator {
   template<typename TA, typename TB, typename TR>

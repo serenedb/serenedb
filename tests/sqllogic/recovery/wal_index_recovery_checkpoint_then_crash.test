@@ -36,7 +36,7 @@ statement ok
 INSERT INTO ck_t SELECT i, 'delta_' || i FROM range(2000, 4000) AS t(i);
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

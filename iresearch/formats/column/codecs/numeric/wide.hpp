@@ -85,6 +85,7 @@ struct WideHeader {
 };
 
 static_assert(sizeof(WideHeader) == 32);
+static_assert(sizeof(WideHeader) + sizeof(FrameHeader) <= kMostHeaderBytes);
 
 template<typename W>
 inline constexpr uint64_t kWideBias =

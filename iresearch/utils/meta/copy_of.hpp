@@ -47,4 +47,14 @@ std::vector<T> CopyOf(const std::vector<T>& values) {
   return copies;
 }
 
+template<typename T>
+void CopyEntries(const T& from, T& to) {
+  if constexpr (requires { to.reserve(from.size()); }) {
+    to.reserve(from.size());
+  }
+  for (const auto& [key, value] : from) {
+    to.try_emplace(key, CopyOf(value));
+  }
+}
+
 }  // namespace irs::utils

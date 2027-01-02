@@ -1,0 +1,40 @@
+statement ok
+SET SESSION TimeZone = 'America/New_York';
+
+onlyif serenedb
+statement ok
+SET SESSION Calendar = 'buddhist';
+
+statement ok
+CREATE TABLE voyages(hero TEXT, planned TIMESTAMP);
+
+statement count 3
+INSERT INTO voyages VALUES
+    ('Kunkka', '1969-04-27 01:59:59.999999'),
+    ('Pudge', '1969-04-27 02:15:00'),
+    ('Chinchopa', '1969-04-27 03:15:00');
+
+query
+SELECT hero, (planned::TEXT || ' America/New_York')::TIMETZ AS ship_clock
+FROM voyages ORDER BY hero;
+----
+hero	ship_clock
+Chinchopa	03:15:00-04
+Kunkka	01:59:59.999999-05
+Pudge	02:15:00-05
+
+query
+SELECT departure AT TIME ZONE 'UTC' AS utc, string_agg(hero, ', ' ORDER BY hero) AS crew
+FROM (SELECT date_trunc('hour', planned)::TIMESTAMPTZ AS departure, hero FROM voyages) v
+GROUP BY departure ORDER BY utc;
+----
+utc	crew
+1969-04-27 06:00:00	Kunkka
+1969-04-27 07:00:00	Chinchopa, Pudge
+
+onlyif serenedb
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

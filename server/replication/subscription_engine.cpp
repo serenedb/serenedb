@@ -140,7 +140,7 @@ std::optional<WorkerStatus> SubscriptionState::Worker() const {
   }
   return WorkerStatus{
     .received_lsn = _client->ReceivedLsn(),
-    .flushed_lsn = _client->FlushedLsn(),
+    .confirmed_lsn = _client->ConfirmedLsn(),
     .last_send_time = _client->LastSendTime(),
     .last_receipt_time = _client->LastReceiptTime(),
     .latest_end_time = _client->LatestEndTime(),

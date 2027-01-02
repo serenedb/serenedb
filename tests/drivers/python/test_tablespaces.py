@@ -822,9 +822,9 @@ def test_a_write_out_of_cache_blocks_uploads_every_byte(tmp_path: Path, kind: st
                 _create_azure_secret(server, fake, f"az://indexes/short-{tmp_path.name}")
             _fill_docs(server, 20000)
             with server.connect() as conn:
-                conn.execute("SET sdb_faults = 'remote_write_cache_block'")
+                conn.execute("SET GLOBAL sdb_faults = 'remote_write_cache_block'")
                 conn.execute(CREATE_INDEX)
-                conn.execute("RESET sdb_faults")
+                conn.execute("RESET GLOBAL sdb_faults")
         finally:
             server.stop()
         again = _Server(datadir)
@@ -1591,7 +1591,7 @@ def test_a_crash_while_creating_an_index_leaves_no_objects(tmp_path: Path) -> No
                            location)
             with server.connect() as conn:
                 try:
-                    conn.execute("SET sdb_faults = 'crash_before_finish_creation'")
+                    conn.execute("SET GLOBAL sdb_faults = 'crash_before_finish_creation'")
                 except psycopg.Error:
                     pytest.skip("built without fault injection")
                 with pytest.raises(psycopg.OperationalError):
@@ -2211,12 +2211,12 @@ def test_a_secret_replaced_while_a_removal_outside_sessions_reads_it(
                 written = {key for key in fake.keys("bucket", f"replaced-{tmp_path.name}/")
                            if "/segments/" in key and not key.endswith("/")}
                 assert written, fake.keys("bucket")
-                conn.execute(f"SET sdb_faults = '{fault}'")
+                conn.execute(f"SET GLOBAL sdb_faults = '{fault}'")
                 conn.execute("DROP TABLE gone")
 
                 def parked() -> bool:
                     try:
-                        conn.execute(f"SET sdb_faults = '-{fault}:parked'")
+                        conn.execute(f"SET GLOBAL sdb_faults = '-{fault}:parked'")
                         return True
                     except psycopg.Error:
                         return False
@@ -2231,7 +2231,7 @@ def test_a_secret_replaced_while_a_removal_outside_sessions_reads_it(
                     with server.connect() as other:
                         other.execute("SELECT 1")
                 time.sleep(0.5)
-                conn.execute(f"SET sdb_faults = '{fault}:release'")
+                conn.execute(f"SET GLOBAL sdb_faults = '{fault}:release'")
             assert _eventually(lambda: not written & set(
                 fake.keys("bucket", f"replaced-{tmp_path.name}/"))), server.output()
             with server.connect() as conn:

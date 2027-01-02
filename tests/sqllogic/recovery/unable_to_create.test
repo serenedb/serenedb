@@ -1,5 +1,5 @@
 statement ok
-SET sdb_faults = 'catalog_append_fails';
+SET GLOBAL sdb_faults = 'catalog_append_fails';
 
 
 statement error
@@ -21,7 +21,7 @@ db error: ERROR: catalog WAL: could not append the transaction
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

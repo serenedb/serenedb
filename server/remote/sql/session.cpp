@@ -175,8 +175,8 @@ bool AppendOrder(const SqlDialect& dialect, std::string& out,
            .column = OwnOf(object).columns[order.column].name,
            .type = column.type,
            .remote_type = column.remote_type,
-           .descending = order.descending,
-           .nulls_first = order.nulls_first,
+           .direction = order.direction,
+           .nulls = order.nulls,
          });
 }
 

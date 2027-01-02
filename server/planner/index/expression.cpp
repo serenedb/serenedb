@@ -22,6 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <memory>
+#include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -80,18 +83,35 @@ void ClearSource(duckdb::Expression& expr) {
   }
 }
 
-duckdb::LogicalType WithLabelsIn(const catalog::CatalogView& view,
-                                 const duckdb::LogicalType& type) {
-  const auto& object = view.Find(type.Oid());
-  if (!object) {
-    return type;
+struct LabelUpdate {
+  duckdb::LogicalType operator()(const duckdb::LogicalType& type) {
+    const auto& object = view.Find(type.Oid());
+    if (!object) {
+      return type;
+    }
+    auto now = duckdb::TypeOf(*object);
+    if (now.id() != duckdb::LogicalTypeId::ENUM ||
+        duckdb::EnumType::GetLayout(now) != duckdb::EnumType::GetLayout(type) ||
+        duckdb::EnumType::HaveSameLabels(now, type)) {
+      return type;
+    }
+    changed = true;
+    return now;
   }
-  auto now = duckdb::TypeOf(*object);
-  return now.id() == duckdb::LogicalTypeId::ENUM &&
-             duckdb::EnumType::GetLayout(now) ==
-               duckdb::EnumType::GetLayout(type)
-           ? now
-           : type;
+
+  const catalog::CatalogView& view;
+  bool changed = false;
+};
+
+std::unique_ptr<duckdb::Expression> ReadExpression(
+  std::string_view bytes, duckdb::ClientContext& context, LabelUpdate& update) {
+  duckdb::MemoryStream stream(
+    reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
+    bytes.size());
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Set<duckdb::ClientContext&>(context);
+  deserializer.Set(duckdb::UpdateEnum{update});
+  return deserializer.Deserialize<duckdb::Expression>();
 }
 
 const duckdb::TableIndex kRow{0};
@@ -137,22 +157,16 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
 
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context) {
-  duckdb::MemoryStream stream(
-    reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
-    bytes.size());
-  duckdb::BinaryDeserializer deserializer{stream};
-  deserializer.Set<duckdb::ClientContext&>(context);
-  const auto& view = ConnectionContext::Get(context).View();
-  const auto update = [&](const duckdb::LogicalType& type) {
-    return WithLabelsIn(view, type);
-  };
-  deserializer.Set(duckdb::UpdateEnum{update});
-  return deserializer.Deserialize<duckdb::Expression>();
+  LabelUpdate update{ConnectionContext::Get(context).View()};
+  return ReadExpression(bytes, context, update);
 }
 
-std::string WithCurrentLabels(std::string_view bytes,
-                              duckdb::ClientContext& context) {
-  return SerializeBoundExpression(*DeserializeBoundExpression(bytes, context));
+std::optional<std::string> WithCurrentLabels(std::string_view bytes,
+                                             duckdb::ClientContext& context) {
+  LabelUpdate update{ConnectionContext::Get(context).View()};
+  const auto expression = ReadExpression(bytes, context, update);
+  return update.changed ? std::optional{SerializeBoundExpression(*expression)}
+                        : std::nullopt;
 }
 
 IndexedExpression::Prepared::Prepared(

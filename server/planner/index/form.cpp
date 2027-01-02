@@ -636,10 +636,12 @@ std::shared_ptr<const search::IndexForm> WithLabelsOf(
   auto after = std::make_shared<search::IndexForm>(form);
   bool holds = false;
   const auto follow = [&](std::string& expression) {
-    if (!expression.empty()) {
-      auto now = WithCurrentLabels(expression, context);
-      holds |= now != expression;
-      expression = std::move(now);
+    if (expression.empty()) {
+      return;
+    }
+    if (auto now = WithCurrentLabels(expression, context)) {
+      expression = *std::move(now);
+      holds = true;
     }
   };
   for (auto& key : after->keys) {

@@ -4,7 +4,7 @@ Compares the SereneDB inverted index with Lucene and with PostgreSQL's native in
 
 ## Prerequisites
 
-- docker and `curl`. The `eclipse-temurin:21.0.12.1_1-jdk` and `postgres:18.6` images are pulled on first use; the Lucene 10.5.2 and pgjdbc 42.7.14 jars are downloaded from Maven Central into the data directory and checked against their SHA-1.
+- docker and `curl`. The `eclipse-temurin:21.0.12.1_1-jdk` and `postgres:18.7` images are pulled on first use; the Lucene 10.5.2 and pgjdbc 42.7.14 jars are downloaded from Maven Central into the data directory and checked against their SHA-1.
 - serened from the current tree with the `bench_no_lto` settings: `ninja -C build_bench_no_lto serened`.
 
 ## Commands
@@ -20,7 +20,7 @@ scripts/perf/lucene_compare/run.sh bench [inet|int|string|all]   # every run rea
 |---|---|---|
 | `SERENEDB_LUCENE_BENCH_DATA` | `~/.cache/serenedb-lucene-bench` | datasets, jars, reports |
 | `SERENED` | `build_bench_no_lto/bin/serened` | binary under test |
-| `PG_IMAGE` | `postgres:18.6` | PostgreSQL image |
+| `PG_IMAGE` | `postgres:18.7` | PostgreSQL image |
 | `JAVA_IMAGE` | `eclipse-temurin:21.0.12.1_1-jdk` | JDK image for the benchmark JVM |
 | `BENCH_HOSTS`, `BENCH_NETWORKS`, `BENCH_INTS`, `BENCH_STRINGS` | 2M, 1M, 2M, 2M | rows, read by `prepare` |
 | `BENCH_LUCENE_THREADS` | 8 | Lucene indexing threads |

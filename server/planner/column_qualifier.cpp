@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -327,6 +328,44 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
     row->SetAlias(name);
   }
   return row;
+}
+
+std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
+  const StarExpression& star) {
+  if (!StarExpression::IsRow(star)) {
+    return nullptr;
+  }
+  ColumnRefExpression table{star.RelationName()};
+  table.node = star.node;
+  table.SetQueryLocation(star.GetQueryLocation());
+  if (auto row = WholeRow(table)) {
+    return row;
+  }
+  for (ExpressionBinder& scope : _binder.ScopesOfBody() | std::views::reverse) {
+    if (auto row = scope.CreateColumnQualifier()->WholeRow(table)) {
+      return row;
+    }
+  }
+  return ResolveUnqualified(table).expression;
+}
+
+void ColumnQualifier::TakeColumnsOfRows(FunctionExpression& row) {
+  std::vector<FunctionArgument> arguments;
+  for (auto& argument : row.GetArgumentsMutable()) {
+    const auto& value = argument.GetExpression();
+    auto fields = value.GetExpressionClass() == ExpressionClass::STAR
+                    ? WholeRow(downCast<StarExpression>(value))
+                    : nullptr;
+    if (!fields || RowNames(*fields).empty()) {
+      arguments.push_back(std::move(argument));
+      continue;
+    }
+    for (auto& field :
+         downCast<FunctionExpression>(*fields).GetArgumentsMutable()) {
+      arguments.emplace_back(std::move(field.GetExpressionMutable()));
+    }
+  }
+  row.GetArgumentsMutable() = std::move(arguments);
 }
 
 void ColumnQualifier::RecordTable(const ColumnRefExpression& column,
@@ -791,6 +830,9 @@ void ColumnQualifier::QualifyColumnNames(
       if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         QualifyFunction(function, lambda_params);
       }
+      if (function.FunctionName() == "row") {
+        TakeColumnsOfRows(function);
+      }
       children_within_function = true;
       break;
     }
@@ -804,8 +846,16 @@ void ColumnQualifier::QualifyColumnNames(
     default:
       break;
   }
+  const bool counts_rows = Binder::CountedRelation(*expression) != nullptr;
   ParsedExpressionIterator::EnumerateChildren(
     *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+      if (child->GetExpressionClass() == ExpressionClass::STAR &&
+          !counts_rows) {
+        if (auto row = WholeRow(downCast<StarExpression>(*child))) {
+          child = std::move(row);
+          return;
+        }
+      }
       QualifyColumnNames(child, lambda_params, children_within_function);
     });
   if (auto column = ColumnOfRow(*expression)) {

@@ -182,8 +182,11 @@ static std::unique_ptr<FunctionData> ListZipBind(
         struct_children.emplace_back(std::string(), LogicalTypeId::SQLNULL);
         break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                        ERR_MSG("Parameter type needs to be List"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG(bound_function.GetName(), "() needs lists, but argument ",
+                  i + 1, " is ", child->GetReturnType().ToString()),
+          CURSOR_POS(*child));
     }
   }
   bound_function.SetReturnType(

@@ -112,6 +112,7 @@ struct ExpressionExecutorState {
 
   std::unique_ptr<ExpressionState> root_state;
   ExpressionExecutor* executor = nullptr;
+  const Expression* running = nullptr;
 
   void Verify();
 };

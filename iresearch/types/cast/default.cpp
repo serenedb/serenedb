@@ -86,13 +86,14 @@ void HandleCastError::AssignError(std::string_view error_message,
                                   CastParameters& parameters, int errcode,
                                   std::string_view hint) {
   AssignError(error_message, parameters.error_message, errcode,
-              parameters.source_name, parameters.query_location);
+              parameters.source_name, parameters.query_location, hint);
 }
 
 void HandleCastError::AssignError(std::string_view error_message,
                                   std::string* error_message_ptr, int errcode,
                                   optional_ptr<const Identifier> source_name,
-                                  QueryLocation error_location) {
+                                  QueryLocation error_location,
+                                  std::string_view hint) {
   std::string_view column_prefix;
   std::string_view column;
   if (source_name && !source_name->empty()) {

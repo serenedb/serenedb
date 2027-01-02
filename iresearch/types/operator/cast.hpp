@@ -229,7 +229,8 @@ struct HandleCastError {
   static void AssignError(std::string_view error_message,
                           std::string* error_message_ptr, int errcode,
                           optional_ptr<const Identifier> source_name = nullptr,
-                          QueryLocation error_location = QueryLocation());
+                          QueryLocation error_location = QueryLocation(),
+                          std::string_view hint = {});
   static void AssignStringToDecimalError(string_t input, uint8_t width,
                                          uint8_t scale, char decimal_separator,
                                          CastParameters& parameters);

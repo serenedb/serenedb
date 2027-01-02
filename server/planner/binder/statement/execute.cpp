@@ -209,6 +209,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   }
   const auto entry = found->second;
   const auto stored = entry->plan;
+  const bool is_named =
+    !sdb::ConnectionContext::IsPreparedStatementHandle(statement.name);
   if (stored->unbound_statement->type == StatementType::INVALID_STATEMENT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("cannot execute prepared statement \"",
@@ -380,6 +382,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   properties = prepared->properties;
   properties.parameter_count = statement.named_param_map.size();
   properties.executes_prepared_statement = true;
+  properties.runs_stored_text |= is_named;
   prepared->Bind(context, std::move(arguments));
 
   BoundStatement result{

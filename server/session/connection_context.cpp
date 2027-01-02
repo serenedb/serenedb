@@ -575,6 +575,10 @@ void ConnectionContext::NameTimeout(irs::pg::SqlErrorData& error) const {
 void ConnectionContext::ProcessError(irs::pg::SqlErrorData& error,
                                      std::string_view query) const {
   NameTimeout(error);
+  if (_active_query && _active_query->prepared &&
+      _active_query->prepared->properties.runs_stored_text) {
+    error.cursorpos = -1;
+  }
   if (ERRCODE_TO_CATEGORY(error.errcode) == ERRCODE_INTERNAL_ERROR &&
       !error.remote) {
     DUCKDB_LOG_ERROR(*this, absl::StrCat(irs::pg::FullMessage(error, query),

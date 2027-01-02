@@ -537,6 +537,11 @@ std::unique_ptr<TableRef> ExcludedRows(std::unique_ptr<SelectNode> rows) {
     std::make_unique<SelectStatement>(std::move(rows)), Identifier{kExcluded});
 }
 
+QueryLocation ValueLocation(
+  std::span<const std::unique_ptr<ParsedExpression>> row, size_t value) {
+  return value < row.size() ? row[value]->GetQueryLocation() : QueryLocation{};
+}
+
 bool ReadsOnlyColumns(const LogicalOperator& op) {
   return op.type == LogicalOperatorType::LOGICAL_PROJECTION &&
          absl::c_all_of(op.expressions, [](const auto& expression) {

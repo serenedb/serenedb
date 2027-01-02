@@ -46,9 +46,22 @@ void ThrowAt(const irs::SqlError& error, QueryLocation location) {
   if (error.Error().cursorpos > 0) {
     throw;
   }
-  auto data = error.Error();
-  SetLocation(data, location);
-  irs::ThrowSqlError(std::move(data));
+  auto data = std::make_unique<irs::pg::SqlErrorData>(error.Error());
+  SetLocation(*data, location);
+  irs::ThrowSqlError(data.release());
+}
+
+QueryLocation OutputLocation(const LogicalOperator& plan, size_t column) {
+  std::reference_wrapper<const LogicalOperator> output = plan;
+  while (output.get().type != LogicalOperatorType::LOGICAL_PROJECTION &&
+         output.get().children.size() == 1) {
+    output = *output.get().children.front();
+  }
+  const auto& outputs = output.get().expressions;
+  return output.get().type == LogicalOperatorType::LOGICAL_PROJECTION &&
+             column < outputs.size()
+           ? outputs[column]->GetQueryLocation()
+           : QueryLocation{};
 }
 
 }  // namespace duckdb

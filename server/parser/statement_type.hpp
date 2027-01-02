@@ -100,6 +100,7 @@ struct StatementProperties {
   //! Whether or not the statement ALWAYS requires a rebind
   bool always_require_rebind = false;
   bool executes_prepared_statement = false;
+  bool runs_stored_text = false;
   bool parallel_unsafe = false;
   idx_t parameter_count = 0;
   std::vector<FileGrant> file_grants;

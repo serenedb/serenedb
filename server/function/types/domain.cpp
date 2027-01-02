@@ -110,8 +110,8 @@ void Reject(const DomainCastData& data, duckdb::CastParameters& parameters,
             int code, const std::string& message,
             std::string_view constraint = {}) {
   if (!parameters.error_message) {
-    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message),
-                    ERR_CONSTRAINT(constraint));
+    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message), ERR_SCHEMA(data.schema),
+                    ERR_DATATYPE(data.domain), ERR_CONSTRAINT(constraint));
   }
   duckdb::HandleCastError::AssignError(message, parameters, code);
 }

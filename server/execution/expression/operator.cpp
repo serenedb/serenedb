@@ -307,12 +307,15 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     }
   } else if (expression_type == ExpressionType::OPERATOR_TRY) {
     auto& child_state = *state->child_states[0];
+    auto& running = state->root.running;
+    const auto* caller = running;
     Vector try_result(result.GetType());
     try {
       Execute(*expr.GetChildren()[0], &child_state, sel, count, try_result);
       result.Reference(try_result);
       return;
     } catch (const irs::InputError&) {
+      running = caller;
     }
 
     // On error, evaluate per row
@@ -337,6 +340,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
                 intermediate.data[0]);
         val = intermediate.GetValue(0, 0);
       } catch (const irs::InputError&) {
+        running = caller;
       }
       result.SetValue(i, val);
     }

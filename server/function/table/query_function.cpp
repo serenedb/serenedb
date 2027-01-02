@@ -64,8 +64,9 @@ std::unique_ptr<TableRef> ReplaceQuery(ClientContext& context,
   auto& statements = parser.statements;
   if (statements.size() == 1 &&
       statements.front()->type == StatementType::SELECT_STATEMENT) {
-    return std::make_unique<SubqueryRef>(
-      downCast<SelectStatement>(std::move(statements.front())));
+    auto select = downCast<SelectStatement>(std::move(statements.front()));
+    ForgetText(*select->node);
+    return std::make_unique<SubqueryRef>(std::move(select));
   }
   if (statements.size() > 1 &&
       statements.front()->type == StatementType::CREATE_STATEMENT &&

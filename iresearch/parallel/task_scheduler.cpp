@@ -471,20 +471,19 @@ void TaskScheduler::ReleaseClaims(SchedulerWorker& worker, bool wake) {
 }
 
 void TaskScheduler::Unbind(SchedulerWorker& worker) {
+  Arrive(worker);
   if (std::exchange(worker.holds_slot, false)) {
     running.fetch_sub(1, std::memory_order_seq_cst);
   }
   ReleaseHandoff(worker);
-  const bool gave_way = worker.rotate;
   Leave(worker);
-  if (gave_way) {
+  if (worker.arrival_leave) {
     {
       const absl::MutexLock guard(queue.lock);
       queue.Refresh();
     }
-    if (std::exchange(worker.arrival_leave, false)) {
-      queue.Arrived();
-    }
+    worker.arrival_leave = false;
+    queue.Arrived();
   }
 }
 
@@ -509,10 +508,18 @@ bool TaskScheduler::TakeTask(SchedulerWorker& worker,
     }
     ReleaseHandoff(worker);
   }
-  while (running.load(std::memory_order_relaxed) - worker.holds_slot <
-         target.load(std::memory_order_relaxed)) {
-    if (!worker.rotate && worker.account &&
-        queue.Dequeue(*worker.account, task)) {
+  if (worker.rotate) {
+    Arrive(worker);
+    if (!Rebind(worker)) {
+      return false;
+    }
+  }
+  while (true) {
+    if (running.load(std::memory_order_relaxed) - worker.holds_slot >=
+        target.load(std::memory_order_relaxed)) {
+      return false;
+    }
+    if (worker.account && queue.Dequeue(*worker.account, task)) {
       if (!std::exchange(worker.holds_slot, true)) {
         running.fetch_add(1, std::memory_order_relaxed);
       }
@@ -528,12 +535,9 @@ bool TaskScheduler::TakeTask(SchedulerWorker& worker,
     }
     Arrive(worker);
     if (!Rebind(worker)) {
-      break;
+      return false;
     }
   }
-  Arrive(worker);
-  Unbind(worker);
-  return false;
 }
 
 bool TaskScheduler::TakeStarted(std::shared_ptr<Task>& task) {
@@ -874,15 +878,12 @@ void TaskScheduler::WorkerLoop(std::atomic<bool>* marker, bool spare) {
       RunTask(worker, task);
       continue;
     }
+    Unbind(worker);
     if (!*marker || !Park(worker)) {
       break;
     }
   }
-  Arrive(worker);
   Unbind(worker);
-  if (queue.HasListed() && queue.HasQueuedTasks()) {
-    Wake(1, nullptr);
-  }
   while (TakeStarted(task)) {
     RunStarted(worker, task);
   }

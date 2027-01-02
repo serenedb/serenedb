@@ -32,7 +32,8 @@ ColumnTree::ColumnTree(const ColumnReader& column, ReadContext& ctx,
   if (part == SharedPart::Whole) {
     _shared.Add(column);
     _root.is_shared = true;
-  } else if (part == SharedPart::Fields && HasShared(column)) {
+  } else if (part == SharedPart::Fields && !column.InMemory() &&
+             HasShared(column)) {
     Split(_root);
   }
   InitScan(_root);

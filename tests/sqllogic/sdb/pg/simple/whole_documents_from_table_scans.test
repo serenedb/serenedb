@@ -1,0 +1,171 @@
+# description: A scan that returns whole VARIANTs or STRUCTs reads the fields of its filters, sorts and joins alone, and every field once
+
+control substitution on
+
+statement ok
+CREATE TABLE wanted AS
+SELECT id, n, t, b, x, rare,
+	CASE WHEN id % 11 <> 4 THEN '{"b":"' || b || '","n":' || CASE WHEN n LIKE 'n%' THEN '"' || n || '"' ELSE n END || ',"o":' || CASE WHEN x IS NULL THEN '"none"' ELSE '{"x":' || x || ',"y":"y' || x || '"}' END || CASE WHEN rare IS NULL THEN '' ELSE ',"rare":{"id":' || rare || '}' END || ',"t":"' || t || '"}' END AS doc,
+	CASE WHEN id % 11 <> 4 THEN {'n': id, 't': CASE WHEN id % 13 <> 5 THEN t END, 'b': b, 'o': CASE WHEN x IS NOT NULL THEN {'x': x, 'y': 'y' || x} END, 'l': [id % 3, 7]} END AS s
+FROM (
+	SELECT id,
+		CASE WHEN id % 11 = 4 THEN NULL WHEN id % 1000 = 17 OR id BETWEEN 30720 AND 61439 THEN 'n' || id ELSE id::TEXT END AS n,
+		CASE WHEN id % 11 <> 4 THEN 'text ' || id % 100 END AS t,
+		CASE WHEN id % 11 <> 4 THEN repeat('word' || id % 10 || ' ', 20) END AS b,
+		CASE WHEN id % 11 <> 4 AND id % 7 <> 2 THEN id % 50 END AS x,
+		CASE WHEN id % 11 <> 4 AND id % 500 = 3 THEN id END AS rare
+	FROM range(64000) r(id)
+) q;
+
+statement ok
+CREATE TABLE d (id BIGINT PRIMARY KEY, v VARIANT, s STRUCT(n BIGINT, t TEXT, b TEXT, o STRUCT(x BIGINT, y TEXT), l BIGINT[])) WITH (row_group_size = 30720, compaction_interval = 0);
+
+statement ok
+CREATE INDEX d_idx ON d USING inverted(id) INCLUDE (v, s);
+
+statement ok
+INSERT INTO d SELECT id, doc::JSON::VARIANT, s FROM wanted WHERE id >= 1000 ORDER BY id;
+
+statement ok
+INSERT INTO d SELECT id, doc::JSON::VARIANT, s FROM wanted WHERE id < 1000 ORDER BY id;
+
+loop state 0 3
+
+foreach source d d_idx
+
+query
+SELECT
+	(SELECT count(*) = (SELECT count(*) FROM wanted) AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id)) AS every_row,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7) AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['o']['x']::INTEGER = 7) AS few,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE t > 'text 3') AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['t']::TEXT > 'text 3') AS most,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE b LIKE 'word%') AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['b']::TEXT LIKE 'word%') AS all_but_null,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE n LIKE '%17') AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['n']::TEXT LIKE '%17') AS mixed_types,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE rare > 40000) AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['rare']['id']::BIGINT > 40000) AS rare,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7 AND t < 'text 6' AND n LIKE '%7') AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['o']['x']::INTEGER = 7 AND v['t']::TEXT < 'text 6' AND v['n']::TEXT LIKE '%7') AS three_filters,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7 OR t = 'text 5') AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v['o']['x']::INTEGER = 7 OR v['t']::TEXT = 'text 5') AS filter_on_two_fields,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE doc LIKE '%"x":7,%') AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM ${source} JOIN wanted USING (id) WHERE v::JSON::TEXT LIKE '%"x":7,%' AND v IS NOT NULL) AS filter_on_the_whole;
+----
+every_row	few	most	all_but_null	mixed_types	rare	three_filters	filter_on_two_fields	filter_on_the_whole
+t	t	t	t	t	t	t	t	t
+
+query
+SELECT
+	(SELECT count(*) = (SELECT count(*) FROM wanted) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id)) AS every_row,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o.x = 7) AS few,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE (s).t > 'text 3') AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).t > 'text 3') AS most,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE b LIKE 'word%') AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).b LIKE 'word%') AS all_but_null,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x IS NULL) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o IS NULL) AS no_object,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE (s).n > 62000) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).n > 62000) AS last_row_group,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7 AND (s).t < 'text 6' AND (s).n % 10 = 7) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o.x = 7 AND (d.s).t < 'text 6' AND (d.s).n::TEXT LIKE '%7') AS three_filters,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7 OR (s).t = 'text 5') AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o.x = 7 OR (d.s).t = 'text 5') AS filter_on_two_fields,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE s IS NOT NULL AND (s).l[1] = 2) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE d.s IS NOT NULL AND (d.s).l[1] = 2) AS filter_on_the_whole;
+----
+every_row	few	most	all_but_null	no_object	last_row_group	three_filters	filter_on_two_fields	filter_on_the_whole
+t	t	t	t	t	t	t	t	t
+
+query
+SELECT count(*) > 1000 AS many,
+	count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) AS v,
+	count(*) FILTER (WHERE v['n']::TEXT IS DISTINCT FROM n) AS n,
+	count(*) FILTER (WHERE v['o']['x']::INTEGER IS DISTINCT FROM x OR v['o']['x']::TEXT IS DISTINCT FROM x::TEXT) AS x,
+	count(*) FILTER (WHERE v['o']::JSON::TEXT IS DISTINCT FROM CASE WHEN doc IS NOT NULL THEN coalesce('{"x":' || x || ',"y":"y' || x || '"}', '"none"') END) AS o,
+	count(*) FILTER (WHERE v['rare']['id']::BIGINT IS DISTINCT FROM rare) AS rare,
+	count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) AS s,
+	count(*) FILTER (WHERE (d.s).o IS DISTINCT FROM (wanted.s).o) AS s_o,
+	count(*) FILTER (WHERE (d.s).o.x IS DISTINCT FROM x OR (d.s).o.x::TEXT IS DISTINCT FROM x::TEXT) AS s_x,
+	count(*) FILTER (WHERE (d.s).l IS DISTINCT FROM (wanted.s).l) AS s_l
+FROM ${source} d JOIN wanted USING (id) WHERE v['t']::TEXT > 'text 3' AND (d.s).b LIKE 'word%';
+----
+many	v	n	x	o	rare	s	s_o	s_x	s_l
+t	0	0	0	0	0	0	0	0	0
+
+query
+SELECT
+	(SELECT array_agg(v::JSON::TEXT ORDER BY id) FROM (SELECT id, v FROM ${source} ORDER BY v['rare']['id']::BIGINT DESC NULLS LAST, id LIMIT 7) q) = (SELECT array_agg(doc ORDER BY id) FROM (SELECT id, doc FROM wanted ORDER BY rare DESC NULLS LAST, id LIMIT 7) q) AS by_rare,
+	(SELECT array_agg(v::JSON::TEXT ORDER BY id) FROM (SELECT id, v FROM ${source} WHERE v['o']['x']::INTEGER = 7 ORDER BY v['t']::TEXT, id LIMIT 7) q) = (SELECT array_agg(doc ORDER BY id) FROM (SELECT id, doc FROM wanted WHERE x = 7 ORDER BY t, id LIMIT 7) q) AS by_t,
+	(SELECT array_agg(s::TEXT ORDER BY id) FROM (SELECT id, s FROM ${source} ORDER BY (s).n DESC NULLS LAST, id LIMIT 7) q) = (SELECT array_agg(s::TEXT ORDER BY id) FROM (SELECT id, s FROM wanted ORDER BY (s).n DESC NULLS LAST, id LIMIT 7) q) AS by_n,
+	(SELECT array_agg(s::TEXT ORDER BY id) FROM (SELECT id, s FROM ${source} ORDER BY (s).o.x NULLS FIRST, id DESC LIMIT 7) q) = (SELECT array_agg(s::TEXT ORDER BY id) FROM (SELECT id, s FROM wanted ORDER BY x NULLS FIRST, id DESC LIMIT 7) q) AS by_x;
+----
+by_rare	by_t	by_n	by_x
+t	t	t	t
+
+query
+SELECT
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE rare % 1500 = 3) AND count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc) = 0 FROM (SELECT d.id, d.v FROM ${source} d JOIN range(3, 64000, 1500) r(i) ON d.v['rare']['id']::BIGINT = r.i) q JOIN wanted USING (id)) AS v,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE (s).n % 1500 = 3) AND count(*) FILTER (WHERE q.s IS DISTINCT FROM wanted.s) = 0 FROM (SELECT d.id, d.s FROM ${source} d JOIN range(3, 64000, 1500) r(i) ON (d.s).n = r.i) q JOIN wanted USING (id)) AS s;
+----
+v	s
+t	t
+
+query
+SELECT count(*) AS found,
+	count(*) FILTER (WHERE v::JSON::TEXT IS DISTINCT FROM doc OR v['o']['x']::INTEGER IS DISTINCT FROM x OR v['rare']['id']::BIGINT IS DISTINCT FROM rare OR v['n']::TEXT IS DISTINCT FROM n) AS v,
+	count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s OR (d.s).o IS DISTINCT FROM (wanted.s).o OR (d.s).o.x IS DISTINCT FROM (wanted.s).o.x OR (d.s).l IS DISTINCT FROM (wanted.s).l) AS s
+FROM ${source} d JOIN wanted USING (id) WHERE id IN (3, 4, 9, 503, 30719, 30720, 30722, 61439, 61440, 63503);
+----
+found	v	s
+10	0	0
+
+query
+SELECT id, v['o'] AS o, v['o']['x'] AS x, v['n'] AS n, (s).o AS s_o, (s).o.x AS s_x FROM ${source} WHERE v['o']['x']::INTEGER >= 19 AND (s).o.x < 21 AND id BETWEEN 30700 AND 30770 ORDER BY id;
+----
+id	o	x	n	s_o	s_x
+30719	{"x":19,"y":"y19"}	19	30719	(19,y19)	19
+30720	{"x":20,"y":"y20"}	20	"n30720"	(20,y20)	20
+30769	{"x":19,"y":"y19"}	19	"n30769"	(19,y19)	19
+30770	{"x":20,"y":"y20"}	20	"n30770"	(20,y20)	20
+
+endloop
+
+onlyif state=0
+statement ok
+VACUUM (FLUSH_TABLE) d;
+
+onlyif state=1
+statement ok
+DELETE FROM d WHERE id % 5 = 1 AND id > 1000 OR v['t']::TEXT = 'text 77';
+
+onlyif state=1
+statement ok
+DELETE FROM wanted WHERE id % 5 = 1 AND id > 1000 OR t = 'text 77';
+
+onlyif state=1
+statement ok
+UPDATE d SET v = '{"n":"changed","o":{"x":7,"y":"y7"},"t":"text 5"}'::JSON::VARIANT, s = {'n': 5, 't': 'text 5', 'b': 'changed', 'o': {'x': 7, 'y': 'y7'}, 'l': [2, 7]} WHERE v['n']::TEXT LIKE '%250';
+
+onlyif state=1
+statement ok
+UPDATE wanted SET n = 'changed', t = 'text 5', b = NULL, x = 7, rare = NULL, doc = '{"n":"changed","o":{"x":7,"y":"y7"},"t":"text 5"}', s = {'n': 5, 't': 'text 5', 'b': 'changed', 'o': {'x': 7, 'y': 'y7'}, 'l': [2, 7]} WHERE n LIKE '%250';
+
+endloop
+
+statement ok
+SET explain_output_format = 'CLI';
+
+foreach source d d_idx
+
+query
+EXPLAIN SELECT v FROM ${source} WHERE v['o']['x']::INTEGER = 7;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: v +│[^╰]*Column Filter:[^╰]*v[.]o[.]x AS INTEGER[)] = 7.*
+
+query
+EXPLAIN SELECT s FROM ${source} WHERE (s).o.x = 7;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: s +│[^╰]*Column Filter:[^╰]*s[.]o[.]x = 7.*
+
+query
+EXPLAIN SELECT v FROM ${source} ORDER BY v['rare']['id']::BIGINT LIMIT 10;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*IRESEARCH_SCAN.*Projections: v[.]rare[.]id, rowid +│.*
+
+query
+EXPLAIN SELECT s FROM ${source} ORDER BY (s).n LIMIT 10;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*LOOKUP_JOIN.*IRESEARCH_SCAN.*Projections: s[.]n, rowid +│.*
+
+endloop

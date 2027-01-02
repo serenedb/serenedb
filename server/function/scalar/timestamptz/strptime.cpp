@@ -27,13 +27,11 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/values/text.hpp"
@@ -41,6 +39,7 @@
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/civil_write.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/scalar/string/format_cache.hpp"
 #include "server/function/scalar/timestamptz/bucket.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
@@ -479,10 +478,11 @@ bool TimestampTzReader::TryRead(string_t text, const StrpTimeFormat& format,
 
 struct ICUStrftime : public ICUDateFunc {
   struct ParsedFormat {
-    ParsedFormat(std::string_view text, std::string_view tz_name) {
+    explicit ParsedFormat(std::string_view text) {
       StrTimeFormat::ParseOrThrow(text, format);
       has_offset = format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET);
-      has_plan = PlanFor(0, tz_name);
+      has_nanos =
+        format.HasFormatSpecifier(StrTimeSpecifier::NANOSECOND_PADDED);
     }
 
     const civil::WritePlan* PlanFor(int64_t offset, std::string_view tz_name) {
@@ -496,7 +496,7 @@ struct ICUStrftime : public ICUDateFunc {
     StrfTimeFormat format;
     civil::PlansByOffset plans;
     bool has_offset;
-    bool has_plan;
+    bool has_nanos;
   };
 
   struct State : public FunctionLocalState {
@@ -507,16 +507,9 @@ struct ICUStrftime : public ICUDateFunc {
                        : info.tz_setting;
     }
 
-    ParsedFormat& Parse(std::string_view text) {
-      if (!parsed || parsed->format.format_specifier != text) {
-        parsed.emplace(text, tz_name);
-      }
-      return *parsed;
-    }
-
     CalendarPtr calendar;
     std::string tz_name;
-    std::optional<ParsedFormat> parsed;
+    irs::FormatCache<ParsedFormat> formats;
   };
 
   static std::unique_ptr<FunctionLocalState> InitState(
@@ -580,79 +573,26 @@ struct ICUStrftime : public ICUDateFunc {
   static void ICUStrftimeFunction(DataChunk& args, ExpressionState& state,
                                   Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
-    const auto& src_arg = args.data[FORMAT_FIRST];
-    const auto& fmt_arg = args.data[!FORMAT_FIRST];
-
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
     const auto* const zone =
       downCast<BindData>(*func_expr.BindInfo()).zone.get();
     auto& local =
       downCast<State>(*ExecuteFunctionState::GetFunctionState(state));
     auto& heap = StringVector::GetStringHeap(result);
+    const auto to_local = [&](std::span<int64_t> instants, int64_t* offsets) {
+      return !zone || zone->ToLocal(instants, offsets);
+    };
+    const auto plan_of = [&](ParsedFormat& parsed, int64_t offset) {
+      return local.calendar ? nullptr : parsed.PlanFor(offset, local.tz_name);
+    };
 
-    if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-      // Common case of constant part.
-      if (ConstantVector::IsNull(fmt_arg)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("ICUStrfTime called with constant NULL format"));
-      }
-      auto& parsed =
-        local.Parse(ConstantVector::GetData<string_t>(fmt_arg)->AsView());
-      const auto write_row = [&](T input) {
-        if (input.IsFinite()) {
-          return Operation(zone, local, input, parsed.format, heap);
-        } else {
-          return heap.AddString(Date::ToInfinity(input));
-        }
-      };
-      if (local.calendar || !parsed.has_plan) {
-        UnaryExecutor::Execute<T, string_t>(src_arg, result, write_row);
-        return;
-      }
-      std::array<int64_t, civil::kMaxRows> offsets{};
-      civil::WriteVector<T>(
-        src_arg, args.size(), result,
-        [&](civil::RowWriter& writer, const T* values, size_t rows,
-            string_t* texts) {
-          const bool one_offset =
-            !zone ||
-            zone->ToLocal({writer.micros.data(), rows}, offsets.data());
-          const auto write = [&](std::span<const uint16_t> group) {
-            writer.WriteGroup(
-              parsed.PlanFor(offsets[group.front()], local.tz_name), rows,
-              group, texts, [&](size_t row) { return write_row(values[row]); });
-          };
-          if (one_offset || !parsed.has_offset) {
-            write(std::span{civil::kAllRows}.first(rows));
-            return;
-          }
-          auto rest = civil::kAllRows;
-          civil::ForEachGroup(
-            std::span{rest}.first(rows),
-            [&](size_t a, size_t b) { return offsets[a] == offsets[b]; },
-            write);
-        });
-    } else {
-      irs::containers::NodeHashMap<std::string, StrfTimeFormat> formats;
-      string_t last_text;
-      optional_ptr<const StrfTimeFormat> last_format;
-      BinaryExecutor::Execute<T, string_t, string_t>(
-        src_arg, fmt_arg, result, [&](T input, string_t text) {
-          if (!input.IsFinite()) {
-            return heap.AddString(Date::ToInfinity(input));
-          }
-          if (!last_format || text != last_text) {
-            const auto [entry, added] = formats.try_emplace(text.AsView());
-            if (added) {
-              StrTimeFormat::ParseOrThrow(entry->first, entry->second);
-            }
-            last_text = text;
-            last_format = &entry->second;
-          }
-          return Operation(zone, local, input, *last_format, heap);
-        });
-    }
+    const auto write_row = [&](T input, const ParsedFormat* parsed, int64_t) {
+      return parsed ? Operation(zone, local, input, parsed->format, heap)
+                    : heap.AddString(Date::ToInfinity(input));
+    };
+    civil::WriteByFormats<T>(args.data[FORMAT_FIRST], args.data[!FORMAT_FIRST],
+                             args.size(), result, local.formats, to_local,
+                             plan_of, write_row);
   }
 
   template<typename T>

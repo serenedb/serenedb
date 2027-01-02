@@ -29,8 +29,6 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/types/name/quoting.hpp"
-
 namespace duckdb {
 
 std::string VacuumMaintenanceOption(VacuumMaintenance maintenance,
@@ -48,17 +46,8 @@ std::string VacuumInfo::ToString() const {
   } else if (options.vacuum && options.analyze) {
     absl::StrAppend(&sql, " ANALYZE");
   }
-  std::string_view separator = " ";
-  for (const auto& target : targets) {
-    absl::StrAppend(&sql, std::exchange(separator, ", "),
-                    target.name.ToString());
-    if (!target.columns.empty()) {
-      absl::StrAppend(
-        &sql, " (",
-        absl::StrJoin(target.columns, ", ", SQLIdentifierFormatter{}), ")");
-    }
-  }
-  return absl::StrCat(sql, ";");
+  return absl::StrCat(sql, targets.empty() ? "" : " ",
+                      absl::StrJoin(targets, ", ", ToStringFormatter{}), ";");
 }
 
 }  // namespace duckdb

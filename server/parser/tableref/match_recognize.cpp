@@ -60,12 +60,6 @@ std::string MatchRecognizeRef::ToString() const {
       absl::StrAppend(out, measure->ToString(), " AS ",
                       SQLIdentifier::ToString(measure->GetAlias()));
     };
-  const auto subset_formatter = [](std::string* out,
-                                   const MatchRecognizeSubset& subset) {
-    absl::StrAppend(
-      out, SQLIdentifier::ToString(subset.name), " = (",
-      absl::StrJoin(subset.members, ", ", SQLIdentifierFormatter()), ")");
-  };
   const auto define_formatter =
     [](std::string* out, const std::unique_ptr<ParsedExpression>& define) {
       absl::StrAppend(out, SQLIdentifier::ToString(define->GetAlias()), " AS ",
@@ -90,7 +84,7 @@ std::string MatchRecognizeRef::ToString() const {
                        : std::string(),
       skip_to_variable ? " " : "", "PATTERN (", config->pattern->ToString(),
       ")", config->subsets.empty() ? "" : " SUBSET ",
-      absl::StrJoin(config->subsets, ", ", subset_formatter),
+      absl::StrJoin(config->subsets, ", ", ToStringFormatter()),
       config->define_auto ? " DEFINE AUTO"
       : has_defines       ? " DEFINE "
                           : "",

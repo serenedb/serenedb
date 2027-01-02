@@ -14,7 +14,6 @@ sdb_unity_sources(
     parser.cpp
     qualified_name.cpp
     query_node.cpp
-    result_modifier.cpp
     role_spec.cpp
     statement_type.cpp
     tableref.cpp
@@ -53,7 +52,6 @@ sdb_unity_sources(
     info/copy.cpp
     info/create.cpp
     info/create_function.cpp
-    info/drop.cpp
     info/object_name.cpp
     info/pragma.cpp
     info/sample_options.cpp
@@ -135,13 +133,10 @@ sdb_unity_sources(
     sereneserver
     parser_query_node
     query_node/copy.cpp
-    query_node/delete.cpp
     query_node/insert.cpp
     query_node/merge.cpp
-    query_node/recursive_cte.cpp
     query_node/select.cpp
     query_node/set_operation.cpp
-    query_node/update.cpp
 )
 
 sdb_unity_sources(
@@ -156,8 +151,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     parser_tableref
-    tableref/at_clause.cpp
-    tableref/base_table.cpp
     tableref/bound_ref_wrapper.cpp
     tableref/column_data.cpp
     tableref/expression_list.cpp

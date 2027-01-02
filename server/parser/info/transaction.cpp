@@ -25,14 +25,6 @@
 
 namespace duckdb {
 
-std::string TransactionInfo::ToString() const {
-  if (type != TransactionType::BEGIN_TRANSACTION) {
-    return absl::StrCat(type == TransactionType::COMMIT ? "COMMIT" : "ROLLBACK",
-                        chain ? " AND CHAIN;" : ";");
-  }
-  return absl::StrCat("BEGIN", ModesToString(), ";");
-}
-
 std::string TransactionInfo::ModesToString() const {
   std::string sql;
   if (isolation_level !=

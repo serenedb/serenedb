@@ -20,13 +20,10 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <memory>
 #include <string>
 #include <utility>
 
-#include "iresearch/types/name/quoting.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/statement_of.hpp"
@@ -41,11 +38,7 @@ class ExportStatement final
   ExportStatement(const ExportStatement& other)
     : StatementOf{other}, copy{other.copy->Copy()}, database{other.database} {}
 
-  std::string ToString() const final {
-    return absl::StrCat(
-      "EXPORT DATABASE ", database.ToString(), database.empty() ? "" : " TO ",
-      SQLString::ToString(copy->file_path), copy->OptionsToString(), ";");
-  }
+  std::string ToString() const final;
 
   std::unique_ptr<CopyInfo> copy;
   QualifiedName database;
@@ -57,10 +50,7 @@ class ImportStatement final
   explicit ImportStatement(std::string directory)
     : directory{std::move(directory)} {}
 
-  std::string ToString() const final {
-    return absl::StrCat("IMPORT DATABASE ", SQLString::ToString(directory),
-                        ";");
-  }
+  std::string ToString() const final;
 
   std::string directory;
 };

@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <cstdint>
-#include <magic_enum/magic_enum.hpp>
 #include <string>
 
 #include "server/parser/statement/statement_of.hpp"
@@ -42,9 +39,7 @@ class DiscardStatement final
  public:
   explicit DiscardStatement(DiscardTarget target) : target{target} {}
 
-  std::string ToString() const final {
-    return absl::StrCat("DISCARD ", magic_enum::enum_name(target), ";");
-  }
+  std::string ToString() const final;
 
   DiscardTarget target;
 };

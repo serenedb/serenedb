@@ -1,4 +1,4 @@
-These JSON files define what the nodes of parsed trees, bound expressions, logical plans and types hold.
+These JSON files define what the nodes of parsed trees, bound expressions, logical plans and types hold. `server/sql_text.json` has the statements that nothing else is generated for than their text.
 
 The build generates `Serialize` and `Deserialize` of every class from them with `scripts/codegen/generate_serialization.py`, and the `functions` that a class or its base class asks for. The class only declares them.
 
@@ -24,6 +24,13 @@ A class:
   - `Children`: `Children` and `ChildrenMutable` of the base class.
 - `copied`: the children of the base class get a `Copy`, for logical operators.
 - `children`: the order in which a walk visits the members that hold expressions, queries or relations, when it isn't that of `members`. `scoped_children`: the order for a walk that has to know a relation before the expressions that use it. Both name all such members.
+- `to_string`: the SQL text of the class, for a generated `ToString`. It is written like the syntax in the docs:
+  - `{member}` is printed by its type: a name in quotes where it needs them, a node by its own `ToString`, a list with `, ` between its entries, an enum by its name. Any expression of C++ can stand there, such as `{target.object}`.
+  - `{member:'}` is a text literal, `{member:name}` a name, `{member:label}` the name of an option and `{member:raw}` the text as it is. A text or a list of texts needs one of them.
+  - `{member:YES/NO}` is the first word for true and the second for false.
+  - `{NOUN:head}` is the start of a `CREATE`, up to the name of the object.
+  - `[...]` is left out when its first member is empty, missing or false. `[member?...]` names the member that decides, `[!member?...]` is the opposite, and `[member=Value?...]` compares an enum.
+  - `[...|...|...]` takes the first part whose member is there. The last one without a member before a `?` is taken when none of the others is.
 - `text`: the fields that JSON has instead of the `members`. The JSON of a statement (`json_serialize_sql`) is an interface that other tools read and write, in DuckDB's format, so it changes only when DuckDB's does, and nothing that only our catalog understands belongs into it.
 
 A member:

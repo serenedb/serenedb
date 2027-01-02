@@ -20,7 +20,6 @@
 
 #include "server/parser/info/object_name.hpp"
 
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <array>
@@ -45,15 +44,6 @@ ObjectType ObjectTypeOf(sdb::catalog::Kind kind) noexcept {
     return types;
   }();
   return kTypes[std::to_underlying(kind)];
-}
-
-std::string ObjectName::ToString() const {
-  auto text = name.ToString();
-  if (arguments) {
-    absl::StrAppend(&text, "(",
-                    absl::StrJoin(*arguments, ", ", ToStringFormatter{}), ")");
-  }
-  return text;
 }
 
 std::string ToString(const std::vector<ObjectName>& objects) {

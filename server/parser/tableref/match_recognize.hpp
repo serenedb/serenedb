@@ -68,6 +68,8 @@ struct MatchRecognizeSubset {
 
   bool operator==(const MatchRecognizeSubset&) const = default;
 
+  std::string ToString() const;
+
   void Serialize(Serializer& serializer) const;
   static MatchRecognizeSubset Deserialize(Deserializer& deserializer);
 };

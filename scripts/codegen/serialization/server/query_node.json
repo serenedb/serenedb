@@ -137,6 +137,7 @@
   },
   {
     "class": "RecursiveCTENode",
+    "to_string": "{cte_map}({left}) {union_all:UNION ALL/UNION} ({right})",
     "base": "QueryNode",
     "enum": "RECURSIVE_CTE_NODE",
     "members": [
@@ -176,6 +177,7 @@
   },
   {
     "class": "UpdateQueryNode",
+    "to_string": "{cte_map}UPDATE {table} {set_info}[ FROM {from_table}][ WHERE {set_info->condition}][returning_list? RETURNING {SelectListToString(returning_list):raw}]",
     "base": "QueryNode",
     "enum": "UPDATE_QUERY_NODE",
     "includes": [
@@ -214,6 +216,7 @@
   },
   {
     "class": "DeleteQueryNode",
+    "to_string": "{cte_map}DELETE FROM {table}[ USING {using_clauses}][ WHERE {condition}][returning_list? RETURNING {SelectListToString(returning_list):raw}]",
     "base": "QueryNode",
     "enum": "DELETE_QUERY_NODE",
     "includes": [

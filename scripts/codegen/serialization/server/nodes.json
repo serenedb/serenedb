@@ -73,6 +73,7 @@
   },
   {
     "class": "OrderByNode",
+    "to_string": "{expression}{OrderSuffix(type):raw}{OrderSuffix(null_order):raw}",
     "includes": [
       "server/parser/result_modifier.hpp"
     ],
@@ -285,6 +286,7 @@
   },
   {
     "class": "MatchRecognizeSubset",
+    "to_string": "{name:name} = ({members:name})",
     "includes": [
       "server/parser/tableref/match_recognize.hpp"
     ],

@@ -67,7 +67,7 @@ id	local_boundary	anchored
 statement error
 SELECT time_bucket(INTERVAL '-1 day', TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC');
 ----
-<REGEX>:^(db error: ERROR|Not implemented Error): Period must be greater than 0\n$
+<REGEX>:^(db error: ERROR: the bucket width of time_bucket\(\)|Not implemented Error: Period) must be greater than 0\n$
 
 
 statement error
@@ -85,4 +85,4 @@ SELECT time_bucket(INTERVAL '1 month 2 days', TIMESTAMPTZ '2000-01-01 00:00:00+0
 statement error
 SELECT time_bucket(INTERVAL '-1 month', TIMESTAMPTZ '2000-01-01 00:00:00+00', 'UTC');
 ----
-<REGEX>:^(db error: ERROR|Not implemented Error): Period must be greater than 0\n$
+<REGEX>:^(db error: ERROR: the bucket width of time_bucket\(\)|Not implemented Error: Period) must be greater than 0\n$

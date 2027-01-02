@@ -56,6 +56,7 @@ statement error
 SELECT my_cool_filename FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet', filename=my_cool_filename) LIMIT 1
 ----
 db error: ERROR: Referenced column "my_cool_filename" not found in FROM clause!
+HINT: Write a text argument in single quotes: 'my_cool_filename'.
 
 
 query rowsort

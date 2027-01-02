@@ -13,8 +13,7 @@ statement error
 SET parquet_use_page_index=false;
 ----
 db error: ERROR: unrecognized configuration parameter "parquet_use_page_index"
-
-Did you mean: "<slt:ignore>"
+HINT: Did you mean "<slt:ignore>"?
 
 
 statement ok
@@ -59,5 +58,4 @@ statement error
 RESET parquet_use_page_index;
 ----
 db error: ERROR: unrecognized configuration parameter "parquet_use_page_index"
-
-Did you mean: "<slt:ignore>"
+HINT: Did you mean "<slt:ignore>"?

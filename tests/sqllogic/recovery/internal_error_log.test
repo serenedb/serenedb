@@ -45,7 +45,7 @@ RESET GLOBAL sdb_faults;
 statement error
 SELECT 1 / (id - 1) AS quotient FROM iel_docs;
 ----
-db error: ERROR: Division by zero in expression (1 // (id - 1)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / (id - 1)). Use TRY(...) to return NULL for this expression.
 
 
 statement error

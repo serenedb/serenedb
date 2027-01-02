@@ -696,7 +696,7 @@ db error: ERROR: invalid timestamp field format: "2024-07-15 14:30:00 Berlin", e
 statement error
 SELECT 1721053800::TIMESTAMP;
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
+db error: ERROR: cannot cast INTEGER to TIMESTAMP
 
 
 query
@@ -759,6 +759,7 @@ statement error
 SET TimeZone = 'CEST';
 ----
 db error: ERROR: invalid value for parameter "TimeZone": "CEST"
+HINT: Candidate time zones: "CET", "CST", "EST", "ECT", "Chile/EasterIsland"
 
 
 # DOCS_TEST: same_moment

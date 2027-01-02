@@ -56,7 +56,7 @@ TEST(TsOffsetsTest, RejectsOffsetsWithoutSearchFilter) {
                                                expr);
     FAIL() << "computed offsets without a search filter";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(ERRCODE_INVALID_PARAMETER_VALUE, e.Code());
+    EXPECT_EQ(ERRCODE_FEATURE_NOT_SUPPORTED, e.Code());
     EXPECT_EQ(
       "ts_offsets() requires an inverted index scan in the same sub-query",
       e.Message());

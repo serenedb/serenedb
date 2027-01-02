@@ -51,8 +51,8 @@ SHAPES = (
 )
 ERRORS = (
     ("time_bucket(INTERVAL '1 month 2 hours', ts)", "ivw", "Month intervals cannot have day or time component"),
-    ("time_bucket(INTERVAL '0 seconds', ts)", "iv", "Period must be greater than 0"),
-    ("time_bucket(INTERVAL '-5 minutes', ts)", "iv", "Period must be greater than 0"),
+    ("time_bucket(INTERVAL '0 seconds', ts)", "iv", r"the bucket width of time_bucket\(\) must be greater than 0"),
+    ("time_bucket(INTERVAL '-5 minutes', ts)", "iv", r"the bucket width of time_bucket\(\) must be greater than 0"),
     ("date_bin(INTERVAL '1 month', ts, TIMESTAMP '2025-01-01 00:00:00')", "iv",
      "timestamps cannot be binned into intervals containing months or years"),
     ("date_bin(INTERVAL '0 seconds', ts, TIMESTAMP '2025-01-01 00:00:00')", "iv", "stride must be greater than zero"),

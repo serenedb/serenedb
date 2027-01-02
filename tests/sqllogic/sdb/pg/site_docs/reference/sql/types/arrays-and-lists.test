@@ -155,7 +155,7 @@ SELECT name, [] AS tags FROM products;
 statement error
 INSERT INTO untagged VALUES ('sofa', ['home']);
 ----
-db error: ERROR: Unimplemented type for cast (VARCHAR -> "NULL")
+db error: ERROR: cannot cast VARCHAR to "NULL"
 
 
 statement ok
@@ -349,13 +349,13 @@ row_added	quoted_row	nothing_added	null_element
 statement error
 UPDATE products SET tags = tags || 'new' WHERE name = 'rug';
 ----
-db error: ERROR: Type VARCHAR with value 'new' can't be cast to the destination type VARCHAR[]
+db error: ERROR: Type VARCHAR with value 'new' can't be cast to the destination type VARCHAR[]: it must start with { or [
 
 
 statement error
 UPDATE products SET tags[1] = 'sale' WHERE name = 'rug';
 ----
-db error: ERROR: syntax error at or near "["
+db error: ERROR: Assigning to an array element is not supported by SereneDB yet
 
 
 # DOCS_TEST: compare_lists

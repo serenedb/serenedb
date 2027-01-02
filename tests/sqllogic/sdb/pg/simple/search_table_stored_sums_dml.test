@@ -515,19 +515,19 @@ count	sum	count	avg	count
 statement error
 SELECT sum(v) / (count(v) - 26) FROM stm
 ----
-db error: ERROR: Division by zero in expression (sum(v) // CAST((count(v) - 26) AS HUGEINT)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (sum(v) / CAST((count(v) - 26) AS HUGEINT)). Use TRY(...) to return NULL for this expression.
 
 
 statement error
 SELECT sum(v), count(t), sum(v / (k - k)) FROM stm
 ----
-db error: ERROR: Division by zero in expression (v // (k - k)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (v / (k - k)). Use TRY(...) to return NULL for this expression.
 
 
 statement error
 INSERT INTO stm (k, v, t) SELECT 1000000 + i, 1000 / (i - 2500), 'x' FROM range(0, 200000) r(i)
 ----
-db error: ERROR: Division by zero in expression (1000 // (i - 2500)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1000 / (i - 2500)). Use TRY(...) to return NULL for this expression.
 
 
 statement ok

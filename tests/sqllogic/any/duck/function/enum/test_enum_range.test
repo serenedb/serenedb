@@ -62,22 +62,22 @@ SELECT enum_range_boundary('orange'::rainbow, 'brl'::currency)
 statement error
 SELECT enum_range_boundary(NULL, NULL)
 ----
-<REGEX>:.*This function needs an ENUM.*
+<REGEX>:.*(This function needs an ENUM|enum_range_boundary\(\) needs an enum, not NULL).*
 
 
 statement error
 SELECT enum_last('bla')
 ----
-<REGEX>:.*This function needs an ENUM.*
+<REGEX>:.*(This function needs an ENUM|enum_last\(\) needs an enum, not VARCHAR).*
 
 
 statement error
 SELECT enum_range_boundary('orange'::rainbow, 1)
 ----
-<REGEX>:.*This function needs an ENUM.*
+<REGEX>:.*(This function needs an ENUM|enum_range_boundary\(\) needs an enum, not INTEGER).*
 
 
 statement error
 SELECT enum_range_boundary(1, 'orange'::rainbow)
 ----
-<REGEX>:.*This function needs an ENUM.*
+<REGEX>:.*(This function needs an ENUM|enum_range_boundary\(\) needs an enum, not INTEGER).*

@@ -42,7 +42,8 @@ connection con1
 statement error
 SET threads = 0
 ----
-<REGEX>:.*Must have at least 1 thread.*
+db error: ERROR: invalid value for parameter "threads": "0"
+HINT: There must be at least 1 thread.
 
 
 connection con1

@@ -22,19 +22,19 @@ SELECT cast('00:00:' as interval)
 statement error
 SELECT cast('3 doopiedoos' as interval)
 ----
-<REGEX>:.*extract specifier.*not recognized.*
+<REGEX>:.*(extract specifier.*not recognized|"doopiedoos" is not a unit of time).*
 
 
 statement error
 SELECT cast('3 years 2 doy' as interval)
 ----
-<REGEX>:.*extract specifier.*not supported.*
+<REGEX>:.*(extract specifier.*not supported|"doy" is not a unit of time).*
 
 
 statement error
 SELECT cast('3 yearweek' as interval)
 ----
-<REGEX>:.*extract specifier.*not supported.*
+<REGEX>:.*(extract specifier.*not supported|"yearweek" is not a unit of time).*
 
 
 query

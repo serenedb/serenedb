@@ -40,7 +40,7 @@ statement error Could not convert string
 SELECT ARRAY[i, 'hello'] FROM generate_series(0,2) tbl(i) WHERE (ARRAY[i])[1] == 1
 
 # conversion failure (nested mixed types)
-statement error Cannot deduce template type
+statement error (Cannot deduce template type|list elements have different types)
 SELECT ARRAY[ARRAY[1], ARRAY['hello']]
 
 # array casts

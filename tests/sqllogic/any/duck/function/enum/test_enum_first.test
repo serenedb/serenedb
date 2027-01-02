@@ -13,4 +13,4 @@ red
 statement error
 SELECT enum_first('bla')
 ----
-<REGEX>:.*This function needs an ENUM.*
+<REGEX>:.*(This function needs an ENUM|enum_first\(\) needs an enum, not VARCHAR).*

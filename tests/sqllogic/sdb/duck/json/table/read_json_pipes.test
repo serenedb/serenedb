@@ -14,7 +14,8 @@ SELECT count(*) FROM read_json('/dev/null');
 statement error
 SELECT * FROM read_json('/dev/zero');
 ----
-<slt:ignore>"maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>33554432 bytes).<slt:ignore>
+db error: ERROR: "maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>33554432 bytes)
+HINT: Try increasing "maximum_object_size".
 
 
 statement ok
@@ -28,7 +29,8 @@ SELECT count(*) FROM read_ndjson('/dev/null', columns := {a: 'INTEGER', b: 'INTE
 statement error
 SELECT * FROM read_ndjson('/dev/zero', columns := {a: 'INTEGER', b: 'INTEGER'});
 ----
-<slt:ignore>"maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>20971520 bytes).<slt:ignore>
+db error: ERROR: "maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>20971520 bytes)
+HINT: Try increasing "maximum_object_size".
 
 
 statement ok
@@ -37,4 +39,5 @@ SET threads = 8;
 statement error
 SELECT * FROM read_ndjson('/dev/zero', columns := {a: 'INTEGER', b: 'INTEGER'});
 ----
-<slt:ignore>"maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>20971520 bytes).<slt:ignore>
+db error: ERROR: "maximum_object_size" of 16777216 bytes exceeded while reading file "/dev/zero" (>20971520 bytes)
+HINT: Try increasing "maximum_object_size".

@@ -26,8 +26,8 @@ db error: ERROR: Ambiguous reference to table "My T" (duplicate alias "My T", ex
 statement error
 WITH RECURSIVE t(k, "V v") USING KEY ("V v", max("V v" + 1) AS "V v") AS (SELECT 1, 1 UNION SELECT k + 1, "V v" FROM t WHERE k < 3) SELECT k FROM t;
 ----
-db error: ERROR: Column "V v" cannot be used as both key and aggregate in USING KEY clause.
-Try using an alias for the aggregation.
+db error: ERROR: Column "V v" cannot be used as both key and aggregate in USING KEY clause
+HINT: Try using an alias for the aggregation.
 
 
 statement error

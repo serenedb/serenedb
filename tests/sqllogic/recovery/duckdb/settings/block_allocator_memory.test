@@ -14,11 +14,19 @@ SET block_allocator_memory='100MiB';
 statement ok
 SET GLOBAL memory_limit='200MiB';
 
-statement error Unable to parse valid percentage
+statement error
 SET block_allocator_memory='-3%';
+----
+db error: ERROR: invalid value for parameter "block_allocator_memory": "-3%"
+HINT: A percentage must be between 0% and 100%.
 
-statement error Unable to parse valid percentage
+
+statement error
 SET block_allocator_memory='150%';
+----
+db error: ERROR: invalid value for parameter "block_allocator_memory": "150%"
+HINT: A percentage must be between 0% and 100%.
+
 
 statement ok
 SET block_allocator_memory='75%';

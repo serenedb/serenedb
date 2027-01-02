@@ -85,8 +85,7 @@ statement error
 SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
 ----
 db error: ERROR: failed to allocate data of size <slt:ignore>/64.0 MiB used by this session)
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
@@ -201,8 +200,7 @@ statement error
 SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
 ----
 db error: ERROR: failed to allocate data of size <slt:ignore>/11.7 MiB used by this session)
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
@@ -292,7 +290,8 @@ connection limited user=mls_user password=mls_pw
 statement error
 SET memory_limit = 'lots';
 ----
-db error: ERROR: Memory must have a number (e.g. 1GB)
+db error: ERROR: invalid value for parameter "memory_limit": "lots"
+HINT: Memory must have a number (e.g. 1GB)
 
 
 connection limited user=mls_user password=mls_pw
@@ -356,8 +355,7 @@ statement error
 SELECT length(string_agg(repeat('x', 1000), '')) AS n FROM range(300000);
 ----
 db error: ERROR: failed to allocate data of size <slt:ignore>/64.0 MiB used)
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)

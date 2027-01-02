@@ -70,4 +70,4 @@ WITH RECURSIVE rounds(n, low) AS (
     WHERE n < 3 AND partition = n % 2)
 SELECT * FROM rounds
 ----
-db error: ERROR: Division by zero in expression (1 // (9000 - col1)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / (9000 - col1)). Use TRY(...) to return NULL for this expression.

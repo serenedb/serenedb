@@ -20,7 +20,7 @@ EXPORT DATABASE '' (FORMAT x);
 statement error
 EXPORT DATABASE '' (FORMAT);
 ----
-<slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
+db error: ERROR: FORMAT requires a parameter, e.g. FORMAT 'csv', 'parquet'
 
 
 statement error

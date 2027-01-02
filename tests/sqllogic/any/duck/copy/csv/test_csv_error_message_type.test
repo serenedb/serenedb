@@ -15,7 +15,7 @@ onlyif duckdb
 statement error
 copy venue from '${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv'
 ----
-<slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
+<slt:ignore>This type was either manually set or derived from an existing table.<slt:ignore>Select a different type to correctly parse this column.<slt:ignore>
 
 
 skipif duckdb
@@ -28,19 +28,19 @@ db error: ERROR: invalid input syntax for type integer: "\N"
 statement error
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv', types=['SMALLINT','VARCHAR','VARCHAR','VARCHAR','INTEGER']);
 ----
-<slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
+<slt:ignore>This type was either manually set or derived from an existing table.<slt:ignore>Select a different type to correctly parse this column.<slt:ignore>
 
 
 statement error
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv', types=['SMALLINT','VARCHAR','VARCHAR','VARCHAR','INTEGER']);
 ----
-<slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
+<slt:ignore>This type was either manually set or derived from an existing table.<slt:ignore>Select a different type to correctly parse this column.<slt:ignore>
 
 
 statement error
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv', types={'venueseats':'INTEGER'});
 ----
-<slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
+<slt:ignore>This type was either manually set or derived from an existing table.<slt:ignore>Select a different type to correctly parse this column.<slt:ignore>
 
 
 statement error

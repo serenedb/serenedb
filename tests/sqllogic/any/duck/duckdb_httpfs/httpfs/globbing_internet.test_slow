@@ -5,7 +5,7 @@ show-column-names false
 statement error
 select parse_path(filename), size, part, date from read_parquet('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename;
 ----
-<slt:ignore>Globs (`*`) for generic HTTP file is are not supported.<slt:ignore>
+<REGEX>:(?s).*Globs \(`\*`\) for generic HTTP (file is|files) are not supported.*
 
 
 statement ok
@@ -20,4 +20,4 @@ SET allow_asterisks_in_http_paths = false;
 statement error
 select parse_path(filename), size, part, date from read_parquet('https://raw.githubusercontent.com/duckdb/duckdb/main/data/parquet-testing/hive-partitioning/simple/*/*/test.parquet') order by filename;
 ----
-<slt:ignore>Globs (`*`) for generic HTTP file is are not supported.<slt:ignore>
+<REGEX>:(?s).*Globs \(`\*`\) for generic HTTP (file is|files) are not supported.*

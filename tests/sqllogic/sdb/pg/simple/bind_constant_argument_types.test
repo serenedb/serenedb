@@ -46,9 +46,10 @@ a\\%
 query error
 SELECT acldefault('r'::bcat_fmt, 10) AS a;
 ----
-db error: ERROR: No function matches the given name and argument types 'acldefault(bcat_fmt, INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'acldefault(bcat_fmt, INTEGER_LITERAL)'
+DETAIL: Candidate functions:
 	acldefault(col0 char, col1 oid, /) -> aclitem[]
+HINT: You might need to add explicit type casts.
 
 
 query

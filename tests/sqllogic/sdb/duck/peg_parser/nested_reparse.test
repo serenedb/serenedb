@@ -15,7 +15,7 @@ FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM t RETURNING i' || repeat(')
 statement error
 FROM query(repeat('WITH a AS (', 40))
 ----
-<slt:ignore>syntax error at or near "("<slt:ignore>
+<slt:ignore>syntax error at end of input<slt:ignore>
 
 
 query
@@ -23,8 +23,11 @@ FROM query('SELECT count(*) FROM ' || repeat('t JOIN (SELECT * FROM ', 30) || 't
 ----
 2
 
-statement error syntax error at or near "JOIN"
+statement error
 FROM query('SELECT count(*) FROM t JOIN ' || repeat('(t JOIN ', 40))
+----
+db error: ERROR: query(): syntax error at end of input
+
 
 # parentheses around a single table are a syntax error, as in PostgreSQL
 statement error syntax error at or near "\)"
@@ -33,4 +36,4 @@ FROM query('SELECT count(*) FROM ' || repeat('(', 500) || 't' || repeat(')', 500
 statement error
 FROM query('SELECT ' || repeat('(', 1000))
 ----
-<slt:ignore>syntax error at or near "("<slt:ignore>
+<slt:ignore>syntax error at end of input<slt:ignore>

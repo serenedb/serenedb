@@ -160,5 +160,5 @@ i	j
 statement error (?i)(each UNION query must have the same number of columns|same number of result columns)
 VALUES (1, 2), (3, 4) UNION ALL VALUES (1);
 
-statement error (?i)(UNION types date and numeric cannot be matched|Unimplemented type for cast|cannot combine types)
+statement error (?i)(UNION types date and numeric cannot be matched|cannot cast|cannot combine types)
 VALUES (DATE '1992-01-01', 2) UNION ALL VALUES (3.0, 'hello');

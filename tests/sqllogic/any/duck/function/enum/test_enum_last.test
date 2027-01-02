@@ -13,4 +13,4 @@ purple
 statement error
 SELECT enum_last('bla')
 ----
-<REGEX>:.*This function needs an ENUM.*
+<REGEX>:.*(This function needs an ENUM|enum_last\(\) needs an enum, not VARCHAR).*

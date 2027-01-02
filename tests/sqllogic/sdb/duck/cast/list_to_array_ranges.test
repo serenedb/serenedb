@@ -12,13 +12,13 @@ head
 statement error
 SELECT (([NULL::DATE, DATE '2020-01-01'])[2:2])::BOOLEAN[1] AS tail;
 ----
-db error: ERROR: Unimplemented type for cast (DATE -> BOOLEAN)
+db error: ERROR: cannot cast DATE to BOOLEAN
 
 
 statement error
 SELECT v::BOOLEAN[1] FROM (VALUES (NULL::DATE[]), ([DATE '2020-01-01'])) t(v);
 ----
-db error: ERROR: Unimplemented type for cast (DATE -> BOOLEAN)
+db error: ERROR: cannot cast DATE to BOOLEAN
 
 
 query

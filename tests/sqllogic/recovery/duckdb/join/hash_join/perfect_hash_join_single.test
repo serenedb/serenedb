@@ -41,8 +41,7 @@ statement error
 SET scalar_subquery_error_on_multiple_rows=false;
 ----
 db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
-
-Did you mean: "ca_cert_file"
+HINT: Did you mean "ca_cert_file"?
 
 
 # serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery with several rows always fails.
@@ -69,8 +68,7 @@ statement error
 SET scalar_subquery_error_on_multiple_rows=true;
 ----
 db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"
-
-Did you mean: "ca_cert_file"
+HINT: Did you mean "ca_cert_file"?
 
 
 statement ok

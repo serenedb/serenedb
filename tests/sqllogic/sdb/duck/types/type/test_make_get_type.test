@@ -30,7 +30,7 @@ statement error
 SELECT make_type('STRUCT', make_type('INTEGER'), b := make_type('VARCHAR'));
 ----
 db error: ERROR: Type "struct" does not accept type parameters (TYPE, b := TYPE)
-	Candidate definitions:
+DETAIL: Candidate definitions:
 	struct(kwargs := TYPE...)
 
 

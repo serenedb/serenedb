@@ -46,11 +46,9 @@ SET temp_directory = '${__TEST_DIR__}/spill';
 statement error
 SELECT count(*) FROM (SELECT * FROM range(10000000) t(i) ORDER BY i DESC);
 ----
-db error: ERROR: failed to offload data block of size <slt:ignore> (<slt:ignore>/1.0 MiB used).
-This limit was set by the 'max_temp_directory_size' setting.
-By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB'
-
+db error: ERROR: failed to offload data block of size <slt:ignore> (<slt:ignore>/1.0 MiB used)
+DETAIL: This limit was set by the 'max_temp_directory_size' setting. By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
+HINT: You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB'
 Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)

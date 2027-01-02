@@ -78,4 +78,4 @@ NULL
 statement error
 SELECT 42::BIGNUM::DATE;
 ----
-<REGEX>:^(db error: ERROR|Conversion Error): Unimplemented type for cast \(BIGNUM -> DATE\)\n(\nLINE 1: SELECT 42::BIGNUM::DATE;\n +\^{6}\n)?$
+<REGEX>:^(db error: ERROR: cannot cast BIGNUM to DATE|Conversion Error: Unimplemented type for cast \(BIGNUM -> DATE\))\n(\nLINE 1: SELECT 42::BIGNUM::DATE;\n +\^{6}\n)?$

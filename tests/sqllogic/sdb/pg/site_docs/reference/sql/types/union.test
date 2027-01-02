@@ -273,7 +273,7 @@ db error: ERROR: Type INT32 with value 100000 can't be cast because the value is
 statement error
 SELECT union_value(a := 1)::UNION(a DATE);
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
+db error: ERROR: cannot cast INTEGER to DATE
 
 
 # DOCS_TEST: combine_types
@@ -328,7 +328,7 @@ statement error
 SELECT value::INTEGER
 FROM discounts;
 ----
-db error: ERROR: Unimplemented type for cast (UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) -> INTEGER) when casting from source column value
+db error: ERROR: cannot cast UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) to INTEGER when casting from source column value
 
 
 # DOCS_TEST: order

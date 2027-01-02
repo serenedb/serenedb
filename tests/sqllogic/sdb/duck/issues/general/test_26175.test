@@ -75,8 +75,11 @@ INSERT INTO w BY NAME VALUES (1) ON CONFLICT DO NOTHING;
 statement error INSERT BY NAME cannot be combined with an explicit column list
 INSERT INTO w BY NAME (i) SELECT 1 AS i ON CONFLICT DO NOTHING;
 
-statement error INSERT BY NAME cannot be combined with with DEFAULT VALUES
+statement error
 INSERT INTO w BY NAME DEFAULT VALUES ON CONFLICT DO NOTHING;
+----
+db error: ERROR: INSERT BY NAME cannot be combined with DEFAULT VALUES
+
 
 # RETURNING from a SELECT source, and a prepared statement rebound after the table changed
 query

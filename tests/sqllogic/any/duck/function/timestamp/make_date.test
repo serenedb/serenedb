@@ -238,7 +238,7 @@ SELECT make_timestamp_ns(9223372036854775806)::VARCHAR;
 ----
 2262-04-11 23:47:16.854775806
 
-statement error Timestamp microseconds out of range
+statement error Timestamp (micro|nano)seconds out of range
 SELECT make_timestamp_ns(9223372036854775807); -- Infinity
 
 #

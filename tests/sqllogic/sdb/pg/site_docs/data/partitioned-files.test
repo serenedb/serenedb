@@ -788,11 +788,9 @@ statement error
 COPY order_archive FROM '${__TEST_DIR__}/orders/*/*/*.parquet';
 ----
 db error: ERROR: Failed to read file(s) "<slt:ignore>" - column count mismatch: expected 6 columns but found 4
-Table schema: id INTEGER, customer VARCHAR, amount DECIMAL(8,2), ordered_on DATE, month BIGINT, year BIGINT
+DETAIL: Table schema: id INTEGER, customer VARCHAR, amount DECIMAL(8,2), ordered_on DATE, month BIGINT, year BIGINT
 File schema: id INTEGER, customer VARCHAR, amount DECIMAL(8,2), ordered_on DATE
-
-Possible solutions:
-* Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
+HINT: Manually specify which columns to insert using "INSERT INTO tbl SELECT ... FROM read_parquet(...)"
 
 
 # DOCS_TEST: view

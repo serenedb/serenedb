@@ -224,8 +224,8 @@ query error
 SELECT *
 FROM read_json('${__TEST_DIR__}/events.json', format = 'array');
 ----
-db error: ERROR: Expected top-level JSON array with format='array', but first character is '{' in file "<slt:ignore>".
- Try setting format='auto' or format='newline_delimited'.
+db error: ERROR: Expected top-level JSON array with format='array', but first character is '{' in file "<slt:ignore>"
+HINT: Try setting format='auto' or format='newline_delimited'.
 
 
 # DOCS_TEST: records_false

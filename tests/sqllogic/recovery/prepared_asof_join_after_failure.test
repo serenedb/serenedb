@@ -44,7 +44,7 @@ SELECT setval('paf_s', 1);
 statement error
 EXECUTE paf_count;
 ----
-db error: ERROR: Division by zero in expression (1 // CASE  WHEN ((t = 1000)) THEN ((currval('paf_s') - 1)) ELSE 1 END). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / CASE  WHEN ((t = 1000)) THEN ((currval('paf_s') - 1)) ELSE 1 END). Use TRY(...) to return NULL for this expression.
 
 
 statement ok
@@ -108,7 +108,7 @@ third	200
 statement error
 EXECUTE paf_price(1, 0);
 ----
-db error: ERROR: Division by zero in expression (at // $2). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (at / $2). Use TRY(...) to return NULL for this expression.
 
 
 query rowsort
@@ -124,7 +124,7 @@ third	200
 statement error
 EXECUTE paf_price(0, 1);
 ----
-db error: ERROR: Division by zero in expression (at // $1). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (at / $1). Use TRY(...) to return NULL for this expression.
 
 
 query rowsort

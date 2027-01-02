@@ -25,7 +25,7 @@ select m[NULL] from (select MAP(LIST_VALUE({a:3}, {a:4}, {a:5}, {a:6},{a:7}),LIS
 NULL
 
 # Keys of a MAP have to be unique
-statement error Cannot deduce template type
+statement error (Cannot deduce template type|arguments of map_extract_value\(\) have different types)
 select m[2] from (select MAP(LIST_VALUE([2,2], [2], [3,3], [4,4,4],[2]),LIST_VALUE(10, 9, 8, 7,11)) as m) as T
 
 # Check autocast

@@ -819,9 +819,10 @@ a	b
 statement error
 SELECT mn_typed_item(sum(i)) AS a FROM range(3) t(i)
 ----
-db error: ERROR: Macro mn_typed_item() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Macro mn_typed_item() does not support the supplied arguments
+DETAIL: Candidate macros:
 	mn_typed_item(x BIGINT)
+HINT: You might need to add explicit type casts.
 
 
 statement ok
@@ -1574,10 +1575,11 @@ bigint
 statement error
 SELECT mn_pick(sum(i) OVER ()) FROM range(2) t(i)
 ----
-db error: ERROR: Macro mn_pick() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Macro mn_pick() does not support the supplied arguments
+DETAIL: Candidate macros:
 	mn_pick(t BIGINT)
 	mn_pick(t VARCHAR)
+HINT: You might need to add explicit type casts.
 
 
 statement ok

@@ -481,7 +481,7 @@ coupons
 statement error
 CREATE TABLE vouchers (code VARCHAR, UNIQUE NULLS NOT DISTINCT (code));
 ----
-db error: ERROR: syntax error at or near "NULLS"
+db error: ERROR: NULLS NOT DISTINCT is not supported by SereneDB yet
 
 
 # DOCS_TEST: set_not_null
@@ -546,4 +546,4 @@ INSERT INTO parcels VALUES (2, NULL);
 statement error
 INSERT INTO parcels VALUES (3, '2024-03-15');
 ----
-db error: ERROR: Unimplemented type for cast (VARCHAR -> "NULL")
+db error: ERROR: cannot cast VARCHAR to "NULL"

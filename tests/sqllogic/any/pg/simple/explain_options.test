@@ -77,10 +77,19 @@ EXPLAIN (ANALYZE, GENERIC_PLAN) SELECT 1;
 db error: ERROR: EXPLAIN options ANALYZE and GENERIC_PLAN cannot be used together
 
 
+onlyif postgres
 statement error
 EXPLAIN (COSTS OFF, CHEAPER) SELECT 1;
 ----
 db error: ERROR: unrecognized EXPLAIN option "cheaper"
+
+
+skipif postgres
+statement error
+EXPLAIN (COSTS OFF, CHEAPER) SELECT 1;
+----
+db error: ERROR: unrecognized EXPLAIN option "cheaper"
+HINT: The options are ANALYZE, BUFFERS, COSTS, FORMAT, GENERIC_PLAN, MEMORY, SERIALIZE, SETTINGS, SQL, SUMMARY, TIMING, VERBOSE and WAL.
 
 
 statement error (42601)

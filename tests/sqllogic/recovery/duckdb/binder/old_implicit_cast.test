@@ -10,5 +10,8 @@ SELECT i >= v FROM integers
 statement error No function matches
 SELECT i[1] FROM integers
 
-statement error Cannot deduce template type
+statement error
 SELECT [i, v] FROM integers
+----
+db error: ERROR: list elements have different types: INTEGER and VARCHAR
+DETAIL: In list_value(T, T) -> T[], T is INTEGER; it can't be VARCHAR too.

@@ -8,9 +8,10 @@ named_arg	base_arg	null_arg	null_type
 statement error
 SELECT upper(1);
 ----
-db error: ERROR: No function matches the given name and argument types 'upper(INTEGER_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'upper(INTEGER_LITERAL)'
+DETAIL: Candidate functions:
 	upper(string VARCHAR) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 statement ok

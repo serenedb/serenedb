@@ -1,7 +1,3 @@
-# SereneDB builds its extensions in: there is no statement that installs,
-# loads or updates one, and each of DuckDB's fails before it runs.
-
-
 statement error
 INSTALL inet;
 ----
@@ -71,7 +67,7 @@ db error: ERROR: syntax error at or near "("
 statement error
 CREATE EXTENSION REPOSITORY my_repo PREFIX 'https://example.com';
 ----
-db error: ERROR: syntax error at or near "EXTENSION"
+db error: ERROR: CREATE EXTENSION is not supported by SereneDB yet
 
 
 statement error
@@ -84,8 +80,7 @@ statement error
 SET autoload_known_extensions = false;
 ----
 db error: ERROR: unrecognized configuration parameter "autoload_known_extensions"
-
-Did you mean: "allowed_configs"
+HINT: Did you mean "allowed_configs"?
 
 
 query error

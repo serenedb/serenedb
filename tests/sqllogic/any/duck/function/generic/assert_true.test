@@ -20,7 +20,7 @@ skipif duckdb
 statement error
 SELECT assert_true(true, ['a','b'])
 ----
-db error: ERROR: No function matches the given name and argument types 'error(VARCHAR[])'. You might need to add explicit type casts.<slt:ignore>
+db error: ERROR: No function matches the given name and argument types 'error(VARCHAR[])'<slt:ignore>
 
 
 query

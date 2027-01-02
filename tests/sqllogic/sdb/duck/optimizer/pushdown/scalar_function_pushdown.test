@@ -477,9 +477,9 @@ statement error
 SELECT id, octet_length(s) FROM read_parquet('${__TEST_DIR__}/0*_scalar_fn_no_blob.parquet');
 ----
 db error: ERROR: Error while reading file "<slt:ignore>": failed to cast column "s" from type VARCHAR to BLOB: invalid input syntax for type bytea
-
-In file "<slt:ignore>" the column "s" has type VARCHAR, but we are trying to read it as type BLOB.
-This can happen when reading multiple Parquet files. The schema information is taken from the first Parquet file by default. Possible solutions:
+DETAIL: In file "<slt:ignore>/01_scalar_fn_no_blob.parquet" the column "s" has type VARCHAR, but we are trying to read it as type BLOB.
+This can happen when reading multiple Parquet files. The schema information is taken from the first Parquet file by default.
+HINT: Possible solutions:
 * Enable the union_by_name=True option to combine the schema of all Parquet files
 * Use a COPY statement to automatically derive types from an existing table.
 

@@ -335,6 +335,7 @@ statement error
 CREATE JOB jsb_typo AFTER 1 HOUR AS $$INSERT INTO jsb_log VALUES (1, 'a'); SELEC 2;$$;
 ----
 db error: ERROR: syntax error at or near "2"
+HINT: Did you mean "SELECT"?
 
 
 statement error

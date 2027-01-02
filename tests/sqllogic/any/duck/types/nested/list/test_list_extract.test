@@ -74,7 +74,7 @@ abc	5
 statement error
 SELECT [{ t:'abc', len:5 }][1]=1
 ----
-<REGEX>:.*Unimplemented type for cast \(INTEGER -> STRUCT\(t VARCHAR, len INTEGER\)\).*
+<REGEX>:.*(Unimplemented type for cast \(INTEGER -> STRUCT\(t VARCHAR, len INTEGER\)\)|cannot cast INTEGER to STRUCT\(t VARCHAR, len INTEGER\)).*
 
 
 query
@@ -85,7 +85,7 @@ SELECT ([{ parent: { t:'abc', len:5 } }][1]).parent.len
 statement error
 SELECT [{ parent: { t:'abc', len:5 } }][1]=1
 ----
-<REGEX>:.*INTEGER -> STRUCT.*
+<REGEX>:.*INTEGER (->|to) STRUCT.*
 
 
 query
@@ -96,7 +96,7 @@ abc
 statement error
 SELECT [{ parent: { child: { t:'abc' } }, n: 42 }][1]=1
 ----
-<REGEX>:.*INTEGER -> STRUCT.*
+<REGEX>:.*INTEGER (->|to) STRUCT.*
 
 
 query

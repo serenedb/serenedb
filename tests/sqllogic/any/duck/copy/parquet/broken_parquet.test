@@ -5,7 +5,7 @@ control substitution on
 statement error Footer length error in file
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatfront.parquet')
 
-statement error No magic bytes found at end of file
+statement error (No magic bytes found at end of file|missingmagicatend.parquet" is not a Parquet file)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatend.parquet')
 
 statement error too small to be a Parquet file

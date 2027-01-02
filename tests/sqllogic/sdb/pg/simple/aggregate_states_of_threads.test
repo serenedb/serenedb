@@ -61,7 +61,7 @@ WITH RECURSIVE rounds(n, kinds, low) AS (
     WHERE next < 5)
 SELECT n, kinds, low FROM rounds ORDER BY n;
 ----
-db error: ERROR: Division by zero in expression (1 // (590000 - i)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (1 / (590000 - i)). Use TRY(...) to return NULL for this expression.
 
 
 query error

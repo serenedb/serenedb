@@ -128,7 +128,7 @@ select json_transform('{"a": 42}', '{"a":"ARRAY"}')
 statement error
 select json_transform('[1,2,3]', '["UBIGINT", "BIGINT"]')
 ----
-<REGEX>:.*Too many values in array.*
+db error: ERROR: an array in a JSON structure must have exactly one element, not 2
 
 
 query

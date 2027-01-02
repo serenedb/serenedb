@@ -178,7 +178,7 @@ SELECT * FROM test LIMIT (SELECT 'ab') %
 statement error
 select 1 limit date '2021-11-25' %;
 ----
-<REGEX>:.*Unimplemented type for cast.*
+db error: ERROR: cannot cast DATE to DOUBLE
 
 
 statement error

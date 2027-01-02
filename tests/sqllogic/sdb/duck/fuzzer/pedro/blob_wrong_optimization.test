@@ -16,19 +16,19 @@ SELECT 1 FROM t1;
 statement error
 SELECT 1 FROM t1 WHERE from_hex('96')::BLOB IN (1);
 ----
-<REGEX>:.*Unimplemented type for cast.*
+db error: ERROR: cannot cast INTEGER to BLOB
 
 
 statement error
 SELECT 1 FROM t1 WHERE NOT (from_hex('96')::BLOB IN (1));
 ----
-<REGEX>:.*Unimplemented type for cast.*
+db error: ERROR: cannot cast INTEGER to BLOB
 
 
 statement error
 SELECT 1 FROM t1 WHERE (from_hex('96')::BLOB IN (1)) IS NULL;
 ----
-<REGEX>:.*Unimplemented type for cast.*
+db error: ERROR: cannot cast INTEGER to BLOB
 
 
 # serened's CREATE OR REPLACE VIEW can't drop a view's columns, as PostgreSQL's can't, so t1 stays as it was

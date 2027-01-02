@@ -72,7 +72,7 @@ CREATE ROLE arcv_role;
 statement error
 ALTER ROLE arcv_role SET TimeZone = 'Mars/Phobos';
 ----
-db error: ERROR: invalid value for parameter "TimeZone": "Mars/Phobos"
+db error: ERROR: invalid value for parameter "TimeZone": "Mars/Phobos"<slt:ignore>
 
 
 statement error

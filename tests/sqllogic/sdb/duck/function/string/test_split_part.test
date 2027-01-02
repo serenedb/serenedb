@@ -93,27 +93,30 @@ NULL
 statement error
 select split_part()
 ----
-db error: ERROR: No function matches the given name and argument types 'split_part()'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'split_part()'
+DETAIL: Candidate functions:
 	split_part(string VARCHAR, delimiter VARCHAR, "position" BIGINT) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 # as above
 statement error
 select split_part('a')
 ----
-db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL)'
+DETAIL: Candidate functions:
 	split_part(string VARCHAR, delimiter VARCHAR, "position" BIGINT) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 # as above
 statement error
 select split_part('a','a')
 ----
-db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL, STRING_LITERAL)'. You might need to add explicit type casts.
-	Candidate functions:
+db error: ERROR: No function matches the given name and argument types 'split_part(STRING_LITERAL, STRING_LITERAL)'
+DETAIL: Candidate functions:
 	split_part(string VARCHAR, delimiter VARCHAR, "position" BIGINT) -> VARCHAR
+HINT: You might need to add explicit type casts.
 
 
 query

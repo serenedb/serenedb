@@ -33,7 +33,7 @@ CREATE MACRO struct_cast_data() AS TABLE (
 statement error
 select variant_extract_string('{"a": 1, "b": {"c": 12, "d": 10}}');
 ----
-<slt:ignore>No function matches the given name and argument types 'variant_extract_string(STRING_LITERAL)'.<slt:ignore>
+<slt:ignore>No function matches the given name and argument types 'variant_extract_string(STRING_LITERAL)'<slt:ignore>
 
 
 # Empty path supplied

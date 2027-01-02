@@ -47,8 +47,7 @@ statement error
 SELECT length(string_agg(value, '')) FROM growing_text;
 ----
 db error: ERROR: failed to allocate data of size <slt:ignore>/1.0 MiB used by this session)
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)

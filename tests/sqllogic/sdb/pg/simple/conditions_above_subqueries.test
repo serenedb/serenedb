@@ -258,7 +258,7 @@ n	m
 query error
 SELECT count(*) AS n FROM (SELECT (SELECT max(i.v) / o.z FROM cas_inner i WHERE i.k + 1 = o.k) AS r FROM cas_outer o) q WHERE TRY(q.r) IS NULL;
 ----
-db error: ERROR: Division by zero in expression (max(v) // CAST(z AS BIGINT)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (max(v) / CAST(z AS BIGINT)). Use TRY(...) to return NULL for this expression.
 
 
 query

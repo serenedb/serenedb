@@ -26,4 +26,4 @@ SELECT
 FROM
   df parent;
 ----
-db error: ERROR: Division by zero in expression (CAST(((y - y) * (x - x)) AS DOUBLE) // CAST((x - x) AS DOUBLE)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (CAST(((y - y) * (x - x)) AS DOUBLE) / CAST((x - x) AS DOUBLE)). Use TRY(...) to return NULL for this expression.

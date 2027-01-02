@@ -327,14 +327,14 @@ CREATE TABLE ts_tbl(ts TIMESTAMP)
 statement error
 INSERT INTO ts_tbl SELECT my_integer FROM int_tbl
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP) when casting from source column my_integer
+db error: ERROR: cannot cast INTEGER to TIMESTAMP when casting from source column my_integer
 
 
 # as above
 statement error
 INSERT INTO ts_tbl SELECT my_integer * 2 FROM int_tbl
 ----
-db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
+db error: ERROR: cannot cast INTEGER to TIMESTAMP
 
 
 statement error my_integer

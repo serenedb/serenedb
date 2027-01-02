@@ -85,7 +85,7 @@ skipif duckdb
 query error
 SELECT INTERVAL '1 year 2 days 2 seconds' / 0;
 ----
-db error: ERROR: Division by zero in expression ('1 year 2 days 00:00:02'::INTERVAL // 0). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression ('1 year 2 days 00:00:02'::INTERVAL / 0). Use TRY(...) to return NULL for this expression.
 
 
 onlyif duckdb
@@ -292,7 +292,7 @@ SELECT '100'::INTERVAL;
 statement error
 SELECT '100 unknowns'::INTERVAL;
 ----
-<REGEX>:.*not recognized.*
+<REGEX>:.*(not recognized|"unknowns" is not a unit of time).*
 
 
 statement error

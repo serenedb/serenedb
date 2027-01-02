@@ -5,7 +5,7 @@ show-column-names false
 statement error
 SELECT (1 + (2 * 3)
 ----
-<slt:ignore>syntax error at or near ")"<slt:ignore>
+<REGEX>:.*syntax error at (or near "\)"|end of input).*
 
 
 statement error syntax error at or near ";"
@@ -17,7 +17,7 @@ SELECT (((((((((((((((((((;
 statement error syntax error at or near ";"
 SELECT 1 + 2 * ;
 
-statement error syntax error at or near "orders"
+statement error syntax error at (or near "orders"|end of input)
 SELECT * FROM users JOIN orders
 
 statement error syntax error at or near ";"
@@ -29,7 +29,7 @@ SELECT * FROM users WHERE id = 1 WHERE age > 20;
 statement error
 SELECT (10).
 ----
-<slt:ignore>syntax error at or near "."<slt:ignore>
+<REGEX>:.*syntax error at (or near "\."|end of input).*
 
 
 statement error syntax error at or near ";"
@@ -51,7 +51,7 @@ SELECT users..id FROM users;
 statement error
 SELECT * FROM tbl WHERE x = (SELECT 1 FROM (SELECT 2)
 ----
-<slt:ignore>syntax error at or near ")"<slt:ignore>
+<REGEX>:.*syntax error at (or near "\)"|end of input).*
 
 
 statement error syntax error at or near "FROM"
@@ -82,13 +82,13 @@ SELECT {'a': 1, 'b': };
 <slt:ignore>syntax error at or near "}"<slt:ignore>
 
 
-statement error syntax error at or near "5"
+statement error syntax error at (or near "5"|end of input)
 SELECT CASE WHEN x > 10 THEN 'large' WHEN x < 5
 
-statement error syntax error at or near "::"
+statement error syntax error at (or near "::"|end of input)
 SELECT '2023-01-01'::
 
-statement error syntax error at or near "INTERSECT"
+statement error syntax error at (or near "INTERSECT"|end of input)
 SELECT 1 INTERSECT
 
 statement ok
@@ -131,13 +131,13 @@ statement ok
 CREATE TABLE "1abc" (id INTEGER);
 
 # the text may end after any operator
-statement error syntax error at or near "-"
+statement error syntax error at (or near "-"|end of input)
 SELECT 1 -
 
-statement error syntax error at or near "/"
+statement error syntax error at (or near "/"|end of input)
 SELECT 1 /
 
-statement error syntax error at or near "::"
+statement error syntax error at (or near "::"|end of input)
 SELECT '1'::
 
 statement error syntax error at or near ":"

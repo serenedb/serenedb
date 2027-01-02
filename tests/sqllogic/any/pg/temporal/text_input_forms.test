@@ -109,7 +109,7 @@ east
 statement error
 SET TIME ZONE 'no/such_zone';
 ----
-db error: ERROR: invalid value for parameter "TimeZone": "no/such_zone"
+db error: ERROR: invalid value for parameter "TimeZone": "no/such_zone"<slt:ignore>
 
 
 statement ok

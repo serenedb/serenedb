@@ -19,11 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cerrno>
+#include <cstdint>
 #include <exception>
 #include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -166,6 +168,29 @@ TEST(pg_errcodes_test, large_unsigned_numbers_keep_their_value) {
                            std::numeric_limits<unsigned long long>::max()));
   EXPECT_EQ("4294967295 18446744073709551615 18446744073709551615",
             error.errmsg);
+}
+
+TEST(pg_errcodes_test, an_error_prints_every_kind_of_value) {
+  const char* const missing = nullptr;
+  const char* const given = "given";
+  const std::string text = "a text too long to be kept in the string itself";
+  const auto error = SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_DATA_EXCEPTION), ERR_HTTP_STATUS(404),
+    ERR_MSG(missing, given, " ", text, " ", std::string_view{text}.substr(0, 6),
+            " ", -1, " ", std::numeric_limits<int64_t>::min(), " ", 2.5, " ",
+            true),
+    ERR_SCHEMA(text), ERR_TABLE("t"), ERR_COLUMN(std::string{"c"}),
+    ERR_DATATYPE(given), ERR_CONSTRAINT(std::string_view{"k"}));
+  EXPECT_EQ(
+    "given a text too long to be kept in the string itself a text -1 "
+    "-9223372036854775808 2.5 1",
+    error.errmsg);
+  EXPECT_EQ(404, error.http_status);
+  EXPECT_EQ(text, error.schema);
+  EXPECT_EQ("t", error.table);
+  EXPECT_EQ("c", error.column);
+  EXPECT_EQ("given", error.datatype);
+  EXPECT_EQ("k", error.constraint);
 }
 
 TEST(pg_errcodes_test, the_texts_of_a_raised_error_are_utf8) {

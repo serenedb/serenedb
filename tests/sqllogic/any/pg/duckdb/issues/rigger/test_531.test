@@ -4,15 +4,13 @@
 statement ok
 CREATE TABLE t0(c0 DATE);
 
-# serened words this error as DuckDB does
 statement error
 INSERT INTO t0 VALUES (-10000000);
 ----
-<REGEX>:.*(column "c0" is of type date but expression is of type integer|Unimplemented type for cast \(INTEGER -> DATE\)).*
+<REGEX>:.*(column "c0" is of type date but expression is of type integer|cannot cast INTEGER to DATE).*
 
 
-# serened words this error as DuckDB does
 statement error
 SELECT (-10000000)::DATE;
 ----
-<REGEX>:.*(cannot cast type integer to date|Unimplemented type for cast \(INTEGER -> DATE\)).*
+<REGEX>:.*(cannot cast type integer to date|cannot cast INTEGER to DATE).*

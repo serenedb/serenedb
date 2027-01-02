@@ -254,13 +254,13 @@ FROM (SELECT t, time_bucket(INTERVAL '5 months', t) AS b FROM (SELECT TIMESTAMP 
 statement error
 SELECT time_bucket(INTERVAL '0 days', t) FROM stamps;
 ----
-<REGEX>:.*Period must be greater than 0.*
+<REGEX>:.*(Period|the bucket width of time_bucket\(\)) must be greater than 0.*
 
 
 statement error
 SELECT time_bucket(INTERVAL '-1 day', t) FROM stamps;
 ----
-<REGEX>:.*Period must be greater than 0.*
+<REGEX>:.*(Period|the bucket width of time_bucket\(\)) must be greater than 0.*
 
 
 statement error

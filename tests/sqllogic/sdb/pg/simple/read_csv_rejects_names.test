@@ -28,6 +28,12 @@ SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, colu
 db error: ERROR: rejects_scan option: Reject_Scans requires quotes to be used as an identifier
 
 
+statement error
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_table = 'Reject_Errors');
+----
+db error: ERROR: rejects_table option: Reject_Errors requires quotes to be used as an identifier
+
+
 statement ok
 COMMENT ON TABLE reject_errors IS 'faulty lines';
 

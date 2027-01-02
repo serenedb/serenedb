@@ -70,7 +70,7 @@ id	i8	i16	i32	i64	i128
 statement error
 SELECT i32 / (divisor + 1) FROM division_overflow_types;
 ----
-db error: ERROR: Division by zero in expression (i32 // (divisor + 1)). Use TRY(...) to return NULL for this expression.
+db error: ERROR: Division by zero in expression (i32 / (divisor + 1)). Use TRY(...) to return NULL for this expression.
 
 
 statement error

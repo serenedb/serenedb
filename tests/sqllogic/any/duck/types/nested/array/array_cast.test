@@ -64,7 +64,7 @@ SELECT ['1.0', '2.0', '3.0']::DOUBLE[3]
 statement error
 SELECT [1, 2, 3]::BLOB[3]
 ----
-<slt:ignore>Unimplemented type for cast (INTEGER -> BLOB)<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTEGER -> BLOB\)|cannot cast INTEGER to BLOB).*
 
 
 # Should be able to cast from NULL
@@ -129,7 +129,7 @@ SELECT (['2', 'abc', '3']::VARCHAR[3])::INT[]
 statement error
 SELECT ([1,2,3]::INT[3])::INT;
 ----
-<slt:ignore>Unimplemented type for cast (INTEGER[3] -> INTEGER)<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTEGER\[3\] -> INTEGER\)|cannot cast INTEGER\[3\] to INTEGER).*
 
 
 # Should not be able to cast to list if child types fail

@@ -6,10 +6,10 @@ show-column-names false
 statement error
 SELECT finalize(to_aggregate_state([{'v0': 1}, {'v0': 2}], 'list', ['INTEGER[]'], NULL, [{'column': 0, 'order': 'ASC NULLS FIRST'}]));
 ----
-<slt:ignore>Unimplemented type for cast (INTEGER -> INTEGER[])<slt:ignore>
+<REGEX>:.*(Unimplemented type for cast \(INTEGER -> INTEGER\[\]\)|cannot cast INTEGER to INTEGER\[\]).*
 
 
-statement error Unimplemented type for cast
+statement error (Unimplemented type for cast|cannot cast)
 SELECT finalize(to_aggregate_state([{'v0': 1::BIGINT}], 'list', ['STRUCT(a INTEGER)'], NULL, [{'column': 0, 'order': 'ASC NULLS FIRST'}]));
 
 # the buffered column is cast to the signature type

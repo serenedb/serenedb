@@ -68,7 +68,7 @@ SELECT a FROM test LIMIT row_number() OVER ()
 statement error
 select 1 limit date '1992-01-01';
 ----
-<REGEX>:.*(argument of LIMIT must be type bigint, not type date|Unimplemented type for cast \(DATE -> BIGINT\)).*
+<REGEX>:.*(argument of LIMIT must be type bigint, not type date|cannot cast DATE to BIGINT).*
 
 
 # Test limits with no constants

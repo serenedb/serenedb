@@ -1,0 +1,764 @@
+statement error (0A000)
+SAVEPOINT s1;
+
+
+statement error
+SAVEPOINT s1;
+----
+db error: ERROR: SAVEPOINT is not supported by SereneDB yet
+
+
+statement error
+RELEASE SAVEPOINT s1;
+----
+db error: ERROR: RELEASE SAVEPOINT is not supported by SereneDB yet
+
+
+statement error
+RELEASE s1;
+----
+db error: ERROR: RELEASE SAVEPOINT is not supported by SereneDB yet
+
+
+statement error
+ROLLBACK TO SAVEPOINT s1;
+----
+db error: ERROR: ROLLBACK TO SAVEPOINT is not supported by SereneDB yet
+
+
+statement error
+ROLLBACK TO s1;
+----
+db error: ERROR: ROLLBACK TO SAVEPOINT is not supported by SereneDB yet
+
+
+statement error
+LISTEN channel1;
+----
+db error: ERROR: LISTEN is not supported by SereneDB yet
+
+
+statement error
+NOTIFY channel1, 'hello';
+----
+db error: ERROR: NOTIFY is not supported by SereneDB yet
+
+
+statement error
+PREPARE TRANSACTION 'x1';
+----
+db error: ERROR: PREPARE TRANSACTION is not supported by SereneDB yet
+
+
+statement error
+COMMIT PREPARED 'x1';
+----
+db error: ERROR: COMMIT PREPARED is not supported by SereneDB yet
+
+
+statement error
+ROLLBACK PREPARED 'x1';
+----
+db error: ERROR: ROLLBACK PREPARED is not supported by SereneDB yet
+
+
+statement error
+DO $$ BEGIN NULL; END $$;
+----
+db error: ERROR: DO is not supported by SereneDB yet
+
+
+statement error
+REFRESH MATERIALIZED VIEW m1;
+----
+db error: ERROR: REFRESH MATERIALIZED VIEW is not supported by SereneDB yet
+
+
+statement error
+IMPORT FOREIGN SCHEMA public FROM SERVER s1 INTO public;
+----
+db error: ERROR: IMPORT FOREIGN SCHEMA is not supported by SereneDB yet
+
+
+statement error
+SECURITY LABEL ON TABLE r1 IS 'secret';
+----
+db error: ERROR: SECURITY LABEL is not supported by SereneDB yet
+
+
+statement error
+ALTER SYSTEM SET work_mem = '1GB';
+----
+db error: ERROR: ALTER SYSTEM is not supported by SereneDB yet
+
+
+statement error
+CREATE ACCESS METHOD am1 TYPE INDEX HANDLER h1;
+----
+db error: ERROR: CREATE ACCESS METHOD is not supported by SereneDB yet
+
+
+statement error
+DROP ACCESS METHOD am1;
+----
+db error: ERROR: DROP ACCESS METHOD is not supported by SereneDB yet
+
+
+statement error
+CREATE AGGREGATE total(int) (SFUNC = int4pl, STYPE = int);
+----
+db error: ERROR: CREATE AGGREGATE is not supported by SereneDB yet
+
+
+statement error
+CREATE OR REPLACE AGGREGATE total(int) (SFUNC = int4pl, STYPE = int);
+----
+db error: ERROR: CREATE OR REPLACE AGGREGATE is not supported by SereneDB yet
+
+
+statement error
+ALTER AGGREGATE total(int) RENAME TO sum_of;
+----
+db error: ERROR: ALTER AGGREGATE is not supported by SereneDB yet
+
+
+statement error
+DROP AGGREGATE total(int);
+----
+db error: ERROR: DROP AGGREGATE is not supported by SereneDB yet
+
+
+statement error
+COMMENT ON AGGREGATE total(int) IS 'adds';
+----
+db error: ERROR: COMMENT ON AGGREGATE is not supported by SereneDB yet
+
+
+statement error
+CREATE CAST (int AS text) WITH INOUT;
+----
+db error: ERROR: CREATE CAST is not supported by SereneDB yet
+
+
+statement error
+DROP CAST (int AS text);
+----
+db error: ERROR: DROP CAST is not supported by SereneDB yet
+
+
+statement error
+CREATE COLLATION german (LOCALE = 'de_DE');
+----
+db error: ERROR: CREATE COLLATION is not supported by SereneDB yet
+
+
+statement error
+ALTER COLLATION german RENAME TO deutsch;
+----
+db error: ERROR: ALTER COLLATION is not supported by SereneDB yet
+
+
+statement error
+CREATE CONVERSION c1 FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_to_utf8;
+----
+db error: ERROR: CREATE CONVERSION is not supported by SereneDB yet
+
+
+statement error
+CREATE DEFAULT CONVERSION c1 FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_to_utf8;
+----
+db error: ERROR: CREATE DEFAULT CONVERSION is not supported by SereneDB yet
+
+
+statement error
+DROP CONVERSION c1;
+----
+db error: ERROR: DROP CONVERSION is not supported by SereneDB yet
+
+
+statement error
+CREATE EVENT TRIGGER e1 ON ddl_command_start EXECUTE FUNCTION f1();
+----
+db error: ERROR: CREATE EVENT TRIGGER is not supported by SereneDB yet
+
+
+statement error
+ALTER EVENT TRIGGER e1 DISABLE;
+----
+db error: ERROR: ALTER EVENT TRIGGER is not supported by SereneDB yet
+
+
+statement error
+DROP EVENT TRIGGER IF EXISTS e1;
+----
+db error: ERROR: DROP EVENT TRIGGER is not supported by SereneDB yet
+
+
+statement error
+CREATE EXTENSION hstore;
+----
+db error: ERROR: CREATE EXTENSION is not supported by SereneDB yet
+
+
+statement error
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
+----
+db error: ERROR: CREATE EXTENSION is not supported by SereneDB yet
+
+
+statement error
+CREATE FOREIGN DATA WRAPPER w1;
+----
+db error: ERROR: CREATE FOREIGN DATA WRAPPER is not supported by SereneDB yet
+
+
+statement error
+ALTER FOREIGN DATA WRAPPER w1 RENAME TO w2;
+----
+db error: ERROR: ALTER FOREIGN DATA WRAPPER is not supported by SereneDB yet
+
+
+statement error
+DROP FOREIGN DATA WRAPPER w1;
+----
+db error: ERROR: DROP FOREIGN DATA WRAPPER is not supported by SereneDB yet
+
+
+statement error
+CREATE FOREIGN TABLE f1 (a int) SERVER s1;
+----
+db error: ERROR: CREATE FOREIGN TABLE is not supported by SereneDB yet
+
+
+statement error
+ALTER FOREIGN TABLE f1 RENAME TO f2;
+----
+db error: ERROR: ALTER FOREIGN TABLE is not supported by SereneDB yet
+
+
+statement error
+DROP FOREIGN TABLE f1;
+----
+db error: ERROR: DROP FOREIGN TABLE is not supported by SereneDB yet
+
+
+statement error
+CREATE LANGUAGE plperl;
+----
+db error: ERROR: CREATE LANGUAGE is not supported by SereneDB yet
+
+
+statement error
+CREATE TRUSTED LANGUAGE plperl;
+----
+db error: ERROR: CREATE TRUSTED LANGUAGE is not supported by SereneDB yet
+
+
+statement error
+ALTER LANGUAGE plperl RENAME TO plperl2;
+----
+db error: ERROR: ALTER LANGUAGE is not supported by SereneDB yet
+
+
+statement error
+DROP LANGUAGE plperl;
+----
+db error: ERROR: DROP LANGUAGE is not supported by SereneDB yet
+
+
+statement error
+ALTER LARGE OBJECT 1 OWNER TO postgres;
+----
+db error: ERROR: ALTER LARGE OBJECT is not supported by SereneDB yet
+
+
+statement error
+COMMENT ON LARGE OBJECT 1 IS 'a file';
+----
+db error: ERROR: COMMENT ON LARGE OBJECT is not supported by SereneDB yet
+
+
+statement error
+CREATE MATERIALIZED VIEW m1 AS SELECT 1 AS a;
+----
+db error: ERROR: CREATE MATERIALIZED VIEW is not supported by SereneDB yet
+
+
+statement error
+ALTER MATERIALIZED VIEW m1 RENAME TO m2;
+----
+db error: ERROR: ALTER MATERIALIZED VIEW is not supported by SereneDB yet
+
+
+statement error
+DROP MATERIALIZED VIEW m1;
+----
+db error: ERROR: DROP MATERIALIZED VIEW is not supported by SereneDB yet
+
+
+statement error
+CREATE OPERATOR === (LEFTARG = int, RIGHTARG = int, FUNCTION = int4eq);
+----
+db error: ERROR: CREATE OPERATOR is not supported by SereneDB yet
+
+
+statement error
+DROP OPERATOR === (int, int);
+----
+db error: ERROR: DROP OPERATOR is not supported by SereneDB yet
+
+
+statement error
+CREATE OPERATOR CLASS oc1 FOR TYPE int USING btree AS OPERATOR 1 <;
+----
+db error: ERROR: CREATE OPERATOR CLASS is not supported by SereneDB yet
+
+
+statement error
+DROP OPERATOR CLASS oc1 USING btree;
+----
+db error: ERROR: DROP OPERATOR CLASS is not supported by SereneDB yet
+
+
+statement error
+CREATE OPERATOR FAMILY of1 USING btree;
+----
+db error: ERROR: CREATE OPERATOR FAMILY is not supported by SereneDB yet
+
+
+statement error
+ALTER OPERATOR FAMILY of1 USING btree RENAME TO of2;
+----
+db error: ERROR: ALTER OPERATOR FAMILY is not supported by SereneDB yet
+
+
+statement error
+DROP OPERATOR FAMILY of1 USING btree;
+----
+db error: ERROR: DROP OPERATOR FAMILY is not supported by SereneDB yet
+
+
+statement error
+CREATE PUBLICATION p1 FOR TABLE r1;
+----
+db error: ERROR: CREATE PUBLICATION is not supported by SereneDB yet
+
+
+statement error
+ALTER PUBLICATION p1 SET (publish = 'insert');
+----
+db error: ERROR: ALTER PUBLICATION is not supported by SereneDB yet
+
+
+statement error
+DROP PUBLICATION p1;
+----
+db error: ERROR: DROP PUBLICATION is not supported by SereneDB yet
+
+
+statement error
+CREATE RULE ru1 AS ON INSERT TO r1 DO INSTEAD NOTHING;
+----
+db error: ERROR: CREATE RULE is not supported by SereneDB yet
+
+
+statement error
+CREATE OR REPLACE RULE ru1 AS ON INSERT TO r1 DO INSTEAD NOTHING;
+----
+db error: ERROR: CREATE OR REPLACE RULE is not supported by SereneDB yet
+
+
+statement error
+ALTER RULE ru1 ON r1 RENAME TO ru2;
+----
+db error: ERROR: ALTER RULE is not supported by SereneDB yet
+
+
+statement error
+DROP RULE ru1 ON r1;
+----
+db error: ERROR: DROP RULE is not supported by SereneDB yet
+
+
+statement error
+CREATE STATISTICS st1 ON a, b FROM r1;
+----
+db error: ERROR: CREATE STATISTICS is not supported by SereneDB yet
+
+
+statement error
+ALTER STATISTICS st1 RENAME TO st2;
+----
+db error: ERROR: ALTER STATISTICS is not supported by SereneDB yet
+
+
+statement error
+DROP STATISTICS st1;
+----
+db error: ERROR: DROP STATISTICS is not supported by SereneDB yet
+
+
+statement error
+CREATE TEXT SEARCH CONFIGURATION tc1 (COPY = pg_catalog.english);
+----
+db error: ERROR: CREATE TEXT SEARCH CONFIGURATION is not supported by SereneDB yet
+
+
+statement error
+ALTER TEXT SEARCH CONFIGURATION tc1 RENAME TO tc2;
+----
+db error: ERROR: ALTER TEXT SEARCH CONFIGURATION is not supported by SereneDB yet
+
+
+statement error
+DROP TEXT SEARCH CONFIGURATION tc1;
+----
+db error: ERROR: DROP TEXT SEARCH CONFIGURATION is not supported by SereneDB yet
+
+
+statement error
+CREATE TEXT SEARCH PARSER tp1 (START = prsd_start, GETTOKEN = prsd_nexttoken, END = prsd_end, LEXTYPES = prsd_lextype);
+----
+db error: ERROR: CREATE TEXT SEARCH PARSER is not supported by SereneDB yet
+
+
+statement error
+CREATE TEXT SEARCH TEMPLATE tt1 (LEXIZE = dsimple_lexize);
+----
+db error: ERROR: CREATE TEXT SEARCH TEMPLATE is not supported by SereneDB yet
+
+
+statement error
+CREATE TRANSFORM FOR int LANGUAGE sql (FROM SQL WITH FUNCTION f1(internal), TO SQL WITH FUNCTION f2(internal));
+----
+db error: ERROR: CREATE TRANSFORM is not supported by SereneDB yet
+
+
+statement error
+CREATE UNLOGGED TABLE u1 (a int);
+----
+db error: ERROR: CREATE UNLOGGED TABLE is not supported by SereneDB yet
+
+
+statement error
+CREATE USER MAPPING FOR postgres SERVER s1;
+----
+db error: ERROR: CREATE USER MAPPING is not supported by SereneDB yet
+
+
+statement error
+DROP USER MAPPING FOR postgres SERVER s1;
+----
+db error: ERROR: DROP USER MAPPING is not supported by SereneDB yet
+
+
+statement error
+CREATE CONSTRAINT TRIGGER t1 AFTER INSERT ON r1 FOR EACH ROW EXECUTE FUNCTION f1();
+----
+db error: ERROR: CREATE CONSTRAINT TRIGGER is not supported by SereneDB yet
+
+
+statement error
+CREATE TRIGGER t1 AFTER INSERT ON r1 EXECUTE FUNCTION f1();
+----
+db error: ERROR: CREATE TRIGGER ... EXECUTE FUNCTION is not supported by SereneDB yet
+
+
+statement error
+CREATE TRIGGER t1 AFTER INSERT ON r1 FOR EACH ROW EXECUTE PROCEDURE f1();
+----
+db error: ERROR: CREATE TRIGGER ... EXECUTE PROCEDURE is not supported by SereneDB yet
+
+
+statement error
+CREATE TRIGGER t1 AFTER INSERT OR UPDATE ON r1 FOR EACH ROW EXECUTE FUNCTION f1();
+----
+db error: ERROR: CREATE TRIGGER ... OR is not supported by SereneDB yet
+
+
+statement error
+CREATE TRIGGER t1 AFTER INSERT ON r1 FOR EACH ROW WHEN (NEW.a > 0) EXECUTE FUNCTION f1();
+----
+db error: ERROR: CREATE TRIGGER ... WHEN is not supported by SereneDB yet
+
+
+statement error
+ALTER TRIGGER t1 ON r1 RENAME TO t2;
+----
+db error: ERROR: ALTER TRIGGER is not supported by SereneDB yet
+
+
+statement error
+CREATE SCHEMA sc1 CREATE TABLE t (a int);
+----
+db error: ERROR: CREATE SCHEMA ... CREATE is not supported by SereneDB yet
+
+
+statement error
+CREATE TYPE ty2 AS RANGE (SUBTYPE = int);
+----
+db error: ERROR: CREATE TYPE ... AS RANGE is not supported by SereneDB yet
+
+
+statement error
+CREATE TYPE ty2 AS RANGE (SUBTYPE = text, COLLATION = "C");
+----
+db error: ERROR: CREATE TYPE ... AS RANGE is not supported by SereneDB yet
+
+
+statement error
+ALTER TYPE ty1 ADD ATTRIBUTE b int;
+----
+db error: ERROR: ALTER TYPE ... ADD ATTRIBUTE is not supported by SereneDB yet
+
+
+statement error
+ALTER TYPE ty1 ALTER ATTRIBUTE b TYPE text;
+----
+db error: ERROR: ALTER TYPE ... ALTER ATTRIBUTE is not supported by SereneDB yet
+
+
+statement error
+ALTER TYPE ty1 DROP ATTRIBUTE b;
+----
+db error: ERROR: ALTER TYPE ... DROP ATTRIBUTE is not supported by SereneDB yet
+
+
+statement error
+ALTER TYPE ty1 RENAME ATTRIBUTE b TO c;
+----
+db error: ERROR: ALTER TYPE ... RENAME ATTRIBUTE is not supported by SereneDB yet
+
+
+statement error
+ALTER VIEW v1 ALTER COLUMN a SET DEFAULT 1;
+----
+db error: ERROR: ALTER VIEW ... ALTER COLUMN is not supported by SereneDB yet
+
+
+statement error
+CREATE VIEW v1 AS SELECT * FROM r1 WITH CHECK OPTION;
+----
+db error: ERROR: WITH CHECK OPTION is not supported by SereneDB yet
+
+
+statement error
+CREATE VIEW v1 AS SELECT * FROM r1 WITH LOCAL CHECK OPTION;
+----
+db error: ERROR: WITH LOCAL CHECK OPTION is not supported by SereneDB yet
+
+
+statement error
+CREATE VIEW v1 AS SELECT * FROM r1 WITH CASCADED CHECK OPTION;
+----
+db error: ERROR: WITH CASCADED CHECK OPTION is not supported by SereneDB yet
+
+
+statement error
+CREATE INDEX i1 ON ONLY r1 (a);
+----
+db error: ERROR: CREATE INDEX ... ON ONLY is not supported by SereneDB yet
+
+
+statement error
+CREATE INDEX i1 ON r1 (a NULLS FIRST);
+----
+db error: ERROR: NULLS FIRST without ASC or DESC in an index is not supported by SereneDB yet
+
+
+statement error
+CREATE UNIQUE INDEX i1 ON r1 (a NULLS LAST);
+----
+db error: ERROR: NULLS LAST without ASC or DESC in an index is not supported by SereneDB yet
+
+
+statement error
+CREATE UNIQUE INDEX i1 ON r1 (a) NULLS DISTINCT;
+----
+db error: ERROR: NULLS DISTINCT is not supported by SereneDB yet
+
+
+statement error
+DROP INDEX CONCURRENTLY i1;
+----
+db error: ERROR: DROP INDEX CONCURRENTLY is not supported by SereneDB yet
+
+
+statement error
+ALTER INDEX i1 ATTACH PARTITION i2;
+----
+db error: ERROR: ALTER INDEX ... ATTACH PARTITION is not supported by SereneDB yet
+
+
+statement error
+COPY r1 TO PROGRAM 'cat';
+----
+db error: ERROR: COPY ... PROGRAM is not supported by SereneDB yet
+
+
+statement error
+COPY r1 FROM PROGRAM 'cat';
+----
+db error: ERROR: COPY ... PROGRAM is not supported by SereneDB yet
+
+
+statement error
+GRANT USAGE ON LANGUAGE sql TO postgres;
+----
+db error: ERROR: ON LANGUAGE is not supported by SereneDB yet
+
+
+statement error
+GRANT SELECT ON LARGE OBJECT 1 TO postgres;
+----
+db error: ERROR: ON LARGE OBJECT is not supported by SereneDB yet
+
+
+statement error
+GRANT SET ON PARAMETER work_mem TO postgres;
+----
+db error: ERROR: ON PARAMETER is not supported by SereneDB yet
+
+
+statement error
+ALTER DEFAULT PRIVILEGES GRANT SELECT ON LARGE OBJECTS TO postgres;
+----
+db error: ERROR: ON LARGE OBJECTS is not supported by SereneDB yet
+
+
+statement error
+ALTER TEXT SEARCH DICTIONARY d1 (casesensitive = 1);
+----
+db error: ERROR: ALTER TEXT SEARCH DICTIONARY ... (...) is not supported by SereneDB yet
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY d1 (TEMPLATE = simple);
+----
+db error: ERROR: CREATE TEXT SEARCH DICTIONARY ... (...) is not supported by SereneDB yet
+HINT: Write the analyzer after AS, as in CREATE TEXT SEARCH DICTIONARY name AS split_text(case := 'lower').
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY d1 AS split_text(case := 'lower');
+
+
+statement error
+CREATE TYPE ty1 (INPUT = ty1_in, OUTPUT = ty1_out);
+----
+db error: ERROR: CREATE TYPE ... (...) is not supported by SereneDB yet
+
+
+statement error
+ALTER TYPE ty1 SET (storage = extended);
+----
+db error: ERROR: ALTER TYPE ... SET (...) is not supported by SereneDB yet
+
+
+statement error
+CREATE UNLOGGED SEQUENCE s1;
+----
+db error: ERROR: CREATE UNLOGGED SEQUENCE is not supported by SereneDB yet
+
+
+statement error
+ALTER SEQUENCE s1 SET LOGGED;
+----
+db error: ERROR: ALTER SEQUENCE ... SET LOGGED is not supported by SereneDB yet
+
+
+statement error
+ALTER SEQUENCE s1 SET UNLOGGED;
+----
+db error: ERROR: ALTER SEQUENCE ... SET UNLOGGED is not supported by SereneDB yet
+
+
+statement error
+ALTER SERVER s1 VERSION '2';
+----
+db error: ERROR: ALTER SERVER ... VERSION is not supported by SereneDB yet
+
+
+statement error
+ALTER INDEX i1 ALTER COLUMN 1 SET STATISTICS 100;
+----
+db error: ERROR: ALTER INDEX ... ALTER COLUMN is not supported by SereneDB yet
+
+
+statement error
+ANALYZE ONLY r1;
+----
+db error: ERROR: ANALYZE ONLY is not supported by SereneDB yet
+
+
+statement error
+VACUUM ONLY r1;
+----
+db error: ERROR: VACUUM ONLY is not supported by SereneDB yet
+
+
+statement error
+SET XML OPTION DOCUMENT;
+----
+db error: ERROR: SET XML OPTION is not supported by SereneDB yet
+
+
+statement error
+CREATE GLOBAL TEMPORARY TABLE t1 (a int);
+----
+db error: ERROR: CREATE GLOBAL TEMPORARY TABLE is not supported by SereneDB yet
+HINT: Leave GLOBAL out: a temporary table belongs to its session.
+
+
+statement error
+EXPLAIN DECLARE c1 CURSOR FOR SELECT 1;
+----
+db error: ERROR: EXPLAIN DECLARE is not supported by SereneDB yet
+
+
+statement error
+EXPLAIN (COSTS OFF) CREATE MATERIALIZED VIEW mv1 AS SELECT 1;
+----
+db error: ERROR: CREATE MATERIALIZED VIEW is not supported by SereneDB yet
+
+
+statement error
+CREATE FUNCTION f1() RETURNS void LANGUAGE sql BEGIN ATOMIC INSERT INTO r1 VALUES (1); END;
+----
+db error: ERROR: CREATE ... BEGIN ATOMIC INSERT is not supported by SereneDB yet
+
+
+statement error
+CREATE FUNCTION f1() RETURNS void LANGUAGE sql BEGIN ATOMIC UPDATE r1 SET a = 1; END;
+----
+db error: ERROR: CREATE ... BEGIN ATOMIC UPDATE is not supported by SereneDB yet
+
+
+statement error
+CREATE FUNCTION f1() RETURNS void LANGUAGE sql BEGIN ATOMIC DELETE FROM r1; END;
+----
+db error: ERROR: CREATE ... BEGIN ATOMIC DELETE is not supported by SereneDB yet
+
+
+statement error
+CREATE PROCEDURE p1() LANGUAGE sql BEGIN ATOMIC MERGE INTO r1 USING r2 ON r1.a = r2.a WHEN MATCHED THEN DELETE; END;
+----
+db error: ERROR: CREATE ... BEGIN ATOMIC MERGE is not supported by SereneDB yet
+
+
+statement error
+CREATE TRIGGER t1 BEFORE TRUNCATE ON r1 FOR EACH STATEMENT EXECUTE FUNCTION f1();
+----
+db error: ERROR: CREATE TRIGGER ... TRUNCATE is not supported by SereneDB yet
+
+
+statement error (42601)
+CREATE UNLOGGED VIEW v1 AS SELECT 1;
+
+
+statement error (42601)
+GRANT SELECT ON ONLY r1 TO postgres;
+
+
+statement error (42601)
+INSERT INTO ONLY r1 VALUES (1);

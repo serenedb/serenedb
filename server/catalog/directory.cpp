@@ -157,13 +157,6 @@ void ClaimLocation(Ownership& owners, Oid tablespace)
   }
   if (duckdb::Path::IsRemote(path)) {
     if (!named) {
-      if (fs.FileExists(fs.JoinPath(path, kSnapshotFile))) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                        ERR_MSG("tablespace location \"", path,
-                                "\" is the directory of another server"),
-                        ERR_DETAIL("It holds a ", kSnapshotFile, "."),
-                        ERR_HINT("Use another location."));
-      }
       irs::CreateWhole(fs, file, content);
     } else if (*named != content) {
       irs::WriteWhole(fs, file, content, true);

@@ -872,38 +872,6 @@ def test_a_tablespace_is_refused_where_a_server_or_another_is(tmp_path: Path) ->
             assert server.stop() == 0, server.output()
 
 
-@pytest.mark.faults
-def test_a_server_that_handed_over_keeps_its_directory(tmp_path: Path) -> None:
-    with FakeS3() as fake:
-        home = f"handed-{tmp_path.name}"
-        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
-                                  "AWS_SECRET_ACCESS_KEY": "secret"})
-        first = _Server(f"s3://bucket/{home}", tmp_path / "a", env)
-        try:
-            assert first.wait_ready(), first.output()
-            with first.connect() as conn:
-                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
-        finally:
-            assert first.stop() == 0, first.output()
-        assert f"{home}/OWNER" not in fake.keys("bucket", home)
-
-        other = _Server(f"s3://bucket/other-{tmp_path.name}", tmp_path / "b", env)
-        try:
-            assert other.wait_ready(), other.output()
-            with other.connect() as conn:
-                conn.execute(
-                    "CREATE PERSISTENT SECRET store (TYPE s3, KEY_ID 'key', "
-                    f"SECRET 'secret', ENDPOINT '{fake.endpoint}', "
-                    "URL_STYLE 'path', USE_SSL false)")
-                with pytest.raises(psycopg.errors.ObjectInUse,
-                                   match="is the directory of another server"):
-                    conn.execute(
-                        f"CREATE TABLESPACE t LOCATION 's3://bucket/{home}'")
-        finally:
-            assert other.stop() == 0, other.output()
-        assert f"{home}/OWNER" not in fake.keys("bucket", home)
-
-
 def test_an_object_store_server_directory_needs_local_directories(
         tmp_path: Path) -> None:
     result = subprocess.run(

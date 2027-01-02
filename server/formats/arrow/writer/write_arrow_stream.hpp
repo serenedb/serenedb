@@ -16,6 +16,10 @@
 
 namespace duckdb::ext_arrow {
 
+std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
+                                            const LogicalType& type,
+                                            CopyToType copy_to_type);
+
 void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader);
 
 }  // namespace duckdb::ext_arrow

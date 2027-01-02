@@ -29,7 +29,7 @@ SELECT tip, pudge_mmr, chinchopa_mmr, hook = '03:22:05.123456789'::TIME_NS AS pr
 FROM read_arrow('${__TEST_DIR__}/chinchopa.arrows');
 ----
 tip	pudge_mmr	chinchopa_mmr	precise	dodge
-3.22	-9001.123	123456789012345.678	t	03:22:05
+3.22	-9001.123	123456789012345.678	t	03:22:05+03
 
 statement ok
 COPY (

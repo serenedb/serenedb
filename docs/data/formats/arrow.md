@@ -96,6 +96,8 @@ An `ENUM` column is written as the text of its values:
 
 A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text too, and loads back into the same type: [PostgreSQL Types](./parquet.md#postgresql-types) applies to Arrow as it does to Parquet, except that a `timetz` is written as its text, with its offset. A `uhugeint` column is written as `decimal(38,0)`, and a value with more digits fails the `COPY`. With the [setting](../../reference/settings.md) `arrow_lossless_conversion` on, `bit`, `timetz` and `uhugeint` columns are written as Arrow extension types that name them, and SereneDB reads them back as the same types.
 
+The `to_arrow_ipc` table function uses the same conversions as `COPY`, including for values inside lists and structs. To send a `uhugeint` larger than 38 digits, turn on `arrow_lossless_conversion` before calling the function.
+
 ## Loading Arrow Files into Tables
 
 `COPY ... FROM` loads an Arrow IPC file or stream, or all the files that match a glob, into a table:

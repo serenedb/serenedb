@@ -1,0 +1,76 @@
+control substitution on
+
+statement ok
+CREATE VIEW payload AS
+SELECT '13:01:02.345678+05:30'::TIMETZ AS t, B'010101' AS bits, '10.0.0.1/8'::INET AS ip,
+       {'times': ['00:00:00-03'::TIMETZ, NULL]} AS nested;
+
+statement count 2
+COPY (SELECT ipc FROM to_arrow_ipc((SELECT * FROM payload)) ORDER BY header DESC)
+TO '${__TEST_DIR__}/text.arrows' (FORMAT blob);
+
+query
+SELECT t, bits, ip, nested.times AS times, typeof(t) AS clock_type,
+       typeof(bits) AS bits_type, typeof(ip) AS ip_type, typeof(nested.times) AS list_type
+FROM read_arrow('${__TEST_DIR__}/text.arrows');
+----
+t	bits	ip	times	clock_type	bits_type	ip_type	list_type
+13:01:02.345678+05:30	010101	10.0.0.1/8	{00:00:00-03,NULL}	VARCHAR	VARCHAR	VARCHAR	VARCHAR[]
+
+statement ok
+CREATE VIEW ids AS
+SELECT 340282366920938463463374607431768211455::UHUGEINT AS id,
+       [340282366920938463463374607431768211455::UHUGEINT, NULL] AS items;
+
+statement error
+SELECT * FROM to_arrow_ipc((SELECT id FROM ids));
+----
+db error: ERROR: Could not cast value 340282366920938463463374607431768211455 to DECIMAL(38,0)
+
+
+statement error
+SELECT * FROM to_arrow_ipc((SELECT items FROM ids));
+----
+db error: ERROR: Could not cast value 340282366920938463463374607431768211455 to DECIMAL(38,0)
+
+
+statement ok
+SET arrow_output_version = '1.5';
+
+statement count 2
+COPY (SELECT ipc FROM to_arrow_ipc((
+    SELECT 99999999999999999999999999999999999999::UHUGEINT AS id,
+           [0::UHUGEINT, NULL] AS items
+)) ORDER BY header DESC) TO '${__TEST_DIR__}/decimal.arrows' (FORMAT blob);
+
+query
+SELECT id, items, typeof(id) AS id_type, typeof(items) AS list_type
+FROM read_arrow('${__TEST_DIR__}/decimal.arrows');
+----
+id	items	id_type	list_type
+99999999999999999999999999999999999999	{0,NULL}	DECIMAL(38,0)	DECIMAL(38,0)[]
+
+statement ok
+RESET arrow_output_version;
+
+statement ok
+SET arrow_lossless_conversion = true;
+
+statement count 2
+COPY (SELECT ipc FROM to_arrow_ipc((SELECT * FROM payload, ids)) ORDER BY header DESC)
+TO '${__TEST_DIR__}/lossless.arrows' (FORMAT blob);
+
+query
+SELECT t, bits, ip, nested.times AS times, typeof(t) AS clock_type,
+       typeof(bits) AS bits_type, typeof(ip) AS ip_type, typeof(nested.times) AS list_type
+FROM read_arrow('${__TEST_DIR__}/lossless.arrows');
+----
+t	bits	ip	times	clock_type	bits_type	ip_type	list_type
+13:01:02.345678+05:30	010101	10.0.0.1/8	{00:00:00-03,NULL}	TIME WITH TIME ZONE	BIT	VARCHAR	TIME WITH TIME ZONE[]
+
+query
+SELECT id, items, typeof(id) AS id_type, typeof(items) AS list_type
+FROM read_arrow('${__TEST_DIR__}/lossless.arrows');
+----
+id	items	id_type	list_type
+340282366920938463463374607431768211455	{340282366920938463463374607431768211455,NULL}	UHUGEINT	UHUGEINT[]

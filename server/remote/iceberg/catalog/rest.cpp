@@ -139,18 +139,8 @@ std::string DescribeStatus(uint16_t status) {
 }
 
 int SqlStateOf(uint16_t status) noexcept {
-  switch (status) {
-    case 401:
-      return ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
-    case 403:
-      return ERRCODE_INSUFFICIENT_PRIVILEGE;
-    case 404:
-      return ERRCODE_UNDEFINED_OBJECT;
-    case 409:
-      return ERRCODE_T_R_SERIALIZATION_FAILURE;
-    default:
-      return ERRCODE_FDW_ERROR;
-  }
+  return status == 404 ? ERRCODE_UNDEFINED_OBJECT
+                       : sdb::network::http::ErrcodeOf(status);
 }
 
 std::optional<api::ErrorModel> ErrorOf(const irs::http::Response& response) {
@@ -160,11 +150,10 @@ std::optional<api::ErrorModel> ErrorOf(const irs::http::Response& response) {
   if (!document) {
     return std::nullopt;
   }
-  const auto root = document->GetRoot();
-  const auto error = root.GetMember("error");
-  if (!error.IsValid() || !error.GetMember("message").IsValid() ||
-      !error.GetMember("type").IsValid() ||
-      !error.GetMember("code").IsValid()) {
+  const auto& root = document->GetRoot();
+  const auto* error = root.Get("error");
+  if (!error || !error->Get("message") || !error->Get("type") ||
+      !error->Get("code")) {
     return std::nullopt;
   }
   return std::move(api::IcebergErrorResponse::FromJSON(root)._error);
@@ -208,14 +197,10 @@ Signer SignerOf(const IcebergSettings& settings, std::string_view host) {
 }
 
 irs::aws::Credentials SigningKeysOf(const duckdb::KeyValueSecret& secret) {
-  const auto text = [&](const char* name) {
-    const auto value = secret.TryGetValue(name);
-    return value.IsNull() ? std::string{} : value.ToString();
-  };
   return {
-    .access_key_id = text("key_id"),
-    .secret_access_key = text("secret"),
-    .session_token = text("session_token"),
+    .access_key_id = secret.Text("key_id"),
+    .secret_access_key = secret.Text("secret"),
+    .session_token = secret.Text("session_token"),
   };
 }
 
@@ -253,7 +238,7 @@ class OAuthTokens final : public irs::cloud::TokenSource {
       if (!_credentials.refresh_token.empty()) {
         try {
           return FetchIcebergToken(_credentials, _options);
-        } catch (const std::exception&) {
+        } catch (const irs::SqlError&) {
           _credentials.refresh_token.clear();
         }
       }
@@ -413,15 +398,6 @@ void ThrowNoGoogleLogin() {
             "application-default login', or run on Google Cloud"));
 }
 
-void Pause(duckdb::ClientContext& context, absl::Duration duration) {
-  context.InterruptCheck();
-  {
-    const duckdb::TaskScheduler::BlockingScope blocking;
-    std::ignore = context.GetSchedulerAccount()->interrupts.Sleep(duration);
-  }
-  context.InterruptCheck();
-}
-
 void IcebergRest::Connect(RemoteCall& call) {
   _connected.Call([&] {
     const auto& credentials = _settings.credentials;
@@ -535,20 +511,17 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   if (_settings.login == IcebergLogin::SigV4) {
     keys =
       SigningKeysOf(*catalog::ValuesOf(&call.session, *SigningSecret(call)));
-    const auto rest = WithoutScheme(url);
-    const auto host = rest.substr(0, rest.find('/'));
-    const auto signer = SignerOf(_settings, host);
+    const auto parts = irs::url::Split(url);
+    const auto signer = SignerOf(_settings, parts.authority);
     hash = irs::aws::PayloadHash(body);
     const std::string_view payload_hash{hash.data(), hash.size()};
     std::string path;
-    irs::url::AppendEncoded(
-      path, rest.substr(host.size(), rest.find('?') - host.size()),
-      irs::url::kPathBytes);
+    irs::url::AppendEncoded(path, parts.Path(), irs::url::kPathBytes);
     signature =
       irs::aws::Sign(keys,
                      {
                        .method = irs::http::MethodName(request.method),
-                       .host = host,
+                       .host = parts.authority,
                        .path = path,
                        .query = request.query,
                        .headers = headers,
@@ -628,7 +601,7 @@ std::unique_ptr<duckdb::JSONDocument> IcebergRest::Parse(
       ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",
                  UrlOf(request), "."));
   }
-  if (document->GetRoot().GetMember("error").IsValid()) {
+  if (document->GetRoot().Get("error")) {
     ThrowRefused(call, request, response);
   }
   return document;
@@ -638,7 +611,7 @@ void IcebergRest::ThrowRefused(const RemoteCall& call,
                                const IcebergRequest& request,
                                const irs::http::Response& response) const {
   THROW_SQL_ERROR(
-    ERR_CODE(SqlStateOf(response.status)),
+    ERR_REMOTE(), ERR_CODE(SqlStateOf(response.status)),
     ERR_MSG("server \"", call.server.header.name, "\" answered with ",
             DescribeStatus(response.status), ": ", ReasonOf(response)),
     ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",
@@ -871,7 +844,7 @@ IcebergOutcome IcebergRest::Change(RemoteCall& call, IcebergRequest request,
     return IcebergOutcome::Conflict;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(SqlStateOf(response.status)),
+    ERR_REMOTE(), ERR_CODE(SqlStateOf(response.status)),
     ERR_MSG("Failed to commit Iceberg transaction: server \"",
             call.server.header.name, "\" answered with ", reason),
     ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",

@@ -24,6 +24,7 @@
 #include <string>
 #include <utility>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "server/parser/tableref.hpp"
 
 namespace duckdb {
@@ -38,7 +39,7 @@ class FileRef final : public TableRef {
     return BaseToString(SQLString::ToString(path), column_name_alias);
   }
   bool Equals(const TableRef& other) const final;
-  std::unique_ptr<TableRef> Copy() final;
+  std::unique_ptr<TableRef> Copy() const final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 

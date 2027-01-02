@@ -92,6 +92,7 @@ BoundStatement BindCreateView(Binder& binder, CreateViewInfo& info);
 
 BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info);
 BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info);
+BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info);
 BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info);
 BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info);
 BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info);
@@ -102,6 +103,10 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info);
 BoundStatement BindAlterSubscription(Binder& binder,
                                      AlterSubscriptionInfo& info);
 BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info);
+void ConvertRowsOfType(ClientContext& context,
+                       const sdb::catalog::RunScope* scope,
+                       std::span<const sdb::catalog::Oid> tables,
+                       sdb::catalog::Oid type);
 BoundStatement BindDefaultPrivileges(Binder& binder,
                                      DefaultPrivilegesInfo& info);
 BoundStatement BindGrant(Binder& binder, GrantInfo& info);
@@ -169,6 +174,15 @@ void RunStatement(Binder& binder, SQLStatement&& statement);
 void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
                   SQLStatement&& statement);
 void RunTogether(Binder& binder, std::vector<BoundStatement> statements);
+
+struct CopiedIndex {
+  sdb::catalog::Oid oid = 0;
+  CreateIndexInfo info;
+  std::string comment;
+};
+
+void CopyIndexes(ClientContext& context, const sdb::catalog::RunScope* scope,
+                 sdb::catalog::Oid table, std::span<const CopiedIndex> indexes);
 
 BoundStatement BindNotice(Binder& binder, std::string_view name,
                           std::string message);

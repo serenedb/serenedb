@@ -20,6 +20,7 @@
 
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/hash/stable_hash.h>
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
@@ -794,16 +795,6 @@ struct DirectDictEq {
   }
 };
 
-size_t BenchTermHash(duckdb::string_t term) noexcept {
-  if (term.GetSize() <= duckdb::string_t::INLINE_LENGTH) {
-    __uint128_t v;
-    std::memcpy(&v, &term, sizeof v);
-    return absl::HashOf(v);
-  }
-  return absl::Hash<bytes_view>{}(
-    {reinterpret_cast<const byte_type*>(term.GetData()), term.GetSize()});
-}
-
 template<typename C>
 void RunDictRef(benchmark::State& state, const C& corpus, size_t reserve = 0) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
@@ -835,7 +826,7 @@ void RunDictDirect(benchmark::State& state, const C& corpus) {
       const auto t = corpus.Term(i);
       duckdb::string_t term{reinterpret_cast<const char*>(t.data()),
                             static_cast<uint32_t>(t.size())};
-      const auto hash = BenchTermHash(term);
+      const auto hash = absl::StableHash(term);
       const auto it =
         set.lazy_emplace(DirectDictKey{term, hash}, [&](const auto& ctor) {
           const auto* data = t.data();
@@ -1199,7 +1190,7 @@ void RunDictPairMap(benchmark::State& state, const C& corpus) {
       const auto t = corpus.Term(i);
       duckdb::string_t term{reinterpret_cast<const char*>(t.data()),
                             static_cast<uint32_t>(t.size())};
-      const auto hash = BenchTermHash(term);
+      const auto hash = absl::StableHash(term);
       const auto it =
         map.lazy_emplace(PairKey{term, hash}, [&](const auto& ctor) {
           const auto* data = t.data();
@@ -1929,7 +1920,7 @@ void BM_PipelineLegacy(benchmark::State& state) {
   {
     analysis::TokenizerOptions c;
     analysis::StopwordsTokenizer::Options s;
-    s.mask = {"the", "and"};
+    s.stopwords = tests::Stopwords({"the", "and"});
     c.config = std::move(s);
     add(std::move(c));
   }

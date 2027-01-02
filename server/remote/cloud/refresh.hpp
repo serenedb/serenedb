@@ -31,13 +31,25 @@
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/cloud/command.hpp"
 
 namespace irs::cloud {
 
 inline constexpr int64_t kRefreshBefore = 5 * 60;
 inline constexpr int64_t kRetryAfter = 10;
+
+inline void AwaitFetched(absl::Mutex& mutex, const bool& fetching,
+                         const duckdb::InterruptFlag& interrupted) {
+  const auto ready = [&] { return !fetching || interrupted.Raised(); };
+  duckdb::TaskScheduler::Await(mutex, ready);
+  if (fetching) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
+  }
+}
 
 template<typename T>
 class Refreshing {
@@ -82,13 +94,7 @@ class Refreshing {
           if (valid && !force) {
             return _current;
           }
-          auto idle = [&] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
-            return !_fetching || interrupted.Raised();
-          };
-          duckdb::TaskScheduler::Await(_mutex, idle);
-          if (_fetching) {
-            throw duckdb::InterruptException();
-          }
+          AwaitFetched(_mutex, _fetching, interrupted);
           force = force && _current.get() == stale;
           continue;
         }

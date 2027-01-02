@@ -12,7 +12,8 @@
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "server/remote/iceberg/expression/value.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -52,11 +53,11 @@ const LogicalType& IcebergPartitionConstants::GetSourceType(
   const IcebergTableMetadata& metadata) {
   const auto type = GetType(field.source_id, schema, metadata.GetSchemas());
   if (!type) {
-    throw InvalidConfigurationException(
-      "Partition %s with field_id %llu with source_id %llu not found in any "
-      "table schema",
-      field.GetPartitionSpecFieldName(), field.partition_field_id,
-      field.source_id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Partition ", field.GetPartitionSpecFieldName(),
+              " with field_id ", field.partition_field_id, " with source_id ",
+              field.source_id, " not found in any table schema"));
   }
   return *type;
 }
@@ -64,18 +65,14 @@ const LogicalType& IcebergPartitionConstants::GetSourceType(
 irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
-  auto spec = metadata.partition_specs.find(spec_id);
-  if (spec == metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(
-      "'partition_spec_id' %d doesn't exist in the metadata", spec_id);
-  }
+  auto& fields = metadata.GetPartitionSpecById(spec_id).fields;
   irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
-  for (idx_t i = 0; i < spec->second.fields.size(); i++) {
-    field_indexes[spec->second.fields[i].source_id] = i;
+  for (idx_t i = 0; i < fields.size(); i++) {
+    field_indexes[fields[i].source_id] = i;
   }
   irs::containers::FlatHashMap<int32_t, Value> constants;
   for (auto& item : field_indexes) {
-    auto& field = spec->second.fields[item.second];
+    auto& field = fields[item.second];
     if (field.transform != IcebergTransformType::IDENTITY) {
       continue;
     }
@@ -85,10 +82,7 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
     }
     if (const auto* value =
           FindPartitionValue(partition_values, field.partition_field_id)) {
-      constants.emplace(
-        item.first, value->IsNull()
-                      ? Value(*type)
-                      : IcebergValue::TransformPartitionValue(*value, *type));
+      constants.emplace(item.first, value->DefaultCastAs(*type));
     }
   }
   return constants;

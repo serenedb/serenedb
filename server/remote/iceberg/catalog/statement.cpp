@@ -108,6 +108,9 @@ void CheckColumn(const duckdb::ParsedColumn& column) {
   if (column.serial) {
     ThrowNotForTables("Serial columns are");
   }
+  if (column.identity) {
+    ThrowNotForTables("Identity columns are");
+  }
   if (column.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
     ThrowNotForTables("Column compression is");
   }
@@ -139,10 +142,9 @@ std::unique_ptr<IcebergColumnDefinition> NewColumn(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
   }
-  return IcebergColumnDefinition::ParseStructField(
-    duckdb::IcebergTypeHelper::CreateIcebergRestType(
-      column.name, column.type, required, value, ids,
-      static_cast<duckdb::idx_t>(format)));
+  return IcebergColumnDefinition::Create(column.name, column.type, required,
+                                         value, ids,
+                                         static_cast<duckdb::idx_t>(format));
 }
 
 const IcebergColumnDefinition& SourceOf(const duckdb::ParsedExpression& key,
@@ -594,13 +596,12 @@ class Alteration final {
                        const duckdb::LogicalType& type) const {
     auto ids = Ids();
     bool root = true;
-    const auto filled = IcebergColumnDefinition::ParseStructField(
-      duckdb::IcebergTypeHelper::CreateIcebergRestType(
-        column.name, type, column.required, duckdb::Value{},
-        [&] -> duckdb::idx_t {
-          return std::exchange(root, false) ? column.id : ids();
-        },
-        static_cast<duckdb::idx_t>(_metadata.iceberg_version)));
+    const auto filled = IcebergColumnDefinition::Create(
+      column.name, type, column.required, duckdb::Value{},
+      [&] -> duckdb::idx_t {
+        return std::exchange(root, false) ? column.id : ids();
+      },
+      static_cast<duckdb::idx_t>(_metadata.iceberg_version));
     column.type = filled->type;
     for (const auto& child : filled->GetChildren()) {
       column.AddChild(child->Copy());
@@ -772,9 +773,9 @@ std::string CreateViewBody(const catalog::RemoteObject& view) {
   FieldIds ids{0};
   for (const auto& column : view.columns) {
     fields.push_back(std::make_unique<api::StructField>(
-      duckdb::IcebergTypeHelper::CreateIcebergRestType(
-        column.name, column.type, false, duckdb::Value{}, ids,
-        duckdb::kIcebergV2)));
+      IcebergColumnDefinition::Create(column.name, column.type, false,
+                                      duckdb::Value{}, ids, duckdb::kIcebergV2)
+        ->ToRESTObject()));
   }
   auto& version = request.view_version;
   version.version_id = 1;

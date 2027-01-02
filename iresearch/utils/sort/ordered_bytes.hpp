@@ -23,7 +23,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -32,12 +33,14 @@ struct Radix {
  public:
   template<typename T>
   static void EncodeData(data_ptr_t dataptr, T value) {
-    throw NotImplementedException("Cannot create data from this type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot create data from this type"));
   }
 
   template<typename T>
   static T DecodeData(const_data_ptr_t input) {
-    throw NotImplementedException("Cannot read data from this type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot read data from this type"));
   }
 
   static uint32_t EncodeFloat(float x) {

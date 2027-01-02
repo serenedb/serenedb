@@ -30,7 +30,7 @@
 
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -206,10 +206,10 @@ TEST(AggregateUdfTest, invalid_arguments_are_rejected_at_bind_time) {
       args.emplace_back(Identifier{},
                         std::make_unique<BoundConstantExpression>(value));
     }
-    ErrorData error;
+    std::unique_ptr<irs::pg::SqlErrorData> error;
     EXPECT_FALSE(
       binder.BindAggregateFunction(*function, std::move(args), error));
-    EXPECT_TRUE(error.HasError());
+    EXPECT_TRUE(error);
   };
   const auto one = Value::INTEGER(1);
   const auto hour = Value::TIME(dtime_t{3600000000});

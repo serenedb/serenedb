@@ -1,0 +1,19 @@
+statement ok
+CREATE TABLE backstab(slot INTEGER, hero VARCHAR);
+
+statement count 3
+INSERT INTO backstab VALUES (1, 'Riki'), (2, 'Rubick'), (3, NULL);
+
+query
+SELECT slot, substring(hero, 3, -2) AS tag FROM backstab
+WHERE substring(hero, 1, -1) = '' ORDER BY slot;
+----
+slot	tag
+1	Ri
+2	Ru
+
+query
+SELECT count(*) AS visible FROM backstab WHERE substr(hero, 1, -1) = 'Ri';
+----
+visible
+0

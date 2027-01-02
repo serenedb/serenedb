@@ -28,8 +28,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "server/remote/files/http_exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/files/s3/file_system.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/file_opener.hpp"
@@ -101,7 +100,7 @@ TEST_F(ObjectVersionTest, generation_replacement_is_detected_before_reading) {
     char bytes[2];
     handle->Read(bytes, 2, 0);
     EXPECT_EQ(std::string_view(bytes, 2), "AB");
-    EXPECT_THROW(handle->Read(bytes, 2, 2), duckdb::HTTPException);
+    EXPECT_THROW(handle->Read(bytes, 2, 2), irs::SerializationFailure);
     EXPECT_EQ(handle->Stats().version_tag, "gcs-generation:10");
   });
   EXPECT_EQ(gets, 2);
@@ -161,11 +160,11 @@ TEST_F(ObjectVersionTest, malformed_generation_is_never_cached) {
   }};
   Bind(server);
   connection.context->RunFunctionInTransaction([&] {
-    EXPECT_THROW(Open("gs://bucket/conflicting"), duckdb::IOException);
-    EXPECT_THROW(Open("gs://bucket/bad-head"), duckdb::InvalidInputException);
+    EXPECT_THROW(Open("gs://bucket/conflicting"), irs::ProtocolViolation);
+    EXPECT_THROW(Open("gs://bucket/bad-head"), irs::ProtocolViolation);
     auto handle = Open("gs://bucket/bad-get");
     char bytes[2] = {'a', 'b'};
-    EXPECT_THROW(handle->Read(bytes, 2, 0), duckdb::InvalidInputException);
+    EXPECT_THROW(handle->Read(bytes, 2, 0), irs::ProtocolViolation);
     EXPECT_EQ(std::string_view(bytes, 2), "ab");
   });
 }
@@ -250,7 +249,7 @@ TEST_F(ObjectVersionTest,
         original->Read(bytes, 4, 0);
         EXPECT_EQ(std::string_view(bytes, 4), "next");
       } else {
-        EXPECT_THROW(original->Read(bytes, 4, 0), duckdb::HTTPException);
+        EXPECT_THROW(original->Read(bytes, 4, 0), irs::SerializationFailure);
         EXPECT_EQ(std::string_view(bytes, 4), "xxxx");
       }
       EXPECT_EQ(original->Stats().version_tag, "gcs-generation:10");
@@ -284,11 +283,10 @@ TEST_F(ObjectVersionTest,
       char bytes[2];
       handle->Read(bytes, 2, 0);
       handle->Read(bytes, 2, 2);
-      EXPECT_THROW(fs.RemoveFile(path, &opener),
-                   duckdb::NotImplementedException);
+      EXPECT_THROW(fs.RemoveFile(path, &opener), irs::FeatureNotSupported);
       EXPECT_THROW(
         fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE, &opener),
-        duckdb::NotImplementedException);
+        irs::FeatureNotSupported);
     }
   });
   EXPECT_EQ(server.Requests(), 6);

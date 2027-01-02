@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <stdint.h>
 #include <string.h>
@@ -31,18 +30,18 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/variant/shredding.hpp"
-#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -116,10 +115,10 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
       dictionary_size += key.GetSize();
     }
     if (dictionary_size >= std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "The total length of the dictionary exceeds a 4 byte value (uint32_t), "
-        "failed "
-        "to export VARIANT to Parquet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("The total length of the dictionary exceeds a 4 byte value "
+                "(uint32_t), failed to export VARIANT to Parquet"));
     }
 
     auto byte_length = CalculateByteLength(dictionary_size);
@@ -185,18 +184,19 @@ struct NestedEntry {
 }  // namespace
 
 [[noreturn]] static void ThrowNotInParquet(VariantLogicalType type_id) {
-  throw InvalidInputException(
-    "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-    magic_enum::enum_name(type_id));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CANNOT_COERCE),
+    ERR_MSG("Can't convert VARIANT of type '", magic_enum::enum_name(type_id),
+            "' to Parquet VARIANT"));
 }
 
 template<typename F>
 static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
                                             F&& f) {
   if (decimal.width > Decimal::MAX_WIDTH_DECIMAL) {
-    throw InvalidInputException(
-      "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT", decimal.width,
-      decimal.scale);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Can't convert VARIANT DECIMAL(", decimal.width,
+                            ", ", decimal.scale, ") to Parquet VARIANT"));
   }
   using enum VariantPrimitiveType;
   return irs::Resolve<DecimalTypes>(
@@ -215,24 +215,19 @@ static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
 }
 
 static idx_t AnalyzeValueData(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  std::vector<NestedEntry>& entries,
+  PlainVariantNode value, std::vector<NestedEntry>& entries,
   optional_ptr<VariantShreddingState> shredding_state) {
   StackDepth::Check();
   idx_t total_size = 0;
   //! Every value has at least a value header
   total_size++;
 
-  VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
-  if (variant.RowIsValid(row)) {
-    type_id = variant.GetTypeId(row, values_index);
-  }
+  const auto type_id = value.GetTypeId();
   switch (type_id) {
     case VariantLogicalType::OBJECT:
     case VariantLogicalType::ARRAY: {
       const bool is_object = type_id == VariantLogicalType::OBJECT;
-      const auto nested_data =
-        VariantUtils::DecodeNestedData(variant, row, values_index);
+      const auto nested_data = value.GetNestedData();
 
       const idx_t begin = entries.size() + 1;
       entries.resize(begin + nested_data.child_count);
@@ -243,8 +238,8 @@ static idx_t AnalyzeValueData(
       for (uint32_t i = 0; i < nested_data.child_count; i++) {
         const auto child = nested_data.children_idx + i;
         if (is_object) {
-          const auto keys_index = variant.GetKeysIndex(row, child);
-          const auto& name = variant.GetKey(row, keys_index);
+          const auto keys_index = value.GetChildKeyIndex(child);
+          const auto& name = value.GetKey(keys_index);
           if (shredding_state &&
               shredding_state->shredded_fields.contains(name.AsView())) {
             //! This field is shredded on, omit it from the value
@@ -264,21 +259,22 @@ static idx_t AnalyzeValueData(
       if (!ordered_by_name) {
         //! The format wants the fields in the order of their names
         const auto name = [&](const NestedEntry& entry) -> const string_t& {
-          return variant.GetKey(
-            row, variant.GetKeysIndex(row, entry.count_or_child));
+          return value.GetChildKey(entry.count_or_child);
         };
-        absl::c_stable_sort(std::span(entries).subspan(begin),
-                            [&](const NestedEntry& a, const NestedEntry& b) {
-                              return name(a) < name(b);
-                            });
+        irs::ordering::UnstableSort(
+          std::span(entries).subspan(begin),
+          [&](const NestedEntry& a, const NestedEntry& b) {
+            return name(a) == name(b) ? a.count_or_child < b.count_or_child
+                                      : name(a) < name(b);
+          });
       }
 
       idx_t total_offset = 0;
       for (idx_t i = begin; i < begin + count; i++) {
         const auto child = entries[i].count_or_child;
         entries[i].size_or_offset = total_offset;
-        total_offset += AnalyzeValueData(
-          variant, row, variant.GetValuesIndex(row, child), entries, nullptr);
+        total_offset +=
+          AnalyzeValueData(value.GetChild(child), entries, nullptr);
       }
       entries[begin - 1] = {count, static_cast<uint32_t>(total_offset)};
 
@@ -294,8 +290,7 @@ static idx_t AnalyzeValueData(
     }
     case VariantLogicalType::BLOB:
     case VariantLogicalType::VARCHAR: {
-      auto string_value =
-        VariantUtils::DecodeStringData(variant, row, values_index);
+      auto string_value = value.GetString();
       total_size += string_value.GetSize();
       if (type_id == VariantLogicalType::BLOB || string_value.GetSize() >= 64) {
         //! Save as regular string value
@@ -310,8 +305,7 @@ static idx_t AnalyzeValueData(
     case VariantLogicalType::DECIMAL:
       total_size += sizeof(uint8_t);
       total_size += ResolveDecimalStorage(
-        VariantUtils::DecodeDecimalData(variant, row, values_index),
-        []<typename STORAGE, typename> {
+        value.GetDecimal(), []<typename STORAGE, typename> {
           return sizeof(typename STORAGE::Type);
         });
       break;
@@ -335,8 +329,7 @@ void WritePrimitiveTypeHeader(data_ptr_t& value_data) {
   value_data++;
 }
 
-static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
-                                    idx_t row, uint32_t values_index,
+static void WritePrimitiveValueData(PlainVariantNode value,
                                     VariantLogicalType type_id,
                                     data_ptr_t& value_data) {
   D_ASSERT(type_id != VariantLogicalType::OBJECT &&
@@ -344,8 +337,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
   switch (type_id) {
     case VariantLogicalType::BLOB:
     case VariantLogicalType::VARCHAR: {
-      auto string_value =
-        VariantUtils::DecodeStringData(variant, row, values_index);
+      auto string_value = value.GetString();
       auto string_size = string_value.GetSize();
       if (type_id == VariantLogicalType::BLOB || string_size >= 64) {
         if (type_id == VariantLogicalType::BLOB) {
@@ -378,13 +370,12 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
       WritePrimitiveTypeHeader<VariantPrimitiveType::BOOLEAN_FALSE>(value_data);
       break;
     case VariantLogicalType::DECIMAL: {
-      const auto decimal =
-        VariantUtils::DecodeDecimalData(variant, row, values_index);
+      const auto decimal = value.GetDecimal();
       ResolveDecimalStorage(
         decimal, [&]<typename STORAGE, typename T> IRS_FORCE_INLINE {
           WritePrimitiveTypeHeader<STORAGE::kPrimitive>(value_data);
           *value_data++ = NumericCast<uint8_t>(decimal.scale);
-          Store(typename STORAGE::Type(Load<T>(decimal.value_ptr)), value_data);
+          Store(typename STORAGE::Type(decimal.GetValue<T>()), value_data);
           value_data += sizeof(typename STORAGE::Type);
         });
       break;
@@ -395,15 +386,14 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
         [&]<typename STORAGE, VariantLogicalType ID> IRS_FORCE_INLINE {
           using Stored = STORAGE::Type;
           WritePrimitiveTypeHeader<STORAGE::kPrimitive>(value_data);
-          const auto value =
-            VariantUtils::GetValueData(variant, row, values_index);
+          const auto data = value.GetDataPointer();
           if constexpr (ID == VariantLogicalType::UUID) {
-            BaseUUID::ToBlob(Load<hugeint_t>(value), value_data);
+            BaseUUID::ToBlob(Load<hugeint_t>(data), value_data);
           } else if constexpr (NativeParquetVariantTypes::Contains(ID)) {
-            memcpy(value_data, value, sizeof(Stored));
+            memcpy(value_data, data, sizeof(Stored));
           } else {
             using Source = FixedVariantTypes::TypeOf<ID>;
-            Store(Cast::Operation<Source, Stored>(Load<Source>(value)),
+            Store(Cast::Operation<Source, Stored>(Load<Source>(data)),
                   value_data);
           }
           value_data += sizeof(Stored);
@@ -412,17 +402,13 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
   }
 }
 
-static void WriteValueData(const UnifiedVariantVectorData& variant, idx_t row,
-                           uint32_t values_index, data_ptr_t& value_data,
+static void WriteValueData(PlainVariantNode value, data_ptr_t& value_data,
                            std::span<const NestedEntry>& entries) {
   StackDepth::Check();
-  VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
-  if (variant.RowIsValid(row)) {
-    type_id = variant.GetTypeId(row, values_index);
-  }
+  const auto type_id = value.GetTypeId();
   const bool is_object = type_id == VariantLogicalType::OBJECT;
   if (!is_object && type_id != VariantLogicalType::ARRAY) {
-    WritePrimitiveValueData(variant, row, values_index, type_id, value_data);
+    WritePrimitiveValueData(value, type_id, value_data);
     return;
   }
 
@@ -434,7 +420,7 @@ static void WriteValueData(const UnifiedVariantVectorData& variant, idx_t row,
   if (is_object) {
     for (auto& child : children) {
       highest_keys_index = std::max(
-        highest_keys_index, variant.GetKeysIndex(row, child.count_or_child));
+        highest_keys_index, value.GetChildKeyIndex(child.count_or_child));
     }
   }
   const auto field_id_size = CalculateByteLength(highest_keys_index);
@@ -463,7 +449,7 @@ static void WriteValueData(const UnifiedVariantVectorData& variant, idx_t row,
     StoreVarLE(count, is_large ? sizeof(uint32_t) : sizeof(uint8_t), target);
   if (is_object) {
     for (auto& child : children) {
-      target = StoreVarLE(variant.GetKeysIndex(row, child.count_or_child),
+      target = StoreVarLE(value.GetChildKeyIndex(child.count_or_child),
                           field_id_size, target);
     }
   }
@@ -475,9 +461,7 @@ static void WriteValueData(const UnifiedVariantVectorData& variant, idx_t row,
   [[maybe_unused]] const auto values = value_data;
   for (auto& child : children) {
     D_ASSERT(value_data == values + child.size_or_offset);
-    WriteValueData(variant, row,
-                   variant.GetValuesIndex(row, child.count_or_child),
-                   value_data, entries);
+    WriteValueData(value.GetChild(child.count_or_child), value_data, entries);
   }
   D_ASSERT(value_data == values + total_offset);
 }
@@ -493,24 +477,16 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
 
   std::vector<NestedEntry> entries;
   for (idx_t i = 0; i < count; i++) {
-    idx_t value_index = 0;
-    if (value_index_sel) {
-      value_index = value_index_sel->get_index(i);
-    }
-
-    idx_t row = i;
-    if (sel) {
-      row = sel->get_index(i);
-    }
-
-    idx_t result_index = i;
-    if (result_sel) {
-      result_index = result_sel->get_index(i);
-    }
+    const idx_t value_index =
+      value_index_sel ? value_index_sel->get_index(i) : 0;
+    const auto row = sel ? sel->get_index(i) : i;
+    const auto result_index = result_sel ? result_sel->get_index(i) : i;
+    const PlainVariantNode source(variant, row, value_index);
+    const bool is_valid = variant.RowIsValid(row);
 
     [[maybe_unused]] bool is_shredded = false;
-    if (variant.RowIsValid(row) && shredding_state &&
-        shredding_state->ValueIsShredded(variant, row, value_index)) {
+    if (is_valid && shredding_state &&
+        shredding_state->ValueIsShredded(source)) {
       shredding_state->SetShredded(row, value_index, result_index);
       is_shredded = true;
       if (shredding_state->type.id() != LogicalTypeId::STRUCT) {
@@ -524,8 +500,8 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
 
     entries.clear();
     //! Determine the size of this 'value' blob
-    idx_t blob_length =
-      AnalyzeValueData(variant, row, value_index, entries, shredding_state);
+    const idx_t blob_length =
+      is_valid ? AnalyzeValueData(source, entries, shredding_state) : 1;
     if (!blob_length) {
       //! This is only allowed to happen for a shredded OBJECT, where there are
       //! no excess fields to write for the OBJECT
@@ -538,8 +514,13 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
     auto value_blob_data =
       reinterpret_cast<data_ptr_t>(value_blob.GetDataWriteable());
 
-    std::span<const NestedEntry> written = entries;
-    WriteValueData(variant, row, value_index, value_blob_data, written);
+    if (is_valid) {
+      std::span<const NestedEntry> written = entries;
+      WriteValueData(source, value_blob_data, written);
+    } else {
+      WritePrimitiveTypeHeader<VariantPrimitiveType::NULL_TYPE>(
+        value_blob_data);
+    }
     D_ASSERT(data_ptr_cast(value_blob.GetDataWriteable() + blob_length) ==
              value_blob_data);
     value_blob.SetSizeAndFinalize(blob_length, blob_length);
@@ -579,30 +560,7 @@ void ParquetVariantShredding::WriteVariantValues(
     CreateValues(variant, *value, sel, value_index_sel, result_sel,
                  &shredding_state, count);
 
-    SelectionVector null_values;
-    if (shredding_state.count) {
-      WriteTypedValues(variant, *typed_value, shredding_state.shredded_sel,
-                       shredding_state.values_index_sel,
-                       shredding_state.result_sel, shredding_state.count);
-      //! 'shredding_state.result_sel' will always be a subset of 'result_sel',
-      //! set the rows not in the subset to NULL
-      idx_t sel_idx = 0;
-      for (idx_t i = 0; i < count; i++) {
-        auto original_index = result_sel ? result_sel->get_index(i) : i;
-        if (sel_idx < shredding_state.count &&
-            shredding_state.result_sel[sel_idx] == original_index) {
-          sel_idx++;
-          continue;
-        }
-        FlatVector::SetNull(*typed_value, original_index, true);
-      }
-    } else {
-      //! Set all rows of the typed_value to NULL, nothing is shredded on
-      for (idx_t i = 0; i < count; i++) {
-        FlatVector::SetNull(*typed_value,
-                            result_sel ? result_sel->get_index(i) : i, true);
-      }
-    }
+    WriteTypedOrNull(variant, *typed_value, shredding_state, result_sel, count);
   } else {
     CreateValues(variant, *value, sel, value_index_sel, result_sel, nullptr,
                  count);

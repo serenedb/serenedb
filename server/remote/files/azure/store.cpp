@@ -21,9 +21,7 @@
 #include "server/remote/files/azure/store.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -31,7 +29,8 @@
 #include <absl/time/time.h>
 
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -89,12 +88,6 @@ bool CultureLess(std::string_view lhs, std::string_view rhs) noexcept {
     ++i;
     ++j;
   }
-}
-
-std::string BlockId(uint32_t index) {
-  char bytes[sizeof(index)];
-  absl::big_endian::Store32(bytes, index);
-  return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
 std::string Quoted(std::string_view etag) {
@@ -156,13 +149,9 @@ void AzureStore::Prepare(const Call& call, std::string& url,
   const auto config = Settings();
   attempts.prepared = config;
   attempts.options = config->refreshed ? &config->options : nullptr;
-  const auto scheme = config->base.find("://");
-  const auto slash = config->base.find('/', scheme + 3);
-  const std::string_view origin =
-    std::string_view{config->base}.substr(0, slash);
-  std::string path{slash == std::string::npos
-                     ? std::string_view{}
-                     : std::string_view{config->base}.substr(slash)};
+  const std::string_view base = config->base;
+  std::string path{url::Split(base).target};
+  const auto origin = base.substr(0, base.size() - path.size());
   path += '/';
   url::AppendEncoded(path, _url.container, url::kPathBytes);
   if (call.op != Op::List && call.op != Op::DeleteMany) {
@@ -395,9 +384,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
           object.key = std::move(name);
           if (properties) {
             if (!absl::SimpleAtoi(length, &object.size)) {
-              throw duckdb::IOException(
-                "Malformed Azure list response for \"%s\"",
-                Display(object.key));
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                              ERR_MSG("Malformed Azure list response for \"",
+                                      Display(object.key), "\""));
             }
             ParseHttpDate(modified, object.last_modified);
             object.etag = Quoted(etag);
@@ -417,8 +406,9 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
       }
     });
   if (!parsed || !results) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   page = std::move(result);
 }
@@ -468,8 +458,9 @@ void AzureStore::ListPaths(std::string_view prefix, bool delimited,
   const auto* paths =
     json ? cloud::Json::Member(json->Root(), "paths") : nullptr;
   if (!paths || paths->type != duckdb::JSONValueType::ARRAY) {
-    throw duckdb::IOException("Malformed Azure list response for \"%s\"",
-                              Display(prefix));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   for (const auto& entry : paths->Elements()) {
     const auto name = cloud::Json::Text(&entry, "name");
@@ -503,9 +494,11 @@ void AzureStore::Delete(std::string_view key) {
   Must(call);
 }
 
-bool AzureStore::DeleteTree(std::string_view key) {
+bool AzureStore::TryDelete(std::string_view key, bool recursive) {
   Call call{.method = http::Method::Delete, .op = Op::Delete, .key = key};
-  call.query.emplace_back("recursive", "true");
+  if (recursive) {
+    call.query.emplace_back("recursive", "true");
+  }
   return Try(call, 404);
 }
 
@@ -571,7 +564,7 @@ UploadPart AzureStore::Upload(std::string_view key, std::string_view,
     call.query.emplace_back("position", absl::StrCat(offset));
     part.id = absl::StrCat(number);
   } else {
-    part.id = BlockId(number - 1);
+    part.id = Base64BigEndian(number - 1);
     call.query.emplace_back("comp", "block");
     call.query.emplace_back("blockid", part.id);
   }

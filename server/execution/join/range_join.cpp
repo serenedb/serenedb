@@ -368,8 +368,8 @@ PhysicalRangeJoin::PhysicalRangeJoin(
         inverse[cond_idx[i]] = i;
       }
       for (auto& idx : filter_pushdown->join_condition) {
-        if (inverse.contains(idx)) {
-          idx = inverse[idx];
+        if (const auto it = inverse.find(idx); it != inverse.end()) {
+          idx = it->second;
         }
       }
     }
@@ -479,41 +479,6 @@ void PhysicalRangeJoin::ProjectResult(DataChunk& chunk,
   for (idx_t i = 0; i < right_projection_map.size(); ++i) {
     result.data[left_projected + i].Reference(
       chunk.data[left_width + right_projection_map[i]]);
-  }
-}
-
-idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
-                                        const Vector& left, const Vector& right,
-                                        const SelectionVector* sel, idx_t count,
-                                        SelectionVector* true_sel) {
-  switch (condition) {
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return VectorOperations::NotEquals(left, right, sel, count, true_sel,
-                                         nullptr);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return VectorOperations::LessThan(left, right, sel, count, true_sel,
-                                        nullptr);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return VectorOperations::GreaterThan(left, right, sel, count, true_sel,
-                                           nullptr);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return VectorOperations::LessThanEquals(left, right, sel, count, true_sel,
-                                              nullptr);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return VectorOperations::GreaterThanEquals(left, right, sel, count,
-                                                 true_sel, nullptr);
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      return VectorOperations::DistinctFrom(left, right, sel, count, true_sel,
-                                            nullptr);
-    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      return VectorOperations::NotDistinctFrom(left, right, sel, count,
-                                               true_sel, nullptr);
-    case ExpressionType::COMPARE_EQUAL:
-      return VectorOperations::Equals(left, right, sel, count, true_sel,
-                                      nullptr);
-    default:
-      throw InternalException(
-        "Unsupported comparison type for PhysicalRangeJoin");
   }
 }
 

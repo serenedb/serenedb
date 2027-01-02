@@ -13,7 +13,7 @@ CHECKPOINT
 
 # restart so the payload blocks begin cold
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -30,9 +30,6 @@ SET async_threads=4
 # disable read-ahead so the I/O is scheduled by the per-thread scan path this test asserts
 statement ok
 SET read_ahead_depth=0
-
-statement ok
-SET storage_block_prefetch='debug_force_always'
 
 statement ok
 CALL enable_logging('AsyncTaskSchedule', storage='memory')

@@ -11,31 +11,47 @@
 
 #include "iresearch/utils/json/serializer.hpp"
 
-#include <absl/strings/ascii.h>
-
 #include "iresearch/types/blob.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 
-void WriteJSONError(JSONStringWriter& writer, const std::exception& exception) {
-  ErrorData error(exception);
+void WriteJSONErrorFields(JSONStringWriter& writer,
+                          const irs::pg::SqlErrorData& error) {
+  const auto write = [&](std::string_view key, std::string_view value) {
+    if (!value.empty()) {
+      writer.Key(key);
+      writer.String(value);
+    }
+  };
+  write("detail", error.errdetail);
+  write("hint", error.errhint);
+  write("context", error.context);
+  if (error.cursorpos > 0) {
+    writer.Key("position");
+    writer.SignedInteger(error.cursorpos - 1);
+    if (error.cursorlen > 0) {
+      writer.Key("length");
+      writer.SignedInteger(error.cursorlen);
+    }
+  }
+}
+
+void WriteJSONError(JSONStringWriter& writer,
+                    const irs::pg::SqlErrorData& error) {
+  char sqlstate[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(sqlstate, error.errcode);
   writer.Clear();
   writer.StartObject();
   writer.Key("error");
   writer.Boolean(true);
-  // error type and message
   writer.Key("error_type");
-  writer.String(
-    absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
+  writer.String({sqlstate, irs::pg::kSqlStateSize});
   writer.Key("error_message");
-  writer.String(error.RawMessage());
-  // add extra info
-  for (auto& entry : error.ExtraInfo()) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
-  }
+  writer.String(error.errmsg);
+  WriteJSONErrorFields(writer, error);
   writer.EndObject();
 }
 
@@ -49,7 +65,8 @@ void JsonSerializer::AddValue(JSONBuildValue* val, const char* tag) {
   }
   // Else throw
   else {
-    throw InternalException("Cannot add value to non-array/object json value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot add value to non-array/object json value"));
   }
 }
 

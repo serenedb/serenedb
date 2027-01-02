@@ -18,6 +18,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/formats/arrow/ipc/file_format.hpp"
 #include "server/formats/arrow/schema_util.hpp"
@@ -111,20 +113,25 @@ void AddTypeMetadata(ArrowSchema* schema, const LogicalType& type,
                           absl::StrCat(scale));
   }
   SetSchemaMetadata(schema, metadata);
+  if (type.id() == LogicalTypeId::VARIANT) {
+    return;
+  }
   // Arrow keeps map keys and values under an entries struct, which has no
   // DuckDB type
   ArrowSchema* parent = schema;
   if (type.id() == LogicalTypeId::MAP) {
     if (schema->n_children != 1) {
-      throw InternalException("Arrow map for %s has no entries struct",
-                              type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Arrow map for ", type.ToString(), " has no entries struct"));
     }
     parent = schema->children[0];
   }
   const auto children = GetTypeChildren(type);
   if (static_cast<idx_t>(parent->n_children) != children.size()) {
-    throw InternalException("Arrow children do not match the children of %s",
-                            type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Arrow children do not match the children of ", type.ToString()));
   }
   for (idx_t child_index = 0; child_index < children.size(); child_index++) {
     AddTypeMetadata(parent->children[child_index], children[child_index],
@@ -183,12 +190,13 @@ void ArrowStreamWriter::InitOutputFile(FileSystem& fs,
     *options.client_context, fs, file_path, FileCompressionType::UNCOMPRESSED,
     std::string(), std::nullopt, true);
   if (size_metadata && !file->OverwritesInPlace()) {
-    throw IOException(
-      "SIZE_METADATA requires a seekable local output to update the schema");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "SIZE_METADATA requires a seekable local output to update the schema"));
   }
   if (file_format) {
-    file->WriteFrame(const_data_ptr_cast(kArrowIPCFileMagic),
-                     kArrowIPCFileHeaderSize);
+    file->WriteFrame({kArrowIPCFileMagic, kArrowIPCFileHeaderSize});
   }
 }
 
@@ -222,10 +230,8 @@ void ArrowStreamWriter::Flush(ColumnDataCollectionSerializer& serializer) {
 }
 
 void ArrowStreamWriter::Finalize() {
-  const auto end_of_stream = ArrowIpcEncoder::EndOfStream();
   absl::MutexLock guard(lock);
-  file->WriteFrame(const_data_ptr_cast(end_of_stream.data()),
-                   end_of_stream.size());
+  file->WriteFrame(ArrowIpcEncoder::EndOfStream());
   if (file_format) {
     WriteFooter();
   }
@@ -282,7 +288,8 @@ void ArrowStreamWriter::SetTypeMetadata(
   ArrowSchema& schema, std::span<const LogicalType> types,
   const std::string& type_metadata_namespace) {
   if (static_cast<idx_t>(schema.n_children) != types.size()) {
-    throw InternalException("Arrow schema does not match the written columns");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Arrow schema does not match the written columns"));
   }
   for (idx_t column_index = 0; column_index < types.size(); column_index++) {
     AddTypeMetadata(schema.children[column_index], types[column_index],

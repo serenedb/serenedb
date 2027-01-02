@@ -42,7 +42,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
@@ -469,7 +468,7 @@ TEST_F(MergeExecutorTest, AMergeThatWaitsForAnotherEndsWithItsStatement) {
       EXPECT_NE(merge.wait_for(kBlocked), std::future_status::ready);
       context.Interrupt();
     }
-    EXPECT_THROW(std::ignore = merge.get(), duckdb::InterruptException);
+    EXPECT_THROW(std::ignore = merge.get(), irs::QueryCanceled);
   }
 }
 

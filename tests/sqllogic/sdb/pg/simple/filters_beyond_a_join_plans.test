@@ -154,10 +154,9 @@ EXPLAIN (FORMAT compact) SELECT * FROM (SELECT k, f FROM fbp_a EXCEPT SELECT k, 
 QUERY PLAN
 HASH_GROUP_BY (est=1) Groups: #0, #1
   FILTER (est=1) Expression: (CAST(k AS INTEGER) = 5)
-    HASH_GROUP_BY (est=1) Groups: #0, #1
-      HASH_JOIN (est=1) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
-        IRESEARCH_SCAN (est=1) Table: fbp_a; Projections: k, f; Column Filter: ((f > 1) AND (CAST(f AS VARCHAR) != '3'))
-        IRESEARCH_SCAN (est=1) Table: fbp_b; Projections: k, f; Column Filter: (f > 1)
+    HASH_JOIN (est=1) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
+      IRESEARCH_SCAN (est=1) Table: fbp_a; Projections: k, f; Column Filter: ((f > 1) AND (CAST(f AS VARCHAR) != '3'))
+      IRESEARCH_SCAN (est=1) Table: fbp_b; Projections: k, f; Column Filter: (f > 1)
 
 
 statement ok

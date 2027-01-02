@@ -1,0 +1,21 @@
+query
+SELECT captain,
+       ARRAY['Axe', 'Bane', 'Chen', 'Dazzle', 'Earthshaker', 'Invoker',
+             'Juggernaut', 'Kunkka', 'Lina', 'Meepo', 'Pudge', 'Riki',
+             'Rubick', 'Sniper', 'Tiny', 'Zeus', 'Phantom Assassin'] && picks[2:] AS has_reserve,
+       picks[2:] @> picks[:1] AS repeats_first
+FROM (VALUES
+    ('Chen', NULL::text[]),
+    ('Dazzle', ARRAY['Pudge', 'Viper', 'Slark']),
+    ('Lina', ARRAY['Mirana', NULL, 'Phantom Assassin']),
+    ('Meepo', ARRAY['Meepo', 'Meepo', 'Meepo']),
+    ('Riki', ARRAY['Riki'])
+) AS draft(captain, picks)
+ORDER BY captain;
+----
+captain	has_reserve	repeats_first
+Chen	NULL	NULL
+Dazzle	f	f
+Lina	t	f
+Meepo	t	t
+Riki	f	f

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 
 #include <bit>
 #include <cstring>
@@ -248,7 +249,7 @@ struct BcdConstants {
   alignas(16) uint8_t reverse[16];
 };
 
-alignas(64) inline constexpr BcdConstants BCD_CONSTANTS = {
+ABSL_CACHELINE_ALIGNED inline constexpr BcdConstants BCD_CONSTANTS = {
   {(uint64_t(1) << 32) - 10000, (uint64_t(1) << 32) - 10000},
   {109951163, 109951163},
   {(1 << 16) - 100, (1 << 16) - 100, (1 << 16) - 100, (1 << 16) - 100},
@@ -536,15 +537,22 @@ struct NumberText {
     return end;
   }
 
-  struct Tree {
+  template<bool MIXED>
+  struct SimdWriter {
     static constexpr bool NON_NEGATIVE = false;
     static inline char* WriteUnsigned(uint64_t value, char* out) {
       using namespace number_text_simd;
-      if (value < 10000) {
-        return WriteBelow1e4(static_cast<uint32_t>(value), out);
-      }
-      if (value < BELOW_17_DIGITS) {
-        return TreeBelow1e16(value, out);
+      if constexpr (MIXED) {
+        if (value < BELOW_17_DIGITS) {
+          return MixedBelow1e16(value, out);
+        }
+      } else {
+        if (value < 10000) {
+          return WriteBelow1e4(static_cast<uint32_t>(value), out);
+        }
+        if (value < BELOW_17_DIGITS) {
+          return TreeBelow1e16(value, out);
+        }
       }
       return Above1e16(value, out);
     }
@@ -568,45 +576,21 @@ struct NumberText {
     }
   };
 
-  struct Mixed {
-    static constexpr bool NON_NEGATIVE = false;
-    static inline char* WriteUnsigned(uint64_t value, char* out) {
-      using namespace number_text_simd;
-      if (value < BELOW_17_DIGITS) {
-        return MixedBelow1e16(value, out);
-      }
-      return Above1e16(value, out);
-    }
-    static char* WriteSigned(int64_t value, char* out) {
-      *out = '-';
-      out += value < 0;
-      return WriteUnsigned(Magnitude(value), out);
-    }
-    static char* WriteUnsignedExact(uint64_t value, uint32_t digits,
-                                    char* out) {
-      return number_text_simd::WriteExact(value, digits, out);
-    }
-    static Text16 SixteenDigits(uint64_t high, uint64_t low) {
-      return number_text_simd::SixteenDigits(high, low);
-    }
-    static Text16 SixteenDigits(uint64_t value) {
-      return number_text_simd::SixteenDigits(value);
-    }
-    static Text16 SixteenDigits(uint64_t high, uint64_t low, int& significant) {
-      return number_text_simd::SixteenDigits(high, low, significant);
-    }
-  };
-
+  using Tree = SimdWriter<false>;
+  using Mixed = SimdWriter<true>;
   using Default = Tree;
 
 #if defined(__x86_64__)
-  struct Ifma {
+  template<bool MIXED>
+  struct IfmaWriter {
     static constexpr bool NON_NEGATIVE = false;
     DUCKDB_IFMA_TARGET static inline char* WriteUnsigned(uint64_t value,
                                                          char* out) {
       using namespace number_text_ifma;
-      if (value < 100000000) {
-        return StoreUpToEight(out, value);
+      if constexpr (!MIXED) {
+        if (value < 100000000) {
+          return StoreUpToEight(out, value);
+        }
       }
       if (value < BELOW_17_DIGITS) {
         return StoreUpToSixteen(out, value);
@@ -639,47 +623,13 @@ struct NumberText {
                            _mm_cmpgt_epi8_mask(text, _mm_set1_epi8('0'))));
       return Text16(text);
     }
+  };
+
+  struct Ifma : IfmaWriter<false> {
     static char* WriteUnsignedOutOfLine(uint64_t value, char* out);
     static char* WriteSignedOutOfLine(int64_t value, char* out);
   };
-
-  struct IfmaMixed {
-    static constexpr bool NON_NEGATIVE = false;
-    DUCKDB_IFMA_TARGET static inline char* WriteUnsigned(uint64_t value,
-                                                         char* out) {
-      using namespace number_text_ifma;
-      if (value < BELOW_17_DIGITS) {
-        return StoreUpToSixteen(out, value);
-      }
-      return StoreAboveSixteen(out, value);
-    }
-    DUCKDB_IFMA_TARGET static inline char* WriteSigned(int64_t value,
-                                                       char* out) {
-      *out = '-';
-      out += value < 0;
-      return WriteUnsigned(Magnitude(value), out);
-    }
-    DUCKDB_IFMA_TARGET static inline char* WriteUnsignedExact(uint64_t value,
-                                                              uint32_t,
-                                                              char* out) {
-      return WriteUnsigned(value, out);
-    }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t high,
-                                                          uint64_t low) {
-      return Text16(number_text_ifma::SixteenDigits(high, low));
-    }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t value) {
-      return Text16(number_text_ifma::SixteenDigits(value));
-    }
-    DUCKDB_IFMA_TARGET static inline Text16 SixteenDigits(uint64_t high,
-                                                          uint64_t low,
-                                                          int& significant) {
-      const __m128i text = number_text_ifma::SixteenDigits(high, low);
-      significant = 32 - std::countl_zero(static_cast<uint32_t>(
-                           _mm_cmpgt_epi8_mask(text, _mm_set1_epi8('0'))));
-      return Text16(text);
-    }
-  };
+  using IfmaMixed = IfmaWriter<true>;
 #endif
 
   template<typename ARCH>

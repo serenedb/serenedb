@@ -48,6 +48,10 @@ struct LogicalIndex {
 
   auto operator<=>(const LogicalIndex& rhs) const = default;
   bool IsValid() const { return index != DConstants::INVALID_INDEX; }
+  template<typename H>
+  friend H AbslHashValue(H state, const LogicalIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
 };
 
 struct PhysicalIndex {
@@ -57,6 +61,10 @@ struct PhysicalIndex {
 
   auto operator<=>(const PhysicalIndex& rhs) const = default;
   bool IsValid() const { return index != DConstants::INVALID_INDEX; }
+  template<typename H>
+  friend H AbslHashValue(H state, const PhysicalIndex& value) {
+    return H::combine(std::move(state), value.index);
+  }
 };
 
 }  // namespace duckdb

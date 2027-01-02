@@ -156,11 +156,10 @@ const std::vector<LogicalType> CMUtils::StringTypes() {
           LogicalType::UBIGINT, LogicalType::UHUGEINT};
 }
 
-// LCOV_EXCL_START
 std::unique_ptr<FunctionData> CMUtils::Bind(BindScalarFunctionInput& input) {
-  throw BinderException(
-    "Compressed materialization functions are for internal use only!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Compressed materialization functions are for internal use only!"));
 }
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

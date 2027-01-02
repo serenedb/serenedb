@@ -13,44 +13,21 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/boundaries_state.hpp"
-#include "server/planner/column_binding_map.hpp"
-#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/window.hpp"
 #include "server/planner/expression_binder/base_select.hpp"
-#include "server/planner/operator/aggregate.hpp"
-#include "server/planner/operator/get.hpp"
 #include "server/planner/operator/order.hpp"
-#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/visitor.hpp"
 #include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
 namespace {
-
-class ApplyFunctionalDependencies : public LogicalOperatorVisitor {
- public:
-  ApplyFunctionalDependencies() {}
-
-  void VisitOperator(LogicalOperator& op) override;
-  void VisitExpression(std::unique_ptr<Expression>* expression) override;
-
- private:
-  void VisitLogicalGet(LogicalGet& get);
-  void VisitLogicalAggregate(LogicalAggregate& aggr);
-  void VisitLogicalProjection(LogicalProjection& projection);
-  void VisitLogicalOrder(LogicalOrder& order);
-
-  void VisitWindowExpression(BoundWindowExpression& wexpr) const;
-
-  void VisitPartitioning(
-    std::vector<std::unique_ptr<Expression>>& partitions) const;
-  void VisitOrderBys(std::vector<BoundOrderByNode>& orders) const;
-
-  std::vector<column_binding_set_t> result;
-};
 
 bool ReadsOrderValues(const BoundWindowExpression& wexpr) {
   return wexpr.GetExpressionType() == ExpressionType::WINDOW_FILL ||
@@ -58,137 +35,48 @@ bool ReadsOrderValues(const BoundWindowExpression& wexpr) {
          WindowBoundariesState::HasFollowingRange(wexpr);
 }
 
-void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet& get) {
-  VisitOperatorChildren(get);
-  result = GetUniqueKeys(get);
-}
-
-void ApplyFunctionalDependencies::VisitLogicalAggregate(
-  LogicalAggregate& aggr) {
-  VisitOperatorChildren(aggr);
-
-  // TODO: use child FDs to simplify groupings.
-  result.clear();
-
-  if (aggr.groups.empty() || aggr.grouping_sets.size() > 1 ||
-      !aggr.grouping_functions.empty()) {
-    return;
-  }
-  column_binding_set_t key;
-  if (aggr.grouping_sets.empty()) {
-    for (auto group_idx : ProjectionIndex::GetIndexes(aggr.groups.size())) {
-      key.insert(ColumnBinding(aggr.group_index, group_idx));
-    }
-  } else {
-    for (auto group_idx : aggr.grouping_sets[0]) {
-      if (group_idx.GetIndex() >= aggr.groups.size()) {
-        return;
-      }
-      key.insert(ColumnBinding(aggr.group_index, group_idx));
-    }
-  }
-  if (!key.empty()) {
-    result.push_back(std::move(key));
-  }
-}
-
-void ApplyFunctionalDependencies::VisitLogicalProjection(
-  LogicalProjection& projection) {
-  VisitOperatorChildren(projection);
-
-  std::vector<column_binding_set_t> child_sets;
-  child_sets.swap(result);
-  if (child_sets.empty()) {
-    return;
-  }
-  column_binding_map_t<ColumnBinding> forwarded;
-  for (auto expr_idx :
-       ProjectionIndex::GetIndexes(projection.expressions.size())) {
-    auto& expr = *projection.expressions[expr_idx];
-    if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-      forwarded.emplace(downCast<BoundColumnRefExpression>(expr).Binding(),
-                        ColumnBinding(projection.table_index, expr_idx));
-    }
-  }
-  for (auto& child_set : child_sets) {
-    column_binding_set_t key;
-    bool complete = true;
-    for (auto& binding : child_set) {
-      auto entry = forwarded.find(binding);
-      if (entry == forwarded.end()) {
-        complete = false;
-        break;
-      }
-      key.insert(entry->second);
-    }
-    if (complete) {
-      result.push_back(std::move(key));
-    }
-  }
-}
-
-void ApplyFunctionalDependencies::VisitLogicalOrder(LogicalOrder& order) {
-  VisitOperatorChildren(order);
-
-  VisitOrderBys(order.orders);
-}
-
-void ApplyFunctionalDependencies::VisitOrderBys(
-  std::vector<BoundOrderByNode>& orders) const {
+void RemoveOrderKeys(LogicalOperator& input,
+                     const std::vector<ColumnBinding>& partitions,
+                     std::vector<BoundOrderByNode>& orders) {
   if (orders.size() < 2) {
     return;
   }
-
-  // Remove orderings that are FD on the prefix
-  FunctionalDependencies prefix_dependencies;
-  prefix_dependencies.AddKey(*orders[0].expression);
+  FunctionalDependencies prefix;
+  prefix.AddKey(*orders[0].expression);
   idx_t kept = 1;
   for (idx_t i = 1; i < orders.size(); i++) {
-    if (prefix_dependencies.IsDependent(*orders[i].expression)) {
+    if (prefix.IsDependent(*orders[i].expression)) {
       continue;
     }
-    prefix_dependencies.AddKey(*orders[i].expression);
+    prefix.AddKey(*orders[i].expression);
     if (kept != i) {
       orders[kept] = std::move(orders[i]);
     }
     kept++;
   }
-  orders.erase(orders.begin() + NumericCast<int64_t>(kept), orders.end());
+  orders.erase(orders.begin() + kept, orders.end());
 
-  // Remove trailing orderings that are FD on a primary key
-  if (result.empty()) {
+  const auto are_unique = [&](const idx_t count) {
+    auto keys = partitions;
+    for (const auto& order : std::span(orders).first(count)) {
+      AddKeyColumns(*order.expression, keys);
+    }
+    return KeysAreUnique(input, std::move(keys));
+  };
+  if (kept < 2 || !are_unique(kept - 1)) {
     return;
   }
-
-  column_binding_set_t prefix;
-  for (idx_t i = 0; i + 1 < orders.size(); i++) {
-    auto& expr = *orders[i].expression;
-    if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      continue;
-    }
-    prefix.insert(downCast<BoundColumnRefExpression>(expr).Binding());
-    for (auto& unique_set : result) {
-      bool covered = true;
-      for (auto& binding : unique_set) {
-        if (prefix.find(binding) == prefix.end()) {
-          covered = false;
-          break;
-        }
-      }
-      if (!covered) {
-        continue;
-      }
-      orders.erase(orders.begin() + NumericCast<int64_t>(i + 1), orders.end());
-      return;
-    }
+  idx_t needed = 1;
+  while (!are_unique(needed)) {
+    needed++;
   }
+  orders.erase(orders.begin() + needed, orders.end());
 }
 
-void ApplyFunctionalDependencies::VisitPartitioning(
-  std::vector<std::unique_ptr<Expression>>& partitions) const {
-  // Remove partitioning keys that are FD on the others
+void RemovePartitionKeys(LogicalOperator& input,
+                         std::vector<std::unique_ptr<Expression>>& partitions) {
   FunctionalDependencies others;
-  for (auto& partition : partitions) {
+  for (const auto& partition : partitions) {
     others.AddKey(*partition);
   }
   idx_t kept = 0;
@@ -203,129 +91,59 @@ void ApplyFunctionalDependencies::VisitPartitioning(
     }
     kept++;
   }
-  partitions.erase(partitions.begin() + NumericCast<int64_t>(kept),
-                   partitions.end());
+  partitions.erase(partitions.begin() + kept, partitions.end());
 
-  // Extract the partitioning references
-  column_binding_set_t partition_bindings;
-  for (auto& expr : partitions) {
-    if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      continue;
-    }
-    partition_bindings.insert(
-      downCast<BoundColumnRefExpression>(*expr).Binding());
+  if (partitions.size() < 2 || !KeysAreUnique(input, KeyColumns(partitions))) {
+    return;
   }
-
-  // Find the smallest unique set that is covered by the bindings
-  optional_idx smallest;
-  for (idx_t i = 0; i < result.size(); ++i) {
-    auto& unique_set = result.at(i);
-    bool covered = true;
-    for (auto& binding : unique_set) {
-      if (!partition_bindings.count(binding)) {
-        covered = false;
-        break;
-      }
-    }
-    if (!covered) {
-      continue;
-    }
-    if (!smallest.IsValid() ||
-        unique_set.size() < result.at(smallest.GetIndex()).size()) {
-      smallest = i;
-    }
+  const auto unique_alone =
+    absl::c_find_if(partitions, [&](const std::unique_ptr<Expression>& key) {
+      return KeysAreUnique(input, KeyColumns({&key, 1}));
+    });
+  if (unique_alone != partitions.end()) {
+    std::swap(partitions.front(), *unique_alone);
+    partitions.resize(1);
+    return;
   }
-  if (smallest.IsValid()) {
-    // Replace the partitioning with the unique bindings
-    auto& unique_set = result.at(smallest.GetIndex());
-    std::vector<std::unique_ptr<Expression>> reduced;
-    for (auto& expr : partitions) {
-      if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-        continue;
-      }
-      const auto& ref = downCast<BoundColumnRefExpression>(*expr);
-      if (!unique_set.count(ref.Binding())) {
-        continue;
-      }
-      reduced.emplace_back(ref.Copy());
-    }
-    std::swap(partitions, reduced);
-  }
-}
-
-void ApplyFunctionalDependencies::VisitWindowExpression(
-  BoundWindowExpression& wexpr) const {
-  // Equivalence 1: Reduce partitioning to minimal functional dependency
-  VisitPartitioning(wexpr.PartitionsMutable());
-
-  // Equivalence 2: Truncate ordering at minimal functional dependency
-  VisitOrderBys(wexpr.OrderByMutable());
-
-  // Equivalence 3: Remove a single ORDER BY if it is FD on the partitioning
-  // Note that this implies that the ordering expression is constant on the
-  // partition, so there is only one peer group, which is the same as having no
-  // ORDER BY clause.
-  auto& partition_bys = wexpr.Partitions();
-  auto& order_bys = wexpr.OrderByMutable();
-  if (!partition_bys.empty() && order_bys.size() == 1 &&
-      !ReadsOrderValues(wexpr)) {
-    FunctionalDependencies partition_dependencies;
-    for (auto& partition : partition_bys) {
-      partition_dependencies.AddKey(*partition);
-    }
-    if (partition_dependencies.IsDependent(*order_bys[0].expression)) {
-      order_bys.clear();
+  for (idx_t i = partitions.size(); i-- > 0;) {
+    auto key = std::move(partitions[i]);
+    partitions.erase(partitions.begin() + i);
+    if (!KeysAreUnique(input, KeyColumns(partitions))) {
+      partitions.insert(partitions.begin() + i, std::move(key));
     }
   }
 }
 
-void ApplyFunctionalDependencies::VisitExpression(
-  std::unique_ptr<Expression>* expression) {
-  switch ((*expression)->GetExpressionClass()) {
-    case ExpressionClass::BOUND_WINDOW:
-      VisitWindowExpression(downCast<BoundWindowExpression>(**expression));
-      break;
-    default:
-      break;
+void RemoveWindowKeys(LogicalOperator& input, BoundWindowExpression& window) {
+  auto& partitions = window.PartitionsMutable();
+  auto& orders = window.OrderByMutable();
+  RemovePartitionKeys(input, partitions);
+  RemoveOrderKeys(input, KeyColumns(partitions), orders);
+  if (partitions.empty() || orders.size() != 1 || ReadsOrderValues(window)) {
+    return;
   }
-}
-
-void ApplyFunctionalDependencies::VisitOperator(LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_ORDER_BY:
-      VisitLogicalOrder(downCast<LogicalOrder>(op));
-      break;
-    case LogicalOperatorType::LOGICAL_FILTER:
-    case LogicalOperatorType::LOGICAL_LIMIT:
-      VisitOperatorChildren(op);
-      break;
-    case LogicalOperatorType::LOGICAL_WINDOW:
-      VisitOperatorChildren(op);
-      VisitOperatorExpressions(op);
-      // Windowing only adds bindings
-      break;
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-      VisitLogicalProjection(downCast<LogicalProjection>(op));
-      break;
-    case LogicalOperatorType::LOGICAL_GET:
-      VisitLogicalGet(downCast<LogicalGet>(op));
-      break;
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      VisitLogicalAggregate(downCast<LogicalAggregate>(op));
-      break;
-    default:
-      VisitOperatorChildren(op);
-      // Clear the keys because we don't know if the operator preserves them.
-      result.clear();
-      break;
+  FunctionalDependencies partition;
+  for (const auto& key : partitions) {
+    partition.AddKey(*key);
+  }
+  if (partition.IsDependent(*orders[0].expression)) {
+    orders.clear();
   }
 }
 
 }  // namespace
 
-void RemoveRedundantOrderKeys::Optimize(LogicalOperator& op) {
-  ApplyFunctionalDependencies visitor;
-  visitor.VisitOperator(op);
+void RemoveRedundantOrderKeys(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_ORDER_BY) {
+      RemoveOrderKeys(*op.children[0], {}, downCast<LogicalOrder>(op).orders);
+    } else if (op.type == LogicalOperatorType::LOGICAL_WINDOW) {
+      for (auto& window : op.expressions) {
+        RemoveWindowKeys(*op.children[0],
+                         downCast<BoundWindowExpression>(*window));
+      }
+    }
+  });
 }
 
 }  // namespace duckdb

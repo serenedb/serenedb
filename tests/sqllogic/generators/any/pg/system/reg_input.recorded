@@ -1273,16 +1273,12 @@ e695f5828fadab5c
 	collation
 	NULL
 9419cde49ff76fb0	error	db error: ERROR: invalid name syntax
-56a600c89ff1c306
+07e7e09a684cc1f6
 	collation
 	ucs_basic
-fc4d273b39922cce
-	collation
-	NULL
-630ac5d5dc19c228
+86baf8cbeee7dfea
 	collation
 	ucs_basic
-34daba20228e704f	error	db error: ERROR: collation "ucs_basic" for encoding "UTF8" does not exist
 61f0ce502a657b6a	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 93e69189c9704eca	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 b4e114b46ee26ede

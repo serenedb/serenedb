@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE bounties AS
+SELECT lane, CASE WHEN lane = 2 AND i % 2 = 0 THEN NULL ELSE i % 323 END AS gold
+FROM generate_series(1, 2) camps(lane) CROSS JOIN generate_series(1, 1024) creeps(i);
+
+statement ok
+CREATE TABLE bidders AS
+SELECT * FROM (VALUES
+    ('Alchemist', 1, 322), ('Axe', 2, 322), ('Bounty Hunter', 2, 321),
+    ('Meepo', 1, 0), ('Pudge', 2, NULL), ('Riki', 3, NULL)
+) h(hero, lane, bid) CROSS JOIN range(1024) t(tick);
+
+query
+SELECT hero, count(*) AS wins FROM bidders h
+ANTI JOIN bounties b ON b.lane = h.lane AND h.bid < b.gold
+GROUP BY hero ORDER BY hero;
+----
+hero	wins
+Alchemist	1024
+Axe	1024
+Pudge	1024
+Riki	1024
+
+query
+SELECT hero, count(*) AS wins FROM bidders h
+ANTI JOIN bounties b ON b.lane = h.lane AND array_value(h.bid, 0) < array_value(b.gold, 0)
+GROUP BY hero ORDER BY hero;
+----
+hero	wins
+Alchemist	1024
+Pudge	1024
+Riki	1024
+
+statement ok
+DROP TABLE bidders;
+
+statement ok
+DROP TABLE bounties;

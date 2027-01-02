@@ -30,7 +30,10 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "server/network/http/common.hpp"
 #include "server/network/http/handler.hpp"
+#include "server/network/http/status.hpp"
 #include "tests/server/network/http/server_harness.hpp"
 
 using namespace sdb;
@@ -287,4 +290,58 @@ TEST(NetworkHttp, ShutdownWithOpenKeepAliveConnection) {
   socket.read_some(asio_ns::buffer(chunk), ec);
 
   SUCCEED();
+}
+
+TEST(NetworkHttp, StatusOfASqlError) {
+  using network::http::HttpStatus;
+  struct Answer {
+    int errcode;
+    HttpStatus status;
+  };
+  constexpr Answer kAnswers[]{
+    {ERRCODE_UNDEFINED_TABLE, HttpStatus::NotFound},
+    {ERRCODE_UNIQUE_VIOLATION, HttpStatus::Conflict},
+    {ERRCODE_INSUFFICIENT_PRIVILEGE, HttpStatus::Forbidden},
+    {ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION, HttpStatus::Forbidden},
+    {ERRCODE_TOO_MANY_CONNECTIONS, HttpStatus::TooManyRequests},
+    {ERRCODE_INVALID_TEXT_REPRESENTATION, HttpStatus::BadRequest},
+    {ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, HttpStatus::BadRequest},
+    {ERRCODE_INVALID_DATETIME_FORMAT, HttpStatus::BadRequest},
+    {ERRCODE_NOT_NULL_VIOLATION, HttpStatus::BadRequest},
+    {ERRCODE_UNDEFINED_COLUMN, HttpStatus::BadRequest},
+    {ERRCODE_UNDEFINED_FUNCTION, HttpStatus::BadRequest},
+    {ERRCODE_FEATURE_NOT_SUPPORTED, HttpStatus::BadRequest},
+    {ERRCODE_PROGRAM_LIMIT_EXCEEDED, HttpStatus::BadRequest},
+    {ERRCODE_T_R_SERIALIZATION_FAILURE, HttpStatus::ServiceUnavailable},
+    {ERRCODE_OUT_OF_MEMORY, HttpStatus::ServiceUnavailable},
+    {ERRCODE_QUERY_CANCELED, HttpStatus::ServiceUnavailable},
+    {ERRCODE_IO_ERROR, HttpStatus::ServiceUnavailable},
+    {ERRCODE_CONNECTION_FAILURE, HttpStatus::ServiceUnavailable},
+    {ERRCODE_INTERNAL_ERROR, HttpStatus::InternalServerError},
+    {ERRCODE_DATA_CORRUPTED, HttpStatus::InternalServerError},
+  };
+  for (const auto& [errcode, status] : kAnswers) {
+    EXPECT_EQ(status, network::http::StatusOf(errcode)) << errcode;
+  }
+}
+
+TEST(NetworkHttp, SqlErrorOfAStatus) {
+  constexpr std::pair<uint16_t, int> kAnswers[]{
+    {400, ERRCODE_FDW_ERROR},
+    {401, ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION},
+    {403, ERRCODE_INSUFFICIENT_PRIVILEGE},
+    {404, ERRCODE_UNDEFINED_FILE},
+    {408, ERRCODE_CONNECTION_FAILURE},
+    {409, ERRCODE_T_R_SERIALIZATION_FAILURE},
+    {412, ERRCODE_T_R_SERIALIZATION_FAILURE},
+    {413, ERRCODE_PROGRAM_LIMIT_EXCEEDED},
+    {429, ERRCODE_INSUFFICIENT_RESOURCES},
+    {500, ERRCODE_FDW_ERROR},
+    {502, ERRCODE_CONNECTION_FAILURE},
+    {503, ERRCODE_INSUFFICIENT_RESOURCES},
+    {504, ERRCODE_CONNECTION_FAILURE},
+  };
+  for (const auto& [status, errcode] : kAnswers) {
+    EXPECT_EQ(errcode, network::http::ErrcodeOf(status)) << status;
+  }
 }

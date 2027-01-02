@@ -16,6 +16,8 @@
 
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/progress_data.hpp"
@@ -106,21 +108,20 @@ void SliceBatch(std::shared_ptr<ArrowArrayWrapper> batch, idx_t begin,
 ArrowFile::ArrowFile(ClientContext& context, const OpenFileInfo& file)
   : path(file.path) {
   factory = std::make_shared<FileIPCStreamFactory>(context, file);
-
-  factory->InitReader();
-  auto& reader = static_cast<IPCFileStreamReader&>(*factory->reader);
+  auto& reader = *factory->reader;
   // A remote footer carries the schema, so reading it first skips the start of
   // the file
   const bool has_footer = reader.TryReadFooter();
-  factory->GetFileSchema(schema_root);
+  factory->GetSchema(schema_root.arrow_schema);
   DeduplicateChildNames(schema_root.arrow_schema);
   ArrowTableFunction::PopulateArrowTableSchema(arrow_table,
                                                schema_root.arrow_schema);
   names = arrow_table.GetNames();
   types = arrow_table.GetTypes();
   if (types.empty()) {
-    throw InvalidInputException(
-      "Provided table/dataframe must have at least one column");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Provided table/dataframe must have at least one column"));
   }
 
   // Scans move this reader away, so progress and estimates keep their own
@@ -220,9 +221,10 @@ void ArrowFile::ReadBatchPart(ArrowFileLocalState& lstate, ArrowArray& out) {
     if (!shared.batch) {
       auto decoded = std::make_shared<ArrowArrayWrapper>();
       if (!lstate.block_reader->GetNextBatch(&decoded->arrow_array)) {
-        throw IOException(
-          "Arrow IPC file \"%s\" ended before a record batch its footer names",
-          GetFileName());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Arrow IPC file \"", GetFileName(),
+                  "\" ended before a record batch its footer names"));
       }
       shared.batch = std::move(decoded);
     }
@@ -266,7 +268,7 @@ bool ArrowFile::Claim(ArrowFileLocalState& lstate) {
   lstate.prepared = false;
   if (StreamClaims()) {
     absl::MutexLock guard(claim_lock);
-    auto& reader = static_cast<IPCFileStreamReader&>(*factory->reader);
+    auto& reader = *factory->reader;
     if (stream_done) {
       return false;
     }
@@ -303,12 +305,12 @@ class ArrowFile::BlockScanFactory : public ArrowScanFactory {
     : scan(scan), lstate(lstate) {}
 
   void GetSchema(ArrowSchema& schema) override {
-    ArrowSchemaCopy(*(&scan.schema_root.arrow_schema), *(&schema));
+    ArrowSchemaCopy(scan.schema_root.arrow_schema, schema);
   }
 
   std::unique_ptr<ArrowArrayStreamWrapper> ProduceStream(
-    ArrowStreamParameters&) override {
-    // PrepareScan already gave the reader the projection these parameters carry
+    std::span<const idx_t>) override {
+    // PrepareScan already gave the reader these columns
     auto out = std::make_unique<ArrowArrayStreamWrapper>();
     if (!scan.claims.empty() && scan.claims[lstate.claim_index].shared) {
       auto& scan_ref = scan;
@@ -340,9 +342,8 @@ void ArrowFile::InitializeScanData(ArrowFileLocalState& lstate,
     std::make_unique<ArrowScanFunctionData>(std::move(producer));
   // A memberwise copy shares the release pointer, so a second scan would free
   // it twice
-  ArrowSchemaCopy(
-    *(&schema_root.arrow_schema),
-    *(&lstate.local_arrow_function_data->schema_root.arrow_schema));
+  ArrowSchemaCopy(schema_root.arrow_schema,
+                  lstate.local_arrow_function_data->schema_root.arrow_schema);
   lstate.local_arrow_function_data->arrow_table = arrow_table;
   lstate.local_arrow_function_data->evaluate_filters = true;
   // Global column indexes and projection ids do not address this file's schema
@@ -370,14 +371,10 @@ void ArrowFile::InitializeScanData(ArrowFileLocalState& lstate,
 
 void ArrowFile::ProjectColumns(const ArrowFileLocalState& lstate,
                                IPCFileStreamReader& reader) {
-  std::vector<idx_t> projection;
-  for (const auto column_id : lstate.init_input->column_ids) {
-    if (!IsVirtualColumn(column_id)) {
-      projection.push_back(column_id);
-    }
-  }
-  if (!projection.empty()) {
-    reader.SetColumnProjection(projection);
+  const auto columns =
+    ArrowTableFunction::StoredColumns(lstate.init_input->column_ids);
+  if (!columns.empty()) {
+    reader.SetColumnProjection(columns);
   }
 }
 
@@ -390,8 +387,8 @@ void ArrowFile::OpenBlockReader(ArrowFileLocalState& lstate,
   std::unique_ptr<IPCFileStreamReader> adopted;
   {
     absl::MutexLock guard(reader_lock);
-    if (!StreamClaims() && factory->reader) {
-      adopted = downCast<IPCFileStreamReader>(std::move(factory->reader));
+    if (!StreamClaims()) {
+      adopted = std::move(factory->reader);
     }
   }
   lstate.block_reader = adopted ? std::move(adopted) : factory->OpenReader();
@@ -465,11 +462,11 @@ void ArrowFile::PrepareScan(ClientContext& context,
     lstate.block_reader_open = false;
     if (count_only) {
       if (!factory->reader) {
-        throw InternalException(
-          "ArrowFile counted a file whose reader was moved");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ArrowFile counted a file whose reader was moved"));
       }
-      lstate.count_owned_reader =
-        downCast<IPCFileStreamReader>(std::move(factory->reader));
+      lstate.count_owned_reader = std::move(factory->reader);
       lstate.count_reader = lstate.count_owned_reader.get();
       return;
     }
@@ -580,9 +577,10 @@ const std::vector<idx_t>& ArrowFile::BatchStarts() {
     }
   }
   if (starts.size() != blocks.size() + 1) {
-    throw IOException(
-      "Arrow IPC file \"%s\" has %llu record batches, its footer names %llu",
-      GetFileName(), starts.size() - 1, blocks.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Arrow IPC file \"", GetFileName(), "\" has ", starts.size() - 1,
+              " record batches, its footer names ", blocks.size()));
   }
   batch_starts = std::move(starts);
   return batch_starts;
@@ -735,9 +733,10 @@ void ArrowFile::Lookup(ClientContext& context, ArrowFileLocalState& lstate,
       const auto batch_start = *(absl::c_upper_bound(starts, row) - 1);
       auto batch = std::make_shared<ArrowArrayWrapper>();
       if (!lstate.block_reader->GetNextBatch(&batch->arrow_array)) {
-        throw IOException(
-          "Arrow IPC file \"%s\" ended before a record batch its footer names",
-          GetFileName());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Arrow IPC file \"", GetFileName(),
+                  "\" ended before a record batch its footer names"));
       }
       found = LookupBatch(lstate, std::move(batch), batch_start, rows, i,
                           lstate.lookup_ends[b], survivors, chunk, found);

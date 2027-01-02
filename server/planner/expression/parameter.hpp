@@ -26,6 +26,9 @@ class BoundParameterExpression : public Expression {
 
   static std::unique_ptr<Expression> OfResult(const duckdb::Identifier& name,
                                               const LogicalType& type);
+  static bool IsUntyped(const Expression& expr);
+  static void TakeKnownType(Expression& expr);
+  static void TakeType(Expression& expr, const LogicalType& type);
 
  public:
   const duckdb::Identifier& Identifier() const { return identifier; }
@@ -39,20 +42,16 @@ class BoundParameterExpression : public Expression {
 
   bool IsScalar() const override { return true; }
   bool HasParameter() const override { return true; }
-  bool IsFoldable() const override { return false; }
 
   std::string ToString() const override {
     return absl::StrCat("$", identifier.GetIdentifierName());
   }
 
   bool Equals(const BaseExpression& other) const override;
-  using Expression::Hash;
+  void HashNode(absl::Hasher& hasher) const override;
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  hash_t NodeHash() const override;
 
  private:
   duckdb::Identifier identifier;

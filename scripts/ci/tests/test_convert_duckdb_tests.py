@@ -17,10 +17,10 @@ SQLLOGIC = Path("tests/sqllogic")
 
 LIBRARY_SETTINGS = [
     {"name": "threads", "type": "BIGINT", "scope": "global_local"},
-    {"name": "memory_limit", "type": "VARCHAR", "scope": "global"},
+    {"name": "allocator_background_threads", "type": "BOOLEAN", "scope": "global"},
 ]
 CORE_SETTINGS = [
-    {"name": "default_null_order", "type": "VARCHAR", "default_scope": "global"},
+    {"name": "default_null_order", "type": "VARCHAR", "default_scope": "local"},
     {"name": "explain_output", "type": "VARCHAR", "default_scope": "local"},
 ]
 MODULE_SETTINGS = [
@@ -814,7 +814,7 @@ SELECT * FROM db1.t
 def test_a_database_detached_and_attached_again_survives_a_restart(conv, tmp_path):
     out = convert_text(conv, tmp_path, REATTACH)
     assert sql_of(conv, out) == ["CREATE DATABASE db1;", "CREATE TABLE db1.public.t AS SELECT 42 AS i",
-                                 "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
+                                 "SET GLOBAL sdb_faults = 'shutdown_on_packet';", "SELECT 1;", "SELECT 1;",
                                  "SELECT * FROM db1.public.t"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "CREATE TABLE db1.main.t AS SELECT 42 AS i", "DETACH db1",
@@ -836,7 +836,7 @@ def test_after_a_restart_our_database_is_still_there(conv, tmp_path):
     out = convert_text(conv, tmp_path, "load __TEST_DIR__/main.db\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\n"
                                        "restart\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1\n\nquery I\n"
                                        "SELECT 1\n----\n1\n")
-    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
+    assert sql_of(conv, out) == ["CREATE DATABASE db1;", "SET GLOBAL sdb_faults = 'shutdown_on_packet';", "SELECT 1;",
                                  "SELECT 1;", "SELECT 1"]
     assert sql_of(conv, out, duck=True) == ["ATTACH '${__TEST_DIR__}/f.db' AS db1",
                                             "ATTACH '${__TEST_DIR__}/f.db' AS db1", "SELECT 1"]
@@ -1159,12 +1159,12 @@ def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(co
 
 
 @pytest.mark.parametrize("sql,converted", [
-    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
-    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
-    ("SET debug_force_external TO false", "SET sdb_faults = '-force_external'"),
-    ("RESET debug_force_external;", "SET sdb_faults = '-force_external';"),
-    ("SET debug_force_commit_failure=true;", "SET sdb_faults = 'catalog_append_fails';"),
-    ("SET debug_force_commit_failure=false;", "SET sdb_faults = '-catalog_append_fails';"),
+    ("SET debug_force_external=true", "SET GLOBAL sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET GLOBAL sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "SET GLOBAL sdb_faults = '-force_external'"),
+    ("RESET debug_force_external;", "SET GLOBAL sdb_faults = '-force_external';"),
+    ("SET debug_force_commit_failure=true;", "SET GLOBAL sdb_faults = 'catalog_append_fails';"),
+    ("SET debug_force_commit_failure=false;", "SET GLOBAL sdb_faults = '-catalog_append_fails';"),
 ])
 def test_a_forced_spill_or_failure_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
@@ -1267,16 +1267,15 @@ def test_a_reference_keeps_no_piece_of_the_machine_s_paths_either(conv, text, cu
 
 
 def test_server_wide_settings_are_the_global_ones_of_every_module(conv):
-    assert conv.server_wide(conv.SERENED) == {"all", "default_null_order", "memory_limit", "demo_global"}
+    assert conv.server_wide(conv.SERENED) == {"all", "allocator_background_threads", "demo_global"}
 
 
 @pytest.mark.parametrize("sql, isolated", [
-    ("SET default_null_order='nulls_first'", True),
-    ("SET memory_limit = '1GB'", True),
+    ("SET allocator_background_threads = true", True),
     ("PRAGMA demo_global=true", True),
-    ("SET GLOBAL explain_output='all'", True),
+    ("SET GLOBAL default_null_order='nulls_first'", True),
     ("RESET ALL", True),
-    ("SET SESSION default_null_order='nulls_first'", False),
+    ("SET default_null_order='nulls_first'", False),
     ("SET explain_output='all'", False),
     ("SET demo_session=true", False),
     ("SET threads=4", False),
@@ -1288,9 +1287,9 @@ def test_a_file_that_sets_a_server_wide_setting_runs_on_a_server_of_its_own(conv
     assert conv.convert_file(tmp_path, "x/setting.test").isolated == isolated
 
 
-@pytest.mark.parametrize("statement", ["${kind} ${name}='nulls_first'", "{kind} {name}='nulls_first'"])
+@pytest.mark.parametrize("statement", ["${kind} ${name}='all'", "{kind} {name}='all'"])
 def test_a_server_wide_setting_named_by_a_loop_runs_on_a_server_of_its_own(conv, tmp_path, statement):
-    out = convert_text(conv, tmp_path, "foreach kind PRAGMA SET\n\nforeach name explain_output default_null_order\n\n"
+    out = convert_text(conv, tmp_path, "foreach kind PRAGMA SET\n\nforeach name explain_output demo_global\n\n"
                                        f"statement ok\n{statement}\n\nendloop\n\nendloop\n")
     assert out.isolated
 

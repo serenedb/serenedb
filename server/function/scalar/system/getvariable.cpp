@@ -10,7 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/system/functions.hpp"
@@ -36,12 +37,8 @@ struct GetVariableBindData : FunctionData {
 
 std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
-  auto& arguments = input.GetArguments();
   auto& function = input.GetBoundFunction();
 
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
   auto variable_name = input.GetConstant(0);
   Value value;
   if (!variable_name.IsNull()) {
@@ -55,7 +52,8 @@ std::unique_ptr<Expression> BindGetVariableExpression(
   FunctionBindExpressionInput& input) {
   if (!input.bind_data) {
     // unknown type
-    throw InternalException("input.bind_data should be set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("input.bind_data should be set"));
   }
   auto& bind_data = downCast<GetVariableBindData>(*input.bind_data);
   // emit a constant expression

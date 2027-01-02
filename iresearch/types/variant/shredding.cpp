@@ -14,7 +14,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -22,116 +23,59 @@
 
 namespace duckdb {
 
-template<size_t SIZE>
-static void WriteShreddedPrimitive(UnifiedVariantVectorData& variant,
-                                   Vector& result, const SelectionVector& sel,
-                                   const SelectionVector& value_index_sel,
-                                   const SelectionVector& result_sel,
-                                   idx_t count) {
-  auto result_data = FlatVector::GetDataMutable(result);
-  for (idx_t i = 0; i < count; i++) {
-    auto row = sel[i];
-    auto result_row = result_sel[i];
-    auto value_index = value_index_sel[i];
-    D_ASSERT(variant.RowIsValid(row));
-
-    auto byte_offset = variant.GetByteOffset(row, value_index);
-    auto& data = variant.GetData(row);
-    auto value_ptr = data.GetData();
-    memcpy(result_data + SIZE * result_row, value_ptr + byte_offset, SIZE);
-  }
-}
-
-template<typename T>
-static void WriteShreddedDecimal(UnifiedVariantVectorData& variant,
-                                 Vector& result, const SelectionVector& sel,
-                                 const SelectionVector& value_index_sel,
-                                 const SelectionVector& result_sel,
-                                 idx_t count) {
-  auto result_data = FlatVector::GetDataMutable(result);
-  for (idx_t i = 0; i < count; i++) {
-    auto row = sel[i];
-    auto result_row = result_sel[i];
-    auto value_index = value_index_sel[i];
-    D_ASSERT(variant.RowIsValid(row) && variant.GetTypeId(row, value_index) ==
-                                          VariantLogicalType::DECIMAL);
-
-    auto decimal_data =
-      VariantUtils::DecodeDecimalData(variant, row, value_index);
-    D_ASSERT(decimal_data.width <= DecimalWidth<T>::max);
-    auto result_offset = sizeof(T) * result_row;
-    memcpy(result_data + result_offset, decimal_data.value_ptr, sizeof(T));
-  }
-}
-
-static void WriteShreddedString(UnifiedVariantVectorData& variant,
-                                Vector& result, const SelectionVector& sel,
-                                const SelectionVector& value_index_sel,
-                                const SelectionVector& result_sel,
-                                idx_t count) {
-  auto result_data = FlatVector::ScatterWriter<string_t>(result);
-  for (idx_t i = 0; i < count; i++) {
-    auto row = sel[i];
-    auto result_row = result_sel[i];
-    auto value_index = value_index_sel[i];
-    D_ASSERT(variant.RowIsValid(row) &&
-             TextVariantTypes::Contains(variant.GetTypeId(row, value_index)));
-
-    auto string_data =
-      VariantUtils::DecodeStringData(variant, row, value_index);
-    result_data[result_row] = string_data;
-  }
-}
-
-static void WriteShreddedBoolean(UnifiedVariantVectorData& variant,
-                                 Vector& result, const SelectionVector& sel,
-                                 const SelectionVector& value_index_sel,
-                                 const SelectionVector& result_sel,
-                                 idx_t count) {
-  auto result_data = FlatVector::ScatterWriter<bool>(result);
-  for (idx_t i = 0; i < count; i++) {
-    auto row = sel[i];
-    auto result_row = result_sel[i];
-    auto value_index = value_index_sel[i];
-    D_ASSERT(variant.RowIsValid(row));
-    auto type_id = variant.GetTypeId(row, value_index);
-    D_ASSERT(type_id == VariantLogicalType::BOOL_FALSE ||
-             type_id == VariantLogicalType::BOOL_TRUE);
-
-    result_data[result_row] = type_id == VariantLogicalType::BOOL_TRUE;
-  }
-}
-
 void VariantShredding::WriteTypedPrimitiveValues(
   UnifiedVariantVectorData& variant, Vector& result, const SelectionVector& sel,
   const SelectionVector& value_index_sel, const SelectionVector& result_sel,
   idx_t count) {
   auto& type = result.GetType();
   D_ASSERT(!type.IsNested());
+  const auto write_each = [&](auto&& write) IRS_FORCE_INLINE {
+    for (idx_t i = 0; i < count; i++) {
+      D_ASSERT(variant.RowIsValid(sel[i]));
+      write(PlainVariantNode(variant, sel[i], value_index_sel[i]),
+            result_sel[i]);
+    }
+  };
   const auto variant_type = VariantTypes::FromSQL(type.id());
   if (FixedVariantTypes::Contains(variant_type)) {
-    struct SizeAxis : irs::Axis<size_t{1}, 2, 4, 8, 16> {
-      static constexpr size_t Of(size_t size) noexcept { return size; }
-    };
-    irs::Resolve<SizeAxis>(
-      GetTypeIdSize(type.InternalType()), [&]<size_t SIZE> IRS_FORCE_INLINE {
-        WriteShreddedPrimitive<SIZE>(variant, result, sel, value_index_sel,
-                                     result_sel, count);
+    irs::Resolve<ValueSizeAxis>(
+      GetTypeIdSize(type.InternalType()), [&]<idx_t SIZE> IRS_FORCE_INLINE {
+        auto* const result_data = FlatVector::GetDataMutable(result);
+        write_each([&](PlainVariantNode value, idx_t result_row)
+                     IRS_FORCE_INLINE {
+                       std::memcpy(result_data + SIZE * result_row,
+                                   value.GetDataPointer(), SIZE);
+                     });
       });
   } else if (TextVariantTypes::Contains(variant_type)) {
-    WriteShreddedString(variant, result, sel, value_index_sel, result_sel,
-                        count);
+    auto result_data = FlatVector::ScatterWriter<string_t>(result);
+    write_each([&](PlainVariantNode value, idx_t result_row) IRS_FORCE_INLINE {
+      D_ASSERT(TextVariantTypes::Contains(value.GetTypeId()));
+      result_data[result_row] = value.GetString();
+    });
   } else if (type.id() == LogicalTypeId::DECIMAL) {
     irs::Resolve<DecimalTypes>(
       type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-        WriteShreddedDecimal<T>(variant, result, sel, value_index_sel,
-                                result_sel, count);
+        auto* const result_data = FlatVector::GetDataMutable(result);
+        write_each([&](PlainVariantNode value, idx_t result_row)
+                     IRS_FORCE_INLINE {
+                       const auto decimal = value.GetDecimal();
+                       D_ASSERT(decimal.width <= DecimalWidth<T>::max);
+                       std::memcpy(result_data + sizeof(T) * result_row,
+                                   decimal.value_ptr, sizeof(T));
+                     });
       });
   } else if (type.id() == LogicalTypeId::BOOLEAN) {
-    WriteShreddedBoolean(variant, result, sel, value_index_sel, result_sel,
-                         count);
+    auto result_data = FlatVector::ScatterWriter<bool>(result);
+    write_each([&](PlainVariantNode value, idx_t result_row) IRS_FORCE_INLINE {
+      const auto type_id = value.GetTypeId();
+      D_ASSERT(type_id == VariantLogicalType::BOOL_FALSE ||
+               type_id == VariantLogicalType::BOOL_TRUE);
+      result_data[result_row] = type_id == VariantLogicalType::BOOL_TRUE;
+    });
   } else {
-    throw InvalidInputException("Can't shred on type: %s", type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Can't shred on type: ", type.ToString()));
   }
 }
 
@@ -150,13 +94,12 @@ void VariantShredding::WriteTypedObjectValues(
   std::span nested_data(owned_nested_data.get(), count);
 
   for (idx_t i = 0; i < count; i++) {
-    auto row = sel[i];
     //! When we're shredding an object, the top-level struct of it should always
     //! be valid
     D_ASSERT(validity.RowIsValid(result_sel[i]));
-    auto value_index = value_index_sel[i];
-    D_ASSERT(variant.GetTypeId(row, value_index) == VariantLogicalType::OBJECT);
-    nested_data[i] = VariantUtils::DecodeNestedData(variant, row, value_index);
+    const PlainVariantNode object(variant, sel[i], value_index_sel[i]);
+    D_ASSERT(object.GetTypeId() == VariantLogicalType::OBJECT);
+    nested_data[i] = object.GetNestedData();
   }
 
   auto& shredded_types = StructType::GetChildTypes(type);
@@ -208,8 +151,9 @@ void VariantShredding::WriteTypedObjectValues(
             FlatVector::SetNull(*typed_value_vector, result_sel[i], true);
           }
           if (!untyped_value_vector) {
-            throw InternalException(
-              "Field is missing but untyped_value_index is not set");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Field is missing but untyped_value_index is not set"));
           }
           WriteMissingField(*untyped_value_vector, result_sel[i]);
           continue;
@@ -242,12 +186,11 @@ void VariantShredding::WriteTypedArrayValues(
   auto list_data = FlatVector::ScatterWriter<list_entry_t>(result);
   idx_t total_offset = 0;
   for (idx_t i = 0; i < count; i++) {
-    auto row = sel[i];
-    auto value_index = value_index_sel[i];
+    const PlainVariantNode array(variant, sel[i], value_index_sel[i]);
     auto result_row = result_sel[i];
 
-    D_ASSERT(variant.GetTypeId(row, value_index) == VariantLogicalType::ARRAY);
-    nested_data[i] = VariantUtils::DecodeNestedData(variant, row, value_index);
+    D_ASSERT(array.GetTypeId() == VariantLogicalType::ARRAY);
+    nested_data[i] = array.GetNestedData();
 
     list_entry_t list_entry;
     list_entry.length = nested_data[i].child_count;
@@ -311,6 +254,28 @@ void VariantShredding::WriteTypedValues(UnifiedVariantVectorData& variant,
   }
 }
 
+void VariantShredding::WriteTypedOrNull(
+  UnifiedVariantVectorData& variant, Vector& typed_value,
+  const VariantShreddingState& state,
+  optional_ptr<const SelectionVector> result_sel, idx_t count) {
+  if (state.count) {
+    WriteTypedValues(variant, typed_value, state.shredded_sel,
+                     state.values_index_sel, state.result_sel, state.count);
+  }
+  //! 'state.result_sel' is always a subset of 'result_sel', set the rows that
+  //! are not in it to NULL
+  idx_t shredded_count = 0;
+  for (idx_t i = 0; i < count; i++) {
+    const auto result_index = result_sel ? result_sel->get_index(i) : i;
+    if (shredded_count < state.count &&
+        state.result_sel[shredded_count] == result_index) {
+      shredded_count++;
+    } else {
+      FlatVector::SetNull(typed_value, result_index, true);
+    }
+  }
+}
+
 VariantShreddingState::VariantShreddingState(const LogicalType& type,
                                              idx_t total_count,
                                              VariantTypes::Set supported)
@@ -320,8 +285,9 @@ VariantShreddingState::VariantShreddingState(const LogicalType& type,
     values_index_sel(total_count),
     result_sel(total_count) {
   if (!variant_types && type.id() != LogicalTypeId::ANY) {
-    throw BinderException("Type '%s' can't be translated to a VARIANT type",
-                          type.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("Type '", type.ToString(),
+                            "' can't be translated to a VARIANT type"));
   }
   if (type.id() == LogicalTypeId::STRUCT) {
     const auto& children = StructType::GetChildTypes(type);
@@ -332,20 +298,11 @@ VariantShreddingState::VariantShreddingState(const LogicalType& type,
   }
 }
 
-bool VariantShreddingState::ValueIsShredded(UnifiedVariantVectorData& variant,
-                                            idx_t row, uint32_t values_index) {
-  auto type_id = variant.GetTypeId(row, values_index);
-  if (!(variant_types & VariantTypes::SetOf(type_id))) {
-    return false;
-  }
-  if (type_id == VariantLogicalType::DECIMAL) {
-    const auto decimal_data =
-      VariantUtils::DecodeDecimalData(variant, row, values_index);
-    return type.InternalType() == decimal_data.GetPhysicalType() &&
-           decimal_data.scale == DecimalType::GetScale(type) &&
-           decimal_data.width <= DecimalType::GetWidth(type);
-  }
-  return true;
+bool VariantShreddingState::DecimalIsShredded(
+  VariantDecimalData decimal) const {
+  return type.InternalType() == decimal.GetPhysicalType() &&
+         decimal.scale == DecimalType::GetScale(type) &&
+         decimal.width <= DecimalType::GetWidth(type);
 }
 
 void VariantShreddingState::SetShredded(uint32_t row, uint32_t values_index,

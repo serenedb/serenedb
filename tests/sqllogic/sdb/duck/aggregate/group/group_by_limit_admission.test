@@ -72,7 +72,7 @@ SELECT count(*) FROM (SELECT DISTINCT g FROM t LIMIT 7)
 7
 
 query
-SELECT count(DISTINCT g) FROM (SELECT DISTINCT g FROM t LIMIT 2048)
+SELECT count(DISTINCT -g) FROM (SELECT DISTINCT g FROM t LIMIT 2048)
 ----
 1000
 
@@ -632,3 +632,25 @@ query
 EXPLAIN SELECT s, t, avg(v) FROM averaged GROUP BY s, t ORDER BY s, avg(v) LIMIT 10
 ----
 physical_plan	<!REGEX>:.*Group Limit.*
+
+statement ok
+CREATE TABLE iterated AS SELECT range // 20000 AS p, range % 4000 AS k, 'key_' || (range % 4000) AS s FROM range(245760)
+
+statement ok
+SET threads = 4
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side'
+
+query II
+WITH RECURSIVE steps(n, k, c) AS (SELECT 0, NULL::BIGINT, 0::BIGINT UNION ALL (SELECT steps.n + 1, iterated.k, count(*) FROM iterated JOIN (SELECT DISTINCT n FROM steps WHERE n < 10) steps ON iterated.p = steps.n GROUP BY steps.n, iterated.k LIMIT 100000)) SELECT count(*), sum(c) FROM steps
+----
+40001	200000
+
+query II
+WITH RECURSIVE steps(n, s, c) AS (SELECT 0, NULL::VARCHAR, 0::BIGINT UNION ALL (SELECT steps.n + 1, iterated.s, count(*) FROM iterated JOIN (SELECT DISTINCT n FROM steps WHERE n < 10) steps ON iterated.p = steps.n GROUP BY steps.n, iterated.s LIMIT 100000)) SELECT count(*), sum(c) FROM steps
+----
+40001	200000
+
+statement ok
+RESET disabled_optimizers

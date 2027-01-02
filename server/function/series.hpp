@@ -29,7 +29,8 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
@@ -158,14 +159,18 @@ void CheckSeriesEnds(STEP& add, typename STEP::Type value,
       continue;
     }
     if (!end.Reached(value) && add(value, step) == value) {
-      throw InvalidInputException(
-        "a step of %s does not advance the range from %s%s",
-        Interval::ToString(step), Timestamp::ToString(timestamp_t(value)),
-        std::is_same_v<typename STEP::Type, timestamp_tz_t> ? "+00" : "");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "a step of ", Interval::ToString(step),
+          " does not advance the range from ",
+          Timestamp::ToString(timestamp_t(value)),
+          std::is_same_v<typename STEP::Type, timestamp_tz_t> ? "+00" : ""));
     }
     if (length > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Lists larger than 2^32 elements are not supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Lists larger than 2^32 elements are not supported"));
     }
     state.InterruptCheck();
   }

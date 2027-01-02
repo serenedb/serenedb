@@ -67,6 +67,7 @@ class Time {
                       int32_t& out_sec, int32_t& out_micros);
 
   static std::string ConversionError(std::string_view str);
+  static int ConversionErrcode(std::string_view str);
 
   static dtime_t FromTimeMs(int64_t time_ms);
   static dtime_t FromTimeNs(int64_t time_ns);

@@ -6,7 +6,7 @@
 control substitution on
 
 statement ok
-SET sdb_faults = 'integer_literal_keeps_spelling';
+SET GLOBAL sdb_faults = 'integer_literal_keeps_spelling';
 
 
 statement ok
@@ -27,7 +27,7 @@ CREATE TABLE spelled_t (i INTEGER DEFAULT 1_000, j BIGINT DEFAULT 1_000_000_000_
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query
@@ -45,7 +45,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

@@ -52,6 +52,9 @@ on:
       precompiled_headers:
         description: "A line for every list of precompiled headers that should change"
         value: ${{ jobs.build.outputs.precompiled_headers }}
+      clang_tidy:
+        description: "A line for everything clang-tidy finds on the C++ lines the branch changes"
+        value: ${{ jobs.build.outputs.clang_tidy }}
 
 jobs:
   build:
@@ -66,6 +69,20 @@ jobs:
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit
+
+  clang-tidy:
+    name: clang-tidy
+    needs: build
+    if: needs.build.outputs.clang_tidy != ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Findings on the changed lines
+        env:
+          FINDINGS: ${{ needs.build.outputs.clang_tidy }}
+        run: |
+          echo "$FINDINGS"
+          exit 1
 
   test:
     needs: build

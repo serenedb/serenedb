@@ -12,7 +12,8 @@
 #include "server/formats/arrow/writer/to_arrow_ipc.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/execution/operator.hpp"
@@ -73,7 +74,8 @@ std::unique_ptr<FunctionData> ToArrowIPCFunction::Bind(
   optional_ptr<const Value> level;
   for (auto& kv : input.named_parameters) {
     if (kv.second.IsNull()) {
-      throw BinderException("Cannot use NULL as function argument");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Cannot use NULL as function argument"));
     }
     if (kv.first == "compression") {
       compression = &kv.second;

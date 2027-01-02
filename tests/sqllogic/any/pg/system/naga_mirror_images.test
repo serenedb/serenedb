@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE mirror_image (hero text PRIMARY KEY);
+
+let old_table
+SELECT 'mirror_image'::regclass::oid::text;
+
+let old_index
+SELECT 'mirror_image_pkey'::regclass::oid::text;
+
+statement ok
+DROP TABLE mirror_image;
+
+statement ok
+CREATE TEMP TABLE mirror_image (hero text, duration int);
+
+let new_table
+SELECT 'mirror_image'::regclass::oid::text;
+
+connection siren
+statement ok
+CREATE TEMP TABLE mirror_image (mana int);
+
+connection siren
+query
+SELECT relname, relnatts, pg_is_other_temp_schema(relnamespace) AS other, pg_table_is_visible(oid) AS visible
+FROM pg_class
+WHERE oid IN (${old_table}::oid, ${old_index}::oid, ${new_table}::oid, 'mirror_image'::regclass::oid)
+ORDER BY other;
+----
+relname	relnatts	other	visible
+mirror_image	1	f	t
+mirror_image	2	t	f
+
+connection siren
+query
+SELECT attname, attnum FROM pg_attribute
+WHERE attrelid IN (${old_table}::oid, ${old_index}::oid, ${new_table}::oid) AND attnum > 0
+ORDER BY attnum;
+----
+attname	attnum
+hero	1
+duration	2

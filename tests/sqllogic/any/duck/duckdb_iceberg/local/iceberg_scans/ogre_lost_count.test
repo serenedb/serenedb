@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES ('Ogre', 2), ('Pudge', 0), ('Riki', 1)) AS draft(hero, kills))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE picks = getvariable('draft') -> 'snapshots' -> 0;
+
+foreach missing added_rows_count existing_rows_count
+
+statement ok
+COPY (
+    SELECT manifest_path, manifest_length, partition_spec_id, content, sequence_number, min_sequence_number,
+           added_snapshot_id, added_files_count, existing_files_count, deleted_files_count,
+           CASE WHEN '${missing}' <> 'added_rows_count' THEN added_rows_count END AS added_rows_count,
+           CASE WHEN '${missing}' <> 'existing_rows_count' THEN existing_rows_count END AS existing_rows_count
+    FROM read_avro(getvariable('picks') ->> 'manifest-list')
+) TO '${__TEST_DIR__}/${missing}.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503,
+               added_files_count: 504, existing_files_count: 505, deleted_files_count: 506,
+               added_rows_count: 512, existing_rows_count: 513});
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('draft'), json_object('snapshots', json_array(
+        json_merge_patch(getvariable('picks'), '{"manifest-list":"${__TEST_DIR__}/${missing}.avro"}')
+    )))::VARCHAR)
+) TO '${__TEST_DIR__}/${missing}.metadata.json' (FORMAT blob);
+
+query
+SELECT count(*) AS heroes FROM iceberg_scan('${__TEST_DIR__}/${missing}.metadata.json');
+----
+heroes
+3
+
+query
+SELECT hero, kills FROM iceberg_scan('${__TEST_DIR__}/${missing}.metadata.json')
+WHERE kills > 0 ORDER BY kills DESC;
+----
+hero	kills
+Ogre	2
+Riki	1
+
+endloop

@@ -48,7 +48,9 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
@@ -73,6 +75,7 @@ constexpr uint64_t kDrainLimit = 64 * 1024;
 constexpr uint32_t kThrottleExtraRetries = 5;
 constexpr std::chrono::milliseconds kThrottleMaxWait{10000};
 constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
+constexpr auto kSettleTime = std::chrono::seconds{3};
 
 struct Url {
   bool tls = false;
@@ -91,62 +94,21 @@ bool SplitsRequestLine(char c) {
 }
 
 bool ParseUrl(std::string_view url, Url& out) {
-  const auto scheme_end = url.find("://");
-  if (scheme_end == std::string_view::npos) {
+  const auto parts = url::Split(url.substr(0, url.find('#')));
+  const auto host = url::SplitHost(parts.authority);
+  out.tls = absl::EqualsIgnoreCase(parts.scheme, "https");
+  if ((!out.tls && !absl::EqualsIgnoreCase(parts.scheme, "http")) ||
+      absl::c_any_of(parts.authority, SplitsRequestLine) || !host ||
+      host->name.empty()) {
     return false;
   }
-  out.scheme = url.substr(0, scheme_end);
-  if (absl::EqualsIgnoreCase(out.scheme, "https")) {
-    out.tls = true;
-  } else if (absl::EqualsIgnoreCase(out.scheme, "http")) {
-    out.tls = false;
-  } else {
-    return false;
-  }
-  url.remove_prefix(scheme_end + 3);
-  const auto authority_end = url.find_first_of("/?#");
-  out.authority = url.substr(0, authority_end);
-  out.target = authority_end == std::string_view::npos
-                 ? std::string_view{}
-                 : url.substr(authority_end);
-  out.target = out.target.substr(0, out.target.find('#'));
-  if (const auto at = out.authority.rfind('@'); at != std::string_view::npos) {
-    out.authority.remove_prefix(at + 1);
-  }
-  if (absl::c_any_of(out.authority, SplitsRequestLine)) {
-    return false;
-  }
-  auto host = out.authority;
-  std::string_view port;
-  if (host.starts_with('[')) {
-    const auto close = host.find(']');
-    if (close == std::string_view::npos ||
-        (close + 1 < host.size() && host[close + 1] != ':')) {
-      return false;
-    }
-    if (close + 1 < host.size()) {
-      port = host.substr(close + 2);
-    }
-    host = host.substr(1, close - 1);
-  } else if (const auto colon = host.rfind(':');
-             colon != std::string_view::npos) {
-    port = host.substr(colon + 1);
-    host = host.substr(0, colon);
-  }
-  if (host.empty()) {
-    return false;
-  }
-  out.host = host;
-  if (port.empty()) {
-    out.port = out.tls ? 443 : 80;
-    return true;
-  }
-  const auto parsed = ParsePort(port);
-  if (!parsed) {
-    return false;
-  }
-  out.port = *parsed;
-  return true;
+  out.scheme = parts.scheme;
+  out.authority = parts.authority;
+  out.host = host->name;
+  out.target = parts.target;
+  const auto port = host->port.value_or("");
+  out.port = !port.empty() ? ParsePort(port).value_or(0) : out.tls ? 443 : 80;
+  return out.port != 0;
 }
 
 std::string ResolveLocation(std::string_view base, const Url& url,
@@ -223,6 +185,40 @@ bool Secret(std::string_view name) noexcept {
   });
 }
 
+void LogConnection(const Options& options, std::string_view type,
+                   const Url& url) {
+  if (options.logger) {
+    DUCKDB_LOG_INTERNAL(
+      options.logger, duckdb::HTTPFSInfoLogType::NAME,
+      duckdb::HTTPFSInfoLogType::LEVEL,
+      absl::StrCat(R"({"type":")", type, R"(","host":")", url.scheme, "://",
+                   url.authority, R"("})"));
+  }
+}
+
+bool SameOrigin(const Url& lhs, std::string_view next) {
+  Url rhs;
+  return ParseUrl(next, rhs) && lhs.tls == rhs.tls && lhs.port == rhs.port &&
+         absl::EqualsIgnoreCase(lhs.host, rhs.host);
+}
+
+std::optional<std::string_view> FindHeader(
+  std::span<const std::pair<std::string, std::string>> headers,
+  std::string_view name) noexcept {
+  for (const auto& [key, value] : headers) {
+    if (absl::EqualsIgnoreCase(key, name)) {
+      return value;
+    }
+  }
+  return std::nullopt;
+}
+
+Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
+  return timeout.count() == 0 ? Clock::duration::max() : timeout;
+}
+
+}  // namespace
+
 std::string RedactUrl(std::string_view url) {
   static constexpr std::string_view kSecrets[] = {
     "sig",
@@ -231,6 +227,7 @@ std::string RedactUrl(std::string_view url) {
     "X-Amz-Security-Token",
     "X-Goog-Signature",
     "X-Goog-Credential",
+    "WebIdentityToken",
   };
   const auto question = url.find('?');
   if (question == std::string_view::npos) {
@@ -260,21 +257,9 @@ std::string RedactUrl(std::string_view url) {
   return result;
 }
 
-void LogConnection(const Options& options, std::string_view type,
-                   const Url& url) {
-  if (options.logger) {
-    DUCKDB_LOG_INTERNAL(
-      options.logger, duckdb::HTTPFSInfoLogType::NAME,
-      duckdb::HTTPFSInfoLogType::LEVEL,
-      absl::StrCat(R"({"type":")", type, R"(","host":")", url.scheme, "://",
-                   url.authority, R"("})"));
-  }
-}
-
-bool SameOrigin(const Url& lhs, std::string_view next) {
-  Url rhs;
-  return ParseUrl(next, rhs) && lhs.tls == rhs.tls && lhs.port == rhs.port &&
-         absl::EqualsIgnoreCase(lhs.host, rhs.host);
+std::string BasicCredentials(std::string_view user, std::string_view password) {
+  return absl::StrCat("Basic ",
+                      absl::Base64Escape(absl::StrCat(user, ":", password)));
 }
 
 bool IsRetryable(uint16_t status) noexcept {
@@ -292,26 +277,14 @@ bool IsRetryable(uint16_t status) noexcept {
   }
 }
 
-std::optional<std::string_view> FindHeader(
-  std::span<const std::pair<std::string, std::string>> headers,
-  std::string_view name) noexcept {
-  for (const auto& [key, value] : headers) {
-    if (absl::EqualsIgnoreCase(key, name)) {
-      return value;
-    }
-  }
-  return std::nullopt;
+std::optional<absl::Duration> RetryAfter(std::string_view seconds) noexcept {
+  uint32_t count = 0;
+  return absl::SimpleAtoi(seconds, &count) ? std::optional{absl::Seconds(count)}
+                                           : std::nullopt;
 }
 
-Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
-  return timeout.count() == 0 ? Clock::duration::max() : timeout;
-}
-
-}  // namespace
-
-std::string BasicCredentials(std::string_view user, std::string_view password) {
-  return absl::StrCat("Basic ",
-                      absl::Base64Escape(absl::StrCat(user, ":", password)));
+bool IsRefusal(const pg::SqlErrorData& error) noexcept {
+  return error.http_status != 0 && !IsRetryable(error.http_status);
 }
 
 bool SecureUrl(std::string_view url) {
@@ -365,11 +338,11 @@ std::chrono::milliseconds RetryBudget::Delay(bool throttled,
              absl::ToDoubleMilliseconds(kLongestTimeout));
   std::chrono::milliseconds sleep{static_cast<int64_t>(wait)};
   if (throttled) {
-    sleep = std::min(sleep, kThrottleMaxWait);
-    if (uint64_t seconds = 0; absl::SimpleAtoi(retry_after, &seconds)) {
-      sleep = std::max(sleep, std::chrono::milliseconds{std::min<uint64_t>(
-                                seconds * 1000, kThrottleMaxWait.count())});
-    }
+    sleep = std::min(
+      std::max(sleep,
+               absl::ToChronoMilliseconds(
+                 RetryAfter(retry_after).value_or(absl::ZeroDuration()))),
+      kThrottleMaxWait);
     duckdb::RandomEngine random;
     sleep -=
       std::chrono::milliseconds{random.NextRandomInteger64() %
@@ -1041,7 +1014,7 @@ bool Exchange::Attempt() {
   for (uint32_t redirects = 0;; ++redirects) {
     Url url;
     if (!ParseUrl(_url, url)) {
-      _result.error = absl::StrCat("URL rejected: ", _url);
+      _result.error = absl::StrCat("URL rejected: ", RedactUrl(_url));
       _result.unsent = true;
       return false;
     }
@@ -1083,7 +1056,8 @@ bool Exchange::Attempt() {
           ? Clock::time_point::max()
           : Clock::now() + _options.timeout +
               std::chrono::seconds{_request.expected_bytes /
-                                   kMinBytesPerSecond});
+                                   kMinBytesPerSecond},
+        _request.settles ? kSettleTime : Clock::duration::zero());
       connection.WriteHead(url, _method, _request.headers, _body_size, _options,
                            _foreign);
       auto& pieces = connection.stream.Outgoing();
@@ -1451,7 +1425,8 @@ Response Fetch(const Request& request, const Options& options) {
   auto result = Send(request, options, sink);
   const bool may_have_acted = request.once && !result.unsent;
   if (result.interrupted && !may_have_acted) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
   response.status = result.status;
   response.unsent = result.unsent;

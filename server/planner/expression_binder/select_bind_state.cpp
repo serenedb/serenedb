@@ -14,7 +14,9 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/table_binding.hpp"
@@ -109,10 +111,12 @@ std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 
 void SelectBindState::ReferenceAlias(idx_t index) {
   if (volatile_expressions.find(index) != volatile_expressions.end()) {
-    throw BinderException(
-      "Alias %s referenced - but the expression has side "
-      "effects. This is not yet supported.",
-      original_expressions[index]->GetAlias());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Alias ",
+                            SQLQuotedIdentifier::ToString(
+                              original_expressions[index]->GetAlias()),
+                            " referenced - but the expression has side "
+                            "effects. This is not yet supported."));
   }
   referenced_aliases.insert(index);
 }
@@ -120,10 +124,12 @@ void SelectBindState::ReferenceAlias(idx_t index) {
 void SelectBindState::SetExpressionIsVolatile(idx_t index) {
   // check if this expression has been referenced before
   if (referenced_aliases.find(index) != referenced_aliases.end()) {
-    throw BinderException(
-      "Alias %s referenced - but the expression has side "
-      "effects. This is not yet supported.",
-      original_expressions[index]->GetAlias());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Alias ",
+                            SQLQuotedIdentifier::ToString(
+                              original_expressions[index]->GetAlias()),
+                            " referenced - but the expression has side "
+                            "effects. This is not yet supported."));
   }
   volatile_expressions.insert(index);
 }

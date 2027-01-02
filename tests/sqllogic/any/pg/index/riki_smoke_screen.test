@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE heroes(id INT PRIMARY KEY, hero TEXT, invisible BOOLEAN);
+
+onlyif serenedb
+statement ok
+CREATE INDEX smoke_screen ON heroes USING inverted(id, hero, invisible);
+
+onlyif postgres
+statement ok
+CREATE VIEW smoke_screen AS SELECT * FROM heroes;
+
+statement ok
+INSERT INTO heroes VALUES (1, 'Riki', true);
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM smoke_screen WHERE invisible = false OR invisible = true;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: smoke_screen; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: invisible(bool); Values: false}
+      Terms {Field: invisible(bool); Values: true}
+
+statement ok
+INSERT INTO heroes VALUES (2, 'Dust buyer', false), (3, 'My support', NULL);
+
+query
+SELECT hero FROM smoke_screen
+WHERE invisible = false OR invisible = true
+ORDER BY hero;
+----
+hero
+Dust buyer
+Riki
+
+query
+SELECT hero FROM smoke_screen
+WHERE invisible IS DISTINCT FROM true
+ORDER BY hero;
+----
+hero
+Dust buyer
+My support

@@ -19,7 +19,8 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/remote/iceberg/metadata/avro_codec.hpp"
@@ -31,15 +32,13 @@ namespace duckdb {
 std::map<idx_t, LogicalType> IcebergDataFile::GetFieldIdToTypeMapping(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata,
-  const irs::containers::FlatHashSet<int32_t>& partition_spec_ids) {
-  D_ASSERT(!partition_spec_ids.empty());
-  auto& partition_specs = metadata.GetPartitionSpecs();
+  std::span<const IcebergPartitionSpec* const> partition_specs) {
+  D_ASSERT(!partition_specs.empty());
   auto& schema = metadata.GetSchemaFromId(snapshot_info.schema_id);
 
   std::map<idx_t, LogicalType> partition_field_id_to_type;
-  for (auto& spec_id : partition_spec_ids) {
-    auto& partition_spec = partition_specs.at(spec_id);
-    auto& fields = partition_spec.GetFields();
+  for (const auto* partition_spec : partition_specs) {
+    auto& fields = partition_spec->GetFields();
 
     for (auto& field : fields) {
       auto type = IcebergPartitionConstants::GetType(field.source_id, schema,
@@ -63,8 +62,9 @@ static const IcebergPartitionSpecField& FindPartitionField(
       }
     }
   }
-  throw InvalidConfigurationException(
-    "Partition field_id %llu not found in any partition spec", field_id);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Partition field_id ", field_id,
+                          " not found in any partition spec"));
 }
 
 std::vector<IcebergTypedPartitionField> IcebergDataFile::GetPartitionFields(
@@ -109,13 +109,13 @@ sequence_number_t IcebergManifestEntry::GetSequenceNumber(
   const IcebergManifestFile& manifest_file) const {
   if (!sequence_number) {
     if (status != IcebergManifestEntryStatusType::ADDED) {
-      throw InvalidConfigurationException(
-        "'manifest_entry.sequence_number' is only allowed to be NULL for ADDED "
-        "entries");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("'manifest_entry.sequence_number' is only "
+                              "allowed to be NULL for ADDED entries"));
     }
     if (!manifest_file.sequence_number) {
-      throw InvalidConfigurationException(
-        "'manifest_file.sequence_number' is not set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("'manifest_file.sequence_number' is not set"));
     }
     return *manifest_file.sequence_number;
   }
@@ -170,9 +170,10 @@ void WritePartitionValue(Vector& vector, idx_t row_idx, const Value& value) {
   auto cast_value =
     value.DefaultTryCastAs(vector.GetType(), &error_message, true);
   if (!cast_value) {
-    throw InvalidInputException("Could not cast partition value %s to %s",
-                                value.type().ToString(),
-                                vector.GetType().ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not cast partition value ", value.type().ToString(),
+              " to ", vector.GetType().ToString()));
   }
   vector.SetValue(row_idx, *cast_value);
 }
@@ -230,9 +231,9 @@ idx_t WriteToFile(const IcebergTableMetadata& table_metadata,
                   ClientContext& context) {
   auto& manifest_file = manifest_entry.file;
   if (!manifest_entry.manifest_metadata) {
-    throw InternalException(
-      "Manifest entry for '%s' is missing typed manifest metadata",
-      manifest_file.manifest_path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Manifest entry for '", manifest_file.manifest_path,
+                            "' is missing typed manifest metadata"));
   }
   const auto& metadata = *manifest_entry.manifest_metadata;
   const auto version = metadata.format_version;

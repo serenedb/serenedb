@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "server/parser/options.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/peg/matcher/matcher.hpp"
@@ -19,11 +18,11 @@
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/simplified_token.hpp"
 #include "server/parser/sql_statement.hpp"
+#include "server/parser/token_iterator.hpp"
 
 namespace duckdb {
 
 class ClientContext;
-class TokenIterator;
 
 enum class QueryCompleteness : uint8_t {
   Complete,
@@ -61,6 +60,8 @@ class Parser {
 
   QueryCompleteness CheckCompleteness(std::string_view query);
 
+  static TokenIterator Tokenize(std::string_view query,
+                                std::vector<MatcherToken>& tokens);
   //! Tokenize a query, returning the raw tokens together with their locations
   static std::vector<SimplifiedToken> Tokenize(std::string_view query);
 
@@ -73,7 +74,7 @@ class Parser {
   //! Parses a list of expressions (i.e. the list found in a SELECT clause)
   std::vector<std::unique_ptr<ParsedExpression>> ParseExpressionList(
     std::string_view select_list);
-  //! Parses exactly one expression, throwing an InternalException otherwise
+  //! Parses exactly one expression, throwing irs::InternalError otherwise
   std::unique_ptr<ParsedExpression> ParseSingleExpression(
     std::string_view expression);
   //! Parses a single SELECT statement into its node

@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <optional>
 #include <span>
 
@@ -44,26 +43,28 @@ class ExactScanner {
 
   ExactScanner(const ExactVectorQuery& query, const QueryBuilder* prefilter,
                bool admits_missing)
-    : _reader{query.Column(), query.Columns(),
-              static_cast<uint32_t>(query.Column().ArraySize())},
-      _threshold{query.Threshold()},
+    : _threshold{query.Threshold()},
       _entries{query.Entries()},
       _inclusive{query.Inclusive()},
       _keep_missing{admits_missing && !_threshold} {
-    if (_entries) {
-      _reader.SetMaxSim(query.Query(), *_entries);
-    } else {
-      _reader.SetQuery(query.Query(), query.Metric());
+    const auto* column = query.Column();
+    if (column) {
+      _reader.emplace(*column, query.Columns(),
+                      static_cast<uint32_t>(column->ArraySize()));
+      if (_entries) {
+        _reader->SetMaxSim(query.Query(), *_entries);
+      } else {
+        _reader->SetQuery(query.Query(), query.Metric());
+      }
     }
-    _last = query.Segment().Docs();
+    _last = column || _keep_missing ? query.Segment().Docs() : doc_limits::kMin;
     _doc = _last;
     _end = _last;
     if (prefilter) {
       _matches = docs::MakeRoot(*prefilter, {});
     }
-    if (const auto& column = query.Column();
-        !_entries && MayHaveNullRows(column)) {
-      _validity.emplace(query.Columns(), column);
+    if (column && !_entries && MayHaveNullRows(*column)) {
+      _validity.emplace(query.Columns(), *column);
     }
   }
 
@@ -145,8 +146,12 @@ class ExactScanner {
   }
 
   void Distances(std::span<const doc_id_t> docs, score_t* dists) {
+    if (!_reader) {
+      std::fill_n(dists, docs.size(), kMissingDistance);
+      return;
+    }
     if (!_validity || !_keep_missing) {
-      _reader.ComputeDistances(docs, {dists, docs.size()});
+      _reader->ComputeDistances(docs, {dists, docs.size()});
       return;
     }
     auto& present = _validity->present;
@@ -160,12 +165,12 @@ class ExactScanner {
       }
     }
     if (count == docs.size()) {
-      _reader.ComputeDistances(docs, {dists, docs.size()});
+      _reader->ComputeDistances(docs, {dists, docs.size()});
       return;
     }
-    _reader.ComputeDistances({present.docs.data(), count},
-                             {present.dists.data(), count});
-    std::fill_n(dists, docs.size(), std::numeric_limits<score_t>::quiet_NaN());
+    _reader->ComputeDistances({present.docs.data(), count},
+                              {present.dists.data(), count});
+    std::fill_n(dists, docs.size(), kMissingDistance);
     for (uint32_t i = 0; i < count; ++i) {
       dists[present.slots[i]] = present.dists[i];
     }
@@ -210,7 +215,7 @@ class ExactScanner {
     return n;
   }
 
-  RawVectorReader _reader;
+  std::optional<RawVectorReader> _reader;
   docs::Root::ptr _matches;
   SlackBuf<doc_id_t, kWindowDocs, doc_limits::kDocsSlack> _window;
   uint32_t _at = 0;

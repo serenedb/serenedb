@@ -16,9 +16,12 @@
 
 #include <utility>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 
 namespace duckdb {
@@ -79,16 +82,18 @@ child_list_t<LogicalType> IcebergScanTaskCodec::Columns(
 IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
   const Value& descriptor) {
   if (descriptor.IsNull() || descriptor.type() != DeleteFileType()) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks requires non-NULL delete descriptors of the "
-      "scan-plan type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("iceberg_scan_tasks requires non-NULL delete "
+                            "descriptors of the scan-plan type"));
   }
   auto& values = StructValue::GetChildren(descriptor);
   for (idx_t i = 0; i < 6; i++) {
     if (values[i].IsNull()) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks delete descriptor %s cannot be NULL",
-        StructType::GetChildName(descriptor.type(), i));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("iceberg_scan_tasks delete descriptor ",
+                              SQLQuotedIdentifier::ToString(
+                                StructType::GetChildName(descriptor.type(), i)),
+                              " cannot be NULL"));
     }
   }
   IcebergDeleteFile file;
@@ -96,17 +101,18 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
   file.file_format = StringValue::Get(values[1]);
   auto content = IntegerValue::Get(values[2]);
   if (content != 1 && content != 2) {
-    throw InvalidInputException("iceberg_scan_tasks invalid delete content %d",
-                                content);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("iceberg_scan_tasks invalid delete content ", content));
   }
   file.content = static_cast<IcebergManifestEntryContentType>(content);
   file.file_size_in_bytes = BigIntValue::Get(values[3]);
   file.record_count = BigIntValue::Get(values[4]);
   if (file.file_path.empty() || file.file_size_in_bytes < 0 ||
       file.record_count < 0) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks delete file requires a path and nonnegative size and "
-      "record count");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("iceberg_scan_tasks delete file requires a path "
+                            "and nonnegative size and record count"));
   }
   irs::containers::FlatHashSet<int32_t> ids;
   irs::containers::ReserveMore(file.equality_ids,
@@ -114,15 +120,16 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
   for (auto& id : ListValue::GetChildren(values[5])) {
     if (id.IsNull() || IntegerValue::Get(id) <= 0 ||
         !ids.insert(IntegerValue::Get(id)).second) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks equality_ids must contain distinct positive field "
-        "IDs");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("iceberg_scan_tasks equality_ids must contain "
+                              "distinct positive field IDs"));
     }
     file.equality_ids.push_back(IntegerValue::Get(id));
   }
   if (content == 2 && file.equality_ids.empty()) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks equality delete requires equality_ids");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("iceberg_scan_tasks equality delete requires equality_ids"));
   }
   if (!values[6].IsNull()) {
     file.referenced_data_file = StringValue::Get(values[6]);
@@ -141,12 +148,15 @@ IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
         *file.content_offset > file.file_size_in_bytes ||
         *file.content_size_in_bytes >
           file.file_size_in_bytes - *file.content_offset) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks invalid Puffin deletion-vector descriptor");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "iceberg_scan_tasks invalid Puffin deletion-vector descriptor"));
     }
   } else if (!absl::EqualsIgnoreCase(file.file_format, "parquet")) {
-    throw NotImplementedException("File format '%s' not supported for deletes",
-                                  file.file_format);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("File format '", file.file_format,
+                            "' not supported for deletes"));
   }
   return file;
 }
@@ -159,9 +169,10 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
   irs::containers::FlatHashMap<std::string_view, idx_t> indexes;
   for (idx_t i = 0; i < fields.size(); i++) {
     if (!indexes.emplace(fields[i].first.GetIdentifierName(), i).second) {
-      throw BinderException(
-        "iceberg_scan_tasks input contains duplicate column %s",
-        fields[i].first);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG("iceberg_scan_tasks input contains duplicate column ",
+                SQLQuotedIdentifier::ToString(fields[i].first)));
     }
   }
   auto expected = Columns(LogicalType::STRUCT({}), LogicalType::STRUCT({}));
@@ -172,20 +183,22 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
         result.columns.push_back(DConstants::INVALID_INDEX);
         continue;
       }
-      throw BinderException(
-        "iceberg_scan_tasks missing required input column '%s'",
-        expected[i].first.GetIdentifierName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("iceberg_scan_tasks missing required input column '",
+                expected[i].first.GetIdentifierName(), "'"));
     }
     auto& type = fields[entry->second].second;
     bool valid = i == PARTITION_CONSTANTS || i == SCHEMA
                    ? type.id() == LogicalTypeId::STRUCT
                    : type == expected[i].second;
     if (!valid) {
-      throw BinderException(
-        "iceberg_scan_tasks input column '%s' has unexpected type %s (expected "
-        "%s)",
-        expected[i].first.GetIdentifierName(), type.ToString(),
-        expected[i].second.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("iceberg_scan_tasks input column '",
+                expected[i].first.GetIdentifierName(), "' has unexpected type ",
+                type.ToString(), " (expected ", expected[i].second.ToString(),
+                ")"));
     }
     result.columns.push_back(entry->second);
   }
@@ -199,8 +212,9 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
     types.push_back(column.second);
   }
   if (types.empty()) {
-    throw BinderException(
-      "iceberg_scan_tasks schema must contain at least one column");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("iceberg_scan_tasks schema must contain at least one column"));
   }
   auto& partition_type = fields[result.columns[PARTITION_CONSTANTS]].second;
   irs::containers::FlatHashSet<int32_t> field_ids;
@@ -210,9 +224,9 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
     auto id = Value(field.first).DefaultTryCastAs(LogicalType::INTEGER);
     if (!id || IntegerValue::Get(*id) <= 0 ||
         !field_ids.insert(IntegerValue::Get(*id)).second) {
-      throw BinderException(
-        "iceberg_scan_tasks partition constant names must be distinct positive "
-        "field IDs");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("iceberg_scan_tasks partition constant names "
+                              "must be distinct positive field IDs"));
     }
     result.partition_ids.push_back(IntegerValue::Get(*id));
   }
@@ -227,10 +241,12 @@ Value IcebergScanTaskCodec::ReadValue(const Value& input,
   }
   auto value = StructValue::GetChildren(input)[bind.columns[column]];
   if (!nullable && value.IsNull()) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks input column '%s' cannot be NULL",
-      Columns(LogicalType::STRUCT({}), LogicalType::STRUCT({}))[column]
-        .first.GetIdentifierName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG("iceberg_scan_tasks input column '",
+              Columns(LogicalType::STRUCT({}), LogicalType::STRUCT({}))[column]
+                .first.GetIdentifierName(),
+              "' cannot be NULL"));
   }
   return value;
 }
@@ -244,14 +260,17 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(
   auto size = ReadValue(input, bind, FILE_SIZE);
   auto count = ReadValue(input, bind, RECORD_COUNT);
   if (BigIntValue::Get(count) < 0) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks record_count cannot be negative");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("iceberg_scan_tasks record_count cannot be negative"));
   }
   auto spec = ReadValue(input, bind, PARTITION_SPEC_ID);
   auto spec_entry = metadata.partition_specs.find(IntegerValue::Get(spec));
   if (spec_entry == metadata.partition_specs.end()) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks partition_spec_id is absent from the metadata");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "iceberg_scan_tasks partition_spec_id is absent from the metadata"));
   }
   auto first_row = ReadValue(input, bind, FIRST_ROW_ID, true);
   auto sequence = ReadValue(input, bind, SEQUENCE_NUMBER, true);
@@ -277,10 +296,9 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(
     auto type =
       IcebergPartitionConstants::GetType(id, schema, metadata.GetSchemas());
     if (!type || *type != values[i].type()) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks partition constant %d does not match the table "
-        "schemas",
-        id);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("iceberg_scan_tasks partition constant ", id,
+                              " does not match the table schemas"));
     }
     auto partitions_by = [&](const IcebergPartitionSpecField& field) {
       return field.transform == IcebergTransformType::IDENTITY &&
@@ -299,11 +317,12 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(
       result.delete_files.emplace_back(ReadDeleteFile(descriptor));
     if (file.referenced_data_file &&
         *file.referenced_data_file != result.original_file_path) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks delete file \"%s\" belongs to data file \"%s\", "
-        "not \"%s\": pass "
-        "the original_file_path of the plan",
-        file.file_path, *file.referenced_data_file, result.original_file_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("iceberg_scan_tasks delete file \"", file.file_path,
+                "\" belongs to data file \"", *file.referenced_data_file,
+                "\", not \"", result.original_file_path,
+                "\": pass the original_file_path of the plan"));
     }
   }
 
@@ -316,24 +335,30 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(
   IcebergTableMetadata result{IcebergTableMetadataSchemas()};
   optional_ptr<const IcebergTableSchema> selected_schema;
   auto doc = JSONDocument::Parse(text.c_str(), text.size());
-  auto metadata = rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());
+  auto metadata = rest_api_objects::TableMetadata::FromJSON(
+    doc->GetRoot(), ERRCODE_INVALID_PARAMETER_VALUE);
   if (!metadata.location || !metadata.last_updated_ms) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks metadata requires location and last-updated-ms");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "iceberg_scan_tasks metadata requires location and last-updated-ms"));
   }
   if (metadata.schemas) {
     for (auto& item : *metadata.schemas) {
       if (!item.object_1.schema_id) {
-        throw InvalidInputException(
-          "iceberg_scan_tasks metadata schema requires schema-id");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("iceberg_scan_tasks metadata schema requires schema-id"));
       }
     }
   }
   if (metadata.partition_specs) {
     for (auto& item : *metadata.partition_specs) {
       if (!item.spec_id) {
-        throw InvalidInputException(
-          "iceberg_scan_tasks metadata partition spec requires spec-id");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "iceberg_scan_tasks metadata partition spec requires spec-id"));
       }
     }
   }
@@ -344,18 +369,17 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(
     }
   });
   if (!selected_schema) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks schema_id is absent from the metadata");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("iceberg_scan_tasks schema_id is absent from the metadata"));
   }
   if (SchemaType(*selected_schema) != schema_type) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks schema column does not match the selected metadata "
-      "schema");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("iceberg_scan_tasks schema column does not match "
+                            "the selected metadata schema"));
   }
-  if (!snapshot.IsNull() &&
-      !result.GetSnapshotById(BigIntValue::Get(snapshot))) {
-    throw InvalidInputException(
-      "iceberg_scan_tasks snapshot_id is absent from the metadata");
+  if (!snapshot.IsNull()) {
+    result.GetSnapshotById(BigIntValue::Get(snapshot));
   }
   return result;
 }

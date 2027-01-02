@@ -337,6 +337,18 @@ struct PostingsSpan {
 // scatter shape), read in place -- no virtual dispatch, no copies.
 // `span.docs` selects the form.
 struct PostingRows {
+  static constexpr size_t kBlockShift = 16;
+  static constexpr uint64_t kBlockMask = (uint64_t{1} << kBlockShift) - 1;
+
+  template<typename T>
+  static T& At(T* const* blocks, uint64_t row) noexcept {
+    return blocks[row >> kBlockShift][row & kBlockMask];
+  }
+
+  static constexpr uint64_t BlockEnd(uint64_t row) noexcept {
+    return (row | kBlockMask) + 1;
+  }
+
   PostingsSpan span;
   const doc_id_t* const* docs_blocks;
   const uint32_t* const* pos_blocks;
@@ -344,7 +356,6 @@ struct PostingRows {
   const uint32_t* const* offs_end_blocks;
   uint64_t begin;
   uint64_t end;
-  uint32_t block_shift;
 
   // Walks doc runs in order: `on_doc(doc, freq)` once per doc with its
   // complete freq (the skip protocol needs it up front), then
@@ -386,26 +397,20 @@ struct PostingRows {
     // makes runs cross block boundaries transparently, so the freq is
     // complete before the doc is handed over; only position emission has
     // to split at block edges (the lanes are not contiguous across them)
-    const uint64_t mask = (uint64_t{1} << block_shift) - 1;
-    const auto doc_at = [&](uint64_t row) {
-      return docs_blocks[row >> block_shift][row & mask];
-    };
     for (auto row = begin; row != end;) {
-      const doc_id_t doc = doc_at(row);
+      const doc_id_t doc = At(docs_blocks, row);
       auto run_end = row + 1;
-      while (run_end != end && doc_at(run_end) == doc) {
+      while (run_end != end && At(docs_blocks, run_end) == doc) {
         ++run_end;
       }
       on_doc(doc, static_cast<uint32_t>(run_end - row));
       if constexpr (WithPositions) {
         for (auto cur = row; cur != run_end;) {
-          const auto block = cur >> block_shift;
-          const auto off = static_cast<size_t>(cur & mask);
-          const auto stop = std::min(run_end, (block + 1) << block_shift);
+          const auto stop = std::min(run_end, BlockEnd(cur));
           on_positions(
-            pos_blocks[block] + off,
-            offs_start_blocks ? offs_start_blocks[block] + off : nullptr,
-            offs_end_blocks ? offs_end_blocks[block] + off : nullptr,
+            &At(pos_blocks, cur),
+            offs_start_blocks ? &At(offs_start_blocks, cur) : nullptr,
+            offs_end_blocks ? &At(offs_end_blocks, cur) : nullptr,
             static_cast<size_t>(stop - cur));
           cur = stop;
         }

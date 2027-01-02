@@ -11,6 +11,8 @@
 
 #include "server/execution/aggregate/base_hashtable.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -45,11 +47,19 @@ bool BaseAggregateHashTable::AllAggregatesClustered(
   return true;
 }
 
+bool BaseAggregateHashTable::OnlyCountsRows(
+  std::span<const AggregateObject> aggregates) {
+  return AllAggregatesClustered(aggregates) &&
+         absl::c_all_of(aggregates, [](const AggregateObject& aggregate) {
+           return aggregate.child_count == 0;
+         });
+}
+
 idx_t BaseAggregateHashTable::CountAggregatesClustered(
   std::span<const AggregateObject> aggregates) {
   idx_t count = 0;
   for (auto& aggregate : aggregates) {
-    if (!aggregate.filter &&
+    if (!aggregate.filter && aggregate.function.GathersRows() &&
         aggregate.function.GetStateClusterUpdateCallback()) {
       count++;
     }
@@ -60,7 +70,6 @@ idx_t BaseAggregateHashTable::CountAggregatesClustered(
 void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState& row_state,
                                             uintptr_t address, idx_t count,
                                             DataChunk& payload,
-                                            const std::vector<idx_t>* filter,
                                             bool all_clustered) {
   if (!group_address) {
     group_address.emplace(LogicalType::POINTER, 1);
@@ -70,9 +79,9 @@ void BaseAggregateHashTable::UpdateOneGroup(RowOperationsState& row_state,
   FlatVector::SetSize(*group_address, count);
   ClusteredAggr clustered;
   clustered.SetSingleRun(reinterpret_cast<data_ptr_t>(address), count);
-  RowOperations::UpdateStatesClustered(row_state, layout_ptr->GetAggregates(),
-                                       &filter_set, filter, *group_address,
-                                       payload, clustered, all_clustered);
+  RowOperations::UpdateAggregates(row_state, layout_ptr->GetAggregates(),
+                                  &filter_set, *group_address, payload,
+                                  clustered, all_clustered);
 }
 
 }  // namespace duckdb

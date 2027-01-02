@@ -19,22 +19,16 @@ namespace duckdb {
 std::shared_ptr<BlockHandle> BlockManager::RegisterBlock(
   block_id_t block_id, idx_t block_alloc_size) {
   absl::MutexLock lock(blocks_lock);
-  // check if the block already exists
-  auto entry = blocks.find(block_id);
-  if (entry != blocks.end()) {
-    // already exists: check if it hasn't expired yet
-    auto existing_ptr = entry->second.lock();
-    if (existing_ptr) {
-      //! it hasn't! return it
-      return existing_ptr;
-    }
+  auto& block = blocks[block_id];
+  if (auto existing = block.lock()) {
+    return existing;
   }
   // create a new block pointer for this block
   auto result = std::make_shared<BlockHandle>(
     *this, block_id, MemoryTag::BASE_TABLE, block_alloc_size);
   result->GetMemory().SetOwner(result);
   // register the block pointer in the set of blocks as a weak pointer
-  blocks[block_id] = std::weak_ptr<BlockHandle>(result);
+  block = result;
   return result;
 }
 

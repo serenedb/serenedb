@@ -1,0 +1,58 @@
+statement ok
+CREATE DOMAIN rune_pouch AS STRUCT(hero TEXT, charges INT[], lane INT[2])
+    CHECK (len((VALUE).charges) <= 3);
+
+statement ok
+CREATE TABLE couriers(hero TEXT, charges INT[], lane INT[2]);
+
+statement count 5
+INSERT INTO couriers VALUES
+    ('pudge', [3, 2, 2], [1, 0]),
+    ('chinchopa', [9, 0, 0, 0], [1, 2]),
+    ('riki', [], [NULL, 1]),
+    ('rubick', [NULL, 4], NULL),
+    ('techies', NULL, [2, 3]);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_vector_dictionary_operator';
+
+query
+SELECT hero, pouch IS NULL AS rejected, (pouch).charges AS charges, (pouch).lane AS lane
+FROM (
+    SELECT hero, TRY_CAST({'hero': hero, 'charges': charges, 'lane': lane} AS rune_pouch) AS pouch
+    FROM couriers
+) inventory ORDER BY hero;
+----
+hero	rejected	charges	lane
+chinchopa	t	NULL	NULL
+pudge	f	{3,2,2}	{1,0}
+riki	f	{}	{NULL,1}
+rubick	f	{NULL,4}	NULL
+techies	f	NULL	{2,3}
+
+query
+SELECT (pouch).hero AS hero, (pouch).charges[1] AS first_charge, (pouch).lane[2] AS destination
+FROM (
+    SELECT {'hero': hero, 'charges': charges, 'lane': lane}::rune_pouch AS pouch
+    FROM couriers WHERE len(charges) <= 3
+) inventory ORDER BY hero;
+----
+hero	first_charge	destination
+pudge	3	0
+riki	NULL	1
+rubick	NULL	NULL
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

@@ -32,7 +32,6 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition/references.hpp"
@@ -253,16 +252,20 @@ void Change::Follow(const Object& before, const Object& after) {
       });
     }
   }
-  FollowRow(after, how == RowChange::Types);
+  FollowType(after, how == RowChange::Types ? TypeChange::FieldTypes
+                                            : TypeChange::Fields);
 }
 
-void Change::FollowRow(const Object& after, bool is_retyped) {
+TypeUsers Change::FollowType(const Object& after, TypeChange change) {
+  const bool of_labels =
+    change == TypeChange::Labels || change == TypeChange::Positions;
   const auto row = duckdb::TypeOf(after);
   const auto refuse = [&](std::string_view user) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(_refusal, " because ", user, " uses its row type"));
   };
   irs::containers::FlatHashSet<Oid> retyped{after.header.oid};
+  TypeUsers users;
   std::vector<Oid> types;
   AppendTypes(types, after);
   for (size_t next = 0; next != types.size(); ++next) {
@@ -272,7 +275,19 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
       if (!user || key.object == after.header.oid) {
         return;
       }
-      if (const auto* table = user->If<TableDefinition>()) {
+      if (change == TypeChange::Labels && key.kind == Kind::Index) {
+        users.indexes.push_back(key.object);
+      }
+      const auto* table = user->If<TableDefinition>();
+      if (table && of_labels &&
+          absl::c_any_of(table->columns, [&](const Column& column) {
+            return HoldsType(column.type, row.Oid());
+          })) {
+        if (retyped.insert(key.object).second) {
+          users.tables.push_back(key.object);
+          AppendTypes(types, *user);
+        }
+      } else if (table && !of_labels) {
         const auto* column = ColumnOf(*table, key.part);
         if (column && HoldsType(column->type, row.Oid())) {
           refuse(_names.Sees(*user)
@@ -280,7 +295,7 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
                                   column->name, "\"")
                    : OtherObjects(1));
         }
-      } else if (key.kind == Kind::Index && key.part != 0) {
+      } else if (key.kind == Kind::Index && key.part != 0 && !of_labels) {
         refuse(DescribeDependent(_names, *user));
       } else if (retyped.insert(key.object).second) {
         if (auto definition = Retyped(*user, row)) {
@@ -293,11 +308,25 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
       }
       if (IsBoundAgain(user->header.kind)) {
         AddUser(key.object);
-      } else if (is_retyped) {
+      } else if (change == TypeChange::FieldTypes) {
         refuse(DescribeDefinition(_names, *user, key.part));
       }
     });
   }
+  if (change == TypeChange::Labels) {
+    for (const auto table : users.tables) {
+      const auto& user = Get(table);
+      Add({user.header, Retyped(user, row), user.running});
+    }
+    for (const auto relation : retyped) {
+      View().VersionOf(relation).ForEachIndex(
+        relation, [&](const Object& index) {
+          users.indexes.push_back(index.header.oid);
+        });
+    }
+    irs::containers::SortUnique(users.indexes);
+  }
+  return users;
 }
 
 const Object& Change::Put(const Object& before, Header header) {
@@ -307,6 +336,26 @@ const Object& Change::Put(const Object& before, Header header) {
 const Object& Change::Put(const Object& before,
                           std::shared_ptr<const Definition> definition) {
   return Put({before.header, std::move(definition), before.running});
+}
+
+TypeUsers Change::PutLabels(const Object& before,
+                            std::shared_ptr<const Definition> definition,
+                            TypeChange change) {
+  _refusal = absl::StrCat("cannot alter type \"", before.header.name, "\"");
+  return FollowType(Put(before, std::move(definition)), change);
+}
+
+void Change::Relabel(const RenamedLabel& renamed) {
+  irs::containers::FlatHashSet<Oid> seen;
+  View().ForEachReference(renamed.type, [&](const ReferenceKey& key) {
+    const auto* user = Find(key.object);
+    if (!user || !seen.insert(key.object).second) {
+      return;
+    }
+    if (auto definition = Relabeled(*user, renamed)) {
+      Add({user->header, std::move(definition), user->running});
+    }
+  });
 }
 
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }
@@ -440,16 +489,12 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
               absl::FunctionRef<void()> bind) {
   try {
     bind();
-  } catch (const std::exception& e) {
-    const duckdb::ErrorData error{e};
-    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-      throw;
-    }
+  } catch (const irs::SqlError& error) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(refusal, " because ", DescribeDependent(names, user),
               " does not fit it any more"),
-      ERR_DETAIL(names.Sees(user) ? error.RawMessage() : std::string{}));
+      ERR_DETAIL(names.Sees(user) ? error.Message() : std::string{}));
   }
 }
 

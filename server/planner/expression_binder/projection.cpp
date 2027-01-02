@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/column_qualifier.hpp"
@@ -49,12 +50,10 @@ BindResult ProjectionBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        absl::StrCat(clause, " cannot contain window functions!"));
     case ExpressionClass::COLUMN_REF:
       if (auto parameter =
             ColumnQualifier(binder, lambda_bindings)

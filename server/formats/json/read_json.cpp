@@ -14,6 +14,8 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/formats/json/engine.hpp"
 #include "server/formats/json/scan.hpp"
@@ -68,8 +70,9 @@ class JSONSchemaTask : public BaseExecutorTask {
     auto& files = auto_detect_state.files;
     auto& json_data = auto_detect_state.json_data;
     if (auto_detect_state.sampled_sources[file_idx]) {
-      throw InternalException("Source for file %llu was already created",
-                              file_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Source for file ", file_idx, " was already created"));
     }
     auto source = std::make_shared<JsonSource>(context, files[file_idx],
                                                json_data.options.compression);
@@ -321,9 +324,10 @@ void JSONScan::StructureToColumns(
         names.emplace_back(child_type.first);
       }
     } else {
-      throw BinderException(
-        "json_read expected records, but got non-record JSON instead."
-        "\n Try setting records='auto' or records='false'.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("json_read expected records, but got non-record JSON "
+                "instead.\n Try setting records='auto' or records='false'."));
     }
   } else {
     D_ASSERT(options.record_type == JSONRecordType::VALUES);

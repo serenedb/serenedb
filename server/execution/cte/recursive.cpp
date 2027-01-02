@@ -21,6 +21,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/cte/recursive_keyed_state.hpp"
 #include "server/execution/cte/recursive_state.hpp"
@@ -36,8 +38,9 @@ RecursiveCTEPartialKeySpec::RecursiveCTEPartialKeySpec(
       !absl::c_is_sorted(indices) ||
       absl::c_adjacent_find(indices) != indices.end() ||
       indices.back() >= full_key_count) {
-    throw InternalException(
-      "Invalid USING KEY partial-key index specification");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Invalid USING KEY partial-key index specification"));
   }
 }
 

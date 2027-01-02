@@ -23,6 +23,7 @@
 #include "server/parser/expression/case.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -55,8 +56,9 @@ static LogicalType BindRangeExpression(
   D_ASSERT(bound);
   const auto error_context = bound->GetQueryLocation();
   if (bound->GetReturnType() == LogicalType::SQLNULL) {
-    throw BinderException(error_context,
-                          "Window RANGE expressions cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("Window RANGE expressions cannot be NULL"),
+                    CURSOR_POS(error_context));
   }
   children.emplace_back(std::move(bound));
   optional_ptr<const Expression> order_input = children[0].get();
@@ -69,8 +71,9 @@ static LogicalType BindRangeExpression(
   // so we can't rely on function binding to catch all problems.
   if (!NumericTypes::With<interval_t>::Contains(
         function->GetReturnType().InternalType())) {
-    throw BinderException(error_context,
-                          "Invalid type for Window RANGE expression");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Invalid type for Window RANGE expression"),
+                    CURSOR_POS(error_context));
   }
   if (origin) {
     *origin =
@@ -100,15 +103,10 @@ static void RewriteFilteredCountStar(WindowExpression& window) {
     return;
   }
 
-  auto kept = std::make_unique<CaseExpression>();
-  CaseCheck check;
-  check.when_expr = std::move(window.FilterMutable());
-  check.then_expr = ConstantExpression::FromValue(Value::BOOLEAN(true));
-  kept->CaseChecksMutable().push_back(std::move(check));
-  kept->ElseMutable() =
-    ConstantExpression::FromValue(Value(LogicalType::BOOLEAN));
-
-  window.GetArgumentsMutable().emplace_back(std::move(kept));
+  window.GetArgumentsMutable().emplace_back(std::make_unique<CaseExpression>(
+    std::move(window.FilterMutable()),
+    ConstantExpression::FromValue(Value::BOOLEAN(true)),
+    ConstantExpression::FromValue(Value(LogicalType::BOOLEAN))));
   window.FilterMutable() = nullptr;
   window.SetQualifiedName(Identifier(CountFun::Name));
 }
@@ -154,18 +152,26 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   auto name = window.GetAlias();
 
   if (inside_try) {
-    throw BinderException("window functions are not allowed in try");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+                    ERR_MSG("window functions are not allowed in try"),
+                    CURSOR_POS(window));
   }
   if (inside_aggregate) {
-    throw BinderException(
-      window, "aggregate function calls cannot contain window function calls");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
+      ERR_MSG("aggregate function calls cannot contain window function calls"),
+      CURSOR_POS(window));
   }
   if (inside_window) {
-    throw BinderException(window, "window function calls cannot be nested");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+                    ERR_MSG("window function calls cannot be nested"),
+                    CURSOR_POS(window));
   }
   if (depth > 0) {
-    throw BinderException(
-      window, "correlated columns in window functions not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("correlated columns in window functions not supported"),
+      CURSOR_POS(window));
   }
 
   const bool is_aggregate = found.function && found.function->header.kind ==
@@ -176,7 +182,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG(window.FunctionName(), " is not an aggregate function"),
-      CURSOR_POS(window.GetQueryLocation().CursorPosition()));
+      CURSOR_POS(window.GetQueryLocation()));
   }
   const auto& func = *found.function;
   if (auto recorder = binder.GetRecorder()) {
@@ -190,38 +196,31 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
      window.WindowEnd() == WindowBoundary::EXPR_PRECEDING_RANGE ||
      window.WindowEnd() == WindowBoundary::EXPR_FOLLOWING_RANGE);
   if (is_range && window.OrderBy().size() != 1) {
-    throw BinderException(
-      error_context, "RANGE frames must have only one ORDER BY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
+      ERR_MSG("RANGE frames must have only one ORDER BY expression"),
+      CURSOR_POS(error_context));
   }
   // bind inside the children of the window function
   // we set the inside_window flag to true to prevent binding nested window
   // functions
   inside_window = true;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<std::unique_ptr<Expression>> bound_args;
   for (auto& child : window.GetArgumentsMutable()) {
     bound_args.push_back(BindChild(child.GetExpressionMutable(), depth, error));
   }
   std::vector<std::unique_ptr<Expression>> bound_partitions;
   for (auto& child : window.PartitionsMutable()) {
-    auto bound_partition = BindChild(child, depth, error);
-    if (!error.HasError() && bound_partition->IsVolatile()) {
-      throw BinderException(
-        error_context, "PARTITION BY window expressions cannot be volatile");
-    }
-    bound_partitions.push_back(std::move(bound_partition));
+    bound_partitions.push_back(BindChild(child, depth, error));
   }
   std::vector<std::unique_ptr<Expression>> bound_orders;
   for (auto& order : window.OrderByMutable()) {
     auto bound_order = BindChild(order.expression, depth, error);
-    if (!error.HasError() && bound_order->IsVolatile()) {
-      throw BinderException(error_context,
-                            "ORDER BY window expressions cannot be volatile");
-    }
 
     // If the frame is a RANGE frame and the type is a time,
     // then we have to convert the time to a timestamp to avoid wrapping.
-    if (!is_range || error.HasError()) {
+    if (!is_range || error) {
       bound_orders.push_back(std::move(bound_order));
       continue;
     }
@@ -245,7 +244,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   }
 
   inside_window = false;
-  if (error.HasError()) {
+  if (error) {
     // failed to bind children of window function
     return BindResult(std::move(error));
   }
@@ -277,19 +276,23 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
 
   if (is_aggregate) {
     if (window.HasIgnoreNulls()) {
-      throw BinderException(
-        error_context,
-        "RESPECT/IGNORE NULLS is not supported for windowed aggregates");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "RESPECT/IGNORE NULLS is not supported for windowed aggregates"),
+        CURSOR_POS(error_context));
     }
 
     // bind the aggregate
     FunctionBinder function_binder(binder);
     auto window_bound_aggregate = function_binder.BindAggregateFunction(
-      func, std::move(arguments), error, nullptr);
+      func, std::move(arguments), error, nullptr,
+      window.Distinct() ? AggregateType::DISTINCT
+                        : AggregateType::NON_DISTINCT);
     // No function found, throw an error
     if (!window_bound_aggregate) {
-      error.AddQueryLocation(window);
-      error.Throw();
+      SetLocation(*error, window);
+      irs::ThrowSqlError(std::move(*error));
     }
 
     // create the aggregate
@@ -315,38 +318,48 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
       func, std::move(arguments), error, order_types, arg_order_types);
 
     if (!window_bound_function) {
-      error.AddQueryLocation(window);
-      error.Throw();
+      SetLocation(*error, window);
+      irs::ThrowSqlError(std::move(*error));
     }
 
     // TODO: Move this into the binder
     auto& bound_function = *window_bound_function->WindowFunction();
     if (window.Distinct() && !bound_function.CanDistinct()) {
-      throw BinderException(
-        error_context, "DISTINCT is not implemented for the window function %s",
-        window.FunctionName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("DISTINCT is not implemented for the window function ",
+                SQLQuotedIdentifier::ToString(window.FunctionName())),
+        CURSOR_POS(error_context));
     }
     if (window.Filter() && !bound_function.CanFilter()) {
-      throw BinderException(
-        error_context, "FILTER is not implemented for the window function %s",
-        window.FunctionName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("FILTER is not implemented for the window function ",
+                SQLQuotedIdentifier::ToString(window.FunctionName())),
+        CURSOR_POS(error_context));
     }
     if (!window.ArgOrders().empty() && !bound_function.CanOrderBy()) {
-      throw BinderException(
-        error_context, "ORDER BY is not supported for the window function %s",
-        window.FunctionName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("ORDER BY is not supported for the window function ",
+                SQLQuotedIdentifier::ToString(window.FunctionName())),
+        CURSOR_POS(error_context));
     }
     if (window.WindowExclude() != WindowExcludeMode::NO_OTHER &&
         !window.ArgOrders().empty() && !bound_function.CanExclude()) {
-      throw BinderException(
-        error_context, "EXCLUDE is not supported for the window function %s",
-        window.FunctionName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("EXCLUDE is not supported for the window function ",
+                SQLQuotedIdentifier::ToString(window.FunctionName())),
+        CURSOR_POS(error_context));
     }
     if (window.HasIgnoreNulls() && !bound_function.CanIgnoreNulls()) {
-      throw BinderException(
-        error_context,
-        "RESPECT/IGNORE NULLS is not supported for the window function %s",
-        window.FunctionName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "RESPECT/IGNORE NULLS is not supported for the window function ",
+          SQLQuotedIdentifier::ToString(window.FunctionName())),
+        CURSOR_POS(error_context));
     }
 
     window_func = std::move(window_bound_function->WindowFunctionMutable());
@@ -359,8 +372,12 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
     sql_type, std::move(aggregate), std::move(window_func),
     std::move(bind_info));
   result->GetChildrenMutable() = std::move(children);
-  result->PartitionsMutable().append_range(
-    std::views::as_rvalue(bound_partitions));
+  expression_set_t distinct_partitions;
+  for (auto& bound_partition : bound_partitions) {
+    if (distinct_partitions.insert(ExpressionKey(*bound_partition)).second) {
+      result->PartitionsMutable().push_back(std::move(bound_partition));
+    }
+  }
   result->IgnoreNullsMutable() = window.IgnoreNulls();
   result->DistinctMutable() = window.Distinct();
 

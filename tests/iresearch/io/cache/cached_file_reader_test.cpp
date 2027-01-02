@@ -118,10 +118,10 @@ TEST_F(CachedFileReaderTest, DirectAndCrossBlockReads) {
   in.Seek(SIZE - 2);
   ASSERT_TRUE((in.Peek(2)));
   EXPECT_FALSE((in.Peek(3)));
-  EXPECT_THROW(in.Read<uint32_t>(), DataCorruptionException);
+  EXPECT_THROW(in.Read<uint32_t>(), irs::DataCorrupted);
   in.Seek(SIZE);
   EXPECT_FALSE((in.Peek(1)));
-  EXPECT_THROW(in.Read<uint8_t>(), DataCorruptionException);
+  EXPECT_THROW(in.Read<uint8_t>(), irs::DataCorrupted);
 
   InputFileReader moved(std::move(in));
   moved.Seek(10);
@@ -162,8 +162,8 @@ TEST_F(CachedFileReaderTest, PinsAtAndBeyondCurrentBlock) {
   ASSERT_TRUE((HoldsExpectedBytesAt(inside, BLOCK + 10)));
 
   ASSERT_EQ(in.Pin(SIZE, 0).Size(), 0);
-  EXPECT_THROW(in.Pin(SIZE - 1, 2), DataCorruptionException);
-  EXPECT_THROW(in.Pin(SIZE + 1, 0), DataCorruptionException);
+  EXPECT_THROW(in.Pin(SIZE - 1, 2), irs::DataCorrupted);
+  EXPECT_THROW(in.Pin(SIZE + 1, 0), irs::DataCorrupted);
 }
 
 TEST_F(CachedFileReaderTest, ReadAheadThroughBlockEnds) {
@@ -365,7 +365,7 @@ TEST_F(CachedFileReaderTest, LongReadFetchesNeededBlocksTogether) {
   ASSERT_EQ(in.Position(), 50 * BLOCK + 90);
   ASSERT_TRUE((cache.IsCached(*cached, 49 * BLOCK, 2 * BLOCK)));
   EXPECT_THROW(cached->ReadOnce(64 * BLOCK - 1, bytes.data(), 2),
-               DataCorruptionException);
+               irs::DataCorrupted);
 }
 
 TEST_F(CachedFileReaderTest, MemoryReaderStopsAtEnd) {
@@ -385,16 +385,16 @@ TEST_F(CachedFileReaderTest, MemoryReaderStopsAtEnd) {
   EXPECT_FALSE((pin.IsValid()));
   ASSERT_EQ(pin.Ptr(), data.data() + 900);
   ASSERT_EQ(pin.Size(), 100);
-  EXPECT_THROW(in.Pin(900, 101), DataCorruptionException);
+  EXPECT_THROW(in.Pin(900, 101), irs::DataCorrupted);
   data_t copy[100];
   in.Seek(500);
   in.ReadOnce(copy, sizeof(copy));
   ASSERT_TRUE((HoldsExpectedBytesAt(copy, sizeof(copy), 500)));
   ASSERT_EQ(in.Position(), 600);
   in.Seek(998);
-  EXPECT_THROW(in.Read<uint32_t>(), DataCorruptionException);
+  EXPECT_THROW(in.Read<uint32_t>(), irs::DataCorrupted);
   in.Seek(2000);
-  EXPECT_THROW(in.Read<uint8_t>(), DataCorruptionException);
+  EXPECT_THROW(in.Read<uint8_t>(), irs::DataCorrupted);
 }
 
 TEST_F(CachedFileReaderTest, MappedReadsAreInPlace) {
@@ -414,7 +414,7 @@ TEST_F(CachedFileReaderTest, MappedReadsAreInPlace) {
   EXPECT_FALSE((pin.IsValid()));
   ASSERT_EQ(pin.Ptr(), mapped->Data() + BLOCK - 10);
   ASSERT_EQ(pin.Size(), 20);
-  EXPECT_THROW(mapped->Pin(SIZE - 1, 2), DataCorruptionException);
+  EXPECT_THROW(mapped->Pin(SIZE - 1, 2), irs::DataCorrupted);
 
   InputFileReader in(*mapped);
   ASSERT_EQ(in.File().get(), mapped.get());
@@ -424,7 +424,7 @@ TEST_F(CachedFileReaderTest, MappedReadsAreInPlace) {
   ASSERT_EQ(in.Read<uint64_t>(), ExpectedValue<uint64_t>(2 * BLOCK - 3));
   ASSERT_EQ(in.Pin(BLOCK - 10, 20).Ptr(), pin.Ptr());
   in.Seek(SIZE - 1);
-  EXPECT_THROW(in.Read<uint16_t>(), DataCorruptionException);
+  EXPECT_THROW(in.Read<uint16_t>(), irs::DataCorrupted);
 
   MemoryReader unchecked(*mapped);
   ASSERT_TRUE((unchecked));
@@ -434,7 +434,7 @@ TEST_F(CachedFileReaderTest, MappedReadsAreInPlace) {
   ASSERT_EQ(unchecked.Read<uint32_t>(), ExpectedValue<uint32_t>(BLOCK + 5));
   unchecked.Seek(SIZE - 1);
   data_t past[2];
-  EXPECT_THROW(unchecked.ReadData(past, sizeof(past)), DataCorruptionException);
+  EXPECT_THROW(unchecked.ReadData(past, sizeof(past)), irs::DataCorrupted);
 
   ASSERT_EQ(mapped->Warm(0, 3 * PAGE), 0);
   mapped->MarkWarm(100, 2 * PAGE - 100);
@@ -471,7 +471,7 @@ TEST_F(CachedFileReaderTest, MappedReadsAreInPlace) {
   in.ReadOnce(copy.data(), SIZE);
   ASSERT_TRUE((HoldsExpectedBytesAt(copy.data(), SIZE, 0)));
   ASSERT_EQ(in.Position(), SIZE);
-  EXPECT_THROW(mapped->ReadOnce(1, copy.data(), SIZE), DataCorruptionException);
+  EXPECT_THROW(mapped->ReadOnce(1, copy.data(), SIZE), irs::DataCorrupted);
 
   FileRange ranges[] = {{BLOCK, 100}, {0, 10}, {SIZE - 1, 1}};
   mapped->Prefetch(ranges);
@@ -489,7 +489,7 @@ TEST_F(CachedFileReaderTest, MappedReadsAreInPlace) {
   MemoryReader nothing(*none);
   ASSERT_TRUE((nothing));
   ASSERT_EQ(nothing.Position(), 0);
-  EXPECT_THROW(InputFileReader(*none).Read<uint8_t>(), DataCorruptionException);
+  EXPECT_THROW(InputFileReader(*none).Read<uint8_t>(), irs::DataCorrupted);
 }
 
 TEST_F(CachedFileReaderTest, ReadAheadAfterALongSeek) {
@@ -533,6 +533,7 @@ TEST_F(CachedFileReaderTest, ReadAheadAfterALongSeek) {
 
   MemoryReader stopping(*mapped);
   stopping.ReadAheadUntil(4 * PAGE, ReadAheadSteps::SKIPPING);
+  ASSERT_EQ(mapped->Data()[4 * PAGE], ExpectedByte(4 * PAGE));
   stopping.Seek(4 * PAGE);
   stopping.Advance();
   ASSERT_EQ(mapped->Warm(4 * PAGE, PAGE), 0);

@@ -1,0 +1,36 @@
+statement error
+SELECT ST_AsMVT(pit, 'Roshan') FROM (SELECT ST_GeomFromText('POLYGON ((1 1,1 1))') AS geom) pit;
+----
+db error: ERROR: ST_AsMVT: POLYGON ring cant contain less than 3 vertices
+
+
+statement error
+SELECT ST_AsMVT(pits, 'Roshan')
+FROM (SELECT ST_GeomFromText('MULTIPOLYGON (((1 1,3 1,2 2,1 1)),((5 5,5 5)))') AS geom) pits;
+----
+db error: ERROR: ST_AsMVT: POLYGON ring cant contain less than 3 vertices
+
+
+statement ok
+SET disabled_optimizers = 'window_self_join';
+
+
+statement ok
+SET threads = 4;
+
+
+query
+WITH replay AS (
+    SELECT tick, struct_pack(geom := ST_Point(CASE WHEN tick = 0 THEN 1 ELSE 3 END, 2)) AS hook
+    FROM range(131073) AS pudge(tick)
+), highlights AS (
+    SELECT tick,
+           ST_AsMVT(hook, 'mid', 256) FILTER (WHERE tick IN (0, 131072)) OVER game AS both_hooks,
+           ST_AsMVT(hook, 'mid', 256) FILTER (WHERE tick = 131072) OVER game AS last_hook
+    FROM replay
+    WINDOW game AS (ORDER BY tick ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)
+)
+SELECT hex(both_hooks) AS both_hooks, hex(last_hook) AS last_hook FROM highlights WHERE tick = 0;
+----
+both_hooks	last_hook
+1A1C78020A036D6964120718012203090204120718012203090604288002	1A1378020A036D6964120718012203090604288002

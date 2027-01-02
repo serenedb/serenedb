@@ -23,11 +23,9 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include <source_location>
 #include <string>
 
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/pg_catalog/functions/regproc.hpp"
@@ -48,14 +46,12 @@ std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
   const auto width = duckdb::DecimalType::GetWidth(type);
   const auto scale = duckdb::DecimalType::GetScale(type);
   const auto digits = width - scale;
-  return std::make_exception_ptr(irs::SqlException{
-    SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("numeric field overflow"),
-      ERR_DETAIL("A field with precision ", width, ", scale ", scale,
-                 " must round to an absolute value less than ",
-                 digits != 0 ? absl::StrCat("10^", digits) : "1", ".")),
-    std::source_location::current()});
+  return irs::MakeSqlError(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("numeric field overflow"),
+    ERR_DETAIL("A field with precision ", width, ", scale ", scale,
+               " must round to an absolute value less than ",
+               digits != 0 ? absl::StrCat("10^", digits) : "1", ".")));
 }
 
 std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
@@ -82,15 +78,23 @@ std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
 
 }  // namespace
 
-std::exception_ptr SqlError(int code, std::string_view message) {
-  return std::make_exception_ptr(
-    irs::SqlException{SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)),
-                      std::source_location::current()});
+SqlErrorData InvalidSyntax(std::string_view type, std::string_view text,
+                           int errcode) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(errcode),
+    ERR_MSG("invalid input syntax for type ", type, ": \"", text, "\""));
+}
+
+SqlErrorData OutOfRange(std::string_view type, std::string_view text) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("value \"", text, "\" is out of range for type ", type));
 }
 
 std::exception_ptr InvalidUtf8Error(std::string_view field) {
-  return SqlError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
-                  duckdb::CopyInvalidUtf8(field));
+  return irs::MakeSqlError(
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                   ERR_MSG(duckdb::CopyInvalidUtf8(field))));
 }
 
 std::string TypeName(duckdb::ClientContext& context,
@@ -125,25 +129,21 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
   const auto& parsed = failure.parsed;
   if (const auto datetime = DateTimeTypeName(type.id()); !datetime.empty()) {
     if (parsed.failure == duckdb::TextFailure::MONTH) {
-      return std::make_exception_ptr(irs::SqlException{
-        SQL_ERROR_DATA(
-          ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-          ERR_MSG("date/time field value out of range: \"", value, "\""),
-          ERR_HINT("Perhaps you need a different \"DateStyle\" setting.")),
-        std::source_location::current()});
+      return irs::MakeSqlError(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+        ERR_MSG("date/time field value out of range: \"", value, "\""),
+        ERR_HINT("Perhaps you need a different \"DateStyle\" setting.")));
     }
     if (parsed.failure == duckdb::TextFailure::RANGE) {
-      return SqlError(
-        ERRCODE_DATETIME_FIELD_OVERFLOW,
-        absl::StrCat("date/time field value out of range: \"", value, "\""));
+      return irs::MakeSqlError(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+        ERR_MSG("date/time field value out of range: \"", value, "\"")));
     }
-    return SqlError(ERRCODE_INVALID_DATETIME_FORMAT,
-                    absl::StrCat("invalid input syntax for type ", datetime,
-                                 ": \"", value, "\""));
+    return irs::MakeSqlError(
+      InvalidSyntax(datetime, value, ERRCODE_INVALID_DATETIME_FORMAT));
   }
   if (type.id() == duckdb::LogicalTypeId::BLOB && !parsed.Ok()) {
-    return std::make_exception_ptr(irs::SqlException{
-      ByteaInputError(value, parsed), std::source_location::current()});
+    return irs::MakeSqlError(ByteaInputError(value, parsed));
   }
   const auto decimal = type.id() == duckdb::LogicalTypeId::DECIMAL;
   const auto money = decimal && IsMoney(type);
@@ -152,24 +152,15 @@ std::exception_ptr InputError(duckdb::ClientContext& context,
   }
   const auto name = TypeName(context, type);
   if ((money || type.IsIntegral()) && parsed.OutOfRange()) {
-    return SqlError(
-      ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE,
-      absl::StrCat("value \"", value, "\" is out of range for type ", name));
+    return irs::MakeSqlError(OutOfRange(name, value));
   }
-  return SqlError(
-    ERRCODE_INVALID_TEXT_REPRESENTATION,
-    absl::StrCat("invalid input syntax for type ", name, ": \"", value, "\""));
+  return irs::MakeSqlError(InvalidSyntax(name, value));
 }
 
 void ThrowInContext(const std::exception_ptr& error, std::string context) {
-  irs::pg::SqlErrorData data;
-  try {
-    std::rethrow_exception(error);
-  } catch (const std::exception& e) {
-    data = irs::pg::ToSqlError(e);
-  }
+  auto data = ToSqlError(error);
   data.context = std::move(context);
-  THROW_SQL_ERROR_FROM_DATA(std::move(data));
+  irs::ThrowSqlError(std::move(data));
 }
 
 }  // namespace irs::pg

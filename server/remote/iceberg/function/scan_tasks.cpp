@@ -11,6 +11,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/context.hpp"
 #include "server/execution/thread_context.hpp"
@@ -61,8 +63,9 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
     }
     auto& descriptor = tasks[next_task];
     if (descriptor.IsNull()) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks requires non-NULL task structs");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("iceberg_scan_tasks requires non-NULL task structs"));
     }
     auto schema =
       TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::SCHEMA_ID, true);
@@ -71,17 +74,18 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
     auto metadata_value =
       TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::METADATA, true);
     if (metadata_value.IsNull() || schema.IsNull()) {
-      throw InvalidInputException(
-        "iceberg_scan_tasks metadata and schema_id cannot be NULL");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("iceberg_scan_tasks metadata and schema_id cannot be NULL"));
     }
     auto json = metadata_value.CastAs(context, LogicalType::JSON());
     auto& text = StringValue::Get(json);
     if (execution) {
       if (text != metadata_json || !Value::NotDistinctFrom(schema, schema_id) ||
           !Value::NotDistinctFrom(snapshot, snapshot_id)) {
-        throw InvalidInputException(
-          "iceberg_scan_tasks requires one metadata document, schema ID, and "
-          "snapshot ID");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("iceberg_scan_tasks requires one metadata "
+                                "document, schema ID, and snapshot ID"));
       }
     } else {
       auto metadata = TaskCodec::ReadMetadata(
@@ -99,18 +103,15 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
     std::unique_ptr<Expression> filter;
     if (!sql.IsNull()) {
       auto& text = StringValue::Get(sql);
-      auto entry = row_filters.find(text);
-      if (entry == row_filters.end()) {
+      auto& bound = row_filters[text];
+      if (!bound) {
         //! Parse and bind each distinct predicate once, even when many tasks
         //! carry it.
-        entry = row_filters
-                  .emplace(text, IcebergRowFilter::Bind(
-                                   context, text, bind.layout.schema_type))
-                  .first;
+        bound = IcebergRowFilter::Bind(context, text, bind.layout.schema_type);
       }
       //! The executor rewrites column references to scan positions, so preserve
       //! the cached expression.
-      filter = entry->second->Copy();
+      filter = bound->Copy();
     }
     active = std::make_shared<IcebergTaskExecutor>(
       context, execution, std::move(task), column_indexes, std::move(filter));
@@ -131,7 +132,9 @@ static std::unique_ptr<FunctionData> IcebergScanTasksBind(
   auto& tasks = input.inputs[0];
   if (tasks.type().id() != LogicalTypeId::LIST ||
       ListType::GetChildType(tasks.type()).id() != LogicalTypeId::STRUCT) {
-    throw BinderException("iceberg_scan_tasks requires a list of task structs");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("iceberg_scan_tasks requires a list of task structs"));
   }
   auto result = std::make_unique<IcebergScanTasksBindData>();
   result->layout =

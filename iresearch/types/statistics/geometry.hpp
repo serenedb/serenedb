@@ -16,7 +16,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {

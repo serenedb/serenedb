@@ -15,6 +15,8 @@
 
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
@@ -107,14 +109,12 @@ void CopyStatistics(
   if (entry == statistics_map.end()) {
     return;
   }
-  std::unique_ptr<BaseStatistics> statistics;
-  if (entry->second) {
-    statistics = entry->second->Copy().ToUnique();
+  if (!entry->second) {
+    statistics_map.erase(target);
+    return;
   }
-  statistics_map.erase(target);
-  if (statistics) {
-    statistics_map.emplace(target, std::move(statistics));
-  }
+  auto statistics = entry->second->Copy().ToUnique();
+  statistics_map.insert_or_assign(target, std::move(statistics));
 }
 
 bool GetBindingWidth(
@@ -460,8 +460,9 @@ ColumnBinding ResolveBinding(
       return result;
     }
   }
-  throw InternalException(
-    "Projection placement encountered a cyclic binding replacement");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Projection placement encountered a cyclic binding replacement"));
 }
 
 void ReplaceRebuiltBindings(
@@ -511,8 +512,10 @@ ProjectionRewrite RebuildProjection(
   optional_ptr<LogicalOperator>& lowest_rebuilt) {
   auto projection_ptr = FindOperator(root, projection);
   if (!projection_ptr) {
-    throw InternalException(
-      "Projection placement lost a projection while lifting an expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Projection placement lost a projection while lifting an expression"));
   }
 
   auto old_bindings = projection.GetColumnBindings();
@@ -663,7 +666,8 @@ void ApplyLiftPlacement(
   auto& target_step = placement.path.back();
   auto target_ptr = FindOperator(root, target_step.op.get());
   if (!target_ptr) {
-    throw InternalException("Projection placement lost its target join");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Projection placement lost its target join"));
   }
   auto& target = **target_ptr;
   target.ResolveOperatorTypes();
@@ -922,12 +926,7 @@ bool FindPlacement(
       break;
     }
     column_binding_set_t dependency_bindings;
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      *current_expression, [&](const BoundColumnRefExpression& colref) {
-        if (colref.Depth() == 0) {
-          dependency_bindings.insert(colref.Binding());
-        }
-      });
+    CollectColumns(*current_expression, dependency_bindings);
     if (OperatorReferencesAnyBinding(op, dependency_bindings)) {
       can_credit_input_transport = false;
     }
@@ -1004,7 +1003,6 @@ void ApplyPlacementGroup(
   for (auto& placement : group.placements) {
     lower_projection->expressions.push_back(std::move(placement.expression));
   }
-  lower_projection->CopyEstimateFrom(*lower_projection->children[0]);
   target = std::move(lower_projection);
 
   BindingReplacementGraph replacements;
@@ -1031,7 +1029,8 @@ void ApplyPlacementGroup(
     auto& step = group.path[path_idx - 1];
     auto step_ptr = FindOperator(upper_projection.children[0], step.op.get());
     if (!step_ptr) {
-      throw InternalException("Projection placement lost a path operator");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Projection placement lost a path operator"));
     }
     ColumnBindingRewrite::ApplyToChild(
       *step_ptr, step.child_index,

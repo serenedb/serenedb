@@ -20,6 +20,7 @@
 
 #include "server/function/scalar/comparison/row_comparison.hpp"
 
+#include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -27,6 +28,8 @@
 #include <bit>
 
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -61,28 +64,6 @@ struct RowComparisonData final : public FunctionData {
 
   ExpressionType type;
 };
-
-void CompareVectors(ExpressionType type, const Vector& left,
-                    const Vector& right, Vector& result) {
-  switch (type) {
-    case ExpressionType::COMPARE_EQUAL:
-      VectorOperations::Equals(left, right, result);
-      break;
-    case ExpressionType::COMPARE_LESSTHAN:
-      VectorOperations::LessThan(left, right, result);
-      break;
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      VectorOperations::LessThanEquals(left, right, result);
-      break;
-    case ExpressionType::COMPARE_GREATERTHAN:
-      VectorOperations::GreaterThan(left, right, result);
-      break;
-    default:
-      D_ASSERT(type == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
-      VectorOperations::GreaterThanEquals(left, right, result);
-      break;
-  }
-}
 
 constexpr idx_t ROW_MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
 
@@ -190,7 +171,7 @@ void ComparePair(RowComparisonState& lstate, ExpressionType type,
                  uint64_t* ordered, uint64_t* equal, uint64_t* valid) {
   auto& ordered_result = lstate.scratch.data[0];
   lstate.scratch.ResetColumn(0);
-  CompareVectors(type, left, right, ordered_result);
+  VectorOperations::Compare(type, left, right, ordered_result);
   PackComparison(ordered_result, count, ordered, valid);
   if (equal) {
     auto& equal_result = lstate.scratch.data[1];
@@ -209,10 +190,10 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
   auto& lstate = downCast<RowComparisonState>(
     *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
-  alignas(64) uint64_t tied[ROW_MASK_WORDS];
-  alignas(64) uint64_t ordered[ROW_MASK_WORDS];
-  alignas(64) uint64_t equal[ROW_MASK_WORDS];
-  alignas(64) uint64_t valid[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t tied[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t ordered[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t equal[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t valid[ROW_MASK_WORDS];
   std::fill_n(tied, words, ~uint64_t(0));
   if (count % 64 != 0) {
     tied[words - 1] = (uint64_t(1) << (count % 64)) - 1;
@@ -268,7 +249,7 @@ const Vector& CompareFlat(RowComparisonState& lstate, idx_t column,
                           const Vector& right, idx_t count) {
   auto& compared = lstate.scratch.data[column];
   lstate.scratch.ResetColumn(column);
-  CompareVectors(type, left, right, compared);
+  VectorOperations::Compare(type, left, right, compared);
   if (compared.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     const auto null = ConstantVector::IsNull(compared);
     const auto value = !null && ConstantVector::GetData<bool>(compared)[0];
@@ -298,7 +279,7 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
     executor.ExecuteArgument(state, pair, nullptr, count, left);
     executor.ExecuteArgument(state, width + pair, nullptr, count, right);
     if (pair + 1 == width) {
-      CompareVectors(lstate.type, left, right, result);
+      VectorOperations::Compare(lstate.type, left, right, result);
       return;
     }
     lstate.scratch.ResetColumn(2);
@@ -309,8 +290,8 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
       break;
     }
   }
-  CompareVectors(lstate.strict, args.data[pair], args.data[width + pair],
-                 result);
+  VectorOperations::Compare(lstate.strict, args.data[pair],
+                            args.data[width + pair], result);
   if (result.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     return;
   }
@@ -333,7 +314,7 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
     validity.SetInvalid(row);
     tied[row] = 0;
   };
-  alignas(64) uint64_t tied_mask[ROW_MASK_WORDS];
+  ABSL_CACHELINE_ALIGNED uint64_t tied_mask[ROW_MASK_WORDS];
   while (any_tied) {
     pair++;
     const auto last = pair + 1 == width;
@@ -396,8 +377,8 @@ idx_t RowComparisonSelect(DataChunk& args, ExpressionState& state,
                           optional_ptr<SelectionVector> true_sel,
                           optional_ptr<SelectionVector> false_sel) {
   D_ASSERT(true_sel);
-  alignas(64) uint64_t holds[ROW_MASK_WORDS]{};
-  alignas(64) uint64_t nulls[ROW_MASK_WORDS]{};
+  ABSL_CACHELINE_ALIGNED uint64_t holds[ROW_MASK_WORDS]{};
+  ABSL_CACHELINE_ALIGNED uint64_t nulls[ROW_MASK_WORDS]{};
   CompareRows(args, state, holds, nulls);
   return SplitSelection(holds, args.size(), sel, *true_sel, false_sel);
 }
@@ -432,7 +413,8 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
 
 std::unique_ptr<FunctionData> RowComparisonBind(
   BindScalarFunctionInput& input) {
-  throw BinderException("%s is for internal use only", RowCompareFun::Name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(RowCompareFun::Name, " is for internal use only"));
 }
 
 void RowComparisonSerialize(Serializer& serializer,

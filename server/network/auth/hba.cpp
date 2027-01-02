@@ -642,8 +642,9 @@ bool ParseLine(AuthFileLine& line, Rule& rule, std::string& error) {
         return false;
       }
       const std::string name = token.value.substr(0, eq);
-      token.value.erase(0, eq + 1);
-      if (!ParseOption(rule, name, std::move(token.value), error)) {
+      auto& value = name == "jwt_jwks_path" ? token.written : token.value;
+      value.erase(0, eq + 1);
+      if (!ParseOption(rule, name, std::move(value), error)) {
         return false;
       }
     }
@@ -874,7 +875,7 @@ std::vector<std::string> RenderOptions(const Rule& rule) {
   if (rule.method == Method::Jwt) {
     const auto& jwt = rule.jwt;
     if (!jwt.jwks_path.empty()) {
-      options.push_back(absl::StrCat("jwt_jwks_path=", jwt.jwks_path));
+      options.push_back(absl::StrCat("jwt_jwks_path=", ToUtf8(jwt.jwks_path)));
     }
     if (!jwt.jwks_url.empty()) {
       options.push_back(absl::StrCat("jwt_jwks_url=", jwt.jwks_url));
@@ -1012,7 +1013,7 @@ Ruleset Parse(std::string_view text, std::string_view file,
     ruleset.token_rules |=
       rule.method == Method::Oauth || rule.method == Method::Jwt;
   }
-  ruleset.files = std::move(tokenized.files);
+  ruleset.files = ToUtf8(std::move(tokenized.files));
   return ruleset;
 }
 

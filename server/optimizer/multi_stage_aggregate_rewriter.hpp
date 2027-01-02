@@ -28,34 +28,17 @@ class LogicalAggregate;
 //! group keys.
 class MultiStageAggregateRewriter : public LogicalOperatorVisitor {
  public:
-  MultiStageAggregateRewriter(
-    Optimizer& optimizer_p, AggregateRewritePolicy policy_p,
-    bool rewrite_distinct_p = false,
-    optional_ptr<const column_binding_map_t<std::unique_ptr<BaseStatistics>>>
-      statistics_p = nullptr)
-    : optimizer(optimizer_p),
-      policy(policy_p),
-      rewrite_distinct(rewrite_distinct_p),
-      statistics(statistics_p) {}
+  MultiStageAggregateRewriter(Optimizer& optimizer, bool rewrite_distinct)
+    : optimizer(optimizer), rewrite_distinct(rewrite_distinct) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
-  bool WasChanged() const { return changed; }
 
  private:
   bool TryRewrite(std::unique_ptr<LogicalOperator>& op);
-  bool ShouldRewrite(const BoundAggregateExpression& aggregate,
-                     const LogicalAggregate& op) const;
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr,
-    std::unique_ptr<Expression>* expr_ptr) override;
 
  private:
   Optimizer& optimizer;
-  AggregateRewritePolicy policy;
-  bool rewrite_distinct;
-  bool changed = false;
-  optional_ptr<const column_binding_map_t<std::unique_ptr<BaseStatistics>>>
-    statistics;
+  const bool rewrite_distinct;
   column_binding_map_t<ColumnBinding> replacement_map;
 };
 

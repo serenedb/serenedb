@@ -1,0 +1,117 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS lrta_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('lrta_${__DATABASE__}', 'CREATE DATABASE lrtdb_${__DATABASE__}', use_transaction := false);
+
+
+statement ok
+CREATE TABLE lrt_local (id INTEGER);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=lrtdb_${__DATABASE__} user=${PGUSER}' AS lrt_${__DATABASE__} (TYPE postgres);
+
+
+connection locker
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=lrtdb_${__DATABASE__} user=${PGUSER}' AS lrtl_${__DATABASE__} (TYPE postgres);
+
+
+connection locker
+statement ok
+CREATE TABLE lrtl_${__DATABASE__}.public.lrt_remote (id INTEGER);
+
+
+connection locker
+statement ok
+BEGIN;
+
+
+connection locker
+statement ok
+CALL postgres_execute('lrtl_${__DATABASE__}', 'LOCK TABLE pg_catalog.pg_attrdef, pg_catalog.pg_description');
+
+
+connection default
+statement ok
+SET pg_statement_timeout_millis = 200;
+
+
+connection default
+query
+SELECT table_name FROM sdb_tables()
+WHERE database_name IN (current_database(), 'lrt_${__DATABASE__}') AND schema_name = 'public'
+  AND table_name IN ('lrt_local', 'lrt_remote')
+ORDER BY table_name;
+----
+table_name
+lrt_local
+
+
+connection default
+query
+SELECT table_name, column_name FROM sdb_columns()
+WHERE database_name IN (current_database(), 'lrt_${__DATABASE__}') AND schema_name = 'public'
+  AND table_name IN ('lrt_local', 'lrt_remote')
+ORDER BY table_name;
+----
+table_name	column_name
+lrt_local	id
+
+
+connection default
+statement error
+SELECT count(*) FROM lrt_${__DATABASE__}.public.lrt_remote;
+----
+<REGEX>:.*canceling statement due to statement timeout.*
+
+
+connection locker
+statement ok
+ROLLBACK;
+
+
+connection default
+statement ok
+RESET pg_statement_timeout_millis;
+
+
+connection default
+query
+SELECT table_name FROM sdb_tables()
+WHERE database_name IN (current_database(), 'lrt_${__DATABASE__}') AND schema_name = 'public'
+  AND table_name IN ('lrt_local', 'lrt_remote')
+ORDER BY table_name;
+----
+table_name
+lrt_local
+lrt_remote
+
+
+connection default
+statement ok
+DETACH lrt_${__DATABASE__};
+
+
+connection locker
+statement ok
+DETACH lrtl_${__DATABASE__};
+
+
+connection default
+statement ok
+CALL postgres_execute('lrta_${__DATABASE__}', 'DROP DATABASE lrtdb_${__DATABASE__} WITH (FORCE)', use_transaction := false);
+
+
+connection default
+statement ok
+DETACH lrta_${__DATABASE__};
+
+
+connection default
+statement ok
+DROP TABLE lrt_local;

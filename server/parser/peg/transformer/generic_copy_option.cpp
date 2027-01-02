@@ -11,6 +11,9 @@
 
 #include "server/parser/peg/ast/generic_copy_option.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -28,17 +31,12 @@ PEGTransformerFactory::TransformGenericCopyOptionList(
   identifier_set_t option_names;
   for (const auto& option : generic_copy_option) {
     if (!option_names.insert(option.name).second) {
-      throw ParserException("Unexpected duplicate option %s", option.name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Unexpected duplicate option ",
+                              SQLQuotedIdentifier::ToString(option.name)));
     }
   }
   return generic_copy_option;
-}
-
-std::vector<GenericCopyOption>
-PEGTransformerFactory::TransformCopyGenericOptionList(
-  PEGTransformer& transformer,
-  const std::vector<GenericCopyOption>& copy_generic_option) {
-  return copy_generic_option;
 }
 
 static void SetGenericCopyOptionExpression(
@@ -60,9 +58,11 @@ static void SetGenericCopyOptionExpression(
         copy_option.children.emplace_back(
           downCast<ColumnRefExpression>(*child).GetColumnName());
       } else {
-        throw InternalException(
-          "Unexpected expression type %s encountered for GenericCopyOption",
-          magic_enum::enum_name(child->GetExpressionClass()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unexpected expression type ",
+                  magic_enum::enum_name(child->GetExpressionClass()),
+                  " encountered for GenericCopyOption"));
       }
     }
   } else if (expression->GetExpressionType() == ExpressionType::STAR) {
@@ -114,15 +114,16 @@ static std::unique_ptr<ParsedExpression> CreateExpressionRowFunction(
   return CreateRowFunction(std::move(children));
 }
 
-static GenericCopyOption BuildGenericCopyOption(
-  const Identifier& generic_copy_option_name,
+GenericCopyOption PEGTransformerFactory::TransformGenericCopyOption(
+  PEGTransformer& transformer, const Identifier& copy_option_name,
   std::optional<GenericCopyOptionValue> generic_copy_option_value) {
   GenericCopyOption copy_option;
-  copy_option.name = generic_copy_option_name;
+  copy_option.name = copy_option_name;
   const bool has_value =
     generic_copy_option_value && generic_copy_option_value->has_value;
   if (!has_value && copy_option.name == "partition_path") {
-    throw ParserException("PARTITION_PATH expects an expression");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("PARTITION_PATH expects an expression"));
   }
   if (!has_value) {
     return copy_option;
@@ -138,7 +139,8 @@ static GenericCopyOption BuildGenericCopyOption(
     auto& orders = generic_copy_option_value->order_list;
     if (orders.size() != 1 || orders[0].type != OrderType::ORDER_DEFAULT ||
         orders[0].null_order != OrderByNullType::ORDER_DEFAULT) {
-      throw ParserException("PARTITION_PATH expects a single expression");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("PARTITION_PATH expects a single expression"));
     }
     copy_option.expression = std::move(orders[0].expression);
     return copy_option;
@@ -158,8 +160,10 @@ static GenericCopyOption BuildGenericCopyOption(
     if (copy_option.name == "order_by") {
       copy_option.expression = CreateOrderByRowFunction(orders);
     } else if (has_order_modifier) {
-      throw ParserException(
-        "ORDER BY modifiers are only supported in the ORDER BY option");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(
+          "ORDER BY modifiers are only supported in the ORDER BY option"));
     } else if (orders.size() == 1) {
       SetGenericCopyOptionExpression(copy_option,
                                      std::move(orders[0].expression));
@@ -174,25 +178,18 @@ static GenericCopyOption BuildGenericCopyOption(
   return copy_option;
 }
 
-GenericCopyOption PEGTransformerFactory::TransformGenericCopyOption(
-  PEGTransformer& transformer, const Identifier& copy_option_name,
-  std::optional<GenericCopyOptionValue> generic_copy_option_value) {
-  return BuildGenericCopyOption(copy_option_name,
-                                std::move(generic_copy_option_value));
-}
-
 GenericCopyOption PEGTransformerFactory::TransformOrderByCopyOption(
   PEGTransformer& transformer,
   std::optional<GenericCopyOptionValue> generic_copy_option_value) {
-  return BuildGenericCopyOption(Identifier("order_by"),
-                                std::move(generic_copy_option_value));
+  return TransformGenericCopyOption(transformer, Identifier("order_by"),
+                                    std::move(generic_copy_option_value));
 }
 
 GenericCopyOption PEGTransformerFactory::TransformPartitionedByCopyOption(
   PEGTransformer& transformer,
   std::optional<GenericCopyOptionValue> generic_copy_option_value) {
-  return BuildGenericCopyOption(Identifier("partition_by"),
-                                std::move(generic_copy_option_value));
+  return TransformGenericCopyOption(transformer, Identifier("partition_by"),
+                                    std::move(generic_copy_option_value));
 }
 
 GenericCopyOptionValue
@@ -223,13 +220,6 @@ GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionKeyword(
   result.expression =
     std::make_unique<ColumnRefExpression>(Identifier(col_label));
   return result;
-}
-
-std::vector<OrderByNode>
-PEGTransformerFactory::TransformGenericCopyOptionParenthesizedExpressionList(
-  PEGTransformer& transformer,
-  std::vector<OrderByNode> order_by_expression_list) {
-  return order_by_expression_list;
 }
 
 }  // namespace duckdb

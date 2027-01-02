@@ -17,6 +17,8 @@
 #include <string>
 
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/printer.hpp"
 
 namespace duckdb {
@@ -322,8 +324,9 @@ string_t BignumIntermediate::Add(StringHeap& heap,
     auto actual_start = GetStartDataPos(
       reinterpret_cast<data_ptr_t>(target_data + Bignum::BIGNUM_HEADER_SIZE),
       result_size_data, is_result_negative);
-    throw OutOfRangeException(ProduceOverUnderFlowError(
-      is_result_negative, actual_start, result_size_data));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG(ProduceOverUnderFlowError(
+                      is_result_negative, actual_start, result_size_data)));
   }
   Trim(reinterpret_cast<data_ptr_t>(target_data + Bignum::BIGNUM_HEADER_SIZE),
        result_size_data, is_result_negative);
@@ -359,8 +362,9 @@ void BignumIntermediate::AddInPlace(ArenaAllocator& allocator,
   if (OverOrUnderflow()) {
     // We must throw an error, usually we should print the numbers, but I have a
     // feeling that it won't be possible here.
-    throw OutOfRangeException(
-      ProduceOverUnderFlowError(is_result_negative, GetStartDataPos(), size));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG(ProduceOverUnderFlowError(
+                      is_result_negative, GetStartDataPos(), size)));
   }
 }
 

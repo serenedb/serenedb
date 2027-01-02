@@ -1,0 +1,28 @@
+control substitution on
+
+statement count 2
+COPY (SELECT msg FROM (VALUES (1, repeat('EZ', 64)), (2, 'GG!')) t(i, msg) ORDER BY i)
+TO '${__TEST_DIR__}/allchat.parquet'
+(FORMAT parquet, COMPRESSION uncompressed, DICTIONARY_SIZE_LIMIT 1, PARQUET_VERSION v1);
+
+query
+SELECT count(*) AS lines, sum(strlen(msg)) AS bytes
+FROM read_parquet('${__TEST_DIR__}/allchat.parquet') WHERE contains(msg, 'E') OR contains(msg, 'G');
+----
+lines	bytes
+2	131
+
+foreach width 84 88
+
+statement count 1
+COPY (SELECT unhex(replace(hex(content), '80000000' || hex('EZEZ'), '${width}000000' || hex('EZEZ')))
+      FROM read_blob('${__TEST_DIR__}/allchat.parquet'))
+TO '${__TEST_DIR__}/spam_${width}.parquet' (FORMAT blob);
+
+statement error
+SELECT msg FROM read_parquet('${__TEST_DIR__}/spam_${width}.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Out of buffer\n$
+
+
+endloop

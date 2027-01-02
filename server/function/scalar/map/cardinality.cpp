@@ -12,6 +12,9 @@
 #include <numeric>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/function/scalar/map/functions.hpp"
@@ -78,13 +81,14 @@ static std::unique_ptr<FunctionData> CardinalityBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    throw BinderException("Cardinality must have exactly one arguments");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Cardinality must have exactly one arguments"));
   }
 
   auto& context = input.GetClientContext();
   switch (arguments[0]->GetReturnType().id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::MAP:
       break;
     case LogicalTypeId::LIST:
@@ -97,8 +101,9 @@ static std::unique_ptr<FunctionData> CardinalityBind(
       break;
     }
     default:
-      throw BinderException(
-        "Cardinality can only operate on MAPs, LISTs and ARRAYs");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("Cardinality can only operate on MAPs, LISTs and ARRAYs"));
   }
 
   bound_function.SetReturnType(LogicalType::BIGINT);

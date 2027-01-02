@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstring>
 #include <exception>
 #include <limits>
@@ -43,6 +44,7 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -51,6 +53,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/json/parser_buffers.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
 #include "iresearch/utils/json/simdjson_sink.hpp"
@@ -267,10 +270,10 @@ CreateIndexRequest ParseCreateIndexBody(std::string_view index,
   try {
     utils::JsonSource source{json.Document()};
     irs::utils::ReadObject(source, request);
-  } catch (const std::exception& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("Failed to parse mapping for index [", index, "]: ", e.what()));
+  } catch (const irs::SqlError& e) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse mapping for index [", index,
+                            "]: ", e.Message()));
   }
   return request;
 }
@@ -462,9 +465,10 @@ std::string EsMapping(duckdb::ClientContext& context,
                                 data.index, catalog::AclMode::NoRights);
   const auto text_columns = TextColumns(table);
 
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"properties":{)");
-  bool first = true;
+  duckdb::JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  json.StartObject();
+  json.Key("properties");
+  json.StartObject();
   for (const auto& column :
        table.object->As<catalog::TableDefinition>().columns) {
     if (column.name == kIdColumn || column.name == kSourceColumn) {
@@ -475,17 +479,15 @@ std::string EsMapping(duckdb::ClientContext& context,
     if (es_type.empty()) {
       continue;
     }
-    if (!first) {
-      sb.Comma();
-    }
-    first = false;
-    sb.AppendQuoted(column.name);
-    sb.AppendRaw(R"(:{"type":")");
-    sb.AppendRaw(es_type);
-    sb.AppendRaw(R"("})");
+    json.Key(column.name);
+    json.StartObject();
+    json.Key("type");
+    json.String(es_type);
+    json.EndObject();
   }
-  sb.AppendRaw("}}");
-  return std::string{sb.View()};
+  json.EndObject();
+  json.EndObject();
+  return json.ToString();
 }
 
 bool RefreshEsIndex(duckdb::ClientContext& context,
@@ -610,6 +612,22 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
                          names);
 }
 
+void SetBody(EsWriteBindData& data, const duckdb::Value& value,
+             std::string_view missing) {
+  const std::string_view body = duckdb::StringValue::Get(value);
+  if (body.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(missing));
+  }
+  data.body_size = body.size();
+  data.body.resize_and_overwrite(
+    body.size() + simdjson::SIMDJSON_PADDING, [&](char* out, size_t size) {
+      std::memcpy(out, body.data(), body.size());
+      std::memset(out + body.size(), 0, simdjson::SIMDJSON_PADDING);
+      return size;
+    });
+}
+
 [[noreturn]] void ThrowFieldParseError(std::string_view index,
                                        std::string_view field,
                                        std::string_view expected) {
@@ -661,6 +679,12 @@ bool ParseText(std::string_view text, T& out) {
          ParseLooseText(text, out);
 }
 
+bool NamesItsBase(std::string_view number) {
+  const auto digits = number.substr(number.starts_with('-'));
+  return digits.size() > 1 && digits[0] == '0' &&
+         absl::ascii_isalpha(digits[1]) && digits[1] != 'e' && digits[1] != 'E';
+}
+
 // ES default coercion: numeric fields accept JSON strings ("42") and
 // truncate floating points; real corpora (e.g. rally's pmc) depend on it.
 int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
@@ -679,7 +703,7 @@ int64_t CoerceInt64(simdjson::ondemand::value& value, const FieldValue& read,
     }
     d = parsed.get_double();
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (int64_t v = 0; ParseText(read.text, v)) {
+    if (int64_t v = 0; !NamesItsBase(read.text) && ParseText(read.text, v)) {
       return v;
     }
     if (read.text.find_first_of(".eE") == std::string_view::npos ||
@@ -702,7 +726,7 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
       return v;
     }
   } else if (read.type == simdjson::ondemand::json_type::string) {
-    if (double v = 0; ParseText(read.text, v)) {
+    if (double v = 0; ParseText(read.text, v) && std::isfinite(v)) {
       return v;
     }
   }
@@ -827,8 +851,12 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
       return true;
     }
     case duckdb::LogicalTypeId::FLOAT: {
-      duckdb::FlatVector::GetDataMutable<float>(vec)[row] =
+      const auto v =
         static_cast<float>(CoerceDouble(value, read, index, field));
+      if (!std::isfinite(v)) {
+        ThrowFieldParseError(index, field, "a number");
+      }
+      duckdb::FlatVector::GetDataMutable<float>(vec)[row] = v;
       return true;
     }
     case duckdb::LogicalTypeId::BOOLEAN: {
@@ -958,14 +986,8 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
                     ERR_MSG("es_doc id and body cannot be NULL"));
   }
   data->id = input.inputs[1].GetValue<std::string>();
-  data->body = input.inputs[2].GetValue<std::string>();
   ValidateDocId(data->id);
-  if (data->body.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("request body is required"));
-  }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
+  SetBody(*data, input.inputs[2], "request body is required");
   return data;
 }
 
@@ -1235,13 +1257,7 @@ std::unique_ptr<duckdb::FunctionData> EsBulkBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("es_bulk body cannot be NULL"));
   }
-  data->body = input.inputs[1].GetValue<std::string>();
-  if (data->body.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("no requests added"));
-  }
-  data->body_size = data->body.size();
-  data->body.resize(data->body_size + simdjson::SIMDJSON_PADDING);
+  SetBody(*data, input.inputs[1], "no requests added");
   if (EsBulkIsParallel(data->body_size)) {
     input.table_function.get_partition_data = EsBulkPartitionData;
   }

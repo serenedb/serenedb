@@ -21,22 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
-#include <utility>
-
-#include "server/catalog/column_id.hpp"
-#include "server/catalog/tokenizer/pool.hpp"
 
 namespace sdb::connector::highlight {
-
-using HitRange = std::pair<uint32_t, uint32_t>;
-
-struct Field {
-  ColumnId column_id{};
-  std::string field_name;
-  irs::analysis::TokenizerPool::Lease* analyzer = nullptr;
-  size_t limit = 0;
-};
 
 struct DocToken {
   uint32_t byte_start = 0;

@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
+AS fog_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CREATE SCHEMA fog_${__DATABASE__}.s${__DATABASE__}_dust;
+
+statement ok
+CREATE TABLE fog_${__DATABASE__}.s${__DATABASE__}_dust.wards (tick INTEGER, lane TEXT, hero TEXT, gold INTEGER);
+
+statement count 3
+INSERT INTO fog_${__DATABASE__}.s${__DATABASE__}_dust.wards VALUES
+    (1, 'mid', 'Riki', 10), (1, 'top', 'Pudge', 30), (2, 'mid', 'Chinchopa', 30);
+
+statement ok
+CREATE VIEW sentries AS SELECT wards.* FROM fog_${__DATABASE__}.s${__DATABASE__}_dust.wards;
+
+statement error
+CREATE INDEX dust ON sentries USING inverted(gold)
+WITH (key_columns = 'tick, missing', store_pk = 'i64');
+----
+db error: ERROR: store_pk = 'i64' requires a single-part row key; this index's key is synthetic
+
+
+statement ok
+CREATE INDEX dust ON sentries USING inverted(gold) WITH (key_columns = 'tick, lane');
+
+query
+SELECT tick, lane, hero FROM dust WHERE gold = 30 ORDER BY tick, lane;
+----
+tick	lane	hero
+1	top	Pudge
+2	mid	Chinchopa
+
+statement ok
+DROP VIEW sentries CASCADE;
+
+statement ok
+DROP SCHEMA fog_${__DATABASE__}.s${__DATABASE__}_dust CASCADE;
+
+statement ok
+DETACH fog_${__DATABASE__};

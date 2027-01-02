@@ -1,0 +1,25 @@
+query
+SELECT hero, printf('[%*.*s] %zu%%', padding, visible, tag, wins) AS banner
+FROM (VALUES ('Pudge', 5, 3, 'Пудж', 72),
+             ('Chinchopa', -5, 2, '千鳥丸', 83),
+             ('Luna', 4, 2, '🌙Luna', 0),
+             ('Riki', 6, 3, NULL, 44)) t(hero, padding, visible, tag, wins)
+ORDER BY hero;
+----
+hero	banner
+Chinchopa	[千鳥   ] 83%
+Luna	[  🌙L] 0%
+Pudge	[  Пуд] 72%
+Riki	NULL
+
+query
+SELECT hero, printf(template, score, score) AS badge
+FROM (VALUES ('Pudge', '%#08X / %#o', 255),
+             ('Chinchopa', '%#B / %#x', 10),
+             ('Riki', '%#o / %#X', 0)) t(hero, template, score)
+ORDER BY hero;
+----
+hero	badge
+Chinchopa	0B1010 / 0xa
+Pudge	0X0000FF / 0377
+Riki	0 / 0

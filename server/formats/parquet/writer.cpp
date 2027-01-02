@@ -12,14 +12,13 @@
 #include "server/formats/parquet/writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/io/files/open_flags.hpp"
@@ -41,11 +40,11 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -55,6 +54,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/collection/column_data_collection_iterators.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/formats/parquet/codecs.hpp"
 #include "server/formats/parquet/column_schema.hpp"
 #include "server/formats/parquet/crypto.hpp"
@@ -66,7 +66,6 @@
 #include "server/formats/parquet/timestamp.hpp"
 #include "server/formats/parquet/writer/variant.hpp"
 #include "server/function/spatial/coordinate_systems.hpp"
-#include "server/parser/keyword_helper.hpp"
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
@@ -77,19 +76,6 @@ using duckdb_parquet::FieldRepetitionType;
 using duckdb_parquet::FileCryptoMetaData;
 using ParquetRowGroup = duckdb_parquet::RowGroup;
 using duckdb_parquet::Type;
-
-class ParquetStringWriteBuffer : public AsyncWriteBuffer {
- public:
-  explicit ParquetStringWriteBuffer(std::string bytes_p)
-    : bytes(std::move(bytes_p)) {}
-
-  data_ptr_t Ptr() override { return data_ptr_cast(bytes.data()); }
-
-  idx_t Size() const override { return bytes.size(); }
-
- private:
-  std::string bytes;
-};
 
 class ParquetEncryptedWriteBuffer : public AsyncWriteBuffer {
  public:
@@ -199,7 +185,8 @@ bool ParquetWriter::TryGetParquetType(const LogicalType& duckdb_type,
           parquet_type = Type::FIXED_LEN_BYTE_ARRAY;
           break;
         default:
-          throw InternalException("Unsupported internal decimal type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported internal decimal type"));
       }
       break;
     default:
@@ -218,8 +205,9 @@ Type::type ParquetWriter::DuckDBTypeToParquetType(
   if (TryGetParquetType(duckdb_type, &result, write_timestamp_as_int96)) {
     return result;
   }
-  throw NotImplementedException("Unimplemented type for Parquet \"%s\"",
-                                duckdb_type.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Unimplemented type for Parquet \"", duckdb_type.ToString(), "\""));
 }
 
 static bool GetTimestampIsAdjustedToUTC(
@@ -233,7 +221,8 @@ static bool GetTimestampIsAdjustedToUTC(
     case TimeStampIsAdjustedToUTC::ALWAYS_FALSE:
       return false;
     default:
-      throw InternalException("Unhandled TimeStampIsAdjustedToUTC setting");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unhandled TimeStampIsAdjustedToUTC setting"));
   }
 }
 
@@ -408,11 +397,6 @@ void ParquetWriter::SetSchemaProperties(
   }
 }
 
-std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteBytes(
-  std::string bytes) {
-  return std::make_unique<ParquetStringWriteBuffer>(std::move(bytes));
-}
-
 uint32_t ParquetWriter::WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
                                     const ParquetModule& written) {
   if (crypto) {
@@ -437,43 +421,6 @@ static void VerifyUniqueNames(std::span<const std::string> names) {
   D_ASSERT(name_set.size() == names.size());
 #endif
 }
-
-struct ColumnStatsUnifier {
-  explicit ColumnStatsUnifier(LogicalType type) : type(std::move(type)) {}
-
-  void UnifyMinMax(std::string_view new_min, std::string_view new_max);
-  void UnifyGeoStats(const GeometryStatsData& other);
-
-  LogicalType type;
-  std::string column_name;
-  Value min;
-  Value max;
-  //! Only set by the 'metadata' of the VARIANT column
-  std::string variant_type;
-  idx_t null_count = 0;
-  idx_t num_values = 0;
-  bool all_min_max_set = true;
-  bool all_nulls_set = true;
-  bool min_is_exact = true;
-  bool max_is_exact = true;
-  bool can_have_nan = false;
-  bool has_nan = false;
-  idx_t column_size_bytes = 0;
-  idx_t nan_count = 0;
-  std::optional<GeometryStatsData> geo_stats;
-};
-
-class ParquetStatsAccumulator {
- public:
-  struct NestedColumnStats {
-    std::string column_name;
-    idx_t null_count = 0;
-    idx_t num_values = 0;
-  };
-
-  std::vector<ColumnStatsUnifier> stats_unifiers;
-  irs::containers::FlatHashMap<idx_t, NestedColumnStats> nested_stats;
-};
 
 ParquetWriteTransformData::ParquetWriteTransformData(
   ClientContext& context, const std::vector<LogicalType>& types,
@@ -512,12 +459,12 @@ ParquetWriter::ParquetWriter(
                                           std::nullopt, true);
   if (options.encryption_config) {
     // encrypted parquet files start with the string "PARE"
-    file->WriteFrame(const_data_ptr_cast("PARE"), 4);
+    file->WriteFrame("PARE");
     crypto.emplace(BufferAllocator::Get(context));
     crypto->Initialize(ParquetCrypto::NewFileIdentifier());
   } else {
     // parquet files start with the string "PAR1"
-    file->WriteFrame(const_data_ptr_cast("PAR1"), 4);
+    file->WriteFrame("PAR1");
   }
 
   file_meta_data.num_rows = 0;
@@ -800,12 +747,11 @@ static void ValidateOffsetInFile(const std::string& filename, idx_t col_idx,
                                  idx_t file_length, idx_t offset,
                                  const std::string& offset_name) {
   if (offset >= file_length) {
-    // LCOV_EXCL_START
-    throw IOException(
-      "File '%s': metadata is corrupt. Column %d has invalid "
-      "%s (offset=%llu file_size=%llu).",
-      filename, col_idx, offset_name, offset, file_length);
-    // LCOV_EXCL_STOP
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("File '", filename, "': metadata is corrupt. Column ", col_idx,
+              " has invalid ", offset_name, " (offset=", offset,
+              " file_size=", file_length, ")."));
   }
 }
 
@@ -826,12 +772,13 @@ static void ValidateColumnOffsets(const std::string& filename,
                            "dictionary page offset");
       if (NumericCast<idx_t>(col_chunk.meta_data.dictionary_page_offset) >=
           col_start) {
-        // LCOV_EXCL_START
-        throw IOException(
-          "Parquet file '%s': metadata is corrupt. Dictionary "
-          "page (offset=%llu) must come before any data pages (offset=%llu).",
-          filename, col_chunk.meta_data.dictionary_page_offset, col_start);
-        // LCOV_EXCL_STOP
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Parquet file '", filename,
+                  "': metadata is corrupt. Dictionary page (offset=",
+                  col_chunk.meta_data.dictionary_page_offset,
+                  ") must come before any data pages (offset=", col_start,
+                  ")."));
       }
       col_start = col_chunk.meta_data.dictionary_page_offset;
     }
@@ -839,12 +786,11 @@ static void ValidateColumnOffsets(const std::string& filename,
       NumericCast<idx_t>(col_chunk.meta_data.total_compressed_size);
     auto col_end = col_start + col_len;
     if (col_end <= 0 || col_end > file_length) {
-      // LCOV_EXCL_START
-      throw IOException(
-        "Parquet file '%s': metadata is corrupt. Column %llu has "
-        "invalid column offsets (offset=%llu, size=%llu, file_size=%llu).",
-        filename, i, col_start, col_len, file_length);
-      // LCOV_EXCL_STOP
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Column ",
+                i, " has invalid column offsets (offset=", col_start,
+                ", size=", col_len, ", file_size=", file_length, ")."));
     }
   }
 }
@@ -856,7 +802,8 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup& prepared) {
     auto& row_group = prepared.row_group;
     auto& states = prepared.states;
     if (states.empty()) {
-      throw InternalException("Attempting to flush a row group with no rows");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Attempting to flush a row group with no rows"));
     }
     if (prepared.arena != arena) {
       flushed_arenas.push_back(prepared.arena);
@@ -909,7 +856,8 @@ void ParquetWriter::Flush(ColumnDataCollection& buffer) {
 template<typename T>
 static T LoadStats(std::string_view stats) {
   if (stats.size() != sizeof(T)) {
-    throw InternalException("Incorrect size for stats in UnifyMinMax");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Incorrect size for stats in UnifyMinMax"));
   }
   return Load<T>(const_data_ptr_cast(stats.data()));
 }
@@ -982,29 +930,17 @@ static Value ValueOfStats(const LogicalType& type, std::string_view stats) {
   }
 }
 
-static std::string TextOfStats(const Value& value) {
-  return value.type().id() == LogicalTypeId::BLOB
-           ? absl::BytesToHexString<true>(StringValue::Get(value))
-           : value.ToString();
-}
-
 void ColumnStatsUnifier::UnifyMinMax(std::string_view new_min,
                                      std::string_view new_max) {
   auto lowest = ValueOfStats(type, new_min);
-  if (min.IsNull() || ValueOperations::LessThan(lowest, min)) {
-    min = std::move(lowest);
+  if (statistics.min.IsNull() ||
+      ValueOperations::LessThan(lowest, statistics.min)) {
+    statistics.min = std::move(lowest);
   }
   auto highest = ValueOfStats(type, new_max);
-  if (max.IsNull() || ValueOperations::GreaterThan(highest, max)) {
-    max = std::move(highest);
-  }
-}
-
-void ColumnStatsUnifier::UnifyGeoStats(const GeometryStatsData& other) {
-  if (geo_stats) {
-    geo_stats->Merge(other);
-  } else {
-    geo_stats = other;
+  if (statistics.max.IsNull() ||
+      ValueOperations::GreaterThan(highest, statistics.max)) {
+    statistics.max = std::move(highest);
   }
 }
 
@@ -1023,168 +959,104 @@ static bool IsVariantMetadataField(const ColumnWriter& writer) {
 }
 
 static void GetStatsUnifier(const ColumnWriter& column_writer,
-                            ParquetStatsAccumulator& accumulator,
-                            std::string base_name = {}) {
+                            std::vector<Identifier>& path,
+                            std::span<ColumnStatsUnifier> stats_unifiers) {
   auto& schema = column_writer.Schema();
-  if (schema.repetition_type != duckdb_parquet::FieldRepetitionType::REPEATED) {
-    absl::StrAppend(&base_name, base_name.empty() ? "" : ".",
-                    SQLQuotedIdentifier::ToString(schema.name));
-  }
-
   auto& children = column_writer.ChildWriters();
-  if (children.empty()) {
-    auto& unifier = accumulator.stats_unifiers.emplace_back(schema.type);
-    unifier.column_name = std::move(base_name);
-
-    if (IsVariantMetadataField(column_writer)) {
-      //! Stamp the 'metadata' field of the VARIANT with the internal layout of
-      //! the VARIANT
-      auto& variant_writer =
-        downCast<VariantColumnWriter>(*column_writer.parent);
-      unifier.variant_type = variant_writer.TransformedType().ToString();
+  const bool is_repeated =
+    schema.repetition_type == duckdb_parquet::FieldRepetitionType::REPEATED;
+  if (!is_repeated) {
+    path.emplace_back(schema.name);
+    auto& stats_unifier = stats_unifiers[column_writer.SchemaIndex()];
+    stats_unifier.type = schema.type;
+    auto& statistics = stats_unifier.statistics;
+    statistics.path = path;
+    if (children.empty()) {
+      statistics.column_size_bytes = 0;
+      if (IsVariantMetadataField(column_writer)) {
+        //! Stamp the 'metadata' field of the VARIANT with the internal layout
+        //! of the VARIANT
+        auto& variant_writer =
+          downCast<VariantColumnWriter>(*column_writer.parent);
+        statistics.variant_type = variant_writer.TransformedType();
+      }
     }
-    return;
-  }
-  if (schema.repetition_type != duckdb_parquet::FieldRepetitionType::REPEATED) {
-    accumulator.nested_stats[column_writer.SchemaIndex()].column_name =
-      base_name;
   }
   for (auto& child_writer : children) {
-    GetStatsUnifier(*child_writer, accumulator, base_name);
+    GetStatsUnifier(*child_writer, path, stats_unifiers);
+  }
+  if (!is_repeated) {
+    path.pop_back();
   }
 }
 
 void ParquetWriter::FlushNestedColumnStats(idx_t schema_idx, idx_t null_count,
                                            idx_t num_values) {
-  if (!stats_accumulator) {
+  if (stats_unifiers.empty()) {
     return;
   }
-  auto entry = stats_accumulator->nested_stats.find(schema_idx);
-  if (entry != stats_accumulator->nested_stats.end()) {
-    entry->second.null_count += null_count;
-    entry->second.num_values += num_values;
-  }
+  auto& statistics = stats_unifiers[schema_idx].statistics;
+  statistics.null_count += null_count;
+  statistics.num_values += num_values;
 }
 
 void ParquetWriter::FlushColumnStats(
-  idx_t col_idx, duckdb_parquet::ColumnChunk& column,
+  idx_t schema_idx, const duckdb_parquet::ColumnChunk& column,
   optional_ptr<ColumnWriterStatistics> writer_stats) {
-  if (!stats_accumulator) {
+  if (stats_unifiers.empty() || !writer_stats) {
     return;
   }
 
   // push the stats of this column into the unifier
-  auto& stats_unifier = stats_accumulator->stats_unifiers[col_idx];
-  bool has_nan = false;
-  if (writer_stats) {
-    stats_unifier.can_have_nan = writer_stats->CanHaveNaN();
-    has_nan = writer_stats->HasNaN();
+  auto& stats_unifier = stats_unifiers[schema_idx];
+  auto& statistics = stats_unifier.statistics;
+  if (writer_stats->CanHaveNaN()) {
     // this is called once per row group: accumulate, so NaNs in earlier row
     // groups are not lost
-    stats_unifier.has_nan = stats_unifier.has_nan || has_nan;
-    stats_unifier.nan_count += writer_stats->GetNaNCount();
+    statistics.nan_count =
+      statistics.nan_count.value_or(0) + writer_stats->GetNaNCount();
   }
-  if (column.meta_data.__isset.statistics) {
-    if (has_nan && writer_stats->HasStats()) {
-      // if we have NaN values we have not written the min/max to the Parquet
-      // file BUT we can return them as part of RETURN STATS by fetching them
-      // from the stats directly
-      stats_unifier.UnifyMinMax(writer_stats->GetMin(), writer_stats->GetMax());
-      stats_unifier.min_is_exact =
-        stats_unifier.min_is_exact && writer_stats->MinIsExact();
-      stats_unifier.max_is_exact =
-        stats_unifier.max_is_exact && writer_stats->MaxIsExact();
-    } else if (column.meta_data.statistics.__isset.min_value &&
-               column.meta_data.statistics.__isset.max_value) {
-      stats_unifier.UnifyMinMax(column.meta_data.statistics.min_value,
-                                column.meta_data.statistics.max_value);
-      stats_unifier.min_is_exact =
-        stats_unifier.min_is_exact &&
-        column.meta_data.statistics.__isset.is_min_value_exact &&
-        column.meta_data.statistics.is_min_value_exact;
-      stats_unifier.max_is_exact =
-        stats_unifier.max_is_exact &&
-        column.meta_data.statistics.__isset.is_max_value_exact &&
-        column.meta_data.statistics.is_max_value_exact;
-    } else {
-      stats_unifier.all_min_max_set = false;
-    }
-    if (column.meta_data.statistics.__isset.null_count) {
-      stats_unifier.null_count += column.meta_data.statistics.null_count;
-    } else {
-      stats_unifier.all_nulls_set = false;
-    }
-    if (writer_stats && writer_stats->HasGeoStats()) {
-      stats_unifier.UnifyGeoStats(*writer_stats->GetGeoStats());
-    }
-    stats_unifier.column_size_bytes += column.meta_data.total_compressed_size;
-    stats_unifier.num_values += column.meta_data.num_values;
+  if (writer_stats->HasStats()) {
+    // if we have NaN values we have not written the min/max to the Parquet
+    // file BUT we can return them as part of RETURN STATS by fetching them
+    // from the stats directly
+    stats_unifier.UnifyMinMax(writer_stats->GetMinValue(),
+                              writer_stats->GetMaxValue());
+    statistics.min_is_exact =
+      statistics.min_is_exact && writer_stats->MinIsExact();
+    statistics.max_is_exact =
+      statistics.max_is_exact && writer_stats->MaxIsExact();
+  } else {
+    stats_unifier.all_min_max_set = false;
   }
+  if (writer_stats->HasGeoStats()) {
+    const auto& geo_stats = *writer_stats->GetGeoStats();
+    if (statistics.geo_stats) {
+      statistics.geo_stats->Merge(geo_stats);
+    } else {
+      statistics.geo_stats = geo_stats;
+    }
+  }
+  D_ASSERT(column.meta_data.statistics.__isset.null_count);
+  statistics.null_count += column.meta_data.statistics.null_count;
+  *statistics.column_size_bytes += column.meta_data.total_compressed_size;
+  statistics.num_values += column.meta_data.num_values;
 }
 
 void ParquetWriter::GatherWrittenStatistics(
   CopyFunctionFileStatistics& written_stats) {
-  for (auto& entry : stats_accumulator->nested_stats) {
-    auto& stats = entry.second;
-    auto& column_stats = written_stats.column_statistics[stats.column_name];
-    column_stats["null_count"] = Value::UBIGINT(stats.null_count);
-    column_stats["num_values"] = Value::UBIGINT(stats.num_values);
-  }
-
-  // finalize the min/max values and write to column stats
-  for (const auto& stats_unifier : stats_accumulator->stats_unifiers) {
-    auto& column_stats =
-      written_stats.column_statistics[stats_unifier.column_name];
-    column_stats["column_size_bytes"] =
-      Value::UBIGINT(stats_unifier.column_size_bytes);
-    column_stats["num_values"] = Value::UBIGINT(stats_unifier.num_values);
-    if (stats_unifier.all_min_max_set && !stats_unifier.min.IsNull()) {
-      column_stats["min"] = TextOfStats(stats_unifier.min);
-      column_stats["min_is_exact"] = Value::BOOLEAN(stats_unifier.min_is_exact);
-      column_stats["max"] = TextOfStats(stats_unifier.max);
-      column_stats["max_is_exact"] = Value::BOOLEAN(stats_unifier.max_is_exact);
+  auto& column_statistics = written_stats.column_statistics;
+  column_statistics.reserve(stats_unifiers.size());
+  for (auto& stats_unifier : stats_unifiers) {
+    auto& statistics = stats_unifier.statistics;
+    if (statistics.path.empty()) {
+      continue;
     }
-    if (!stats_unifier.variant_type.empty()) {
-      column_stats["variant_type"] = Value(stats_unifier.variant_type);
+    if (!stats_unifier.all_min_max_set) {
+      statistics.min = Value();
+      statistics.max = Value();
     }
-    if (stats_unifier.all_nulls_set) {
-      column_stats["null_count"] = Value::UBIGINT(stats_unifier.null_count);
-    }
-    if (stats_unifier.can_have_nan) {
-      column_stats["has_nan"] = Value::BOOLEAN(stats_unifier.has_nan);
-      column_stats["nan_count"] = Value::UBIGINT(stats_unifier.nan_count);
-    }
-    if (stats_unifier.geo_stats) {
-      const auto& bbox = stats_unifier.geo_stats->extent;
-      const auto& types = stats_unifier.geo_stats->types;
-
-      if (bbox.HasXY()) {
-        column_stats["bbox_xmin"] = Value::DOUBLE(bbox.x_min);
-        column_stats["bbox_xmax"] = Value::DOUBLE(bbox.x_max);
-        column_stats["bbox_ymin"] = Value::DOUBLE(bbox.y_min);
-        column_stats["bbox_ymax"] = Value::DOUBLE(bbox.y_max);
-
-        if (bbox.HasZ()) {
-          column_stats["bbox_zmin"] = Value::DOUBLE(bbox.z_min);
-          column_stats["bbox_zmax"] = Value::DOUBLE(bbox.z_max);
-        }
-
-        if (bbox.HasM()) {
-          column_stats["bbox_mmin"] = Value::DOUBLE(bbox.m_min);
-          column_stats["bbox_mmax"] = Value::DOUBLE(bbox.m_max);
-        }
-      }
-
-      if (!types.IsEmpty()) {
-        const auto type_names = types.ToString(true);
-        std::vector<Value> type_strings;
-        type_strings.reserve(type_names.size());
-        for (const auto& type : type_names) {
-          type_strings.emplace_back(absl::AsciiStrToLower(type));
-        }
-        column_stats["geo_types"] = Value::LIST(type_strings);
-      }
-    }
+    column_statistics.push_back(std::move(statistics));
   }
 }
 
@@ -1227,11 +1099,13 @@ void ParquetWriter::InitializeColumnOrders(idx_t unique_columns) {
 }
 
 void ParquetWriter::InitializeStatsUnifiers() {
-  if (!stats_accumulator || !stats_accumulator->stats_unifiers.empty()) {
+  if (!file->WrittenStatistics() || !stats_unifiers.empty()) {
     return;
   }
+  stats_unifiers.resize(schema.size());
+  std::vector<Identifier> path;
   for (auto& column_writer : column_writers) {
-    GetStatsUnifier(*column_writer, *stats_accumulator);
+    GetStatsUnifier(*column_writer, path, stats_unifiers);
   }
 }
 
@@ -1244,7 +1118,8 @@ void ParquetWriter::InitializeSchemaFromPreparedRowGroup(
   auto& layout = prepared.layout;
   if (schema.empty()) {
     if (layout.schema.empty()) {
-      throw InternalException("Prepared Parquet row group is missing schema");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Prepared Parquet row group is missing schema"));
     }
     if (HasPreparedShreddingTypes(layout.shredding_types)) {
       for (const auto& [name, type] : *layout.shredding_types.children.types) {
@@ -1306,10 +1181,11 @@ void ParquetWriter::WriteFooter() {
       WriteModule(PrepareWrite(filter_header), written);
     // write actual data
     written.type = ParquetCrypto::BLOOM_FILTER_BITSET;
-    const auto bitset_size =
-      WriteModule(PrepareWriteBytes({char_ptr_cast(bloom_filter_bytes->ptr),
-                                     bloom_filter_bytes->len}),
-                  written);
+    const auto bitset_size = WriteModule(
+      std::make_unique<HeldPayload<std::unique_ptr<ParquetBloomFilter>>>(
+        std::move(bloom_filter_entry.bloom_filter), bloom_filter_bytes->ptr,
+        bloom_filter_bytes->len),
+      written);
 
     column_chunk.meta_data.__isset.bloom_filter_length = true;
     column_chunk.meta_data.bloom_filter_length =
@@ -1383,19 +1259,6 @@ void ParquetWriter::BufferBloomFilter(
   bloom_filters.push_back(std::move(new_entry));
 }
 
-void ParquetWriter::SetWrittenStatistics(
-  CopyFunctionFileStatistics& written_stats) {
-  file->SetWrittenStatistics(written_stats);
-  stats_accumulator = std::make_unique<ParquetStatsAccumulator>();
-  //! NOTE: the actual accumulators for the writers are created after
-  //! FinalizeSchema() is called
-}
-
 CopyFileWriter& ParquetWriteGlobalState::File() { return writer->File(); }
-
-void ParquetWriteGlobalState::SetWrittenStatistics(
-  CopyFunctionFileStatistics& statistics) {
-  writer->SetWrittenStatistics(statistics);
-}
 
 }  // namespace duckdb

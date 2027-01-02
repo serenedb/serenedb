@@ -22,7 +22,6 @@
 #include "iresearch/io/buffer/memory_tag.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/io/buffer/session_memory.hpp"
-#include "iresearch/io/buffer/storage_block_prefetch.hpp"
 #include "iresearch/io/buffer/temporary_file_manager.hpp"
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -30,7 +29,9 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
@@ -79,8 +80,9 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(
 void StandardBufferManager::SetTemporaryDirectory(const std::string& new_dir) {
   absl::MutexLock guard(temporary_directory.lock);
   if (temporary_directory.handle) {
-    throw NotImplementedException(
-      "Cannot switch temporary directory after the current one has been used");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG("Cannot switch temporary directory after the "
+                            "current one has been used"));
   }
   temporary_directory.path = new_dir;
   no_copies.store(false, std::memory_order_relaxed);
@@ -137,14 +139,16 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 
 BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
   QueryContext context, SharedBudget& budget, MemoryTag tag, idx_t memory_delta,
-  std::unique_ptr<FileBuffer>* buffer, const char* error_message) {
+  std::unique_ptr<FileBuffer>* buffer, std::string_view failed) {
   auto reservation =
     buffer_pool.EvictBlocks(context, budget, tag, memory_delta, buffer);
   if (!reservation) {
-    throw OutOfMemoryException(
-      error_message, StringUtil::BytesToHumanReadableString(memory_delta),
-      absl::StrCat(" (", reservation.error().full->Usage(), ")",
-                   InMemoryWarning()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG(failed, " block of size ",
+              StringUtil::BytesToHumanReadableString(memory_delta), " (",
+              reservation.error().full->Usage(), ")", InMemoryWarning(),
+              irs::pg::kOutOfMemoryAdvice));
   }
   return std::move(*reservation);
 }
@@ -152,9 +156,9 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
   QueryContext context, MemoryTag tag, const idx_t size) {
   D_ASSERT(size < GetBlockSize());
-  auto reservation = EvictBlocksOrThrow(
-    context, BudgetFor(context, FileBufferType::TINY_BUFFER), tag, size,
-    nullptr, "could not allocate block of size %s%s");
+  auto reservation =
+    EvictBlocksOrThrow(context, BudgetFor(context, FileBufferType::TINY_BUFFER),
+                       tag, size, nullptr, "could not allocate");
 
   auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE,
                                        nullptr, FileBufferType::TINY_BUFFER);
@@ -174,9 +178,9 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
 
   // Evict blocks until there is enough memory to store the buffer.
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto res = EvictBlocksOrThrow(
-    context, BudgetFor(context, FileBufferTypeOf(tag)), tag, alloc_size,
-    &reusable_buffer, "could not allocate block of size %s%s");
+  auto res =
+    EvictBlocksOrThrow(context, BudgetFor(context, FileBufferTypeOf(tag)), tag,
+                       alloc_size, &reusable_buffer, "could not allocate");
 
   // Create a new buffer and a block to hold the buffer.
   auto buffer =
@@ -274,130 +278,6 @@ BufferHandle StandardBufferManager::Allocate(QueryContext context,
   return PinNew(block);
 }
 
-void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
-  idx_t block_count = run.handles.size();
-
-  // Allocate a buffer to hold the data of all blocks.
-  auto block_alloc_size = run.handles[0]->GetBlockAllocSize();
-  auto total_block_size = block_count * block_alloc_size;
-  // prefetching is best effort, on memory pressure the run is left for the scan
-  // to pin its blocks on demand
-  std::unique_ptr<FileBuffer> staging_reuse;
-  auto staging_result =
-    buffer_pool.EvictBlocks(context, buffer_pool.Root(), MemoryTag::BASE_TABLE,
-                            GetAllocSize(total_block_size), &staging_reuse);
-  if (!staging_result) {
-    return;
-  }
-  // the reservation is held for the staging buffer's lifetime, released when
-  // this function returns
-  auto intermediate_buffer =
-    ConstructManagedBuffer(total_block_size, 0, std::move(staging_reuse),
-                           FileBufferType::MANAGED_BUFFER);
-
-  // perform a batch read of the blocks into the buffer
-  auto& block_manager = run.handles[0]->GetBlockManager();
-  block_manager.ReadBlocks(context, *intermediate_buffer, run.first_block,
-                           block_count);
-
-  // the blocks are read, now assign them to the individual block handles
-  for (idx_t block_idx = 0; block_idx < block_count; block_idx++) {
-    auto& handle = run.handles[block_idx];
-    D_ASSERT(handle->BlockId() ==
-             run.first_block + NumericCast<block_id_t>(block_idx));
-
-    // reserve memory for the block
-    auto& block_memory = handle->GetMemory();
-    idx_t required_memory = block_memory.GetMemoryUsage();
-    std::unique_ptr<FileBuffer> reusable_buffer;
-    auto block_result = buffer_pool.EvictBlocks(
-      context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
-      required_memory, &reusable_buffer);
-    if (!block_result) {
-      // the remaining blocks do not fit next to what the pool holds, the scan
-      // pins them on demand
-      return;
-    }
-    // load the block, the handle is not kept, the scan pins it again before it
-    // can be evicted
-    BufferHandle buf;
-    {
-      auto lock = block_memory.GetLock();
-      if (block_memory.GetState() == BlockState::BLOCK_LOADED) {
-        continue;
-      }
-      auto block_ptr =
-        intermediate_buffer->InternalBuffer() + block_idx * block_alloc_size;
-      buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer),
-                                   std::move(*block_result));
-    }
-  }
-}
-
-std::vector<StandardBufferManager::PrefetchRun>
-StandardBufferManager::RegisterPrefetch(
-  std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  // figure out which set of blocks we should load
-  std::map<block_id_t, std::shared_ptr<BlockHandle>> to_be_loaded;
-  for (auto& handle : handles) {
-    if (handle->GetMemory().GetState() != BlockState::BLOCK_LOADED) {
-      to_be_loaded.emplace(handle->BlockId(), handle);
-    }
-  }
-  std::vector<PrefetchRun> plan;
-  if (to_be_loaded.empty()) {
-    return plan;
-  }
-  // each run is read with a single pread into one staging buffer, cap the read
-  // size
-  static constexpr idx_t MAX_PREFETCH_RUN_SIZE = 32ULL * 1024 * 1024;
-  const idx_t block_size = to_be_loaded.begin()->second->GetBlockAllocSize();
-  for (auto it = to_be_loaded.begin(); it != to_be_loaded.end(); ++it) {
-    auto& entry = *it;
-    bool new_run =
-      plan.empty() || plan.back().first_block +
-                          NumericCast<block_id_t>(plan.back().handles.size()) !=
-                        entry.first;
-    if (!new_run) {
-      const auto run_size = plan.back().handles.size() * block_size;
-      auto next = std::next(it);
-      // a lone trailing block is not worth a run of its own, let a run within
-      // the cap grow by it instead
-      const bool last_of_region =
-        next == to_be_loaded.end() || next->first != entry.first + 1;
-      new_run = run_size + block_size > MAX_PREFETCH_RUN_SIZE &&
-                !(last_of_region && run_size <= MAX_PREFETCH_RUN_SIZE);
-    }
-    if (new_run) {
-      // the block is not adjacent to the previous block or the run is full,
-      // start a new run
-      plan.push_back(PrefetchRun{entry.first, {}});
-    }
-    plan.back().handles.push_back(std::move(entry.second));
-  }
-  return plan;
-}
-
-void StandardBufferManager::ExecutePrefetch(QueryContext context,
-                                            std::vector<PrefetchRun>& plan) {
-  for (auto& run : plan) {
-    if (run.handles.size() == 1 && Settings::Get<StorageBlockPrefetchSetting>(
-                                     irs::Runtime::Get().Config()) !=
-                                     StorageBlockPrefetch::DEBUG_FORCE_ALWAYS) {
-      // skip runs of a single block unless debug_force_always is set, a single
-      // read cannot be batched
-      continue;
-    }
-    BatchRead(context, run);
-  }
-}
-
-void StandardBufferManager::Prefetch(
-  QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  auto plan = RegisterPrefetch(handles);
-  ExecutePrefetch(context, plan);
-}
-
 BufferHandle StandardBufferManager::Pin(const QueryContext& context,
                                         std::shared_ptr<BlockHandle>& handle) {
   auto& block_memory = handle->GetMemory();
@@ -448,8 +328,7 @@ BufferHandle StandardBufferManager::LoadClaimed(
   std::unique_ptr<FileBuffer> reusable_buffer;
   auto reservation = EvictBlocksOrThrow(
     context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
-    block_memory.GetMemoryUsage(), &reusable_buffer,
-    "failed to pin block of size %s%s");
+    block_memory.GetMemoryUsage(), &reusable_buffer, "failed to pin");
 
   // lock the handle again and repeat the check (in case anybody loaded in the
   // meantime)
@@ -516,10 +395,9 @@ void StandardBufferManager::Unpin(BlockMemory& memory) {
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory& memory,
                                              idx_t block_size) {
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto reservation =
-    EvictBlocksOrThrow(QueryContext(), memory.GetBudget(),
-                       memory.GetMemoryTag(), memory.GetMemoryUsage(),
-                       &reusable_buffer, "failed to pin block of size %s%s");
+  auto reservation = EvictBlocksOrThrow(
+    QueryContext(), memory.GetBudget(), memory.GetMemoryTag(),
+    memory.GetMemoryUsage(), &reusable_buffer, "failed to pin");
   auto buffer = ConstructManagedBuffer(
     block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
   D_ASSERT(buffer->AllocSize() == memory.GetMemoryUsage());
@@ -617,11 +495,12 @@ std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 void StandardBufferManager::RequireTemporaryDirectory() {
   absl::MutexLock guard(temporary_directory.lock);
   if (temporary_directory.path.empty()) {
-    throw InvalidInputException(
-      "Out-of-memory: cannot write buffer because no temporary directory is "
-      "specified!\nTo enable "
-      "temporary buffer eviction set a temporary directory using SET "
-      "temp_directory='/path/to/tmp.tmp'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG(
+        "Out-of-memory: cannot write buffer because no temporary directory is "
+        "specified!\nTo enable temporary buffer eviction set a temporary "
+        "directory using SET temp_directory='/path/to/tmp.tmp'"));
   }
   if (!temporary_directory.handle) {
     // temp directory has not been created yet: initialize it
@@ -675,7 +554,8 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
     temporary_directory.handle->GetTempFile().IncreaseSizeOnDisk(file_size);
     size_on_disk_increased = true;
     SDB_IF_FAILURE("temporary_block_file_write") {
-      throw IOException("Could not write temporary file \"%s\"", path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Could not write temporary file \"", path, "\""));
     }
     handle->Write(context, &sizes, sizeof(sizes), 0);
     handle->Write(context, buffer.InternalBuffer(), stored_size, sizeof(sizes));
@@ -724,11 +604,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(
       temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
     return false;
   }
-  try {
-    WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
-  } catch (const OutOfMemoryException&) {
-    return false;
-  }
+  WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
   copy_bytes.fetch_add(size, std::memory_order_relaxed);
   return true;
 } catch (const std::exception&) {
@@ -787,22 +663,23 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(
   const auto memory_usage = memory.GetMemoryUsage();
   if (block_header_size >= memory_usage ||
       block_size != memory_usage - block_header_size) {
-    throw IOException(
-      "Corrupt temporary file \"%s\": header size (%llu) and block size (%llu) "
-      "do not match the block's %llu bytes",
-      path, block_header_size, block_size, memory_usage);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("Corrupt temporary file \"", path, "\": header size (",
+              block_header_size, ") and block size (", block_size,
+              ") do not match the block's ", memory_usage, " bytes"));
   }
   if (stored_size < block_header_size || stored_size > memory_usage) {
-    throw IOException(
-      "Corrupt temporary file \"%s\": it stores %llu bytes of a %llu-byte "
-      "block",
-      path, stored_size, memory_usage);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("Corrupt temporary file \"", path, "\": it stores ", stored_size,
+              " bytes of a ", memory_usage, "-byte block"));
   }
   if (offset + stored_size != file_size) {
-    throw IOException(
-      "Corrupt temporary file \"%s\": header describes %llu bytes but file is "
-      "%llu",
-      path, offset + stored_size, file_size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("Corrupt temporary file \"", path, "\": header describes ",
+              offset + stored_size, " bytes but file is ", file_size));
   }
 
   // Allocate a buffer of the file's size and read the data into that buffer.

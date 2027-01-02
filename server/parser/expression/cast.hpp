@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/parsed_expression.hpp"
 
@@ -49,7 +50,7 @@ class CastExpression : public ParsedExpression {
   }
 
   bool Equals(const ParsedExpression& other) const override;
-  hash_t NodeHash() const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -60,6 +61,7 @@ class CastExpression : public ParsedExpression {
  public:
   template<typename T, typename BASE>
   static std::string ToString(const T& entry) {
+    StackDepth::Check();
     return absl::StrCat(entry.IsTryCast() ? "TRY_CAST(" : "CAST(",
                         entry.Child().ToString(), " AS ",
                         entry.TargetType().ToString(), ")");

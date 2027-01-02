@@ -53,11 +53,12 @@ class Reader {
  public:
   explicit Reader(const catalog::Options& options) : _options{options} {}
 
-  bool Has(std::string_view name) const { return _options.contains(name); }
+  bool Has(std::string_view name) const {
+    return duckdb::GivenOption(_options, name);
+  }
 
   std::string Text(std::string_view name) const {
-    const auto it = _options.find(name);
-    return it == _options.end() ? std::string{} : it->second.ToString();
+    return duckdb::OptionText(_options, name);
   }
 
   bool Flag(std::string_view name, bool otherwise) const {
@@ -136,8 +137,8 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   private_key_id = reader.Text("private_key_id");
   token_uri = reader.Text("token_uri");
   scope = reader.Text("oauth2_scope");
-  if (const auto it = options.find("expires_in"); it != options.end()) {
-    expires_in = duckdb::IntegerValue::Get(it->second);
+  if (const auto* seconds = duckdb::GivenOption(options, "expires_in")) {
+    expires_in = duckdb::IntegerValue::Get(*seconds);
   }
   const auto grant = absl::AsciiStrToLower(reader.Text("oauth2_grant_type"));
   if (!grant.empty() && grant != "client_credentials" &&
@@ -486,17 +487,7 @@ std::string RegionOfTables(std::string_view warehouse) {
 }
 
 std::string WithScheme(std::string_view uri, std::string_view scheme) {
-  return WithoutScheme(uri).size() == uri.size() ? absl::StrCat(scheme, uri)
-                                                 : std::string{uri};
-}
-
-std::string_view WithoutScheme(std::string_view uri) noexcept {
-  for (const std::string_view scheme : {"https://", "http://"}) {
-    if (absl::StartsWithIgnoreCase(uri, scheme)) {
-      return uri.substr(scheme.size());
-    }
-  }
-  return uri;
+  return absl::StrCat(irs::url::Split(uri).scheme.empty() ? scheme : "", uri);
 }
 
 }  // namespace sdb::remote

@@ -51,9 +51,9 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
                    Texts texts, size_t threads, KnownRows& known)
   : _allocator{allocator},
     _columns{columns},
-    _texts{texts},
     _known{known},
     _limit{known.Limit()},
+    _texts{texts},
     _shares{threads > 1},
     _batch_rows{
       std::clamp<size_t>(_limit / (2 * threads), 1, STANDARD_VECTOR_SIZE)},
@@ -168,7 +168,7 @@ void TopNRows::Share() {
     _points.push_back(
       {_columns.SortKeyOf(_rows, sorted[end - 1]), end - begin});
   }
-  _known.TryAdd(_points);
+  _known.Add(_points);
   _shared = _rows.size();
 }
 

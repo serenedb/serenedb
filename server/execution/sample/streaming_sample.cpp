@@ -17,6 +17,8 @@
 #include <array>
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
@@ -161,7 +163,9 @@ OperatorResultType PhysicalStreamingSample::Execute(
       }
       break;
     default:
-      throw InternalException("Unsupported sample method for streaming sample");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported sample method for streaming sample"));
   }
   return OperatorResultType::NEED_MORE_INPUT;
 }

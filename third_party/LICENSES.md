@@ -101,10 +101,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [ICU and Unicode data](https://icu.unicode.org): `resources/licenses/icu/LICENSE`
 
-### Unlicense
-
-* [wyhash](https://github.com/wangyi-fudan/wyhash): `resources/licenses/wyhash/LICENSE`
-
 ### Zlib
 
 * [zlib-ng](https://github.com/zlib-ng/zlib-ng): `third_party/zlib-ng/LICENSE.md`
@@ -154,6 +150,5 @@ Libraries used only by the test suite, not shipped in the distribution.
 
 * [Google Test](https://github.com/google/googletest), BSD-3-Clause
 * [Google Benchmark](https://github.com/google/benchmark), Apache-2.0
-* [cmocka](https://cmocka.org), Apache-2.0
 * [sqllogictest-rs](https://github.com/risinglightdb/sqllogictest-rs)
 * [sqlite sqllogictest](https://github.com/serenedb/sqllogictest), its `COPYRIGHT.md`

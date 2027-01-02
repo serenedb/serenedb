@@ -12,6 +12,8 @@
 #include "server/session/result/batched_data_collection.hpp"
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/system/printer.hpp"
 
@@ -51,14 +53,14 @@ void BatchedDataCollection::Append(DataChunk& input, idx_t batch_index) {
 
 void BatchedDataCollection::Merge(BatchedDataCollection& other) {
   for (auto& entry : other.data) {
-    if (data.contains(entry.first)) {
-      throw InternalException(
-        "BatchedDataCollection::Merge error - batch index %d is present in "
-        "both collections. This occurs when "
-        "batch indexes are not uniquely distributed over threads",
-        entry.first);
+    if (!data.try_emplace(entry.first, std::move(entry.second)).second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("BatchedDataCollection::Merge error - batch index ",
+                entry.first,
+                " is present in both collections. This occurs when batch "
+                "indexes are not uniquely distributed over threads"));
     }
-    data[entry.first] = std::move(entry.second);
   }
   other.data.clear();
 }

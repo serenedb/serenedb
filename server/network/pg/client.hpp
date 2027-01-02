@@ -93,7 +93,7 @@ class Result {
   };
 
   bool AddRow(std::string_view payload);
-  void Describe(std::string_view payload);
+  bool Describe(std::string_view payload);
   void ClearRows() noexcept;
 
   std::vector<Field> _fields;

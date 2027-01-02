@@ -32,6 +32,7 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -146,8 +147,14 @@ TEST(CivilDateTest, EveryDayOfACycleIsCounted) {
       ASSERT_EQ(Date::MonthDays(year, expected.month), expected.MonthDays());
       ASSERT_EQ(Date::ExtractDayOfTheYear(date), expected.day_of_year);
       ASSERT_EQ(Date::ExtractISODayOfTheWeek(date), expected.weekday);
-      ASSERT_EQ(Date::ExtractWeekNumberRegular(date, true), expected.mondays);
-      ASSERT_EQ(Date::ExtractWeekNumberRegular(date, false), expected.sundays);
+      ASSERT_EQ(
+        Date::WeekNumberRegular(Date::ExtractDayOfTheYear(date),
+                                Date::ExtractISODayOfTheWeek(date), true),
+        expected.mondays);
+      ASSERT_EQ(
+        Date::WeekNumberRegular(Date::ExtractDayOfTheYear(date),
+                                Date::ExtractISODayOfTheWeek(date), false),
+        expected.sundays);
       if (i >= 7) {
         const auto& thursday = days[i + 4 - expected.weekday];
         int32_t iso_year;
@@ -293,7 +300,7 @@ TEST(CivilDateTest, TimesOfDay) {
               ReferenceTime(micros, 1000000, 6));
   }
   EXPECT_THROW(TimeToStringCast::Write(duckdb::dtime_t{-1}, text),
-               duckdb::OutOfRangeException);
+               irs::DatetimeFieldOverflow);
 }
 
 TEST(CivilDateTest, OffsetsFromUtc) {

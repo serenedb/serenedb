@@ -15,6 +15,8 @@
 
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -24,8 +26,10 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/visitor.hpp"
+#include "server/remote/iceberg/expression/value.hpp"
 
 namespace duckdb {
 namespace {
@@ -52,17 +56,6 @@ struct BoundExpressionReplacer : public LogicalOperatorVisitor {
 
 }  // namespace
 
-static bool IsNaN(const Value& value) {
-  switch (value.type().id()) {
-    case LogicalTypeId::FLOAT:
-      return Value::IsNan(value.GetValue<float>());
-    case LogicalTypeId::DOUBLE:
-      return Value::IsNan(value.GetValue<double>());
-    default:
-      return false;
-  }
-}
-
 static bool NaNMayMatch(const Value& constant, ExpressionType comparison_type,
                         const IcebergPredicateStats& stats) {
   auto type_id = constant.type().id();
@@ -75,7 +68,7 @@ static bool NaNMayMatch(const Value& constant, ExpressionType comparison_type,
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
       return true;
     case ExpressionType::COMPARE_EQUAL:
-      return IsNaN(constant);
+      return IcebergValue::IsNaN(constant);
     default:
       return false;
   }
@@ -98,7 +91,7 @@ static bool MatchBoundsConstantTemplated(const Value& constant,
     }
   }
 
-  auto constant_value = TRANSFORM::ApplyTransform(constant, transform);
+  const Value& constant_value = TRANSFORM::ApplyTransform(constant, transform);
   if (constant_value.IsNull()) {
     //! Comparison with NULL is never true here
     return false;
@@ -166,8 +159,9 @@ static bool MatchBoundsConstant(const Value& constant,
     case IcebergTransformType::VOID:
       return true;
     default:
-      throw InvalidConfigurationException("Transform '%s' not implemented",
-                                          transform.RawType());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Transform '", transform.RawType(), "' not implemented"));
   }
 }
 
@@ -384,8 +378,8 @@ static bool MatchBoundsExpression(ClientContext& context,
     }
     case ExpressionClass::BOUND_FUNCTION: {
       if (stats.geometry_stats) {
-        auto result = ExpressionFilter::CheckExpressionStatistics(
-          expr, *stats.geometry_stats);
+        const auto result =
+          CompileZonemapChecker(expr)->Check(*stats.geometry_stats, nullptr);
         return result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
       }
 

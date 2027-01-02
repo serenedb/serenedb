@@ -11,10 +11,8 @@
 
 #include "server/planner/operator/column_data_get.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/parser/tableref/column_data.hpp"
@@ -51,27 +49,14 @@ LogicalColumnDataGet::LogicalColumnDataGet(
 void LogicalColumnDataGet::SetColumnIds(std::vector<column_t> column_ids_p) {
   for (auto column_id : column_ids_p) {
     if (column_id >= chunk_types.size()) {
-      throw SerializationException(
-        "LogicalColumnDataGet column id %llu is out of bounds for %llu chunk "
-        "types",
-        column_id, chunk_types.size());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("LogicalColumnDataGet column id ", column_id,
+                " is out of bounds for ", chunk_types.size(), " chunk types"));
     }
   }
   column_ids = std::move(column_ids_p);
   ResolveTypes();
-}
-
-std::vector<TableIndex> LogicalColumnDataGet::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
-std::string LogicalColumnDataGet::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
 }
 
 void LogicalColumnDataGet::Serialize(Serializer& serializer) const {

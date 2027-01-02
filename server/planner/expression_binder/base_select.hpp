@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression_binder.hpp"
 
@@ -42,7 +43,9 @@ class FunctionalDependencies {
   hash_t Visit(const Expression& expression, Dependence& dependence) const;
 
  private:
-  irs::containers::FlatHashMap<hash_t, std::vector<Known>> dependencies;
+  irs::containers::FlatHashMap<irs::containers::HashKey, std::vector<Known>,
+                               irs::containers::KeptHash>
+    dependencies;
 };
 
 //! The BaseSelectBinder is the base binder of the SELECT, HAVING and QUALIFY
@@ -72,18 +75,16 @@ class BaseSelectBinder : public ExpressionBinder {
   BindResult BindAggregate(FunctionExpression& expr,
                            const sdb::catalog::Object& function,
                            idx_t depth) override;
-  std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression& input,
-                                                 idx_t depth,
-                                                 ErrorData& error) override;
+  std::unique_ptr<Expression> BindAggregateInput(
+    const ParsedExpression& input, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error) override;
 
   BindResult BindGroupingFunction(OperatorExpression& op, idx_t depth) override;
 
   //! Binds a WINDOW expression and returns the result.
   virtual BindResult BindWindowExpression(WindowExpression& expr, idx_t depth);
   virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
-                                   idx_t depth, bool root_expression) {
-    return ExpressionBinder::BindExpression(expr_ptr, depth);
-  }
+                                   idx_t depth, bool root_expression);
 
   ProjectionIndex TryBindGroup(ParsedExpression& expr);
   bool MatchesGroup(ParsedExpression& expr) override;
@@ -91,6 +92,9 @@ class BaseSelectBinder : public ExpressionBinder {
   bool ClaimsAlias(ColumnRefExpression& colref) override;
   BindResult BindGroup(ParsedExpression& expr, idx_t depth,
                        ProjectionIndex group_index);
+
+ private:
+  bool IsDeterminedByGroups(const Expression& value);
 
  protected:
   bool inside_window = false;

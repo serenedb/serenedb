@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <bit>
@@ -36,6 +35,7 @@
 
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 
@@ -44,6 +44,19 @@ namespace irs::fsst::detail {
 inline constexpr uint32_t kMaxLength = 8;
 inline constexpr uint64_t kVersion = 20190218;
 inline constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
+// 32 bits, because AVX-512 multiplies 32-bit numbers in one step and 64-bit
+// ones in three
+inline constexpr uint32_t kSlotMultiplier = 0x85EBCA77;
+
+template<uint32_t kSlotBits>
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint32_t start) noexcept {
+  return start * kSlotMultiplier >> (32 - kSlotBits);
+}
+
+constexpr uint64_t NextRandom(uint64_t last) noexcept {
+  constexpr uint64_t kPrime = 2971215073;
+  return last * kPrime ^ last * kPrime >> 15;
+}
 
 IRS_FORCE_INLINE inline uint64_t KeptBits(uint64_t word) noexcept {
   return ~uint64_t{0} >> static_cast<uint8_t>(word);
@@ -189,7 +202,8 @@ template<typename Symbol>
 class Candidates {
  public:
   void Add(const Symbol& symbol, uint32_t count) {
-    _gains[symbol] += count * Length(symbol);
+    const uint32_t length = Length(symbol);
+    _gains[{symbol.num, length}] += count * length;
   }
 
   template<typename Table>
@@ -197,10 +211,11 @@ class Candidates {
     _ranked.clear();
     _ranked.reserve(_gains.size());
     for (const auto& [symbol, gain] : _gains) {
+      const auto& [num, length] = symbol;
       _ranked.push_back(Priority{gain} << kGainShift |
-                        Priority{~symbol.num} << kNumShift | Length(symbol));
+                        Priority{~num} << kNumShift | length);
     }
-    _gains.erase(_gains.begin(), _gains.end());
+    containers::EmptyFor(_gains, _gains.size());
     table.Clear();
     ordering::VisitBest(std::span{_ranked}, 2 * size_t{limit}, std::greater{},
                         [&](Priority best) {
@@ -217,19 +232,7 @@ class Candidates {
   static constexpr uint32_t kGainShift = kNumShift + 64;
   static constexpr uint32_t kLengthMask = (1 << kNumShift) - 1;
 
-  struct SymbolHash {
-    size_t operator()(const Symbol& s) const noexcept {
-      return absl::HashOf(s.num, Length(s));
-    }
-  };
-
-  struct SymbolEq {
-    bool operator()(const Symbol& a, const Symbol& b) const noexcept {
-      return a.num == b.num && Length(a) == Length(b);
-    }
-  };
-
-  containers::FlatHashMap<Symbol, uint32_t, SymbolHash, SymbolEq> _gains;
+  containers::FlatHashMap<std::pair<uint64_t, uint32_t>, uint32_t> _gains;
   std::vector<Priority> _ranked;
 };
 

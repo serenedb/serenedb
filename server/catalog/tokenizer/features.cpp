@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/analysis/dict/stopword_set.hpp"
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
@@ -53,6 +54,17 @@ constexpr NamedFeature kFeatures[] = {
   {irs::IndexFeatures::Offs, irs::Type<irs::OffsAttr>::name()},
   {irs::IndexFeatures::Norm, irs::Type<irs::Norm>::name()},
 };
+
+std::string Pack(const irs::analysis::BoundTokenizerOptions& bound,
+                 const auto& form) {
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer serializer{stream};
+  irs::utils::WriteTuple(serializer, bound, form);
+  return absl::StrCat(
+    std::string_view{"\0", 1},
+    std::string_view{reinterpret_cast<const char*>(stream.GetData()),
+                     stream.GetPosition()});
+}
 
 }  // namespace
 
@@ -149,14 +161,12 @@ bool IsGeoTokenizer(std::string_view type) noexcept {
   return kGeoTokenizers.contains(type);
 }
 
+std::string PackOptions(const irs::analysis::BoundTokenizerOptions& bound) {
+  return Pack(bound, irs::utils::detail::Empty{});
+}
+
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
-  duckdb::MemoryStream stream;
-  duckdb::BinarySerializer serializer{stream};
-  irs::utils::WriteTuple(serializer, bound);
-  return absl::StrCat(
-    std::string_view{"\0", 1},
-    std::string_view{reinterpret_cast<const char*>(stream.GetData()),
-                     stream.GetPosition()});
+  return Pack(bound, irs::analysis::StopwordsByDigest{});
 }
 
 std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(

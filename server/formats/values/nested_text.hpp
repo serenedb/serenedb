@@ -20,13 +20,16 @@
 
 #pragma once
 
+#include <span>
+#include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
-#include "server/formats/csv/encoder.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/rows/writer.hpp"
 
 namespace duckdb {
@@ -35,11 +38,12 @@ class TextEscaping {
  public:
   TextEscaping() : TextEscaping("\"", 1, '\0', false) {}
   TextEscaping(std::string quote, uint32_t backslashes, char delimiter,
-               bool controls);
+               bool controls, char comment = '\0');
 
   TextEscaping InArray() const;
   TextEscaping InRecord() const {
-    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls);
+    return TextEscaping(quote + quote, backslashes * 2, delimiter, controls,
+                        comment);
   }
 
   const std::string& Quote() const { return quote; }
@@ -58,6 +62,7 @@ class TextEscaping {
   std::string quote;
   uint32_t backslashes;
   char delimiter;
+  char comment;
   bool controls;
   bool identity;
   ByteSet specials;
@@ -95,17 +100,15 @@ class TextQuotedColumn {
                   const TextQuotedFraming& framing);
   template<bool RENDERED>
   std::string_view View(idx_t slot, idx_t idx) const;
-  void Render(idx_t begin, idx_t count);
+  void Render(idx_t begin, std::span<uint32_t> sizes);
   template<TextQuoting QUOTING, bool RENDERED, bool FORCE, uint8_t CHECKS>
   static void Size(const TextColumn& column, idx_t begin, idx_t count,
                    uint32_t* sizes);
   template<TextQuoting QUOTING, bool RENDERED>
   static void Write(const TextColumn& column, idx_t begin, idx_t count,
                     char** cursors);
-  template<bool RENDERED>
   static void SizePlain(const TextColumn& column, idx_t begin, idx_t count,
                         uint32_t* sizes);
-  template<bool RENDERED>
   static void WritePlain(const TextColumn& column, idx_t begin, idx_t count,
                          char** cursors);
 
@@ -114,11 +117,9 @@ class TextQuotedColumn {
   const UnifiedVectorFormat* row_data = nullptr;
   TextColumn raw;
   idx_t first = 0;
-  std::vector<uint32_t> raw_sizes;
-  std::vector<idx_t> offsets;
   std::string scratch;
-  std::vector<char*> raw_cursors;
-  std::vector<uint8_t> classes;
+  irs::ScratchVector<char*> boundaries;
+  irs::ScratchVector<uint8_t> classes;
 };
 
 }  // namespace duckdb

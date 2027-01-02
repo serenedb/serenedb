@@ -1,0 +1,30 @@
+statement ok
+SET VARIABLE mid_pick = 'Pudge';
+
+statement error
+SET VARIABLE mid_pick = unnest({'radiant': 'Chinchopa', 'dire': 'Invoker'});
+----
+db error: ERROR: SET variable expected a single input
+
+
+query
+SELECT hero, hero = getvariable('mid_pick') AS claimed_mid,
+       list_contains(try_cast(getvariable('mid_pick') AS TEXT[]), hero) AS in_party
+FROM (VALUES ('Pudge'), ('Chinchopa')) pick(hero)
+ORDER BY hero;
+----
+hero	claimed_mid	in_party
+Chinchopa	f	NULL
+Pudge	t	NULL
+
+statement ok
+SET VARIABLE mid_pick = unnest({'radiant': 'Chinchopa'});
+
+query
+SELECT getvariable('mid_pick') AS mid, getvariable(NULL::TEXT) AS support;
+----
+mid	support
+Chinchopa	NULL
+
+statement ok
+RESET VARIABLE mid_pick;

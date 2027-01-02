@@ -31,7 +31,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/arrow/appender.hpp"
@@ -191,22 +191,22 @@ TEST(ArrowExtensionTest, unknown_extensions_have_the_type_of_their_values) {
             TypeOf(Field("z", "arrow.opaque",
                          R"({"type_name": "bit", "vendor_name": "Acme"})")));
   EXPECT_THROW(TypeOf(Field("z", "arrow.opaque", "nonsense")),
-               duckdb::SerializationException);
+               irs::InvalidTextRepresentation);
 }
 
 TEST(ArrowExtensionTest, values_of_another_format_are_refused) {
   EXPECT_THROW(TypeOf(Field("z", "arrow.uuid", "")),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(Field("w:8", "arrow.uuid", "")),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(Field("b", "arrow.bool8", "")),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(Field("z", "arrow.json", "")),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(Field("u", "geoarrow.wkb", "")),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(Field("z", "geoarrow.wkb", R"({"edges": "spherical"})")),
-               duckdb::NotImplementedException);
+               irs::FeatureNotSupported);
 }
 
 TEST(ArrowExtensionTest, the_parts_of_a_variant_are_found_by_name) {
@@ -226,16 +226,16 @@ TEST(ArrowExtensionTest, the_parts_of_a_variant_are_found_by_name) {
     duckdb::ArrowStorage::VALUE_FIRST,
     duckdb::ArrowType::GetArrowLogicalType(*reversed.get())->GetStorage());
   EXPECT_THROW(TypeOf(variant({{"metadata", "z"}})),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(variant({{"metadata", "z"}, {"metadata", "z"}})),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(variant({{"metadata", "z"}, {"other", "z"}})),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(TypeOf(variant({{"metadata", "z"}, {"value", "u"}})),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
   EXPECT_THROW(
     TypeOf(variant({{"metadata", "z"}, {"value", "z"}, {"typed_value", "i"}})),
-    duckdb::NotImplementedException);
+    irs::FeatureNotSupported);
 }
 
 }  // namespace

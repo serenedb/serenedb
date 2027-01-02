@@ -58,12 +58,6 @@ duckdb::Allocator& DefaultMemory() {
   return duckdb::Allocator::DefaultAllocator();
 }
 
-template<typename T>
-T BlockAt(T* const* blocks, uint64_t i) {
-  return blocks[i >> ScatterScratch::kBlockShift]
-               [i & ScatterScratch::kBlockMask];
-}
-
 bool FillSplitBatch(std::string_view text, size_t& cursor, TokenLayout layout,
                     TokenBatch& out) {
   auto alnum = [](char c) {
@@ -176,13 +170,13 @@ TEST(TermViewTest, CaseConvertTermViewAsciiMatchesAbsl) {
         }
         const auto view = MakeTermView(std::string_view{s.data(), size});
 
-        absl::ascii_internal::AsciiStrToLower(folded.data(), s.data(), size);
+        absl::ascii_internal::AsciiStrToLower(folded.data(), {s.data(), size});
         duckdb::string_t lower_ref{folded.data(), size};
         auto ours = analysis::casing::CaseConvertTermViewAscii<true>(view);
         ASSERT_EQ(0, std::memcmp(&ours, &lower_ref, sizeof ours))
           << "size=" << size << " at=" << at << " c=" << c;
 
-        absl::ascii_internal::AsciiStrToUpper(folded.data(), s.data(), size);
+        absl::ascii_internal::AsciiStrToUpper(folded.data(), {s.data(), size});
         duckdb::string_t upper_ref{folded.data(), size};
         ours = analysis::casing::CaseConvertTermViewAscii<false>(view);
         ASSERT_EQ(0, std::memcmp(&ours, &upper_ref, sizeof ours))
@@ -359,7 +353,7 @@ struct ExpectedPosting {
 };
 
 doc_id_t RowDoc(const ScatteredField& scattered, uint64_t k) {
-  return BlockAt(scattered.DocBlocks(), k);
+  return PostingRows::At(scattered.DocBlocks(), k);
 }
 
 struct ReadPosting {
@@ -383,11 +377,11 @@ std::vector<ReadPosting> ReadTermPostings(const ScatteredField& scattered,
     do {
       ++p.freq;
       if (want_pos) {
-        p.positions.push_back(BlockAt(scattered.PosBlocks(), k));
+        p.positions.push_back(PostingRows::At(scattered.PosBlocks(), k));
       }
       if (want_offs) {
-        p.offsets.emplace_back(BlockAt(scattered.OffsStartBlocks(), k),
-                               BlockAt(scattered.OffsEndBlocks(), k));
+        p.offsets.emplace_back(PostingRows::At(scattered.OffsStartBlocks(), k),
+                               PostingRows::At(scattered.OffsEndBlocks(), k));
       }
       ++k;
     } while (k != end && RowDoc(scattered, k) == p.doc);
@@ -566,14 +560,16 @@ void AssertSameScatter(const FieldInverter& a, const FieldInverter& b,
   }
   if (sa.Field().Layout() != TokenLayout::Terms) {
     for (uint64_t k = 0; k < nocc; ++k) {
-      ASSERT_EQ(BlockAt(sa.PosBlocks(), k), BlockAt(sb.PosBlocks(), k));
+      ASSERT_EQ(PostingRows::At(sa.PosBlocks(), k),
+                PostingRows::At(sb.PosBlocks(), k));
     }
   }
   if (sa.Field().Layout() == TokenLayout::TermsPosOffs) {
     for (uint64_t k = 0; k < nocc; ++k) {
-      ASSERT_EQ(BlockAt(sa.OffsStartBlocks(), k),
-                BlockAt(sb.OffsStartBlocks(), k));
-      ASSERT_EQ(BlockAt(sa.OffsEndBlocks(), k), BlockAt(sb.OffsEndBlocks(), k));
+      ASSERT_EQ(PostingRows::At(sa.OffsStartBlocks(), k),
+                PostingRows::At(sb.OffsStartBlocks(), k));
+      ASSERT_EQ(PostingRows::At(sa.OffsEndBlocks(), k),
+                PostingRows::At(sb.OffsEndBlocks(), k));
     }
   }
 }

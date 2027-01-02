@@ -14,34 +14,38 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/blob.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
-namespace {
 
 template<typename T>
-T CheckSignedRange(int64_t value, const char* type_name) {
+T JsonDeserializer::CheckSignedRange(int64_t value,
+                                     const char* type_name) const {
   if (value < int64_t(NumericLimits<T>::Minimum()) ||
       value > int64_t(NumericLimits<T>::Maximum())) {
-    throw ParserException("Value %lld is out of range for type '%s'", value,
-                          type_name);
+    ThrowInvalid(absl::StrCat("Value ", value, " is out of range for type '",
+                              type_name, "'"));
   }
   return static_cast<T>(value);
 }
 
 template<typename T>
-T CheckUnsignedRange(uint64_t value, const char* type_name) {
+T JsonDeserializer::CheckUnsignedRange(uint64_t value,
+                                       const char* type_name) const {
   if (value > uint64_t(NumericLimits<T>::Maximum())) {
-    throw ParserException("Value %llu is out of range for type '%s'", value,
-                          type_name);
+    ThrowInvalid(absl::StrCat("Value ", value, " is out of range for type '",
+                              type_name, "'"));
   }
   return static_cast<T>(value);
 }
 
-}  // namespace
-
 void JsonDeserializer::ThrowInvalid(const std::string& error) const {
-  throw ParserException(error);
+  THROW_SQL_ERROR(
+    ERR_CODE(source == JsonDocumentSource::STORAGE ? ERRCODE_DATA_CORRUPTED
+                                                   : ERRCODE_SYNTAX_ERROR),
+    ERR_MSG(error));
 }
 
 bool JsonDeserializer::OnOptionalPropertyBegin(const field_id_t,
@@ -62,13 +66,13 @@ const JSONNode* JsonDeserializer::GetNextValue() {
   if (parent_val.val->type == JSONValueType::OBJECT) {
     val = parent_val.val->Get(current_tag);
     if (!val) {
-      throw ParserException(absl::StrCat(
-        "Expected but did not find property '", current_tag,
-        "' in json object: '", JSONCommon::ValToString(*parent_val.val), "'"));
+      ThrowInvalid(absl::StrCat("Expected but did not find property '",
+                                current_tag, "' in json object: '",
+                                JSONCommon::ValToString(*parent_val.val), "'"));
     }
   } else if (parent_val.val->type == JSONValueType::ARRAY) {
     if (parent_val.remaining_elements == 0) {
-      throw ParserException(
+      ThrowInvalid(
         absl::StrCat("Expected but did not find another value after exhausting "
                      "json array: '",
                      JSONCommon::ValToString(*parent_val.val), "'"));
@@ -77,8 +81,7 @@ const JSONNode* JsonDeserializer::GetNextValue() {
     parent_val.next_element = val->Next();
     parent_val.remaining_elements--;
   } else {
-    // unreachable?
-    throw InternalException("Cannot get value from non-array/object");
+    ThrowInvalid("Cannot get value from non-array/object");
   }
   return val;
 }
@@ -88,16 +91,13 @@ void JsonDeserializer::ThrowTypeError(const JSONNode* val,
   auto actual = JSONTypeDescription(*val);
   auto& parent = Current();
   if (parent.val->type == JSONValueType::OBJECT) {
-    throw ParserException(absl::StrCat("property '", current_tag,
-                                       "' expected type '", expected,
-                                       "', but got type: '", actual, "'"));
+    ThrowInvalid(absl::StrCat("property '", current_tag, "' expected type '",
+                              expected, "', but got type: '", actual, "'"));
   } else if (parent.val->type == JSONValueType::ARRAY) {
-    throw ParserException(absl::StrCat("Sequence expect child of type '",
-                                       expected, "', but got type: ", actual));
+    ThrowInvalid(absl::StrCat("Sequence expect child of type '", expected,
+                              "', but got type: ", actual));
   } else {
-    // unreachable?
-    throw InternalException(
-      "cannot get nested value from non object or array-type");
+    ThrowInvalid("cannot get nested value from non object or array-type");
   }
 }
 
@@ -220,9 +220,9 @@ double JsonDeserializer::ReadDouble() {
     double res;
     string_t input(val->str, val->size);
     if (!TryCast::Operation<string_t, double>(input, res)) {
-      throw InvalidInputException(
-        "Expected a floating point number, but got the string %s",
-        input.AsView());
+      ThrowInvalid(
+        absl::StrCat("Expected a floating point number, but got the string ",
+                     input.AsView()));
     }
     return res;
   }

@@ -23,8 +23,8 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -60,8 +60,6 @@ class StringUtil {
   static bool TryParseQuotedString(std::string_view str, idx_t& pos,
                                    std::string& result, char quote = '"');
 
-  //! Encode special URL characters in a string
-  static std::string URLEncode(std::string_view str);
   //! Decode URL escape sequences (e.g. %20) in a string
   static std::string URLDecode(std::string_view str,
                                bool plus_to_space = false);
@@ -78,6 +76,8 @@ class StringUtil {
   static std::string BytesToHumanReadableString(idx_t bytes,
                                                 idx_t multiplier = 1024);
   static std::string FormatTiming(double seconds);
+  static void AppendDigitGroups(std::string& out, std::string_view digits,
+                                char separator);
   //! Remove the redundant outer pair of parentheses wrapping an expression,
   //! e.g. "(a >= 1)" -> "a >= 1".
   static std::string StripOuterParens(std::string text);
@@ -104,12 +104,6 @@ class StringUtil {
   //! Case insensitive compare
   static bool CILessThan(std::string_view l1, std::string_view l2);
 
-  //! Format a string using printf semantics
-  template<typename... ARGS>
-  static std::string Format(std::string_view fmt_str, const ARGS&... params) {
-    return Exception::ConstructMessage(fmt_str, params...);
-  }
-
   static constexpr double kSimilarityThreshold = 0.5;
 
   //! The strings with the n highest scores, the highest first: at least one if
@@ -134,18 +128,9 @@ class StringUtil {
 
   //! JSON method that parses a { string: value } JSON blob into a flat key ->
   //! value map. Nested objects/arrays are kept as their (re-serialized) JSON
-  //! string value. NOTE: this method is not efficient NOTE: this method is used
-  //! in Exception construction - as such it does NOT throw on invalid JSON,
-  //! instead an empty map is returned
+  //! string value. NOTE: this method is not efficient
   static irs::containers::FlatHashMap<std::string, std::string> ParseJSONMap(
     std::string_view json, bool ignore_errors = false);
-
-  //! JSON method that constructs a { string: value } JSON map
-  //! This is the inverse of ParseJSONMap
-  //! NOTE: this method is not efficient
-  static std::string ExceptionToJSONMap(
-    ExceptionType type, std::string_view message,
-    const irs::containers::FlatHashMap<std::string, std::string>& map);
 
   static std::string ValidateJSON(const char* data, const idx_t& len);
 

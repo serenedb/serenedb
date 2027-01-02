@@ -17,10 +17,11 @@
 
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -80,7 +81,7 @@ std::string PivotColumn::ToString() const {
 }
 
 bool PivotColumnEntry::Equals(const PivotColumnEntry& other) const {
-  if (alias != other.alias || !ParsedExpression::Equals(expr, other.expr)) {
+  if (alias != other.alias || !irs::utils::AreEqual(expr, other.expr)) {
     return false;
   }
   return absl::c_equal(
@@ -89,64 +90,22 @@ bool PivotColumnEntry::Equals(const PivotColumnEntry& other) const {
     });
 }
 
-bool PivotColumn::Equals(const PivotColumn& other) const {
-  if (!ParsedExpression::ListEquals(pivot_expressions,
-                                    other.pivot_expressions)) {
-    return false;
-  }
-  if (other.unpivot_names != unpivot_names) {
-    return false;
-  }
-  if (other.pivot_enum != pivot_enum) {
-    return false;
-  }
-  if (other.entries.size() != entries.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < entries.size(); i++) {
-    if (!entries[i].Equals(other.entries[i])) {
-      return false;
-    }
-  }
-  return subquery ? subquery->Equals(other.subquery.get()) : !other.subquery;
-}
-
-PivotColumn PivotColumn::Copy() const {
-  PivotColumn result;
-  for (auto& expr : pivot_expressions) {
-    result.pivot_expressions.push_back(expr->Copy());
-  }
-  result.unpivot_names = unpivot_names;
-  for (auto& entry : entries) {
-    result.entries.push_back(entry.Copy());
-  }
-  result.pivot_enum = pivot_enum;
-  result.subquery = subquery ? subquery->Copy() : nullptr;
-  return result;
-}
-
-//===--------------------------------------------------------------------===//
-// PivotColumnEntry
-//===--------------------------------------------------------------------===//
-PivotColumnEntry PivotColumnEntry::Copy() const {
-  PivotColumnEntry result;
-  result.values = values;
-  result.expr = expr ? expr->Copy() : nullptr;
-  result.alias = alias;
-  return result;
-}
-
 //===--------------------------------------------------------------------===//
 // PivotRef
 //===--------------------------------------------------------------------===//
 void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
   const bool unpivots = aggregates.empty();
+  const auto is_written = [&](const Value& value) {
+    return !deserializer.IsText() ||
+           (value.type() == LogicalType::VARCHAR && !value.IsNull());
+  };
   const auto fits = [&](const PivotColumn& column) {
     return column.pivot_expressions.empty() == unpivots &&
            column.unpivot_names.size() == unpivots &&
            absl::c_all_of(column.entries, [&](const PivotColumnEntry& entry) {
              return entry.expr ? entry.values.empty()
-                               : !unpivots && !entry.values.empty();
+                               : !unpivots && !entry.values.empty() &&
+                                   absl::c_all_of(entry.values, is_written);
            });
   };
   if (!absl::c_all_of(pivots, fits) ||
@@ -157,6 +116,7 @@ void PivotRef::VerifyPivots(const Deserializer& deserializer) const {
 }
 
 std::string PivotRef::ToString() const {
+  StackDepth::Check();
   auto result = source->ToString();
   if (!aggregates.empty()) {
     // pivot
@@ -171,67 +131,11 @@ std::string PivotRef::ToString() const {
       &result, " UNPIVOT ", include_nulls ? "INCLUDE NULLS " : "", "((",
       absl::StrJoin(unpivot_names, ", ", SQLIdentifierFormatter()), ")");
   }
-  const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
-  absl::StrAppend(
-    &result, " FOR", pivots.empty() ? "" : " ",
-    absl::StrJoin(pivots, " ", ToStringFormatter()),
-    groups.empty() ? "" : " GROUP BY ",
-    absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
-    alias.empty() ? "" : " AS ",
-    alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
-    has_column_aliases ? "(" : "",
-    has_column_aliases
-      ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter())
-      : std::string(),
-    has_column_aliases ? ")" : "");
-  return result;
-}
-
-bool PivotRef::Equals(const TableRef& other_p) const {
-  if (!TableRef::Equals(other_p)) {
-    return false;
-  }
-  auto& other = downCast<PivotRef>(other_p);
-  if (!source->Equals(*other.source)) {
-    return false;
-  }
-  if (!ParsedExpression::NamedListEquals(aggregates, other.aggregates)) {
-    return false;
-  }
-  if (pivots.size() != other.pivots.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < pivots.size(); i++) {
-    if (!pivots[i].Equals(other.pivots[i])) {
-      return false;
-    }
-  }
-  if (unpivot_names != other.unpivot_names) {
-    return false;
-  }
-  if (groups != other.groups) {
-    return false;
-  }
-  if (include_nulls != other.include_nulls) {
-    return false;
-  }
-  return true;
-}
-
-std::unique_ptr<TableRef> PivotRef::Copy() {
-  auto copy = std::make_unique<PivotRef>();
-  copy->source = source->Copy();
-  for (auto& aggr : aggregates) {
-    copy->aggregates.push_back(aggr->Copy());
-  }
-  copy->unpivot_names = unpivot_names;
-  for (auto& entry : pivots) {
-    copy->pivots.push_back(entry.Copy());
-  }
-  copy->groups = groups;
-  copy->include_nulls = include_nulls;
-  CopyProperties(*copy);
-  return std::move(copy);
+  absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ",
+                  absl::StrJoin(pivots, " ", ToStringFormatter()),
+                  groups.empty() ? "" : " GROUP BY ",
+                  absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")");
+  return BaseToString(std::move(result), column_name_alias);
 }
 
 }  // namespace duckdb

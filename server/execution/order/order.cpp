@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/order/top_n.hpp"
 #include "server/execution/sort/sort.hpp"
 
@@ -41,8 +43,10 @@ OperatorPartitionData PhysicalOrder::GetPartitionData(
   ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
   LocalSourceState& lstate, const OperatorPartitionInfo& partition_info) const {
   if (partition_info.RequiresPartitionColumns()) {
-    throw InternalException(
-      "PhysicalOrder::GetPartitionData: partition columns not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "PhysicalOrder::GetPartitionData: partition columns not supported"));
   }
   return sort.GetPartitionData(context, chunk, gstate, lstate, partition_info);
 }

@@ -44,7 +44,7 @@ IcebergExpression::LiteralExpression(std::string_view type,
   try {
     result->literal_expression->value =
       IcebergTypeHelper::PrimitiveTypeFromValue(value);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
   return result;
@@ -72,7 +72,7 @@ std::unique_ptr<rest_api_objects::Expression> IcebergExpression::SetExpression(
     try {
       result->set_expression->values.push_back(
         IcebergTypeHelper::PrimitiveTypeFromValue(value.get()));
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return nullptr;
     }
   }

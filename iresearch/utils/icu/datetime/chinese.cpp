@@ -121,8 +121,8 @@ double ChineseCalendar::DaysToMillis(double days) const {
 }
 
 double ChineseCalendar::MillisToDays(double millis) const {
-  return FloorDiv::Divide(millis + double(GetAstronomerOffset(millis)),
-                          double(MILLIS_PER_DAY));
+  return std::floor((millis + double(GetAstronomerOffset(millis))) /
+                    double(MILLIS_PER_DAY));
 }
 
 //===--------------------------------------------------------------------===//
@@ -330,8 +330,8 @@ void ChineseCalendar::HandleComputeFields(int32_t julian_day) {
   }
 
   const auto dom = days - month_info.this_moon + 1;
-  int32_t year_of_cycle;
-  auto cycle = FloorDiv::Divide(cycle_year - 1, 60, year_of_cycle);
+  auto year_of_cycle = DateTrunc::FloorMod(cycle_year - 1, 60);
+  auto cycle = DateTrunc::FloorDiv(cycle_year - 1, 60);
 
   auto new_year = NewYear(gyear);
   if (days < new_year) {

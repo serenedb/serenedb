@@ -20,6 +20,8 @@
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -74,8 +76,9 @@ LogicalType GetAggregateType(const std::unique_ptr<LogicalOperator>& op) {
       return logical_aggregate.types[aggregate_column_idx];
     }
     default: {
-      throw InternalException(
-        "Unnest or aggregate expected to extract aggregate type.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unnest or aggregate expected to extract aggregate type."));
     }
   }
 }
@@ -121,7 +124,8 @@ ColumnBinding GetRowNumberColumnBinding(
       return child_bindings[child_bindings.size() - 1];
     }
     default: {
-      throw InternalException("Operator type not supported.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operator type not supported."));
     }
   }
 }
@@ -655,8 +659,7 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
   while (child.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(child.get());
     D_ASSERT(row_number.table_index == projection.table_index);
-    if (!ExtractSingleBinding(&projection.expressions[row_number.column_index],
-                              row_number, true)) {
+    if (!projection.RebindToInput(row_number)) {
       return false;
     }
     child = *child.get().children[0];
@@ -1302,8 +1305,10 @@ TopNWindowElimination::TryPrepareLateMaterialization(
         break;
       }
       default:
-        throw InternalException(
-          "Unsupported operator in late materialization right-hand side.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Unsupported operator in late materialization right-hand side."));
     }
   }
 

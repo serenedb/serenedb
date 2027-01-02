@@ -100,6 +100,10 @@ class Timestamp {
   }
   [[noreturn, gnu::noinline]] static void ThrowInfiniteTime(const char* type);
   [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
+  static constexpr timestamp_t FromInfinity(date_t date) {
+    return date == date_t::infinity() ? timestamp_t::infinity()
+                                      : timestamp_t::ninfinity();
+  }
   //! Create a Timestamp object from a specified (date, time) combination
   static timestamp_t FromDatetime(date_t date, dtime_t time) {
     timestamp_t result;
@@ -210,8 +214,8 @@ class Timestamp {
   //! Decompose a timestamp into its components
   static TimestampComponents GetComponents(timestamp_t timestamp);
 
-  static bool TryParseUTCOffset(const char* str, idx_t& pos, idx_t len, int& hh,
-                                int& mm, int& ss, bool strict = true);
+  static bool TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,
+                                int32_t& offset_secs);
 
   static std::string FormatError(std::string_view str);
   static std::string UnsupportedTimezoneError(std::string_view str);

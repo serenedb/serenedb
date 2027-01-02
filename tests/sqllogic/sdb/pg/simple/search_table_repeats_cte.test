@@ -1,0 +1,282 @@
+# description: a scan below a CTE leaves out repeated rows when no reader of the CTE counts them, also for the CTE that computes a DISTINCT aggregate beside another aggregate
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_cte_runs (
+  day DATE USING COMPRESSION rle, k INTEGER USING COMPRESSION rle, v INTEGER USING COMPRESSION rle, tags TEXT USING COMPRESSION dict_fsst
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_cte_rows (
+  day DATE USING COMPRESSION uncompressed, k INTEGER USING COMPRESSION uncompressed, v INTEGER USING COMPRESSION uncompressed,
+  tags TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_cte_runs rep_cte_rows
+
+statement count 40000
+INSERT INTO ${table}
+SELECT DATE '2024-01-01' + i // 500, i // 100 % 40, CASE WHEN i // 50 % 7 <> 0 THEN i // 50 % 30 END, 'a' || i // 200 % 5 || ',b' || i // 200 % 3
+FROM generate_series(0, 39999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+statement ok
+CREATE TABLE rep_cte_names AS SELECT i AS k, 'name ' || i % 7 AS name FROM generate_series(0, 29) t(i)
+
+statement ok
+CREATE TABLE rep_cte_target (k INTEGER)
+
+statement ok
+CREATE SEQUENCE rep_cte_ids
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+SELECT count(DISTINCT v) + count(DISTINCT k) FROM rep_cte_runs
+UNION ALL SELECT count(*) FROM (SELECT day, min(v), count(DISTINCT k) FROM rep_cte_runs GROUP BY day) q
+UNION ALL SELECT count(*) FROM (SELECT day, k, count(DISTINCT v) FROM rep_cte_runs GROUP BY ROLLUP (day, k)) q
+UNION ALL SELECT count(DISTINCT tag) FROM rep_cte_runs r, unnest(string_to_array(r.tags, ',')) u(tag)
+UNION ALL SELECT count(DISTINCT k) + count(v) FROM rep_cte_runs
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNION (rows=0)
+      PROJECTION (est=1, rows=1) Projections: (count(DISTINCT v) + count(DISTINCT k))
+        CTE (est=1, rows=0) CTE Name: __aggregate_cte_65; Table Index: 65; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+          TABLE_SCAN (est=40000, rows=803) Table: rep_cte_runs; Projections: v, k
+            Index Filter Prepare: Segments: 1 of 1
+          CROSS_PRODUCT (rows=1)
+            UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+              PROJECTION (est=40000, rows=31) Projections: CAST(#0 AS INTEGER)
+                PERFECT_HASH_GROUP_BY (est=40000, rows=31) Groups: #0
+                  PROJECTION (est=40000, rows=803) Projections: CAST(v AS TINYINT)
+                    CTE_SCAN (est=40000, rows=803) CTE Index: 65; CTE Mode: DIRECT; Consumer: 0
+            UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+              PROJECTION (est=40000, rows=40) Projections: 42
+                PERFECT_HASH_GROUP_BY (est=40000, rows=40) Groups: #0
+                  PROJECTION (est=40000, rows=803) Projections: CAST(k AS TINYINT)
+                    CTE_SCAN (est=40000, rows=803) CTE Index: 65; CTE Mode: DIRECT; Consumer: 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=80, rows=80) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=80, rows=80) Groups: #0
+            TABLE_SCAN (est=40000, rows=82) Table: rep_cte_runs; Projections: day
+              Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=3039, rows=481) Projections: 42
+          CTE (est=3039, rows=0) CTE Name: __grouping_sets_cte_104; Table Index: 104; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+            PERFECT_HASH_GROUP_BY (est=3039, rows=400) Groups: #0, #1
+              PROJECTION (est=40000, rows=402) Projections: day, CAST(k AS TINYINT)
+                TABLE_SCAN (est=40000, rows=402) Table: rep_cte_runs; Projections: day, k
+                  Index Filter Prepare: Segments: 1 of 1
+            UNION (rows=0)
+              PROJECTION (est=0, rows=1) Projections: NULL::DATE, NULL::TINYINT
+                DUMMY_SCAN (rows=1)
+              PROJECTION (est=3039, rows=80) Projections: #0, NULL::TINYINT
+                PERFECT_HASH_GROUP_BY (est=3039, rows=80) Groups: #0
+                  PROJECTION (est=3039, rows=400) Projections: #0
+                    CTE_SCAN (est=3039, rows=400) CTE Index: 104; CTE Mode: DIRECT; Consumer: 0
+              CTE_SCAN (est=3039, rows=400) CTE Index: 104; CTE Mode: DIRECT; Consumer: 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        HASH_GROUP_BY (est=40000, rows=8) Groups: #0
+          CTE (est=40000, rows=0) CTE Name: __correlated_rows_59; Table Index: 59; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+            TABLE_SCAN (est=40000, rows=45) Table: rep_cte_runs; Projections: tags
+              Index Filter Prepare: Segments: 1 of 1
+            PROJECTION (est=40000, rows=90) Projections: #1
+              HASH_JOIN (est=40000, rows=90) Join Type: INNER; Conditions: tags IS NOT DISTINCT FROM tags
+                CTE_SCAN (est=40000, rows=45) CTE Index: 59
+                INOUT_FUNCTION (est=20000, rows=30) Name: unnest
+                  PROJECTION (est=20000, rows=15) Projections: string_to_array(tags, ','), tags
+                    HASH_GROUP_BY (est=20000, rows=15) Groups: #0
+                      CTE_SCAN (est=40000, rows=45) CTE Index: 59; CTE Mode: DIRECT; Consumer: 1
+      PROJECTION (est=1, rows=1) Projections: (count(DISTINCT k) + count(v))
+        CTE (est=1, rows=0) CTE Name: __aggregate_cte_86; Table Index: 86; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+          TABLE_SCAN (est=40000, rows=40000) Table: rep_cte_runs; Projections: k, v
+            Index Filter Prepare: Segments: 1 of 1
+          CROSS_PRODUCT (rows=1)
+            UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+              PROJECTION (est=40000, rows=40) Projections: 42
+                PERFECT_HASH_GROUP_BY (est=40000, rows=40) Groups: #0
+                  PROJECTION (est=40000, rows=40000) Projections: CAST(k AS TINYINT)
+                    CTE_SCAN (est=40000, rows=40000) CTE Index: 86; CTE Mode: DIRECT; Consumer: 0
+            UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+              PROJECTION (est=40000, rows=40000) Projections: v
+                CTE_SCAN (est=40000, rows=40000) CTE Index: 86; CTE Mode: DIRECT; Consumer: 1
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+WITH a AS MATERIALIZED (SELECT day, k, v FROM rep_cte_runs), b AS MATERIALIZED (SELECT DISTINCT k, v FROM a)
+SELECT (SELECT count(DISTINCT day) FROM a) AS days, (SELECT sum(v) FROM b) AS v
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: a; Table Index: 0; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+      TABLE_SCAN (est=40000, rows=803) Table: rep_cte_runs; Projections: day, k, v
+        Index Filter Prepare: Segments: 1 of 1
+      CTE (est=1, rows=0) CTE Name: b; Table Index: 1; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+        PROJECTION (est=1139, rows=280) Projections: CAST(#1 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=1139, rows=280) Groups: #0, #1
+            PROJECTION (est=40000, rows=803) Projections: CAST(k AS TINYINT), CAST(v AS TINYINT)
+              CTE_SCAN (est=40000, rows=803) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+        PROJECTION (est=1, rows=1) Projections: days, v
+          CROSS_PRODUCT (rows=1)
+            UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: sum_no_overflow(#0)
+              CTE_SCAN (est=1139, rows=280) CTE Index: 1; CTE Mode: DIRECT; Consumer: 0
+            UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+              PERFECT_HASH_GROUP_BY (est=40000, rows=80) Groups: #0
+                PROJECTION (est=40000, rows=803) Projections: day
+                  CTE_SCAN (est=40000, rows=803) CTE Index: 0; CTE Mode: DIRECT; Consumer: 1
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+WITH RECURSIVE a AS MATERIALIZED (SELECT k, v FROM rep_cte_runs), r AS (SELECT DISTINCT k, 1 AS n FROM a UNION ALL SELECT r.k, r.n + 1 FROM r JOIN a ON a.k = r.k AND a.v = 5 WHERE r.n < 2)
+SELECT count(*) AS n FROM r
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: a; Table Index: 0; Execution Mode: MATERIALIZED
+      TABLE_SCAN (est=40000, rows=40000) Table: rep_cte_runs; Projections: k, v
+        Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+        PROJECTION (est=38000038, rows=1190) Projections: 42
+          RECURSIVE_CTE (est=38000038, rows=1190) CTE Name: r; Table Index: 2
+            PROJECTION (est=38, rows=40) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+              PERFECT_HASH_GROUP_BY (est=38, rows=40) Groups: #0, #1
+                PROJECTION (est=40000, rows=40000) Projections: CAST(k AS TINYINT), CAST(n AS TINYINT)
+                  CTE_SCAN (est=40000, rows=40000) CTE Index: 0
+            PROJECTION (est=38000, rows=1150) Projections: k, (n + 1)
+              HASH_JOIN (est=38000, rows=1150) Join Type: INNER; Conditions: k = k
+                FILTER (est=38, rows=40) Expression: (n < 2)
+                  RECURSIVE_CTE_SCAN (est=38, rows=1190) CTE Index: 2
+                PROJECTION (est=40000, rows=1150) Projections: #0
+                  FILTER (est=40000, rows=1150) Expression: (v = 5)
+                    CTE_SCAN (est=40000, rows=40000) CTE Index: 0
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+WITH a AS (SELECT k, nextval('rep_cte_ids') AS id FROM rep_cte_runs) SELECT (SELECT count(DISTINCT k) FROM a) AS k, (SELECT max(id) FROM a) AS id
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: a; Table Index: 0; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+      PROJECTION (est=40000, rows=40000) Projections: k, id
+        TABLE_SCAN (est=40000, rows=40000) Table: rep_cte_runs; Projections: k
+          Index Filter Prepare: Segments: 1 of 1
+      CROSS_PRODUCT (rows=1)
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+          PROJECTION (est=40000, rows=40) Projections: 42
+            PERFECT_HASH_GROUP_BY (est=40000, rows=40) Groups: #0
+              PROJECTION (est=40000, rows=40000) Projections: CAST(k AS TINYINT)
+                CTE_SCAN (est=40000, rows=40000) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+          PROJECTION (est=40000, rows=40000) Projections: id
+            CTE_SCAN (est=40000, rows=40000) CTE Index: 0; CTE Mode: DIRECT; Consumer: 1
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact)
+WITH a AS (INSERT INTO rep_cte_target SELECT k FROM rep_cte_runs RETURNING k) SELECT count(DISTINCT k) AS k FROM a
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: a; Table Index: 0; Execution Mode: STREAMING_FANOUT; Run To Completion: true; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+      TABLE_WRITE (rows=40000)
+        TABLE_SCAN (est=40000, rows=40000) Table: rep_cte_runs; Projections: k
+          Index Filter Prepare: Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+        HASH_GROUP_BY (est=40000, rows=40) Groups: #0; Counted Groups: #0
+          CTE_SCAN (est=40000, rows=40000) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+
+query
+SELECT nextval('rep_cte_ids') AS next_id, count(*) AS n FROM rep_cte_target
+----
+next_id	n
+40001	40000
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads}
+
+foreach table rep_cte_runs rep_cte_rows
+
+query
+SELECT count(DISTINCT day) AS days, count(DISTINCT k) AS k, count(DISTINCT v) AS v, count(DISTINCT tags) AS tags, min(day) AS low, max(v) AS high, bool_or(v IS NULL) AS empty FROM ${table}
+----
+days	k	v	tags	low	high	empty
+80	40	30	15	2024-01-01	29	t
+
+query
+SELECT count(DISTINCT v) AS v, count(DISTINCT v) FILTER (WHERE k > 30) AS some_v, count(DISTINCT k) AS k, count(*) AS n, sum(v) AS sum FROM ${table}
+----
+v	some_v	k	n	sum
+30	30	40	40000	491750
+
+query
+SELECT day, min(v) AS low, count(DISTINCT k) AS k, string_agg(DISTINCT tags, ' ' ORDER BY tags DESC) AS tags FROM ${table} GROUP BY day ORDER BY day LIMIT 3
+----
+day	low	k	tags
+2024-01-01	1	5	a2,b2 a1,b1 a0,b0
+2024-01-02	10	5	a4,b1 a3,b0 a2,b2
+2024-01-03	20	5	a2,b1 a1,b0 a0,b2
+
+query
+SELECT count(*) AS n, count(day) AS days, count(k) AS k, sum(v) AS v FROM (SELECT day, k, count(DISTINCT v) AS v FROM ${table} GROUP BY ROLLUP (day, k)) q
+----
+n	days	k	v
+481	480	400	1400
+
+query
+SELECT tag, count(DISTINCT r.day) AS days, max(r.k) AS k FROM ${table} r, unnest(string_to_array(r.tags, ',')) u(tag) GROUP BY tag ORDER BY tag
+----
+tag	days	k
+a0	40	31
+a1	40	33
+a2	80	35
+a3	40	37
+a4	40	39
+b0	80	39
+b1	80	39
+b2	80	39
+
+query
+WITH a AS MATERIALIZED (SELECT day, k, v FROM ${table}), b AS MATERIALIZED (SELECT DISTINCT k, v FROM a)
+SELECT (SELECT count(DISTINCT day) FROM a) AS days, (SELECT sum(v) FROM b) AS v, (SELECT count(*) FROM a) AS n
+----
+days	v	n
+80	3480	40000
+
+query
+WITH a AS MATERIALIZED (SELECT day, k, v FROM ${table} WHERE k < 30)
+SELECT n.name, count(DISTINCT a.day) AS days, min(a.v) AS low FROM a JOIN rep_cte_names n USING (k) WHERE a.day IN (SELECT day FROM a WHERE v = 7) GROUP BY n.name ORDER BY n.name
+----
+name	days	low
+name 0	13	0
+name 1	15	0
+name 2	13	2
+name 3	12	0
+name 4	11	0
+name 5	11	0
+name 6	10	0
+
+query
+WITH RECURSIVE a AS MATERIALIZED (SELECT k, v FROM ${table}), r AS (SELECT DISTINCT k, 1 AS n FROM a UNION ALL SELECT r.k, r.n + 1 FROM r JOIN a ON a.k = r.k AND a.v = 5 WHERE r.n < 2)
+SELECT n, count(*) AS rows, sum(k) AS k FROM r GROUP BY n ORDER BY n
+----
+n	rows	k
+1	40	780
+2	1150	23050
+
+endloop
+
+endloop

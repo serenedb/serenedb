@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE false_promise(hero text, damage float8, healing float8);
+
+statement count 2
+INSERT INTO false_promise VALUES ('Dazzle', NULL, NULL), ('Oracle', 'NaN', NULL);
+
+query
+SELECT hero, abs(damage) AS magnitude, sign(damage)::int AS direction
+FROM false_promise ORDER BY hero;
+----
+hero	magnitude	direction
+Dazzle	NULL	NULL
+Oracle	NaN	0
+
+query
+SELECT sum(sign(healing)::int) AS saved
+FROM false_promise WHERE healing > abs(damage);
+----
+saved
+NULL
+
+statement count 2
+INSERT INTO false_promise VALUES ('Phoenix', -85, 125), ('Pudge', -225, 125);
+
+query
+SELECT hero, sign(damage)::int AS direction,
+       round(healing::numeric(8,2), -1) AS tens,
+       round(healing::numeric(8,2), -2) AS hundreds
+FROM false_promise WHERE healing > abs(damage) ORDER BY hero;
+----
+hero	direction	tens	hundreds
+Phoenix	-1	130	100

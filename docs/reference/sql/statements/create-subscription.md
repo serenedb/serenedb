@@ -113,7 +113,7 @@ Remote transactions are applied atomically: other sessions see all of a remote t
 
 Every applied remote transaction records the publisher position it reached, its LSN, in the same commit as its rows. The position is reported to the publisher only after that commit is durable, and after a restart or a crash the subscription resumes from the recorded position. A remote transaction is therefore applied exactly once: never lost, never applied twice. A transaction streamed while still in progress is applied as it arrives, in one local transaction that commits when the publisher's does, and is also kept in a spill buffer that goes to disk when it outgrows memory. When another transaction commits first or one of its subtransactions rolls back, the applied part is rolled back and the transaction is applied from the buffer when it commits; when it aborts, it is thrown away.
 
-Conflicts follow PostgreSQL: an `UPDATE` or `DELETE` whose row does not exist locally is skipped and counted as `update_missing` or `delete_missing`; an `INSERT` or `UPDATE` that hits an existing unique key fails the apply as `insert_exists` or `update_exists`, or as `multiple_unique_conflicts` when the row hits several unique keys (primary key, unique constraints and unique indexes) at once. When applying fails, the worker reconnects after `wal_retrieve_retry_interval` (5 seconds by default) and resumes from the recorded position, unless `disable_on_error` is set, in which case the subscription is disabled. A write conflict with a concurrent local transaction is not an apply error: it is not counted in `apply_error_count` and does not disable the subscription, and the worker reconnects after 100 ms, doubling the wait up to 6.4 seconds while the conflicts repeat.
+Conflicts follow PostgreSQL: an `UPDATE` or `DELETE` whose row does not exist locally is skipped and counted as `update_missing` or `delete_missing`; an `INSERT` or `UPDATE` that hits an existing unique key fails the apply as `insert_exists` or `update_exists`, or as `multiple_unique_conflicts` when the row hits several unique keys (primary key, unique constraints and unique indexes) at once. Only keys of the table itself count: when one of its triggers breaks a key of another table, the apply fails with that error and no conflict is counted. When applying fails, the worker reconnects after `wal_retrieve_retry_interval` (5 seconds by default) and resumes from the recorded position, unless `disable_on_error` is set, in which case the subscription is disabled. A write conflict with a concurrent local transaction is not an apply error: it is not counted in `apply_error_count` and does not disable the subscription, and the worker reconnects after 100 ms, doubling the wait up to 6.4 seconds while the conflicts repeat.
 
 Any SereneDB table with the published table's name and columns can be the target, whatever its indexes; it needs no primary key or replica identity of its own. An `UPDATE` or `DELETE` finds its local rows by the columns the publisher sends as the row's identity: the primary key or replica identity index of the published table, or all of its columns with `REPLICA IDENTITY FULL`. PostgreSQL refuses such changes on a target that has neither a primary key nor a replica identity index unless the publisher sends `REPLICA IDENTITY FULL`; SereneDB applies them. A change sent by key reaches every local row with that key, and one sent with `REPLICA IDENTITY FULL` reaches one row equal to the old row.
 
@@ -139,12 +139,22 @@ Local tables are not created for you. Create every published table locally befor
 |---|---|
 | `pg_subscription` | Every subscription of the current database and its settings. `subskiplsn` is the pending `SKIP` position. As in PostgreSQL, every role can read every column except `subconninfo`, the connection string with its password, which only superusers can read; `SELECT *` therefore needs a superuser. |
 | `pg_subscription_rel` | Every table of a subscription with its state: `i` while waiting for its initial copy, `r` once it is replicated, and in `srsublsn` the publisher position of its copy. |
-| `pg_stat_subscription` | One row per subscription. While its apply worker is connected: `worker_type` (`apply`), `pid` (the subscription's oid, not a process id), `received_lsn` (the latest publisher position received), `latest_end_lsn` (the latest position durably applied), and the times of the last message sent by the publisher, received, and reported back; otherwise the worker columns are NULL. |
+| `pg_stat_subscription` | One row per subscription. While its apply worker is connected: `worker_type` (`apply`), `pid` (the subscription's oid, not a process id), `received_lsn` (the latest publisher position received), `latest_end_lsn` (the position confirmed to the publisher: every transaction that committed on it before that position is applied), and the times of the last message sent by the publisher, received, and reported back; otherwise the worker columns are NULL. |
 | `pg_stat_subscription_stats` | Per subscription, `apply_error_count`, `sync_error_count` and the `confl_*` conflict counters since the server started or since `stats_reset`. `pg_stat_reset_subscription_stats(subid)` resets them for one subscription, or for all of them when `subid` is `NULL`; only superusers may call it. |
 | `pg_replication_origin`, `pg_replication_origin_status` | One origin `pg_<subscription oid>` per subscription, with the publisher position it has durably applied in `remote_lsn`. With the subscription disabled, `pg_replication_origin_advance()` moves that position, like in PostgreSQL; see [Replication Origin Functions](../functions/replication-origin.md). |
 
 ```sql
 SELECT subname, received_lsn, latest_end_lsn, last_msg_receipt_time FROM pg_stat_subscription;
+```
+
+The publisher shows the confirmed position in the `confirmed_flush_lsn` column of `pg_replication_slots`. It also moves past transactions that change no subscribed table, so it reaches the end of the WAL whenever everything committed is applied, even while a large transaction is still open on the publisher. To wait until SereneDB shows a change, take the end of the WAL after its commit, then wait until the slot confirms it:
+
+```sql
+-- On the publisher, after the change is committed:
+SELECT pg_current_wal_lsn();
+
+-- True once SereneDB shows everything committed before that position:
+SELECT confirmed_flush_lsn >= '0/1A2B3C8' FROM pg_replication_slots WHERE slot_name = 'shop_sub';
 ```
 
 ## Restoring from a backup

@@ -11,10 +11,12 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
+#include <absl/algorithm/container.h>
 
+#include <cstddef>
 #include <functional>
-#include <utility>
+#include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -54,7 +56,12 @@ class QueryGraphEdges {
  public:
   //! Contains a node with info about neighboring relations and child edge infos
   struct QueryEdge {
-    std::vector<std::unique_ptr<NeighborInfo>> neighbors;
+    struct Neighbor {
+      RelationIndex first_relation;
+      std::unique_ptr<NeighborInfo> info;
+    };
+
+    std::vector<Neighbor> neighbors;
     irs::containers::NodeHashMap<RelationIndex, QueryEdge> children;
   };
 
@@ -70,9 +77,10 @@ class QueryGraphEdges {
     JoinRelationSet& node, const irs::DynamicBitset& exclusion_set) const;
 
   //! Enumerate all neighbors of a given JoinRelationSet node
-  void EnumerateNeighbors(
-    JoinRelationSet& node,
-    absl::FunctionRef<bool(NeighborInfo&)> callback) const;
+  template<typename F>
+  void EnumerateNeighbors(const JoinRelationSet& node, const F& visit) const {
+    EnumerateNeighbors(node.AsSpan(), root, visit);
+  }
   //! Create an edge in the edge_set
   void CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
                   optional_ptr<JoinPredicate> predicate,
@@ -83,9 +91,18 @@ class QueryGraphEdges {
   //! Get the QueryEdge of a specific node
   optional_ptr<QueryEdge> GetQueryEdge(JoinRelationSet& left);
 
-  void EnumerateNeighborsDFS(
-    JoinRelationSet& node, std::reference_wrapper<const QueryEdge> info,
-    idx_t index, absl::FunctionRef<bool(NeighborInfo&)> callback) const;
+  template<typename F>
+  static void EnumerateNeighbors(std::span<const RelationIndex> relations,
+                                 const QueryEdge& edge, const F& visit) {
+    for (size_t i = 0; i < relations.size(); ++i) {
+      const auto child = edge.children.find(relations[i]);
+      if (child == edge.children.end()) {
+        continue;
+      }
+      absl::c_for_each(child->second.neighbors, visit);
+      EnumerateNeighbors(relations.subspan(i + 1), child->second, visit);
+    }
+  }
 
  private:
   QueryEdge root;

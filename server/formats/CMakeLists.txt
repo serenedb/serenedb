@@ -1,10 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
         arrow/ipc/array_stream.cpp
-        arrow/ipc/base_stream_reader.cpp
-        arrow/ipc/buffer_stream_reader.cpp
         arrow/ipc/codecs.cpp
         arrow/ipc/file_stream_reader.cpp
         arrow/ipc/stream_factory.cpp
@@ -13,7 +10,6 @@ target_sources(
         arrow/scanner/kv_metadata.cpp
         arrow/scanner/multi_file_info.cpp
         arrow/scanner/read_arrow.cpp
-        arrow/scanner/scan_arrow_ipc.cpp
         arrow/writer/column_data_collection_serializer.cpp
         arrow/writer/stream_writer.cpp
         arrow/writer/to_arrow_ipc.cpp
@@ -88,7 +84,6 @@ sdb_unity_sources(
     copy/from.cpp
     copy/options.cpp
     copy/rows_writer.cpp
-    csv/encoder.cpp
     csv/fields.cpp
     csv/grammar.cpp
     csv/scan.cpp
@@ -116,6 +111,7 @@ sdb_unity_sources(
     arrow/appender.cpp
     arrow/array_scan_state.cpp
     arrow/extension.cpp
+    arrow/format.cpp
     arrow/from_arrow.cpp
     arrow/geoarrow.cpp
     arrow/scan.cpp
@@ -142,11 +138,9 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     formats_csv
-    csv/builtin_copy.cpp
     csv/read_csv.cpp
     csv/rejects_table.cpp
     csv/sniff_csv.cpp
-    csv/writer.cpp
 )
 
 sdb_unity_sources(
@@ -196,8 +190,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     formats_parquet_decoder
-    parquet/decoder/byte_stream_split.cpp
-    parquet/decoder/delta_binary_packed.cpp
     parquet/decoder/delta_byte_array.cpp
     parquet/decoder/delta_length_byte_array.cpp
     parquet/decoder/dictionary.cpp
@@ -210,6 +202,7 @@ sdb_unity_sources(
     parquet/reader/byte_array_length.cpp
     parquet/reader/decimal.cpp
     parquet/reader/expression.cpp
+    parquet/reader/group.cpp
     parquet/reader/list.cpp
     parquet/reader/row_number.cpp
     parquet/reader/string.cpp
@@ -225,7 +218,6 @@ sdb_unity_sources(
     parquet/writer/array.cpp
     parquet/writer/boolean.cpp
     parquet/writer/convert_variant.cpp
-    parquet/writer/decimal.cpp
     parquet/writer/enum.cpp
     parquet/writer/list.cpp
     parquet/writer/primitive.cpp
@@ -238,9 +230,4 @@ sdb_unity_sources(
     parquet/variant_decoder.cpp
     parquet/variant_encoding.cpp
     parquet/variant_iterator.cpp
-)
-
-target_include_directories(
-    sereneserver
-    PUBLIC ${CMAKE_SOURCE_DIR}/third_party/parquet
 )

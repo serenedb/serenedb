@@ -34,6 +34,8 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -52,7 +54,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -111,11 +113,11 @@ struct ICUBucket : public ICUDateFunc {
   static bool TryGetBucketSpec(DatePartSpecifier part, BucketSpec& spec) {
     spec = BucketSpec();
     spec.part = part;
-    DateTruncUnit unit;
-    if (!DateTrunc::TryGetUnit(part, unit)) {
+    const auto unit = DateTrunc::UnitOf(part);
+    if (!unit) {
       return false;
     }
-    switch (unit.unit) {
+    switch (unit->unit) {
       case DateTruncUnit::Unit::MICROS:
         spec.kind = BucketSpec::Kind::INSTANT;
         break;
@@ -126,17 +128,17 @@ struct ICUBucket : public ICUDateFunc {
         spec.kind = BucketSpec::Kind::LOCAL_MONTH;
         break;
     }
-    spec.width = unit.width;
-    spec.anchor = unit.anchor;
+    spec.width = unit->width;
+    spec.anchor = unit->anchor;
     return true;
   }
 
   [[noreturn]] static void ThrowBucketRange() {
-    throw InvalidInputException(
-      "Time zone bucket outside the supported range: the statistics of the "
-      "input may be "
-      "corrupt (PRAGMA disable_optimizer to disable optimizations that rely on "
-      "them)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Time zone bucket outside the supported range: the statistics of "
+              "the input may be corrupt (PRAGMA disable_optimizer to disable "
+              "optimizations that rely on them)"));
   }
 
   [[gnu::always_inline]] static inline int64_t LocalMicros(const ZoneLUT& lut,
@@ -234,9 +236,9 @@ struct ICUBucket : public ICUDateFunc {
     int64_t value = 0;
     if (!TryMultiplyOperator::Operation(bucket, spec.width, value) ||
         !TryAddOperator::Operation(value, spec.anchor, value)) {
-      throw OutOfRangeException(
-        "Time zone bucket %lld of width %lld is out of range", bucket,
-        spec.width);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Time zone bucket ", bucket, " of width ",
+                              spec.width, " is out of range"));
     }
     int64_t day = 0;
     switch (spec.kind) {
@@ -285,8 +287,9 @@ struct ICUBucket : public ICUDateFunc {
   static int64_t ConstantArgument(Vector& arg, const char* what) {
     int64_t value = 0;
     if (!ICUConstantArgs::TryGet(arg, value)) {
-      throw InvalidInputException(
-        "Time zone bucket functions need a constant %s", what);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions need a constant ", what));
     }
     return value;
   }
@@ -294,19 +297,22 @@ struct ICUBucket : public ICUDateFunc {
   static BucketSpec GetBucketSpec(DataChunk& args) {
     std::string_view part_name;
     if (!ICUConstantArgs::TryGetView(args.data[0], part_name)) {
-      throw InvalidInputException(
-        "Time zone bucket functions need a constant part");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions need a constant part"));
     }
     BucketSpec spec;
     if (!TryParseBucketPart(part_name, spec)) {
-      throw InvalidInputException(
-        "Time zone bucket functions do not support this part");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions do not support this part"));
     }
     if (args.ColumnCount() == 4) {
       spec.width = ConstantArgument(args.data[2], "width");
       spec.anchor = ConstantArgument(args.data[3], "anchor");
       if (spec.width <= 0) {
-        throw InvalidInputException("Time zone bucket width must be positive");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Time zone bucket width must be positive"));
       }
     }
     return spec;
@@ -333,8 +339,9 @@ struct ICUBucket : public ICUDateFunc {
     auto& info = downCast<BindData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
     if (!info.lut || !info.lut->IsValid()) {
-      throw InvalidInputException(
-        "Time zone bucket functions need a Gregorian calendar");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone bucket functions need a Gregorian calendar"));
     }
     return info;
   }
@@ -454,11 +461,8 @@ struct ICUBucket : public ICUDateFunc {
     }
     std::unique_ptr<BucketRewrite> TryTimeOfDay(
       ClientContext& context, Expression& input) const override {
-      Value session_zone;
-      if (!sdb::ConnectionContext::Get(context).TryGetCurrentSetting(
-            "TimeZone", session_zone) ||
-          session_zone.IsNull() ||
-          session_zone.ToString() != info->tz_setting || !info->lut) {
+      if (Settings::Get<TimeZoneSetting>(context) != info->tz_setting ||
+          !info->lut) {
         return nullptr;
       }
       if (spec.kind != BucketSpec::Kind::INSTANT ||
@@ -589,13 +593,14 @@ struct ICUBucket : public ICUDateFunc {
     GetBucketBindData(state);
     std::string_view part;
     if (!ICUConstantArgs::TryGetView(args.data[0], part)) {
-      throw InvalidInputException(
-        "Time zone cyclic buckets need a constant part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Time zone cyclic buckets need a constant part"));
     }
     const bool month = part == "month";
     if (!month && part != "dow") {
-      throw InvalidInputException(
-        "Time zone cyclic buckets support month and dow");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Time zone cyclic buckets support month and dow"));
     }
     ZonedDatePart::Function(month
                               ? DatePartSpecifier::MONTH
@@ -607,7 +612,8 @@ struct ICUBucket : public ICUDateFunc {
     const auto& info = GetBucketBindData(state);
     const auto width = ConstantArgument(args.data[1], "width");
     if (width <= 0) {
-      throw InvalidInputException("Time of day bucket width must be positive");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Time of day bucket width must be positive"));
     }
     UnaryExecutor::Execute<timestamp_tz_t, int64_t>(
       args.data[0], result, args.size(),

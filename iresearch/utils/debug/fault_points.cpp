@@ -83,15 +83,14 @@ std::optional<std::string> FaultPoints::ArmedValue(std::string_view name) {
 bool FaultPoints::Arm(std::string_view name) {
   auto& registry = GetRegistry();
   const absl::MutexLock guard(&registry.lock);
-  if (registry.armed.contains(name)) {
+  if (!registry.armed.emplace(name).second) {
     return false;
   }
   if (const auto eq = name.find('='); eq != std::string_view::npos) {
     absl::erase_if(registry.armed, [&](const std::string& armed) {
-      return IsValueOf(armed, name.substr(0, eq));
+      return armed != name && IsValueOf(armed, name.substr(0, eq));
     });
   }
-  registry.armed.emplace(name);
   registry.Refresh();
   return true;
 }

@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES ('Techies', 321), ('Chinchopa', 322), ('Meepo', 323),
+                          ('Pudge', 324), ('Riki', NULL)) AS roster(hero, gold)
+) TO '${__TEST_DIR__}/shop' (FORMAT iceberg);
+
+statement ok
+SET VARIABLE window_shoppers = (
+    SELECT list(t) FROM iceberg_scan_plan('${__TEST_DIR__}/shop',
+        row_filter => 'CAST(gold AS BIGINT) BETWEEN 322 AND 323') AS t
+);
+
+query
+SELECT hero FROM iceberg_scan_tasks(getvariable('window_shoppers')) ORDER BY hero;
+----
+hero
+Chinchopa
+Meepo
+
+statement ok
+SET VARIABLE saving = (
+    SELECT list(t) FROM iceberg_scan_plan('${__TEST_DIR__}/shop',
+        row_filter => 'gold NOT BETWEEN 322 AND 323 OR gold IS NULL') AS t
+);
+
+query
+SELECT hero, gold FROM iceberg_scan_tasks(getvariable('saving')) ORDER BY hero;
+----
+hero	gold
+Pudge	324
+Riki	NULL
+Techies	321

@@ -1,0 +1,55 @@
+control comparemode duckdb
+control substitution on
+
+# description: GROUP BYs get many more groups than their plan expects
+
+statement ok
+CREATE TABLE one AS SELECT 100000 AS n;
+
+foreach threads 1 2 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, sum(s) AS total
+FROM (SELECT x, count(*) AS n, sum(x) AS s
+      FROM (SELECT unnest(range(n)) AS x FROM one) AS numbers
+      WHERE x % 2 = 0
+      GROUP BY x) AS per_number;
+----
+groups	rows	total
+50000	50000	2499950000
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, min(n) AS least, max(n) AS most
+FROM (SELECT (x // 2 % 9000)::VARCHAR AS text, count(*) AS n
+      FROM (SELECT unnest(range(n)) AS x FROM one) AS numbers
+      WHERE x % 2 = 0
+      GROUP BY text) AS per_text;
+----
+groups	rows	least	most
+9000	50000	5	6
+
+
+query
+SELECT count(*) AS groups, sum(n) AS rows, sum(len(l)) AS elements
+FROM (SELECT x // 2 % 9000 AS g, count(DISTINCT x) AS n, list(x) AS l
+      FROM (SELECT unnest(range(n)) AS x FROM one) AS numbers
+      WHERE x % 2 = 0
+      GROUP BY g) AS per_group;
+----
+groups	rows	elements
+9000	50000	50000
+
+
+query
+SELECT count(*) AS numbers, sum(x) AS total
+FROM (SELECT DISTINCT x FROM (SELECT unnest(range(n)) AS x FROM one) AS numbers WHERE x % 2 = 0) AS kept;
+----
+numbers	total
+50000	2499950000
+
+
+endloop

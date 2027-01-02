@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -13,7 +13,7 @@ INSERT INTO bcut VALUES (1);
 
 
 statement ok
-SET sdb_faults = 'pause_commit_in_gate';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate';
 
 
 connection committer
@@ -23,7 +23,7 @@ INSERT INTO bcut SELECT i FROM range(2, 1000) r(i);
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_commit_in_gate:parked';
+SET GLOBAL sdb_faults = '-pause_commit_in_gate:parked';
 
 
 connection starter
@@ -41,14 +41,14 @@ waiting for in-flight commits
 
 connection default
 statement ok
-SET sdb_faults = 'pause_commit_in_gate:release';
+SET GLOBAL sdb_faults = 'pause_commit_in_gate:release';
 
 
 wait
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection starter

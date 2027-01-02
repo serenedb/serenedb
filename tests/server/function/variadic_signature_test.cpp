@@ -42,6 +42,7 @@ namespace {
 
 void Reject(absl::FunctionRef<void()> verify) {
 #ifdef SDB_DEV
+  GTEST_FLAG_SET(death_test_style, "threadsafe");
   EXPECT_DEATH(verify(), "parameter|signature");
 #else
   EXPECT_THROW(verify(), irs::SqlException);

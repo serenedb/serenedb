@@ -1,0 +1,43 @@
+statement ok
+CREATE TYPE ogre$урон AS ENUM ('miss', '322');
+
+statement ok
+CREATE FUNCTION multicast(ogre$урон) RETURNS TEXT LANGUAGE SQL
+AS $spell$ SELECT $1::TEXT || $chinchopa$ gold$chinchopa$ $spell$;
+
+statement ok
+CREATE VIEW ogre_replay AS
+SELECT 'ogre$урон[]'::regtype AS rolls,
+       'multicast(ogre$урон)'::regprocedure AS spell,
+       multicast('322') AS jackpot;
+
+statement ok
+ALTER TYPE ogre$урон RENAME TO "Midas.Roll";
+
+statement ok
+ALTER FUNCTION multicast("Midas.Roll") RENAME TO "Double Down";
+
+control substitution on
+
+let replay
+SELECT pg_get_viewdef('ogre_replay'::regclass);
+
+statement ok
+CREATE VIEW ogre_reroll AS ${replay}
+
+query
+SELECT rolls = '"Midas.Roll"[]'::regtype AS same_rolls,
+       spell = '"Double Down"("Midas.Roll")'::regprocedure AS same_spell,
+       jackpot FROM ogre_reroll;
+----
+same_rolls	same_spell	jackpot
+t	t	322 gold
+
+statement ok
+DROP VIEW ogre_reroll, ogre_replay;
+
+statement ok
+DROP FUNCTION "Double Down"("Midas.Roll");
+
+statement ok
+DROP TYPE "Midas.Roll";

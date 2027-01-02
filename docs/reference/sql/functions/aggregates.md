@@ -489,7 +489,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | The interpolated `pos`-quantile of `x` for `0 <= pos <= 1`. Returns the `pos * (n_nonnull_values - 1)`th (zero-indexed, in the specified order) value of `x` or an interpolation between the adjacent values if the index is not an integer. Intuitively, arranges the values of `x` as equispaced _points_ on a line, starting at 0 and ending at 1, and returns the (interpolated) value at `pos`. This is Type 7 in Hyndman & Fan (1996). If `pos` is a `LIST` of `FLOAT`s, then the result is a `LIST` of the corresponding interpolated quantiles. |
+| **Description** | The interpolated `pos`-quantile of `x` for `0 <= pos <= 1`. Returns the `pos * (n_nonnull_values - 1)`th (zero-indexed, in the specified order) value of `x` or an interpolation between the adjacent values if the index is not an integer. Intuitively, arranges the values of `x` as equispaced _points_ on a line, starting at 0 and ending at 1, and returns the (interpolated) value at `pos`. This is Type 7 in Hyndman & Fan (1996). If `pos` is a `LIST` of `FLOAT`s, then the result is a `LIST` of the corresponding interpolated quantiles. Between a finite and an infinite date or timestamp the result is that infinity, and between `-infinity` and `infinity` it is an error. |
 | :--- | :--- |
 | **Formula** | - |
 
@@ -776,6 +776,21 @@ as the first argument.
 | <code>percentile_cont(fractions) WITHIN GROUP (ORDER BY column [(ASC&#124;DESC)])</code> | <code>quantile_cont(column, fractions ORDER BY column [(ASC&#124;DESC)])</code> |
 | <code>percentile_disc(fraction) WITHIN GROUP (ORDER BY column [(ASC&#124;DESC)])</code>  | <code>quantile_disc(column, fraction ORDER BY column [(ASC&#124;DESC)])</code>  |
 | <code>percentile_disc(fractions) WITHIN GROUP (ORDER BY column [(ASC&#124;DESC)])</code> | <code>quantile_disc(column, fractions ORDER BY column [(ASC&#124;DESC)])</code> |
+
+## Hypothetical Set Aggregate Functions
+
+These functions tell which place a row would have among the rows of a group, without adding it: `rank(75) WITHIN GROUP (ORDER BY points DESC)` is the place of a player with 75 points. They take one value for each expression of the `ORDER BY`, and a value is a constant or uses only columns of the `GROUP BY`.
+
+| Function                                                   | Result                                                                                             |
+| :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
+| `rank(values) WITHIN GROUP (ORDER BY expressions)`         | One more than the number of rows that sort before the row.                                         |
+| `dense_rank(values) WITHIN GROUP (ORDER BY expressions)`   | One more than the number of different places before the row: rows that tie count once.             |
+| `percent_rank(values) WITHIN GROUP (ORDER BY expressions)` | The share of the rows that sort before the row, from 0 to 1. It is 0 when there are no rows.       |
+| `cume_dist(values) WITHIN GROUP (ORDER BY expressions)`    | The share of the rows that sort before the row or tie with it, when the row itself counts as well. |
+
+<SqlLogicTest id="reference/sql/functions/aggregates/hypothetical_set" />
+
+The functions with these names and an `OVER` clause are [window functions](window.md), which number the rows that exist.
 
 ## Aggregate Aliases
 

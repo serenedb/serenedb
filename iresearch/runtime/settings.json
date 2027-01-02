@@ -3,7 +3,7 @@
         "name": "allocator_background_threads",
         "description": "Whether to enable the allocator background threads.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "false",
         "on_callbacks": [
             "set"
@@ -14,7 +14,7 @@
         "description": "Peak allocation threshold at which to flush the allocator after completing a task.",
         "type": "VARCHAR",
         "reads_as": "idx_t",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "134217728B"
     },
     {
@@ -58,27 +58,23 @@
         "name": "external_file_cache_local_max_block_size",
         "description": "Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "4194304",
-        "on_callbacks": [
-            "set"
-        ]
+        "check": "CheckBlockSize"
     },
     {
         "name": "external_file_cache_remote_max_block_size",
         "description": "Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "4194304",
-        "on_callbacks": [
-            "set"
-        ]
+        "check": "CheckBlockSize"
     },
     {
         "name": "external_file_cache_remote_min_block_size",
         "description": "Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "131072",
         "on_callbacks": [
             "set"
@@ -127,17 +123,10 @@
         "default_value": "auto"
     },
     {
-        "name": "storage_block_prefetch",
-        "description": "Configures the scenario in which to use storage block prefetching.",
-        "type": "ENUM<StorageBlockPrefetch>",
-        "scope": "global",
-        "default_value": "REMOTE_ONLY"
-    },
-    {
         "name": "validate_external_file_cache",
         "description": "The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.",
         "type": "ENUM<CacheValidationMode>",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "VALIDATE_ALL"
     },
     {

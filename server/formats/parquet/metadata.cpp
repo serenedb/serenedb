@@ -36,10 +36,10 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
-#include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -54,6 +54,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "parquet_types.h"
 #include "server/execution/partition_info.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/parquet/column_schema.hpp"
@@ -71,8 +72,6 @@ class ClientContext;
 class ExecutionContext;
 
 struct ParquetMetaDataBindData : public TableFunctionData {
-  bool SupportStatementCache() const override { return false; }
-
   std::shared_ptr<MultiFileList> file_list;
 };
 
@@ -104,8 +103,7 @@ struct ParquetMetadataGlobalState : public GlobalTableFunctionState {
   double GetProgress() const {
     // Not the most accurate, instantly assumes all files are done and equal
     absl::MutexLock guard(lock);
-    return static_cast<double>(scan_data.current_file_idx) /
-           static_cast<double>(files->GetTotalFileCount());
+    return Percent(scan_data.current_file_idx, files->GetTotalFileCount());
   }
 
   std::shared_ptr<MultiFileList> files;
@@ -205,8 +203,9 @@ static Value ConvertParquetGeoStatsTypes(
   GeometryTypeSet type_set = GeometryTypeSet::Empty();
   for (const auto type : stats.geospatial_types) {
     if (!type_set.TryAddWKBType(type)) {
-      throw InvalidInputException(
-        "Unsupported geometry type in Parquet geo metadata");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Unsupported geometry type in Parquet geo metadata"));
     }
   }
   std::vector<Value> types;
@@ -414,11 +413,11 @@ class ParquetRowGroupMetadataProcessor {
     const auto row_group_idx = row_idx / column_schemas.size();
     auto& row_group = reader.GetFileMetadata()->row_groups[row_group_idx];
     if (row_group.columns.size() != column_schemas.size()) {
-      throw InvalidInputException(
-        "Failed to read file \"%s\": metadata is corrupt. Row group %llu has "
-        "%llu columns instead of %llu",
-        reader.file.path, row_group_idx, row_group.columns.size(),
-        column_schemas.size());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Failed to read file \"", reader.file.path,
+                              "\": metadata is corrupt. Row group ",
+                              row_group_idx, " has ", row_group.columns.size(),
+                              " columns instead of ", column_schemas.size()));
     }
     auto& chunk = row_group.columns[column_idx];
     return {
@@ -710,11 +709,9 @@ class ParquetBloomProbeProcessor {
   bool Excludes(ParquetReader& reader,
                 const duckdb_parquet::RowGroup& row_group) const {
     D_ASSERT(!probe_constant.IsNull());
-    return hash_strategy &&
-           ParquetStatisticsUtils::BloomFilterExcludes(
-             *filter, row_group.columns[probe_column_idx], *transport,
-             *allocator, reader.root_schema->children[probe_column_idx],
-             *hash_strategy, reader, row_group.ordinal);
+    return ParquetStatisticsUtils::BloomFilterExcludes(
+      *filter, reader.root_schema->children[probe_column_idx], row_group,
+      *transport, reader);
   }
 
   std::string probe_column_name;
@@ -722,9 +719,7 @@ class ParquetBloomProbeProcessor {
   idx_t probe_column_idx = 0;
 
   std::unique_ptr<ThriftFileTransport> transport;
-  Allocator* allocator = nullptr;
   std::unique_ptr<ExpressionFilter> filter;
-  std::optional<ParquetBloomFilterHashStrategy> hash_strategy;
 };
 
 void ParquetBloomProbeProcessor::Initialize(ClientContext& context,
@@ -733,20 +728,17 @@ void ParquetBloomProbeProcessor::Initialize(ClientContext& context,
     return entry.name == probe_column_name;
   });
   if (column == reader.columns.end()) {
-    throw InvalidInputException("Column %s not found in %s", probe_column_name,
-                                reader.file.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Column ", probe_column_name, " not found in ",
+                            reader.file.path));
   }
   probe_column_idx = static_cast<idx_t>(column - reader.columns.begin());
 
   transport =
     std::make_unique<ThriftFileTransport>(context, reader.GetHandle(), false);
-  allocator = &BufferAllocator::Get(context);
   filter = ExpressionFilter::CreateComparisonFilter(
     ExpressionType::COMPARE_EQUAL,
     probe_constant.CastAs(context, reader.GetColumns()[probe_column_idx].type));
-  hash_strategy = ParquetStatisticsUtils::GetBloomFilterHashStrategy(
-    reader.root_schema->children[probe_column_idx],
-    reader.GetIntervalBloomFilterVersion());
 }
 
 //===--------------------------------------------------------------------===//
@@ -798,8 +790,9 @@ struct ParquetMetadataScan {
       auto probe_bind_data = std::make_unique<ParquetBloomProbeBindData>();
       D_ASSERT(input.inputs.size() == 3);
       if (input.inputs[1].IsNull() || input.inputs[2].IsNull()) {
-        throw InvalidInputException(
-          "Can't have NULL parameters for parquet_bloom_probe");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG("Can't have NULL parameters for parquet_bloom_probe"));
       }
       probe_bind_data->probe_column_name =
         input.inputs[1]
@@ -874,8 +867,7 @@ struct ParquetMetadataScan {
   static double Progress(ClientContext& context,
                          const FunctionData* bind_data_p,
                          const GlobalTableFunctionState* global_state) {
-    return downCast<ParquetMetadataGlobalState>(*global_state).GetProgress() *
-           100.0;
+    return downCast<ParquetMetadataGlobalState>(*global_state).GetProgress();
   }
 
   static TableFunction Create(const char* name) {

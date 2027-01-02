@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+CREATE TABLE bounty_hunter (
+    hero text, kills int, assists int,
+    participation int GENERATED ALWAYS AS (kills + assists) STORED
+);
+
+statement ok
+CREATE TABLE track_rewards (gold int);
+
+onlyif postgres
+statement ok
+CREATE FUNCTION pay_track() RETURNS trigger LANGUAGE plpgsql
+AS 'BEGIN INSERT INTO track_rewards VALUES (150); RETURN NULL; END;';
+
+onlyif postgres
+statement ok
+CREATE TRIGGER track AFTER UPDATE OF assists, kills ON bounty_hunter
+FOR EACH STATEMENT EXECUTE FUNCTION pay_track();
+
+onlyif serenedb
+statement ok
+CREATE TRIGGER track AFTER UPDATE OF assists, kills ON bounty_hunter
+FOR EACH STATEMENT INSERT INTO track_rewards VALUES (150);
+
+statement ok
+ALTER TABLE bounty_hunter RENAME COLUMN kills TO takedowns;
+
+statement ok
+ALTER TABLE bounty_hunter ADD COLUMN kills int;
+
+query
+SELECT d.classid::regclass::text AS catalog, a.attname, d.deptype
+FROM pg_depend d
+LEFT JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE d.refclassid = 'pg_class'::regclass AND d.refobjid = 'bounty_hunter'::regclass
+  AND d.classid IN ('pg_attrdef'::regclass, 'pg_trigger'::regclass)
+ORDER BY 1, d.refobjsubid;
+----
+catalog	attname	deptype
+pg_attrdef	takedowns	n
+pg_attrdef	assists	n
+pg_attrdef	participation	i
+pg_trigger	NULL	a
+pg_trigger	takedowns	n
+pg_trigger	assists	n
+
+query
+SELECT tgname, tgtype, array_to_string(tgattr, ',') AS watched
+FROM pg_trigger WHERE tgrelid = 'bounty_hunter'::regclass;
+----
+tgname	tgtype	watched
+track	16	3,2
+
+let replay
+SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgrelid = 'bounty_hunter'::regclass;
+
+statement ok
+DROP TRIGGER track ON bounty_hunter;
+
+statement ok
+${replay};
+
+statement count 1
+INSERT INTO bounty_hunter (hero, takedowns, assists) VALUES ('Gondar', 2, 4);
+
+statement count 1
+UPDATE bounty_hunter SET kills = 9;
+
+query
+SELECT participation, (SELECT count(*) FROM track_rewards) AS rewards FROM bounty_hunter;
+----
+participation	rewards
+6	0
+
+statement count 1
+UPDATE bounty_hunter SET takedowns = takedowns + 1;
+
+query
+SELECT hero, participation, gold FROM bounty_hunter CROSS JOIN track_rewards;
+----
+hero	participation	gold
+Gondar	7	150

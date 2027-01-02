@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -26,7 +27,7 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/files/s3/store.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/file_opener.hpp"
@@ -100,6 +101,24 @@ TEST(S3RequestTest, encode_path_and_sorted_query_once) {
             "https://store.example/a%20b/proxy/bucket.with.dot/");
 }
 
+TEST(S3RequestTest, only_a_bucket_that_is_a_host_name_goes_into_the_host) {
+  const auto url = [](std::string_view endpoint, std::string_view bucket) {
+    auto config = SignedConfig();
+    config.endpoint = Endpoint::Parse(endpoint, true);
+    S3Store store{std::move(config),
+                  std::string{bucket},
+                  {},
+                  nullptr,
+                  absl::StrCat("s3://", bucket, "/")};
+    return Prepare(store, {.key = "key"}).url;
+  };
+  EXPECT_EQ(url("http://store.example", "under_score.dot"),
+            "http://under_score.dot.store.example/key");
+  EXPECT_EQ(url("https://store.example", "elsewhere#"),
+            "https://store.example/elsewhere%23/key");
+  EXPECT_EQ(url("https://127.0.0.1", "bucket"), "https://127.0.0.1/bucket/key");
+}
+
 TEST(S3RequestTest, owns_transport_and_authentication_headers) {
   for (auto header :
        {"Host", "AUTHORIZATION", "content-length", "Content-Type",
@@ -114,20 +133,20 @@ TEST(S3RequestTest, owns_transport_and_authentication_headers) {
     http::Options options{.extra_headers = {{header, "override"}}};
     EXPECT_THROW(
       S3Store(SignedConfig(), "bucket", options, nullptr, "s3://bucket/"),
-      duckdb::InvalidInputException)
+      irs::InvalidParameterValue)
       << header;
   }
   http::Options duplicate{
     .extra_headers = {{"x-amz-meta-key", "one"}, {"X-Amz-Meta-Key", "two"}}};
   EXPECT_THROW(
     S3Store(SignedConfig(), "bucket", duplicate, nullptr, "s3://bucket/"),
-    duckdb::InvalidInputException);
+    irs::InvalidParameterValue);
   for (auto header : {"X-Goog-User-Project", "x-goog-if-generation-match",
                       "x-goog-copy-source"}) {
     http::Options options{.extra_headers = {{header, "override"}}};
     EXPECT_THROW(S3Store(SignedConfig(Kind::Gcs), "bucket", options, nullptr,
                          "gs://bucket/"),
-                 duckdb::InvalidInputException);
+                 irs::InvalidParameterValue);
     S3Store store{SignedConfig(), "bucket", options, nullptr, "s3://bucket/"};
     EXPECT_EQ(Prepare(store, {}).headers.Find(header), "override");
   }
@@ -233,10 +252,10 @@ TEST(S3RequestTest, generation_conditions_are_signed_and_provider_specific) {
   EXPECT_TRUE(request.url.ends_with("/key?generation=115"));
   EXPECT_FALSE(request.headers.Contains("x-goog-if-generation-match"));
   EXPECT_THROW(s3.Select(explicit_version, {.version = &generation}),
-               duckdb::InvalidInputException);
+               irs::FeatureNotSupported);
   EXPECT_THROW(s3.Select(check, {.condition = Condition::Generation,
                                  .condition_value = "115"}),
-               duckdb::InvalidInputException);
+               irs::FeatureNotSupported);
 }
 
 TEST(S3RequestTest, encryption_headers_depend_on_operation) {

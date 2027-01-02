@@ -25,7 +25,6 @@
 #include <vector>
 
 #include "server/planner/index_vector.hpp"
-#include "server/planner/operator/row_id_handling.hpp"
 #include "server/planner/operator/write.hpp"
 
 namespace duckdb {
@@ -42,13 +41,13 @@ class LogicalUpdate final : public LogicalWrite {
 
   bool capture_old_rows = false;
   bool update_is_del_and_insert = false;
-  RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
   std::vector<PhysicalIndex> columns;
   idx_t update_column_count = 0;
   std::vector<idx_t> old_row_columns;
 
  protected:
   void ResolveTypes() final;
+  bool DropInputs(const std::vector<bool>& is_returned) final;
 };
 
 }  // namespace duckdb

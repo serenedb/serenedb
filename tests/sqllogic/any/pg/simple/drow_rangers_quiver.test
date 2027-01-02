@@ -1,0 +1,28 @@
+onlyif serenedb
+statement ok
+PRAGMA verify_parallelism;
+
+onlyif serenedb
+statement ok
+SET SESSION threads = 8;
+
+query
+SELECT shot, right(mark, 6) AS arrow, concat_ws(' ', frost, gust, blink, shard, manta, pike) AS loadout
+FROM (
+    SELECT i AS shot, repeat('Drow Ranger Frost Arrow ', 3) || lpad(i::text, 6, '0') AS mark,
+           'Frost #' || i::text AS frost,
+           'Gust #' || i::text AS gust,
+           'Blink #' || i::text AS blink,
+           'Shard #' || i::text AS shard,
+           'Manta #' || i::text AS manta,
+           'Pike #' || i::text AS pike
+    FROM generate_series(0, 262143) AS barrage(i)
+    ORDER BY i % 2, mark DESC
+    LIMIT 4 OFFSET 131070
+) AS quiver ORDER BY shot DESC;
+----
+shot	arrow	loadout
+262143	262143	Frost #262143 Gust #262143 Blink #262143 Shard #262143 Manta #262143 Pike #262143
+262141	262141	Frost #262141 Gust #262141 Blink #262141 Shard #262141 Manta #262141 Pike #262141
+2	000002	Frost #2 Gust #2 Blink #2 Shard #2 Manta #2 Pike #2
+0	000000	Frost #0 Gust #0 Blink #0 Shard #0 Manta #0 Pike #0

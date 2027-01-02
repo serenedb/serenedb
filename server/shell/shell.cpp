@@ -36,8 +36,9 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/types/operator/cast.hpp"
-#include "iresearch/utils/error/string_format.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/serializer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/spaces.hpp"
 #include "iresearch/utils/system/time_point.hpp"
@@ -73,10 +74,11 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/posix.hpp"
+#include "iresearch/utils/system/stacktrace.hpp"
 #include "linenoise/linenoise.h"
 #include "linenoise/terminal.hpp"
 #include "server/app/embedded.hpp"
@@ -275,7 +277,7 @@ bool ShellState::HighlightResults() const {
   return highlight_results == OptionType::ON;
 }
 
-void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
+void ShellState::Print(PrintOutput output, std::string_view text) {
   if (seenInterrupt) {
     // no more printing after seeing an interrupt
     return;
@@ -285,8 +287,7 @@ void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
   if ((stdout_is_console && (out == stdout || out == stderr)) &&
       !pager_is_active) {
     // convert from utf8 to utf16
-    std::string data_str = str ? std::string(str, len) : "";
-    auto unicode_text = ShellState::Win32Utf8ToUnicode(data_str);
+    auto unicode_text = ShellState::Win32Utf8ToUnicode(std::string(text));
     auto out_handle = GetStdHandle(
       output == PrintOutput::STDOUT ? STD_OUTPUT_HANDLE : STD_ERROR_HANDLE);
     // use WriteConsoleW to write the unicode codepoints to the console
@@ -295,20 +296,8 @@ void ShellState::Print(PrintOutput output, const char* str, idx_t len) {
     return;
   }
 #endif
-  fwrite((const void*)str, len, 1,
+  fwrite(text.data(), text.size(), 1,
          output == PrintOutput::STDOUT ? out : stderr);
-}
-
-void ShellState::Print(PrintOutput output, const char* str) {
-  if (seenInterrupt) {
-    // no more printing after seeing an interrupt
-    return;
-  }
-#if defined(_WIN32) || defined(WIN32)
-  Print(output, str, strlen(str));
-#else
-  fputs(str, output == PrintOutput::STDOUT ? out : stderr);
-#endif
 }
 
 ShellState::ShellState() : seenInterrupt(0) {
@@ -347,8 +336,8 @@ PagerState::~PagerState() {
 /*
 ** Return the length of a string in characters.
 */
-idx_t ShellState::RenderLength(const char* str, idx_t str_len) {
-  return linenoiseComputeRenderWidth(str, str_len);
+idx_t ShellState::RenderLength(std::string_view text) {
+  return linenoiseComputeRenderWidth(text.data(), text.size());
 }
 
 std::optional<int> ShellState::RunCommandLine(const char* text) {
@@ -526,7 +515,8 @@ int64_t ShellState::StringToInt(const std::string& arg) {
   }
   const auto result = static_cast<int64_t>(value);
   if (parsed.ec == std::errc::result_out_of_range || result != value) {
-    throw InvalidInputException("The number \"%s\" is out of range", arg);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("The number \"", arg, "\" is out of range"));
   }
   return result;
 }
@@ -645,6 +635,9 @@ std::string ShellState::EscapeCString(std::string_view str) {
 
 void ShellState::Exit(int exit_code) { throw ShellExitException{exit_code}; }
 
+constexpr char kInterruptByte = 0;
+constexpr char kStopByte = 1;
+
 extern "C" {
 
 /*
@@ -659,8 +652,7 @@ static void InterruptHandler(int) {
 #if !defined(_WIN32) && !defined(WIN32)
   if (state.interrupt_pipe[1] >= 0) {
     const int saved = errno;
-    const char byte = 0;
-    std::ignore = write(state.interrupt_pipe[1], &byte, 1);
+    std::ignore = write(state.interrupt_pipe[1], &kInterruptByte, 1);
     errno = saved;
     return;
   }
@@ -673,17 +665,18 @@ static void InterruptHandler(int) {
 
 void ShellState::StartInterruptWatcher() {
 #if !defined(_WIN32) && !defined(WIN32)
-  int ends[2];
-  if (!irs::OpenPipe(ends)) {
+  if (!irs::OpenPipe(interrupt_pipe)) {
     return;
   }
-  fcntl(ends[1], F_SETFL, O_NONBLOCK);
-  interrupt_pipe[0] = ends[0];
-  interrupt_watcher = std::thread([read_end = ends[0]] {
+  fcntl(interrupt_pipe[1], F_SETFL, O_NONBLOCK);
+  interrupt_watcher = std::thread([read_end = interrupt_pipe[0]] {
     for (;;) {
       char byte;
       const auto got = read(read_end, &byte, 1);
       if (got == 1) {
+        if (byte == kStopByte) {
+          return;
+        }
         if (auto* context = interrupt_context.load(std::memory_order_acquire)) {
           context->Interrupt();
         }
@@ -692,7 +685,6 @@ void ShellState::StartInterruptWatcher() {
       }
     }
   });
-  interrupt_pipe[1] = ends[1];
 #endif
 }
 
@@ -702,9 +694,8 @@ void ShellState::StopInterruptWatcher() {
     return;
   }
   signal(SIGINT, SIG_IGN);
-  close(std::exchange(interrupt_pipe[1], -1));
+  std::ignore = write(interrupt_pipe[1], &kStopByte, 1);
   interrupt_watcher.join();
-  close(std::exchange(interrupt_pipe[0], -1));
 #endif
 }
 
@@ -727,34 +718,6 @@ void ShellState::SetTextMode() { setTextMode(out, 1); }
 void ShellState::SetTableName(const char* zName) {
   zDestTable =
     zName ? SQLIdentifier::ToString(std::string_view(zName)) : std::string();
-}
-
-bool ShellState::ColumnTypeIsInteger(const char* type) {
-  if (!type) {
-    return false;
-  }
-  if (strcmp(type, "TINYINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "SMALLINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "INTEGER") == 0) {
-    return true;
-  }
-  if (strcmp(type, "BIGINT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "FLOAT") == 0) {
-    return true;
-  }
-  if (strcmp(type, "DOUBLE") == 0) {
-    return true;
-  }
-  if (strcmp(type, "DECIMAL") == 0) {
-    return true;
-  }
-  return false;
 }
 
 ShellState*& ShellState::GetReference() {
@@ -942,7 +905,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   auto& explain = irs::utils::downCast<duckdb::ExplainStatement>(statement);
   last_explain_analyze =
     explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE;
-  if (explain.format != duckdb::ProfilerPrintFormat::Default()) {
+  if (!explain.format.IsDefault()) {
     // the user explicitly requested an output format (e.g. EXPLAIN (FORMAT
     // json))
     return;
@@ -957,7 +920,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
   if (agent_mode_active) {
     // one operator per line - cheaper to read than the box-drawing tree, and
     // easier to parse than JSON/YAML
-    explain.format = duckdb::ProfilerPrintFormat("compact");
+    explain.format.format = "compact";
     return;
   }
   // default to the full plan; only fold low-impact operators in an interactive
@@ -973,7 +936,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement& statement) {
     return;
   }
   // render the plan as a highlighted string
-  explain.format = duckdb::ProfilerPrintFormat("shell_explain_printer");
+  explain.format.format = "shell_explain_printer";
 }
 
 namespace {
@@ -1063,7 +1026,7 @@ SuccessState ShellState::ExecuteSQL(const std::string& zSql) {
       }
     } /* end while */
   } catch (std::exception& ex) {
-    PrintDatabaseError(duckdb::ErrorData(ex), zSql);
+    PrintDatabaseError(irs::pg::ToSqlError(ex), zSql);
     return SuccessState::FAILURE;
   }
   return SuccessState::SUCCESS;
@@ -1104,7 +1067,7 @@ void ShellState::OpenDB() {
     conn = std::make_unique<duckdb::Connection>();
     interrupt_context.store(conn->context.get(), std::memory_order_release);
   } catch (std::exception& ex) {
-    PrintDatabaseError(duckdb::ErrorData(ex));
+    PrintDatabaseError(irs::pg::ToSqlError(ex));
     ShellState::Exit(1);
   }
   if (stdout_is_console) {
@@ -1440,89 +1403,45 @@ void ShellState::ResetOutput() {
   stdout_is_console = stdout_is_terminal;
 }
 
-//! Render an error message as the JSON object the engine produces under
-//! errors_as_json
-static std::string ErrorToJSON(const std::string& message) {
-  // preserve the exception type when the message starts with e.g. "Binder
-  // Error: "
-  auto type = duckdb::ExceptionType::INVALID_INPUT;
-  auto text = message;
-  auto prefix_pos = message.find(" Error: ");
-  if (prefix_pos != std::string::npos) {
-    auto prefix_type =
-      duckdb::Exception::StringToExceptionType(message.substr(0, prefix_pos));
-    if (prefix_type != duckdb::ExceptionType::INVALID) {
-      type = prefix_type;
-      text = message.substr(prefix_pos + 8);
-    }
+static std::string ErrorToJSON(const irs::pg::SqlErrorData& error) {
+  duckdb::JSONStringWriter writer{
+    duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  writer.StartObject();
+  if (error.errcode) {
+    char sqlstate[irs::pg::kSqlStateSize];
+    irs::pg::UnpackSqlState(sqlstate, error.errcode);
+    writer.Key("sqlstate");
+    writer.String({sqlstate, irs::pg::kSqlStateSize});
   }
-  absl::StripTrailingAsciiWhitespace(&text);
-  ErrorData error(type, text);
-  error.ConvertErrorToJSON();
-  return error.Message();
+  writer.Key("message");
+  writer.String(error.errmsg);
+  duckdb::WriteJSONErrorFields(writer, error);
+  if (!error.stack_pointers.empty()) {
+    writer.Key("stack_trace");
+    writer.String(
+      duckdb::StackTrace::ResolveStacktraceSymbols(error.stack_pointers));
+  }
+  writer.EndObject();
+  return writer.ToString();
 }
 
-static std::string ErrorToJSON(ErrorData& error,
-                               const irs::pg::SqlErrorData& parts) {
-  auto type = error.Type();
-  auto message = parts.errmsg;
-  irs::containers::FlatHashMap<std::string, std::string> fields;
-  if (type != duckdb::ExceptionType::INVALID) {
-    error.ConvertErrorToJSON();
-    fields = StringUtil::ParseJSONMap(error.RawMessage(), true);
-    message = std::move(fields["exception_message"]);
-    for (const std::string_view known :
-         {"exception_type", "exception_message", "candidates"}) {
-      fields.erase(known);
-    }
-  } else {
-    type = duckdb::ExceptionType::INVALID_INPUT;
-    if (parts.cursorpos > 0) {
-      fields.emplace("position", absl::StrCat(parts.cursorpos - 1));
-    }
-    if (!parts.errdetail.empty()) {
-      fields.emplace("detail", parts.errdetail);
-    }
-    if (!parts.errhint.empty()) {
-      fields.emplace("hint", parts.errhint);
-    }
-  }
-  std::string sql_state(irs::pg::kSqlStateSize, '\0');
-  irs::pg::UnpackSqlState(sql_state.data(), parts.errcode);
-  fields.emplace("sqlstate", std::move(sql_state));
-  return StringUtil::ExceptionToJSONMap(type, message, fields);
-}
-
-void ShellState::PrintDatabaseError(ErrorData error, std::string_view query) {
-  const auto parts = irs::pg::ToSqlError(error);
+void ShellState::PrintDatabaseError(const irs::pg::SqlErrorData& error,
+                                    std::string_view query) {
   if (agent_mode_active ||
       (conn &&
        duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*conn->context))) {
-    Print(PrintOutput::STDERR, absl::StrCat(ErrorToJSON(error, parts), "\n"));
+    Print(PrintOutput::STDERR, absl::StrCat(ErrorToJSON(error), "\n"));
     return;
   }
-  std::string text;
-  if (error.Type() == duckdb::ExceptionType::INVALID) {
-    const auto place =
-      parts.cursorpos > 0 ? optional_idx(parts.cursorpos - 1) : optional_idx();
-    text =
-      absl::StrCat("Error: ", duckdb::MessageAt(query, parts.errmsg, place));
-  } else {
-    error.AddErrorLocation(query);
-    text = error.Message();
-  }
-  if (!parts.errdetail.empty()) {
-    absl::StrAppend(&text, "\nDETAIL: ", parts.errdetail);
-  }
-  if (!parts.errhint.empty()) {
-    absl::StrAppend(&text, "\nHINT: ", parts.errhint);
-  }
-  PrintDatabaseError(text);
+  PrintDatabaseError(
+    absl::StrCat("Error: ", irs::pg::FullMessage(error, query)));
 }
 
 void ShellState::PrintDatabaseError(const std::string& zErr) {
   if (agent_mode_active) {
-    Print(PrintOutput::STDERR, absl::StrCat(ErrorToJSON(zErr), "\n"));
+    const std::string_view message = absl::StripTrailingAsciiWhitespace(zErr);
+    Print(PrintOutput::STDERR,
+          absl::StrCat(ErrorToJSON({.errmsg = std::string{message}}), "\n"));
     return;
   }
   if (!HighlightErrors()) {
@@ -1580,8 +1499,11 @@ void ShellState::NewTempFile(std::string_view suffix) {
   const int fd =
     mkstemps(zTempFile.data(), static_cast<int>(suffix.size() + 1));
   if (fd < 0) {
-    throw duckdb::IOException("cannot create the temporary file '%s': %s",
-                              std::exchange(zTempFile, {}), strerror(errno));
+    const int error = errno;
+    THROW_SQL_ERROR(
+      ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+      ERR_MSG("cannot create the temporary file '",
+              std::exchange(zTempFile, {}), "': ", strerror(error)));
   }
   close(fd);
 }
@@ -1653,7 +1575,7 @@ bool ShellState::ImportData(std::span<const std::string> args) {
   }
   std::string table_name;
   std::string file_name;
-  irs::containers::FlatHashMap<std::string, std::string> generic_parameters;
+  duckdb::InsertionOrderPreservingMap<std::string> generic_parameters;
   std::string function;
 
   for (idx_t i = 1; i < args.size(); i++) {
@@ -1704,39 +1626,23 @@ bool ShellState::ImportData(std::span<const std::string> args) {
   if (function.empty()) {
     // derive function to use from file extension
     // FIXME: get this list from the system somehow
-    irs::containers::FlatHashMap<std::string, std::string> function_map;
-    function_map[".parquet"] = "read_parquet";
-    function_map[".csv"] = "read_csv";
-    function_map[".tsv"] = "read_csv";
-    function_map[".tbl"] = "read_csv";
-    function_map[".json"] = "read_json";
-    function_map[".jsonl"] = "read_json";
-    function_map[".ndjson"] = "read_json";
-    function_map[".avro"] = "read_avro";
-    function_map[".xlsx"] = "read_xlsx";
-
-    std::vector<std::string> compression_suffixes{"", ".gz", ".zst"};
-
-    for (auto& entry : function_map) {
-      for (auto& compression_suffix : compression_suffixes) {
-        auto suffix = entry.first + compression_suffix;
-        if (absl::EndsWith(file_name, suffix)) {
-          function = entry.second;
-          break;
-        }
-      }
-      if (!function.empty()) {
-        break;
-      }
+    static constexpr std::pair<std::string_view, std::string_view> kReaders[] =
+      {
+        {".parquet", "read_parquet"}, {".json", "read_json"},
+        {".jsonl", "read_json"},      {".ndjson", "read_json"},
+        {".avro", "read_avro"},       {".xlsx", "read_xlsx"},
+    };
+    std::string_view name = file_name;
+    if (!absl::ConsumeSuffix(&name, ".gz")) {
+      absl::ConsumeSuffix(&name, ".zst");
     }
-    if (function.empty()) {
-      // fallback to read_csv
-      function = "read_csv";
-    }
+    const auto reader = absl::c_find_if(kReaders, [&](const auto& known) {
+      return absl::EndsWith(name, known.first);
+    });
+    function = reader == std::end(kReaders) ? "read_csv" : reader->second;
   }
-  if (function == "read_csv" &&
-      generic_parameters.find("ignore_errors") == generic_parameters.end()) {
-    generic_parameters["ignore_errors"] = "true";
+  if (function == "read_csv") {
+    generic_parameters.try_emplace("ignore_errors", "true");
   }
   ClearInterrupt();
   auto& con = *conn;
@@ -1771,7 +1677,7 @@ bool ShellState::ImportData(std::span<const std::string> args) {
     PrintDatabaseError(
       absl::StrCat("Failed To Import Error: Failed to import from file '",
                    file_name, "'\n"));
-    PrintDatabaseError(result->GetErrorObject());
+    PrintDatabaseError(result->GetErrorObject(), result->FailedQuery());
     return false;
   }
   if (own_block) {
@@ -1980,7 +1886,7 @@ MetadataResult ShellState::DisplaySchemas(std::span<const std::string> args) {
   try {
     PrintDefinitions(pattern, format);
   } catch (const std::exception& ex) {
-    PrintDatabaseError(ErrorData(ex));
+    PrintDatabaseError(irs::pg::ToSqlError(ex));
     return MetadataResult::FAIL;
   }
   return MetadataResult::SUCCESS;
@@ -2051,7 +1957,8 @@ WHERE NOT columns.internal)",
 
   auto query_result = conn->Query(query);
   if (query_result->HasError()) {
-    PrintDatabaseError(query_result->GetErrorObject());
+    PrintDatabaseError(query_result->GetErrorObject(),
+                       query_result->FailedQuery());
     return MetadataResult::FAIL;
   }
   std::vector<ShellTableInfo> result;
@@ -2134,7 +2041,8 @@ WHERE coalesce(database_name, '') ILIKE $1 AND schema_name ILIKE $2 AND function
 ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)",
                                 database_pattern, schema_pattern, name_pattern);
   if (query_result->HasError()) {
-    PrintDatabaseError(query_result->GetErrorObject());
+    PrintDatabaseError(query_result->GetErrorObject(),
+                       query_result->FailedQuery());
     return MetadataResult::FAIL;
   }
 
@@ -2250,7 +2158,8 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
     "index_name",
     duckdb::Value(args.size() > 1 ? args[1] : "%"));
   if (query_result->HasError()) {
-    PrintDatabaseError(query_result->GetErrorObject());
+    PrintDatabaseError(query_result->GetErrorObject(),
+                       query_result->FailedQuery());
     return MetadataResult::FAIL;
   }
   std::vector<std::string> result;
@@ -2263,8 +2172,7 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
   if (!result.empty()) {
     idx_t maxlen = 0;
     for (auto& r : result) {
-      idx_t len = r.size();
-      maxlen = std::max(maxlen, len);
+      maxlen = std::max(maxlen, RenderLength(r));
     }
     idx_t nPrintCol = 80 / (maxlen + 2);
     nPrintCol = std::max<idx_t>(nPrintCol, 1);
@@ -2272,7 +2180,7 @@ MetadataResult ShellState::DisplayIndexes(std::span<const std::string> args) {
     for (idx_t i = 0; i < nPrintRow; i++) {
       for (idx_t j = i; j < result.size(); j += nPrintRow) {
         Print(absl::StrCat(j < nPrintRow ? "" : "  ", result[j],
-                           std::string(maxlen - result[j].length(), ' ')));
+                           std::string(maxlen - RenderLength(result[j]), ' ')));
       }
       Print("\n");
     }
@@ -2300,7 +2208,8 @@ SuccessState ShellState::ShowDatabases() {
   auto query_result = conn->Query(
     "SELECT database_name, type FROM sdb_databases() ORDER BY database_name");
   if (query_result->HasError()) {
-    PrintDatabaseError(query_result->GetErrorObject());
+    PrintDatabaseError(query_result->GetErrorObject(),
+                       query_result->FailedQuery());
     return SuccessState::FAILURE;
   }
   ShellTableInfo result;
@@ -2425,7 +2334,7 @@ int ShellState::DoMetaCommand(const std::string& zLine) {
         result = MetadataResult::FAIL;
       }
     } catch (std::exception& ex) {
-      PrintDatabaseError(ErrorData(ex));
+      PrintDatabaseError(irs::pg::ToSqlError(ex));
       result = MetadataResult::FAIL;
     }
     rc = int(result);
@@ -2838,8 +2747,10 @@ idx_t ShellState::ReadCopyData(char* buffer, idx_t size) {
     auto stream = copy_in_source == CopyInSource::FILE ? copy_in_file : stdin;
     auto read = fread(buffer, 1, size, stream);
     if (read < size && ferror(stream)) {
-      throw duckdb::IOException("Failed to read the COPY data: %s",
-                                strerror(errno));
+      const int error = errno;
+      THROW_SQL_ERROR(
+        ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+        ERR_MSG("Failed to read the COPY data: ", strerror(error)));
     }
     return read;
   }
@@ -2861,12 +2772,14 @@ idx_t ShellState::ReadCopyData(char* buffer, idx_t size) {
 void ShellState::WriteCopyData(const char* data, idx_t size) {
   absl::MutexLock guard(copy_lock);
   if (!copy_out_file) {
-    Print(PrintOutput::STDOUT, data, size);
+    Print(PrintOutput::STDOUT, {data, size});
     return;
   }
   if (fwrite(data, 1, size, copy_out_file) != size) {
-    throw duckdb::IOException("Failed to write the COPY data: %s",
-                              strerror(errno));
+    const int error = errno;
+    THROW_SQL_ERROR(
+      ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+      ERR_MSG("Failed to write the COPY data: ", strerror(error)));
   }
 }
 
@@ -2968,12 +2881,11 @@ void ShellState::HighlightSQL(std::string& sql) {
   sql = std::move(highlighted);
 }
 
-void ShellState::PrintSQL(const std::string& sql) {
-  std::string highlighted = sql;
+void ShellState::PrintSQL(std::string sql) {
   // HighlightSQL is a no-op when highlighting is disabled or output is not a
   // console
-  HighlightSQL(highlighted);
-  Print(highlighted);
+  HighlightSQL(sql);
+  Print(sql);
 }
 
 std::string ShellState::ReadFileContents(FILE* f) {
@@ -2989,8 +2901,10 @@ std::string ShellState::ReadFileContents(FILE* f) {
 std::string ShellState::ReadFileContents(const std::string& filename) {
   auto content = irs::ReadFile(filename);
   if (!content) {
-    throw duckdb::IOException("cannot open '%s' for reading: %s\n",
-                              filename.c_str(), strerror(errno));
+    const int error = errno;
+    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+                    ERR_MSG("cannot open '", filename,
+                            "' for reading: ", strerror(error), "\n"));
   }
   return std::move(*content);
 }
@@ -3012,7 +2926,7 @@ bool ShellState::ProcessFile(const std::string& file, InputMode input_mode,
     // when reading the init file we only error if the file is explicitly
     // specified by the user
     PrintDatabaseError(
-      absl::StrCat("IO Error: Failed to open file \"", file, "\""));
+      absl::StrCat("Error: Failed to open file \"", file, "\""));
     return false;
   }
   return true;
@@ -3619,7 +3533,7 @@ int RunShell(int argc, char** argv, ShellSubcommand subcommand) {
       if (!memory_database) {
         if (std::string_view{z} != ":memory:") {
           data.PrintDatabaseError(absl::StrCat(
-            "Invalid Input Error: cannot open \"", z,
+            "Error: cannot open \"", z,
             "\": the shell works in memory and opens no database files"));
           return 1;
         }
@@ -3916,8 +3830,9 @@ int Run(int argc, char** argv, ShellSubcommand subcommand) {
     rc = exit.exit_code;
   } catch (std::exception& ex) {
     rc = 1;
-    ErrorData error(ex);
-    fputs(absl::StrCat("Exited due to error: ", error.Message(), "\n").c_str(),
+    fputs(absl::StrCat("Exited due to error: ",
+                       irs::pg::FullMessage(irs::pg::ToSqlError(ex)), "\n")
+            .c_str(),
           stderr);
   }
 #if !defined(_WIN32) && !defined(WIN32)

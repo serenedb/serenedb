@@ -30,6 +30,10 @@
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -128,13 +132,15 @@ class RemoteFileWriter final : public FileWriter {
       try {
         SDB_IF_FAILURE("remote_write_cache_block") {
           if (appender->Size() > 0) {
-            throw OutOfMemoryException(
-              "Injected failure to get an external file cache block");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+              ERR_MSG("Injected failure to get an external file cache block",
+                      irs::pg::kOutOfMemoryAdvice));
           }
         }
         window = appender->Window();
         return window;
-      } catch (const OutOfMemoryException&) {
+      } catch (const irs::InsufficientResources&) {
         appender->Abandon();
         appender.reset();
       }
@@ -204,10 +210,7 @@ class RemoteFileWriter final : public FileWriter {
     } catch (std::exception&) {  // NOLINT
     }
     appender.reset();
-    try {
-      handle->AbortWrite();
-    } catch (std::exception&) {  // NOLINT
-    }
+    handle->AbortWriteQuietly();
     Finished();
   }
 

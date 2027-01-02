@@ -1,0 +1,77 @@
+statement ok
+CREATE TABLE mines(hero TEXT PRIMARY KEY, spot INET);
+
+statement ok
+INSERT INTO mines VALUES
+    ('Techies', '192.0.2.1'),
+    ('Pudge', '192.0.2.2'),
+    ('Chinchopa', '2001:db8::1'),
+    ('Riki', NULL);
+
+statement ok
+CREATE INDEX tripwires ON mines USING inverted(hero, spot);
+
+query
+SELECT hero FROM tripwires
+WHERE inet_sort_key(spot) BETWEEN '\x01'::BLOB AND '\x02'::BLOB
+ORDER BY hero;
+----
+hero
+Pudge
+Techies
+
+query
+SELECT hero FROM tripwires
+WHERE inet_sort_key(spot) BETWEEN inet_sort_key(INET '192.0.2.2') AND '\x02'::BLOB
+ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM tripwires
+WHERE inet_sort_key(spot) IN ('\x03C00002010020C0000201'::BLOB, inet_sort_key(INET '2001:db8::1'))
+ORDER BY hero;
+----
+hero
+Chinchopa
+
+query
+SELECT hero FROM tripwires
+WHERE inet_sort_key(spot) <> '\x01'::BLOB
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Techies
+
+statement ok
+SET VARIABLE hidden_spot = NULL::INET;
+
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter,search_constant_folding,statistics_propagation';
+
+query
+SELECT hero FROM tripwires
+WHERE inet_sort_key(spot) = inet_sort_key(getvariable('hidden_spot'))
+   OR spot IS NULL
+ORDER BY hero;
+----
+hero
+Riki
+
+query
+SELECT hero FROM tripwires
+WHERE inet_sort_key(spot) IN (inet_sort_key(getvariable('hidden_spot')), NULL::BLOB)
+   OR spot = INET '192.0.2.1'
+ORDER BY hero;
+----
+hero
+Techies
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+RESET VARIABLE hidden_spot;

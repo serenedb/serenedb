@@ -34,7 +34,6 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optionally_owned_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -47,6 +46,7 @@ namespace duckdb {
 using RenumberType = absl::FunctionRef<sdb::catalog::Oid(sdb::catalog::Oid)>;
 //! The type that was written as its oid only
 using FindType = absl::FunctionRef<LogicalType(sdb::catalog::Oid)>;
+using UpdateEnum = absl::FunctionRef<LogicalType(const LogicalType&)>;
 
 class Deserializer {
  protected:
@@ -110,7 +110,7 @@ class Deserializer {
 
  public:
   [[noreturn]] virtual void ThrowInvalid(const std::string& error) const {
-    throw SerializationException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG(error));
   }
 
   // Read into an existing value
@@ -493,7 +493,8 @@ class Deserializer {
   // Handle primitive types, a serializer needs to implement these.
   virtual bool ReadBool() = 0;
   virtual char ReadChar() {
-    throw NotImplementedException("ReadChar not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ReadChar not implemented"));
   }
   virtual int8_t ReadSignedInt8() = 0;
   virtual uint8_t ReadUnsignedInt8() = 0;
@@ -535,6 +536,8 @@ class Deserializer {
       return renumber_types;
     } else if constexpr (std::is_same_v<Kind, FindType>) {
       return find_types;
+    } else if constexpr (std::is_same_v<Kind, UpdateEnum>) {
+      return update_enums;
     } else {
       static_assert(std::is_same_v<Kind, ExpressionType>);
       return expression_types;
@@ -545,6 +548,7 @@ class Deserializer {
   std::vector<std::reference_wrapper<const LogicalType>> types;
   std::vector<RenumberType> renumber_types;
   std::vector<FindType> find_types;
+  std::vector<UpdateEnum> update_enums;
   std::vector<ExpressionType> expression_types;
   std::vector<Outside> outside;
 };

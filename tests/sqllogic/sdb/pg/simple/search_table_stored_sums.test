@@ -254,8 +254,8 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
       PROJECTION (est=7000) Projections: n
         CTE_SCAN (est=7000) CTE Index: 7
     UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-      PROJECTION (est=3500) Projections: 42
-        PERFECT_HASH_GROUP_BY (est=3500) Groups: #0
+      PROJECTION (est=7000) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=7000) Groups: #0
           PROJECTION (est=7000) Projections: CAST((k % 7) AS TINYINT)
             CTE_SCAN (est=7000) CTE Index: 7
 
@@ -270,8 +270,8 @@ EXPLAIN (FORMAT compact) SELECT sum(DISTINCT n) FROM sto_null
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  PROJECTION (est=3500) Projections: CAST(#0 AS INTEGER)
-    PERFECT_HASH_GROUP_BY (est=3500) Groups: #0
+  PROJECTION (est=7000) Projections: CAST(#0 AS INTEGER)
+    PERFECT_HASH_GROUP_BY (est=7000) Groups: #0
       PROJECTION (est=7000) Projections: CAST(n AS SMALLINT)
         IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: n
 
@@ -285,9 +285,8 @@ query
 EXPLAIN (FORMAT compact) SELECT sum(n) FILTER (WHERE k > 10) FROM sto_null
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=7000) Projections: n, (k > 10)
-    IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: k, n
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=1400) Table: sto_null; Projections: n; Column Filter: (k > 10)
 
 query
 SELECT sum(n) FILTER (WHERE k > 10) FROM sto_null

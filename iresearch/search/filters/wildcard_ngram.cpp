@@ -43,6 +43,7 @@
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -97,7 +98,10 @@ ByPhraseOptions SplitGrams(analysis::Tokenizer& ngram,
 }
 
 size_t SymbolCount(bytes_view literal, bool bytes) {
-  return bytes ? literal.size() : utf8_utils::Length(literal);
+  return bytes
+           ? literal.size()
+           : duckdb::Utf8CharacterCount(
+               reinterpret_cast<const char*>(literal.data()), literal.size());
 }
 
 struct Literal {

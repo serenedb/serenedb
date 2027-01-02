@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -33,10 +32,10 @@ BoundExpressionSQLExportState::CastToConstructedType(
   arguments.push_back(std::move(child));
   try {
     arguments.push_back(ConstantExpression::FromValue(Value(type)));
-  } catch (const NotImplementedException& ex) {
+  } catch (const irs::FeatureNotSupported& error) {
     return BoundExpressionSQLExportResult::Failure(
-      {BoundExpressionSQLExportState::UnsupportedFeature(
-        path, "constant_type", ErrorData(ex).RawMessage())});
+      {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_type",
+                                                         error.Message())});
   }
   return BoundExpressionSQLExportResult::Success(
     FunctionExpression::Builtin("cast_to_type", std::move(arguments)));
@@ -67,10 +66,10 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportConstant(
   std::unique_ptr<ParsedExpression> result;
   try {
     result = ConstantExpression::FromValue(value);
-  } catch (const NotImplementedException& ex) {
+  } catch (const irs::FeatureNotSupported& error) {
     return BoundExpressionSQLExportResult::Failure(
-      {BoundExpressionSQLExportState::UnsupportedFeature(
-        path, "constant_value", ErrorData(ex).RawMessage())});
+      {BoundExpressionSQLExportState::UnsupportedFeature(path, "constant_value",
+                                                         error.Message())});
   }
   if (RequiresConstantConstructor(return_type) ||
       !SQLExportHelpers::IsSQLRepresentableType(return_type)) {

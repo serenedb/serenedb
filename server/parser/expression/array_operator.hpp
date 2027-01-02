@@ -25,6 +25,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -60,10 +61,11 @@ class ArrayOperatorExpression final : public ParsedExpression {
                               ArrayQuantifier quantifier,
                               std::string_view array);
   std::string ToString() const final {
+    StackDepth::Check();
     return ToString(_left->ToString(), _op, _quantifier, _array->ToString());
   }
   bool Equals(const ParsedExpression& other) const final;
-  hash_t NodeHash() const final;
+  absl::HashState HashTo(absl::HashState state) const final;
   std::unique_ptr<ParsedExpression> Copy() const final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<ParsedExpression> Deserialize(

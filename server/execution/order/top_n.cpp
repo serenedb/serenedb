@@ -17,6 +17,8 @@
 #include <memory>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/sort/key_boundary.hpp"
@@ -169,8 +171,10 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(
   ExecutionContext&, DataChunk&, GlobalSourceState&, LocalSourceState&,
   const OperatorPartitionInfo& partition_info) const {
   if (partition_info.RequiresPartitionColumns()) {
-    throw InternalException(
-      "PhysicalTopN::GetPartitionData: partition columns not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "PhysicalTopN::GetPartitionData: partition columns not supported"));
   }
   return OperatorPartitionData(0);
 }

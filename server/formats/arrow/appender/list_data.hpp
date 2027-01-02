@@ -12,6 +12,8 @@
 #pragma once
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/formats/arrow/appender.hpp"
@@ -78,13 +80,16 @@ struct ArrowListData {
     }
     if (std::is_same_v<BUFTYPE, int32_t> &&
         total > std::numeric_limits<int32_t>::max()) {
-      throw InvalidInputException(
-        "Arrow Appender: The maximum combined list offset for regular list "
-        "buffers is "
-        "%u but the offset of %lu exceeds this.\n* SET "
-        "arrow_large_buffer_size=true to use large list "
-        "buffers",
-        std::numeric_limits<int32_t>::max(), total);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Arrow Appender: The maximum combined list offset for "
+                "regular list buffers is ",
+                std::numeric_limits<int32_t>::max(), " but the offset of ",
+                total, " exceeds this.",
+                input.GetType().id() == LogicalTypeId::MAP
+                  ? ""
+                  : "\n* SET arrow_large_buffer_size=true to use large list "
+                    "buffers"));
     }
 
     auto& child = ListVector::GetChild(input);

@@ -23,6 +23,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/object.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/expression/function.hpp"
@@ -101,14 +103,17 @@ AggregateStateValueRead AggregateStateValueRead::FromField(
   while (field.get().kind != AggregateFieldKind::PRIMITIVE) {
     auto& current = field.get();
     if (current.children.size() != 1) {
-      throw InternalException(
-        "AggregateStateValueRead: the state holds no single plain value");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "AggregateStateValueRead: the state holds no single plain value"));
     }
     switch (current.kind) {
       case AggregateFieldKind::OPTIONAL_VALUE:
         if (result.flag_count == MAX_FLAGS) {
-          throw InternalException(
-            "AggregateStateValueRead: unsupported optional nesting");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("AggregateStateValueRead: unsupported optional nesting"));
         }
         result.flag_offsets[result.flag_count++] = base + current.field_offset;
         break;
@@ -116,21 +121,25 @@ AggregateStateValueRead AggregateStateValueRead::FromField(
         base += current.field_offset;
         break;
       default:
-        throw InternalException(
-          "AggregateStateValueRead: the state holds no single plain value");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "AggregateStateValueRead: the state holds no single plain value"));
     }
     field = current.children[0];
   }
   result.value_offset = base + field.get().field_offset;
   result.value_width = field.get().field_size;
   if (result.value_offset + result.value_width > state_size) {
-    throw InternalException(
-      "AggregateStateValueRead: the value lies outside the state");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("AggregateStateValueRead: the value lies outside the state"));
   }
   for (idx_t flag_idx = 0; flag_idx < result.flag_count; flag_idx++) {
     if (result.flag_offsets[flag_idx] >= state_size) {
-      throw InternalException(
-        "AggregateStateValueRead: a flag lies outside the state");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("AggregateStateValueRead: a flag lies outside the state"));
     }
   }
   return result;

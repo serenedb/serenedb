@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+COPY (SELECT map([{hero: 'Pudge'}, {hero: 'Vengeful Spirit'}], [3::SMALLINT, 7::SMALLINT]) AS kills)
+TO '${__TEST_DIR__}/early.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT map([{lane: 'mid', hero: 'Invoker'}, {lane: NULL, hero: 'Riki'}], [15, 2]) AS kills)
+TO '${__TEST_DIR__}/late.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW scoreboard AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/*.parquet', schema = MAP {
+    'kills': {name: 'kills', type: 'MAP(STRUCT(hero VARCHAR, lane VARCHAR), INTEGER)', default_value: NULL, children: MAP {
+        'key': {name: 'key', type: 'STRUCT(hero VARCHAR, lane VARCHAR)', default_value: NULL, children: MAP {
+            'hero': {name: 'hero', type: 'VARCHAR', default_value: NULL},
+            'lane': {name: 'lane', type: 'VARCHAR', default_value: 'offlane'}
+        }},
+        'value': {name: 'value', type: 'INTEGER', default_value: NULL, children: NULL}
+    }}
+});
+
+query
+SELECT entry.key.hero AS hero, entry.key.lane AS lane, entry.value AS kills
+FROM (SELECT unnest(map_entries(kills)) AS entry FROM scoreboard) t
+ORDER BY hero;
+----
+hero	lane	kills
+Invoker	mid	15
+Pudge	offlane	3
+Riki	NULL	2
+Vengeful Spirit	offlane	7
+
+query
+SELECT kills[{hero: 'Pudge', lane: 'offlane'}] AS offlane, kills[{hero: 'Pudge', lane: 'mid'}] AS mid
+FROM scoreboard WHERE map_contains(kills, {hero: 'Pudge', lane: 'offlane'});
+----
+offlane	mid
+3	NULL

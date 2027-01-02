@@ -29,7 +29,7 @@
 #include <vector>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -52,7 +52,7 @@ inline void WriteString(Vector& vector, idx_t row, std::string_view value) {
 inline void WriteCheckedString(Vector& vector, idx_t row,
                                std::string_view value) {
   if (!Value::StringIsValid(value.data(), value.size())) {
-    throw ErrorManager::InvalidUnicodeError(value, "value construction");
+    irs::utf8_utils::ThrowInvalid(value, "value construction");
   }
   WriteString(vector, row, value);
 }
@@ -84,7 +84,7 @@ void WriteFields(Vector& entry, idx_t row, const Values&... values) {
   const auto write = [&]<typename T>(const T& value) IRS_FORCE_INLINE {
     if constexpr (std::is_same_v<T, OptionalText>) {
       WriteOptionalString(*field, row, value.value);
-    } else if constexpr (std::is_same_v<T, idx_t>) {
+    } else if constexpr (std::is_unsigned_v<T> && !std::is_same_v<T, bool>) {
       WriteNumber(*field, row, static_cast<int64_t>(value));
     } else if constexpr (std::is_arithmetic_v<T>) {
       WriteNumber(*field, row, value);
@@ -96,18 +96,9 @@ void WriteFields(Vector& entry, idx_t row, const Values&... values) {
   (write(values), ...);
 }
 
-inline idx_t WriteList(Vector& list, idx_t row, idx_t length) {
-  const auto offset = ListVector::GetListSize(list);
-  ListVector::Reserve(list, offset + length);
-  FlatVector::GetDataMutable<list_entry_t>(list)[row] =
-    list_entry_t(offset, length);
-  ListVector::SetListSize(list, offset + length);
-  return offset;
-}
-
 inline void WriteStringList(Vector& list, idx_t row,
                             std::span<const std::string> values) {
-  const auto offset = WriteList(list, row, values.size());
+  const auto offset = ListVector::AppendList(list, row, values.size());
   auto& child = ListVector::GetChildMutable(list);
   for (idx_t i = 0; i < values.size(); i++) {
     WriteString(child, offset + i, values[i]);
@@ -117,7 +108,7 @@ inline void WriteStringList(Vector& list, idx_t row,
 inline void WriteStringMap(
   Vector& map, idx_t row,
   const absl::btree_map<std::string, std::string>& fields) {
-  const auto offset = WriteList(map, row, fields.size());
+  const auto offset = ListVector::AppendList(map, row, fields.size());
   auto& entry = ListVector::GetChildMutable(map);
   auto& keys = StructVector::GetEntries(entry)[0];
   auto& values = StructVector::GetEntries(entry)[1];
@@ -202,7 +193,7 @@ inline void WriteTag(Vector& entry, idx_t row,
 template<typename T, typename WRITE>
 inline void WriteStructList(Vector& list, idx_t row,
                             const std::vector<T>& items, WRITE&& write) {
-  const auto offset = WriteList(list, row, items.size());
+  const auto offset = ListVector::AppendList(list, row, items.size());
   auto& entry = ListVector::GetChildMutable(list);
   for (idx_t i = 0; i < items.size(); i++) {
     write(entry, offset + i, items[i]);

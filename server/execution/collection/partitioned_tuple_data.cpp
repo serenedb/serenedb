@@ -13,10 +13,15 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <array>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -197,21 +202,25 @@ idx_t PartitionedTupleData::TakeHashedRows(
   const auto row_width = layout.GetRowWidth();
   const auto bits = radix_bits;
   const auto cursors = state.cursors.data();
-  const auto partition_of = [&](const idx_t i) IRS_FORCE_INLINE {
+  D_ASSERT(append_count <= STANDARD_VECTOR_SIZE);
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> partition_of;
+  static_assert(RadixPartitioning::MAX_RADIX_BITS <= 16);
+  for (idx_t i = 0; i < append_count; i++) {
     const auto row = APPEND_SEL ? append_sel.get_index_unsafe(i) : i;
-    return RadixPartitioning::ApplyMask(
-      hashes[HASH_SEL ? hash_sel.get_index_unsafe(row) : row], bits);
-  };
+    const auto hash = hashes[HASH_SEL ? hash_sel.get_index_unsafe(row) : row];
+    partition_of[i] =
+      static_cast<uint16_t>(RadixPartitioning::ApplyMask(hash, bits));
+  }
   idx_t total_heap_size = 0;
   for (idx_t i = 0; i < append_count; i++) {
     if (PREFETCH && i + PREFETCH_DISTANCE < append_count) {
-      const auto& ahead = cursors[partition_of(i + PREFETCH_DISTANCE)];
+      const auto& ahead = cursors[partition_of[i + PREFETCH_DISTANCE]];
       __builtin_prefetch(ahead.rows.next, 1);
       if constexpr (HEAP) {
         __builtin_prefetch(ahead.heap.next, 1);
       }
     }
-    const auto partition_index = partition_of(i);
+    const auto partition_index = partition_of[i];
     auto& cursor = cursors[partition_index];
     const auto heap_size = HEAP ? heap_sizes[i] : 0;
     if (!cursor.Fits(heap_size)) [[unlikely]] {
@@ -236,7 +245,9 @@ void PartitionedTupleData::FlushAppendState(
        partition_index++) {
     SDB_IF_FAILURE("in_place_combine_slice_flush") {
       if (skip_bits != 0 && partition_index == 1) {
-        throw OutOfMemoryException("in_place_combine_slice_flush");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+          ERR_MSG("in_place_combine_slice_flush", irs::pg::kOutOfMemoryAdvice));
       }
     }
     FinishAppend(state, partition_index);
@@ -319,9 +330,11 @@ void PartitionedTupleData::Repartition(
   // the partition math and index out of bounds, so throw instead of corrupting
   // memory.
   if (partitions.size() > new_partitioned_data.partitions.size()) {
-    throw InternalException(
-      "PartitionedTupleData::Repartition into fewer partitions (%llu -> %llu)",
-      partitions.size(), new_partitioned_data.partitions.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("PartitionedTupleData::Repartition into fewer partitions (",
+              partitions.size(), " -> ", new_partitioned_data.partitions.size(),
+              ")"));
   }
 
   const auto fanout_bits = new_partitioned_data.radix_bits - radix_bits;
@@ -453,7 +466,5 @@ void PartitionedTupleData::Verify() const {
   D_ASSERT(total_size == this->data_size);
 #endif
 }
-
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

@@ -15,6 +15,8 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -60,12 +62,6 @@ struct ICUDatePart : public ICUDateFunc {
     return ExtractField(calendar, CAL_ERA) > 0 ? period : -period;
   }
 
-  static int64_t ExtractISOField(Calendar* calendar, CalendarField field) {
-    calendar->SetFirstDayOfWeek(CAL_MONDAY);
-    calendar->SetMinimalDaysInFirstWeek(4);
-    return ExtractField(calendar, field);
-  }
-
   static int64_t ExtractPart(Calendar* calendar, DatePartSpecifier part) {
     switch (part) {
       case DatePartSpecifier::ERA:
@@ -98,7 +94,8 @@ struct ICUDatePart : public ICUDateFunc {
         return iyyy * 100 + ((iyyy > 0) ? ww : -ww);
       }
       default:
-        throw InternalException("Unsupported ICU date part");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported ICU date part"));
     }
   }
 
@@ -111,7 +108,8 @@ struct ICUDatePart : public ICUDateFunc {
 
     const auto dd = calendar->GetActualMaximum(CAL_DATE);
     if (calendar->HasFailed()) {
-      throw InternalException("Unable to extract last day.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unable to extract last day."));
     }
 
     calendar->Set(CAL_DATE, dd);
@@ -125,11 +123,7 @@ struct ICUDatePart : public ICUDateFunc {
   }
 
   static string_t MonthName(Calendar* calendar) {
-    const auto mm = ExtractField(calendar, CAL_MONTH);
-    if (mm == 12) {
-      return "Undecimber";
-    }
-    return Date::MONTH_NAMES[mm];
+    return Date::MONTH_NAMES[ExtractField(calendar, CAL_MONTH)];
   }
 
   template<typename RESULT_TYPE, typename EXTRACT>

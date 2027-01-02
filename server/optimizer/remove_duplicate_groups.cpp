@@ -62,11 +62,10 @@ void CollectGroupRemovals(const LogicalAggregate& aggr,
       continue;
     }
     const auto& binding = downCast<BoundColumnRefExpression>(*group).Binding();
-    auto it = first_occurrence.find(binding);
-    if (it == first_occurrence.end()) {
-      first_occurrence.emplace(binding, group_idx);
-    } else {
-      removals.push_back({group_idx, it->second, nullptr});
+    const auto [first, is_new] =
+      first_occurrence.try_emplace(binding, group_idx);
+    if (!is_new) {
+      removals.push_back({group_idx, first->second, nullptr});
     }
   }
 
@@ -265,15 +264,11 @@ void RemoveDuplicateGroups::VisitOperator(LogicalOperator& op) {
 }
 
 void RemoveDuplicateGroups::VisitAggregate(LogicalAggregate& aggr) {
-  if (!aggr.grouping_functions.empty()) {
-    return;
-  }
-
   // If there are multiple grouping sets (ROLLUP/CUBE), we cannot remove
   // duplicate groups because the position of groups matters semantically in
   // ROLLUP(col1, col2, col3), even if col1 and col3 reference the same column
   // binding (e.g., after join column replacement)
-  if (aggr.grouping_sets.size() > 1) {
+  if (!aggr.HasOneGrouping()) {
     return;
   }
 

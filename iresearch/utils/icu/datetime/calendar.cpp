@@ -420,11 +420,7 @@ int32_t FieldCalendar::ComputeZoneOffset(int64_t millis,
                                          int64_t millis_in_day) const {
   int32_t raw_offset;
   int32_t dst_offset;
-  // a local time that occurs twice is the latter of the two, and a local time
-  // that does not exist is interpreted with the offsets from before the
-  // transition
-  zone->GetOffsetFromLocal(millis + millis_in_day, LocalOption::FORMER,
-                           LocalOption::LATTER, raw_offset, dst_offset);
+  zone->GetOffsetFromLocal(millis + millis_in_day, raw_offset, dst_offset);
   return raw_offset + dst_offset;
 }
 
@@ -732,10 +728,10 @@ void FieldCalendar::ComputeFields() {
     stamp[i] = (DERIVED & (1u << i)) ? STAMP_UNSET : STAMP_INTERNALLY_SET;
   }
 
-  int32_t millis_in_day;
   const auto days =
-    FloorDiv::Divide(local_millis, int32_t(MILLIS_PER_DAY), millis_in_day) +
-    JULIAN_1970_CE;
+    DateTrunc::FloorDiv(local_millis, MILLIS_PER_DAY) + JULIAN_1970_CE;
+  auto millis_in_day =
+    static_cast<int32_t>(DateTrunc::FloorMod(local_millis, MILLIS_PER_DAY));
   if (days > int64_t(std::numeric_limits<int32_t>::max()) ||
       days < int64_t(std::numeric_limits<int32_t>::min())) {
     failed = true;

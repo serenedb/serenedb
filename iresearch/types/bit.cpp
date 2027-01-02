@@ -12,16 +12,20 @@
 #include "iresearch/types/bit.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/digits.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -40,11 +44,23 @@ idx_t GetBitPadding(const bitstring_t& bit_string) {
   return data[0];
 }
 
+struct BitText {
+  std::string_view digits;
+  bool hex;
+};
+
+BitText SplitPrefix(std::string_view text) {
+  const auto prefix = text.empty() ? '\0' : absl::ascii_tolower(text.front());
+  const bool hex = prefix == 'x';
+  return {hex || prefix == 'b' ? text.substr(1) : text, hex};
+}
+
 void AssignInvalidCharacterError(char c, std::string* error_message) {
   auto error =
     absl::StrCat("Invalid character encountered in string -> bit conversion: '",
                  std::string_view(&c, 1), "'");
-  HandleCastError::AssignError(error, error_message);
+  HandleCastError::AssignError(error, error_message,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
 }
 
 }  // namespace
@@ -77,7 +93,7 @@ void Bit::Finalize(bitstring_t& str) {
   Bit::Verify(str);
 }
 
-void Bit::SetEmptyBitString(bitstring_t& target, string_t& input) {
+void Bit::SetEmptyBitString(bitstring_t& target, const string_t& input) {
   char* res_buf = target.GetDataWriteable();
   const char* buf = input.GetData();
   memset(res_buf, 0, input.GetSize());
@@ -112,18 +128,16 @@ void Bit::ToString(bitstring_t bits, char* output) {
 }
 
 idx_t Bit::BitStringSize(string_t str) {
-  const auto text = str.AsView();
-  return ComputeBitstringLen(text.starts_with('x') ? 4 * (text.size() - 1)
-                                                   : text.size());
+  const auto [digits, hex] = SplitPrefix(str.AsView());
+  return ComputeBitstringLen(hex ? 4 * digits.size() : digits.size());
 }
 
 bool Bit::ToBit(string_t str, bitstring_t& output_str,
                 std::string* error_message) {
-  auto digits = str.AsView();
+  const auto [digits, hex] = SplitPrefix(str.AsView());
   auto* const output = data_ptr_cast(output_str.GetDataWriteable());
   size_t valid;
-  if (digits.starts_with('x')) {
-    digits.remove_prefix(1);
+  if (hex) {
     output[0] = digits.size() % 2 != 0 ? 4 : 0;
     valid = irs::HexToBytes(digits, output + 1);
   } else {
@@ -229,24 +243,45 @@ void Bit::CopyBits(const bitstring_t& source, idx_t from, idx_t count,
                    bitstring_t& target, idx_t to) {
   D_ASSERT(from + count <= BitLength(source) &&
            to + count <= BitLength(target));
+  constexpr idx_t WORD = sizeof(uint64_t);
+  static_assert(WORD < string_t::INLINE_LENGTH);
   const auto input = const_data_ptr_cast(source.GetData()) + 1;
   const auto output = data_ptr_cast(target.GetDataWriteable()) + 1;
+  const auto last_input = std::max(OctetLength(source), WORD) - WORD;
+  const auto last_output = std::max(OctetLength(target), WORD) - WORD;
   auto read = from + GetBitPadding(source);
   auto write = to + GetBitPadding(target);
   while (count > 0) {
-    const auto room = 8 - write % 8;
-    const auto ready = 8 - read % 8;
-    const auto size = std::min({count, ready, room});
-    const auto mask = (0xFFU >> (8 - size)) << (room - size);
-    const auto bits = (static_cast<uint32_t>(input[read / 8]) >> (ready - size))
-                      << (room - size);
-    auto& byte = output[write / 8];
-    byte = static_cast<uint8_t>((byte & ~mask) | (bits & mask));
+    idx_t size = 8 * WORD;
+    if (count >= size && write % 8 == 0) {
+      const auto bytes = input + read / 8;
+      const auto skipped = read % 8;
+      auto word = absl::big_endian::Load64(bytes) << skipped;
+      if (skipped != 0) {
+        word |= bytes[WORD] >> (8 - skipped);
+      }
+      absl::big_endian::Store64(output + write / 8, word);
+    } else {
+      size = std::min(count, size - 8 - write % 8);
+      const auto first = std::min(read / 8, last_input);
+      const auto word = absl::big_endian::Load64(input + first)
+                        << (read - 8 * first);
+      const auto target_first = std::min(write / 8, last_output);
+      const auto skipped = write - 8 * target_first;
+      const auto mask = ~uint64_t{0} << (8 * WORD - size) >> skipped;
+      const auto bytes = output + target_first;
+      absl::big_endian::Store64(
+        bytes,
+        (absl::big_endian::Load64(bytes) & ~mask) | (word >> skipped & mask));
+    }
     read += size;
     write += size;
     count -= size;
   }
-  Bit::Finalize(target);
+  if (!target.IsInlined()) {
+    target.Finalize();
+  }
+  Bit::Verify(target);
 }
 
 idx_t Bit::BitCount(bitstring_t bits) {
@@ -322,25 +357,6 @@ idx_t Bit::GetBitInternal(bitstring_t bit_string, idx_t n) {
   return (byte & 1 ? 1 : 0);
 }
 
-void Bit::SetBit(bitstring_t& bit_string, idx_t n, idx_t new_value) {
-  SetBitInternal(bit_string, n + GetBitPadding(bit_string), new_value);
-  Bit::Finalize(bit_string);
-}
-
-void Bit::SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value) {
-  uint8_t* buf = reinterpret_cast<uint8_t*>(bit_string.GetDataWriteable());
-
-  auto idx = Bit::GetBitIndex(n);
-  D_ASSERT(idx < bit_string.GetSize());
-  auto shift_byte = UnsafeNumericCast<uint8_t>(1 << (7 - (n % 8)));
-  if (new_value == 0) {
-    shift_byte = static_cast<uint8_t>(~shift_byte);
-    buf[idx] &= shift_byte;
-  } else {
-    buf[idx] |= shift_byte;
-  }
-}
-
 // **** BITWISE operators ****
 void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
                  bitstring_t& result) {
@@ -379,24 +395,21 @@ void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
   Finalize(result);
 }
 
-void Bit::RightShift(const bitstring_t& bit_string, idx_t shift,
-                     bitstring_t& result) {
-  const auto length = BitLength(bit_string);
-  D_ASSERT(shift < length);
-  SetEmptyBitString(result, length);
-  CopyBits(bit_string, 0, length - shift, result, shift);
-}
-
-void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
-                    bitstring_t& result) {
-  const auto length = BitLength(bit_string);
-  D_ASSERT(shift < length);
-  SetEmptyBitString(result, length);
-  CopyBits(bit_string, shift, length - shift, result, 0);
+void Bit::Shift(const bitstring_t& bits, int64_t places_left,
+                bitstring_t& result) {
+  SetEmptyBitString(result, bits);
+  const auto length = BitLength(bits);
+  const auto places = static_cast<idx_t>(std::abs(places_left));
+  if (places < length) {
+    const bool is_left = places_left > 0;
+    CopyBits(bits, is_left ? places : 0, length - places, result,
+             is_left ? 0 : places);
+  }
 }
 
 void Bit::ThrowDifferentSizes(std::string_view verb) {
-  throw InvalidInputException("Cannot %s bit strings of different sizes", verb);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
+                  ERR_MSG("Cannot ", verb, " bit strings of different sizes"));
 }
 
 void Bit::BitwiseNot(const bitstring_t& input, bitstring_t& result) {

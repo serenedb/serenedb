@@ -12,7 +12,6 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/string_common.hpp"

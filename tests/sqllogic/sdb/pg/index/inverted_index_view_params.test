@@ -638,6 +638,67 @@ id	body
 
 
 # ============================================================================
+# CSV: quoting = 'postgres' -- a quote anywhere in a value, between comments
+# ============================================================================
+
+statement ok
+COPY (SELECT encode(E'id;body\n1;pudge "qt; alpha"\n# it is "odd\n2;"manga" qt beta # rest\n3;pudge qt gamma\n'))
+TO '${__TEST_DIR__}/p_csv_qt.csv' (FORMAT BLOB);
+
+statement ok
+CREATE VIEW p_csv_qt_v AS
+  SELECT * FROM read_csv('${__TEST_DIR__}/p_csv_qt.csv',
+                          header='match', delim=';', quoting='postgres',
+                          comment='#',
+                          columns={'id': 'INTEGER', 'body': 'VARCHAR'});
+
+statement ok
+CREATE INDEX p_csv_qt_idx ON p_csv_qt_v
+  USING inverted(id, body view_params_en);
+
+query
+SELECT id, body FROM p_csv_qt_idx WHERE body @@ 'pudge' ORDER BY id;
+----
+id	body
+1	pudge qt; alpha
+3	pudge qt gamma
+
+query
+SELECT id, '<' || body || '>' AS body FROM p_csv_qt_idx WHERE body @@ 'manga';
+----
+id	body
+2	<manga qt beta >
+
+
+# ============================================================================
+# CSV: escape_sequences -- PostgreSQL's text format with a long delimiter
+# ============================================================================
+
+statement ok
+COPY (SELECT encode(E'1||pudge tx\\|alpha\n# note\\\n2||\\N\n3||pudge tx gamma\n\\.\n'))
+TO '${__TEST_DIR__}/p_csv_tx.txt' (FORMAT BLOB);
+
+statement ok
+CREATE VIEW p_csv_tx_v AS
+  SELECT * FROM read_csv('${__TEST_DIR__}/p_csv_tx.txt',
+                          escape_sequences=true, quote='', escape='\',
+                          delim='||', nullstr='\N', comment='#',
+                          columns={'id': 'INTEGER', 'body': 'VARCHAR'});
+
+statement ok
+CREATE INDEX p_csv_tx_idx ON p_csv_tx_v
+  USING inverted(id, body view_params_en);
+
+query
+SELECT id, body FROM p_csv_tx_idx ORDER BY id;
+----
+id	body
+1	pudge tx|alpha
+2	NULL
+3	pudge tx gamma
+
+
+# ============================================================================
 # JSON: columns -- explicit STRUCT schema
 # ============================================================================
 

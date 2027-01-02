@@ -17,7 +17,8 @@
 #include <string_view>
 
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
@@ -98,16 +99,18 @@ struct VariantValueMetadata {
   static VariantValueMetadata FromHeaderByte(uint8_t byte);
   static VariantBasicType VariantBasicTypeFromByte(uint8_t byte) {
     if (byte >= static_cast<uint8_t>(VariantBasicType::INVALID)) {
-      throw NotImplementedException("Variant BasicType (%d) is not supported",
-                                    byte);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant BasicType (", static_cast<int>(byte),
+                              ") is not supported"));
     }
     return static_cast<VariantBasicType>(byte);
   }
 
   static VariantPrimitiveType VariantPrimitiveTypeFromByte(uint8_t byte) {
     if (byte >= static_cast<uint8_t>(VariantPrimitiveType::INVALID)) {
-      throw NotImplementedException(
-        "Variant PrimitiveType (%d) is not supported", byte);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Variant PrimitiveType (", static_cast<int>(byte),
+                              ") is not supported"));
     }
     return static_cast<VariantPrimitiveType>(byte);
   }
@@ -122,6 +125,9 @@ struct VariantValueMetadata {
  public:
   //! Short String header
   uint8_t string_size;
+  //! Whether the number of elements is encoded in 1 byte (false) or 4 bytes
+  //! (true)
+  bool is_large;
 
  public:
   //! Object header | Array header
@@ -130,9 +136,6 @@ struct VariantValueMetadata {
   uint32_t field_offset_size;
   //! Size in bytes for each 'field_id' entry
   uint32_t field_id_size;
-  //! Whether the number of elements is encoded in 1 byte (false) or 4 bytes
-  //! (true)
-  bool is_large;
 };
 
 void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end);
@@ -141,6 +144,7 @@ class VariantChildren {
  public:
   VariantChildren(const_data_ptr_t value, const_data_ptr_t end);
 
+  const_data_ptr_t End() const { return end; }
   idx_t Count() const { return count; }
   idx_t KeyId(idx_t i) const;
   const_data_ptr_t Child(idx_t i) const;

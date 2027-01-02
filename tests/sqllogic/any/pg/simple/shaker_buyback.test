@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE buyback_order (hero TEXT, priority INTEGER);
+
+statement count 4
+INSERT INTO buyback_order VALUES ('Earthshaker', 1), ('Pudge', 2), ('Tusk', 3), ('Riki', 4);
+
+statement ok
+CREATE TABLE reserve (tokens INTEGER);
+
+statement count 1
+INSERT INTO reserve VALUES (1);
+
+statement ok
+CREATE SEQUENCE shaker_roll;
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT hero FROM buyback_order ORDER BY priority
+LIMIT (1 + (SELECT max(total) FROM reserve r CROSS JOIN LATERAL
+    (VALUES (r.tokens + nextval('shaker_roll'))) fees(total)));
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: VALUES with input requires nonvolatile, nonthrowing expressions
+
+
+query
+SELECT hero FROM buyback_order ORDER BY priority
+LIMIT (1 + (SELECT max(total) FROM reserve r CROSS JOIN LATERAL
+    (VALUES (r.tokens + nextval('shaker_roll'))) fees(total)));
+----
+hero
+Earthshaker
+Pudge
+Tusk
+
+query
+SELECT currval('shaker_roll') AS rolls;
+----
+rolls
+1
+
+statement ok
+DROP TABLE buyback_order;
+
+statement ok
+DROP TABLE reserve;
+
+statement ok
+DROP SEQUENCE shaker_roll;

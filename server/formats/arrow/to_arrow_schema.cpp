@@ -20,7 +20,8 @@
 #include <string_view>
 
 #include "iresearch/types/interval.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "server/formats/arrow/extension.hpp"
 #include "server/formats/arrow/schema_util.hpp"
@@ -44,8 +45,10 @@ std::string DecimalFormat(const LogicalType& type, ArrowFormatVersion version) {
       case PhysicalType::INT128:
         return 128;
       default:
-        throw NotImplementedException(
-          "Unsupported internal type for a DECIMAL converted to Arrow");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Unsupported internal type for a DECIMAL converted to Arrow"));
     }
   }();
   return absl::StrCat("d:", DecimalType::GetWidth(type), ",",
@@ -73,7 +76,8 @@ const char* EnumFormat(const LogicalType& type) {
     case PhysicalType::UINT32:
       return "I";
     default:
-      throw InternalException("Unsupported Enum Internal Type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported Enum Internal Type"));
   }
 }
 
@@ -167,8 +171,8 @@ std::string FormatOf(const LogicalType& type, const ArrowExtension* extension,
         absl::StrJoin(
           std::views::iota(idx_t{0}, UnionType::GetMemberCount(type)), ","));
     default:
-      throw NotImplementedException("Unsupported Arrow type %s",
-                                    type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported Arrow type ", type.ToString()));
   }
 }
 

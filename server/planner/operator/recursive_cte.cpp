@@ -11,22 +11,10 @@
 
 #include "server/planner/operator/recursive_cte.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
-
-std::string LogicalRecursiveCTE::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
-  }
-#endif
-  return LogicalOperator::GetName();
-}
 
 void LogicalRecursiveCTE::ResolveTypes() {
   types = children[0]->types;

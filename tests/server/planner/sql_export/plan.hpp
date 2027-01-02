@@ -23,10 +23,8 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "server/execution/plan/generator.hpp"
 #include "server/planner/operator/expression_get.hpp"
-#include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
@@ -66,14 +64,16 @@ std::unique_ptr<LogicalProjection> PlanProjection(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child,
   std::vector<std::unique_ptr<Expression>> expressions);
 
-class SQLExportExtensionOperator : public LogicalExtensionOperator {
+class SQLExportExtensionOperator : public LogicalOperator {
  public:
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_COMMAND;
+
   SQLExportExtensionOperator(
     std::string name_p, std::vector<ColumnBinding> bindings_p,
     std::vector<LogicalType> types_p,
     std::vector<TableIndex> table_indexes_p = {},
     std::vector<std::unique_ptr<Expression>> expressions_p = {})
-    : LogicalExtensionOperator(std::move(expressions_p)),
+    : LogicalOperator(TYPE, std::move(expressions_p)),
       name(std::move(name_p)),
       bindings(std::move(bindings_p)),
       resolved_types(std::move(types_p)),
@@ -87,7 +87,7 @@ class SQLExportExtensionOperator : public LogicalExtensionOperator {
   PlanExportResult ToSQL(LogicalPlanSQLExportContext& context,
                          const LogicalPlanVerificationPath& path) final {
     if (!export_sql) {
-      return LogicalExtensionOperator::ToSQL(context, path);
+      return LogicalOperator::ToSQL(context, path);
     }
     return export_sql(*this, context, path);
   }
@@ -106,12 +106,7 @@ class SQLExportExtensionOperator : public LogicalExtensionOperator {
 
   std::vector<TableIndex> GetTableIndex() const final { return table_indexes; }
 
-  std::string GetExtensionName() const final { return name; }
-  PhysicalOperator& CreatePlan(ClientContext&,
-                               PhysicalPlanGenerator&) override {
-    throw NotImplementedException(
-      "Synthetic SQL export operator cannot create a physical plan");
-  }
+  std::string GetName() const final { return name; }
 
  protected:
   void ResolveTypes() final { types = resolved_types; }

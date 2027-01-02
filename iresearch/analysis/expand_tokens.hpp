@@ -35,7 +35,7 @@ namespace irs::analysis {
 template<typename Owner>
 Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
                             const MakeContext& ctx) {
-  Md5 hash;
+  Sha256 hash;
   hash.Update(options.synonyms_text);
   const auto hex = ToHex(hash.Finish());
   auto state = ctx.cache.GetOrBuild<typename Owner::State>(

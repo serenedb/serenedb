@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/statistics/array.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "server/function/scalar/array/functions.hpp"
 #include "server/function/scalar/list/interleave.hpp"
@@ -37,7 +39,8 @@ std::unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
-    throw InvalidInputException("array_value requires at least one argument");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("array_value requires at least one argument"));
   }
 
   // construct return type
@@ -48,7 +51,8 @@ std::unique_ptr<FunctionData> ArrayValueBind(BindScalarFunctionInput& input) {
   }
 
   if (arguments.size() > ArrayType::MAX_ARRAY_SIZE) {
-    throw OutOfRangeException("Array size exceeds maximum allowed size");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Array size exceeds maximum allowed size"));
   }
 
   // Cast all arguments to the common child type so that execution and

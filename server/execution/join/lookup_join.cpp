@@ -131,6 +131,7 @@ class LookupJoinFetchTask : public ExecutorTask {
     ExecutionContext execution(pipeline.GetClientContext(), *thread_context,
                                &pipeline);
     lookup_join.FetchBatches(execution, sink);
+    executor.Flush(*thread_context);
     event->FinishTask();
     return TaskExecutionResult::TASK_FINISHED;
   }
@@ -180,6 +181,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   }
   std::vector<LogicalType> id_types;
   std::vector<OrderModifiers> modifiers;
+  id_types.reserve(row_id_columns.size());
+  modifiers.reserve(row_id_columns.size());
   for (auto column : row_id_columns) {
     id_types.push_back(children[0].get().GetTypes()[column]);
     modifiers.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
@@ -227,7 +230,7 @@ void PhysicalLookupJoin::FetchBatches(ExecutionContext& context,
     local_state = lookup.init_local(context, input, sink.lookup_state.get());
   }
   DataChunk ids;
-  ids.InitializeEmpty(sink.ids.GetTypes());
+  ids.InitializeEmpty(sink.ids);
   DataChunk fetched;
   fetched.Initialize(context.client, source.GetTypes());
   auto survivors =

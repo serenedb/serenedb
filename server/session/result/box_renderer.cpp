@@ -20,12 +20,16 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/session/result/box_renderer_context.hpp"
 
 namespace duckdb {
@@ -69,14 +73,16 @@ void BaseResultRenderer::Render(ResultRenderType render_mode,
       RenderFooter(val);
       break;
     default:
-      throw InternalException("Unsupported type for result renderer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for result renderer"));
   }
 }
 
 void BaseResultRenderer::SetValueColumn(optional_idx index) {
   if (index.IsValid() && index.GetIndex() >= column_types.size()) {
-    throw InternalException(
-      "BaseResultRenderer::SetValueColumn - column out of range");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("BaseResultRenderer::SetValueColumn - column out of range"));
   }
   column_idx = index;
 }
@@ -113,10 +119,10 @@ struct BoxRenderValue {
   std::string text;
   ResultRenderType render_mode;
   ValueRenderAlignment alignment;
+  bool decomposed = false;
   std::vector<HighlightingAnnotation> annotations;
   optional_idx column_idx;
   optional_idx render_width;
-  bool decomposed = false;
 };
 
 enum class RenderRowType {
@@ -174,12 +180,12 @@ struct BoxRendererImplementation : public BoxRendererState {
 
  private:
   BoxRendererConfig config;
+  idx_t null_render_length = irs::utf8_utils::RenderWidth(config.null_value);
   BoxRendererContext& context;
   std::vector<std::string> column_names;
   std::vector<LogicalType> result_types;
   const ColumnDataCollectionRenderInterface& result;
   std::vector<idx_t> column_widths;
-  std::vector<idx_t> column_boundary_positions;
   idx_t total_render_length = 0;
   std::vector<BoxRenderRow> header_rows;
   BoxRendererFooter footer;
@@ -206,8 +212,9 @@ struct BoxRendererImplementation : public BoxRendererState {
     optional_idx render_width = optional_idx(), const char* vertical = nullptr);
   std::string RenderType(const LogicalType& type);
   void ConvertRenderVector(Vector& vector, Vector& render_lengths, idx_t count,
-                           const LogicalType& original_type,
-                           idx_t null_render_length);
+                           const LogicalType& original_type);
+  void AppendRows(RenderDataCollection& collection, DataChunk& insert_result,
+                  const DataChunk& rows, idx_t count);
   void FetchTopCollection(RenderDataCollection& top_collection,
                           const ColumnDataCollectionRenderInterface& result,
                           idx_t chunk_idx, idx_t row_idx, idx_t top_rows,
@@ -244,9 +251,7 @@ struct BoxRendererImplementation : public BoxRendererState {
   std::string ConvertRenderValue(std::string_view input,
                                  const LogicalType& type);
   std::string ConvertRenderValue(std::string_view input);
-  void RenderLayoutLine(BaseResultRenderer& ss, const char* layout,
-                        const char* boundary, const char* left_corner,
-                        const char* right_corner);
+  void RenderLayoutLine(BaseResultRenderer& ss, const LineStyle& style);
   //! Try to format a large number in a readable way (e.g. 1234567 -> 1.23
   //! million)
   std::string TryFormatLargeNumber(std::string_view numeric);
@@ -327,8 +332,9 @@ void BoxRendererImplementation::UpdateColumnCountFooter(
 
 void BoxRendererImplementation::Initialize() {
   if (result.ColumnCount() != column_names.size()) {
-    throw InternalException(
-      "Error in BoxRenderer::Render - unaligned columns and names");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Error in BoxRenderer::Render - unaligned columns and names"));
   }
   auto max_width = config.max_width;
   if (max_width == 0) {
@@ -372,17 +378,6 @@ void BoxRendererImplementation::Initialize() {
   // name and column type
   idx_t min_width = footer.must_show_footer ? footer.render_length : 0;
   ComputeRenderWidths(render_collections, min_width, max_width);
-
-  // render boundaries for the individual columns
-  for (idx_t c = 0; c < column_widths.size(); c++) {
-    idx_t render_boundary;
-    if (c == 0) {
-      render_boundary = column_widths[c] + 2;
-    } else {
-      render_boundary = column_boundary_positions[c - 1] + column_widths[c] + 3;
-    }
-    column_boundary_positions.push_back(render_boundary);
-  }
 }
 
 void BoxRendererImplementation::Render(BaseResultRenderer& ss) {
@@ -438,6 +433,15 @@ std::string BoxRenderer::TruncateValue(std::string_view value,
   return std::string(value.substr(start_pos, pos - start_pos));
 }
 
+std::string BoxRenderer::ShortenValue(std::string_view value,
+                                      idx_t column_width, idx_t& render_width) {
+  idx_t pos = 0;
+  render_width = BoxRendererConfig::DOTDOTDOT_LENGTH;
+  auto result = TruncateValue(value, column_width, pos, render_width);
+  result += BoxRendererConfig::DOTDOTDOT;
+  return result;
+}
+
 void BoxRendererImplementation::RenderValue(
   BaseResultRenderer& ss, const std::string& value, idx_t column_width,
   ResultRenderType render_mode,
@@ -448,8 +452,9 @@ void BoxRendererImplementation::RenderValue(
   if (render_width_input.IsValid()) {
     render_width = render_width_input.GetIndex();
     if (render_width != irs::utf8_utils::RenderWidth(value)) {
-      throw InternalException(
-        "Misaligned render width provided for string \"%s\"", value);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Misaligned render width provided for string \"", value, "\""));
     }
   } else {
     render_width = irs::utf8_utils::RenderWidth(value);
@@ -462,34 +467,14 @@ void BoxRendererImplementation::RenderValue(
     // the string is too large to fit in this column!
     // the size of this column must have been reduced
     // figure out how much of this value we can render
-    idx_t pos = 0;
-    idx_t current_render_width = config.DOTDOTDOT_LENGTH;
-    small_value = BoxRenderer::TruncateValue(value, column_width, pos,
-                                             current_render_width);
-    max_render_pos = small_value.size();
-    small_value += config.DOTDOTDOT;
-    render_width = current_render_width;
+    small_value = BoxRenderer::ShortenValue(value, column_width, render_width);
+    max_render_pos =
+      small_value.size() - std::string_view{config.DOTDOTDOT}.size();
     render_value = std::reference_wrapper<const std::string>(small_value);
   }
-  auto padding_count = (column_width - render_width) + 2;
-  idx_t lpadding;
-  idx_t rpadding;
-  switch (alignment) {
-    case ValueRenderAlignment::LEFT:
-      lpadding = 1;
-      rpadding = padding_count - 1;
-      break;
-    case ValueRenderAlignment::MIDDLE:
-      lpadding = padding_count / 2;
-      rpadding = padding_count - lpadding;
-      break;
-    case ValueRenderAlignment::RIGHT:
-      lpadding = padding_count - 1;
-      rpadding = 1;
-      break;
-    default:
-      throw InternalException("Unrecognized value renderer alignment");
-  }
+  const auto padding = column_width - render_width;
+  const auto lpadding = LeftPadding(padding, alignment) + 1;
+  const auto rpadding = padding + 2 - lpadding;
   ss << (vertical ? vertical : config.VERTICAL);
   ss << std::string(lpadding, ' ');
   if (!annotations.empty()) {
@@ -641,7 +626,7 @@ std::string BoxRendererImplementation::TryFormatLargeNumber(
 
 void BoxRendererImplementation::ConvertRenderVector(
   Vector& vector, Vector& render_lengths, idx_t count,
-  const LogicalType& original_type, idx_t null_render_length) {
+  const LogicalType& original_type) {
   vector.Flatten();
   auto input_values = vector.Values<string_t>();
   auto& validity = FlatVector::ValidityMutable(vector);
@@ -678,6 +663,24 @@ void RenderDataCollection::InitializeChunk(DataChunk& chunk) {
   chunk.Initialize(context.GetAllocator(), render_values->Types());
 }
 
+void BoxRendererImplementation::AppendRows(RenderDataCollection& collection,
+                                           DataChunk& insert_result,
+                                           const DataChunk& rows, idx_t count) {
+  // cast all columns to varchar
+  for (idx_t c = 0; c < rows.ColumnCount(); c++) {
+    auto& source_vector = rows.data[c];
+    auto& target_vector = collection.Values(insert_result, c);
+    auto& render_lengths = collection.RenderLengths(insert_result, c);
+    context.CastToVarchar(source_vector, target_vector, count);
+    ConvertRenderVector(target_vector, render_lengths, count,
+                        source_vector.GetType());
+  }
+  insert_result.SetChildCardinality(count);
+
+  // construct the render collection
+  collection.render_values->Append(insert_result);
+}
+
 void BoxRendererImplementation::FetchTopCollection(
   RenderDataCollection& top_collection,
   const ColumnDataCollectionRenderInterface& result, idx_t chunk_idx,
@@ -689,8 +692,6 @@ void BoxRendererImplementation::FetchTopCollection(
 
   DataChunk insert_result;
   top_collection.InitializeChunk(insert_result);
-
-  idx_t null_render_length = irs::utf8_utils::RenderWidth(config.null_value);
 
   current_chunk_idx = optional_idx();
   current_row_idx = optional_idx();
@@ -705,19 +706,7 @@ void BoxRendererImplementation::FetchTopCollection(
     idx_t insert_count =
       std::min<idx_t>(fetch_result.size(), top_rows - row_idx);
 
-    // cast all columns to varchar
-    for (idx_t c = 0; c < column_count; c++) {
-      auto& source_vector = fetch_result.data[c];
-      auto& target_vector = top_collection.Values(insert_result, c);
-      auto& render_lengths = top_collection.RenderLengths(insert_result, c);
-      context.CastToVarchar(source_vector, target_vector, insert_count);
-      ConvertRenderVector(target_vector, render_lengths, insert_count,
-                          source_vector.GetType(), null_render_length);
-    }
-    insert_result.SetChildCardinality(insert_count);
-
-    // construct the render collection
-    top_collection.render_values->Append(insert_result);
+    AppendRows(top_collection, insert_result, fetch_result, insert_count);
 
     // if we have are constructing a footer
     if (config.large_number_rendering == LargeNumberRendering::FOOTER) {
@@ -777,15 +766,10 @@ void BoxRendererImplementation::FetchBottomCollection(
   if (bottom_rows == 0) {
     return;
   }
-  auto column_count = result.ColumnCount();
-
-  DataChunk fetch_result;
-  fetch_result.Initialize(context.GetAllocator(), result.Types());
 
   DataChunk insert_result;
   bottom_collection.InitializeChunk(insert_result);
 
-  idx_t null_render_length = irs::utf8_utils::RenderWidth(config.null_value);
   // fetch the bottom rows from the ColumnDataCollection
   // first fetch all required chunks
   idx_t fetched_row_count = 0;
@@ -805,7 +789,8 @@ void BoxRendererImplementation::FetchBottomCollection(
     }
     // fetch another chunk
     if (chunk_idx == 0) {
-      throw InternalException("Failed to fetch enough rows");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to fetch enough rows"));
     }
     chunk_idx--;
   }
@@ -828,17 +813,7 @@ void BoxRendererImplementation::FetchBottomCollection(
       chunk.Flatten();
     }
 
-    for (idx_t c = 0; c < column_count; c++) {
-      auto& source_vector = chunk.data[c];
-      auto& target_vector = bottom_collection.Values(insert_result, c);
-      auto& render_lengths = bottom_collection.RenderLengths(insert_result, c);
-      context.CastToVarchar(source_vector, target_vector, insert_count);
-      ConvertRenderVector(target_vector, render_lengths, insert_count,
-                          source_vector.GetType(), null_render_length);
-    }
-    insert_result.SetChildCardinality(insert_count);
-    // construct the render collection
-    bottom_collection.render_values->Append(insert_result);
+    AppendRows(bottom_collection, insert_result, chunk, insert_count);
   }
 }
 
@@ -891,43 +866,25 @@ std::vector<RenderDataCollection> BoxRendererImplementation::PivotCollections(
   }
   std::vector<RenderDataCollection> result;
   result.emplace_back(context, new_names.size());
-  DataChunk row_chunk;
-  result.front().InitializeChunk(row_chunk);
-  auto& res_coll = *result.front().render_values;
-  ColumnDataAppendState append_state;
-  res_coll.InitializeAppend(append_state);
-  for (idx_t c = 0; c < column_names.size(); c++) {
+  RowAppender rows{*result.front().render_values};
+  for (idx_t c = 0; c < column_names.size() && !context.IsInterrupted(); c++) {
     std::vector<column_t> column_ids{c * 2, c * 2 + 1};
-    idx_t current_index = 0;
     auto& column_name = column_names[c];
     auto type_name = RenderType(result_types[c]);
-    row_chunk.data[current_index++].Append(Value(column_name));
-    row_chunk.data[current_index++].Append(
-      Value::UBIGINT(irs::utf8_utils::RenderWidth(column_name)));
-    row_chunk.data[current_index++].Append(type_name);
-    row_chunk.data[current_index++].Append(
-      Value::UBIGINT(irs::utf8_utils::RenderWidth(type_name)));
+    rows.Append(Value{column_name});
+    rows.Append(Value::UBIGINT(irs::utf8_utils::RenderWidth(column_name)));
+    rows.Append(Value{type_name});
+    rows.Append(Value::UBIGINT(irs::utf8_utils::RenderWidth(type_name)));
     for (auto& collection : input) {
       for (auto& chunk : collection.render_values->Chunks(column_ids)) {
-        if (context.IsInterrupted()) {
-          break;
-        }
         for (idx_t r = 0; r < chunk.size(); r++) {
-          auto val = chunk.GetValue(0, r);
-          auto length = chunk.GetValue(1, r);
-          row_chunk.data[current_index++].Append(val);
-          row_chunk.data[current_index++].Append(length);
+          rows.Append(chunk.GetValue(0, r));
+          rows.Append(chunk.GetValue(1, r));
         }
       }
     }
-    // the appends above add exactly one row (per column) to the child vectors,
-    // growing row_chunk.size()
-    if (row_chunk.size() == STANDARD_VECTOR_SIZE ||
-        c + 1 == column_names.size()) {
-      res_coll.Append(append_state, row_chunk);
-      row_chunk.Reset();
-    }
   }
+  rows.Finish();
   column_names = std::move(new_names);
   result_types = std::move(new_types);
   return result;
@@ -1000,23 +957,19 @@ std::string BoxRendererImplementation::FormatNumber(std::string_view input) {
     return std::string(input);
   }
   // first check how many digits there are (preceding any decimal point)
-  idx_t character_count = 0;
-  for (auto c : input) {
-    if (!absl::ascii_isdigit(c)) {
-      break;
-    }
+  const idx_t sign = input.starts_with('-');
+  idx_t character_count = sign;
+  while (character_count < input.size() &&
+         absl::ascii_isdigit(input[character_count])) {
     character_count++;
   }
-  // find the position of the first thousand separator
-  idx_t separator_position = character_count % 3 == 0 ? 3 : character_count % 3;
   // now add the thousand separators
-  std::string result;
-  for (idx_t c = 0; c < character_count; c++) {
-    if (c == separator_position && config.thousand_separator != '\0') {
-      result += config.thousand_separator;
-      separator_position += 3;
-    }
-    result += input[c];
+  const auto digits = input.substr(sign, character_count - sign);
+  std::string result{input.substr(0, sign)};
+  if (config.thousand_separator != '\0') {
+    StringUtil::AppendDigitGroups(result, digits, config.thousand_separator);
+  } else {
+    result += digits;
   }
   // add any remaining characters
   for (idx_t c = character_count; c < input.size(); c++) {
@@ -1561,7 +1514,8 @@ struct JSONFormatter : public JSONParser {
         AddLiteral(format_state, component.text);
         break;
       default:
-        throw InternalException("Unsupported JSON component type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported JSON component type"));
     }
   }
 
@@ -1764,16 +1718,15 @@ void BoxRendererImplementation::ComputeRenderWidths(
     idx_t column_name_width = irs::utf8_utils::RenderWidth(column_name);
     idx_t column_type_width = 0;
 
-    header_row.values.emplace_back(column_name, ResultRenderType::COLUMN_NAME,
-                                   ValueRenderAlignment::MIDDLE, optional_idx(),
-                                   column_name_width);
+    header_row.values.emplace_back(
+      std::move(column_name), ResultRenderType::COLUMN_NAME,
+      ValueRenderAlignment::MIDDLE, optional_idx(), column_name_width);
     if (config.render_mode == RenderMode::ROWS) {
       auto column_type = RenderType(result_types[c]);
-      column_type_width =
-        irs::utf8_utils::RenderWidth(RenderType(result_types[c]));
-      type_row.values.emplace_back(column_type, ResultRenderType::COLUMN_TYPE,
-                                   ValueRenderAlignment::MIDDLE, optional_idx(),
-                                   column_type_width);
+      column_type_width = irs::utf8_utils::RenderWidth(column_type);
+      type_row.values.emplace_back(
+        std::move(column_type), ResultRenderType::COLUMN_TYPE,
+        ValueRenderAlignment::MIDDLE, optional_idx(), column_type_width);
     }
     column_widths.push_back(
       std::max<idx_t>(column_name_width, column_type_width));
@@ -1878,17 +1831,19 @@ void BoxRendererImplementation::ComputeRenderWidths(
             shorten_amount_required--;
           }
           if (shorten_amount_required != 0) {
-            throw InternalException(
-              "Shorten amount required has tob e zero now");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Shorten amount required has tob e zero now"));
           }
 
           // we are now done
           break;
         }
         if (entry == shorten_amount_required_map.rend()) {
-          throw InternalException(
-            "ColumnRenderer - we could not reach the shorten amount required "
-            "but we ran out of columns?");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("ColumnRenderer - we could not reach the shorten amount "
+                    "required but we ran out of columns?"));
         }
         // we need to shorten all columns to the width of the next-largest
         // column
@@ -2024,23 +1979,17 @@ void BoxRendererImplementation::ComputeRenderWidths(
 }
 
 void BoxRendererImplementation::RenderLayoutLine(BaseResultRenderer& ss,
-                                                 const char* layout,
-                                                 const char* boundary,
-                                                 const char* left_corner,
-                                                 const char* right_corner) {
-  // render the top line
-  ss << left_corner;
-  idx_t column_index = 0;
-  for (idx_t k = 0; k < total_render_length - 2; k++) {
-    if (column_index < column_boundary_positions.size() &&
-        k == column_boundary_positions[column_index]) {
-      ss << boundary;
-      column_index++;
-    } else {
-      ss << layout;
+                                                 const LineStyle& style) {
+  ss << style.start;
+  for (idx_t c = 0; c < column_widths.size(); c++) {
+    if (c > 0) {
+      ss << style.separator;
+    }
+    for (idx_t i = 0; i < column_widths[c] + 2; i++) {
+      ss << config.HORIZONTAL;
     }
   }
-  ss << right_corner;
+  ss << style.end;
   ss << '\n';
 }
 
@@ -2055,10 +2004,15 @@ void BoxRendererImplementation::RenderDivider(BaseResultRenderer& ss,
   }
 
   // now generate the dividers for each of the columns
-  for (idx_t c = 0; c < prev_row.values.size(); c++) {
+  idx_t value_idx = 0;
+  for (idx_t c = 0; c < column_widths.size(); c++) {
+    if (!column_map[c].IsValid()) {
+      continue;
+    }
     std::string str;
-    auto& prev_value = prev_row.values[c];
-    auto& next_value = next_row.values[c];
+    auto& prev_value = prev_row.values[value_idx];
+    auto& next_value = next_row.values[value_idx];
+    value_idx++;
     ValueRenderAlignment alignment = prev_value.alignment;
     if (alignment == ValueRenderAlignment::MIDDLE) {
       // for middle alignment we don't have to do anything - just push a dot
@@ -2089,7 +2043,8 @@ void BoxRendererImplementation::RenderDivider(BaseResultRenderer& ss,
             left_padding = padding - right_padding;
             break;
           default:
-            throw InternalException("Unrecognized value renderer alignment");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Unrecognized value renderer alignment"));
         }
         str = absl::StrCat(std::string(left_padding, ' '), config.DOT,
                            std::string(right_padding, ' '));
@@ -2116,12 +2071,14 @@ void BoxRendererImplementation::RenderRow(BaseResultRenderer& ss,
   auto column_count = column_widths.size();
   if (row.row_type == RenderRowType::SEPARATOR) {
     // render separator
-    RenderLayoutLine(ss, config.HORIZONTAL, config.MIDDLE, config.LMIDDLE,
-                     config.RMIDDLE);
+    RenderLayoutLine(ss, {.start = config.LMIDDLE,
+                          .separator = config.MIDDLE,
+                          .end = config.RMIDDLE});
     return;
   }
   if (row.row_type == RenderRowType::DIVIDER) {
-    throw InternalException("Divider should be rendered before");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Divider should be rendered before"));
   }
   // render row values
   idx_t value_idx = 0;
@@ -2148,8 +2105,9 @@ void BoxRendererImplementation::RenderRow(BaseResultRenderer& ss,
 
 void BoxRendererImplementation::RenderHeader(BaseResultRenderer& ss) {
   // render the header
-  RenderLayoutLine(ss, config.HORIZONTAL, config.TMIDDLE, config.LTCORNER,
-                   config.RTCORNER);
+  RenderLayoutLine(ss, {.start = config.LTCORNER,
+                        .separator = config.TMIDDLE,
+                        .end = config.RTCORNER});
 
   std::vector<BoxRenderRow> rows_to_render;
   for (auto& row : header_rows) {
@@ -2318,8 +2276,9 @@ void BoxRendererImplementation::RenderFooter(BaseResultRenderer& ss,
     render_anything = false;
   }
   // render the bottom of the result values, if there are any
-  RenderLayoutLine(ss, config.HORIZONTAL, config.DMIDDLE, config.LDCORNER,
-                   config.RDCORNER);
+  RenderLayoutLine(ss, {.start = config.LDCORNER,
+                        .separator = config.DMIDDLE,
+                        .end = config.RDCORNER});
   if (!render_anything) {
     return;
   }

@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Materialize TUPLE values that contain an ARRAY in the row layout
 
 query
-SELECT DISTINCT (1, [1]::INT[1]);
+SELECT DISTINCT (1, [1]::INT[1]) FROM range(2);
 ----
 (1,{1})
 
@@ -69,11 +69,11 @@ SELECT list(DISTINCT row(1, arr) ORDER BY row(1, arr)) FROM t;
 
 # nested: a TUPLE in a LIST, and an ARRAY of TUPLEs containing ARRAYs
 query
-SELECT DISTINCT [row(1, [1, 2]::INT[2])];
+SELECT DISTINCT [row(1, [1, 2]::INT[2])] FROM range(2);
 ----
 {"(1,\\"{1,2}\\")"}
 
 query
-SELECT DISTINCT [row('a', [1]::INT[1]), row('b', [2]::INT[1])]::TUPLE(VARCHAR, INT[1])[2];
+SELECT DISTINCT [row('a', [1]::INT[1]), row('b', [2]::INT[1])]::TUPLE(VARCHAR, INT[1])[2] FROM range(2);
 ----
 {"(a,{1})","(b,{2})"}

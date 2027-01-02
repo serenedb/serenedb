@@ -1055,17 +1055,19 @@ const std::vector<std::string>& ProseWordCorpus() {
 
 Tokenizer::ptr MakeStopwordsEn() {
   return StopwordsTokenizer::Make(
-    {.mask = {"the",  "and",   "over", "under", "a",    "an",   "as",  "at",
-              "be",   "by",    "for",  "from",  "has",  "he",   "in",  "is",
-              "it",   "its",   "of",   "on",    "that", "to",   "was", "were",
-              "will", "with",  "this", "but",   "they", "have", "had", "what",
-              "when", "where", "who",  "which", "why",  "how",  "all", "each"}},
+    {.stopwords = tests::Stopwords(
+       {"the",  "and",   "over", "under", "a",    "an",   "as",  "at",
+        "be",   "by",    "for",  "from",  "has",  "he",   "in",  "is",
+        "it",   "its",   "of",   "on",    "that", "to",   "was", "were",
+        "will", "with",  "this", "but",   "they", "have", "had", "what",
+        "when", "where", "who",  "which", "why",  "how",  "all", "each"})},
     tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeStopwords() {
-  return StopwordsTokenizer::Make({.mask = {"the", "and", "over", "under"}},
-                                  tests::MakeCtx());
+  return StopwordsTokenizer::Make(
+    {.stopwords = tests::Stopwords({"the", "and", "over", "under"})},
+    tests::MakeCtx());
 }
 
 Tokenizer::ptr MakeDelimiter() {
@@ -1448,7 +1450,7 @@ Tokenizer::ptr MakePipelineTextImpl(bool seg_lower) {
   }
   {
     StopwordsTokenizer::Options s;
-    s.mask = {"the", "and", "of", "a"};
+    s.stopwords = tests::Stopwords({"the", "and", "of", "a"});
     subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
   {
@@ -1489,7 +1491,7 @@ Tokenizer::ptr MakePipelineT2() {
   {
     TokenizerOptions c;
     StopwordsTokenizer::Options s;
-    s.mask = {"field1", "field3", "field5", "field7"};
+    s.stopwords = tests::Stopwords({"field1", "field3", "field5", "field7"});
     c.config = std::move(s);
     add(std::move(c));
   }
@@ -1523,7 +1525,7 @@ Tokenizer::ptr MakePipelineT2Syn() {
   std::vector<Tokenizer::ptr> subs;
   subs.push_back(DelimitedTokenizer::Make({","}, tests::MakeCtx()));
   StopwordsTokenizer::Options s;
-  s.mask = {"field1", "field3", "field5", "field7"};
+  s.stopwords = tests::Stopwords({"field1", "field3", "field5", "field7"});
   subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   subs.push_back(SolrSynonymsTokenizer::Make(
     {.synonyms_text = PipelineSynText()}, tests::MakeCtx()));
@@ -1562,7 +1564,7 @@ Tokenizer::ptr MakePipelineSegStop() {
     TextTokenizer::Make({.convert = irs::Case::None}, tests::MakeCtx()));
   {
     StopwordsTokenizer::Options o;
-    o.mask = {"the", "and", "of", "a"};
+    o.stopwords = tests::Stopwords({"the", "and", "of", "a"});
     subs.push_back(StopwordsTokenizer::Make(std::move(o), tests::MakeCtx()));
   }
   return std::make_unique<PipelineTokenizer>(std::move(subs));

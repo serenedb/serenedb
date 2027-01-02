@@ -835,7 +835,7 @@ TRUNCATE t1;
 statement ok
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30), (4, 40);
 
-# both UPDATEs read the rows as they were before the statement and the second one's values stay, where PostgreSQL skips a row the WITH clause already changed: https://github.com/serenedb/serenedb/issues/3643
+# upd2 skips the rows that upd1 changed, as in PostgreSQL
 query rowsort
 WITH upd1 AS (UPDATE t1 SET j = j + 1  WHERE i <= 2 RETURNING i, j),
      upd2 AS (UPDATE t1 SET j = j * 2  WHERE i <= 2 RETURNING i, j)
@@ -845,15 +845,12 @@ SELECT 'upd2', i, j FROM upd2;
 ----
 upd1	1	11
 upd1	2	21
-upd2	1	20
-upd2	2	40
 
-# as above
 query rowsort
 SELECT * FROM t1;
 ----
-1	20
-2	40
+1	11
+2	21
 3	30
 4	40
 
@@ -866,7 +863,6 @@ TRUNCATE t1;
 statement ok
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30), (4, 40);
 
-# both DELETEs return the rows, where PostgreSQL's second DELETE skips the rows the first one deleted: https://github.com/serenedb/serenedb/issues/3643
 query rowsort
 WITH del1 AS (DELETE FROM t1 WHERE i <= 2 RETURNING i, j),
      del2 AS (DELETE FROM t1 WHERE i <= 2 RETURNING i, j)
@@ -876,8 +872,6 @@ SELECT 'del2', i, j FROM del2;
 ----
 del1	1	10
 del1	2	20
-del2	1	10
-del2	2	20
 
 query rowsort
 SELECT * FROM t1;
@@ -1339,7 +1333,7 @@ FROM persist_v;
 30
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

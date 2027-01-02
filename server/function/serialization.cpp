@@ -25,8 +25,9 @@
 #include <algorithm>
 #include <utility>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -110,10 +111,10 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
   }
   auto& context = deserializer.Get<ClientContext&>();
   const auto& functions = object->template As<Definition>().functions;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen = ChooseOverload(context, name, functions, given, error);
   if (!chosen.IsValid()) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& definition = functions.GetFunctionByOffset(chosen.GetIndex());
 

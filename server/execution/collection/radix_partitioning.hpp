@@ -13,13 +13,10 @@
 
 #include <bit>
 
-#include "server/execution/collection/partitioned_column_data.hpp"
-#include "server/execution/collection/partitioned_tuple_data.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/typedefs.hpp"
 
 namespace duckdb {
-
-class Vector;
-struct SelectionVector;
 
 //! Generic radix partitioning functions
 struct RadixPartitioning {
@@ -59,62 +56,6 @@ struct RadixPartitioning {
     D_ASSERT(result < NumberOfPartitions(radix_bits));
     return result;
   }
-
-  //! Select using a cutoff on the radix bits of the hash
-  static idx_t Select(const Vector& hashes, const SelectionVector* sel,
-                      idx_t count, idx_t radix_bits,
-                      const ValidityMask& partition_mask,
-                      SelectionVector* true_sel, SelectionVector* false_sel);
-};
-
-//! RadixPartitionedColumnData is a PartitionedColumnData that partitions input
-//! based on the radix of a hash
-class RadixPartitionedColumnData : public PartitionedColumnData {
- public:
-  RadixPartitionedColumnData(ClientContext& context,
-                             std::vector<LogicalType> types, idx_t radix_bits,
-                             idx_t hash_col_idx);
-  RadixPartitionedColumnData(const RadixPartitionedColumnData& other);
-
-  idx_t GetRadixBits() const { return radix_bits; }
-
- protected:
-  //===--------------------------------------------------------------------===//
-  // Radix Partitioning interface implementation
-  //===--------------------------------------------------------------------===//
-  idx_t BufferSize() const override {
-    switch (radix_bits) {
-      case 1:
-      case 2:
-      case 3:
-      case 4:
-        return GetBufferSize(1 << 1);
-      case 5:
-        return GetBufferSize(1 << 2);
-      case 6:
-        return GetBufferSize(1 << 3);
-      default:
-        return GetBufferSize(1 << 4);
-    }
-  }
-
-  void InitializeAppendStateInternal(
-    PartitionedColumnDataAppendState& state) const override;
-  void ComputePartitionIndices(PartitionedColumnDataAppendState& state,
-                               DataChunk& input) override;
-  idx_t MaxPartitionIndex() const override {
-    return RadixPartitioning::NumberOfPartitions(radix_bits) - 1;
-  }
-
-  static constexpr idx_t GetBufferSize(idx_t div) {
-    return STANDARD_VECTOR_SIZE / div == 0 ? 1 : STANDARD_VECTOR_SIZE / div;
-  }
-
- private:
-  //! The number of radix bits
-  const idx_t radix_bits;
-  //! The index of the column holding the hashes
-  const idx_t hash_col_idx;
 };
 
 }  // namespace duckdb

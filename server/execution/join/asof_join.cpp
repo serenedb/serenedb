@@ -16,6 +16,9 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/collection/row_operations.hpp"
@@ -30,13 +33,14 @@ namespace duckdb {
 PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
                                    LogicalComparisonJoin& op,
                                    PhysicalOperator& left,
-                                   PhysicalOperator& right,
-                                   std::vector<column_t> lhs_partition_cols,
-                                   std::vector<column_t> rhs_partition_cols)
+                                   PhysicalOperator& right)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::ASOF_JOIN,
                            std::move(op.conditions), op.join_type,
                            op.estimated_cardinality) {
-  // Convert the conditions partitions and sorts
+  D_ASSERT(!conditions.empty());
+  join_key_types.reserve(conditions.size());
+  lhs_partitions.reserve(conditions.size() - 1);
+  rhs_partitions.reserve(conditions.size() - 1);
   for (auto& cond : conditions) {
     D_ASSERT(cond.IsComparison());
     D_ASSERT(cond.GetLHS().GetReturnType() == cond.GetRHS().GetReturnType());
@@ -77,12 +81,13 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
         rhs_partitions.emplace_back(std::move(right_cond));
         break;
       default:
-        throw NotImplementedException(
-          "Unsupported join condition for ASOF join");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported join condition for ASOF join"));
     }
   }
   D_ASSERT(!lhs_orders.empty());
   D_ASSERT(!rhs_orders.empty());
+  D_ASSERT(lhs_partitions.size() == rhs_partitions.size());
 
   children.push_back(left);
   children.push_back(right);
@@ -90,13 +95,6 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
   // Fill out the right projection map.
   right_projection_map =
     FillProjectionMap(children[1].get(), op.right_projection_map);
-
-  // Set up input partitioning
-  D_ASSERT(lhs_partitions.size() == rhs_partitions.size());
-  if (!lhs_partition_cols.empty()) {
-    partition_infos.emplace_back(std::move(lhs_partition_cols));
-    partition_infos.emplace_back(std::move(rhs_partition_cols));
-  }
 }
 
 //===--------------------------------------------------------------------===//
@@ -773,10 +771,11 @@ void AsOfGlobalSourceState::CreateTaskList(ClientContext& client) {
 
   const auto per_thread = AsOfHashGroup::BinValue(max_block.first, threads);
   if (!per_thread) {
-    throw InternalException(
-      "No blocks per AsOf thread! %ld threads, %ld groups, %ld blocks, %ld "
-      "hash group",
-      threads, partition_blocks.size(), max_block.first, max_block.second);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No blocks per AsOf thread! ", threads, " threads, ",
+              partition_blocks.size(), " groups, ", max_block.first,
+              " blocks, ", max_block.second, " hash group"));
   }
 
   for (const auto& b : partition_blocks) {
@@ -826,21 +825,6 @@ class AsOfProbeBuffer {
                   AsOfGlobalSourceState& gsource);
 
  public:
-  // Comparison utilities
-  static bool IsStrictComparison(ExpressionType comparison) {
-    switch (comparison) {
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_GREATERTHAN:
-        return true;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return false;
-      default:
-        throw NotImplementedException(
-          "Unsupported comparison type for ASOF join");
-    }
-  }
-
   void ResolveJoin(idx_t* matches);
   bool InSamePartition(const irs::ordering::WordRow& left,
                        const irs::ordering::WordRow& right) const;
@@ -1061,7 +1045,8 @@ void AsOfProbeBuffer::ResolveSimpleJoin(ExecutionContext& context,
       PhysicalJoin::ConstructAntiJoinResult(lhs_payload, chunk, found_match);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for AsOf join");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented join type for AsOf join"));
   }
 }
 
@@ -1143,7 +1128,8 @@ void AsOfProbeBuffer::GetData(ExecutionContext& context, DataChunk& chunk) {
       ResolveComplexJoin(context, chunk);
       break;
     default:
-      throw NotImplementedException("Unimplemented type for as-of join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for as-of join!"));
   }
 }
 
@@ -1196,7 +1182,8 @@ class AsOfLocalSourceState : public LocalSourceState {
         break;
       case AsOfJoinSourceStage::INIT:
       case AsOfJoinSourceStage::DONE:
-        throw InternalException("Invalid state for AsOf Task");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid state for AsOf Task"));
     }
   }
 
@@ -1530,40 +1517,6 @@ void AsOfLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 
   // Exhausted the task data
   reader.reset();
-}
-
-//===--------------------------------------------------------------------===//
-// Pipeline Construction
-//===--------------------------------------------------------------------===//
-void PhysicalAsOfJoin::BuildPipelines(Pipeline& current,
-                                      MetaPipeline& meta_pipeline) {
-  D_ASSERT(children.size() == 2);
-  if (meta_pipeline.HasRecursiveCTE()) {
-    throw NotImplementedException(
-      "AsOf joins are not supported in recursive CTEs yet");
-  }
-  op_state.reset();
-  sink_state.reset();
-  child = 1;
-
-  // becomes a source after both children fully sink their data
-  meta_pipeline.GetState().SetPipelineSource(current, *this);
-
-  // Create one child meta pipeline that will hold the LHS and RHS pipelines
-  auto& child_meta_pipeline =
-    meta_pipeline.CreateChildMetaPipeline(current, *this);
-
-  // Build out RHS first because that is the order the join planner expects.
-  auto rhs_pipeline = child_meta_pipeline.GetBasePipeline();
-  children[1].get().BuildPipelines(*rhs_pipeline, child_meta_pipeline);
-
-  // Build out LHS
-  auto& lhs_pipeline = child_meta_pipeline.CreatePipeline();
-  children[0].get().BuildPipelines(lhs_pipeline, child_meta_pipeline);
-
-  // Despite having the same sink, LHS and everything created after it need
-  // their own (same) PipelineFinishEvent
-  child_meta_pipeline.AddFinishEvent(lhs_pipeline);
 }
 
 }  // namespace duckdb

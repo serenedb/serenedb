@@ -135,7 +135,6 @@ TEARDOWN = [
 
 CAUSES = {
     "operators": "pg_operator is empty, so regoper, regoperator and their to_reg* functions resolve no operator",
-    "collations": "PostgreSQL's ucs_basic, pg_c_utf8, pg_unicode_fast and unicode collations are missing",
     "text_search": "SereneDB's full-text search has no tsvector, tsquery or text search configurations",
     "keywords": "SereneDB looks up a type name PostgreSQL's grammar reserves as a keyword, "
                 "since some of its own types are named so, as union is",
@@ -168,8 +167,6 @@ DIFFERENCES = {
     "SELECT to_regoperator('-(none,int4)')::text AS operator": "operators",
     "SELECT '-(none,int4)'::regoperator::text AS operator": "operators",
     "SELECT '-'::regoper::text AS regoper": "operators",
-    "SELECT to_regcollation('ucs_basic')::text AS collation": "collations",
-    "SELECT 'ucs_basic'::regcollation::text AS collation": "collations",
     "SELECT 'english'::regconfig::text AS config": "text_search",
     "SELECT 'pg_catalog.english'::regconfig::text AS config": "text_search",
     "SELECT 'simple'::regconfig::text AS config": "text_search",

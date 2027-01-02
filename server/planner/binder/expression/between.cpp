@@ -94,16 +94,17 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
   }
 
   // first try to bind the children of the case expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::array sides{BindChild(expr.InputMutable(), depth, error),
                    BindChild(expr.LowerBoundMutable(), depth, error),
                    BindChild(expr.UpperBoundMutable(), depth, error)};
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   CompareAsOneType(expr, sides, "BETWEEN");
   auto& [input, lower, upper] = sides;
-  if (expr.Symmetric() && !same_for_all_rows) {
+  if (expr.Symmetric() &&
+      (!same_for_all_rows || lower->IsVolatile() || upper->IsVolatile())) {
     const auto pick = [&](const Identifier& function) {
       std::vector<std::unique_ptr<Expression>> bounds;
       bounds.push_back(lower->Copy());

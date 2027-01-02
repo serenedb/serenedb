@@ -30,6 +30,7 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -456,11 +457,11 @@ class Evaluator {
         }
         offset += count;
       }
-    } catch (const OutOfRangeException&) {
+    } catch (const irs::NumericValueOutOfRange&) {
       return Outcome::OUT_OF_RANGE;
-    } catch (const ConversionException&) {
+    } catch (const irs::DatetimeFieldOverflow&) {
       return Outcome::OUT_OF_RANGE;
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return Outcome::UNKNOWN;
     }
     return Outcome::VALUE;
@@ -828,7 +829,7 @@ struct Search {
       }
       const auto key = domain.Key(*guess);
       return key < domain.min_key || key > domain.max_key ? 0 : key;
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return 0;
     }
   }

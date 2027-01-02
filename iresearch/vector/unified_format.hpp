@@ -19,6 +19,8 @@
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/type.hpp"
@@ -44,9 +46,11 @@ struct UnifiedVectorFormat {
   template<typename T>
   void VerifyVectorType() const {
     if (!StorageTypeCompatible<T>(physical_type)) {
-      throw InternalException(
-        "Expected unified vector format of type %s, but found type %s",
-        GetTypeId<T>(), physical_type);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Expected unified vector format of type ",
+                magic_enum::enum_name(GetTypeId<T>()), ", but found type ",
+                magic_enum::enum_name(physical_type)));
     }
   }
 
@@ -63,6 +67,9 @@ struct UnifiedVectorFormat {
     VerifyVectorType<T>();
     return GetDataUnsafe<T>(*this);
   }
+
+  idx_t SelectValid(const SelectionVector& rows, idx_t count,
+                    SelectionVector& valid) const;
 };
 
 struct RecursiveUnifiedVectorFormat {
@@ -113,13 +120,6 @@ struct UnifiedVariantVector {
     const RecursiveUnifiedVectorFormat& vec) {
     return vec.children[3].unified;
   }
-};
-
-struct ConsecutiveChildListInfo {
-  ConsecutiveChildListInfo() : child_list_info(list_entry_t(0, 0)) {}
-  bool is_constant{true};
-  bool needs_slicing{false};
-  list_entry_t child_list_info;
 };
 
 }  // namespace duckdb

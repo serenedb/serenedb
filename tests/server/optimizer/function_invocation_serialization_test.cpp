@@ -23,6 +23,8 @@
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -84,8 +86,8 @@ TEST(FunctionInvocationSerializationTest,
     if (serialize) {
       function.serialize = [](Serializer&, const optional_ptr<FunctionData>,
                               const BoundTableFunction&) {
-        throw NotImplementedException(
-          "This scan cannot serialize its bind data");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("This scan cannot serialize its bind data"));
       };
     }
     LogicalGet get(TableIndex(0), BoundTableFunction(function),
@@ -390,6 +392,66 @@ TEST(FunctionInvocationSerializationTest,
   copy->ResolveOperatorTypes();
   connection.Query(std::make_unique<LogicalPlanStatement>(std::move(copy)))
     ->ThrowIfError();
+  connection.Rollback();
+}
+
+static idx_t CheckAggregateCopies(ClientContext& context,
+                                  const LogicalOperator& plan) {
+  idx_t checked = 0;
+  if (plan.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+    for (const auto& aggregate : plan.expressions) {
+      MemoryStream stream(Allocator::Get(context));
+      BinarySerializer::Serialize(*aggregate, stream);
+      stream.Rewind();
+      BinaryDeserializer deserializer{stream};
+      deserializer.Set<ClientContext&>(context);
+      const auto copy = deserializer.Deserialize<Expression>();
+      EXPECT_TRUE(copy->Equals(*aggregate));
+      ++checked;
+    }
+  }
+  for (const auto& child : plan.children) {
+    checked += CheckAggregateCopies(context, *child);
+  }
+  return checked;
+}
+
+TEST(FunctionInvocationSerializationTest,
+     PercentilesOfEveryTypeSurviveSerialization) {
+  Connection connection;
+  sdb::test::BeginStatement(*connection.context);
+  auto& context = *connection.context;
+  for (const auto* aggregate : {
+         "approx_quantile(v, 0.5)",
+         "approx_quantile(v, [0.9, 0.1])",
+         "approx_quantile(v::DECIMAL(18, 2), 0.5)",
+         "approx_quantile(v::DECIMAL(38, 2), [0.9, 0.1])",
+         "reservoir_quantile(v)",
+         "reservoir_quantile(v, [0.9, 0.1], 100)",
+         "reservoir_quantile(v::DECIMAL(4, 2), 0.5)",
+         "reservoir_quantile(v::DECIMAL(9, 2), [0.9, 0.1], 100)",
+         "quantile_disc(v, 0.5)",
+         "quantile_disc(v::UBIGINT, -0.5)",
+         "quantile_disc(v::VARCHAR, [0.9, 0.1])",
+         "quantile_disc(v::DECIMAL(9, 2), [0.9])",
+         "quantile_cont(v, 0.5)",
+         "quantile_cont(v, [-0.9, -0.1])",
+         "quantile_cont(v::DECIMAL(4, 2), 0.5)",
+         "quantile_cont(v::DECIMAL(38, 2), [0.9, 0.1])",
+         "median(v)",
+         "median(v::VARCHAR)",
+         "median(v::DECIMAL(18, 2))",
+         "mad(v)",
+         "mad(v::DECIMAL(9, 2))",
+       }) {
+    SCOPED_TRACE(aggregate);
+    Parser parser(context);
+    parser.ParseQuery(std::string("SELECT ") + aggregate +
+                      " FROM (VALUES (1), (2)) t(v)");
+    Planner planner(context);
+    planner.CreatePlan(std::move(parser.statements[0]));
+    EXPECT_EQ(CheckAggregateCopies(context, *planner.plan), 1);
+  }
   connection.Rollback();
 }
 

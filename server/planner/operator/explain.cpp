@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition/print.hpp"
 #include "server/catalog/lookup.hpp"
@@ -64,17 +66,17 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
           break;
         default:
-          throw InternalException(absl::StrCat(
-            "EXPLAIN (SQL) cannot render this query: ", entry.message));
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("EXPLAIN (SQL) cannot render this query: ", entry.message));
       }
     }
     if (!allow_unsupported_sql) {
-      throw NotImplementedException({{"sql_export_unsupported", "true"}},
-                                    message);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(message));
     }
   }
   const bool keyed = output_shape != ExplainFormatShape::SERVER;

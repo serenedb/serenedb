@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/window.hpp"
@@ -56,21 +58,33 @@ BindResult HavingBinder::BindColumnRef(
     *this, expr_ptr, depth, root_expression, alias_result);
   if (found_alias) {
     if (depth > 0) {
-      throw BinderException(
-        "Having clause cannot reference alias %s in correlated subquery",
-        column_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Having clause cannot reference alias ",
+                              SQLQuotedIdentifier::ToString(column_name),
+                              " in correlated subquery"),
+                      CURSOR_POS(col_ref));
     }
     return alias_result;
   }
 
   if (aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
+    if (!node.groups.group_expressions.empty()) {
+      const auto bound_columns = GetBoundColumns().size();
+      auto value =
+        BaseSelectBinder::BindColumnRef(expr_ptr, depth, root_expression);
+      if (!value.HasError() && GetBoundColumns().size() == bound_columns) {
+        return value;
+      }
+      TruncateBoundColumns(bound_columns);
+    }
     // the name is not a group of this query, but it may belong to an enclosing
     // one
-    ErrorData local_error(
-      ExceptionType::BINDER,
-      absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
-                   " must appear in the GROUP BY clause or be used in an "
-                   "aggregate function"));
+    ColumnError local_error{
+      .error = std::make_unique<irs::pg::SqlErrorData>(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_GROUPING_ERROR),
+        ERR_MSG("column ", SQLQuotedIdentifier::ToString(column_name),
+                " must appear in the GROUP BY clause or be used in an "
+                "aggregate function")))};
     auto result = BindInEnclosingScope(downCast<ColumnRefExpression>(*expr_ptr),
                                        depth, expr_ptr, std::move(local_error));
     if (auto keyword = KeywordFunction(col_ref); keyword && result.HasError()) {
@@ -80,14 +94,14 @@ BindResult HavingBinder::BindColumnRef(
   }
 
   if (depth > 0) {
-    throw BinderException(
-      "Having clause cannot reference column %s in correlated subquery and "
-      "group by all",
-      column_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Having clause cannot reference column ",
+                            SQLQuotedIdentifier::ToString(column_name),
+                            " in correlated subquery and group by all"),
+                    CURSOR_POS(col_ref));
   }
 
-  auto expr =
-    duckdb::BaseSelectBinder::BindColumnRef(expr_ptr, depth, root_expression);
+  auto expr = ExpressionBinder::BindExpression(expr_ptr, depth);
   if (expr.HasError()) {
     return expr;
   }
@@ -104,8 +118,9 @@ BindResult HavingBinder::BindColumnRef(
 
 BindResult HavingBinder::BindWindowExpression(WindowExpression& expr,
                                               idx_t depth) {
-  throw BinderException::Unsupported(
-    expr, "HAVING clause cannot contain window functions!");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+                  ERR_MSG("HAVING clause cannot contain window functions!"),
+                  CURSOR_POS(expr));
 }
 
 std::unique_ptr<ColumnQualifier> HavingBinder::CreateColumnQualifier() {

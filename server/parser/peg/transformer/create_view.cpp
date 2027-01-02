@@ -38,6 +38,7 @@ std::unique_ptr<QueryNode> AsRecursiveQuery(
   const std::vector<Identifier>& columns) {
   auto cte = std::make_unique<CommonTableExpressionInfo>();
   cte->aliases = columns;
+  cte->is_recursive = true;
   cte->query_node =
     PEGTransformerFactory::ToRecursiveCTE(std::move(body), name, columns, {});
   auto select = std::make_unique<SelectNode>();
@@ -93,7 +94,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
   PEGTransformer& transformer, const std::optional<bool>& secure,
   const std::optional<bool>& recursive,
   const std::optional<bool>& if_not_exists, const QualifiedName& name,
-  const std::optional<std::vector<std::string>>& columns,
+  std::optional<std::vector<Identifier>> columns,
   std::optional<ParsedOptions> options,
   std::unique_ptr<SelectStatement> query) {
   transformer.PivotEntryCheck("view");
@@ -112,7 +113,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
   }
   info->secure = secure.value_or(false);
   if (columns) {
-    info->columns = StringsToIdentifiers(*columns);
+    info->columns = std::move(*columns);
   }
   if (options) {
     for (const auto& [option, value] : ValuesOf(*options)) {
@@ -123,15 +124,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
                                              info->columns)
                           : std::move(query->node);
   return info;
-}
-
-bool PEGTransformerFactory::TransformCreateRecursive(
-  PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformCreateSecure(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

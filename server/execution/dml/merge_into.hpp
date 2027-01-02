@@ -18,6 +18,7 @@
 
 namespace duckdb {
 
+class MergeIntoGlobalState;
 class MergeIntoLocalState;
 class PhysicalPlanGenerator;
 class PipelineBroadcastExchange;
@@ -100,6 +101,8 @@ class MergeIntoOperator {
   //! projection by the merge into for actions that have an operator, and are
   //! only executed directly for the MERGE_ERROR action
   std::vector<std::unique_ptr<Expression>> expressions;
+  //! What several of the expressions read, computed before them
+  std::vector<std::unique_ptr<Expression>> shared;
   //! The source that feeds `op` - set up by the PhysicalMergeInto
   optional_ptr<PhysicalMergeActionSource> source;
   //! Projection that emits the RETURNING data of this action - set up by the
@@ -134,8 +137,8 @@ class PhysicalMergeInto : public PhysicalOperator {
                              std::vector<std::unique_ptr<MergeIntoOperator>>>
                       actions,
                     idx_t row_id_index, optional_idx source_marker,
-                    bool parallel, bool return_chunk, bool serialize_actions,
-                    sdb::catalog::Oid table);
+                    bool parallel, bool return_chunk, idx_t passed_columns,
+                    bool serialize_actions, sdb::catalog::Oid table);
 
   //! The target table, 0 when it is on a server - provides the set the matched
   //! rows are registered in
@@ -146,6 +149,7 @@ class PhysicalMergeInto : public PhysicalOperator {
   //! required when multiple actions append to the same table, which their
   //! operators cannot do concurrently
   bool serialize_actions;
+  idx_t passed_columns;
   //! List of all actions
   std::vector<std::unique_ptr<MergeIntoOperator>> actions;
   //! Sequence of match actions
@@ -191,7 +195,8 @@ class PhysicalMergeInto : public PhysicalOperator {
   //! Set up the operators that the given action pushes data into
   void PlanAction(PhysicalPlan& physical_plan, MergeIntoOperator& action);
   idx_t GetIndex(MergeActionCondition condition) const;
-  void ComputeMatches(MergeIntoLocalState& local_state, DataChunk& chunk) const;
+  void ComputeMatches(const MergeIntoGlobalState& global_state,
+                      MergeIntoLocalState& local_state, DataChunk& chunk) const;
 
  private:
   //! The number of actions that have an operator to push data into

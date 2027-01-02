@@ -34,8 +34,9 @@ bool ParsesTextDirectly(const LogicalType& type, char thousands_separator,
   if (thousands_separator != '\0' && type.IsNumeric()) {
     return false;
   }
-  if (zone_names && type.id() == LogicalTypeId::TIMESTAMP_TZ) {
-    return false;
+  if (type.id() == LogicalTypeId::TIMESTAMP_TZ ||
+      type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
+    return !zone_names;
   }
   return HasValueParser(type);
 }

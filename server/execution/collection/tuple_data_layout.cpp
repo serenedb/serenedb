@@ -11,20 +11,16 @@
 
 #include "server/execution/collection/tuple_data_layout.hpp"
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-
 namespace duckdb {
 
 TupleDataLayout TupleDataLayout::Copy() const {
   TupleDataLayout result;
   result.types = this->types;
   result.aggregates = this->aggregates;
-  if (this->struct_layouts) {
-    result.struct_layouts =
-      std::make_unique<irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
-    for (const auto& entry : *this->struct_layouts) {
-      result.struct_layouts->emplace(entry.first, entry.second.Copy());
-    }
+  result.struct_layouts.reserve(this->struct_layouts.size());
+  for (const auto& layout : this->struct_layouts) {
+    result.struct_layouts.push_back(
+      layout ? std::make_unique<TupleDataLayout>(layout->Copy()) : nullptr);
   }
   result.flag_width = this->flag_width;
   result.data_width = this->data_width;
@@ -47,6 +43,7 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
                                  idx_t trailing_region_width_p) {
   offsets.clear();
   aggr_destructor_idxs.clear();
+  struct_layouts.clear();
   types = std::move(types_p);
   all_constant = true;
   variable_columns.clear();
@@ -68,17 +65,14 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p,
       for (auto& ct : child_types) {
         child_type_vector.emplace_back(ct.second);
       }
-      if (!struct_layouts) {
-        struct_layouts = std::make_unique<
-          irs::containers::FlatHashMap<idx_t, TupleDataLayout>>();
-      }
-      auto struct_entry = struct_layouts->emplace(col_idx, TupleDataLayout());
-      struct_entry.first->second.Initialize(
-        std::move(child_type_vector),
-        TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-        TupleDataNestednessType::NESTED_STRUCT_LAYOUT);
+      struct_layouts.resize(types.size());
+      auto& struct_layout = struct_layouts[col_idx];
+      struct_layout = std::make_unique<TupleDataLayout>();
+      struct_layout->Initialize(std::move(child_type_vector),
+                                TupleDataValidityType::CAN_HAVE_NULL_VALUES,
+                                TupleDataNestednessType::NESTED_STRUCT_LAYOUT);
 
-      if (!struct_entry.first->second.AllConstant()) {
+      if (!struct_layout->AllConstant()) {
         all_constant = false;
         variable_columns.push_back(col_idx);
       }

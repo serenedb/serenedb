@@ -14,12 +14,12 @@ SET profiling_output='${__TEST_DIR__}/test.txt'
 statement ok
 CALL dbgen(sf=0.01);
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i}, sf=0.01)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q0${i}.csv
 
 endloop
 
@@ -28,6 +28,6 @@ loop i 10 23
 query
 PRAGMA tpch(${i}, sf=0.01)
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf0.01/q${i}.csv
 
 endloop

@@ -33,8 +33,10 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidBucketCount(int32_t num_buckets) {
-  throw InvalidInputException(
-    "iceberg_bucket: modulo must be a positive integer, got %d", num_buckets);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ",
+            num_buckets));
 }
 
 template<typename T, auto Hash>

@@ -13,6 +13,8 @@
 
 #include <absl/base/internal/endian.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 static constexpr uint8_t VERSION_MASK = 0xF;
@@ -60,10 +62,10 @@ idx_t LoadVarLE(uint32_t size, const_data_ptr_t ptr) {
 
 void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
   if (ptr + size > end) {
-    throw IOException(
-      "Data corruption detected, read of length_in_bytes (%d) would exceed "
-      "buffer capacity",
-      size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Data corruption detected, read of length_in_bytes (", size,
+              ") would exceed buffer capacity"));
   }
 }
 
@@ -75,10 +77,10 @@ VariantMetadataHeader VariantMetadataHeader::FromHeaderByte(uint8_t byte) {
     ((byte >> OFFSET_SIZE_MINUS_ONE_SHIFT) & OFFSET_SIZE_MINUS_ONE_MASK) + 1;
 
   if (header.version != 1) {
-    throw NotImplementedException(
-      "Only version 1 of the Variant encoding scheme is supported, found "
-      "version: %d",
-      header.version);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Only version 1 of the Variant encoding scheme is "
+                            "supported, found version: ",
+                            static_cast<int>(header.version)));
   }
 
   return header;
@@ -88,7 +90,9 @@ VariantMetadata::VariantMetadata(const string_t& metadata) : blob(metadata) {
   const auto data = const_data_ptr_cast(blob.GetData());
   const idx_t size = blob.GetSize();
   if (size < 1) {
-    throw IOException("Corrupted VARIANT 'metadata' buffer, empty or nullptr");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Corrupted VARIANT 'metadata' buffer, empty or nullptr"));
   }
   const auto end = data + size;
   offset_size = VariantMetadataHeader::FromHeaderByte(data[0]).offset_size;
@@ -101,12 +105,14 @@ VariantMetadata::VariantMetadata(const string_t& metadata) : blob(metadata) {
   for (idx_t i = 1; i <= key_count; ++i) {
     const auto next = Offset(i);
     if (next < last) {
-      throw IOException(
-        "Corrupted VARIANT 'metadata' buffer, the next dictionary offset is "
-        "smaller than the last offset");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Corrupted VARIANT 'metadata' buffer, the next dictionary "
+                "offset is smaller than the last offset"));
     }
     if (keys + next > size) {
-      throw IOException("Corrupted VARIANT 'metadata' buffer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                      ERR_MSG("Corrupted VARIANT 'metadata' buffer"));
     }
     last = next;
   }
@@ -119,7 +125,8 @@ idx_t VariantMetadata::Offset(idx_t id) const {
 
 std::string_view VariantMetadata::Key(idx_t id) const {
   if (id >= key_count) {
-    throw IOException("Corrupted VARIANT 'value' buffer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Corrupted VARIANT 'value' buffer"));
   }
   const auto begin = Offset(id);
   return {blob.GetData() + keys + begin, Offset(id + 1) - begin};
@@ -187,8 +194,10 @@ VariantValueMetadata VariantValueMetadata::FromHeaderByte(uint8_t byte) {
       break;
     }
     default:
-      throw InternalException("VariantBasicType (%d) not handled",
-                              static_cast<uint8_t>(result.basic_type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("VariantBasicType (", static_cast<int>(result.basic_type),
+                ") not handled"));
   }
   return result;
 }

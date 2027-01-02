@@ -81,7 +81,7 @@ class LocalFileSystem : public FileSystem {
   //! Check if a directory exists
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr) override;
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   //! Create a directory if it does not exist
   void CreateDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr) override;
@@ -101,9 +101,9 @@ class LocalFileSystem : public FileSystem {
   void MoveFile(const std::string& source, const std::string& target,
                 optional_ptr<FileOpener> opener = nullptr) override;
   //! Check if a file exists
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener = nullptr,
-                              optional_ptr<ErrorData> error = nullptr) override;
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
 
   //! Check if path is a pipe or character device
   bool IsPipe(const std::string& filename,

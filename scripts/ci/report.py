@@ -82,9 +82,9 @@ def load_size(needs):
     return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
 
 
-def header_warnings(needs):
+def dev_output(needs, name):
     outputs = (needs or {}).get("dev", {}).get("outputs") or {}
-    return [line for line in outputs.get("precompiled_headers", "").splitlines() if line]
+    return [line for line in outputs.get(name, "").splitlines() if line]
 
 
 def size_section(size):
@@ -223,7 +223,12 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
-    headers = header_warnings(needs)
+    tidy = dev_output(needs, "clang_tidy")
+    if tidy:
+        lines += ["", "**clang-tidy on the changed lines**", "", *(f"- `{line}`" for line in tidy[:40])]
+        if len(tidy) > 40:
+            lines.append("\n... and more in the log of `build dev (linux-amd64)`")
+    headers = dev_output(needs, "precompiled_headers")
     if headers:
         lines += ["", "**Precompiled headers**", "", *(f"- {line}" for line in headers)]
     if bench:
@@ -255,6 +260,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
         "configs": {_label(k): dict(by_config[k]) for k in keys},
         "failures": failures,
         "sanitizer_signatures": {k: sorted(v) for k, v in signatures.items()},
+        "clang_tidy": tidy,
         "size": size,
         "coverage": list(coverage),
         "bench": [{"info": b["info"], "metas": b["metas"],

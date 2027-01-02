@@ -47,9 +47,9 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -155,7 +155,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       }
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
       auto login = RequireLogin();
-      login.login.process = ProcessOf(_cancel_key);
+      login.login.process = ProcessOf(_cancel_pid);
       _conn.emplace(SessionIdentity{.login = login.login,
                                     .system_user = _identity.system_user,
                                     .claims = _identity.claims,
@@ -243,11 +243,11 @@ class HttpSession final : public StreamTransport<HttpSession>,
   }
 
   // Connection::Query() captures execution exceptions into the result's
-  // ErrorData; the manual drive must do the same (table functions
-  // THROW_SQL_ERROR), preserving the typed exception so the handlers'
-  // sqlstate->ES-error mapping still works. Connection() itself can throw
-  // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
-  // as an ErrorData result too, not an escaped exception.
+  // error; the manual drive must do the same (table functions
+  // THROW_SQL_ERROR), preserving the code so the handlers' sqlstate->ES-error
+  // mapping still works. Connection() itself can throw (unknown / NOLOGIN
+  // role) -- keep it under the same guard so that surfaces as an error result
+  // too, not an escaped exception.
   template<typename Submit>
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSubmitted(
     Submit submit) {
@@ -255,7 +255,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       KickSend();
       co_return co_await Drive(submit());
     } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(irs::pg::ToSqlError(ex));
     }
   }
 
@@ -287,7 +287,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       }
       co_return result;
     } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      co_return std::make_unique<duckdb::QueryResult>(irs::pg::ToSqlError(ex));
     }
   }
 
@@ -305,7 +305,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   sdb::pg::LoginCheck RequireLogin() {
     auto login = sdb::pg::RequireLoginRole(_identity.user, DatabaseName());
     if (login.login.role == 0) {
-      THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
+      irs::ThrowSqlError(std::move(login.error));
     }
     if (login.login.role != _identity.role) {
       THROW_SQL_ERROR(
@@ -323,10 +323,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       _connection_ctx->RunFunctionInTransaction([&] {
         _connection_ctx->StartWith("role", _run_as, _connection_ctx->Role());
       });
-    } catch (const std::exception& e) {
-      if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
-        throw;
-      }
+    } catch (const irs::UndefinedObject&) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
         ERR_MSG("permission denied to set role \"", _run_as, "\""));

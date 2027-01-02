@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
@@ -53,12 +55,14 @@ class Task : public std::enable_shared_from_this<Task> {
   //! in an operator calls the InterruptState::Callback() method of a state of
   //! the InterruptMode::TASK mode.
   virtual void Deschedule() {
-    throw InternalException("Cannot deschedule task of base Task class");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot deschedule task of base Task class"));
   }
 
   //! Ensures a task is rescheduled to the correct queue
   virtual void Reschedule(std::shared_ptr<Task> self) {
-    throw InternalException("Cannot reschedule task of base Task class");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot reschedule task of base Task class"));
   }
 
   virtual std::string TaskType() const { return "UnnamedTask"; }

@@ -117,6 +117,73 @@ SELECT ts_offsets('fci_dict', 'a 1 01 b', ts_phrase('abc'::int::text));
 db error: ERROR: Could not convert string 'abc' to INT32<slt:ignore>
 
 
+# So do casts whose type has room for every text, but not every text for them.
+statement ok
+CREATE TABLE fcj (id INT PRIMARY KEY, w TEXT, b BYTEA, tags TEXT[], ts TIMESTAMP);
+
+
+statement ok
+INSERT INTO fcj VALUES (1, 'abc', '\x01', ARRAY['a', 'b'], '2024-01-01'), (2, '{bad', '\x5c785a5a', ARRAY['{a,b'], 'infinity');
+
+
+statement ok
+CREATE INDEX fcj_idx ON fcj USING inverted (id, w, b, tags, ts);
+
+
+foreach source fcj fcj_idx
+
+statement error
+SELECT id FROM ${source} WHERE w = '{bad'::json::text;
+----
+db error: ERROR: Malformed JSON at byte 4 of input: unexpected end of data.<slt:ignore>
+
+
+statement error
+SELECT id FROM ${source} WHERE w <> '{bad'::json::text;
+----
+db error: ERROR: Malformed JSON at byte 4 of input: unexpected end of data.<slt:ignore>
+
+
+statement error
+SELECT id FROM ${source} WHERE b = '\xZZ'::bytea;
+----
+db error: ERROR: invalid hexadecimal digit: "Z"<slt:ignore>
+
+
+statement error
+SELECT id FROM ${source} WHERE b IN ('\x01'::bytea, '\xZZ'::bytea);
+----
+db error: ERROR: invalid hexadecimal digit: "Z"<slt:ignore>
+
+
+statement error
+SELECT id FROM ${source} WHERE tags = '{a,b'::text[];
+----
+<REGEX>:(?s).*
+
+
+query
+SELECT id FROM ${source} WHERE w = '"abc"'::json::text OR b = '\x01'::bytea AND tags = '{a,b}'::text[];
+----
+id
+1
+
+
+endloop
+
+
+# An index compares with a day that no timestamp holds, and with one element of an array.
+query
+SELECT (SELECT count(*) FROM fcj_idx WHERE ts < '5881580-07-10'::date::timestamp) AS before, (SELECT count(*) FROM fcj_idx WHERE ts = '5881580-07-10'::date::timestamp) AS then, (SELECT count(*) FROM fcj_idx WHERE tags = 'b') AS tagged;
+----
+before	then	tagged
+1	0	1
+
+
+statement ok
+DROP TABLE fcj;
+
+
 statement ok
 DROP TABLE fci;
 

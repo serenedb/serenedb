@@ -86,8 +86,8 @@ class PgReplicationClient final : public SyncSession {
   uint64_t ReceivedLsn() const noexcept {
     return _received_lsn.load(std::memory_order_relaxed);
   }
-  uint64_t FlushedLsn() const noexcept {
-    return _flushed_lsn.load(std::memory_order_relaxed);
+  uint64_t ConfirmedLsn() const noexcept {
+    return _confirmed_lsn.load(std::memory_order_relaxed);
   }
   int64_t LastSendTime() const noexcept {
     return _last_send_time.load(std::memory_order_relaxed);
@@ -109,6 +109,7 @@ class PgReplicationClient final : public SyncSession {
   bool SyncSequential();
   bool SyncParallel(size_t workers);
   void MarkSynced(const SyncTable& table, uint64_t lsn);
+  bool ReconnectForStream();
   bool StartReplication();
   void Feeder();
   void Tick();
@@ -151,11 +152,11 @@ class PgReplicationClient final : public SyncSession {
   std::atomic<bool> _connected{false};
   std::atomic<bool> _sync_failed{false};
   std::atomic<bool> _streaming{false};
-  std::atomic<bool> _apply_idle{true};
   bool _published = false;
   bool _in_flight = false;
   std::atomic<uint64_t> _received_lsn{0};
   std::atomic<uint64_t> _flushed_lsn{0};
+  std::atomic<uint64_t> _confirmed_lsn{0};
   std::atomic<int64_t> _last_send_time{0};
   std::atomic<int64_t> _last_receipt_time{0};
   std::atomic<int64_t> _latest_end_time{0};
@@ -164,7 +165,7 @@ class PgReplicationClient final : public SyncSession {
   int64_t _next_tick = 0;
   int64_t _pinged_at = 0;
   int64_t _reported_at = 0;
-  uint64_t _reported_flush = 0;
+  uint64_t _commit_lsn = 0;
   struct Outbox {
     std::vector<PgOutputMessage> messages;
     message::Buffer copies{4 << 10, 1 << 20};
@@ -214,6 +215,13 @@ class PgReplicationClient final : public SyncSession {
     uint32_t relid = 0;
     std::vector<size_t> keys;
     std::vector<size_t> cols;
+
+    bool operator==(const StmtKey&) const = default;
+
+    template<typename H>
+    friend H AbslHashValue(H h, const StmtKey& k) {
+      return H::combine(std::move(h), StmtKeyView{k});
+    }
   };
 
   struct StmtKeyView {
@@ -244,17 +252,8 @@ class PgReplicationClient final : public SyncSession {
     }
   };
 
-  struct StmtKeyHash {
-    using is_transparent = void;
-    size_t operator()(StmtKeyView key) const { return absl::HashOf(key); }
-  };
-
-  struct StmtKeyEq {
-    using is_transparent = void;
-    bool operator()(StmtKeyView a, StmtKeyView b) const { return a == b; }
-  };
-
-  query::PreparedCache<StmtKey, StmtKeyHash, StmtKeyEq> _stmts;
+  query::PreparedCache<StmtKey, absl::TransparentHash<StmtKey, StmtKeyView>>
+    _stmts;
 };
 
 }  // namespace sdb::replication

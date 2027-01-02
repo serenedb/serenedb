@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE replays (tick INTEGER PRIMARY KEY, game UUID USING COMPRESSION dict)
+WITH (compaction_interval = 0);
+
+statement ok
+SET GLOBAL sdb_faults = 'irs::WideDictionaryOfHalves';
+
+statement count 32769
+INSERT INTO replays
+SELECT i, CASE WHEN i % 17 <> 0 THEN md5('Pudge vs Chinchopa ' || (i % 257))::UUID END
+FROM range(32769) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) replays;
+
+statement ok
+SET GLOBAL sdb_faults = '-irs::WideDictionaryOfHalves';
+
+query
+SELECT DISTINCT compression, regexp_extract(segment_info, 'wide: (\w+)', 1) AS form
+FROM pragma_storage_info('replays', include_segment_info = true)
+WHERE column_name = 'game' AND segment_type <> 'VALIDITY';
+----
+compression	form
+DICT	halves
+
+query
+SELECT count(*) AS ticks, count(DISTINCT game) AS games,
+       count(*) FILTER (WHERE game IS DISTINCT FROM
+         CASE WHEN tick % 17 <> 0 THEN md5('Pudge vs Chinchopa ' || (tick % 257))::UUID END) AS mismatches
+FROM replays;
+----
+ticks	games	mismatches
+32769	257	0
+
+query
+SELECT min(tick) AS first_tick, max(tick) AS last_tick FROM replays
+WHERE game = md5('Pudge vs Chinchopa 129')::UUID;
+----
+first_tick	last_tick
+129	32768

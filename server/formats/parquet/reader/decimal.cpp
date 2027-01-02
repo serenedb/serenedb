@@ -16,7 +16,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "parquet_types.h"
 

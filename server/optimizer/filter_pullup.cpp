@@ -16,6 +16,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -141,9 +143,9 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
       break;
     }
     default:
-      throw NotImplementedException(
-        "PullupInnerJoin for LogicalOperatorType::%s",
-        magic_enum::enum_name(op->type));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("PullupInnerJoin for LogicalOperatorType::",
+                              magic_enum::enum_name(op->type)));
   }
 
   // Convert to cross product
@@ -174,7 +176,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::FinishPullup(
   std::unique_ptr<LogicalOperator> op) {
   // unhandled type, first perform filter pushdown in its children
   for (idx_t i = 0; i < op->children.size(); i++) {
-    FilterPullup pullup;
+    FilterPullup pullup(context);
     pullup.RewriteChild(*op, i);
   }
   // now pull up any existing filters

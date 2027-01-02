@@ -16,6 +16,8 @@
 
 #include <array>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
@@ -158,9 +160,10 @@ class StreamingWindowState : public OperatorState {
         fstate =
           wexpr.WindowFunction()->GetStreamingState(client, input, wexpr);
       } else {
-        throw NotImplementedException(
-          "GetStreamingState for %s",
-          ExpressionTypeToString(expr.GetExpressionType()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("GetStreamingState for ",
+                  ExpressionTypeToString(expr.GetExpressionType())));
       }
       const auto offset = fstate->offset;
       if (offset < 0) {
@@ -384,9 +387,10 @@ void PhysicalStreamingWindow::ExecuteFunctions(
       wexpr.WindowFunction()->GetStreamingData(context, output, delayed, result,
                                                fstate);
     } else {
-      throw NotImplementedException(
-        "GetStreamingData for %s",
-        ExpressionTypeToString(expr.GetExpressionType()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("GetStreamingData for ",
+                ExpressionTypeToString(expr.GetExpressionType())));
     }
     FlatVector::SetSize(result, count_t(output.size()));
   }

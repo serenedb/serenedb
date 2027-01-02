@@ -1,0 +1,32 @@
+control substitution on
+
+system ok
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".mode duckbox" -c ".maxwidth 80" -c ".pager off" \
+    -c "SELECT repeat('Meepo', 12) AS carry, repeat('Scepter', 6) AS stash, 322 AS deaths;" \
+    -c "SELECT repeat('Meepo', 12) AS clone, repeat('Blink', 8) AS dagger,
+               repeat('Dust', 9) AS hidden, repeat('Gem', 10) AS true_sight
+        FROM range(2) AS t(i) ORDER BY i;" \
+    > "$__TEST_DIR__/inventory"
+
+query
+SELECT trim(split_part(line, '│', 2)) AS hero, length(line) AS width,
+       length(split_part(line, '│', 2)) - 2 AS first_slot,
+       length(split_part(line, '│', 3)) - 2 AS second_slot,
+       trim(split_part(line, '│', 4)) AS third_slot,
+       nullif(trim(split_part(line, '│', 5)), '') AS last_slot
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/inventory'))
+WHERE contains(line, 'carry') OR contains(line, 'clone')
+ORDER BY hero;
+----
+hero	width	first_slot	second_slot	third_slot	last_slot
+carry	80	32	32	deaths	NULL
+clone	80	26	20	…	true_sight
+
+query
+SELECT regexp_replace(trim(line), ' +', ' ', 'g') AS totals
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/inventory'))
+WHERE contains(line, 'columns');
+----
+totals
+2 rows 4 columns (3 shown)

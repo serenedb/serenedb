@@ -1,0 +1,53 @@
+control substitution on
+
+statement count 5
+COPY (
+    SELECT hero, {'rank': tier, 'blink': online, 'kda': rating} AS stats
+    FROM (VALUES
+        ('Pudge', 322, true, 3.25::DOUBLE),
+        ('Chinchopa', 42, false, 5.5),
+        ('Rubick', -7, true, -1.5),
+        ('Riki', NULL, NULL, NULL),
+        ('Sniper', 2, false, 0.0)
+    ) AS draft(hero, tier, online, rating)
+) TO '${__TEST_DIR__}/party.ndjson' (FORMAT json);
+
+statement ok
+SET disabled_optimizers = 'in_clause';
+
+query
+SELECT hero, stats.rank AS rank, stats.kda AS kda
+FROM read_ndjson('${__TEST_DIR__}/party.ndjson',
+    columns = {hero: 'VARCHAR', stats: 'STRUCT(rank SMALLINT, blink BOOLEAN, kda DOUBLE)'})
+WHERE stats.rank IN (322, -7, 42, NULL)
+  AND stats.blink IN (true, NULL)
+  AND stats.kda IN (3.25, 0.0, -1.5)
+ORDER BY hero;
+----
+hero	rank	kda
+Pudge	322	3.25
+Rubick	-7	-1.5
+
+query
+SELECT hero, stats.rank AS rank
+FROM read_ndjson('${__TEST_DIR__}/party.ndjson',
+    columns = {hero: 'VARCHAR', stats: 'STRUCT(rank SMALLINT, blink BOOLEAN, kda DOUBLE)'})
+WHERE stats.rank NOT IN (-7, 42, 322) AND stats.blink = false
+ORDER BY hero;
+----
+hero	rank
+Sniper	2
+
+statement ok
+RESET disabled_optimizers;
+
+query
+SELECT hero, stats->>'rank' AS rank
+FROM read_ndjson('${__TEST_DIR__}/party.ndjson', columns = {hero: 'VARCHAR', stats: 'JSON'})
+WHERE stats->>'rank' IN ('42', '-7', '322', 'recalibrating', '0')
+  AND stats->>'blink' = 'true'
+ORDER BY hero;
+----
+hero	rank
+Pudge	322
+Rubick	-7

@@ -1,0 +1,40 @@
+control substitution on
+
+# an argument that is just NULL has no type of its own
+foreach type VARCHAR BLOB INTEGER BIGINT HUGEINT DOUBLE DATE TIMESTAMP TIMESTAMPTZ DECIMAL(9,2) VARCHAR[] BOOLEAN
+
+statement ok
+CREATE OR REPLACE TABLE amn_t AS SELECT i AS g, NULL::${type} AS v FROM range(3) t(i);
+
+foreach function arg_min arg_max arg_min_null arg_max_null min_by max_by
+
+query
+SELECT ${function}(NULL, v) IS NULL AS a, ${function}(v, NULL) IS NULL AS b, ${function}(NULL, NULL) IS NULL AS c FROM amn_t;
+----
+a	b	c
+t	t	t
+
+query
+SELECT count(*) AS n FROM (SELECT g, ${function}(NULL, v) AS a, ${function}(v, NULL) AS b FROM amn_t GROUP BY g) q WHERE a IS NULL AND b IS NULL;
+----
+n
+3
+
+query
+SELECT count(*) AS n FROM (SELECT ${function}(NULL, v) OVER (ORDER BY g) AS a, ${function}(v, NULL) OVER (ORDER BY g) AS b FROM amn_t) q WHERE a IS NULL AND b IS NULL;
+----
+n
+3
+
+endloop
+
+endloop
+
+statement ok
+CREATE TABLE amn_v AS SELECT * FROM (VALUES (1, 'b', 2.5), (2, 'a', 1.5)) t(i, x, f);
+
+query
+SELECT arg_max(x, NULL) AS a, arg_max(NULL, x) AS b, arg_max(x, f) AS c, arg_max_null(x, f) AS d FROM amn_v;
+----
+a	b	c	d
+NULL	NULL	b	b

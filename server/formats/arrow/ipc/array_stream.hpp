@@ -13,18 +13,17 @@
 
 #include <functional>
 
-#include "iresearch/utils/error/data.hpp"
-#include "server/formats/arrow/ipc/base_stream_reader.hpp"
+#include "server/formats/arrow/ipc/file_stream_reader.hpp"
 
 namespace duckdb::ext_arrow {
 
 //! Exposes an IPC reader as an Arrow C stream
 class IpcArrayStream {
  public:
-  explicit IpcArrayStream(std::unique_ptr<IPCStreamReader> reader);
+  explicit IpcArrayStream(std::unique_ptr<IPCFileStreamReader> reader);
   //! Streams from a reader that the caller keeps alive for longer than the
   //! stream; next, if given, makes the batches instead of the reader
-  explicit IpcArrayStream(IPCStreamReader& borrowed_reader,
+  explicit IpcArrayStream(IPCFileStreamReader& borrowed_reader,
                           std::function<void(ArrowArray*)> next = nullptr)
     : reader(&borrowed_reader), next(std::move(next)) {}
 
@@ -37,13 +36,13 @@ class IpcArrayStream {
       func();
       return 0;
     } catch (std::exception& e) {
-      last_msg = ErrorData(e).RawMessage();
+      last_msg = e.what();
       return EIO;
     }
   }
 
-  std::unique_ptr<IPCStreamReader> owned_reader;
-  IPCStreamReader* reader;
+  std::unique_ptr<IPCFileStreamReader> owned_reader;
+  IPCFileStreamReader* reader;
   std::function<void(ArrowArray*)> next;
   std::string last_msg;
 };

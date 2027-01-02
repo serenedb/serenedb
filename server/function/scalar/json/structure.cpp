@@ -16,6 +16,8 @@
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/formats/json/reader_options.hpp"
 #include "server/function/scalar/json/executors.hpp"
@@ -482,7 +484,9 @@ static double CalculateTypeSimilarity(const LogicalType& merged,
       const auto& merged_child_types = StructType::GetChildTypes(merged);
       const auto& type_child_types = StructType::GetChildTypes(type);
 
-      identifier_map_t<const LogicalType*> merged_child_types_map;
+      irs::containers::FlatHashMap<std::string_view, const LogicalType*>
+        merged_child_types_map;
+      merged_child_types_map.reserve(merged_child_types.size());
       for (const auto& merged_child : merged_child_types) {
         merged_child_types_map.emplace(merged_child.first,
                                        &merged_child.second);

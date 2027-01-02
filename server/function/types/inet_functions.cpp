@@ -23,7 +23,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -32,6 +33,7 @@
 #include "iresearch/vector/executor/generic.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
 #include "server/function/scalar_function.hpp"
@@ -190,6 +192,7 @@ static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
   INET_T::STRUCT_STATE state;
   state.PrepareVector(source);
   auto result_data = FlatVector::GetDataMutable<string_t>(result);
+  auto& allocator = StringVector::GetStringAllocator(result);
   for (idx_t i = 0; i < count; i++) {
     auto idx = state.main_data.sel->get_index(i);
     if (!state.main_data.validity.RowIsValid(idx)) {
@@ -202,16 +205,18 @@ static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
       continue;
     }
     const auto inet = AddressOf(input);
-    char buffer[INET_MAX_LENGTH + 2];
-    auto text = JSON ? buffer + 1 : buffer;
-    size_t written =
-      WITH_MASK ? cidr_to_string(inet, text) : ipaddress_to_string(inet, text);
-    if constexpr (JSON) {
-      buffer[0] = '"';
-      buffer[written + 1] = '"';
-      written += 2;
-    }
-    result_data[i] = StringVector::AddString(result, buffer, written);
+    result_data[i] = StringVector::WriteToHeap(
+      allocator, INET_MAX_LENGTH + 2, [&](char* buffer) {
+        auto text = JSON ? buffer + 1 : buffer;
+        size_t written = WITH_MASK ? cidr_to_string(inet, text)
+                                   : ipaddress_to_string(inet, text);
+        if constexpr (JSON) {
+          buffer[0] = '"';
+          buffer[written + 1] = '"';
+          written += 2;
+        }
+        return written;
+      });
   }
   return true;
 }
@@ -263,10 +268,9 @@ static bool TextToInet(Vector& text, idx_t count,
     const auto inet = CIDR ? cidr_from_string(input.AsView())
                            : ipaddress_from_string(input.AsView());
     if (!inet) {
-      HandleCastError::AssignError(
-        absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet",
-                     ": \"", input.AsView(), "\""),
-        parameters);
+      const auto error =
+        irs::pg::InvalidSyntax(CIDR ? "cidr" : "inet", input.AsView());
+      HandleCastError::AssignError(error.errmsg, parameters, error.errcode);
       out.SetNull(row);
       success = false;
       continue;
@@ -275,10 +279,12 @@ static bool TextToInet(Vector& text, idx_t count,
       const auto message =
         absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
       if (!parameters.error_message) {
-        throw Exception({{"detail", "Value has bits set to right of mask."}},
-                        ExceptionType::CONVERSION, message);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG(message),
+                        ERR_DETAIL("Value has bits set to right of mask."));
       }
-      HandleCastError::AssignError(message, parameters);
+      HandleCastError::AssignError(message, parameters,
+                                   ERRCODE_INVALID_TEXT_REPRESENTATION);
       out.SetNull(row);
       success = false;
       continue;
@@ -320,23 +326,13 @@ struct StructToInetLocalState : public FunctionLocalState {
   std::unique_ptr<FunctionLocalState> to_text;
 };
 
-static std::unique_ptr<FunctionLocalState> InitChildCastLocalState(
-  CastLocalStateParameters& parameters, const BoundCastInfo& cast) {
-  if (!cast.HasFunction() || !cast.HasInitLocalState()) {
-    return nullptr;
-  }
-  CastLocalStateParameters child_parameters(parameters, cast.GetCastData());
-  return cast.InitLocalState(child_parameters);
-}
-
 static std::unique_ptr<FunctionLocalState> InitStructToInetLocalState(
   CastLocalStateParameters& parameters) {
   auto& cast_data = downCast<StructToInetCastData>(*parameters.cast_data);
   auto result = std::make_unique<StructToInetLocalState>();
-  result->to_fields = InitChildCastLocalState(parameters, cast_data.to_fields);
-  result->to_variant =
-    InitChildCastLocalState(parameters, cast_data.to_variant);
-  result->to_text = InitChildCastLocalState(parameters, cast_data.to_text);
+  result->to_fields = cast_data.to_fields.InitChildState(parameters);
+  result->to_variant = cast_data.to_variant.InitChildState(parameters);
+  result->to_text = cast_data.to_text.InitChildState(parameters);
   return std::move(result);
 }
 
@@ -400,7 +396,7 @@ static bool FieldsToInet(const StructToInetCastData& cast_data,
     if (reason) {
       HandleCastError::AssignError(
         absl::StrCat("Invalid ", CIDR ? "CIDR" : "INET", " value: ", reason),
-        parameters);
+        parameters, ERRCODE_INVALID_PARAMETER_VALUE);
       out.SetNull(row);
       success = false;
       continue;
@@ -521,16 +517,17 @@ static BoundCastInfo BindStructToInetCast(BindCastInput& input,
 
 static void HostFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
+  auto& allocator = StringVector::GetStringAllocator(result);
   GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
       input.c_val = FullMask(input.a_val);
-      char buffer[INET_MAX_LENGTH + 1];
-      const auto size = ipaddress_to_string(AddressOf(input), buffer);
-      if (size == 0) {
-        throw InvalidInputException("Invalid IP address type");
-      }
-      return StringVector::AddString(result, buffer, size);
+      return StringVector::WriteToHeap(
+        allocator, INET_MAX_LENGTH + 1, [&](char* buffer) {
+          const auto size = ipaddress_to_string(AddressOf(input), buffer);
+          SDB_ENSURE(size != 0, "Invalid IP address type");
+          return size;
+        });
     });
 }
 
@@ -541,7 +538,8 @@ static PrimitiveType<uint8_t> FamilyOf(INET_T input) {
     case INET_IP_ADDRESS_V6:
       return 6;
     default:
-      throw InvalidInputException("Invalid IP address type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid IP address type"));
   }
 }
 
@@ -589,8 +587,9 @@ static INET_T AddImplementation(const INET_T& lhs, const hugeint_t& rhs) {
   if (lhs.a_val == INET_IP_ADDRESS_V4) {
     // Check if overflow ipv4
     if (address_out > uhugeint_t(0xffffffff)) {
-      throw OutOfRangeException(
-        "Cannot add to IPv4 Address: result out of range");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Cannot add to IPv4 Address: result out of range"));
     }
   }
 
@@ -646,8 +645,9 @@ static INET_T BitwiseNot(INET_T input) {
 template<bool IS_AND>
 static INET_T BitwiseBinary(INET_T lhs, INET_T rhs) {
   if (lhs.a_val != rhs.a_val) {
-    throw InvalidInputException("cannot %s inet values of different sizes",
-                                IS_AND ? "AND" : "OR");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot ", IS_AND ? "AND" : "OR",
+                            " inet values of different sizes"));
   }
   const auto left = AddressOf(lhs).address;
   const auto right = AddressOf(rhs).address;
@@ -666,7 +666,8 @@ static INET_T SetMasklen(INET_T input, PrimitiveType<int32_t> length) {
   const int32_t full = FullMask(input.a_val);
   const int32_t bits = length.val == -1 ? full : length.val;
   if (bits < 0 || bits > full) {
-    throw InvalidInputException("invalid mask length: %d", bits);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid mask length: ", bits));
   }
   input.c_val = static_cast<uint16_t>(bits);
   return CIDR ? NetworkOf(input) : input;
@@ -678,8 +679,8 @@ static PrimitiveType<bool> SameFamily(INET_T lhs, INET_T rhs) {
 
 static INET_T Merge(INET_T lhs, INET_T rhs) {
   if (lhs.a_val != rhs.a_val) {
-    throw InvalidInputException(
-      "cannot merge addresses from different families");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot merge addresses from different families"));
   }
   const auto differ = uhugeint_t(lhs.b_val ^ rhs.b_val);
   idx_t common;
@@ -697,14 +698,15 @@ static INET_T Merge(INET_T lhs, INET_T rhs) {
 
 static PrimitiveType<int64_t> Difference(INET_T lhs, INET_T rhs) {
   if (lhs.a_val != rhs.a_val) {
-    throw InvalidInputException(
-      "cannot subtract inet values of different sizes");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("cannot subtract inet values of different sizes"));
   }
   const auto difference = AddressOf(lhs).address - AddressOf(rhs).address;
   const auto lower = static_cast<int64_t>(difference.lower);
   if (difference.upper !=
       (lower < 0 ? std::numeric_limits<uint64_t>::max() : 0)) {
-    throw OutOfRangeException("result is out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("result is out of range"));
   }
   return lower;
 }
@@ -788,14 +790,15 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits,
 template<bool CIDR>
 static void AbbrevFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
+  auto& allocator = StringVector::GetStringAllocator(result);
   GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
       const auto inet = AddressOf(input);
       if constexpr (!CIDR) {
-        char buffer[INET_MAX_LENGTH + 1];
-        return StringVector::AddString(result, buffer,
-                                       ipaddress_to_string(inet, buffer));
+        return StringVector::WriteToHeap(
+          allocator, INET_MAX_LENGTH + 1,
+          [&](char* buffer) { return ipaddress_to_string(inet, buffer); });
       } else {
         uint8_t bytes[16] = {};
         for (idx_t i = 0; i < 8; i++) {

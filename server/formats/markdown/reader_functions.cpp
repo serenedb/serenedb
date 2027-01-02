@@ -19,8 +19,9 @@
 #include <optional>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/execution/progress_data.hpp"
@@ -118,13 +119,13 @@ static void WriteTags(Vector& result, idx_t row, std::string_view content) {
 
 static void HandleUnreadableFile(
   ClientContext& context, const MarkdownReader::MarkdownReadOptions& options,
-  const std::string& file_path, const std::exception& e) {
-  const ErrorData error(e);
+  const std::string& file_path, const irs::SqlError& e) {
   if (!options.ignore_errors) {
-    error.Throw(absl::StrCat("Error reading Markdown file ", file_path, ": "));
+    irs::pg::ThrowWithContext(
+      absl::StrCat("Error reading Markdown file ", file_path), e);
   }
-  context.WarnUser(absl::StrCat(
-    "Skipped ", file_path, ", it could not be read: ", error.RawMessage()));
+  context.WarnUser(absl::StrCat("Skipped ", file_path,
+                                ", it could not be read: ", e.Message()));
 }
 
 static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
@@ -161,7 +162,8 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
     } else if (key == "max_depth") {
       options.max_depth = IntegerValue::Get(kv.second);
       if (options.max_depth < 1 || options.max_depth > 6) {
-        throw InvalidInputException("max_depth must be between 1 and 6");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("max_depth must be between 1 and 6"));
       }
     } else if (key == "max_content_length") {
       options.max_content_length = UBigIntValue::Get(kv.second);
@@ -187,15 +189,15 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
         } else if (tok == "tags") {
           options.extract_tags = true;
         } else {
-          throw InvalidInputException(
-            "Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
-            "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
-            tok);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Unknown extract_extensions feature: '", tok,
+                                  "'. Known: 'obsidian' (flavor expanding to "
+                                  "wikilinks+tags), 'wikilinks', 'tags'."));
         }
       }
     } else {
-      throw InvalidInputException("Unknown parameter for read_markdown: %s",
-                                  key);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("Unknown parameter for read_markdown: ", key));
     }
   }
 }
@@ -308,26 +310,14 @@ static void MarkdownSchema(MarkdownReadKind kind,
         return_types.emplace_back(markdown_writer::StatsType());
       }
       break;
-    case MarkdownReadKind::BLOCKS:
-      // Uses md_block shape: kind, element_type, content, level, encoding,
-      // attributes, element_order
-      names.emplace_back("kind");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("element_type");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("content");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("level");
-      return_types.emplace_back(LogicalTypeId::INTEGER);
-      names.emplace_back("encoding");
-      return_types.emplace_back(LogicalTypeId::VARCHAR);
-      names.emplace_back("attributes");
-      return_types.emplace_back(
-        LogicalType::MAP(LogicalType(LogicalTypeId::VARCHAR),
-                         LogicalType(LogicalTypeId::VARCHAR)));
-      names.emplace_back("element_order");
-      return_types.emplace_back(LogicalTypeId::INTEGER);
+    case MarkdownReadKind::BLOCKS: {
+      const auto block = MarkdownTypes::MdBlockType();
+      for (const auto& [name, type] : StructType::GetChildTypes(block)) {
+        names.push_back(name);
+        return_types.push_back(type);
+      }
       break;
+    }
   }
   AddTrailingColumns(options, return_types, names);
 }
@@ -451,7 +441,7 @@ static void LoadMarkdownFile(ClientContext& context,
         state.rows = state.blocks.size();
         break;
     }
-  } catch (const std::exception& e) {
+  } catch (const irs::SqlError& e) {
     HandleUnreadableFile(context, options, file_path, e);
     state.rows = 0;
   }
@@ -465,6 +455,28 @@ static void WriteFilePath(Vector& target, idx_t output_idx,
   }
   auto paths = FlatVector::GetDataMutable<string_t>(target);
   paths[output_idx] = paths[output_idx - 1];
+}
+
+template<typename Next>
+static void WriteTrailingColumns(const MarkdownFileBindData& bind,
+                                 const Next& next, std::string_view content,
+                                 idx_t output_idx) {
+  const auto& options = bind.options;
+  if (options.include_filepath) {
+    if (auto target = next()) {
+      WriteFilePath(*target, output_idx, bind.file);
+    }
+  }
+  if (options.extract_wikilinks) {
+    if (auto target = next()) {
+      WriteWikilinks(*target, output_idx, content);
+    }
+  }
+  if (options.extract_tags) {
+    if (auto target = next()) {
+      WriteTags(*target, output_idx, content);
+    }
+  }
 }
 
 static void WriteDocumentRow(const MarkdownFileBindData& bind,
@@ -494,21 +506,7 @@ static void WriteDocumentRow(const MarkdownFileBindData& bind,
                                   markdown_utils::CalculateStats(content));
     }
   }
-  if (options.include_filepath) {
-    if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
-    }
-  }
-  if (options.extract_wikilinks) {
-    if (auto target = next()) {
-      WriteWikilinks(*target, output_idx, content);
-    }
-  }
-  if (options.extract_tags) {
-    if (auto target = next()) {
-      WriteTags(*target, output_idx, content);
-    }
-  }
+  WriteTrailingColumns(bind, next, content, output_idx);
 }
 
 static void WriteSectionRow(const MarkdownFileBindData& bind,
@@ -562,21 +560,7 @@ static void WriteSectionRow(const MarkdownFileBindData& bind,
         *target, output_idx, markdown_utils::CalculateStats(section.content));
     }
   }
-  if (options.include_filepath) {
-    if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
-    }
-  }
-  if (options.extract_wikilinks) {
-    if (auto target = next()) {
-      WriteWikilinks(*target, output_idx, section.content);
-    }
-  }
-  if (options.extract_tags) {
-    if (auto target = next()) {
-      WriteTags(*target, output_idx, section.content);
-    }
-  }
+  WriteTrailingColumns(bind, next, section.content, output_idx);
 }
 
 static void WriteBlockRow(const MarkdownFileBindData& bind,
@@ -584,7 +568,6 @@ static void WriteBlockRow(const MarkdownFileBindData& bind,
                           const std::vector<bool>& writing,
                           const markdown_utils::MarkdownBlock& block,
                           DataChunk& output, idx_t output_idx) {
-  const auto& options = bind.options;
   idx_t column_idx = 0;
   auto next = [&] { return Projected(state, writing, output, column_idx++); };
   for (idx_t field = 0; field <= MdBlockVocabulary::ELEMENT_ORDER_IDX;
@@ -593,21 +576,7 @@ static void WriteBlockRow(const MarkdownFileBindData& bind,
       markdown_writer::WriteBlockField(*target, output_idx, block, field);
     }
   }
-  if (options.include_filepath) {
-    if (auto target = next()) {
-      WriteFilePath(*target, output_idx, bind.file);
-    }
-  }
-  if (options.extract_wikilinks) {
-    if (auto target = next()) {
-      WriteWikilinks(*target, output_idx, block.content);
-    }
-  }
-  if (options.extract_tags) {
-    if (auto target = next()) {
-      WriteTags(*target, output_idx, block.content);
-    }
-  }
+  WriteTrailingColumns(bind, next, block.content, output_idx);
 }
 
 template<MarkdownReadKind KIND>
@@ -778,7 +747,7 @@ static TableFunction MarkdownKindFunction(
         auto& fs = FileSystem::GetFileSystem(context);
         size = NumericCast<idx_t>(fs.GetFileSize(
           *fs.OpenFile(bind.file_info, FileFlags::FILE_FLAGS_READ)));
-      } catch (std::exception&) {
+      } catch (const irs::SqlError&) {
         return std::make_unique<NodeStatistics>(1);
       }
     }
@@ -826,7 +795,8 @@ static TableFunction MarkdownFileFunction(MarkdownReadKind kind) {
       return MarkdownKindFunction<MarkdownReadKind::BLOCKS>(
         "read_single_markdown_blocks_file", {});
   }
-  throw InternalException("unknown Markdown read kind");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("unknown Markdown read kind"));
 }
 
 template<MarkdownReadKind KIND>
@@ -850,13 +820,12 @@ static void ParseMarkdownFilename(ClientContext& context,
     ->ParseOption(it->first, it->second, file_options, context);
   if (file_options.filename_column !=
       MultiFileOptions::DEFAULT_FILENAME_COLUMN) {
-    throw BinderException(
-      "The Markdown readers name the file column \"filename\": FILENAME takes "
-      "a boolean");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The Markdown readers name the file column "
+                            "\"filename\": FILENAME takes a boolean"));
   }
   named_parameters.erase(it);
-  named_parameters[Identifier("include_filepath")] =
-    Value::BOOLEAN(file_options.filename);
+  named_parameters["include_filepath"] = Value::BOOLEAN(file_options.filename);
 }
 
 template<MarkdownReadKind KIND>
@@ -897,7 +866,7 @@ static std::unique_ptr<FunctionData> MarkdownBind(
       }
     }
     if (options.section_filter.empty() && !fragment.empty()) {
-      named_parameters[Identifier("section_filter")] = Value(fragment);
+      named_parameters["section_filter"] = Value(fragment);
     }
   }
 

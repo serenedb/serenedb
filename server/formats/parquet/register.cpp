@@ -31,13 +31,14 @@
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -144,10 +145,6 @@ ParquetWriteLocalState::ParquetWriteLocalState(
   buffer.InitializeAppend(append_state);
 }
 
-constexpr std::initializer_list<BlockCodec> PARQUET_BLOCK_CODECS = {
-  BlockCodec::SNAPPY, BlockCodec::GZIP, BlockCodec::ZSTD, BlockCodec::BROTLI,
-  BlockCodec::LZ4};
-
 static void ParquetListCopyOptions(ClientContext& context,
                                    CopyOptionsInput& input) {
   auto& copy_options = input.options;
@@ -206,7 +203,8 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
   D_ASSERT(names.size() == sql_types.size());
   auto bind_data = std::make_unique<ParquetWriteBindData>();
   const auto compression = ParseCompressionOptions(
-    input.info.options, PARQUET_BLOCK_CODECS, BlockCodec::ZSTD, "Parquet");
+    input.info.options, ParquetScanFunction::BLOCK_CODECS, BlockCodec::ZSTD,
+    "Parquet");
   bind_data->codec = compression.block
                        ? ParquetCompressionCodec(*compression.block)
                        : duckdb_parquet::CompressionCodec::UNCOMPRESSED;
@@ -216,23 +214,20 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
     bind_data->compression_level = BlockCompressor::DEFAULT_LEVEL;
   }
   for (auto& [option_name, option_values] : input.info.options) {
-    if (option_values.size() != 1) {
-      // All parquet write options require exactly one argument
-      throw BinderException(
-        "%s requires exactly one argument",
-        absl::AsciiStrToUpper(option_name.GetIdentifierName()));
-    }
+    // All parquet write options require exactly one argument
+    const auto& value = SingleCopyOption(option_values, option_name);
     if (option_name == "compression" || option_name == "codec" ||
         option_name == "compression_level") {
       continue;
     }
     if (option_name == "field_ids") {
-      bind_data->field_ids = FieldID::Parse(option_values[0], names, sql_types);
+      bind_data->field_ids = FieldID::Parse(value, names, sql_types);
     } else if (option_name == "shredding") {
-      if (option_values[0].type().id() == LogicalTypeId::VARCHAR &&
-          absl::EqualsIgnoreCase(StringValue::Get(option_values[0]), "auto")) {
-        throw NotImplementedException(
-          "The 'auto' option is not yet implemented for 'shredding'");
+      if (value.type().id() == LogicalTypeId::VARCHAR &&
+          absl::EqualsIgnoreCase(StringValue::Get(value), "auto")) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("The 'auto' option is not yet implemented for 'shredding'"));
       } else {
         std::vector<Identifier> variant_names;
         for (idx_t col_idx = 0; col_idx < names.size(); col_idx++) {
@@ -240,16 +235,14 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
             variant_names.push_back(names[col_idx]);
           }
         }
-        auto& shredding_types_value = option_values[0];
-        if (shredding_types_value.type().id() != LogicalTypeId::STRUCT) {
-          throw BinderException(
-            "SHREDDING value should be a STRUCT of column names to types, i.e: "
-            "{col1: "
-            "'INTEGER[]', col2: 'BOOLEAN'}");
+        if (value.type().id() != LogicalTypeId::STRUCT) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG("SHREDDING value should be a STRUCT of column names to "
+                    "types, i.e: {col1: 'INTEGER[]', col2: 'BOOLEAN'}"));
         }
-        const auto& struct_type = shredding_types_value.type();
-        const auto& struct_children =
-          StructValue::GetChildren(shredding_types_value);
+        const auto& struct_type = value.type();
+        const auto& struct_children = StructValue::GetChildren(value);
         D_ASSERT(StructType::GetChildTypes(struct_type).size() ==
                  struct_children.size());
         for (idx_t i = 0; i < struct_children.size(); i++) {
@@ -261,21 +254,22 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
                 return !name.GetIdentifierName().empty();
               });
             if (first_named == variant_names.end()) {
-              throw BinderException(
-                "VARIANT by name %s specified in SHREDDING not found. There "
-                "are "
-                "no VARIANT columns present.",
-                col_name);
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                              ERR_MSG("VARIANT by name ",
+                                      SQLQuotedIdentifier::ToString(col_name),
+                                      " specified in SHREDDING not found. "
+                                      "There are no VARIANT columns present."));
             }
-            throw BinderException(
-              "VARIANT by name %s specified in SHREDDING not found. Consider "
-              "using "
-              "WRITE_PARTITION_COLUMNS if this "
-              "column is a partition column. Available names of VARIANT "
-              "columns: [%s]",
-              col_name,
-              absl::StrJoin(first_named, variant_names.end(), ", ",
-                            IdentifierNameFormatter()));
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+              ERR_MSG("VARIANT by name ",
+                      SQLQuotedIdentifier::ToString(col_name),
+                      " specified in SHREDDING not found. Consider using "
+                      "WRITE_PARTITION_COLUMNS if this column is a partition "
+                      "column. Available names of VARIANT columns: [",
+                      absl::StrJoin(first_named, variant_names.end(), ", ",
+                                    IdentifierNameFormatter()),
+                      "]"));
           }
           bind_data->shredding_types.AddChild(
             variant_names[found.position],
@@ -284,62 +278,66 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       }
     } else if (option_name == "kv_metadata") {
       bind_data->kv_metadata =
-        CopyOptionKeyValues(option_values[0], "kv_metadata argument", false);
+        CopyOptionKeyValues(value, "kv_metadata argument", false);
     } else if (option_name == "encryption_config") {
       bind_data->encryption_config =
-        ParquetEncryptionConfig::Create(context, option_values[0]);
+        ParquetEncryptionConfig::Create(context, value);
     } else if (option_name == "row_group_size" ||
                option_name == "row_group_size_bytes" ||
                option_name == "row_groups_per_file") {
       // deprecated, ignore setting
     } else if (option_name == "dictionary_size_limit") {
-      auto val = option_values[0].GetValue<int64_t>();
+      auto val = value.GetValue<int64_t>();
       if (val < 0) {
-        throw BinderException(
-          "dictionary_size_limit must be greater than 0 or 0 to disable");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "dictionary_size_limit must be greater than 0 or 0 to disable"));
       }
       bind_data->dictionary_size_limit = val;
     } else if (option_name == "string_dictionary_page_size_limit") {
-      auto val = option_values[0].GetValue<uint64_t>();
+      auto val = value.GetValue<uint64_t>();
       if (val > PrimitiveColumnWriter::MAX_UNCOMPRESSED_DICT_PAGE_SIZE ||
           val == 0) {
-        throw BinderException(
-          "string_dictionary_page_size_limit cannot be 0 and must be less than "
-          "or equal to %llu",
-          PrimitiveColumnWriter::MAX_UNCOMPRESSED_DICT_PAGE_SIZE);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("string_dictionary_page_size_limit cannot be 0 and must be "
+                  "less than or equal to ",
+                  PrimitiveColumnWriter::MAX_UNCOMPRESSED_DICT_PAGE_SIZE));
       }
       bind_data->string_dictionary_page_size_limit = val;
     } else if (option_name == "data_page_size_limit") {
-      auto val = option_values[0].GetValue<uint64_t>();
+      auto val = value.GetValue<uint64_t>();
       if (val > PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE || val == 0) {
-        throw BinderException(
-          "data_page_size_limit cannot be 0 and must be less than or equal to "
-          "%llu",
-          PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("data_page_size_limit cannot be 0 and must be less than or "
+                  "equal to ",
+                  PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE));
       }
       bind_data->data_page_size_limit = val;
     } else if (option_name == "write_bloom_filter") {
-      bind_data->enable_bloom_filters =
-        CopyOptionBool(option_values, option_name);
+      bind_data->enable_bloom_filters = CopyOptionBool(value, option_name);
     } else if (option_name == "bloom_filter_false_positive_ratio") {
-      auto val = option_values[0].GetValue<double>();
+      auto val = value.GetValue<double>();
       if (!(val > 0 && val <= 1)) {
-        throw BinderException(
-          "bloom_filter_false_positive_ratio must be greater than 0 and at "
-          "most 1");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("bloom_filter_false_positive_ratio must be "
+                                "greater than 0 and at most 1"));
       }
       bind_data->bloom_filter_false_positive_ratio = val;
     } else if (option_name == "parquet_version") {
-      const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
+      const auto roption = absl::AsciiStrToUpper(value.ToString());
       if (roption == "V1") {
         bind_data->parquet_version = ParquetVersion::V1;
       } else if (roption == "V2") {
         bind_data->parquet_version = ParquetVersion::V2;
       } else {
-        throw InvalidInputException("Expected parquet_version 'V1' or 'V2'");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Expected parquet_version 'V1' or 'V2'"));
       }
     } else if (option_name == "geoparquet_version") {
-      const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
+      const auto roption = absl::AsciiStrToUpper(value.ToString());
       if (roption == "NONE") {
         bind_data->geoparquet_version = GeoParquetVersion::NONE;
       } else if (roption == "V1") {
@@ -349,23 +347,26 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       } else if (roption == "BOTH") {
         bind_data->geoparquet_version = GeoParquetVersion::BOTH;
       } else {
-        throw InvalidInputException(
-          "Expected geoparquet_version 'NONE', 'V1', 'V2' or 'BOTH'");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Expected geoparquet_version 'NONE', 'V1', 'V2' or 'BOTH'"));
       }
     } else if (option_name == "write_timestamp_as_int96") {
-      bind_data->write_timestamp_as_int96 =
-        CopyOptionBool(option_values, option_name);
+      bind_data->write_timestamp_as_int96 = CopyOptionBool(value, option_name);
     } else if (option_name == "timestamp_is_adjusted_to_utc") {
       const auto adjusted = magic_enum::enum_cast<TimeStampIsAdjustedToUTC>(
-        option_values[0].ToString(), magic_enum::case_insensitive);
+        value.ToString(), magic_enum::case_insensitive);
       if (!adjusted) {
-        throw InvalidInputException(
-          "Expected timestamp_is_adjusted_to_utc 'AUTO', 'TRUE' or 'FALSE'");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(
+            "Expected timestamp_is_adjusted_to_utc 'AUTO', 'TRUE' or 'FALSE'"));
       }
       bind_data->timestamp_is_adjusted_to_utc = *adjusted;
     } else {
-      throw InternalException("Unrecognized option for PARQUET: %s",
-                              option_name.c_str());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized option for PARQUET: ",
+                              option_name.GetIdentifierName()));
     }
   }
 
@@ -559,22 +560,6 @@ std::optional<LogicalType> ParquetWrittenType(ClientContext&,
 
 }  // namespace
 
-//! Bind a COPY ... FROM a parquet file - the reader is the same one
-//! read_parquet is built on
-static std::unique_ptr<FunctionData> ParquetCopyFromBind(
-  ClientContext& context, CopyFromFunctionBindInput& input,
-  std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
-  auto info = input.info.Copy();
-  TakeBlockCompressionOptions(info->options, PARQUET_BLOCK_CODECS, "Parquet");
-  CopyFromFunctionBindInput read_input{*info, input.tf, input.relation,
-                                       input.binder};
-  return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
-    context, read_input, expected_names, expected_types,
-    ParquetScanFunction::GetSingleFileFunction(),
-    ParquetScanFunction::GetMultiFileSettings());
-}
-
 void RegisterParquet(BuiltinFunctions& loader) {
   auto scan_fun = MultiFileReader::CreateFunctionSet(
     ParquetScanFunction::GetMultiFileFunction("read_parquet"));
@@ -610,7 +595,9 @@ void RegisterParquet(BuiltinFunctions& loader) {
   function.copy_to_finalize = ParquetWriteFinalize;
   function.execution_mode = CopyFunction::ParallelUnlessOrdered;
   function.initialize_operator = ParquetWriteInitializeOperator;
-  function.copy_from_bind = ParquetCopyFromBind;
+  // the reader is the same one read_parquet is built on
+  function.copy_from_bind =
+    TableFunctionMultiFileWrapper::MultiFileBindCopyFormat<ParquetScanFunction>;
   function.copy_from_function = *scan_fun.functions[0];
 
   function.prepare_batch = ParquetWritePrepareBatch;

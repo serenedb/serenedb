@@ -21,6 +21,7 @@
 #include "server/function/aggregate/aggregate_runs.hpp"
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 #include "iresearch/vector/flat.hpp"
@@ -45,27 +46,25 @@ void AggregateRuns::Update(const BoundAggregateFunction& function,
 
 void AggregateRuns::Update(const BoundAggregateFunction& function,
                            DataChunk& arguments, AggregateInputData& input) {
-  const auto count = std::exchange(runs, 0);
-  if (count == 1) {
-    Update(function, arguments, input, states[0]);
-    return;
-  }
-  const auto rows = arguments.size();
-  starts[count] = UnsafeNumericCast<sel_t>(rows);
+  const std::span added{runs.data(), std::exchange(size, 0)};
+  const auto count = arguments.size();
   if (const auto update = function.GetStateClusterUpdateCallback()) {
-    ClusteredAggr clustered;
-    clustering.BuildRuns(clustered, starts.data(), count, states.data(), 0);
+    const ClusteredAggr clustered{added, clustering};
     update(arguments.data.data(), input, arguments.ColumnCount(), clustered,
-           rows);
+           count);
     return;
   }
-  auto* const pointers = FlatVector::GetDataMutable<data_ptr_t>(row_states);
-  for (idx_t run = 0; run < count; ++run) {
-    std::fill(pointers + starts[run], pointers + starts[run + 1], states[run]);
+  if (added.size() == 1) {
+    Update(function, arguments, input, added.front().state);
+    return;
   }
-  FlatVector::SetSize(row_states, count_t(rows));
+  auto* const states = FlatVector::GetDataMutable<data_ptr_t>(row_states);
+  for (const auto& run : added) {
+    std::fill_n(states + run.begin, run.count, run.state);
+  }
+  FlatVector::SetSize(row_states, count_t(count));
   function.GetStateUpdateCallback()(arguments.data.data(), input,
-                                    arguments.ColumnCount(), row_states, rows);
+                                    arguments.ColumnCount(), row_states, count);
 }
 
 }  // namespace duckdb

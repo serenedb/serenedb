@@ -23,7 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/vector/data_chunk.hpp"
@@ -66,13 +68,23 @@ class SereneDBSearchInsert : public TableWrite {
     duckdb::ClientContext& context,
     duckdb::OperatorSinkFinalizeInput& input) const override;
 
-  void MarkMergeInsert(search::KeyConflict conflict) noexcept {
-    _conflict = conflict;
+  void MarkMergeInsert() noexcept {
+    _conflict = search::KeyConflict::Upsert;
     _order = InsertOrder::Any;
   }
 
+  // The rows are those that an upsert didn't find by its `target`
+  void MarkUpserted(search::ConflictTarget target) {
+    _target = std::move(target);
+  }
+
  protected:
+  std::unique_ptr<search::ConflictArbiter> Arbitrate(
+    duckdb::ClientContext& context,
+    const std::shared_ptr<search::Store>& store) const;
+
   search::KeyConflict _conflict = search::KeyConflict::Unique;
+  std::optional<search::ConflictTarget> _target;
   const duckdb::RowIdHandling _row_id_handling;
   const RowRules _rules;
 };
@@ -107,7 +119,6 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
  private:
   bool _replace;
   bool _in_place;
-  search::ConflictTarget _target;
   std::vector<PatchedColumn> _patched;
 };
 

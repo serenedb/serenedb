@@ -1084,12 +1084,22 @@ int64_t FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes) {
 }
 
 int64_t FileHandle::Write(void* buffer, idx_t nr_bytes) {
-  return file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
+  return Write(QueryContext(), buffer, nr_bytes);
 }
 
 int64_t FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes) {
-  return Tracked<&QueryCounters::Wrote>(
-    *this, context, [&] { return Write(buffer, nr_bytes); });
+  for (idx_t done = 0; done != nr_bytes;) {
+    const auto written = Tracked<&QueryCounters::Wrote>(*this, context, [&] {
+      return file_system.Write(*this, data_ptr_cast(buffer) + done,
+                               UnsafeNumericCast<int64_t>(nr_bytes - done));
+    });
+    if (written <= 0 || UnsafeNumericCast<idx_t>(written) > nr_bytes - done) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Failed to write to file \"", path, "\""));
+    }
+    done += UnsafeNumericCast<idx_t>(written);
+  }
+  return UnsafeNumericCast<int64_t>(nr_bytes);
 }
 
 void FileHandle::Read(void* buffer, idx_t nr_bytes, idx_t location) {

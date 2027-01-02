@@ -47,8 +47,7 @@ int64_t IcebergUtils::AddFileSizeChecked(int64_t total,
 int64_t IcebergUtils::ParseBytes(std::string_view name, std::string_view text) {
   uint64_t bytes = 0;
   if (!absl::SimpleAtoi(text, &bytes)) {
-    if (const auto error =
-          StringUtil::TryParseFormattedBytes(std::string{text}, bytes);
+    if (const auto error = StringUtil::TryParseFormattedBytes(text, bytes);
         !error.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("invalid '", name, "': ", error));

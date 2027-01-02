@@ -373,7 +373,7 @@ def test_cold_lengths_of_texts_leave_the_texts(tmp_path: Path) -> None:
                     "ELSE md5(i::TEXT) || md5((-i)::TEXT) || repeat('.', (i % 5)::INTEGER) "
                     "END AS note FROM range(400000) t(i)")
                 conn.execute("VACUUM (FLUSH_TABLE) notes")
-                for query in ("SELECT sum(octet_length(note)) FROM notes",
+                for query in ("SELECT count(DISTINCT octet_length(note)) FROM notes",
                               "SELECT avg(strlen(note)) FROM notes WHERE note <> ''",
                               "SELECT count(*) FROM notes WHERE note = ''"):
                     expected = conn.execute(

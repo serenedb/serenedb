@@ -50,7 +50,9 @@ struct ColumnstoreProjection {
   duckdb::idx_t output_slot;
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
-  duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
+  // The type the statement reads the column with, or the field at the path. The
+  // type in a segment can hold names of an enum that have changed since.
+  duckdb::LogicalType type = duckdb::LogicalType::INVALID;
   ScanColumn output;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }

@@ -217,7 +217,7 @@ A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the r
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_026" />
 
-The two columns can have different types. Integers reference integers of another size, `REAL` and `DOUBLE PRECISION` each other, `DATE` and `TIMESTAMP` each other, and a `NUMERIC` one with other digits. Any other type must convert implicitly to the type of the key, as `INTEGER` does to `NUMERIC`. A value references the key that equals it, and a value that equals no key is refused, also when it's out of the range of the key's type:
+The two columns can have different types. Integers reference integers of another size, `REAL` and `DOUBLE PRECISION` each other, `DATE`, `TIMESTAMP` and `TIMESTAMPTZ` each other, and a `NUMERIC` one with other digits. Any other type must convert implicitly to the type of the key, as `INTEGER` does to `NUMERIC`. A value references the key that equals it, and a value that equals no key is refused, also when it's out of the range of the key's type:
 
 <SqlLogicTest id="reference/sql/statements/create-table/foreign_key_types" />
 

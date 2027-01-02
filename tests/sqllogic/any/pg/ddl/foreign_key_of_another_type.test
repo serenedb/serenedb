@@ -528,6 +528,40 @@ DROP TABLE fo_row, fo_key;
 
 
 statement ok
+CREATE TABLE fo_key (id TIMESTAMP PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fo_key VALUES ('2026-01-01 00:00');
+
+
+statement ok
+CREATE TABLE fo_row (n INT, id TIMESTAMPTZ REFERENCES fo_key (id));
+
+
+statement count 1
+INSERT INTO fo_row VALUES (1, '2026-01-01 00:00+09');
+
+
+statement error
+INSERT INTO fo_row VALUES (2, '2026-01-01 00:00+00');
+----
+db error: ERROR: insert or update on table "fo_row" violates foreign key constraint "fo_row_id_fkey"
+DETAIL: Key (id)=(2026-01-01 09:00:00+09) is not present in table "fo_key".
+
+
+query
+SELECT n FROM fo_row WHERE id = TIMESTAMPTZ '2025-12-31 15:00+00';
+----
+n
+1
+
+
+statement ok
+DROP TABLE fo_row, fo_key;
+
+
+statement ok
 RESET TIME ZONE;
 
 

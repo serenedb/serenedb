@@ -54,7 +54,6 @@
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/column_qualifier.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/stored_definition.hpp"
@@ -549,8 +548,7 @@ void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
     const auto own_type = TypeOfKey(own.type);
     const auto key_type = TypeOfKey(other.type);
     if (CastRules::ImplicitCast(own_type, key_type) >= 0 ||
-        (sdb::pg::HaveCommonEquality(own_type, key_type) &&
-         BoundCastExpression::CastIsInvertible(key_type, own_type))) {
+        sdb::pg::HaveCommonEquality(own_type, key_type)) {
       continue;
     }
     const sdb::catalog::Printer printer{view, view.PlaceOf(table)};

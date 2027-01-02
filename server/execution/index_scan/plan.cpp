@@ -149,37 +149,12 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
            : irs::NullCheckKind::IsNotNull;
 }
 
-void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
-  static constexpr auto kBits = duckdb::ValidityMask::BITS_PER_VALUE;
-  const auto* data = duckdb::FlatVector::GetData<float>(distances);
-  uint64_t* words = nullptr;
-  for (duckdb::idx_t first = 0; first < count; first += kBits) {
-    const auto rows = std::min<duckdb::idx_t>(kBits, count - first);
-    uint64_t missing = 0;
-    for (duckdb::idx_t i = 0; i != rows; ++i) {
-      missing |= uint64_t{std::isnan(data[first + i])} << i;
-    }
-    if (missing == 0) {
-      continue;
-    }
-    if (!words) {
-      auto& validity = duckdb::FlatVector::ValidityMutable(distances);
-      validity.Initialize(count);
-      words = validity.GetData();
-    }
-    words[first / kBits] = ~missing;
-  }
-}
-
 template<ScoreEmit E>
 void EmitScoreFilterExec(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
-  const auto count = args.size();
   duckdb::UnaryExecutor::Execute<float, float>(
-    args.data[0], result, count,
+    args.data[0], result, args.size(),
     [](float score) { return ApplyScoreEmit(E, score); });
-  result.Flatten();
-  NullMissingDistances(result, count);
 }
 
 std::unique_ptr<duckdb::Expression> WrapScoreEmit(
@@ -199,8 +174,7 @@ std::unique_ptr<duckdb::Expression> WrapScoreEmit(
       exec = EmitScoreFilterExec<ScoreEmit::ZeroMinus>;
       break;
     case ScoreEmit::Identity:
-      exec = EmitScoreFilterExec<ScoreEmit::Identity>;
-      break;
+      return score_ref;
   }
   duckdb::ScalarFunction fn(duckdb::Identifier{"sdb_score_emit"},
                             {duckdb::LogicalType::FLOAT},
@@ -238,13 +212,16 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
 
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                       const duckdb::TableFilterSet& filters) {
+  const auto score_emit = bind_data.score.vector
+                            ? bind_data.score.vector->score_emit
+                            : ScoreEmit::Identity;
   const auto push_score_filter = [&](const duckdb::TableFilter& filter) {
     const duckdb::TableFilter* pushed = &filter;
-    if (bind_data.score.vector) {
+    if (score_emit != ScoreEmit::Identity) {
       auto adjusted = duckdb::ExpressionFilter::GetExpressionFilter(
                         filter, "BuildTableFilter")
                         .expr->Copy();
-      WrapScoreRefsWithEmit(adjusted, bind_data.score.vector->score_emit);
+      WrapScoreRefsWithEmit(adjusted, score_emit);
       auto owned =
         std::make_unique<duckdb::ExpressionFilter>(std::move(adjusted));
       pushed = owned.get();

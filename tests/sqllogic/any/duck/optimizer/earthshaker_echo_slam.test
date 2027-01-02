@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE echo_slam(impact TIMESTAMP, damage INTEGER);
+
+statement ok
+INSERT INTO echo_slam VALUES
+    ('2025-01-01 00:00:59.001', 100),
+    ('2025-01-01 00:00:59.999', 22),
+    ('2025-01-01 00:01:00.001', 200),
+    ('2025-01-01 00:02:00.001', 42),
+    (NULL, 5);
+
+query
+SELECT make_timestamp((epoch_ms(impact) // 1000) * 1000000) AS replay_second,
+       count(*) AS hits, sum(damage) AS damage
+FROM echo_slam GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+replay_second	hits	damage
+2025-01-01 00:00:59	2	122
+2025-01-01 00:01:00	1	200
+2025-01-01 00:02:00	1	42
+NULL	1	5
+
+query
+SELECT epoch_ms(to_timestamp(floor(epoch(impact) * 60) / 60)) AS frame_ms,
+       sum(damage) AS damage
+FROM echo_slam WHERE impact IS NOT NULL
+GROUP BY 1 ORDER BY 1;
+----
+frame_ms	damage
+1735689659000	100
+1735689659983	22
+1735689660000	200
+1735689720000	42
+
+query
+SELECT min(impact) AS first_hit, max(impact) AS last_hit, sum(damage) AS damage
+FROM echo_slam WHERE impact IS NOT NULL
+GROUP BY epoch_ms(date_trunc('minute', impact))::FLOAT ORDER BY first_hit;
+----
+first_hit	last_hit	damage
+2025-01-01 00:00:59.001	2025-01-01 00:01:00.001	322
+2025-01-01 00:02:00.001	2025-01-01 00:02:00.001	42
+
+statement ok
+DROP TABLE echo_slam;

@@ -20,15 +20,246 @@
 
 #include "server/function/search/highlight/memory_index.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
 
-#include "iresearch/formats/hnsw/bases.hpp"
+#include <memory>
+#include <ranges>
+#include <span>
+#include <tuple>
+#include <utility>
+#include <variant>
+
+#include "iresearch/formats/posting_meta.hpp"
+#include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/prefix.hpp"
+#include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/term.hpp"
+#include "iresearch/search/match/ngram_slots.hpp"
+#include "iresearch/search/match/phrase_of.hpp"
+#include "iresearch/search/offsets/impl.hpp"
+#include "iresearch/search/offsets/ngram.hpp"
+#include "iresearch/search/offsets/phrase.hpp"
+#include "iresearch/search/queries/ngram_similarity.hpp"
+#include "iresearch/search/queries/phrase.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/index_scan/offsets_writer.hpp"
+#include "server/function/search/highlight/memory_posting.hpp"
 
 namespace sdb::connector::highlight {
+namespace {
 
-MemoryIndex::MemoryIndex()
-  : _directory{std::make_shared<const irs::SegmentDirectory>(
-      _fs, absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "highlight"), nullptr,
-      std::make_shared<irs::HnswBases>(), /*pack=*/true)} {}
+irs::offsets::Root::ptr MatchPositions(const irs::ScatteredField& rows,
+                                       const irs::PhraseQuery& query) {
+  using Slot = irs::detail::PhraseVariadicPos<MemoryPosting>;
+  const auto& state = query.state;
+  return irs::Resolve<irs::detail::PhraseMatchAxis>(
+    query, [&]<irs::detail::PhraseMatch M> {
+      return irs::detail::ResolveMatcher<M, Slot::Position,
+                                         irs::detail::IsScaled(M), true>(
+        query,
+        [&]<typename Matcher>(auto&&... args) -> irs::offsets::Root::ptr {
+          using Slots =
+            irs::detail::PhraseSlots<Matcher, MemoryPosting, 0, Slot>;
+          return std::make_unique<
+            irs::offsets::Impl<irs::offsets::Phrase<Slots>>>(
+            state.metas, state.offsets, std::span<const irs::score_t>{},
+            std::span<const irs::TermInterval>{query.positions},
+            [&](size_t i) { return std::tie(rows, state.metas[i]); },
+            std::forward<decltype(args)>(args)...);
+        });
+    });
+}
+
+irs::offsets::Root::ptr MatchPositions(const irs::ScatteredField& rows,
+                                       const irs::NGramSimilarityQuery& query) {
+  using Slots = irs::detail::NGramSlots<MemoryPosting, false, true>;
+  return std::make_unique<irs::offsets::Impl<irs::offsets::NGram<Slots>>>(
+    query.Present(),
+    [&](MemoryPosting& leaf, size_t i) {
+      leaf = MemoryPosting{rows, query.State().metas[i]};
+    },
+    static_cast<uint32_t>(query.MinMatchCount()), query.TotalTerms());
+}
+
+}  // namespace
+
+LightweightMemoryIndex::LightweightMemoryIndex(
+  std::shared_ptr<const irs::Filter> filter, irs::field_id id,
+  irs::TermPredicate::ptr predicate, irs::bytes_view lower)
+  : _filter{std::move(filter)},
+    _predicate{std::move(predicate)},
+    _lower{lower},
+    _fields{irs::Runtime::Get().Buffers().GetBufferAllocator()},
+    _sink{_fields.Allocator()},
+    _rows{_fields.Allocator(), _scratch},
+    _id{id} {}
+
+irs::TokenSink& LightweightMemoryIndex::Begin(const irs::TokenTraits& traits) {
+  _sink.Discard();
+  _fields.Reset();
+  _field = _fields.Emplace(_id, irs::StringLayout::kStrings,
+                           irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
+                             irs::IndexFeatures::Offs);
+  _field->Configure(traits);
+  _sink.Bind(*this, nullptr);
+  return _sink;
+}
+
+void LightweightMemoryIndex::Consume(irs::TokenBatch& batch,
+                                     irs::DocRuns runs) {
+  if (!_field->InvertBlock(batch, runs)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(_field->ErrorCode()),
+      ERR_MSG("could not index the text to highlight: ", _field->Error()));
+  }
+}
+
+LightweightMemoryIndex LightweightMemoryIndex::Create(
+  std::shared_ptr<const irs::Filter> filter, irs::field_id id) {
+  SDB_ASSERT(filter);
+  irs::TermPredicate::ptr predicate;
+  irs::bytes_view lower;
+  const auto bind = [&]<typename Leaf>() {
+    if (filter->type() != irs::Type<Leaf>::id()) {
+      return false;
+    }
+    const auto& leaf = irs::utils::downCast<Leaf>(*filter);
+    if (leaf.field_id() == id && leaf.dict() == irs::StringLayout::kStrings) {
+      predicate = leaf.CompileTermPredicate();
+      if constexpr (requires { leaf.options().term; }) {
+        lower = leaf.options().term;
+      }
+    }
+    return true;
+  };
+  if (!bind.operator()<irs::ByTerm>() && !bind.operator()<irs::ByPrefix>() &&
+      !bind.operator()<irs::ByRange>()) {
+    bind.operator()<irs::AutomatonFilter>();
+  }
+  return {std::move(filter), id, std::move(predicate), lower};
+}
+
+void LightweightMemoryIndex::MatchTerms() {
+  const auto ranks = std::views::iota(size_t{0}, _rows.TermCount());
+  const auto term = [&](size_t i) { return _rows.TermAt(i).AsBytesView(); };
+  const auto below = [&](size_t i, irs::bytes_view key) {
+    return term(i) < key;
+  };
+  auto it = absl::c_lower_bound(ranks, _lower, below);
+  for (; it != ranks.end(); ++it) {
+    if (_predicate->Accepts(term(*it))) {
+      _terms.emplace_back(static_cast<uint32_t>(_rows.TermBegin(*it)),
+                          static_cast<uint32_t>(_rows.TermEnd(*it)), 0);
+    } else if (!_lower.empty()) {
+      break;
+    }
+  }
+}
+
+void LightweightMemoryIndex::Prepare(uint32_t count) {
+  auto reader = std::make_shared<irs::SegmentReader>(
+    std::vector<std::unique_ptr<irs::ColumnReader>>{});
+  auto& terms = reader->AddPiece(_field->Meta(), _rows.KeyWidth());
+  const auto docs = _rows.DocBlocks();
+  for (size_t i = 0; i < _rows.TermCount(); ++i) {
+    const auto begin = static_cast<uint32_t>(_rows.TermBegin(i));
+    const auto end = static_cast<uint32_t>(_rows.TermEnd(i));
+    irs::PostingMeta meta{.docs_count = 1,
+                          .freq = end - begin,
+                          .first = irs::PostingRows::At(docs, begin),
+                          .last = irs::PostingRows::At(docs, begin),
+                          .doc_start = begin};
+    for (auto j = begin + 1; j < end; ++j) {
+      const auto doc = irs::PostingRows::At(docs, j);
+      meta.docs_count += doc != meta.last;
+      meta.last = doc;
+    }
+    terms.Add(_rows.TermAt(i).AsBytesView(), {.meta = meta});
+  }
+  reader->SealPiece(terms, _rows.DocsCount(), _field->Log().Size());
+  const irs::Segment segment{0, count, 0, std::move(reader)};
+  const irs::SegmentView view{segment, nullptr, nullptr, 0};
+  FieldEntry field{.id = _id};
+  OffsetsCollector visitor{std::span{&field, 1}};
+  irs::PreparePositiveLeaves(
+    *_filter, view, {.needs_terms = true}, [&](irs::QueryBuilder::ptr query) {
+      query->Visit(visitor, irs::kNoBoost);
+      for (const auto& entry : field.state.entries) {
+        std::visit(absl::Overload{
+                     [&](TermEntry term) {
+                       const auto begin =
+                         static_cast<uint32_t>(term.cookie->doc_start);
+                       _terms.emplace_back(begin, begin + term.cookie->freq, 0);
+                     },
+                     [&](const auto* q) {
+                       _positional.entries.push_back(
+                         {.root = MatchPositions(_rows, *q)});
+                     }},
+                   entry.filter);
+      }
+      field.state.Clear();
+    });
+}
+
+void LightweightMemoryIndex::Write(uint32_t count, size_t limit,
+                                   duckdb::Vector& result) {
+  _sink.Finish();
+  _terms.clear();
+  _positional.Clear();
+  if (_field->Log().Size()) {
+    _rows.Reset(*_field);
+    if (_predicate) {
+      MatchTerms();
+    } else {
+      Prepare(count);
+    }
+  }
+  const auto sources = _terms.size() + _positional.entries.size();
+  const auto docs = _rows.DocBlocks();
+  const auto starts = _rows.OffsStartBlocks();
+  const auto ends = _rows.OffsEndBlocks();
+  _heads.assign(count, 0);
+  const auto enqueue = [&](uint32_t id) {
+    auto& cursor = _terms[id - 1];
+    if (cursor.at < cursor.end) {
+      const auto doc = irs::PostingRows::At(docs, cursor.at);
+      cursor.next = std::exchange(_heads[doc], id);
+    }
+  };
+  for (size_t i = 0; i < _terms.size(); ++i) {
+    enqueue(static_cast<uint32_t>(i + 1));
+  }
+  for (uint32_t row = 0; row < count; ++row) {
+    _hits.clear();
+    for (auto id = _heads[row]; id;) {
+      auto& cursor = _terms[id - 1];
+      const auto next = cursor.next;
+      const auto first = cursor.at;
+      do {
+        const auto i = cursor.at++;
+        if (i - first < limit) {
+          _hits.emplace_back(irs::PostingRows::At(starts, i),
+                             irs::PostingRows::At(ends, i));
+        }
+      } while (cursor.at < cursor.end &&
+               irs::PostingRows::At(docs, cursor.at) ==
+                 static_cast<irs::doc_id_t>(row));
+      enqueue(id);
+      id = next;
+    }
+    if (!_positional.entries.empty()) {
+      AppendRowOffsets(_positional, row, limit, _hits);
+    }
+    FinishRowOffsets(_hits, sources, limit);
+    WriteRowOffsets(result, row, _hits);
+  }
+}
 
 }  // namespace sdb::connector::highlight

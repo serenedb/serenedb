@@ -1,0 +1,140 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY lw_words AS split_text(case := 'lower') WITH (frequency, position)
+
+query
+SELECT id, ts_offsets('lw_words', body, 'brown'::tsquery) AS exact,
+       ts_offsets('lw_words', body, 'missing'::tsquery) AS missing,
+       ts_offsets('lw_words', body, ts_like('b%'), 2) AS prefix,
+       ts_offsets('lw_words', body, ts_like('b%n')) AS wildcard,
+       ts_offsets('lw_words', body, ts_regexp('b.*n')) AS re,
+       ts_offsets('lw_words', body, ts_phrase('quick brown')) AS phrase,
+       ts_offsets('lw_words', body, ts_phrase('quick') ## ts_like('bro%')) AS variadic
+FROM (VALUES (1, 'the quick brown fox'), (2, 'brown bin barn brown'), (3, ''),
+             (4, 'a quick brown quick brown fox'), (5, 'the lazy dog')) t(id, body)
+ORDER BY id
+----
+id	exact	missing	prefix	wildcard	re	phrase	variadic
+1	{10,15}	{}	{10,15}	{10,15}	{10,15}	{4,15}	{4,15}
+2	{0,5,15,20}	{}	{0,5,6,9}	{0,5,6,9,10,14,15,20}	{0,5,6,9,10,14,15,20}	{}	{}
+3	{}	{}	{}	{}	{}	{}	{}
+4	{8,13,20,25}	{}	{8,13,20,25}	{8,13,20,25}	{8,13,20,25}	{2,13,14,25}	{2,13,14,25}
+5	{}	{}	{}	{}	{}	{}	{}
+
+query
+SELECT ts_offsets('lw_words', body, 'fox'::tsquery, 1) AS limited,
+       array_length(ts_offsets('lw_words', body, 'fox'::tsquery, 0), 1) AS n
+FROM (VALUES (1, repeat('fox ', 65537)), (2, 'fox')) t(id, body) ORDER BY id
+----
+limited	n
+{0,3}	131074
+{0,3}	2
+
+query
+SELECT count(*) AS correct FROM (
+  SELECT i, ts_offsets('lw_words', CASE WHEN i < 2048 THEN 'fox' ELSE '' END,
+                       'fox'::tsquery) AS hits
+  FROM generate_series(0, 4095) t(i)
+) t WHERE hits = CASE WHEN i < 2048 THEN ARRAY[0,3] ELSE ARRAY[]::int[] END
+----
+correct
+4096
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY lw_grams AS generate_ngrams(2, 2, preserve_original := false) WITH (frequency, position)
+
+query
+SELECT id, ts_offsets('lw_words', body, ts_phrase('a a')) AS repeated,
+       ts_offsets('lw_words', body, ts_phrase('a', [0, 1], 'b')) AS gap,
+       ts_offsets('lw_words', body, ts_phrase('a', [0, NULL], 'b')) AS open_gap,
+       ts_offsets('lw_words', body, ts_phrase('a b', slop := 2)) AS sloppy,
+       ts_offsets('lw_words', body, ts_phrase('a') ## ts_like('b%')) AS expanded,
+       ts_offsets('lw_words', body, ts_phrase('a b') || ts_phrase('b') && !! ts_phrase('x')) AS mixed
+FROM (VALUES (1, 'a a a b'), (2, 'a x b a bb a bc'), (3, 'b a'), (4, 'a x x x b'), (5, ''), (6, NULL)) t(id, body) ORDER BY id
+----
+id	repeated	gap	open_gap	sloppy	expanded	mixed
+1	{0,3,2,5}	{2,7,4,7}	{4,7}	{4,7}	{4,7}	{4,7,6,7}
+2	{}	{0,5}	{0,5}	{0,5,4,7}	{6,10,11,15}	{4,5}
+3	{}	{}	{}	{0,3}	{}	{0,1}
+4	{}	{}	{0,9}	{}	{}	{8,9}
+5	{}	{}	{}	{}	{}	{}
+6	{}	{}	{}	{}	{}	{}
+
+query
+SELECT id, ts_offsets('lw_words', body, ts_any(['red','blue'])) AS any_color,
+       ts_offsets('lw_words', body, ts_all(['red','blue'])) AS both,
+       ts_offsets('lw_words', body, ts_between('blue','red',true,false)) AS rng,
+       ts_offsets('lw_words', body, ts_levenshtein('red',1)) AS fuzzy,
+       ts_offsets('lw_words', body, ts_phrase('a') ## ts_any(['red','blue'])) AS choice,
+       ts_highlight('lw_words', body, ts_phrase('a') ## ts_regexp('red|blue')) AS snippet
+FROM (VALUES (1,'a red a blue'),(2,'a bed red'),(3,'a blue'),(4,'green')) t(id,body) ORDER BY id
+----
+id	any_color	both	rng	fuzzy	choice	snippet
+1	{2,5,8,12}	{2,5,8,12}	{8,12}	{2,5}	{0,5,6,12}	<b>a red a blue</b>
+2	{6,9}	{6,9}	{}	{2,5,6,9}	{}	a bed red
+3	{2,6}	{2,6}	{2,6}	{}	{0,6}	<b>a blue</b>
+4	{}	{}	{0,5}	{}	{}	green
+
+query
+SELECT id, ts_offsets('lw_grams', body, ts_ngram('fox', 1.0)) AS full_match,
+       ts_offsets('lw_grams', body, ts_ngram('fox', 0.5)) AS partial_match,
+       ts_offsets('lw_grams', body, ts_ngram('quick', 0.5), 1) AS limited
+FROM (VALUES (1,'quick fox'),(2,'fox'),(3,'box of foxes'),(4,'quack'),(5,'')) t(id,body) ORDER BY id
+----
+id	full_match	partial_match	limited
+1	{6,9}	{6,8,7,9}	{0,5}
+2	{0,3}	{0,2,1,3}	{}
+3	{7,10}	{1,3,7,9,8,10}	{}
+4	{}	{}	{0,5}
+5	{}	{}	{}
+
+query
+SELECT array_length(ts_offsets('lw_words', body, ts_phrase('a b'), 0), 1) AS n,
+       ts_offsets('lw_words', body, ts_like('b%') || ts_phrase('a b'), 2) AS limited
+FROM (VALUES (1,repeat('a b ', 32769)),(2,'b')) t(id,body) ORDER BY id
+----
+n	limited
+65538	{0,3,2,3}
+NULL	{0,1}
+
+query
+SELECT count(*) AS correct FROM (
+  SELECT i, ts_offsets('lw_words', 'item' || i::text, ts_like('item%')) AS hits
+  FROM generate_series(0, 4095) t(i)
+) t WHERE hits = ARRAY[0, 4 + length(i::text)::int]
+----
+correct
+4096
+
+query
+SELECT count(*) AS correct FROM (
+  SELECT i, ts_offsets('lw_words', CASE WHEN i BETWEEN 2048 AND 4095 THEN ''
+                       ELSE 'blue black blue' END,
+                       ts_phrase('blue black') || ts_like('bl%') || 'blue'::tsquery, 3) AS hits
+  FROM generate_series(0, 6143) t(i)
+) t WHERE hits = CASE WHEN i BETWEEN 2048 AND 4095 THEN ARRAY[]::int[]
+                     ELSE ARRAY[0,4,0,10,5,10] END
+----
+correct
+6144
+
+statement ok
+PREPARE lw_offsets AS SELECT ts_offsets('lw_words', body, $1) AS hits
+FROM (VALUES ('quick brown fox')) t(body)
+
+query
+EXECUTE lw_offsets('ts_like(''br%'')')
+----
+hits
+{6,11}
+
+query
+EXECUTE lw_offsets('ts_phrase(''quick brown'')')
+----
+hits
+{0,11}
+
+query
+EXECUTE lw_offsets('fox')
+----
+hits
+{12,15}

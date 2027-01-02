@@ -120,38 +120,34 @@ inline void ListClusterUpdate(Vector inputs[],
   ListSegmentFunctions functions;
   GetSegmentDataFunctions(functions, input.GetType());
 
-  for (auto& run : clustered.runs()) {
-    auto& state = *reinterpret_cast<ListAggState*>(run.state);
-    auto run_sel = run.sel;
+  clustered.VisitRuns([&](data_ptr_t state_ptr, const auto& rows) {
+    auto& state = *reinterpret_cast<ListAggState*>(state_ptr);
 
-    if (!IGNORE_NULLS && !run_sel) {
-      // contiguous run covering [0, run.count) without NULL filtering - append
-      // in a single batch
+    if constexpr (!IGNORE_NULLS &&
+                  std::remove_cvref_t<decltype(rows)>::CONSECUTIVE) {
+      // contiguous run without NULL filtering - append in a single batch
       aggr_input_data.allocator.AlignNext();
       functions.AppendRows(aggr_input_data.allocator, state.linked_list,
-                           input_data, 0, run.count);
-      continue;
+                           input_data, rows[0], rows.count);
+      return;
     }
 
     // scattered run and/or NULL filtering - append the consecutive valid rows
     // together
-    const auto entry_at = [&](idx_t k) -> idx_t {
-      return run_sel ? run_sel[k] : k;
-    };
     const auto is_appended = [&](idx_t entry_idx) {
       return !IGNORE_NULLS || input_data.unified.validity.RowIsValid(
                                 input_data.unified.sel->get_index(entry_idx));
     };
-    for (idx_t k = 0; k < run.count;) {
-      const auto entry_idx = entry_at(k);
+    for (idx_t k = 0; k < rows.count;) {
+      const auto entry_idx = rows[k];
       if (!is_appended(entry_idx)) {
         k++;
         continue;
       }
       idx_t run_end = k + 1;
-      while (run_end < run.count &&
-             entry_at(run_end) == entry_idx + (run_end - k) &&
-             is_appended(entry_at(run_end))) {
+      while (run_end < rows.count &&
+             rows[run_end] == entry_idx + (run_end - k) &&
+             is_appended(rows[run_end])) {
         run_end++;
       }
       aggr_input_data.allocator.AlignNext();
@@ -159,7 +155,7 @@ inline void ListClusterUpdate(Vector inputs[],
                            input_data, entry_idx, run_end - k);
       k = run_end;
     }
-  }
+  });
 }
 
 inline void ListAbsorbState(ListAggState& source, ListAggState& target) {

@@ -11,6 +11,8 @@
 
 #include "server/execution/collection/tuple_data_allocator.hpp"
 
+#include <cstdlib>
+
 #include <absl/cleanup/cleanup.h>
 
 #include "iresearch/io/buffer/block_handle.hpp"
@@ -174,6 +176,18 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment& segment,
   return count;
 }
 
+static idx_t SixBlockSize(const idx_t full, const size_t blocks) {
+  static const idx_t first = [] {
+    const char* kilobytes = std::getenv("SIX_BLOCK");
+    return kilobytes ? static_cast<idx_t>(std::atoi(kilobytes)) * 1024 : 0;
+  }();
+  static constexpr idx_t kHeader = 8;
+  if (first == 0 || blocks > 8 || (first << blocks) - kHeader >= full) {
+    return full;
+  }
+  return (first << blocks) - kHeader;
+}
+
 void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
                                        TupleDataPinState& pin_state,
                                        TupleDataCursor& cursor,
@@ -185,7 +199,9 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
     if (row_blocks.empty() ||
         row_blocks.back().RemainingCapacity() < row_width) {
       CreateBlock(row_blocks, segment.pinned_row_handles, pin_state.row_handles,
-                  buffer_manager.GetBlockSize());
+                  SixBlockSize(buffer_manager.GetBlockSize(),
+                               partition_index.IsValid() ? row_blocks.size()
+                                                         : 99));
     }
     const auto& row_block = row_blocks.back();
     const auto& chunks = segment.chunks;
@@ -205,7 +221,11 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment& segment,
         heap_blocks.back().RemainingCapacity() < heap_size) {
       CreateBlock(heap_blocks, segment.pinned_heap_handles,
                   pin_state.heap_handles,
-                  std::max(buffer_manager.GetBlockSize(), heap_size));
+                  std::max(SixBlockSize(buffer_manager.GetBlockSize(),
+                                        partition_index.IsValid()
+                                          ? heap_blocks.size()
+                                          : 99),
+                           heap_size));
     }
     const auto& heap_block = heap_blocks.back();
     const auto block =

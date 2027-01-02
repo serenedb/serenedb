@@ -16,6 +16,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/aggregate_key.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/aggregate.hpp"
@@ -57,15 +58,23 @@ static bool IsStaged(const std::unique_ptr<Expression>& expr,
 }
 
 static void ForEachInput(LogicalAggregate& aggr, const Staged staged,
-                         auto&& visit) {
+                         ClientContext* context, auto&& visit) {
   for (auto& group : aggr.groups) {
     visit(group, staged);
   }
   for (auto& expr : aggr.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expr);
     const auto of_arguments = aggregate.GetFilter() ? Staged::VOLATILE : staged;
-    for (auto& child_expr : aggregate.GetChildrenMutable()) {
-      visit(child_expr, of_arguments);
+    auto& arguments = aggregate.GetChildrenMutable();
+    auto* key =
+      context ? VolatileAggregateKey(aggregate.Function(), arguments) : nullptr;
+    for (auto& child_expr : arguments) {
+      if (&child_expr == key) {
+        child_expr =
+          BindAggregateKey(*context, aggregate.Function(), *arguments.front());
+      } else {
+        visit(child_expr, of_arguments);
+      }
     }
     if (aggregate.GetOrderBys()) {
       for (auto& order : aggregate.GetOrderBysMutable()->orders) {
@@ -81,7 +90,7 @@ void AggregateRewriteHelper::StageAggregateInputs(
   std::unique_ptr<LogicalOperator>& child, const Staged staged) {
   // Branching rewrites must not multiply the evaluation of aggregate inputs.
   bool stages_any = false;
-  ForEachInput(aggr, staged, [&](auto& expr, const Staged condition) {
+  ForEachInput(aggr, staged, nullptr, [&](auto& expr, const Staged condition) {
     stages_any |= IsStaged(expr, condition);
   });
   if (!stages_any) {
@@ -100,7 +109,7 @@ void AggregateRewriteHelper::StageAggregateInputs(
   }
 
   expression_map_t<idx_t> columns;
-  ForEachInput(aggr, staged, [&](auto& expr, const Staged condition) {
+  const auto project = [&](auto& expr, const Staged condition) {
     if (!IsStaged(expr, condition)) {
       return;
     }
@@ -116,7 +125,8 @@ void AggregateRewriteHelper::StageAggregateInputs(
     expr = std::make_unique<BoundColumnRefExpression>(
       std::move(return_type),
       ColumnBinding(projection_index, ProjectionIndex(column_index)));
-  });
+  };
+  ForEachInput(aggr, staged, &optimizer.GetContext(), project);
 
   RebindColumns(aggr, projection_replacements);
 

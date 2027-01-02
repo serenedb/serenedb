@@ -39,6 +39,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/table_columns.hpp"
@@ -627,6 +628,32 @@ std::unique_ptr<duckdb::Expression> BindOverColumns(
   const duckdb::ParsedExpression& expression, const duckdb::LogicalType& type) {
   return OverColumns(duckdb::RowBinder::BindUnchecked(
     context, relation, expression, type, duckdb::RowBinder::kIndex));
+}
+
+std::shared_ptr<const search::IndexForm> WithLabelsOf(
+  duckdb::ClientContext& context, const search::IndexForm& form,
+  const duckdb::LogicalType& type) {
+  auto after = std::make_shared<search::IndexForm>(form);
+  bool holds = false;
+  const auto follow = [&](std::string& expression) {
+    if (!expression.empty()) {
+      auto now = WithCurrentLabels(expression, context);
+      holds |= now != expression;
+      expression = std::move(now);
+    }
+  };
+  for (auto& key : after->keys) {
+    if (catalog::HoldsType(key.type, type.Oid())) {
+      key.type = catalog::Retyped(key.type, type);
+      holds = true;
+    }
+    follow(key.expression);
+  }
+  if (auto& unique = after->unique) {
+    absl::c_for_each(unique->expressions, follow);
+    absl::c_for_each(unique->predicate, follow);
+  }
+  return holds ? std::move(after) : nullptr;
 }
 
 std::shared_ptr<const search::IndexForm> MakeIndexForm(

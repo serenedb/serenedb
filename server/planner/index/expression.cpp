@@ -32,8 +32,10 @@
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
+#include "server/function/type_constructor.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -42,6 +44,7 @@
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/filter.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -75,6 +78,20 @@ void ClearSource(duckdb::Expression& expr) {
     call.IsOperatorMutable() = false;
     call.SetScope(nullptr);
   }
+}
+
+duckdb::LogicalType WithLabelsIn(const catalog::CatalogView& view,
+                                 const duckdb::LogicalType& type) {
+  const auto& object = view.Find(type.Oid());
+  if (!object) {
+    return type;
+  }
+  auto now = duckdb::TypeOf(*object);
+  return now.id() == duckdb::LogicalTypeId::ENUM &&
+             duckdb::EnumType::GetLayout(now) ==
+               duckdb::EnumType::GetLayout(type)
+           ? now
+           : type;
 }
 
 const duckdb::TableIndex kRow{0};
@@ -125,7 +142,17 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
     bytes.size());
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
+  const auto& view = ConnectionContext::Get(context).View();
+  const auto update = [&](const duckdb::LogicalType& type) {
+    return WithLabelsIn(view, type);
+  };
+  deserializer.Set(duckdb::UpdateEnum{update});
   return deserializer.Deserialize<duckdb::Expression>();
+}
+
+std::string WithCurrentLabels(std::string_view bytes,
+                              duckdb::ClientContext& context) {
+  return SerializeBoundExpression(*DeserializeBoundExpression(bytes, context));
 }
 
 IndexedExpression::Prepared::Prepared(

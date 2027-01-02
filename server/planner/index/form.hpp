@@ -44,6 +44,11 @@ std::unique_ptr<duckdb::Expression> BindOverColumns(
   const duckdb::ParsedExpression& expression,
   const duckdb::LogicalType& type = duckdb::LogicalType::ANY);
 
+//! Null if nothing in the form holds the type
+std::shared_ptr<const search::IndexForm> WithLabelsOf(
+  duckdb::ClientContext& context, const search::IndexForm& form,
+  const duckdb::LogicalType& type);
+
 std::shared_ptr<const search::IndexForm> MakeIndexForm(
   const catalog::Change& change, const catalog::Object& relation,
   const catalog::IndexDefinition& index);

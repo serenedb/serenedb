@@ -52,6 +52,11 @@ enum class TypeChange : uint8_t {
   Positions,
 };
 
+struct TypeUsers {
+  std::vector<Oid> tables;
+  std::vector<Oid> indexes;
+};
+
 class Change final {
  public:
   explicit Change(duckdb::ClientContext& context,
@@ -88,9 +93,9 @@ class Change final {
   const Object& Put(const Object& before, Header header);
   const Object& Put(const Object& before,
                     std::shared_ptr<const Definition> definition);
-  std::vector<Oid> PutLabels(const Object& before,
-                             std::shared_ptr<const Definition> definition,
-                             TypeChange change);
+  TypeUsers PutLabels(const Object& before,
+                      std::shared_ptr<const Definition> definition,
+                      TypeChange change);
   void Relabel(const RenamedLabel& renamed);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
@@ -117,7 +122,7 @@ class Change final {
   const Object& Add(Object object);
   void AddUser(Oid user);
   void Follow(const Object& before, const Object& after);
-  std::vector<Oid> FollowType(const Object& after, TypeChange change);
+  TypeUsers FollowType(const Object& after, TypeChange change);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;

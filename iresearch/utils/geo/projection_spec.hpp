@@ -25,15 +25,20 @@
 #include <optional>
 #include <span>
 
+#include "iresearch/utils/geo/longitudes.hpp"
+
 namespace irs::geo {
 
 struct Area {
+  static constexpr double kPerDegree = 100;
+
+  Longitudes OfLongitudes() const noexcept {
+    return {west / kPerDegree, east / kPerDegree};
+  }
+
   bool Contains(double longitude, double latitude) const noexcept {
-    longitude *= 100;
-    latitude *= 100;
-    return latitude >= south && latitude <= north &&
-           (west <= east ? longitude >= west && longitude <= east
-                         : longitude >= west || longitude <= east);
+    return latitude * kPerDegree >= south && latitude * kPerDegree <= north &&
+           OfLongitudes().Contains(longitude);
   }
 
   friend bool operator==(const Area&, const Area&) = default;
@@ -191,6 +196,7 @@ struct ProjectionSpec {
   double northing = 0;
   bool is_variant = false;
   bool has_height = false;
+  bool counts_on = false;
 };
 
 inline bool IsConic(const ProjectionSpec& spec) noexcept {

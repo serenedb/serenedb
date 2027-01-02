@@ -47,15 +47,23 @@ class Reprojection {
   void Apply(double* xs, double* ys, double* zs, size_t count) const noexcept;
 
  private:
-  struct Side {
-    Side(const Datum& datum, const Area& used);
+  struct Corners;
 
-    const DatumShift* ShiftAt(double longitude, double latitude,
+  struct Side {
+    Side(const Datum& datum, const Area& used, bool is_backwards);
+
+    void Change(Corners& corners, bool moves_heights) const noexcept;
+    void Move(Corners& corners, size_t begin, size_t count,
+              const DatumShift* shift, bool moves_heights) const noexcept;
+
+    template<typename Contains>
+    const DatumShift* ShiftOf(Contains&& contains,
                               bool is_served) const noexcept;
 
     double radius;
     double e2;
     std::vector<DatumShift> shifts;
+    bool is_backwards;
     bool holds_everywhere = false;
   };
 

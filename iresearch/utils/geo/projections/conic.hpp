@@ -21,6 +21,7 @@
 #include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/projection_spec.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
+#include "iresearch/utils/geo/projections/oblique.hpp"
 
 namespace irs::geo {
 
@@ -40,8 +41,9 @@ struct Cone {
   IRS_FORCE_INLINE Ray At(double x, double y) const noexcept {
     const auto side = constant < 0 ? -1.0 : 1.0;
     const auto down = origin - y;
-    return {side * std::sqrt(x * x + down * down),
-            Arctangent(side * x, side * down) / constant};
+    const auto radius = side * std::sqrt(x * x + down * down);
+    return {radius, TurnAt(Arctangent(side * x, side * down) * radius,
+                           radius * constant)};
   }
 
   double constant = 1;
@@ -114,30 +116,28 @@ class AlbersConic {
                        (_figure.Authalic(other.sin) - authalic);
     }
     _size = radius * radius + _cone.constant * authalic;
-    _cone.origin = Radius(std::sin(spec.latitude * kRadian));
+    _cone.origin = Radius(spec.latitude * kRadian);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
-    return _cone.Around(Radius(std::sin(latitude)), turn);
+  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+    return _cone.Around(Radius(latitude), turn);
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
     const auto [radius, turn] = _cone.At(x, y);
     const auto constant = _cone.constant;
     const auto sin = (_size - Square(radius * constant)) /
                      (constant * _figure.PolarAuthalic());
-    constexpr double kBeyond = 1e-7;
-    if (std::abs(sin) > 1 + kBeyond) {
-      return {kNoPlace, kNoPlace};
-    }
-    return {turn, _figure.LatitudeOfAuthalic(Arcsine(sin))};
+    constexpr double kMost = 1 + 1e-7;
+    return {std::abs(sin) <= kMost ? turn : kNoPlace,
+            _figure.LatitudeOfAuthalic(Arcsine(sin))};
   }
 
  private:
-  double Radius(double sin) const noexcept {
+  IRS_FORCE_INLINE double Radius(double latitude) const noexcept {
     const auto constant = _cone.constant;
-    return std::sqrt(std::max(_size - constant * _figure.Authalic(sin), 0.0)) /
-           constant;
+    const auto authalic = _figure.AuthalicAt(latitude);
+    return std::sqrt(std::max(_size - constant * authalic, 0.0)) / constant;
   }
 
   Figure _figure;
@@ -163,11 +163,11 @@ class EquidistantConic {
     _cone.origin = _apex - _arc.To(spec.latitude * kRadian);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
     return _cone.Around(_apex - _arc.To(latitude), turn);
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
     const auto [radius, turn] = _cone.At(x, y);
     return {turn, _arc.Latitude(_apex - radius)};
   }
@@ -207,7 +207,7 @@ class LambertNearConformal {
     const auto s = Newton(change, 1e-13, [&](double at) {
       return (at * (1 + at * at * _cube) - change) / (1 + 3 * at * at * _cube);
     });
-    return {angle / _cone.constant, _arc.Latitude(s + _middle)};
+    return {_cone.At(x, y).turn, _arc.Latitude(s + _middle)};
   }
 
  private:
@@ -313,8 +313,8 @@ class Bonne {
     if (beyond > -kPole) {
       return {0, latitude};
     }
-    return {radius / _figure.ParallelRadius(Turn{latitude}) *
-              std::atan2(_side * x, _side * down),
+    return {TurnAt(radius * std::atan2(_side * x, _side * down),
+                   _figure.ParallelRadius(Turn{latitude})),
             latitude};
   }
 
@@ -328,73 +328,60 @@ class Bonne {
   double _apex;
 };
 
-class Krovak {
+template<bool IsModified>
+class KrovakCone {
  public:
-  explicit Krovak(const ProjectionSpec& spec) noexcept
-    : _figure{spec.flattening},
-      _size{spec.radius},
-      _axis{spec.azimuth.value_or(30.28813975277778) * kRadian},
-      _is_modified{spec.is_variant} {
-    const auto latitude = spec.latitude * kRadian;
+  using Variant = KrovakCone<true>;
+
+  explicit KrovakCone(const ProjectionSpec& spec) noexcept
+    : _sphere{spec}, _size{spec.radius} {
+    const Turn axis{spec.azimuth.value_or(30.28813975277778) * kRadian};
+    _axis = {-axis.sin, axis.cos};
     const auto pseudo_parallel =
       (spec.first_parallel == 0 ? 78.5 : spec.first_parallel) * kRadian;
-    const Turn origin{latitude};
-    const auto e2 = _figure.SquaredEccentricity();
-    _power = std::sqrt(1 + e2 * Square(Square(origin.cos)) / (1 - e2));
-    _constant = std::atanh(origin.sin / _power) -
-                _power * std::asinh(_figure.ConformalTangent(origin));
     const Turn at{pseudo_parallel};
     _cone = at.sin;
-    _radius = spec.scale * std::sqrt(1 - e2) /
-              (1 - e2 * origin.sin * origin.sin) * at.cos / at.sin *
+    _radius = spec.scale * _sphere.Radius() * at.cos / at.sin *
               std::pow(std::tan(pseudo_parallel / 2 + kQuarterPi), _cone);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
-    const auto tan =
-      std::sinh(_power * std::asinh(_figure.ConformalTangent(Turn{latitude})) +
-                _constant);
-    const auto cos = 1 / std::sqrt(1 + tan * tan);
-    const Turn across{-_power * turn};
-    const auto up =
-      Arcsine(_axis.cos * tan * cos + _axis.sin * cos * across.cos);
-    const auto angle = Arcsine(cos * across.sin / std::cos(up)) * _cone;
-    const auto radius =
-      _radius / std::pow(std::tan(up / 2 + kQuarterPi), _cone);
-    Place place{radius * std::cos(angle), radius * std::sin(angle)};
-    if (_is_modified) {
+  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+    const auto [toward, x, y] = _sphere.See(_axis, -turn, latitude);
+    const auto tan = y / std::sqrt(x * x + toward * toward);
+    const auto radius = _radius * Exponential(-_cone * HyperbolicArcsine(tan));
+    const Turn angle{Arctangent(x, toward) * _cone};
+    Place place{radius * angle.cos, radius * angle.sin};
+    if constexpr (IsModified) {
       const auto change = Change(place);
       place = {place.x - change.x, place.y - change.y};
     }
     return {-place.y, -place.x};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
     const Place given{-y, -x};
     auto place = given;
-    if (_is_modified) {
+    if constexpr (IsModified) {
       constexpr int kSteps = 4;
       for (int step = 0; step != kSteps; ++step) {
         const auto change = Change(place);
         place = {given.x + change.x, given.y + change.y};
       }
     }
-    const auto radius = std::hypot(place.x, place.y);
-    const auto angle = std::atan2(place.y, place.x) / _cone;
-    const auto up =
-      radius == 0
-        ? kHalfPi
-        : 2 * (std::atan(std::pow(_radius / radius, 1 / _cone)) - kQuarterPi);
-    const Turn at{up};
-    const auto sin = _axis.cos * at.sin - _axis.sin * at.cos * std::cos(angle);
-    const auto across =
-      Arcsine(at.cos * std::sin(angle) / std::sqrt(1 - sin * sin));
-    return {-across / _power, _figure.LatitudeOfConformal(std::sinh(
-                                (std::atanh(sin) - _constant) / _power))};
+    constexpr double kLeast = 1e-20;
+    const auto radius =
+      std::max(std::sqrt(place.x * place.x + place.y * place.y), kLeast);
+    const Turn angle{
+      TurnAt(Arctangent(place.y, place.x) * radius, _cone * radius)};
+    const auto tan = HyperbolicSine(Logarithm(_radius / radius) / _cone);
+    const auto cos = 1 / std::sqrt(1 + tan * tan);
+    const auto [turn, up] = _sphere.Back(
+      Sighting{cos * angle.cos, cos * angle.sin, tan * cos}.From(_axis));
+    return {-turn, up};
   }
 
  private:
-  Place Change(const Place& place) const noexcept {
+  IRS_FORCE_INLINE Place Change(const Place& place) const noexcept {
     constexpr double c1 = 2.946529277E-02;
     constexpr double c2 = 2.515965696E-02;
     constexpr double c3 = 1.193845912E-07;
@@ -420,14 +407,11 @@ class Krovak {
               _size};
   }
 
-  Figure _figure;
+  GaussSphere _sphere;
   double _size;
-  Turn _axis;
-  bool _is_modified;
-  double _power;
-  double _constant;
   double _cone;
   double _radius;
+  Turn _axis{0, 1};
 };
 
 }  // namespace irs::geo

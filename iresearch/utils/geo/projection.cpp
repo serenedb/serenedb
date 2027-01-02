@@ -23,7 +23,10 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <utility>
 
 #include "iresearch/utils/geo/elementary.hpp"
@@ -32,7 +35,11 @@
 #include "iresearch/utils/geo/projections/conic.hpp"
 #include "iresearch/utils/geo/projections/cylindrical.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
+#include "iresearch/utils/geo/projections/oblique.hpp"
 #include "iresearch/utils/geo/projections/world.hpp"
+#include "iresearch/utils/geo/space_box.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::geo {
 namespace {
@@ -45,13 +52,14 @@ struct Position {
   double height;
 };
 
-struct Point {
-  double x;
-  double y;
-  double z;
+struct Ellipsoid {
+  double radius;
+  double e2;
 };
 
-Point ToEarth(const Position& at, double radius, double e2) noexcept {
+IRS_FORCE_INLINE inline SpacePoint ToEarth(
+  const Position& at, const Ellipsoid& ellipsoid) noexcept {
+  const auto [radius, e2] = ellipsoid;
   const Turn latitude{at.latitude * kRadian};
   const Turn longitude{at.longitude * kRadian};
   const auto normal = radius / std::sqrt(1 - e2 * latitude.sin * latitude.sin);
@@ -60,53 +68,92 @@ Point ToEarth(const Position& at, double radius, double e2) noexcept {
           (normal * (1 - e2) + at.height) * latitude.sin};
 }
 
-Position FromEarth(const Point& at, double radius, double e2) noexcept {
-  const auto flat = std::hypot(at.x, at.y);
-  if (flat == 0 && at.z == 0) {
-    return {0, 0, -radius};
-  }
+IRS_FORCE_INLINE inline Position FromEarth(
+  const SpacePoint& at, const Ellipsoid& ellipsoid) noexcept {
+  constexpr double kLeast = std::numeric_limits<double>::min();
+  const auto [radius, e2] = ellipsoid;
+  const auto flat = std::sqrt(at.x * at.x + at.y * at.y);
   const auto polar = std::sqrt(1 - e2);
-  const auto size = std::hypot(at.z, flat * polar);
+  const auto size =
+    std::max(std::sqrt(at.z * at.z + flat * polar * flat * polar), kLeast);
   const auto sin = at.z / size;
   const auto cos = flat * polar / size;
   const auto up = at.z + e2 / polar * radius * sin * sin * sin;
   const auto along = flat - e2 * radius * cos * cos * cos;
-  const auto slope = std::hypot(up, along);
-  const auto sin_latitude = up / slope;
-  const auto cos_latitude = along / slope;
-  return {std::atan2(at.y, at.x) / kRadian, std::atan2(up, along) / kRadian,
-          flat * cos_latitude + at.z * sin_latitude -
-            radius * std::sqrt(1 - e2 * sin_latitude * sin_latitude)};
+  const bool is_deep = along <= 0;
+  const auto pole = at.z < 0 ? -1.0 : 1.0;
+  const auto slope = std::sqrt(up * up + along * along);
+  const Turn latitude{is_deep ? pole : up / slope, is_deep ? 0 : along / slope};
+  return {Arctangent(at.y, at.x) / kRadian,
+          Arctangent(latitude.sin, latitude.cos) / kRadian,
+          flat * latitude.cos + at.z * latitude.sin -
+            radius * std::sqrt(1 - e2 * latitude.sin * latitude.sin)};
 }
 
-Point Shifted(const Point& at, const DatumShift& shift,
-              bool is_backwards) noexcept {
-  constexpr double kSecond = kRadian / 3600;
-  const auto [tx, ty, tz, turn_x, turn_y, turn_z, ppm] = shift.values;
-  const auto rx = turn_x * kSecond;
-  const auto ry = turn_y * kSecond;
-  const auto rz = turn_z * kSecond;
-  const auto size = 1 + ppm * 1e-6;
-  if (is_backwards != shift.is_inverse) {
-    const auto x = (at.x - tx) / size;
-    const auto y = (at.y - ty) / size;
-    const auto z = (at.z - tz) / size;
-    const Point turned{x + rz * y - ry * z, y - rz * x + rx * z,
-                       z + ry * x - rx * y};
-    const auto squared = rx * rx + ry * ry + rz * rz;
-    constexpr double kLarge = 1e-7;
-    if (squared < kLarge) {
-      return turned;
+struct Bounds {
+  Bounds(const double* xs, const double* ys, size_t count) noexcept {
+    for (size_t at = 0; at != count; ++at) {
+      const auto longitude = Wrapped(xs[at]);
+      longitudes.west = std::min(longitudes.west, longitude);
+      longitudes.east = std::max(longitudes.east, longitude);
+      south = std::min(south, ys[at]);
+      north = std::max(north, ys[at]);
     }
-    const auto along = rx * x + ry * y + rz * z;
-    return {(turned.x + along * rx) / (1 + squared),
-            (turned.y + along * ry) / (1 + squared),
-            (turned.z + along * rz) / (1 + squared)};
   }
-  return {tx + size * (at.x - rz * at.y + ry * at.z),
-          ty + size * (rz * at.x + at.y - rx * at.z),
-          tz + size * (-ry * at.x + rx * at.y + at.z)};
-}
+
+  std::optional<bool> IsIn(const Area& area) const noexcept {
+    const auto lowest = area.south / Area::kPerDegree;
+    const auto highest = area.north / Area::kPerDegree;
+    const auto across = area.OfLongitudes();
+    if (!(south <= highest && north >= lowest && across.Overlaps(longitudes))) {
+      return false;
+    }
+    return south >= lowest && north <= highest && across.Covers(longitudes)
+             ? std::optional{true}
+             : std::nullopt;
+  }
+
+  Longitudes longitudes{kEastmost, kWestmost};
+  double south = kPole;
+  double north = -kPole;
+};
+
+class Shifting {
+ public:
+  Shifting(const DatumShift& shift, bool is_backwards) noexcept
+    : _is_backwards{is_backwards != shift.is_inverse} {
+    constexpr double kSecond = kRadian / 3600;
+    const auto [x, y, z, turn_x, turn_y, turn_z, ppm] = shift.values;
+    _by = {x, y, z};
+    _turn = {turn_x * kSecond, turn_y * kSecond, turn_z * kSecond};
+    _size = 1 + ppm * 1e-6;
+  }
+
+  template<bool IsBackwards>
+  IRS_FORCE_INLINE SpacePoint Move(const SpacePoint& at) const noexcept {
+    if constexpr (IsBackwards) {
+      const SpacePoint from{(at.x - _by.x) / _size, (at.y - _by.y) / _size,
+                            (at.z - _by.z) / _size};
+      const auto along = _turn.Dot(from);
+      const auto per = 1 / (1 + _turn.Dot(_turn));
+      return {
+        (from.x + _turn.z * from.y - _turn.y * from.z + along * _turn.x) * per,
+        (from.y - _turn.z * from.x + _turn.x * from.z + along * _turn.y) * per,
+        (from.z + _turn.y * from.x - _turn.x * from.y + along * _turn.z) * per};
+    }
+    return {_by.x + _size * (at.x - _turn.z * at.y + _turn.y * at.z),
+            _by.y + _size * (_turn.z * at.x + at.y - _turn.x * at.z),
+            _by.z + _size * (-_turn.y * at.x + _turn.x * at.y + at.z)};
+  }
+
+  bool IsBackwards() const noexcept { return _is_backwards; }
+
+ private:
+  SpacePoint _by;
+  SpacePoint _turn;
+  double _size;
+  bool _is_backwards;
+};
 
 void Arrange(AxisOrder order, double* xs, double* ys, size_t count) noexcept {
   const auto each = [&](auto&& change) {
@@ -205,52 +252,62 @@ class LonLat final : public Projection {
 class Geocentric final : public Projection {
  public:
   explicit Geocentric(const ProjectionSpec& spec) noexcept
-    : _radius{spec.datum.radius / spec.unit},
-      _unit{spec.unit},
-      _e2{spec.datum.flattening * (2 - spec.datum.flattening)} {}
+    : _ellipsoid{spec.datum.radius / spec.unit,
+                 spec.datum.flattening * (2 - spec.datum.flattening)},
+      _unit{spec.unit} {}
 
   void FromLonLat(double* xs, double* ys, double* zs,
                   size_t count) const noexcept final {
-    for (size_t at = 0; at != count; ++at) {
-      const auto point =
-        ToEarth({xs[at], ys[at], zs ? zs[at] / _unit : 0}, _radius, _e2);
-      xs[at] = point.x;
-      ys[at] = point.y;
-      if (zs) {
-        zs[at] = point.z;
+    Resolve(zs != nullptr, [&]<bool HasHeights> {
+      const auto ellipsoid = _ellipsoid;
+      const auto unit = _unit;
+      for (size_t at = 0; at != count; ++at) {
+        const auto height = HasHeights ? zs[at] / unit : 0;
+        const auto place = ToEarth({xs[at], ys[at], height}, ellipsoid);
+        xs[at] = place.x;
+        ys[at] = place.y;
+        if constexpr (HasHeights) {
+          zs[at] = place.z;
+        }
       }
-    }
+    });
   }
 
   void ToLonLat(double* xs, double* ys, double* zs,
                 size_t count) const noexcept final {
-    for (size_t at = 0; at != count; ++at) {
-      const auto position =
-        FromEarth({xs[at], ys[at], zs ? zs[at] : 0}, _radius, _e2);
-      xs[at] = position.longitude;
-      ys[at] = position.latitude;
-      if (zs) {
-        zs[at] = position.height * _unit;
+    Resolve(zs != nullptr, [&]<bool HasHeights> {
+      const auto ellipsoid = _ellipsoid;
+      const auto unit = _unit;
+      for (size_t at = 0; at != count; ++at) {
+        const auto position =
+          FromEarth({xs[at], ys[at], HasHeights ? zs[at] : 0}, ellipsoid);
+        xs[at] = position.longitude;
+        ys[at] = position.latitude;
+        if constexpr (HasHeights) {
+          zs[at] = position.height * unit;
+        }
       }
-    }
+    });
   }
 
  private:
-  double _radius;
+  Ellipsoid _ellipsoid;
   double _unit;
-  double _e2;
 };
 
 template<typename Formula>
 class Flat final : public Projection {
  public:
+  static constexpr bool kIsEndless = requires { Formula::kIsEndless; };
+
   explicit Flat(const ProjectionSpec& spec) noexcept
     : _formula{spec},
       _centre{spec.longitude + spec.datum.meridian},
       _size{spec.radius / spec.unit},
       _easting{spec.easting / spec.unit},
       _northing{spec.northing / spec.unit},
-      _axes{spec.axes} {}
+      _axes{spec.axes},
+      _counts_on{spec.counts_on} {}
 
   void FromLonLat(double* xs, double* ys, double*,
                   size_t count) const noexcept final {
@@ -259,12 +316,15 @@ class Flat final : public Projection {
     const auto radius = _size;
     const auto easting = _easting;
     const auto northing = _northing;
+    const bool counts_on = _counts_on;
     for (size_t at = 0; at != count; ++at) {
-      const bool is_on_globe = std::abs(ys[at]) <= 90;
+      const bool is_on_globe = std::abs(ys[at]) <= kPole;
       const auto latitude = is_on_globe ? ys[at] : 0;
       const auto size = is_on_globe ? radius : kNoPlace;
+      const auto degrees = xs[at] - centre;
+      const auto turn = counts_on ? degrees : Wrapped(degrees);
       const auto [x, y] =
-        formula.Forward(Wrapped(xs[at] - centre) * kRadian, latitude * kRadian);
+        formula.Forward(turn * kRadian, latitude * kRadian);
       xs[at] = x * size + easting;
       ys[at] = y * size + northing;
     }
@@ -279,11 +339,21 @@ class Flat final : public Projection {
     const auto size = _size;
     const auto easting = _easting;
     const auto northing = _northing;
+    const bool counts_on = _counts_on;
+    constexpr double kMostTurn =
+      kIsEndless ? std::numeric_limits<double>::infinity() : kEastmost;
+    constexpr double kSlack = 1e-7;
     for (size_t at = 0; at != count; ++at) {
-      const auto [turn, latitude] =
+      const auto place =
         formula.Inverse((xs[at] - easting) / size, (ys[at] - northing) / size);
-      xs[at] = Wrapped(turn / kRadian + centre);
-      ys[at] = latitude / kRadian;
+      const auto turn = place.x / kRadian;
+      const auto latitude = place.y / kRadian;
+      const bool is_there = std::abs(turn) <= kMostTurn + kSlack &&
+                            std::abs(latitude) <= kPole + kSlack;
+      const auto degrees =
+        (is_there ? Limited(turn, kMostTurn) : kNoPlace) + centre;
+      xs[at] = counts_on ? degrees : Wrapped(degrees);
+      ys[at] = Limited(latitude, kPole);
     }
   }
 
@@ -294,176 +364,76 @@ class Flat final : public Projection {
   double _easting;
   double _northing;
   AxisOrder _axes;
+  bool _counts_on;
 };
+
+using Formulas = TypeAxis<TypeEntry<Kind::Mercator, Mercator>, TypeEntry<Kind::TransverseMercator, TransverseMercator>, TypeEntry<Kind::ZonedMercator, ZonedMercator>, TypeEntry<Kind::ObliqueMercator, ObliqueMercator>, TypeEntry<Kind::SwissMercator, SwissMercator>, TypeEntry<Kind::LabordeMercator, LabordeMercator>, TypeEntry<Kind::CylindricalEqualArea, CylindricalEqualArea>, TypeEntry<Kind::Equirectangular, Equirectangular>, TypeEntry<Kind::Cassini, Cassini>, TypeEntry<Kind::Gall, Gall>, TypeEntry<Kind::Miller, Miller>, TypeEntry<Kind::CompactMiller, CompactMiller>, TypeEntry<Kind::Patterson, Patterson>, TypeEntry<Kind::LambertConic, LambertConic>, TypeEntry<Kind::AlbersConic, AlbersConic>, TypeEntry<Kind::EquidistantConic, EquidistantConic>, TypeEntry<Kind::LambertNearConformal, LambertNearConformal>, TypeEntry<Kind::Polyconic, Polyconic>, TypeEntry<Kind::Bonne, Bonne>, TypeEntry<Kind::Krovak, KrovakCone<false>>, TypeEntry<Kind::LambertAzimuthal, LambertAzimuthal>, TypeEntry<Kind::Stereographic, Stereographic>, TypeEntry<Kind::ObliqueStereographic, ObliqueStereographic>, TypeEntry<Kind::AzimuthalEquidistant, AzimuthalEquidistant>, TypeEntry<Kind::Guam, Guam>, TypeEntry<Kind::Orthographic, Orthographic>, TypeEntry<Kind::Gnomonic, Gnomonic>, TypeEntry<Kind::Perspective, Perspective>, TypeEntry<Kind::Geostationary, Geostationary>, TypeEntry<Kind::TwoPointEquidistant, TwoPointEquidistant>, TypeEntry<Kind::ColombiaUrban, ColombiaUrban>, TypeEntry<Kind::NewZealandGrid, NewZealandGrid>, TypeEntry<Kind::Sinusoidal, Sinusoidal>, TypeEntry<Kind::EqualEarth, EqualEarth>, TypeEntry<Kind::Mollweide, Mollweide>, TypeEntry<Kind::Wagner4, Wagner4>, TypeEntry<Kind::Wagner5, Wagner5>, TypeEntry<Kind::Wagner7, Wagner7>, TypeEntry<Kind::Eckert1, Eckert1>, TypeEntry<Kind::Eckert2, Eckert2>, TypeEntry<Kind::Eckert3, Eckert3>, TypeEntry<Kind::Eckert4, Eckert4>, TypeEntry<Kind::Eckert5, Eckert5>, TypeEntry<Kind::Eckert6, Eckert6>, TypeEntry<Kind::Winkel1, Winkel1>, TypeEntry<Kind::Winkel2, Winkel2>, TypeEntry<Kind::WinkelTripel, WinkelTripel>, TypeEntry<Kind::Aitoff, Aitoff>, TypeEntry<Kind::Hammer, Hammer>, TypeEntry<Kind::Robinson, Robinson>, TypeEntry<Kind::NaturalEarth, NaturalEarth>, TypeEntry<Kind::NaturalEarth2, NaturalEarth2>, TypeEntry<Kind::Times, Times>, TypeEntry<Kind::VanDerGrinten, VanDerGrinten>, TypeEntry<Kind::Loximuthal, Loximuthal>, TypeEntry<Kind::CrasterParabolic, CrasterParabolic>, TypeEntry<Kind::QuarticAuthalic, QuarticAuthalic>, TypeEntry<Kind::FlatPolarQuartic, FlatPolarQuartic>, TypeEntry<Kind::Goode, Goode>, TypeEntry<Kind::GoodeOcean, GoodeOcean>, TypeEntry<Kind::AdamsSquare, AdamsSquare>, TypeEntry<Kind::Spilhaus, Spilhaus>, TypeEntry<Kind::PeirceSquare, PeirceSquare>, TypeEntry<Kind::PeirceDiamond, PeirceDiamond>>;
+
+template<typename Formula>
+std::shared_ptr<const Projection> MakeFlat(const ProjectionSpec& spec) {
+  if constexpr (requires { typename Formula::Polar; }) {
+    if (SideOfPole(spec.latitude) != 0) {
+      return std::make_shared<Flat<typename Formula::Polar>>(spec);
+    }
+  }
+  if constexpr (requires { typename Formula::Variant; }) {
+    if (spec.is_variant) {
+      return std::make_shared<Flat<typename Formula::Variant>>(spec);
+    }
+  }
+  return std::make_shared<Flat<Formula>>(spec);
+}
+
+constexpr Ellipsoid kHub{.radius = 6378137,
+                         .e2 = (2 - 1 / 298.257223563) / 298.257223563};
+
+bool IsHub(const Ellipsoid& ellipsoid) noexcept {
+  constexpr double kCloseRadius = 1;
+  constexpr double kCloseE2 = 1e-10;
+  return std::abs(ellipsoid.radius - kHub.radius) < kCloseRadius &&
+         std::abs(ellipsoid.e2 - kHub.e2) < kCloseE2;
+}
 
 }  // namespace
 
+struct Reprojection::Corners {
+  static constexpr size_t kMost = 128;
+
+  double* xs;
+  double* ys;
+  size_t count;
+  std::array<double, kMost> heights;
+  std::array<bool, kMost> are_served;
+  bool is_same_served;
+};
+
 std::shared_ptr<const Projection> Projection::Make(const ProjectionSpec& spec) {
-  switch (spec.kind) {
-    case Kind::LonLat:
-      return std::make_shared<LonLat>(spec);
-    case Kind::Geocentric:
-      return std::make_shared<Geocentric>(spec);
-    case Kind::Mercator:
-      return std::make_shared<Flat<Mercator>>(spec);
-    case Kind::TransverseMercator:
-      return std::make_shared<Flat<TransverseMercator>>(spec);
-    case Kind::ZonedMercator:
-      return std::make_shared<Flat<ZonedMercator>>(spec);
-    case Kind::ObliqueMercator:
-      return std::make_shared<Flat<ObliqueMercator>>(spec);
-    case Kind::SwissMercator:
-      return std::make_shared<Flat<SwissMercator>>(spec);
-    case Kind::LabordeMercator:
-      return std::make_shared<Flat<LabordeMercator>>(spec);
-    case Kind::CylindricalEqualArea:
-      return std::make_shared<Flat<CylindricalEqualArea>>(spec);
-    case Kind::Equirectangular:
-      return std::make_shared<Flat<Equirectangular>>(spec);
-    case Kind::Cassini:
-      return std::make_shared<Flat<Cassini>>(spec);
-    case Kind::Gall:
-      return std::make_shared<Flat<Gall>>(spec);
-    case Kind::Miller:
-      return std::make_shared<Flat<Miller>>(spec);
-    case Kind::CompactMiller:
-      return std::make_shared<Flat<CompactMiller>>(spec);
-    case Kind::Patterson:
-      return std::make_shared<Flat<Patterson>>(spec);
-    case Kind::LambertConic:
-      return std::make_shared<Flat<LambertConic>>(spec);
-    case Kind::AlbersConic:
-      return std::make_shared<Flat<AlbersConic>>(spec);
-    case Kind::EquidistantConic:
-      return std::make_shared<Flat<EquidistantConic>>(spec);
-    case Kind::LambertNearConformal:
-      return std::make_shared<Flat<LambertNearConformal>>(spec);
-    case Kind::Polyconic:
-      return std::make_shared<Flat<Polyconic>>(spec);
-    case Kind::Bonne:
-      return std::make_shared<Flat<Bonne>>(spec);
-    case Kind::Krovak:
-      return std::make_shared<Flat<Krovak>>(spec);
-    case Kind::LambertAzimuthal:
-      return std::make_shared<Flat<LambertAzimuthal>>(spec);
-    case Kind::Stereographic:
-      return std::make_shared<Flat<Stereographic>>(spec);
-    case Kind::ObliqueStereographic:
-      return std::make_shared<Flat<ObliqueStereographic>>(spec);
-    case Kind::AzimuthalEquidistant:
-      return std::make_shared<Flat<AzimuthalEquidistant>>(spec);
-    case Kind::Guam:
-      return std::make_shared<Flat<Guam>>(spec);
-    case Kind::Orthographic:
-      return std::make_shared<Flat<Orthographic>>(spec);
-    case Kind::Gnomonic:
-      return std::make_shared<Flat<Gnomonic>>(spec);
-    case Kind::Perspective:
-      return std::make_shared<Flat<Perspective>>(spec);
-    case Kind::Geostationary:
-      return std::make_shared<Flat<Geostationary>>(spec);
-    case Kind::TwoPointEquidistant:
-      return std::make_shared<Flat<TwoPointEquidistant>>(spec);
-    case Kind::ColombiaUrban:
-      return std::make_shared<Flat<ColombiaUrban>>(spec);
-    case Kind::NewZealandGrid:
-      return std::make_shared<Flat<NewZealandGrid>>(spec);
-    case Kind::Sinusoidal:
-      return std::make_shared<Flat<Sinusoidal>>(spec);
-    case Kind::EqualEarth:
-      return std::make_shared<Flat<EqualEarth>>(spec);
-    case Kind::Mollweide:
-      return std::make_shared<Flat<Mollweide>>(spec);
-    case Kind::Wagner4:
-      return std::make_shared<Flat<Wagner4>>(spec);
-    case Kind::Wagner5:
-      return std::make_shared<Flat<Wagner5>>(spec);
-    case Kind::Wagner7:
-      return std::make_shared<Flat<Wagner7>>(spec);
-    case Kind::Eckert1:
-      return std::make_shared<Flat<Eckert1>>(spec);
-    case Kind::Eckert2:
-      return std::make_shared<Flat<Eckert2>>(spec);
-    case Kind::Eckert3:
-      return std::make_shared<Flat<Eckert3>>(spec);
-    case Kind::Eckert4:
-      return std::make_shared<Flat<Eckert4>>(spec);
-    case Kind::Eckert5:
-      return std::make_shared<Flat<Eckert5>>(spec);
-    case Kind::Eckert6:
-      return std::make_shared<Flat<Eckert6>>(spec);
-    case Kind::Winkel1:
-      return std::make_shared<Flat<Winkel1>>(spec);
-    case Kind::Winkel2:
-      return std::make_shared<Flat<Winkel2>>(spec);
-    case Kind::WinkelTripel:
-      return std::make_shared<Flat<WinkelTripel>>(spec);
-    case Kind::Aitoff:
-      return std::make_shared<Flat<Aitoff>>(spec);
-    case Kind::Hammer:
-      return std::make_shared<Flat<Hammer>>(spec);
-    case Kind::Robinson:
-      return std::make_shared<Flat<Robinson>>(spec);
-    case Kind::NaturalEarth:
-      return std::make_shared<Flat<NaturalEarth>>(spec);
-    case Kind::NaturalEarth2:
-      return std::make_shared<Flat<NaturalEarth2>>(spec);
-    case Kind::Times:
-      return std::make_shared<Flat<Times>>(spec);
-    case Kind::VanDerGrinten:
-      return std::make_shared<Flat<VanDerGrinten>>(spec);
-    case Kind::Loximuthal:
-      return std::make_shared<Flat<Loximuthal>>(spec);
-    case Kind::CrasterParabolic:
-      return std::make_shared<Flat<CrasterParabolic>>(spec);
-    case Kind::QuarticAuthalic:
-      return std::make_shared<Flat<QuarticAuthalic>>(spec);
-    case Kind::FlatPolarQuartic:
-      return std::make_shared<Flat<FlatPolarQuartic>>(spec);
-    case Kind::Goode:
-      return std::make_shared<Flat<Goode>>(spec);
-    case Kind::GoodeOcean:
-      return std::make_shared<Flat<GoodeOcean>>(spec);
-    case Kind::AdamsSquare:
-      return std::make_shared<Flat<AdamsSquare>>(spec);
-    case Kind::Spilhaus:
-      return std::make_shared<Flat<Spilhaus>>(spec);
-    case Kind::PeirceSquare:
-      return std::make_shared<Flat<PeirceSquare>>(spec);
-    case Kind::PeirceDiamond:
-      return std::make_shared<Flat<PeirceDiamond>>(spec);
+  if (spec.kind == Kind::LonLat) {
+    return std::make_shared<LonLat>(spec);
   }
+  if (spec.kind == Kind::Geocentric) {
+    return std::make_shared<Geocentric>(spec);
+  }
+  return Resolve<Formulas>(
+    spec.kind, [&]<typename Formula> { return MakeFlat<Formula>(spec); });
 }
 
 bool Covers(const Area& whole, const Area& part) noexcept {
-  constexpr int kAround = 36000;
-  const auto width = [](const Area& area) {
-    return area.east - area.west + (area.west > area.east ? kAround : 0);
-  };
-  const auto start = (part.west - whole.west + kAround) % kAround;
   return whole.south <= part.south && whole.north >= part.north &&
-         (width(whole) == kAround || start + width(part) <= width(whole));
+         whole.OfLongitudes().Covers(part.OfLongitudes());
 }
 
 double Overlap(const Area& left, const Area& right) noexcept {
-  const auto between = [](double first, double last, double from, double to) {
-    return std::max(0.0, std::min(last, to) - std::max(first, from));
-  };
-  constexpr double kAround = 36000;
   const auto south = std::max(left.south, right.south);
   const auto north = std::min(left.north, right.north);
   if (south >= north) {
     return 0;
   }
-  const auto left_east = left.east + (left.west > left.east ? kAround : 0);
-  const auto right_east = right.east + (right.west > right.east ? kAround : 0);
-  double width = 0;
-  for (const auto turn : {-kAround, 0.0, kAround}) {
-    width +=
-      between(left.west, left_east, right.west + turn, right_east + turn);
-  }
-  constexpr double kUnit = kRadian / 100;
-  return width * kUnit * (std::sin(north * kUnit) - std::sin(south * kUnit));
+  const auto up = [](int16_t latitude) {
+    return Turn::OfDegrees(latitude / Area::kPerDegree).sin;
+  };
+  return left.OfLongitudes().SharedWidth(right.OfLongitudes()) *
+         (up(north) - up(south));
 }
 
 const DatumShift* Datum::MainShift(const Area& area) const noexcept {
@@ -478,8 +448,11 @@ const DatumShift* Datum::MainShift(const Area& area) const noexcept {
   return best;
 }
 
-Reprojection::Side::Side(const Datum& datum, const Area& used)
-  : radius{datum.radius}, e2{datum.flattening * (2 - datum.flattening)} {
+Reprojection::Side::Side(const Datum& datum, const Area& used,
+                         bool is_backwards)
+  : radius{datum.radius},
+    e2{datum.flattening * (2 - datum.flattening)},
+    is_backwards{is_backwards} {
   if (datum.own) {
     shifts.push_back(*datum.own);
     return;
@@ -512,11 +485,12 @@ Reprojection::Side::Side(const Datum& datum, const Area& used)
   }
 }
 
-const DatumShift* Reprojection::Side::ShiftAt(double longitude, double latitude,
+template<typename Contains>
+const DatumShift* Reprojection::Side::ShiftOf(Contains&& contains,
                                               bool is_served) const noexcept {
   const DatumShift* best = nullptr;
   for (const auto& shift : shifts) {
-    if (!shift.area.Contains(longitude, latitude)) {
+    if (!contains(shift.area)) {
       continue;
     }
     const bool is_better =
@@ -533,53 +507,97 @@ const DatumShift* Reprojection::Side::ShiftAt(double longitude, double latitude,
            : &shifts.front();
 }
 
+void Reprojection::Side::Move(Corners& corners, size_t begin, size_t count,
+                              const DatumShift* shift,
+                              bool moves_heights) const noexcept {
+  const Ellipsoid own{radius, e2};
+  if (!shift || (IsHub(own) && shift->IsNull())) {
+    return;
+  }
+  const Shifting shifting{*shift, is_backwards};
+  Resolve(shifting.IsBackwards(), [&]<bool IsBackwards> {
+    const auto by = shifting;
+    const auto from = is_backwards ? kHub : own;
+    const auto to = is_backwards ? own : kHub;
+    auto* const xs = corners.xs;
+    auto* const ys = corners.ys;
+    for (size_t at = begin; at != begin + count; ++at) {
+      const auto position = FromEarth(
+        by.Move<IsBackwards>(
+          ToEarth({xs[at], ys[at], corners.heights[at]}, from)),
+        to);
+      xs[at] = position.longitude;
+      ys[at] = position.latitude;
+      corners.heights[at] =
+        moves_heights ? position.height : corners.heights[at];
+    }
+  });
+}
+
+void Reprojection::Side::Change(Corners& corners,
+                                bool moves_heights) const noexcept {
+  const Bounds bounds{corners.xs, corners.ys, corners.count};
+  bool is_same = corners.is_same_served;
+  const auto* const common = ShiftOf(
+    [&](const Area& known) {
+      const auto is_in = bounds.IsIn(known);
+      is_same &= is_in.has_value();
+      return is_in.value_or(false);
+    },
+    corners.are_served[0]);
+  if (is_same) {
+    Move(corners, 0, corners.count, common, moves_heights);
+    return;
+  }
+  for (size_t at = 0; at != corners.count; ++at) {
+    const auto longitude = Wrapped(corners.xs[at]);
+    const auto latitude = corners.ys[at];
+    const auto* const shift = ShiftOf(
+      [&](const Area& known) { return known.Contains(longitude, latitude); },
+      corners.are_served[at]);
+    Move(corners, at, 1, shift, moves_heights);
+  }
+}
+
 Reprojection::Reprojection(const ProjectionSpec& from, const ProjectionSpec& to)
   : _from{Projection::Make(from)},
     _to{Projection::Make(to)},
     _from_area{ServedArea(from)},
     _to_area{ServedArea(to)},
-    _before{from.datum, SmallerOf(from.area, to.area)},
-    _after{to.datum, SmallerOf(from.area, to.area)},
+    _before{from.datum, SmallerOf(from.area, to.area), /*is_backwards=*/false},
+    _after{to.datum, SmallerOf(from.area, to.area), /*is_backwards=*/true},
     _changes_datum{(!_before.shifts.empty() || !_after.shifts.empty()) &&
                    _before.shifts != _after.shifts},
     _changes_height{from.has_height && to.has_height} {}
 
 void Reprojection::ChangeDatum(double* xs, double* ys, double* zs,
                                size_t count) const noexcept {
-  constexpr double kRadius = 6378137;
-  constexpr double kFlattening = 1 / 298.257223563;
-  constexpr double kE2 = kFlattening * (2 - kFlattening);
-  const auto is_same = [](const Side& side, const DatumShift& shift) {
-    constexpr double kCloseRadius = 1;
-    constexpr double kCloseE2 = 1e-10;
-    return std::abs(side.radius - kRadius) < kCloseRadius &&
-           std::abs(side.e2 - kE2) < kCloseE2 && shift.IsNull();
-  };
-  for (size_t at = 0; at != count; ++at) {
-    const auto height = zs && std::isfinite(zs[at]) ? zs[at] : 0;
-    Position position{xs[at], ys[at], height};
-    const bool is_served =
-      _from_area.Contains(xs[at], ys[at]) && _to_area.Contains(xs[at], ys[at]);
-    if (const auto* shift = _before.ShiftAt(xs[at], ys[at], is_served);
-        shift && !is_same(_before, *shift)) {
-      position = FromEarth(
-        Shifted(ToEarth(position, _before.radius, _before.e2), *shift, false),
-        kRadius, kE2);
-      if (!_changes_height) {
-        position.height = height;
-      }
+  Corners corners;
+  for (size_t begin = 0; begin < count; begin += Corners::kMost) {
+    corners.xs = xs + begin;
+    corners.ys = ys + begin;
+    corners.count = std::min(Corners::kMost, count - begin);
+    for (size_t at = 0; at != corners.count; ++at) {
+      const auto height = zs ? zs[begin + at] : 0;
+      corners.heights[at] = std::isfinite(height) ? height : 0;
     }
-    if (const auto* shift =
-          _after.ShiftAt(position.longitude, position.latitude, is_served);
-        shift && !is_same(_after, *shift)) {
-      position =
-        FromEarth(Shifted(ToEarth(position, kRadius, kE2), *shift, true),
-                  _after.radius, _after.e2);
+    const Bounds bounds{corners.xs, corners.ys, corners.count};
+    const auto in_from = bounds.IsIn(_from_area);
+    const auto in_to = bounds.IsIn(_to_area);
+    corners.is_same_served = in_from && in_to;
+    for (size_t at = 0; at != corners.count; ++at) {
+      const auto longitude = Wrapped(corners.xs[at]);
+      const auto latitude = corners.ys[at];
+      corners.are_served[at] = corners.is_same_served
+                                 ? *in_from && *in_to
+                                 : _from_area.Contains(longitude, latitude) &&
+                                     _to_area.Contains(longitude, latitude);
     }
-    xs[at] = position.longitude;
-    ys[at] = position.latitude;
-    if (zs && _changes_height) {
-      zs[at] = position.height;
+    _before.Change(corners, _changes_height);
+    _after.Change(corners, _changes_height);
+    for (size_t at = 0; zs && _changes_height && at != corners.count; ++at) {
+      auto& height = zs[begin + at];
+      height = std::isfinite(height) ? corners.heights[at] : height;
     }
   }
 }

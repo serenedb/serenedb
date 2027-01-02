@@ -42,13 +42,31 @@ struct Place {
   double y;
 };
 
-inline double Arcsine(double sin) noexcept {
-  return std::asin(std::clamp(sin, -1.0, 1.0));
+IRS_FORCE_INLINE inline double Limited(double value, double most) noexcept {
+  return std::max(std::min(value, most), -most);
 }
 
-inline double ArcsineWithin(double sin) noexcept {
+IRS_FORCE_INLINE inline double Arcsine(double sin) noexcept {
+  const auto limited = Limited(sin, 1);
+  return Arctangent(limited, std::sqrt((1 - limited) * (1 + limited)));
+}
+
+IRS_FORCE_INLINE inline double ArcsineWithin(double sin) noexcept {
   constexpr double kMost = 1 + 1e-13;
   return std::abs(sin) <= kMost ? Arcsine(sin) : kNoPlace;
+}
+
+IRS_FORCE_INLINE inline double TurnBetween(double x, double width, double from,
+                                           double to) noexcept {
+  constexpr double kSlack = 1e-7;
+  constexpr double kPole = 1e-15;
+  const auto turn = width > kPole ? x / width : 0;
+  const bool is_there = x >= from * width - kSlack && x <= to * width + kSlack;
+  return is_there ? std::max(std::min(turn, to), from) : kNoPlace;
+}
+
+IRS_FORCE_INLINE inline double TurnAt(double x, double width) noexcept {
+  return TurnBetween(x, width, -std::numbers::pi, std::numbers::pi);
 }
 
 inline double MinusSine(double angle) noexcept {
@@ -70,7 +88,7 @@ inline double ShortOfPole(double latitude) noexcept {
 }
 
 inline double Arccosine(double cos) noexcept {
-  return std::acos(std::clamp(cos, -1.0, 1.0));
+  return std::acos(Limited(cos, 1));
 }
 
 class LatitudeSeries {
@@ -135,7 +153,7 @@ class Figure {
   double Eccentricity() const noexcept { return _e; }
   double SquaredEccentricity() const noexcept { return _e2; }
 
-  double NormalRadius(double sin) const noexcept {
+  IRS_FORCE_INLINE double NormalRadius(double sin) const noexcept {
     return 1 / std::sqrt(1 - _e2 * sin * sin);
   }
 
@@ -144,7 +162,7 @@ class Figure {
     return (1 - _e2) * normal * normal * normal;
   }
 
-  double ParallelRadius(const Turn& latitude) const noexcept {
+  IRS_FORCE_INLINE double ParallelRadius(const Turn& latitude) const noexcept {
     return latitude.cos * NormalRadius(latitude.sin);
   }
 
@@ -160,14 +178,16 @@ class Figure {
     return Arctangent(tan, 1) + _conformal.At({tan * cos, cos});
   }
 
-  double Shrinking(const Turn& latitude) const noexcept {
+  IRS_FORCE_INLINE double Shrinking(const Turn& latitude) const noexcept {
     const auto tan = ConformalTangent(latitude);
-    const auto sec = std::sqrt(1 + tan * tan);
-    return tan > 0 ? 1 / (sec + tan) : sec - tan;
+    const auto grown = std::sqrt(1 + tan * tan) + std::abs(tan);
+    return tan > 0 ? 1 / grown : grown;
   }
 
-  double LatitudeOfShrinking(double shrinking) const noexcept {
-    return LatitudeOfConformal((1 / shrinking - shrinking) / 2);
+  IRS_FORCE_INLINE double LatitudeOfShrinking(double shrinking) const noexcept {
+    constexpr double kLeast = 1e-20;
+    const auto shrunk = std::max(shrinking, kLeast);
+    return LatitudeOfConformal((1 / shrunk - shrunk) / 2);
   }
 
   double Authalic(double sin) const noexcept {
@@ -178,11 +198,15 @@ class Figure {
 
   double PolarAuthalic() const noexcept { return _polar; }
 
-  double AuthalicLatitude(double latitude) const noexcept {
+  IRS_FORCE_INLINE double AuthalicLatitude(double latitude) const noexcept {
     return latitude + _to_authalic.At(Turn{latitude});
   }
 
-  double LatitudeOfAuthalic(double authalic) const noexcept {
+  IRS_FORCE_INLINE double AuthalicAt(double latitude) const noexcept {
+    return _polar * Turn{AuthalicLatitude(latitude)}.sin;
+  }
+
+  IRS_FORCE_INLINE double LatitudeOfAuthalic(double authalic) const noexcept {
     return authalic + _authalic.At(Turn{authalic});
   }
 
@@ -200,14 +224,14 @@ class MeridianArc {
  public:
   explicit MeridianArc(double flattening) noexcept;
 
-  double To(double latitude) const noexcept {
+  IRS_FORCE_INLINE double To(double latitude) const noexcept {
     return To(latitude, Turn{latitude});
   }
-  double To(double latitude, const Turn& turn) const noexcept {
+  IRS_FORCE_INLINE double To(double latitude, const Turn& turn) const noexcept {
     return _radius * (latitude + _rectifying.At(turn));
   }
 
-  double Latitude(double arc) const noexcept {
+  IRS_FORCE_INLINE double Latitude(double arc) const noexcept {
     const auto rectifying = arc / _radius;
     return rectifying + _geographic.At(Turn{rectifying});
   }
@@ -245,8 +269,8 @@ Place InvertByNewton(const Projection& projection, double x, double y,
   double turn_by_y = 0;
   double latitude_by_x = 0;
   double latitude_by_y = 0;
-  auto turn = std::clamp(guess.x, -std::numbers::pi, std::numbers::pi);
-  auto latitude = std::clamp(guess.y, -kHalfPi, kHalfPi);
+  auto turn = Limited(guess.x, std::numbers::pi);
+  auto latitude = Limited(guess.y, kHalfPi);
   auto missed = std::numeric_limits<double>::infinity();
   for (int at = 0; at != kMostSteps; ++at) {
     const auto reached = projection.Forward(turn, latitude);
@@ -275,13 +299,13 @@ Place InvertByNewton(const Projection& projection, double x, double y,
         latitude_by_y = x_by_turn / det;
       }
     }
-    turn = std::clamp(turn - std::clamp(x_miss * turn_by_x + y_miss * turn_by_y,
-                                        -kMostChange, kMostChange),
-                      -std::numbers::pi, std::numbers::pi);
-    latitude = std::clamp(
-      latitude - std::clamp(x_miss * latitude_by_x + y_miss * latitude_by_y,
-                            -kMostChange, kMostChange),
-      -kHalfPi, kHalfPi);
+    turn = Limited(
+      turn - Limited(x_miss * turn_by_x + y_miss * turn_by_y, kMostChange),
+      std::numbers::pi);
+    latitude =
+      Limited(latitude - Limited(x_miss * latitude_by_x + y_miss * latitude_by_y,
+                                 kMostChange),
+              kHalfPi);
   }
   return {kNoPlace, kNoPlace};
 }

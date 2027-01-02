@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace irs::geo {
@@ -63,6 +64,19 @@ struct Longitudes {
 
   constexpr double Width() const noexcept {
     return IsAll() ? kFullCircle : Eastward(west, east);
+  }
+
+  constexpr bool Contains(double longitude) const noexcept {
+    return Eastward(west, longitude) <= Width();
+  }
+
+  constexpr double SharedWidth(const Longitudes& other) const noexcept {
+    const auto shared = [&](double start) {
+      return std::max(0.0, std::min(Width(), start + other.Width()) -
+                             std::max(0.0, start));
+    };
+    const auto start = Eastward(west, other.west);
+    return shared(start) + shared(start - kFullCircle);
   }
 
   constexpr bool Overlaps(const Longitudes& other) const noexcept {

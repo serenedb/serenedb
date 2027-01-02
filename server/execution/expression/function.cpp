@@ -24,6 +24,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/speculate.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -241,9 +242,14 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     return true;
   }
   SelectionVector entries(args.size());
-  for (idx_t i = 0; i < args.size(); i++) {
-    entries.set_index(i, output_entries[rows.get_index(i)]);
-  }
+  irs::Resolve(rows.IsSet(), [&]<bool kSet> IRS_FORCE_INLINE {
+    const auto* const places = output_entries.data();
+    const auto* const from = rows.data();
+    auto* const to = entries.data();
+    for (idx_t i = 0; i < args.size(); i++) {
+      to[i] = places[kSet ? from[i] : i];
+    }
+  });
   result.Dictionary(output_dictionary, entries, args.size());
   return true;
 }

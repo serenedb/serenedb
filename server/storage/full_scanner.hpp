@@ -83,6 +83,9 @@ class FullScanner {
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
   uint64_t DeadUntil(uint64_t row) {
+    if (row >= _live_end) {
+      _live_end = std::numeric_limits<uint64_t>::max();
+    }
     auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
     if (!_multi.empty()) {
       dead_end = std::max(dead_end, MultiDeadUntil(row));

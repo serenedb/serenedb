@@ -1346,7 +1346,10 @@ class PartitionedCopyState {
   void CloseInput() { input_state = PartitionedCopyInputState::CLOSED; }
 
   bool ShouldInitiateFlush(const idx_t& local_append_count);
-  bool IsCombineComplete() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  bool IsCombineComplete() const ABSL_LOCKS_EXCLUDED(lock) {
+    const absl::MutexLock guard(lock);
+    return combined == locals;
+  }
   void CreateTaskList() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   bool HasCompleted() const;
   std::optional<PartitionedCopyTask> TryAssignTask();
@@ -1423,7 +1426,16 @@ class PartitionedCopy : public StateWithBlockableTasks {
 
  public:
   //! Partitioning-specific functions
-  void InitializeFlush() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void CloseSinkingState() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  bool HasCompleteState() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  bool CanFlush() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+    return flushing_state || HasCompleteState();
+  }
+  bool NextFlushWaits() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+    return flushing_state && HasCompleteState();
+  }
+  std::shared_ptr<PartitionedCopyState> TryStartFlush()
+    ABSL_LOCKS_EXCLUDED(lock);
   void FinalizeState(PartitionedCopyState& state,
                      InterruptState& interrupt_state)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(state.lock);
@@ -1526,7 +1538,6 @@ class PartitionedCopy : public StateWithBlockableTasks {
   //! Partition/sort strategy with PhysicalOperator-like interface
   const std::unique_ptr<const SortStrategy> sort_strategy;
 
-  //! Whether a flushing state currently exists
   std::atomic<bool> flushing;
   //! Whether Finalize has been called
   std::atomic<bool> finalized;
@@ -1537,6 +1548,8 @@ class PartitionedCopy : public StateWithBlockableTasks {
 
   //! Current sink and combine states
   std::shared_ptr<PartitionedCopyState> sinking_state ABSL_GUARDED_BY(lock);
+  std::vector<std::shared_ptr<PartitionedCopyState>> closed_states
+    ABSL_GUARDED_BY(lock);
   std::shared_ptr<PartitionedCopyState> flushing_state ABSL_GUARDED_BY(lock);
 
   //! Delayed below-threshold partitions
@@ -2787,10 +2800,6 @@ bool PartitionedCopyState::ShouldInitiateFlush(
   return total_count / unique_count >= 2 * flush_threshold;
 }
 
-bool PartitionedCopyState::IsCombineComplete() const {
-  return combined == locals;
-}
-
 void PartitionedCopyState::CreateTaskList() {
   global_source_state = partitioned_copy.sort_strategy->GetGlobalSourceState(
     partitioned_copy.context, *global_sink_state);
@@ -3000,19 +3009,28 @@ bool PartitionedCopy::RequiresSerializedPartitionWrites() const {
   return !op.order_columns.empty() || op.Rotate();
 }
 
-void PartitionedCopy::InitializeFlush() {
-  if (flushing) {
-    return;
-  }
-
-  // Move current sinking state to flushing state
-  flushing_state = std::move(sinking_state);
-  if (!flushing_state) {
-    return;  // Nothing to do
-  }
-
-  flushing_state->CloseInput();
+void PartitionedCopy::CloseSinkingState() {
+  sinking_state->CloseInput();
+  closed_states.push_back(std::move(sinking_state));
   flushing = true;
+}
+
+bool PartitionedCopy::HasCompleteState() const {
+  return absl::c_any_of(closed_states,
+                        std::mem_fn(&PartitionedCopyState::IsCombineComplete));
+}
+
+std::shared_ptr<PartitionedCopyState> PartitionedCopy::TryStartFlush() {
+  const absl::MutexLock guard(lock);
+  if (!flushing_state) {
+    const auto complete = absl::c_find_if(
+      closed_states, std::mem_fn(&PartitionedCopyState::IsCombineComplete));
+    if (complete != closed_states.end()) {
+      flushing_state = std::move(*complete);
+      closed_states.erase(complete);
+    }
+  }
+  return flushing_state;
 }
 
 void PartitionedCopy::FinalizeState(PartitionedCopyState& state,
@@ -3074,8 +3092,6 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext& execution_context,
     if (lstate.current_state && lstate.current_state->CanSink()) {
       return true;
     }
-    // A producer must combine into the active flush before it can wait for more
-    // input space.
     Combine(execution_context, lstate, interrupt_state,
             PartitionedCopyCombineType::DURING_SINK);
 
@@ -3083,8 +3099,7 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext& execution_context,
     bool joined_state = false;
     {
       absl::MutexLock guard(lock);
-      if (!lstate.current_state &&
-          (!sinking_state || sinking_state->CanSink())) {
+      if (!NextFlushWaits()) {
         if (!sinking_state) {
           auto global_sink_state = sort_strategy->GetGlobalSinkState(context);
           sinking_state = std::make_shared<PartitionedCopyState>(
@@ -3108,9 +3123,7 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext& execution_context,
     }
 
     auto can_continue = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-      return !sinking_state || sinking_state->CanSink() ||
-             (lstate.current_state && flushing_state &&
-              RefersToSameObject(*lstate.current_state, *flushing_state));
+      return !NextFlushWaits();
     };
     if (TryBlockOnFlush(execution_context, interrupt_state, observed_progress,
                         can_continue)) {
@@ -3137,8 +3150,9 @@ SinkResultType PartitionedCopy::Sink(ExecutionContext& execution_context,
   if (lstate.current_state->CanSink() &&
       lstate.current_state->ShouldInitiateFlush(lstate.append_count)) {
     absl::MutexLock guard(lock);
-    lstate.current_state->CloseInput();
-    InitializeFlush();
+    if (lstate.current_state->CanSink()) {
+      CloseSinkingState();
+    }
   }
 
   if (!flushing.load(std::memory_order_relaxed)) {
@@ -3159,13 +3173,9 @@ void PartitionedCopy::Combine(ExecutionContext& execution_context,
     return;
   }
 
-  if (combine_type == PartitionedCopyCombineType::DURING_SINK) {
-    absl::MutexLock guard(lock);
-    if (!flushing_state ||
-        !RefersToSameObject(*lstate.current_state, *flushing_state)) {
-      return;  // Not flushing anymore, or can't combine this state into the
-               // flushing state
-    }
+  if (combine_type == PartitionedCopyCombineType::DURING_SINK &&
+      lstate.current_state->CanSink()) {
+    return;
   }
 
   OperatorSinkCombineInput sort_strategy_combine_input{
@@ -3176,8 +3186,7 @@ void PartitionedCopy::Combine(ExecutionContext& execution_context,
   bool is_last;
   {
     absl::MutexLock guard(lstate.current_state->lock);
-    ++lstate.current_state->combined;
-    is_last = lstate.current_state->IsCombineComplete();
+    is_last = ++lstate.current_state->combined == lstate.current_state->locals;
   }
 
   // Reset local state
@@ -3194,13 +3203,13 @@ bool PartitionedCopy::TryFinishFlush(ExecutionContext& execution_context,
     idx_t observed_progress;
     {
       absl::MutexLock guard(lock);
-      if (!flushing) {
+      if (!CanFlush()) {
         return true;
       }
       observed_progress = flush_progress;
     }
     auto can_finish = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-      return !flushing;
+      return !CanFlush();
     };
     if (TryBlockOnFlush(execution_context, interrupt_state, observed_progress,
                         can_finish)) {
@@ -3257,20 +3266,8 @@ class PartitionedCopyFinalizeEvent : public BasePipelineEvent {
 
  public:
   void Schedule() override {
-    absl::MutexLock global_guard(partitioned_copy.lock);
-    if (!partitioned_copy.flushing_state) {
-      partitioned_copy.InitializeFlush();
-    }
-    idx_t task_count;
-    if (partitioned_copy.flushing_state) {
-      auto& flushing_state = *partitioned_copy.flushing_state;
-      absl::MutexLock state_guard(flushing_state.lock);
-      D_ASSERT(flushing_state.combined == flushing_state.locals);
-      task_count = flushing_state.locals;
-    } else {
-      task_count = std::max<idx_t>(
-        partitioned_copy.locals.load(std::memory_order_relaxed), 1);
-    }
+    const auto task_count = std::max<idx_t>(
+      partitioned_copy.locals.load(std::memory_order_relaxed), 1);
 
     std::vector<std::shared_ptr<Task>> tasks;
     for (idx_t i = 0; i < task_count; i++) {
@@ -3281,24 +3278,10 @@ class PartitionedCopyFinalizeEvent : public BasePipelineEvent {
   }
 
   void FinishEvent() override {
-    bool done;
-    {
-      absl::MutexLock global_guard(partitioned_copy.lock);
-      done = !partitioned_copy.sinking_state;
-      if (!done) {
-        auto partitioned_copy_finalize_event =
-          std::make_shared<PartitionedCopyFinalizeEvent>(*pipeline,
-                                                         partitioned_copy);
-        InsertEvent(std::move(partitioned_copy_finalize_event));
-      }
-    }
-
-    if (done) {
-      partitioned_copy.FinalizeActiveWrites();
-      partitioned_copy.copy_gstate.TryFinalizeOwnedFileState();
-      partitioned_copy.copy_gstate.WaitForLifecycleTasks();
-      partitioned_copy.copy_gstate.MarkSuccessful();
-    }
+    partitioned_copy.FinalizeActiveWrites();
+    partitioned_copy.copy_gstate.TryFinalizeOwnedFileState();
+    partitioned_copy.copy_gstate.WaitForLifecycleTasks();
+    partitioned_copy.copy_gstate.MarkSuccessful();
   }
 
  private:
@@ -3311,13 +3294,13 @@ void PartitionedCopy::Finalize(Pipeline& pipeline, Event& event,
   {
     absl::MutexLock global_guard(lock);
     finalized = true;
-    if (!sinking_state && !flushing_state && !HasDelayedPartitions()) {
+    if (sinking_state) {
+      CloseSinkingState();
+    }
+    if (!flushing && !HasDelayedPartitions()) {
       should_finalize_writes = true;
     } else {
       should_finalize_writes = false;
-      if (sinking_state) {
-        sinking_state->CloseInput();
-      }
 
       auto partitioned_copy_finalize_event =
         std::make_shared<PartitionedCopyFinalizeEvent>(pipeline, *this);
@@ -3335,53 +3318,35 @@ void PartitionedCopy::Finalize(Pipeline& pipeline, Event& event,
 
 void PartitionedCopy::Flush(ExecutionContext& execution_context,
                             InterruptState& interrupt_state) {
-  std::shared_ptr<PartitionedCopyState> flushing_state_copy;
-  {
-    absl::MutexLock guard(lock);
-    flushing_state_copy = flushing_state;
-  }
-
-  if (!flushing_state_copy) {
-    return;  // Finalization not yet complete, nothing to do
+  const auto state = TryStartFlush();
+  if (!state) {
+    return;
   }
 
   {
-    absl::MutexLock guard(flushing_state_copy->lock);
-    D_ASSERT(flushing_state_copy->combined <= flushing_state_copy->locals);
-    if (!flushing_state_copy->global_source_state) {
-      if (!flushing_state_copy->IsCombineComplete()) {
-        return;  // Combine not complete yet
-      }
-      D_ASSERT(flushing_state_copy->IsCombineComplete());
-      FinalizeState(*flushing_state_copy, interrupt_state);
-      if (!flushing_state_copy->global_source_state) {
-        return;  // Finalization not yet complete, nothing to do
-      }
+    absl::MutexLock guard(state->lock);
+    if (!state->global_source_state) {
+      FinalizeState(*state, interrupt_state);
     }
-    D_ASSERT(flushing_state_copy->global_source_state);
   }
 
-  while (auto task = flushing_state_copy->TryAssignTask()) {
-    flushing_state_copy->ExecuteTask(execution_context, *task, interrupt_state);
+  while (auto task = state->TryAssignTask()) {
+    state->ExecuteTask(execution_context, *task, interrupt_state);
   }
 
-  if (!flushing_state_copy->HasCompleted()) {
+  if (!state->HasCompleted()) {
     return;
   }
 
   bool should_finalize_writes;
   {
     absl::MutexLock guard(lock);
-    if (!flushing ||
-        !RefersToSameObject(*flushing_state, *flushing_state_copy)) {
+    if (flushing_state != state) {
       return;
     }
-    flushing = false;
     flushing_state.reset();
-    if (!finalized && sinking_state && !sinking_state->CanSink()) {
-      InitializeFlush();
-    }
-    should_finalize_writes = finalized && !sinking_state && !flushing_state;
+    flushing = !closed_states.empty();
+    should_finalize_writes = finalized && !flushing;
   }
   NotifyFlushProgress();
   if (should_finalize_writes) {
@@ -3873,7 +3838,7 @@ void PartitionedCopy::TryFinalizePartitionWrite(
   }
   {
     absl::MutexLock guard(lock);
-    if (sinking_state) {
+    if (!closed_states.empty()) {
       return;
     }
   }

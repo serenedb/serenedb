@@ -517,6 +517,9 @@ std::string StrTimeFormat::ParseFormatSpecifier(std::string_view format_string,
   format.literals.clear();
   format.numeric_width.clear();
   format.constant_size = 0;
+  const auto count = static_cast<size_t>(absl::c_count(format_string, '%'));
+  format.specifiers.reserve(count);
+  format.literals.reserve(count + 1);
   idx_t pos = 0;
   std::string current_literal;
   for (idx_t i = 0; i < format_string.size(); i++) {
@@ -745,6 +748,10 @@ static std::optional<civil::DigitRun> DigitsOf(StrTimeSpecifier specifier) {
       return civil::DigitRun{civil::Word::kWeek, 0, 4};
     case StrTimeSpecifier::WEEK_NUMBER_ISO:
       return civil::DigitRun{civil::Word::kWeek, 4, 2};
+    case StrTimeSpecifier::WEEK_NUMBER_PADDED_SUN_FIRST:
+      return civil::DigitRun{civil::Word::kYearDay, 4, 2};
+    case StrTimeSpecifier::WEEK_NUMBER_PADDED_MON_FIRST:
+      return civil::DigitRun{civil::Word::kYearDay, 6, 2};
     default:
       return std::nullopt;
   }
@@ -772,6 +779,9 @@ std::optional<NamedPart> NamedPartOf(StrTimeSpecifier specifier) {
     case StrTimeSpecifier::WEEKDAY_DECIMAL:
       return NamedPart{{civil::Word::kDay, 2, 1, 7},
                        &StrfTimeParts::iso_weekday};
+    case StrTimeSpecifier::DAY_OF_YEAR_DECIMAL:
+      return NamedPart{{civil::Word::kYearDay, 0, 1, 366},
+                       &StrfTimeParts::day_of_year};
     case StrTimeSpecifier::HOUR_24_DECIMAL:
     case StrTimeSpecifier::HOUR_12_DECIMAL:
     case StrTimeSpecifier::AM_PM:
@@ -800,6 +810,10 @@ bool StrfTimeFormat::AddToPlan(civil::WritePlanner& planner,
       return WriteSpecifier(specifier, parts, {}, target);
     });
     return true;
+  }
+  if (specifier == StrTimeSpecifier::NANOSECOND_PADDED) {
+    return planner.AddDigits({civil::Word::kFraction, 0, 6}) &&
+           planner.AddDigits({civil::Word::kNano, 1, 3});
   }
   if (specifier == StrTimeSpecifier::UTC_OFFSET) {
     planner.AddText(Time::UTCOffsetText(offset));
@@ -845,13 +859,13 @@ void StrfTimeFormat::ConvertVector(const Vector& input, Vector& result) const {
     UnaryExecutor::Execute<T, string_t>(input, result, write_row);
     return;
   }
-  civil::WriteVector<T>(input, input.size(), result,
-                        [&](civil::RowWriter& writer, const T* values,
-                            size_t rows, string_t* texts) {
-                          writer.Write(
-                            plan.get(), rows, texts,
-                            [&](size_t row) { return write_row(values[row]); });
-                        });
+  civil::WriteVector<T>(
+    input, input.size(), result, civil::NeedsNanos(plan.get()),
+    [&](civil::RowWriter& writer, const T* values, civil::BatchRows rows,
+        string_t* texts) {
+      writer.Write(plan.get(), rows.count, texts,
+                   [&](size_t row) { return write_row(values[row]); });
+    });
 }
 
 void StrfTimeFormat::ConvertDateVector(const Vector& input,

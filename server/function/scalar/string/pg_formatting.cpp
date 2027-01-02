@@ -73,6 +73,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/date/civil_write.hpp"
+#include "server/function/scalar/string/format_cache.hpp"
 #include "server/function/scalar/string/roman.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar_function.hpp"
@@ -806,6 +807,7 @@ bool IsNextSeparator(std::span<const DchNode> nodes, size_t index) {
 template<typename Keyword>
 ParsedFormat<Keyword>::ParsedFormat(std::string_view str) {
   constexpr bool kDateTime = std::is_same_v<Keyword, DchKeyword>;
+  nodes.reserve(str.size());
   while (!str.empty()) {
     uint8_t suffix = 0;
     if constexpr (kDateTime) {
@@ -3218,18 +3220,26 @@ NumberText PrepareFloat(T value, NumDesc& num) {
 struct WriteTemplate {
   explicit WriteTemplate(std::string_view text)
     : nodes{ParsedFormat<DchKeyword>{text}.nodes},
-      has_zone{absl::c_any_of(nodes, [](const DchNode& node) {
-        return node.type == NodeType::kAction && IsZoneKey(node.key->id);
-      })} {}
+      has_offset{absl::c_any_of(nodes,
+                                [](const DchNode& node) {
+                                  return node.type == NodeType::kAction &&
+                                         IsZoneKey(node.key->id);
+                                })},
+      is_empty{text.empty()} {}
 
-  const civil::WritePlan* PlanFor(bool is_interval, const TmToChar& constants) {
-    return plans.Get(has_zone ? constants.tm_gmtoff : 0,
-                     [&] { return PlanWrite(nodes, is_interval, constants); });
+  template<typename ZoneAt>
+  const civil::WritePlan* PlanFor(bool is_interval, int64_t offset,
+                                  ZoneAt&& zone_at) {
+    return plans.Get(has_offset ? offset : 0, [&] {
+      return PlanWrite(nodes, is_interval, zone_at(offset));
+    });
   }
 
   std::vector<DchNode> nodes;
   civil::PlansByOffset plans;
-  bool has_zone;
+  bool has_offset;
+  bool has_nanos = false;
+  bool is_empty;
 };
 
 struct ReadTemplate {
@@ -3238,22 +3248,6 @@ struct ReadTemplate {
 
   std::vector<DchNode> nodes;
   civil::PlansBySize plans;
-};
-
-template<typename Format>
-class FormatCache {
- public:
-  Format& Get(std::string_view text) {
-    if (!_format || text != _text) {
-      _format.emplace(text);
-      _text.assign(text);
-    }
-    return *_format;
-  }
-
- private:
-  std::string _text;
-  std::optional<Format> _format;
 };
 
 enum class ZoneAbbreviation : uint8_t {
@@ -3336,9 +3330,9 @@ class SessionZone {
 };
 
 struct FormattingState final : duckdb::FunctionLocalState {
-  FormatCache<WriteTemplate> write_templates;
-  FormatCache<ReadTemplate> read_templates;
-  FormatCache<ParsedFormat<NumKeyword>> number_formats;
+  irs::FormatCache<WriteTemplate> write_templates;
+  irs::FormatCache<ReadTemplate> read_templates;
+  irs::FormatCache<ParsedFormat<NumKeyword>> number_formats;
   std::string input;
   irs::ScratchVector<char> number;
   std::optional<SessionZone> zone;
@@ -3419,15 +3413,6 @@ constexpr bool kIsInterval =
   std::is_same_v<T, duckdb::interval_t> || std::is_same_v<T, duckdb::dtime_t>;
 
 template<typename T>
-int64_t MicrosOf(const T& value) {
-  if constexpr (std::is_same_v<T, duckdb::interval_t>) {
-    return value.micros;
-  } else {
-    return value.value;
-  }
-}
-
-template<typename T>
 TmToChar ToTm(const T& value, const TmToChar& zone) {
   if constexpr (std::is_same_v<T, duckdb::interval_t>) {
     return IntervalToTm(value);
@@ -3445,97 +3430,37 @@ template<typename T>
 void ToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                     duckdb::Vector& result) {
   auto& local = GetFormattingState(state);
-  auto& templates = local.write_templates;
   auto& heap = duckdb::StringVector::GetStringAllocator(result);
-  auto* const texts =
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
-  auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  std::array<duckdb::UnifiedVectorFormat, 2> inputs;
-  args.data[0].ToUnifiedFormat(inputs[0]);
-  args.data[1].ToUnifiedFormat(inputs[1]);
-  const auto* const values = duckdb::UnifiedVectorFormat::GetData<T>(inputs[0]);
-  const auto* const formats =
-    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(inputs[1]);
-  const bool one_format =
-    args.data[1].GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
-    !formats->Empty();
-  civil::RowWriter writer{heap};
-  auto& micros = writer.micros;
-  std::array<int64_t, civil::kMaxRows> offsets{};
-  for (size_t begin = 0; begin < args.size(); begin += civil::kMaxRows) {
-    const auto count = std::min<size_t>(civil::kMaxRows, args.size() - begin);
-    const auto value_of = [&](size_t row) -> const T& {
-      return values[inputs[0].sel->get_index(begin + row)];
-    };
-    const auto format_of = [&](size_t row) {
-      return formats[inputs[1].sel->get_index(begin + row)].AsView();
-    };
-    for (size_t row = 0; row < count; ++row) {
-      micros[row] = MicrosOf(value_of(row));
-    }
-    auto rows = civil::kAllRows;
-    size_t used = count;
-    if (!one_format || !inputs[0].validity.CannotHaveNull()) {
-      used = 0;
-      for (size_t row = 0; row < count; ++row) {
-        const auto format_row = inputs[1].sel->get_index(begin + row);
-        if (inputs[0].validity.RowIsValid(
-              inputs[0].sel->get_index(begin + row)) &&
-            inputs[1].validity.RowIsValid(format_row) &&
-            !formats[format_row].Empty()) {
-          rows[used++] = static_cast<uint16_t>(row);
-        } else {
-          validity.SetInvalid(begin + row);
-        }
-      }
-      if (used == 0) {
-        continue;
-      }
-      const auto filler = micros[rows.front()];
-      for (size_t row = 0; used != count && row < count; ++row) {
-        micros[row] = validity.RowIsValid(begin + row) ? micros[row] : filler;
-      }
-    }
-    bool one_offset = true;
+  const auto to_local = [&](std::span<int64_t> micros, int64_t* offsets) {
     if constexpr (std::is_same_v<T, duckdb::timestamp_tz_t>) {
-      one_offset = local.zone->ToLocal({micros.data(), count}, offsets.data());
+      return local.zone->ToLocal(micros, offsets);
+    } else {
+      return true;
     }
-    const auto write = [&](std::span<const uint16_t> group) {
-      auto& format = templates.Get(format_of(group.front()));
-      TmToChar zone;
-      zone.tm_year = 2000;
-      zone.tm_gmtoff = offsets[group.front()] / kUsecsPerSec;
-      if (local.zone) {
-        zone.tzn = local.zone->Abbreviation(zone.tm_gmtoff);
-      }
-      const auto* const plan = format.PlanFor(kIsInterval<T>, zone);
-      const auto write_row = [&](size_t row) -> duckdb::string_t {
-        if (!validity.RowIsValid(begin + row)) {
-          return {};
-        }
-        if (!duckdb::Value::IsFinite(value_of(row))) {
-          validity.SetInvalid(begin + row);
-          return {};
-        }
-        zone.tm_gmtoff = offsets[row] / kUsecsPerSec;
-        return FormatRow(heap, format.nodes, kIsInterval<T>,
-                         ToTm(value_of(row), zone));
-      };
-      writer.WriteGroup(plan, count, group, texts + begin, write_row);
-    };
-    if (one_format &&
-        (one_offset || !templates.Get(formats->AsView()).has_zone)) {
-      write(std::span{civil::kAllRows}.first(count));
-      continue;
+  };
+  const auto zone_at = [&](int64_t offset) {
+    TmToChar zone;
+    zone.tm_year = 2000;
+    zone.tm_gmtoff = offset / kUsecsPerSec;
+    if (local.zone) {
+      zone.tzn = local.zone->Abbreviation(zone.tm_gmtoff);
     }
-    civil::ForEachGroup(
-      std::span{rows}.first(used),
-      [&](size_t a, size_t b) {
-        return offsets[a] == offsets[b] &&
-               (one_format || format_of(a) == format_of(b));
-      },
-      write);
-  }
+    return zone;
+  };
+  const auto plan_of = [&](WriteTemplate& format, int64_t offset) {
+    return format.PlanFor(kIsInterval<T>, offset, zone_at);
+  };
+  const auto write_row = [&](
+                           const T& value, const WriteTemplate* format,
+                           int64_t offset) -> std::optional<duckdb::string_t> {
+    if (!format || format->is_empty) {
+      return std::nullopt;
+    }
+    return FormatRow(heap, format->nodes, kIsInterval<T>,
+                     ToTm(value, zone_at(offset)));
+  };
+  civil::WriteByFormats<T>(args.data[0], args.data[1], args.size(), result,
+                           local.write_templates, to_local, plan_of, write_row);
 }
 
 template<typename T, typename Prepare>
@@ -3563,21 +3488,21 @@ void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
   };
   auto& formats = args.data[1];
+  auto chunk = local.number_formats.StartChunk();
   if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
       !duckdb::ConstantVector::IsNull(formats)) {
-    const auto format =
-      duckdb::ConstantVector::GetData<duckdb::string_t>(formats)->AsView();
-    const auto& parsed = local.number_formats.Get(format);
+    const auto& format =
+      *duckdb::ConstantVector::GetData<duckdb::string_t>(formats);
+    const auto& parsed = *chunk.Get(format).format;
     duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
       args.data[0], result, args.size(),
-      [&](T value) { return convert(value, format, parsed); });
+      [&](T value) { return convert(value, format.AsView(), parsed); });
     return;
   }
   duckdb::BinaryExecutor::Execute<T, duckdb::string_t, duckdb::string_t>(
     args.data[0], formats, result, args.size(),
     [&](T value, duckdb::string_t format) {
-      const auto text = format.AsView();
-      return convert(value, text, local.number_formats.Get(text));
+      return convert(value, format.AsView(), *chunk.Get(format).format);
     });
 }
 
@@ -3650,6 +3575,7 @@ void ToNumberFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   auto& local = GetFormattingState(state);
   const auto width = duckdb::DecimalType::GetWidth(result.GetType());
   const auto scale = duckdb::DecimalType::GetScale(result.GetType());
+  auto chunk = local.number_formats.StartChunk();
   duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t,
                                   duckdb::hugeint_t>(
     args.data[0], args.data[1], result, args.size(),
@@ -3658,7 +3584,7 @@ void ToNumberFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       if (format.GetSize() == 0) {
         return std::nullopt;
       }
-      const auto& parsed = local.number_formats.Get(format.AsView());
+      const auto& parsed = *chunk.Get(format).format;
       auto num = parsed.num;
       return DecimalToStorage(
         ReadNumber(local, parsed, num, value.AsView(), format.GetSize()), width,
@@ -3715,17 +3641,18 @@ template<typename T, typename ReadRow, typename Finish = civil::KeepMicros>
 void ReadDateTimes(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result, ReadRow&& read_row,
                    Finish&& finish = {}) {
-  auto& formats = GetFormattingState(state).read_templates;
+  auto chunk = GetFormattingState(state).read_templates.StartChunk();
   if (args.data[1].GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR) {
     duckdb::BinaryExecutor::Execute<duckdb::string_t, duckdb::string_t, T>(
       args.data[0], args.data[1], result, args.size(),
       [&](const duckdb::string_t& text, const duckdb::string_t& format) {
-        return read_row(text, formats.Get(format.AsView()).nodes);
+        return read_row(text, chunk.Get(format).format->nodes);
       });
     return;
   }
-  const auto& format = formats.Get(
-    duckdb::ConstantVector::GetData<duckdb::string_t>(args.data[1])->AsView());
+  const auto& format =
+    *chunk.Get(*duckdb::ConstantVector::GetData<duckdb::string_t>(args.data[1]))
+       .format;
   civil::ReadVector<T>(
     args.data[0], args.size(), result, format.plans,
     [&](const duckdb::string_t& text, size_t) {

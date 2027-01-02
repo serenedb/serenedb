@@ -2360,6 +2360,7 @@ excluded_rules:
   - ShowSettingAlias
   - NoChain
 
+# Node that the grammar prints: the rule, or rules, that read it. The format is at the top.
 nodes:
   AlterOwnedInfo: [ReassignOwnedStatement, DropOwnedStatement]
   AlterTarget: RoutineTarget

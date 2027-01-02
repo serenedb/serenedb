@@ -342,10 +342,6 @@ class Store final : public catalog::Running,
                                const irs::Workers& workers,
                                const MergeWorkers& merge);
 
-  // Whether the table still has the segments. A merge that has replaced one of
-  // them gives up its claim only afterwards.
-  bool Holds(std::span<const irs::SegmentView* const> segments) const;
-
   bool CloseFiles();
   absl::Status RemoveReleased();
   std::shared_ptr<const StoreVersion> CommitReplace(

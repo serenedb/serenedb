@@ -979,17 +979,18 @@ Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
   auto& store = *_store;
   SDB_PARK_ONCE_ON_FAILURE("search_compaction_before_selection");
   try {
-    do {
-      _claim = {};
-      _cold = store.ColdView();
-      const auto before = store.CurrentLayout();
-      _claim = store._claims.Select(
-        policy, _cold->Segments(), MergeInputsMax(*before),
-        [&](size_t i) { return before->Complete(_cold->entries[i]->holds); });
-      if (_claim.Empty()) {
-        return;
-      }
-    } while (!store.Holds(_claim.Segments()));
+    const auto before = store.CurrentLayout();
+    _claim = store._claims.Select(
+      policy,
+      [&] {
+        _cold = store.ColdView();
+        return _cold->Segments();
+      },
+      MergeInputsMax(*before),
+      [&](size_t i) { return before->Complete(_cold->entries[i]->holds); });
+    if (_claim.Empty()) {
+      return;
+    }
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
     _layout = store.CurrentLayout();
     _views.reserve(_claim.Segments().size());
@@ -1217,42 +1218,33 @@ void Store::AwaitMerges(duckdb::ClientContext& context) {
     [this] { return _merges.load(std::memory_order_acquire) == 0; });
 }
 
-bool Store::Holds(std::span<const irs::SegmentView* const> segments) const {
-  irs::containers::FlatHashSet<uint64_t> ids;
-  ids.reserve(segments.size());
-  for (const auto* segment : segments) {
-    ids.insert(segment->Id());
-  }
-  const auto held = absl::c_count_if(State()->entries, [&](const auto& entry) {
-    return ids.contains(entry->Id());
-  });
-  return static_cast<size_t>(held) == ids.size();
-}
-
 std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
                                                uint64_t bytes_max) {
   for (;;) {
     WriteOut();
-    auto version = ColdView();
-    const auto layout = CurrentLayout();
+    SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_before_claim");
+    std::unique_ptr<const StoreVersion> version;
+    LayoutPtr layout;
+    uint64_t live = 0;
     const auto stale = [&](size_t i) {
       return !layout->Complete(version->entries[i]->holds);
     };
-    const auto segments = version->Segments();
-    uint64_t live = 0;
-    for (size_t i = 0; i != segments.size(); ++i) {
-      if (stale(i)) {
-        live += segments[i].LiveDocs();
+    const auto read = [&] {
+      version = ColdView();
+      layout = CurrentLayout();
+      const auto segments = version->Segments();
+      for (size_t i = 0; i != segments.size(); ++i) {
+        if (stale(i)) {
+          live += segments[i].LiveDocs();
+        }
       }
-    }
+      return segments;
+    };
+    auto claim = _claims.Take(read, bytes_max, stale);
     if (live == 0) {
       return std::nullopt;
     }
-    SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_before_claim");
-    if (auto claim = _claims.Take(segments, bytes_max, stale); !claim.Empty()) {
-      if (!Holds(claim.Segments())) {
-        continue;
-      }
+    if (!claim.Empty()) {
       return StaleSegments{
         .version = std::move(version),
         .layout = CurrentLayout(),
@@ -1262,7 +1254,8 @@ std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_floor_retry");
     absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
-    context.Await([&] { return !_claims.AnyClaimed(segments, stale); });
+    context.Await(
+      [&] { return !_claims.AnyClaimed(version->Segments(), stale); });
   }
 }
 

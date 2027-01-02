@@ -170,13 +170,12 @@ std::vector<std::string> ExpressionTexts(
 }
 
 ConstraintKey KeyOf(const catalog::IndexDefinition& index,
-                    const IndexConfig& config) {
+                    std::span<const KeySource> sources) {
   const auto& form = *index.form->unique;
   return {
     .field = form.field,
     .columns = form.columns,
-    .expressions =
-      config.sources.empty() ? nullptr : config.sources.front().expressions,
+    .expressions = sources.empty() ? nullptr : sources.front().expressions,
     .predicate_columns = form.predicate_columns,
     .has_predicate = !!index.predicate,
   };
@@ -221,7 +220,7 @@ LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
     return !object || object->header.kind == catalog::Kind::Type;
   });
   if (form.unique) {
-    config->constraint_keys.push_back(KeyOf(definition, *config));
+    config->constraint_keys.push_back(KeyOf(definition, config->sources));
   }
   return {
     .oid = index.header.oid,
@@ -315,6 +314,32 @@ void AddNeeded(const LayoutParts& parts, std::vector<irs::field_id>& numbers) {
     numbers.push_back(spec.key.field);
   }
   numbers.append_range(parts.filled);
+}
+
+KeySpec SpecOf(const catalog::Object& index, ConstraintKey key,
+               const catalog::TableDefinition& table) {
+  const auto& form = *index.As<catalog::IndexDefinition>().form;
+  KeySpec spec{
+    .kind = KeyKind::Unique,
+    .oid = index.header.oid,
+    .key = std::move(key),
+    .constraint = index.header.name,
+  };
+  const auto texts =
+    ExpressionTexts(index.As<catalog::IndexDefinition>(), &table);
+  for (size_t i = 0; i != spec.key.columns.size(); ++i) {
+    const auto& part = form.keys[i];
+    if (part.IsComputed()) {
+      spec.names.push_back(texts[i]);
+      spec.types.push_back(part.type);
+      continue;
+    }
+    const auto* column = connector::FindColumn(table, part.column);
+    SDB_ASSERT(column);
+    spec.names.push_back(column->name);
+    spec.types.push_back(column->type);
+  }
+  return spec;
 }
 
 }  // namespace
@@ -459,30 +484,11 @@ bool IsRule(const catalog::Constraint& constraint) noexcept {
   }
 }
 
-KeySpec UniqueKeyOf(const catalog::Object& index, const IndexConfig& config,
-                    const catalog::TableDefinition& table) {
-  const auto& form = *index.As<catalog::IndexDefinition>().form;
-  KeySpec spec{
-    .kind = KeyKind::Unique,
-    .oid = index.header.oid,
-    .key = config.constraint_keys.front(),
-    .constraint = index.header.name,
-  };
-  const auto texts =
-    ExpressionTexts(index.As<catalog::IndexDefinition>(), &table);
-  for (size_t i = 0; i != spec.key.columns.size(); ++i) {
-    const auto& key = form.keys[i];
-    if (key.IsComputed()) {
-      spec.names.push_back(texts[i]);
-      spec.types.push_back(key.type);
-      continue;
-    }
-    const auto* column = connector::FindColumn(table, key.column);
-    SDB_ASSERT(column);
-    spec.names.push_back(column->name);
-    spec.types.push_back(column->type);
-  }
-  return spec;
+KeySpec UniqueKeyOf(const catalog::Object& table,
+                    const catalog::Object& index) {
+  return SpecOf(
+    index, KeyOf(index.As<catalog::IndexDefinition>(), SourcesOf(table, index)),
+    table.As<catalog::TableDefinition>());
 }
 
 std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
@@ -539,8 +545,8 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
     parts.indexes.push_back(
       MakeIndex(version, relation, index, &table, options, before));
     if (parts.indexes.back().form->unique) {
-      parts.keys.push_back(
-        UniqueKeyOf(index, *parts.indexes.back().config, table));
+      parts.keys.push_back(SpecOf(
+        index, parts.indexes.back().config->constraint_keys.front(), table));
     }
   });
   return std::make_shared<const Layout>(std::move(options), relation.definition,
@@ -593,7 +599,8 @@ LayoutPtr WithAdded(const LayoutPtr& layout,
       const auto& made = added.indexes.emplace_back(MakeIndex(
         version, relation, index, &definition, layout->Options(), &*layout));
       if (form->unique) {
-        add_key(UniqueKeyOf(index, *made.config, definition));
+        add_key(
+          SpecOf(index, made.config->constraint_keys.front(), definition));
       }
     }
   };

@@ -1168,7 +1168,7 @@ class TableAlteration final {
     for (const auto& index : _indexes) {
       if (index.As<IndexDefinition>().form->unique) {
         transaction.Writes().VerifyUniqueKey(
-          _context, after, sdb::search::UniqueKeyOf(index, Definition()));
+          _context, after, sdb::search::UniqueKeyOf(after, index));
       }
     }
     auto rules = RulesToVerify();

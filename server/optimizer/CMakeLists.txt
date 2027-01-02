@@ -67,6 +67,7 @@ sdb_unity_sources(
     runtime_filter_cast.cpp
     sampling_pushdown.cpp
     scalar_fn_pushdown.cpp
+    semi_join_reduction.cpp
     statistics_propagator.cpp
     topn.cpp
     topn_window_elimination.cpp

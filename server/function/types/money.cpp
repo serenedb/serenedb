@@ -359,15 +359,13 @@ struct MoneyAdd {
 };
 
 struct MoneySum : duckdb::ReduceAggregate<MoneyAdd> {
-  using duckdb::ReduceAggregate<MoneyAdd>::UpdateClusteredLocal;
-
-  template<typename Input, typename State>
-  static void UpdateClusteredLocal(State& local, const Input& input,
-                                   duckdb::idx_t count) {
+  template<typename State, typename Input>
+  static void ReduceRepeated(State& state, const Input& input,
+                             duckdb::idx_t count) {
     if (count != 0) {
       const duckdb::hugeint_t times{static_cast<int64_t>(count)};
-      local.value = MoneyCents(local.value + input * times);
-      local.is_set = true;
+      state.value = MoneyCents(state.value + input * times);
+      state.is_set = true;
     }
   }
 };

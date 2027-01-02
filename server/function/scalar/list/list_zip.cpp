@@ -93,13 +93,6 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
     masks.emplace_back(result_size);
   }
 
-  // Ensure list children are flat so FlatVector::Validity can be used below
-  for (idx_t i = 0; i < args_size; i++) {
-    if (input_lists[i] && ListVector::GetListSize(args.data[i]) > 0) {
-      ListVector::GetChildMutable(args.data[i]).Flatten();
-    }
-  }
-
   idx_t offset = 0;
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
@@ -117,10 +110,6 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
           auto copy_len = len < curr_len ? len : curr_len;
           idx_t entry = offset;
           for (idx_t k = 0; k < copy_len; k++) {
-            if (!FlatVector::Validity(ListVector::GetChild(args.data[i]))
-                   .RowIsValid(curr_off + k)) {
-              masks[i].SetInvalid(entry + k);
-            }
             selections[i].set_index(entry + k, curr_off + k);
           }
         }
@@ -151,7 +140,8 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
         result_size);
     }
     struct_entries[child_idx].Flatten();
-    FlatVector::SetValidity((struct_entries[child_idx]), masks[child_idx]);
+    FlatVector::SetNulls(struct_entries[child_idx], masks[child_idx],
+                         result_size);
   }
 }
 

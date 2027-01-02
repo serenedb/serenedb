@@ -355,7 +355,8 @@ void Sort::MaterializeColumnData(ExecutionContext& context,
                                  OperatorSourceInput& input) const {
   auto& gstate = downCast<SortGlobalSourceState>(input.global_state);
   if (gstate.materializing.fetch_add(1, std::memory_order_relaxed) >=
-      gstate.MaxThreads()) {
+      std::min<idx_t>(gstate.MaxThreads(),
+                      gstate.merging.ThreadsThatCollect(context.client))) {
     return;
   }
   const auto& types = rows.OutputTypes();

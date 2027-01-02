@@ -23,6 +23,7 @@
 #include <absl/strings/charset.h>
 #include <absl/strings/str_split.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -46,6 +47,31 @@ char* Decode(std::string_view text, bool plus_is_space, char* out) noexcept;
 std::string_view AppendDecoded(std::string& out, std::string_view text,
                                bool plus_is_space);
 std::string Decoded(std::string_view text);
+
+struct Parts {
+  std::string_view scheme;
+  std::optional<std::string_view> user_info;
+  std::string_view authority;
+  std::string_view target;
+
+  std::string_view Path() const noexcept {
+    return target.substr(0, target.find('?'));
+  }
+  std::string_view Query() const noexcept {
+    return target.substr(std::min(Path().size() + 1, target.size()));
+  }
+};
+
+struct Host {
+  std::string_view name;
+  std::optional<std::string_view> port;
+  bool bracketed = false;
+
+  bool IsBareIpv6() const noexcept { return !bracketed && name.contains(':'); }
+};
+
+Parts Split(std::string_view url) noexcept;
+std::optional<Host> SplitHost(std::string_view authority) noexcept;
 
 constexpr std::string_view WithoutSlashes(std::string_view text) noexcept {
   return text.substr(0, text.find_last_not_of('/') + 1);

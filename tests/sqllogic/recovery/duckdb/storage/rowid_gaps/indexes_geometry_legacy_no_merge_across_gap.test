@@ -15,6 +15,9 @@ statement ok
 SET max_vacuum_tasks = 0;
 
 statement ok
+SET compaction_interval = 0;
+
+statement ok
 CREATE TABLE geom_no_merge.public.t(i INTEGER, geom GEOMETRY);
 
 statement ok

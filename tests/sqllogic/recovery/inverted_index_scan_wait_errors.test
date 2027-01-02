@@ -90,7 +90,7 @@ RESET GLOBAL sdb_faults;
 
 
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids FROM (SELECT id FROM swe_idx
+SELECT count(*) AS n, count(DISTINCT -id) AS ids FROM (SELECT id FROM swe_idx
   WHERE body @@ 'fox' ORDER BY bm25(swe_idx.tableoid) DESC LIMIT 3000) t;
 ----
 n	ids

@@ -372,6 +372,27 @@ BaseStatistics BaseStatistics::Copy() const {
   return result;
 }
 
+void BaseStatistics::TakeType(const LogicalType& other) {
+  D_ASSERT(type == other);
+  type = other;
+  switch (GetStatsType()) {
+    case StatisticsType::STRUCT_STATS:
+      for (idx_t i = 0; i < StructType::GetChildCount(type); ++i) {
+        StructStats::GetChildStats(*this, i).TakeType(
+          StructType::GetChildType(type, i));
+      }
+      break;
+    case StatisticsType::LIST_STATS:
+      ListStats::GetChildStats(*this).TakeType(ListType::GetChildType(type));
+      break;
+    case StatisticsType::ARRAY_STATS:
+      ArrayStats::GetChildStats(*this).TakeType(ArrayType::GetChildType(type));
+      break;
+    default:
+      break;
+  }
+}
+
 std::unique_ptr<BaseStatistics> BaseStatistics::ToUnique() const {
   auto result = std::unique_ptr<BaseStatistics>(new BaseStatistics(type));
   result->Copy(*this);

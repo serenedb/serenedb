@@ -205,7 +205,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
           column_type = column.type;
         } else {
           column_name = op.names[column_id];
-          column_type = op.returned_types[column_id];
+          column_type = op.GetColumnType(column_idx);
         }
         optional_idx column_id_filter;
         for (idx_t i = 0; i < projection_ids.size(); i++) {
@@ -231,13 +231,11 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     if (!select_list.empty()) {
       std::vector<LogicalType> filter_types;
       for (auto& c : projection_ids) {
-        auto column_id = column_ids[c].GetPrimaryIndex();
-        if (IsVirtualColumn(column_id)) {
-          auto& column = virtual_column(column_id);
-          filter_types.push_back(column.type);
-        } else {
-          filter_types.push_back(op.returned_types[column_id]);
-        }
+        const auto& column_idx = column_ids[c];
+        filter_types.push_back(
+          column_idx.IsVirtualColumn()
+            ? virtual_column(column_idx.GetPrimaryIndex()).type
+            : op.GetColumnType(column_idx));
       }
       filter = Make<PhysicalFilter>(filter_types, std::move(select_list),
                                     op.estimated_cardinality);

@@ -348,6 +348,7 @@ TEST(vector_test, nested_array_elements_survive_chunk_reset) {
   auto& rows = duckdb::ArrayVector::GetChildMutable(chunk.data.front());
   auto& values = duckdb::ArrayVector::GetChildMutable(rows);
   chunk.SetChildCardinality(3);
+  EXPECT_EQ(nullptr, duckdb::FlatVector::GetData(rows));
   ASSERT_EQ(30U, values.size());
   EXPECT_EQ(30U, duckdb::FlatVector::GetCapacity(values));
   const auto* data = duckdb::FlatVector::GetData<float>(values);
@@ -651,6 +652,32 @@ TEST(vector_test, comparisons_of_every_kind_of_vector) {
      wrapped(either(1, Value{"a"})), wrapped(either(1, no_text)),
      wrapped(Value{LogicalType::UNION(members)}),
      Value{LogicalType::STRUCT({{"either", LogicalType::UNION(members)}})}});
+}
+
+TEST(vector_test, references_follow_the_buffer_when_it_grows) {
+  duckdb::Vector rows{duckdb::LogicalType::INTEGER, 1};
+  rows.Append(duckdb::Value::INTEGER(17));
+  auto ref = duckdb::Vector::Ref(rows);
+  rows.Append(duckdb::Value::INTEGER(23),
+              duckdb::VectorAppendMode::ALLOW_RESIZE);
+  ASSERT_EQ(ref.size(), 2U);
+  const auto* data = duckdb::FlatVector::GetData<int32_t>(ref);
+  ASSERT_EQ(data, duckdb::FlatVector::GetData<int32_t>(rows));
+  EXPECT_EQ(data[0], 17);
+  EXPECT_EQ(data[1], 23);
+  duckdb::FlatVector::GetDataMutable<int32_t>(ref)[1] = 42;
+  EXPECT_EQ(rows.GetValue(1), duckdb::Value::INTEGER(42));
+}
+
+TEST(vector_test, slices_keep_long_strings_alive) {
+  const duckdb::Value text{"longer than twelve bytes"};
+  const duckdb::Vector slice{duckdb::Vector{text, duckdb::count_t{3}}, 1, 3};
+  EXPECT_EQ(slice.GetValue(1), text);
+  slice.Flatten();
+  const duckdb::Vector tail{slice, 1, 2};
+  EXPECT_EQ(duckdb::FlatVector::GetData<duckdb::string_t>(tail),
+            duckdb::FlatVector::GetData<duckdb::string_t>(slice) + 1);
+  EXPECT_EQ(tail.GetValue(0), text);
 }
 
 TEST(vector_test, borrowed_data_has_validity_for_every_row) {

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <memory>
 #include <vector>
 
 #include "iresearch/io/buffer/handle.hpp"
@@ -119,15 +120,18 @@ class OwnedDataHolder : public AuxiliaryDataHolder {
 };
 
 //! The VectorBuffer is a class used by the vector to hold its data
-class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
+class VectorBuffer {
  public:
   explicit VectorBuffer(VectorType vector_type, VectorBufferType type,
-                        count_t count_p)
-    : vector_type(vector_type), buffer_type(type), v_size(count_p) {}
+                        count_t count_p, data_ptr_t data = nullptr)
+    : vector_type(vector_type),
+      buffer_type(type),
+      data_ptr(data),
+      v_size(count_p) {}
   virtual ~VectorBuffer() = default;
 
  public:
-  virtual data_ptr_t GetData() { return nullptr; }
+  data_ptr_t GetData() { return data_ptr; }
   virtual idx_t Capacity() const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("VectorBuffer does not have a capacity"));
@@ -270,8 +274,9 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
  protected:
   VectorType vector_type;
   VectorBufferType buffer_type;
-  std::shared_ptr<AuxiliaryDataSet> auxiliary_data;
+  data_ptr_t data_ptr;
   idx_t v_size;
+  std::shared_ptr<AuxiliaryDataSet> auxiliary_data;
 };
 
 }  // namespace duckdb

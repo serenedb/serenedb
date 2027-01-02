@@ -34,7 +34,6 @@ StandardVectorBuffer::StandardVectorBuffer(Allocator& allocator,
                                            idx_t type_size_p)
   : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER,
                  count_t(0)),
-    data_ptr(nullptr),
     type_size(type_size_p),
     capacity(capacity_p) {
   if (capacity > 0) {
@@ -55,8 +54,7 @@ StandardVectorBuffer::StandardVectorBuffer(capacity_t capacity,
 StandardVectorBuffer::StandardVectorBuffer(data_ptr_t data_ptr_p, count_t count,
                                            idx_t type_size_p)
   : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER,
-                 count),
-    data_ptr(data_ptr_p),
+                 count, data_ptr_p),
     type_size(type_size_p),
     capacity(count) {
   validity.Resize(capacity);
@@ -64,8 +62,7 @@ StandardVectorBuffer::StandardVectorBuffer(data_ptr_t data_ptr_p, count_t count,
 StandardVectorBuffer::StandardVectorBuffer(AllocatedData&& data_p,
                                            count_t count, idx_t type_size_p)
   : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER,
-                 count),
-    data_ptr(data_p.get()),
+                 count, data_p.get()),
     type_size(type_size_p),
     capacity(data_p.GetSize() / type_size),
     allocated_data(std::move(data_p)) {

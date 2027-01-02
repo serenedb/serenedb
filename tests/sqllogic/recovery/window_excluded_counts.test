@@ -1,0 +1,48 @@
+control substitution on
+
+statement ok
+CREATE TABLE hits(lane INT, id INT, tick INT, victim INT, landed BOOLEAN);
+
+statement ok
+INSERT INTO hits VALUES
+    (1, 1, 1, 5, true), (1, 2, 1, 5, false),
+    (1, 3, 2, NULL, true), (1, 4, 2, 6, NULL),
+    (1, 5, 5, 5, true), (1, 6, 6, 7, true), (2, 7, 5, 7, true);
+
+foreach mode window combine separate
+
+statement ok
+RESET sdb_faults;
+
+onlyif mode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine';
+
+onlyif mode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate';
+
+query
+SELECT id, count(*) FILTER (WHERE landed) OVER (
+           fight RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE TIES
+       ) AS nearby,
+       count(*) OVER (
+           fight GROUPS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE GROUP
+       ) AS adjacent,
+       count(DISTINCT victim) FILTER (WHERE landed) OVER (
+           fight RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+       ) AS victims
+FROM hits
+WINDOW fight AS (PARTITION BY lane ORDER BY tick)
+ORDER BY id;
+----
+id	nearby	adjacent	victims
+1	2	2	1
+2	1	2	1
+3	2	3	1
+4	1	3	1
+5	2	3	1
+6	2	1	2
+7	1	0	1
+
+endloop

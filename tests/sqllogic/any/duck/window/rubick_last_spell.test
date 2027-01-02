@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE spells(tick INT, spell TEXT);
+
+statement ok
+INSERT INTO spells VALUES (1, 'Hook'), (2, 'Hex'), (2, 'Blink'), (4, 'Tornado');
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT spell, first_value(union_value(stolen := spell)) OVER (
+    ORDER BY tick RANGE BETWEEN 1 PRECEDING AND CURRENT ROW EXCLUDE GROUP
+) AS previous
+FROM spells ORDER BY tick, spell;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT spell, union_extract(first_value(union_value(stolen := spell)) OVER (
+    ORDER BY tick RANGE BETWEEN 1 PRECEDING AND CURRENT ROW EXCLUDE GROUP
+), 'stolen') AS previous
+FROM spells ORDER BY tick, spell;
+----
+spell	previous
+Hook	NULL
+Blink	Hook
+Hex	Hook
+Tornado	NULL

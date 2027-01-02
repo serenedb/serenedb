@@ -89,20 +89,20 @@ void QueryMatcher::Add(const irs::Filter& filter, irs::field_id field) {
     AddWord(leaf.options().term, nullptr);
   };
   const auto add_together = [&](const auto& leaf) { Add(leaf.options()); };
-  const auto add_pattern = [&](const auto& leaf) {
-    _patterns.emplace_back(leaf.CompileTermPredicate(), nullptr);
+  const auto add_bounds = [&](const auto& leaf) {
+    _patterns.emplace_back(leaf.CompileTermPredicate(), nullptr, false);
   };
-  const auto add_fuzzy = [&](const irs::LevenshteinAutomatonFilter& leaf) {
-    _patterns.emplace_back(leaf.options().source->Predicate(), nullptr);
+  const auto add_automaton = [&](const auto& leaf) {
+    _patterns.emplace_back(leaf.options().source->Predicate(), nullptr, true);
   };
   add_if.operator()<irs::ByTerm>(add_word);
   add_if.operator()<irs::ByPhrase>(add_together);
   add_if.operator()<irs::ByNGramSimilarity>(add_together);
-  add_if.operator()<irs::ByPrefix>(add_pattern);
-  add_if.operator()<irs::ByPrefixes>(add_pattern);
-  add_if.operator()<irs::ByRange>(add_pattern);
-  add_if.operator()<irs::AutomatonFilter>(add_pattern);
-  add_if.operator()<irs::LevenshteinAutomatonFilter>(add_fuzzy);
+  add_if.operator()<irs::ByPrefix>(add_bounds);
+  add_if.operator()<irs::ByPrefixes>(add_bounds);
+  add_if.operator()<irs::ByRange>(add_bounds);
+  add_if.operator()<irs::AutomatonFilter>(add_automaton);
+  add_if.operator()<irs::LevenshteinAutomatonFilter>(add_automaton);
 }
 
 void QueryMatcher::Add(const irs::ByPhraseOptions& phrase) {
@@ -124,7 +124,9 @@ void QueryMatcher::Add(const irs::ByPhraseOptions& phrase) {
         break;
       case irs::SlotKind::Expansion:
         _patterns.emplace_back(
-          irs::PatternOf(info.part, phrase.word_separator()), part);
+          irs::PatternOf(info.part, phrase.word_separator()), part,
+          !std::holds_alternative<irs::ByPrefixOptions>(info.part) &&
+            !std::holds_alternative<irs::ByRangeOptions>(info.part));
         break;
     }
   }

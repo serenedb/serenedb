@@ -23,6 +23,7 @@
 #include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate.hpp"
 #include "server/execution/plan/generator.hpp"
+#include "server/execution/plan/volatile_keys.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/execution/scan/table_scan.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -268,19 +269,24 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
 }
 
 PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
-  PhysicalOperator& child, std::span<std::unique_ptr<Expression>> aggregates,
+  PhysicalOperator& input, std::span<std::unique_ptr<Expression>> aggregates,
   std::span<std::unique_ptr<Expression>> groups) {
   std::vector<std::unique_ptr<Expression>> expressions;
   std::vector<LogicalType> types;
+  std::vector<std::unique_ptr<Expression>> keys;
 
-  // bind sorted aggregates
   for (auto& aggr : aggregates) {
     auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
+    TakeVolatileAggregateKey(context, bound_aggr.Function(),
+                             bound_aggr.GetChildrenMutable(),
+                             input.types.size(), keys);
     if (bound_aggr.GetOrderBys()) {
       // sorted aggregate!
       FunctionBinder::BindSortedAggregate(context, bound_aggr, groups);
     }
   }
+  auto& child = ProjectVolatileKeys(*this, input, std::move(keys),
+                                    input.estimated_cardinality);
   expression_map_t<idx_t> dedupe_slots;
   auto extract = [&](std::unique_ptr<Expression>& expr, bool reuse_slots) {
     idx_t slot = expressions.size();

@@ -310,6 +310,8 @@ Returns a `LIST` containing the `arg` values for the "top" `n` rows ordered by `
 
 Returns the minimum value present in `arg`. This function is [unaffected by distinctness](#distinct-clause-in-aggregate-functions).
 
+`min` and `max` evaluate their argument once per input row, even when a collation determines the order. For example, `min(nextval('step')::TEXT COLLATE NOCASE)` advances the sequence once per row.
+
 <SqlLogicTest id="reference/sql/functions/aggregates/min" />
 
 #### `min(arg, n)`

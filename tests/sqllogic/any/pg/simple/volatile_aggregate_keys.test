@@ -1,0 +1,138 @@
+statement ok
+CREATE SEQUENCE step;
+
+
+statement ok
+CREATE SEQUENCE peak;
+
+
+query
+SELECT min(ARRAY[(nextval('step') % 5) * INTERVAL '1 day']) AS minimum,
+       max(ARRAY[(nextval('peak') % 5) * INTERVAL '1 day']) AS maximum
+FROM generate_series(1, 3) AS s(i);
+----
+minimum	maximum
+{"1 day"}	{"3 days"}
+
+
+query
+SELECT currval('step') AS low_calls, currval('peak') AS high_calls;
+----
+low_calls	high_calls
+3	3
+
+
+query
+SELECT percentile_disc(0.5) WITHIN GROUP (
+         ORDER BY ARRAY[nextval('step') * INTERVAL '1 day']
+       ) AS middle
+FROM generate_series(1, 3) AS s(i);
+----
+middle
+{"5 days"}
+
+
+query
+SELECT currval('step') AS calls;
+----
+calls
+6
+
+
+query
+SELECT i % 2 AS bucket,
+       max(ARRAY[nextval('step') * INTERVAL '1 day']) IS NOT NULL AS has_value,
+       count(*) AS rows_in_bucket
+FROM generate_series(1, 5) AS s(i)
+GROUP BY i % 2
+ORDER BY bucket;
+----
+bucket	has_value	rows_in_bucket
+0	t	2
+1	t	3
+
+
+query
+SELECT currval('step') AS calls;
+----
+calls
+11
+
+
+query
+SELECT row_number() OVER (ORDER BY i) AS pos,
+       min(ARRAY[(nextval('peak') % 5) * INTERVAL '1 day']) OVER () AS minimum
+FROM generate_series(1, 3) AS s(i)
+ORDER BY pos;
+----
+pos	minimum
+1	{00:00:00}
+2	{00:00:00}
+3	{00:00:00}
+
+
+query
+SELECT currval('peak') AS calls;
+----
+calls
+6
+
+
+query
+SELECT i, min(ARRAY[nextval('peak') * INTERVAL '1 day']) OVER (
+            ORDER BY i ROWS CURRENT ROW
+          ) IS NOT NULL AS has_value
+FROM generate_series(1, 3) AS s(i)
+ORDER BY i;
+----
+i	has_value
+1	t
+2	t
+3	t
+
+
+query
+SELECT currval('peak') AS calls;
+----
+calls
+9
+
+
+statement ok
+CREATE SEQUENCE rollup_step;
+
+
+query
+SELECT i IS NULL AS total, min(ARRAY[(nextval('rollup_step') % 5) * INTERVAL '1 day']) AS minimum
+FROM generate_series(1, 3) AS s(i)
+GROUP BY GROUPING SETS ((i), ())
+ORDER BY minimum, total;
+----
+total	minimum
+f	{"1 day"}
+t	{"1 day"}
+f	{"2 days"}
+f	{"3 days"}
+
+
+query
+SELECT currval('rollup_step') AS calls;
+----
+calls
+3
+
+
+query
+SELECT min(ARRAY[nextval('rollup_step') * INTERVAL '1 day']) AS minimum,
+       count(DISTINCT i % 2) AS buckets
+FROM generate_series(1, 3) AS s(i);
+----
+minimum	buckets
+{"4 days"}	2
+
+
+query
+SELECT currval('rollup_step') AS calls;
+----
+calls
+6

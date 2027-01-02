@@ -19,6 +19,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/plan/generator.hpp"
+#include "server/execution/plan/volatile_keys.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/execution/window/streaming_window.hpp"
 #include "server/function/binder.hpp"
@@ -115,8 +116,8 @@ bool HasRangeOffset(const BoundWindowExpression& window) {
   return is_offset(window.WindowStart()) || is_offset(window.WindowEnd());
 }
 
-std::vector<std::unique_ptr<Expression>> TakeVolatileKeys(LogicalWindow& op,
-                                                          idx_t first_column) {
+std::vector<std::unique_ptr<Expression>> TakeVolatileKeys(
+  ClientContext& context, LogicalWindow& op, idx_t first_column) {
   std::vector<std::unique_ptr<Expression>> keys;
   expression_map_t<idx_t> columns;
   const auto take = [&](std::unique_ptr<Expression>& key) {
@@ -143,6 +144,10 @@ std::vector<std::unique_ptr<Expression>> TakeVolatileKeys(LogicalWindow& op,
   };
   for (const auto& expression : op.expressions) {
     auto& window = downCast<BoundWindowExpression>(*expression);
+    if (window.AggregateFunction()) {
+      TakeVolatileAggregateKey(context, *window.AggregateFunction(),
+                               window.GetChildrenMutable(), first_column, keys);
+    }
     absl::c_for_each(window.PartitionsMutable(), take);
     const bool has_range = HasRangeOffset(window);
     for (auto& order : window.OrderByMutable()) {
@@ -180,31 +185,16 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
 
   op.estimated_cardinality = op.EstimateCardinality(context);
 
-  // Slice types
-  auto types = op.types;
-  const auto input_width = types.size() - op.expressions.size();
-  types.resize(input_width);
-
+  const auto input_width = op.types.size() - op.expressions.size();
   const bool has_volatile = absl::c_any_of(
     op.expressions, [](const auto& window) { return window->IsVolatile(); });
-  auto keys = has_volatile ? TakeVolatileKeys(op, input_width)
-                           : std::vector<std::unique_ptr<Expression>>{};
-  if (!keys.empty()) {
-    std::vector<std::unique_ptr<Expression>> select_list;
-    select_list.reserve(input_width + keys.size());
-    for (idx_t i = 0; i < input_width; ++i) {
-      select_list.push_back(
-        std::make_unique<BoundReferenceExpression>(types[i], i));
-    }
-    for (auto& key : keys) {
-      types.push_back(key->GetReturnType());
-      select_list.push_back(std::move(key));
-    }
-    auto& projection = Make<PhysicalProjection>(types, std::move(select_list),
-                                                op.estimated_cardinality);
-    projection.children.push_back(plan);
-    plan = projection;
+  if (has_volatile) {
+    plan = ProjectVolatileKeys(*this, plan,
+                               TakeVolatileKeys(context, op, input_width),
+                               op.estimated_cardinality);
   }
+  const auto& input_types = plan.get().types;
+  auto types = input_types;
 
   // Identify streaming windows, partitioned windows and degenerate frames (0,1)
   using Columns = std::vector<column_t>;
@@ -396,8 +386,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   }
   // Evaluate the degenerate functions as scalar window functions
   FunctionBinder binder(context);
-  const std::vector<LogicalType> input_types(
-    op.types.begin(), op.types.begin() + NumericCast<int64_t>(input_width));
   for (const auto& expr_idx : degenerate_frames) {
     auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
     select_list[input_width + expr_idx] =

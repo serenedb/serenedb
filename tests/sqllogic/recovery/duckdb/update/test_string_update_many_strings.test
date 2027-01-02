@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Test string updates with many strings
 
 statement ok
-SET default_null_order='nulls_first';
+SET GLOBAL default_null_order='nulls_first';
 
 # create a table
 connection con1

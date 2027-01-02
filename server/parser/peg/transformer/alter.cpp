@@ -82,30 +82,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterStatement(
   return std::make_unique<AlterStatement>(std::move(info));
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterOwnerStmt(
-  PEGTransformer& transformer, AlterTarget target, const RoleSpec& owner) {
-  auto info = std::make_unique<SetOwnerInfo>();
-  info->target = std::move(target);
-  info->owner = owner;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRenameStmt(
-  PEGTransformer& transformer, AlterTarget target, const Identifier& name) {
-  auto info = std::make_unique<RenameInfo>();
-  info->target = std::move(target);
-  info->new_name = name;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSetSchemaStmt(
-  PEGTransformer& transformer, AlterTarget target, const Identifier& schema) {
-  auto info = std::make_unique<SetSchemaInfo>();
-  info->target = std::move(target);
-  info->schema = schema;
-  return info;
-}
-
 AlterTarget PEGTransformerFactory::TransformOwnedTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const QualifiedName& name) {
@@ -125,7 +101,7 @@ AlterTarget PEGTransformerFactory::TransformRenamedTarget(
   return TargetOf(type, if_exists, name);
 }
 
-AlterTarget PEGTransformerFactory::TransformRoutineTarget(
+AlterTarget PEGTransformerFactory::TransformAlterTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {
   return {
@@ -172,33 +148,6 @@ ParameterMode PEGTransformerFactory::TransformVariadicArgMode(
   PEGTransformer& transformer) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("VARIADIC parameters are not supported"));
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobStmt(
-  PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const QualifiedName& name, std::unique_ptr<AlterInfo> action) {
-  downCast<AlterJobInfo>(*action).target =
-    TargetOf(ObjectType::Job, if_exists, name);
-  return action;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobSuspend(
-  PEGTransformer& transformer) {
-  auto info = std::make_unique<AlterJobInfo>();
-  info->suspended = true;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobResume(
-  PEGTransformer& transformer) {
-  return std::make_unique<AlterJobInfo>();
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobSetSchedule(
-  PEGTransformer& transformer, ParsedSchedule schedule) {
-  auto info = std::make_unique<AlterJobInfo>();
-  info->schedule = std::move(schedule);
-  return info;
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(
@@ -571,6 +520,46 @@ QualifiedName PEGTransformerFactory::TransformQualifiedSequenceName(
   }
   parts.push_back(name);
   return QualifiedName::FromParts(std::move(parts));
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterTypeStmt(
+  PEGTransformer& transformer, const QualifiedName& name,
+  std::unique_ptr<AlterInfo> action) {
+  downCast<AlterEnumInfo>(*action).target =
+    TargetOf(ObjectType::Type, false, name);
+  return action;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAddEnumValue(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const std::string& value,
+  const std::optional<AlterEnumInfo::Neighbor>& neighbor) {
+  auto info = std::make_unique<AlterEnumInfo>();
+  info->action = AlterEnumInfo::AddValue{
+    .value = value,
+    .if_not_exists = if_not_exists.value_or(false),
+    .neighbor = neighbor,
+  };
+  return info;
+}
+
+AlterEnumInfo::Neighbor PEGTransformerFactory::TransformEnumBefore(
+  PEGTransformer& transformer, const std::string& value) {
+  return {.place = AlterEnumInfo::Place::Before, .value = value};
+}
+
+AlterEnumInfo::Neighbor PEGTransformerFactory::TransformEnumAfter(
+  PEGTransformer& transformer, const std::string& value) {
+  return {.place = AlterEnumInfo::Place::After, .value = value};
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRenameEnumValue(
+  PEGTransformer& transformer, const std::string& value,
+  const std::string& new_value) {
+  auto info = std::make_unique<AlterEnumInfo>();
+  info->action =
+    AlterEnumInfo::RenameValue{.value = value, .new_value = new_value};
+  return info;
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::DomainChange(

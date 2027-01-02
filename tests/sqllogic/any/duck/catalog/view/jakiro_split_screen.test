@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE breaths (element text, hits int);
+
+statement count 3
+INSERT INTO breaths VALUES ('fire', 3), ('ice', 2), ('fire', 4);
+
+statement error (Expected a single SELECT statement|PIVOT statements without explicit IN clauses are not supported in query)
+CREATE VIEW split_screen AS SELECT * FROM query(
+    'CREATE TEMP VIEW jakiro AS SELECT * FROM breaths;
+     SELECT * FROM (PIVOT jakiro ON element USING sum(hits))'
+);
+
+statement ok
+CREATE VIEW jakiro AS SELECT * FROM breaths;
+
+statement ok
+CREATE VIEW split_screen AS SELECT * FROM query(
+    'SELECT * FROM (PIVOT jakiro ON element IN (fire, ice) USING sum(hits))'
+);
+
+query
+SELECT fire, ice FROM split_screen;
+----
+fire	ice
+7	2

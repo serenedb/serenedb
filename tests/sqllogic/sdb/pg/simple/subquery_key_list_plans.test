@@ -423,8 +423,7 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT i.v FROM skl_inner i WHERE i.id = 
 ----
 QUERY PLAN
 CTE (est=3000) CTE Name: __correlated_rows_19; Table Index: 19; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=3000) Projections: #0, struct_extract(s, 'k')
-    IRESEARCH_SCAN (est=3000) Table: skl_struct; Projections: id, s
+  IRESEARCH_SCAN (est=3000) Table: skl_struct; Projections: id, s.k
   HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: struct_extract(s, 'k') IS NOT DISTINCT FROM struct_extract(s, 'k')
     CTE_SCAN (est=3000) CTE Index: 19
     PROJECTION (est=1500) Projections: v, struct_extract(s, 'k')
@@ -441,8 +440,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM skl_struct o WHERE EXISTS (SELECT 
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=600) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
-    PROJECTION (est=3000) Projections: struct_extract(s, 'k')
-      IRESEARCH_SCAN (est=3000) Table: skl_struct; Projections: s
+    IRESEARCH_SCAN (est=3000) Table: skl_struct; Projections: s.k
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: SEMI; Conditions: struct_extract(s, 'k') IS NOT DISTINCT FROM struct_extract(s, 'k')
         CTE_SCAN (est=3000) CTE Index: 20

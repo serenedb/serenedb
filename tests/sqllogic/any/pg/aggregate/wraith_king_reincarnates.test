@@ -1,0 +1,35 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '28MiB';
+
+query
+SELECT deaths, count(*) AS kings
+FROM (
+    SELECT count(*) AS deaths
+    FROM generate_series(0, 479999) AS tombstones(i)
+    GROUP BY 'King ' || (i % 472000)::text
+    ORDER BY deaths DESC LIMIT 9000
+) AS fallen
+GROUP BY deaths ORDER BY deaths;
+----
+deaths	kings
+1	1000
+2	8000
+
+query
+SELECT 'King ' || lpad((i % 168000)::text, 6, '0') AS player, count(*) AS deaths
+FROM generate_series(0, 173899) AS tombstones(i)
+GROUP BY player
+ORDER BY deaths DESC, player
+LIMIT 5 OFFSET 5897;
+----
+player	deaths
+King 005897	2
+King 005898	2
+King 005899	2
+King 005900	1
+King 005901	1

@@ -1,0 +1,56 @@
+statement ok
+CREATE TYPE faction AS ENUM ('Radiant', 'Dire');
+
+statement ok
+CREATE TABLE draft (hero text CONSTRAINT pick_once PRIMARY KEY, side faction);
+
+statement ok
+CREATE INDEX draft_side ON draft (side);
+
+statement ok
+COMMENT ON TABLE draft IS 'Captain picks';
+
+statement ok
+COMMENT ON CONSTRAINT pick_once ON draft IS 'No duplicate heroes';
+
+statement ok
+COMMENT ON INDEX pick_once IS 'Find the picked hero';
+
+query
+SELECT col_description(conrelid, 0) AS board, col_description(conindid, 0) AS lookup,
+       obj_description(oid, 'pg_constraint') AS restriction, pg_get_constraintdef(oid) AS rule
+FROM pg_constraint WHERE conrelid = 'draft'::regclass AND conname = 'pick_once';
+----
+board	lookup	restriction	rule
+Captain picks	Find the picked hero	No duplicate heroes	PRIMARY KEY (hero)
+
+query
+SELECT d.refobjid::regclass AS board, a.attname, a.atttypid::regtype AS kind, d.deptype
+FROM pg_depend d
+JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE d.classid = 'pg_class'::regclass AND d.objid = 'draft_side'::regclass
+  AND d.refclassid = 'pg_class'::regclass;
+----
+board	attname	kind	deptype
+draft	side	faction	a
+
+query
+SELECT (pg_identify_object('pg_constraint'::regclass, conindid, 0)).identity AS index_as_constraint,
+       pg_get_constraintdef('faction'::regtype) AS type_as_constraint,
+       pg_get_ruledef(conrelid) AS table_as_rule,
+       pg_get_indexdef(oid) AS constraint_as_index
+FROM pg_constraint WHERE conrelid = 'draft'::regclass AND conname = 'pick_once';
+----
+index_as_constraint	type_as_constraint	table_as_rule	constraint_as_index
+NULL	NULL	NULL	NULL
+
+statement error
+SELECT pg_describe_object(0, 'pick_once'::regclass, 0);
+----
+db error: ERROR: unsupported object class: 0
+
+
+statement error
+SELECT pg_get_acl(0, 'pick_once'::regclass, 0);
+----
+db error: ERROR: unrecognized class ID: 0

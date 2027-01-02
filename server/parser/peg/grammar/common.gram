@@ -8,9 +8,8 @@ Statement <-
 	PragmaStatement /
 	CallStatement /
 	InsertStatement /
-	DropOwnedStatement /
-	DropStatement /
-	ReassignOwnedStatement /
+	AlterOwnedInfo /
+	DropInfo /
 	GrantStatement /
 	RevokeStatement /
 	CopyStatement /
@@ -24,7 +23,7 @@ Statement <-
 	DeleteStatement /
 	AttachStatement /
 	UseStatement /
-	DetachStatement /
+	DetachInfo /
 	CheckpointStatement /
 	VacuumStatement /
 	ReindexStatement /
@@ -44,7 +43,6 @@ Statement <-
 	MergeIntoStatement /
 	ListenStatement /
 	NotifyStatement /
-	UnlistenStatement /
 	VariableAssignment /
 	ExpressionStatement
 
@@ -108,10 +106,15 @@ FixedCharacterType <- 'CHARACTER' /
                       'NCHAR'
 
 IntervalType <- IntervalWithSpecifier / IntervalWithoutSpecifier
-IntervalWithSpecifier <- IntervalWithRangeSpecifier / IntervalWithSimpleSpecifier
+IntervalWithSpecifier <- IntervalOfPreciseSeconds / IntervalWithRangeSpecifier / IntervalWithSimpleSpecifier
+IntervalOfPreciseSeconds <- 'INTERVAL' IntervalToSeconds TypeModifiers
+IntervalToSeconds <- (DayKeyword 'TO' SecondKeyword) /
+    (HourKeyword 'TO' SecondKeyword) /
+    (MinuteKeyword 'TO' SecondKeyword) /
+    SecondKeyword
 IntervalWithRangeSpecifier <- 'INTERVAL' IntervalToIntervalAsType
 IntervalWithSimpleSpecifier <- 'INTERVAL' Interval
-IntervalWithoutSpecifier <- 'INTERVAL'
+IntervalWithoutSpecifier <- 'INTERVAL' TypeModifiers?
 
 IntervalToIntervalAsType <- (YearKeyword 'TO' MonthKeyword) /
     (DayKeyword 'TO' HourKeyword) /

@@ -90,6 +90,33 @@ struct AlterDomainInfo final : AlterInfoOf<AlterDomainInfo, AlterType::Domain> {
   Action action;
 };
 
+struct AlterEnumInfo final : AlterInfoOf<AlterEnumInfo, AlterType::Enum> {
+  enum class Place : uint8_t {
+    Before,
+    After,
+  };
+  struct Neighbor {
+    Place place = Place::After;
+    std::string value;
+  };
+  struct AddValue {
+    std::string value;
+    bool if_not_exists = false;
+    std::optional<Neighbor> neighbor;
+  };
+  struct RenameValue {
+    std::string value;
+    std::string new_value;
+  };
+
+  using Action = std::variant<AddValue, RenameValue>;
+
+  std::string ToString() const final;
+
+  AlterTarget target;
+  Action action;
+};
+
 struct AlterJobInfo final : AlterInfoOf<AlterJobInfo, AlterType::Job> {
   std::string ToString() const final;
 
@@ -114,22 +141,25 @@ struct AlterDatabaseInfo final
   AlterTarget target;
 };
 
-struct AlterServerInfo final : AlterInfoOf<AlterServerInfo, AlterType::Server> {
+struct AlterServerOption {
   enum class Action : uint8_t {
     Add,
     Set,
     Drop,
   };
-  struct Option {
-    Action action = Action::Add;
-    std::string name;
-    std::string value;
-  };
 
+  std::string ToString() const;
+
+  Action action = Action::Add;
+  std::string name;
+  std::string value;
+};
+
+struct AlterServerInfo final : AlterInfoOf<AlterServerInfo, AlterType::Server> {
   std::string ToString() const final;
 
   AlterTarget target;
-  std::vector<Option> options;
+  std::vector<AlterServerOption> options;
 };
 
 struct AlterSubscriptionInfo final

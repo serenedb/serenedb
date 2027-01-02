@@ -29,7 +29,6 @@
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "server/function/search/highlight/types.hpp"
 
 namespace irs {
 
@@ -78,8 +77,11 @@ struct FieldEntry {
 
 void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader);
 
-void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits);
+void AppendRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
+                      std::vector<irs::offsets::Range>& hits);
+
+void FinishRowOffsets(std::vector<irs::offsets::Range>& hits, size_t row_begin,
+                      size_t max_pairs);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:

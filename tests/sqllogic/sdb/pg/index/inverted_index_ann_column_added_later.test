@@ -1,0 +1,174 @@
+control substitution on
+
+# Rows stored before their vector column was added have a NULL distance, as without the index
+
+foreach kind ivf hnsw
+
+statement ok
+CREATE TABLE later_vectors (id INT);
+
+
+statement ok
+INSERT INTO later_vectors SELECT i FROM range(3000) t(i);
+
+
+statement ok
+ALTER TABLE later_vectors ADD COLUMN emb FLOAT[2];
+
+
+statement ok
+CREATE INDEX later_vectors_i ON later_vectors USING inverted (id, emb ${kind} (metric = 'l2'));
+
+
+query
+SELECT count(*) AS rows, count(d) AS distances, count(DISTINCT id) AS ids FROM (SELECT id, emb <-> [1, 0] AS d FROM later_vectors);
+----
+rows	distances	ids
+3000	0	3000
+
+
+statement ok
+INSERT INTO later_vectors SELECT 5000 + i, [i, 0]::FLOAT[2] FROM range(500) t(i);
+
+
+statement ok
+INSERT INTO later_vectors VALUES (6000, NULL);
+
+
+query
+SELECT count(*) AS rows, count(d) AS distances, count(DISTINCT id) AS ids, min(d) AS nearest, max(d) AS farthest FROM (SELECT id, emb <-> [1, 0] AS d FROM later_vectors);
+----
+rows	distances	ids	nearest	farthest
+3501	500	3501	0	498
+
+
+query
+SELECT id, emb <-> [1, 0] AS d FROM later_vectors WHERE id IN (3, 2999, 5000, 5003, 6000) ORDER BY id;
+----
+id	d
+3	NULL
+2999	NULL
+5000	1
+5003	2
+6000	NULL
+
+
+query
+SELECT count(*) AS rows, count(d) AS distances FROM (SELECT emb <-> [1, 0] AS d FROM later_vectors WHERE id < 10);
+----
+rows	distances
+10	0
+
+
+# The nearest rows and a radius are about rows that have a vector
+query
+SELECT id, emb <-> [1, 0] AS d FROM later_vectors ORDER BY emb <-> [1, 0], id LIMIT 3;
+----
+id	d
+5001	0
+5000	1
+5002	1
+
+
+query
+SELECT id FROM later_vectors WHERE emb <-> [1, 0] < 1.5 ORDER BY id;
+----
+id
+5000
+5001
+5002
+
+
+query
+SELECT count(*) AS rows FROM later_vectors WHERE emb <-> [1, 0] < 1000000;
+----
+rows
+500
+
+
+# Nothing changes when the segments are merged
+statement ok
+VACUUM (COMPACT_INDEX) later_vectors_i;
+
+
+query
+SELECT count(*) AS rows, count(d) AS distances, count(DISTINCT id) AS ids FROM (SELECT id, emb <-> [1, 0] AS d FROM later_vectors);
+----
+rows	distances	ids
+3501	500	3501
+
+
+statement ok
+DROP TABLE later_vectors;
+
+endloop
+
+
+# A default is the vector of the rows from before
+statement ok
+CREATE TABLE later_vectors (id INT);
+
+
+statement ok
+INSERT INTO later_vectors SELECT i FROM range(3000) t(i);
+
+
+statement ok
+ALTER TABLE later_vectors ADD COLUMN emb FLOAT[2] DEFAULT [0, 0];
+
+
+statement ok
+CREATE INDEX later_vectors_i ON later_vectors USING inverted (id, emb ivf (metric = 'l2'));
+
+
+query
+SELECT count(*) AS rows, count(d) AS distances, min(d) AS nearest, max(d) AS farthest FROM (SELECT emb <-> [3, 4] AS d FROM later_vectors);
+----
+rows	distances	nearest	farthest
+3000	3000	5	5
+
+
+statement ok
+DROP TABLE later_vectors;
+
+
+# The same for several vectors in a row
+statement ok
+CREATE TABLE later_tokens (id INT);
+
+
+statement ok
+INSERT INTO later_tokens SELECT i FROM range(3000) t(i);
+
+
+statement ok
+ALTER TABLE later_tokens ADD COLUMN toks FLOAT[2][];
+
+
+statement ok
+CREATE INDEX later_tokens_i ON later_tokens USING inverted (id, toks ivf (metric = 'ip'));
+
+
+statement ok
+INSERT INTO later_tokens VALUES (5000, [[1, 0], [0, 1]]), (5001, NULL), (5002, []);
+
+
+query
+SELECT count(*) AS rows, count(s) AS scores FROM (SELECT maxsim(toks, [[1, 0]]) AS s FROM later_tokens);
+----
+rows	scores
+3003	1
+
+
+query
+SELECT id, maxsim(toks, [[1, 0]]) AS s FROM later_tokens WHERE id IN (7, 5000, 5001, 5002) ORDER BY id;
+----
+id	s
+7	NULL
+5000	1
+5001	NULL
+5002	NULL
+
+
+statement ok
+DROP TABLE later_tokens;

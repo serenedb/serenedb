@@ -1,0 +1,29 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'support,wards\rPudge,0\r')) TO '${__TEST_DIR__}/draft.csv' (FORMAT blob);
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/draft.csv', types = {mid: 'VARCHAR', carry: 'VARCHAR'});
+----
+<REGEX>:^(?:db error: ERROR|(?:Binder|Invalid Input) Error): COLUMN_TYPES error: Columns with names: (?:"mid","carry"|"carry","mid") do not exist in the CSV File.*
+
+
+statement error
+SELECT * FROM sniff_csv('${__TEST_DIR__}/draft.csv', columns = {mid: 'VARCHAR', wards: 'BIGINT'});
+----
+<REGEX>:(?s)^(?:db error: ERROR|Invalid Input Error): Header mismatch at position: 0\s+Expected name: "mid", Actual name: "support"\..*
+
+
+query
+SELECT hasheader AS has_header, newlinedelimiter AS newline, columns[1].name AS role, columns[2].name AS stat
+FROM sniff_csv('${__TEST_DIR__}/draft.csv', columns = {mid: 'VARCHAR', wards: 'BIGINT'}, force_match = false);
+----
+has_header	newline	role	stat
+t	\\r	mid	wards
+
+query
+SELECT mid, wards FROM read_csv('${__TEST_DIR__}/draft.csv', columns = {mid: 'VARCHAR', wards: 'BIGINT'});
+----
+mid	wards
+Pudge	0

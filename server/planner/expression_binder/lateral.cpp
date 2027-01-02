@@ -60,10 +60,6 @@ BindResult LateralBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, ERRCODE_SYNTAX_ERROR,
-        "LATERAL join cannot contain DEFAULT clause!");
     case ExpressionClass::WINDOW:
       return BIND_ERROR(
         ERR_CODE(ERRCODE_WINDOWING_ERROR),

@@ -1,0 +1,26 @@
+statement ok
+CREATE SEQUENCE keeper_queue START 322;
+
+query
+SELECT nextval('keeper_queue') AS first_ticket;
+----
+first_ticket
+322
+
+statement error (cannot open relation "pg_class"|"(pg_catalog\.)?pg_class" is not a sequence)
+SELECT nextval('pg_catalog.pg_class');
+
+statement error (cannot open relation "pg_type"|"(pg_catalog\.)?pg_type" is not a sequence)
+SELECT currval('pg_catalog.pg_type');
+
+statement error (cannot open relation "pg_attribute"|"(pg_catalog\.)?pg_attribute" is not a sequence)
+SELECT setval('pg_catalog.pg_attribute', 1);
+
+query
+SELECT currval('keeper_queue') AS ticket;
+----
+ticket
+322
+
+statement ok
+DROP SEQUENCE keeper_queue;

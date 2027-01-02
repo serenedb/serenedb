@@ -176,6 +176,24 @@ bool ParameterShapesConjunction(const duckdb::Expression& expr) {
   return duckdb::ExpressionIterator::AnyChild(expr, ParameterShapesConjunction);
 }
 
+bool ReadsColumn(const duckdb::Expression& expr,
+                 const duckdb::ColumnBinding& column) {
+  return duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
+    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
+      return ref.Binding() == column;
+    });
+}
+
+bool ReadsAllColumnsOf(const duckdb::Expression& shaped,
+                       const duckdb::Expression& conjunct) {
+  return !duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
+      return !ReadsColumn(shaped, ref.Binding());
+    });
+}
+
 bool TryClaimIResearchConjunctImpl(
   irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
@@ -199,7 +217,8 @@ bool TryClaimIResearchConjunctImpl(
     try {
       auto shaped = NormalizeClaimShape(context, std::move(substituted));
       connector::FilterScorers shaped_scorers;
-      if (!connector::MakeConjunctFilter(
+      if (!ReadsAllColumnsOf(*shaped, *conjunct) ||
+          !connector::MakeConjunctFilter(
             shaped, deferred->Recording(getter), context,
             deferred->Recording(expr_getter), &shaped_scorers) ||
           deferred->used_expr_getter) {
@@ -255,17 +274,16 @@ bool TryClaimIResearchConjunct(
 
 namespace {
 
-irs::field_id SingleColumnKey(const connector::ScanBindData& scan,
-                              connector::ColumnId col_id) {
+const search::ConstraintKey* SingleColumnKey(
+  const connector::ScanBindData& scan, connector::ColumnId col_id) {
   if (!scan.relation.OnTable()) {
-    return irs::field_limits::invalid();
+    return nullptr;
   }
-  for (const auto& key : scan.relation.config->constraint_keys) {
-    if (key.HoldsOneColumn() && key.columns.front() == col_id) {
-      return key.field;
-    }
-  }
-  return irs::field_limits::invalid();
+  return irs::FindIf(scan.relation.config->constraint_keys,
+                     [&](const search::ConstraintKey& key) {
+                       return key.HoldsOneColumn() &&
+                              key.columns.front() == col_id;
+                     });
 }
 
 std::optional<connector::SearchColumnInfo> TermColumnInfo(
@@ -279,16 +297,18 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   const auto term = config.TermField(col_id);
   const auto* info = config.LookupField(term).entry;
   const bool term_dict = info && info->IsTermDict();
-  const auto key = term_dict && connector::term_dict::IsIndexable(type)
-                     ? irs::field_limits::invalid()
-                     : SingleColumnKey(scan, col_id);
+  const auto* key = term_dict && connector::term_dict::IsIndexable(type)
+                      ? nullptr
+                      : SingleColumnKey(scan, col_id);
+  auto key_type = key ? key->TypeOfColumn(type) : duckdb::LogicalType{};
   if (!term_dict) {
-    if (!irs::field_limits::valid(key)) {
+    if (!key) {
       return std::nullopt;
     }
     return connector::SearchColumnInfo{
       .nullable = true,
-      .key_field = key,
+      .key_field = key->field,
+      .key_type = std::move(key_type),
       .logical_type = std::move(type),
       .tokenizer = {.analyzer = irs::analysis::TokenizerPool::Lease{
                       new irs::KeywordTokenizer(), {}}}};
@@ -298,7 +318,10 @@ std::optional<connector::SearchColumnInfo> TermColumnInfo(
   if (scan.relation.Stores(col_id)) {
     column_info.text = col_id;
   }
-  column_info.key_field = key;
+  if (key) {
+    column_info.key_field = key->field;
+    column_info.key_type = std::move(key_type);
+  }
   return column_info;
 }
 
@@ -1156,6 +1179,23 @@ void ReuseExistingScoreColumn(duckdb::Expression& order_expr,
   }
 }
 
+// The column that the rows of a projection are sorted by first
+std::optional<size_t> SortKeyAbove(
+  duckdb::optional_ptr<duckdb::LogicalOperator> parent) {
+  if (!parent ||
+      parent->type != duckdb::LogicalOperatorType::LOGICAL_ORDER_BY) {
+    return std::nullopt;
+  }
+  const auto& key =
+    *irs::utils::downCast<duckdb::LogicalOrder>(*parent).orders[0].expression;
+  if (key.GetExpressionType() != duckdb::ExpressionType::BOUND_COLUMN_REF) {
+    return std::nullopt;
+  }
+  return irs::utils::downCast<duckdb::BoundColumnRefExpression>(key)
+    .Binding()
+    .column_index.GetIndex();
+}
+
 void RewriteSearchCalls(std::unique_ptr<duckdb::LogicalOperator>& plan,
                         duckdb::optional_ptr<duckdb::LogicalOperator> parent,
                         std::unique_ptr<duckdb::LogicalOperator>& root,
@@ -1166,8 +1206,20 @@ void RewriteSearchCalls(std::unique_ptr<duckdb::LogicalOperator>& plan,
 
   const auto& op = *plan;
   switch (plan->type) {
+    case duckdb::LogicalOperatorType::LOGICAL_PROJECTION: {
+      // A scan gives one distance. A LIMIT needs the one that sorts the rows.
+      const auto key = SortKeyAbove(parent);
+      if (key) {
+        RewriteCallInExpr(plan->expressions[*key], op, rewrite);
+      }
+      for (size_t i = 0; i != plan->expressions.size(); ++i) {
+        if (i != key) {
+          RewriteCallInExpr(plan->expressions[i], op, rewrite);
+        }
+      }
+      break;
+    }
     case duckdb::LogicalOperatorType::LOGICAL_FILTER:
-    case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
     case duckdb::LogicalOperatorType::LOGICAL_WINDOW:
       for (auto& e : plan->expressions) {
         RewriteCallInExpr(e, op, rewrite);

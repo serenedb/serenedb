@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT 'Invoker' AS hero, {'spell': 'EMP'::BLOB, 'ready': TIMETZ '03:22:00+02'} AS cooldown
+) TO '${__TEST_DIR__}/invoker' (FORMAT PARQUET, PARTITION_BY (cooldown));
+
+query
+SELECT hero, cooldown = {'spell': 'EMP'::BLOB, 'ready': TIMETZ '03:22:00+02'} AS on_time
+FROM read_parquet('${__TEST_DIR__}/invoker/**/*.parquet',
+                  hive_partitioning = true,
+                  hive_types = {'cooldown': 'STRUCT(spell BLOB, ready TIMETZ)'});
+----
+hero	on_time
+Invoker	t
+
+statement ok
+COPY (
+    SELECT 'Invoker' AS hero, '{spell:EMP,ready:later}' AS cooldown
+) TO '${__TEST_DIR__}/invoker_late' (FORMAT PARQUET, PARTITION_BY (cooldown));
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/invoker_late/**/*.parquet',
+                           hive_partitioning = true,
+                           hive_types = {'cooldown': 'STRUCT(spell BLOB, ready TIMETZ)'});
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )Unable to cast '\{spell:EMP,ready:later\}' \(from hive partition column 'COOLDOWN'\) to: 'STRUCT\(spell BLOB, ready TIME WITH TIME ZONE\)'\n$

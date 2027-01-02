@@ -1,0 +1,19 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 8194
+COPY (SELECT i AS tick, i IN (3220, 7300, 8193) AS chrono
+      FROM range(8194) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/replay.parquet' (FORMAT parquet, ROW_GROUP_SIZE 4096);
+
+query
+SELECT tick, file_row_number AS frame, file_row_group_number AS chapter
+FROM read_parquet('${__TEST_DIR__}/replay.parquet', file_row_number := true)
+WHERE chrono ORDER BY tick;
+----
+tick	frame	chapter
+3220	3220	0
+7300	7300	1
+8193	8193	2

@@ -415,8 +415,7 @@ EXPLAIN (FORMAT compact) SELECT s.id, (SELECT max(p.id) FROM sj_plain p WHERE p.
 ----
 QUERY PLAN
 CTE (est=10000000) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=2000) Projections: #0, struct_extract(s, 'grp')
-    IRESEARCH_SCAN (est=2000) Table: sj_struct; Projections: id, s
+  IRESEARCH_SCAN (est=2000) Table: sj_struct; Projections: id, s.grp
   PROJECTION (est=10000000) Projections: #1, #0
     HASH_JOIN (est=10000000) Join Type: RIGHT; Conditions: struct_extract(s, 'grp') IS NOT DISTINCT FROM struct_extract(s, 'grp')
       PROJECTION (est=10000000) Projections: #0, finalize(#1)

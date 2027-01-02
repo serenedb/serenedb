@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE heroes(hero TEXT PRIMARY KEY, team TEXT, rooted BOOLEAN, spot FLOAT[2]);
+
+statement count 6
+INSERT INTO heroes VALUES
+    ('Axe', 'Dire', false, [3, 4]),
+    ('Lina', 'Dire', false, [0, 6]),
+    ('Riki', 'Dire', NULL, [1, 0]),
+    ('Drow Ranger', 'Dire', false, [4, 0]),
+    ('Crystal Maiden', 'Radiant', true, [0, 2]),
+    ('Pudge', 'Radiant', false, [0, 3]);
+
+onlyif duckdb
+statement ok
+CREATE VIEW pounce AS SELECT * FROM heroes;
+
+onlyif serenedb
+statement ok
+CREATE INDEX pounce ON heroes USING inverted(team, spot hnsw (metric = 'l2', quant = 'none'))
+INCLUDE (hero, rooted);
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) heroes;
+
+query
+SELECT hero FROM pounce
+WHERE team = 'Dire' AND rooted
+ORDER BY spot <-> [0, 0]::FLOAT[2] LIMIT 2;
+----
+hero
+
+query
+SELECT hero, spot <-> [0, 0]::FLOAT[2] AS distance FROM pounce
+WHERE team = 'Dire' AND NOT rooted
+ORDER BY distance LIMIT 2;
+----
+hero	distance
+Drow Ranger	4
+Axe	5
+
+query
+SELECT hero FROM pounce
+WHERE team = 'Dire' AND rooted IS NULL
+ORDER BY spot <-> [0, 0]::FLOAT[2] LIMIT 2;
+----
+hero
+Riki

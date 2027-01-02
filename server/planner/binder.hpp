@@ -62,6 +62,7 @@
 #include "server/parser/qualified_name_set.hpp"
 #include "server/parser/query_node.hpp"
 #include "server/parser/query_node/merge_action_type.hpp"
+#include "server/parser/query_node/returning.hpp"
 #include "server/parser/reference.hpp"
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/statement_type.hpp"
@@ -109,6 +110,7 @@ class LimitModifier;
 class LogicalGet;
 class LogicalInsert;
 class LogicalProjection;
+class LogicalWrite;
 class OrderBinder;
 class UpdateSetInfo;
 struct BoundCTEData;
@@ -383,6 +385,14 @@ std::vector<std::unique_ptr<Expression>> TakeShared(
   std::span<std::unique_ptr<Expression>> values);
 
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
+
+struct ReturnedRows {
+  const QueryNode& node;
+  const WriteTarget& target;
+  TableIndex index;
+  std::vector<ColumnIndex>& columns;
+  optional_ptr<const LogicalGet> scan;
+};
 
 struct TriggerBase {
   bool old_row = false;
@@ -664,8 +674,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindBody(const sdb::catalog::Object& function,
                           RoutineBody body);
   std::vector<LogicalType> TypesOfView(const sdb::catalog::Object& view);
-  void BindTrigger(const sdb::catalog::Object& trigger, QueryNode& body,
-                   const SeenRelation& rows, uint32_t node);
+  BoundStatement BindTrigger(const sdb::catalog::Object& trigger,
+                             QueryNode& body, const SeenRelation& rows,
+                             uint32_t node);
   std::unique_ptr<TableRef> ReaderFor(const FileRef& file);
   std::vector<PivotColumnEntry> ValuesOfEnum(const PivotRef& ref, idx_t pivot);
   TableBinding& AddRows(const sdb::catalog::Object& relation,
@@ -1070,18 +1081,19 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void BindGeneratedColumns(const WriteTarget& target, const LogicalGet& get,
                             AssignedValues& assigned);
   void EvaluateOnce(LogicalProjection& projection);
-  std::unique_ptr<TableBinding> WrittenRows(const QueryNode& node,
-                                            const WriteTarget& target,
-                                            TableIndex index,
-                                            std::vector<ColumnIndex>& columns);
-  BoundStatement BindReturning(
-    std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-    std::unique_ptr<TableBinding> rows);
+  std::unique_ptr<TableBinding> WrittenRows(const ReturnedRows& returned,
+                                            bool may_be_missing = false);
+  void AddRowVersions(const ReturningClause& returning,
+                      const ReturnedRows& returned,
+                      std::unique_ptr<Binding> scanned, BindContext& scope);
+  BoundStatement BindReturning(ReturningClause returning,
+                               const ReturnedRows& returned);
+  void ReturnFrom(std::unique_ptr<LogicalOperator> write,
+                  BoundStatement& result);
+  static std::vector<std::unique_ptr<Expression>> PassColumns(
+    LogicalWrite& write, BoundStatement& result);
   static void ReturnHidden(BoundStatement& result, std::string_view name,
                            const LogicalType& type, ColumnBinding column);
-  void ReturnVirtual(const QueryNode& node, const WriteTarget& target,
-                     TableIndex index, std::vector<ColumnIndex>& returned,
-                     BoundStatement& result);
   BoundStatement CountOf(std::unique_ptr<LogicalOperator> write);
 
   WriteTarget BindInsertTarget(InsertQueryNode& node);
@@ -1104,6 +1116,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void BindValuesList(ExpressionListRef& values, const WriteTarget& target,
                       InsertOverriding overriding,
                       std::span<const uint32_t> columns, RowIndexes& indexes);
+  void TypeBareParameters(BoundStatement& query,
+                          absl::FunctionRef<LogicalType(idx_t)> type_of);
   std::vector<std::unique_ptr<Expression>> BindInsertedRow(
     const WriteTarget& target, const RowIndexes& indexes,
     absl::FunctionRef<std::unique_ptr<Expression>(idx_t)> given,

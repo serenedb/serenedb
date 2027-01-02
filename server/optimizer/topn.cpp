@@ -278,6 +278,7 @@ void TopN::BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
       return;
     }
   }
+  group_limit.is_ordered = true;
   group_limit.filter_column = column;
   group_limit.filter =
     PushGroupFilter(groups, key, BoundComparison(modifiers.order_type),

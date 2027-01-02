@@ -41,7 +41,7 @@ DropInfo Drop(ObjectType type, const std::optional<bool>& if_exists,
 
 }  // namespace
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropStatement(
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropInfo(
   PEGTransformer& transformer, DropInfo info,
   const std::optional<bool>& cascade) {
   if (cascade && info.type == ObjectType::Secret) {
@@ -63,22 +63,6 @@ DropInfo PEGTransformerFactory::TransformDropTable(
     names.push_back(table->GetQualifiedName());
   }
   return Drop(type, if_exists, names);
-}
-
-DropInfo PEGTransformerFactory::TransformDropMacroTable(
-  PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const std::vector<ObjectName>& macros) {
-  return {.objects = macros,
-          .if_exists = if_exists.value_or(false),
-          .type = ObjectType::TableMacro};
-}
-
-DropInfo PEGTransformerFactory::TransformDropFunction(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists,
-  const std::vector<ObjectName>& routines) {
-  return {
-    .objects = routines, .if_exists = if_exists.value_or(false), .type = type};
 }
 
 DropInfo PEGTransformerFactory::TransformDropSchema(

@@ -23,8 +23,7 @@
 namespace duckdb {
 
 std::vector<ColumnBinding> LogicalUpdate::GetColumnBindings() {
-  return GenerateColumnBindings(
-    table_index,
+  return BindingsOfReturned(
     return_chunk ? RowTypes().size() * (capture_old_rows ? 2 : 1) : 1);
 }
 
@@ -41,6 +40,24 @@ void LogicalUpdate::ResolveTypes() {
       types.push_back(types[i]);
     }
   }
+  types = TypesOfReturned(std::move(types));
+}
+
+bool LogicalUpdate::DropInputs(const std::vector<bool>& is_returned) {
+  if (update_is_del_and_insert) {
+    return false;
+  }
+  auto kept = update_column_count;
+  for (auto i = kept; i != columns.size(); ++i) {
+    if (is_returned[columns[i].index]) {
+      columns[kept] = columns[i];
+      expressions[kept++] = std::move(expressions[i]);
+    }
+  }
+  expressions.erase(expressions.begin() + kept,
+                    expressions.begin() + columns.size());
+  columns.erase(columns.begin() + kept, columns.end());
+  return true;
 }
 
 }  // namespace duckdb

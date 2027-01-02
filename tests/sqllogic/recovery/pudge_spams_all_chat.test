@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+CREATE TABLE all_chat (hero TEXT, message TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO all_chat VALUES ('Pudge', 'gg');
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CREATE TEMP TABLE first_wal AS
+SELECT min(file) AS file FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/wal/[0-9a-f]*');
+
+statement ok
+SET GLOBAL max_wal_size = '1MB';
+
+statement ok
+SET GLOBAL sdb_faults = 'search_log_plain';
+
+statement ok
+SET GLOBAL sdb_faults = 'fail_log_snapshot_write';
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_checkpoint';
+
+statement count 1
+UPDATE all_chat SET message = repeat('GGWP', 4 * 1024 * 1024) WHERE hero = 'Pudge';
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_checkpoint:parked';
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_checkpoint:release';
+
+statement error
+CHECKPOINT;
+----
+db error: ERROR: could not write the log snapshot
+
+
+query
+SELECT count(*) AS retained FROM first_wal
+JOIN glob('${SDB_DATADIR:-/nonexistent-datadir}/wal/[0-9a-f]*') USING (file);
+----
+retained
+1
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET GLOBAL max_wal_size;
+
+statement ok
+CHECKPOINT;
+
+query
+SELECT count(*) AS retained FROM first_wal
+JOIN glob('${SDB_DATADIR:-/nonexistent-datadir}/wal/[0-9a-f]*') USING (file);
+----
+retained
+0
+
+query
+SELECT hero, length(message) AS letters, right(message, 4) AS last_word FROM all_chat;
+----
+hero	letters	last_word
+Pudge	16777216	GGWP

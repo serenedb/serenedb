@@ -48,6 +48,17 @@
 # generator should treat only `identifier` and `reserved_identifier` entries as
 # direct IdentifierParseResult-producing rules.
 #
+# Nodes: a rule that is called like a class of the syntax tree can say which member holds which part:
+#   member:Part             the member holds the value of the part
+#   member=CONSTANT:Part    the member has this value where the part is written
+#   _:Part                  the node doesn't keep the part
+# Every part with a value has a name, here or in the rules that the part leads to: the generator
+# refuses one without. Two functions come from it: ToString of the node, which writes the rule with
+# what the members hold, and the transform of a rule without a function of its own, which puts the
+# parts into the members. An optional part is written if the member isn't empty, null or false, and
+# an optional word without a name never is. A node of several statements is a choice between their
+# rules. Of several rules or alternatives, the first that the members fit is written.
+#
 # packrat_memoized_rules: named grammar rules that should use packrat
 # memoization. Keep this selective because cache lookup and parse-result
 # sharing are only worthwhile for rules with repeated backtracking.
@@ -65,9 +76,10 @@ SQLStatement:
     - AttachStatement
     - ListenStatement
     - NotifyStatement
-    - UnlistenStatement
-    - ReassignOwnedStatement
-    - DropOwnedStatement
+    - Unlisten
+    - ReassignOwned
+    - AlterOwnedInfo
+    - DropOwned
     - GrantStatement
     - RevokeStatement
     - CallStatement
@@ -78,15 +90,16 @@ SQLStatement:
     - CopySelect
     - CopyChanges
     - CopyFile
-    - CopyFromDatabase
+    - CopyDatabaseStatement
     - CopyTable
     - CreateStatement
     - DeallocateStatement
     - DiscardStatement
+    - Discard
     - DeleteStatement
     - TruncateStatement
-    - DetachStatement
-    - DropStatement
+    - DetachInfo
+    - DropInfo
     - ExecuteStatement
     - ExecuteJobStatement
     - ExplainStatement
@@ -190,19 +203,19 @@ CreateInfo:
     - CreateDatabaseStmt
     - CreateDictionaryStmt
     - CreateDomainStmt
-    - CreateIndexStmt
+    - CreateIndexInfo
     - CreateJobStmt
     - CreateMacroStmt
     - CreatePolicyStmt
     - CreatePublicationStmt
     - CreateRoleStmt
-    - CreateSchemaStmt
+    - CreateSchemaInfo
     - CreateSecretStmt
     - CreateSequenceStmt
-    - CreateServerStmt
-    - CreateSubscriptionStmt
+    - CreateServerInfo
+    - CreateSubscriptionInfo
     - CreateTableStmt
-    - CreateTablespaceStmt
+    - CreateTablespaceInfo
     - CreateTriggerStmt
     - CreateTypeStmt
     - CreateViewStmt
@@ -240,30 +253,30 @@ AlterInfo:
     - AlterDatabaseStmt
     - AlterDefaultPrivilegesStmt
     - AlterDomainStmt
+    - AlterTypeStmt
     - AlterFunctionStmt
     - AlterGroupStmt
     - AlterIndexStmt
-    - AlterJobStmt
-    - AlterOwnerStmt
+    - AlterJobInfo
+    - SetOwnerInfo
     - AlterPolicyStmt
-    - AlterRenameStmt
+    - RenameInfo
     - AlterRoleStmt
     - AlterRowSecurityStmt
     - AlterSchemaStmt
     - AlterSequenceStmt
-    - AlterServerStmt
-    - AlterSetSchemaStmt
-    - AlterSubscriptionStmt
+    - AlterServerInfo
+    - SetSchemaInfo
+    - AlterSubscriptionInfo
     - AlterTableStmt
     - AlterViewStmt
     - AlterRoleAttributes
     - AlterRoleRename
     - AlterRoleSettings
-    - AlterJobAction
-    - AlterJobResume
-    - AlterJobSetSchedule
-    - AlterJobSuspend
     - AlterDomainAction
+    - AlterTypeAction
+    - AddEnumValue
+    - RenameEnumValue
     - AddDomainConstraint
     - DomainDropConstraint
     - DomainDropDefault
@@ -272,14 +285,6 @@ AlterInfo:
     - DomainSetDefault
     - DomainSetNotNull
     - ValidateConstraint
-    - AlterSubscriptionAction
-    - SubscriptionConnection
-    - SubscriptionDisable
-    - SubscriptionEnable
-    - SubscriptionOptions
-    - SubscriptionPublication
-    - SubscriptionRefresh
-    - SubscriptionSkip
     - CommentTarget
     - CommentColumn
     - CommentConstraint
@@ -303,6 +308,9 @@ AlterTarget:
   type: "AlterTarget"
   rules:
     - AlterOwnerTarget
+    - AlteredJob
+    - AlteredServer
+    - AlteredSubscription
     - AlterRenameTarget
     - AlterSetSchemaTarget
     - MovedTarget
@@ -310,7 +318,7 @@ AlterTarget:
     - OwnedTarget
     - RenamedPlaceTarget
     - RenamedTarget
-    - RoutineTarget
+    - AlterTarget
 
 TableActionClause:
   type: "TableActionClause"
@@ -542,6 +550,8 @@ Expression:
     - CollateExpression
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - AtTimeZoneTail
+    - AtLocalTail
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
@@ -656,6 +666,7 @@ Expression:
     - BitType
     - IntervalType
     - IntervalWithSpecifier
+    - IntervalOfPreciseSeconds
     - IntervalWithRangeSpecifier
     - IntervalWithSimpleSpecifier
     - IntervalWithoutSpecifier
@@ -778,7 +789,6 @@ ExpressionList:
     - MinusStepSliceBound
     - EndStepSliceBound
     - TargetList
-    - ReturningClause
     - WindowPartition
     - DistinctOnTargets
     - ParenthesizedExpressionList
@@ -1040,7 +1050,7 @@ GenericCopyOption:
     - EscapeAsOption
     - ExplainOption
     - BinaryOption: '{"format", Value("binary")}'
-    - FreezeOption: '{"freeze", Value()}'
+    - FreezeOption: '{"freeze", Value(true)}'
     - OidsOption: '{"oids", Value()}'
     - CsvOption: '{"format", Value("csv")}'
     - HeaderOption: '{"header", Value(true)}'
@@ -1082,7 +1092,7 @@ ParameterMode:
 ParsedSchedule:
   type: "ParsedSchedule"
   rules:
-    - JobSchedule
+    - ParsedSchedule
     - JobEvery
     - JobAfter
 
@@ -1102,6 +1112,19 @@ TransitionTables:
     - ReferencingItem
     - ReferencingNewTableAs
     - ReferencingOldTableAs
+
+ReturningClause:
+  type: "ReturningClause"
+  rules:
+    - ReturningClause
+
+ReturningNames:
+  type: "ReturningNames"
+  rules:
+    - ReturningNames
+    - ReturningName
+    - OldRowName
+    - NewRowName
 
 TriggerFiring:
   type: "TriggerFiring"
@@ -1195,7 +1218,7 @@ DatabaseClauses:
     - DatabaseOwner
 
 AlterServerOption:
-  type: "AlterServerInfo::Option"
+  type: "AlterServerOption"
   rules:
     - AddServerOption
     - AlterServerOption
@@ -1341,7 +1364,6 @@ String:
     - NormalForm
     - PasswordEncryption
     - PrivilegeKeyword
-    - PublicationChange
     - RoleOrUser
     - SecurityRole
     - ServerType
@@ -1353,6 +1375,7 @@ String:
     - ColumnNameKeyword
     - FuncNameKeyword
     - TypeNameKeyword
+    - TableOperatorKeyword
     - TypeFuncKeyword
     - Identifier
     - ReservedKeyword
@@ -1426,8 +1449,6 @@ Bool:
     - WithDataOnly: true
     - WithNoData: false
     - ChainClause
-    - CommitAction
-    - PreserveOrDelete
     - Generated
     - GeneratedAlways: true
     - GeneratedByDefault
@@ -1459,8 +1480,6 @@ Bool:
     - SchemaOrData
     - CopySchema: true
     - CopyData: false
-    - PreserveRows: true
-    - DeleteRows
     - DistinctOrAll
     - DistinctKeyword: true
     - AllKeyword: false
@@ -1497,10 +1516,8 @@ Bool:
     - JobSuspended: true
     - IfExists: true
     - IncludeOrExcludeNulls
-    - ForceKeyword: true
     - IfNotExists: true
     - OrReplace: true
-    - DeallocatePrepare: true
     - CreateRecursive: true
     - CreateSecure: true
     - SamplePercentage: true
@@ -1598,6 +1615,50 @@ ConstraintAttribute:
     - InitiallyDeferred: ConstraintAttribute::InitiallyDeferred
     - InitiallyImmediate: ConstraintAttribute::InitiallyImmediate
 
+EnumNeighbor:
+  type: "AlterEnumInfo::Neighbor"
+  rules:
+    - EnumNeighbor
+    - EnumBefore
+    - EnumAfter
+
+OnCommit:
+  type: "OnCommit"
+  rules:
+    - CommitAction
+    - CommitEffect
+    - PreserveRows: OnCommit::PreserveRows
+    - DeleteRows: OnCommit::DeleteRows
+    - DropAtCommit: OnCommit::Drop
+
+AlterJobInfo:
+  type: "std::unique_ptr<AlterJobInfo>"
+  rules:
+    - AlterJobAction
+    - AlterJobSetSchedule
+    - AlterJobSuspend
+    - AlterJobResume
+
+AlterSubscriptionInfo:
+  type: "std::unique_ptr<AlterSubscriptionInfo>"
+  rules:
+    - AlterSubscriptionAction
+    - SubscriptionEnable
+    - SubscriptionDisable
+    - SubscriptionConnection
+    - SubscriptionPublication
+    - SubscriptionRefresh
+    - SubscriptionSkip
+    - SubscriptionOptions
+
+PublicationChange:
+  type: "AlterSubscriptionInfo::Action"
+  rules:
+    - PublicationChange
+    - SetPublication: AlterSubscriptionInfo::Action::SetPublication
+    - AddPublication: AlterSubscriptionInfo::Action::AddPublication
+    - DropPublication: AlterSubscriptionInfo::Action::DropPublication
+
 TriggerTiming:
   type: "TriggerTiming"
   rules:
@@ -1619,6 +1680,7 @@ DatePartSpecifier:
     - Interval
     - IntervalToInterval
     - IntervalToIntervalAsType
+    - IntervalToSeconds
     - ZoneIntervalField
     - YearKeyword: DatePartSpecifier::YEAR
     - MonthKeyword: DatePartSpecifier::MONTH
@@ -2144,8 +2206,6 @@ shared_transforms:
     - DropPlace
   CommentNamed:
     - CommentPlace
-  AddServerOption:
-    - PlainServerOption
   UpdateFirstKeyActions:
     - DeleteFirstKeyActions
   NamedColumnConstraint:
@@ -2164,6 +2224,9 @@ matcher_rule_overrides:
   BareColLabel:
     matcher: identifier
     suggestion: SUGGEST_BARE_LABEL
+  BareTableAlias:
+    matcher: identifier
+    suggestion: SUGGEST_BARE_ALIAS
   CatalogName:
     matcher: identifier
     suggestion: SUGGEST_CATALOG_NAME

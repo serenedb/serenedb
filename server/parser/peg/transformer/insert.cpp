@@ -29,8 +29,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
   std::optional<std::vector<Identifier>> insert_column_list,
   const std::optional<InsertOverriding>& overriding, InsertValues insert_values,
   std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
-    returning_clause) {
+  std::optional<ReturningClause> returning_clause) {
   if (insert_column_list && insert_values.default_values) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -73,7 +72,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
     node.on_conflict_info->action_type = action;
   }
   if (returning_clause) {
-    node.returning_list = std::move(*returning_clause);
+    node.SetReturning(std::move(*returning_clause));
   }
   return result;
 }
@@ -94,6 +93,7 @@ PEGTransformerFactory::TransformOnConflictClause(
   std::unique_ptr<OnConflictInfo> on_conflict_action) {
   if (on_conflict_target) {
     on_conflict_action->target = std::move(on_conflict_target->target);
+    on_conflict_action->constraint = std::move(on_conflict_target->constraint);
     on_conflict_action->condition = std::move(on_conflict_target->condition);
   }
   return on_conflict_action;
@@ -113,9 +113,7 @@ PEGTransformerFactory::TransformOnConflictExpressionTarget(
 OnConflictExpressionTarget
 PEGTransformerFactory::TransformOnConflictIndexTarget(
   PEGTransformer& transformer, const Identifier& constraint_name) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("ON CONSTRAINT conflict target is not supported yet"));
+  return {.constraint = constraint_name};
 }
 
 std::unique_ptr<OnConflictInfo>
@@ -144,6 +142,45 @@ InsertValues PEGTransformerFactory::TransformSelectInsertValues(
   InsertValues result;
   result.select_statement = std::move(select_statement_internal);
   return result;
+}
+
+ReturningNames PEGTransformerFactory::TransformOldRowName(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.old_row = name};
+}
+
+ReturningNames PEGTransformerFactory::TransformNewRowName(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.new_row = name};
+}
+
+ReturningNames PEGTransformerFactory::TransformReturningNames(
+  PEGTransformer& transformer, const std::vector<ReturningNames>& given) {
+  ReturningNames names;
+  const auto take = [](Identifier& name, const Identifier& other,
+                       std::string_view row) {
+    if (!name.empty() && !other.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(row, " cannot be specified multiple times"));
+    }
+    if (!other.empty()) {
+      name = other;
+    }
+  };
+  for (const auto& name : given) {
+    take(names.old_row, name.old_row, "OLD");
+    take(names.new_row, name.new_row, "NEW");
+  }
+  return names;
+}
+
+ReturningClause PEGTransformerFactory::TransformReturningClause(
+  PEGTransformer& transformer, std::optional<ReturningNames> names,
+  std::vector<std::unique_ptr<ParsedExpression>> target_list) {
+  return {
+    .names = std::move(names).value_or(ReturningNames{}),
+    .list = std::move(target_list),
+  };
 }
 
 }  // namespace duckdb

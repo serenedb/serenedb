@@ -1,0 +1,75 @@
+statement ok
+CREATE TABLE wards(id INTEGER PRIMARY KEY, spot FLOAT[2]);
+
+onlyif duckdb
+statement ok
+CREATE VIEW sentries AS SELECT * FROM wards;
+
+onlyif serenedb
+statement ok
+CREATE INDEX sentries ON wards USING inverted(id, spot hnsw(metric = 'l2', quant = 'none'));
+
+statement count 2
+INSERT INTO wards VALUES (1, [1, 0]), (2, [3, 0]);
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) wards;
+
+statement ok
+CREATE TABLE zips AS
+SELECT hero, spot::FLOAT[2] AS spot FROM (VALUES
+    ('Storm Spirit', [0, 0]), ('Razor', [6, 0])
+) z(hero, spot);
+
+query
+WITH jumps AS NOT MATERIALIZED (
+    SELECT z.hero, w.id FROM zips z
+    CROSS JOIN LATERAL (
+        SELECT id FROM sentries ORDER BY spot <-> z.spot LIMIT 1 OFFSET 0
+    ) w
+)
+SELECT j.hero, j.id, k.hero AS rival
+FROM jumps j JOIN jumps k ON j.id <> k.id ORDER BY j.hero;
+----
+hero	id	rival
+Razor	2	Storm Spirit
+Storm Spirit	1	Razor
+
+statement count 2
+DELETE FROM wards;
+
+statement count 1
+INSERT INTO wards VALUES (3, [4, 0]);
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) wards;
+
+query
+SELECT count(*) AS sightings FROM zips z
+CROSS JOIN LATERAL (
+    SELECT id FROM sentries ORDER BY z.spot <-> spot LIMIT 2
+) w;
+----
+sightings
+2
+
+query
+SELECT z.hero, w.id FROM zips z LEFT JOIN LATERAL (
+    SELECT id FROM sentries TABLESAMPLE BERNOULLI (100 PERCENT)
+    ORDER BY spot <-> z.spot LIMIT 1
+) w ON true ORDER BY z.hero;
+----
+hero	id
+Razor	3
+Storm Spirit	3
+
+query
+SELECT count(*) AS empty_lanes, count(w.id) AS sightings
+FROM zips z LEFT JOIN LATERAL (
+    SELECT id FROM sentries ORDER BY spot <-> z.spot LIMIT 0
+) w ON true;
+----
+empty_lanes	sightings
+2	0

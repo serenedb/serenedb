@@ -1,0 +1,93 @@
+control substitution on
+
+statement ok
+CREATE TABLE pit(hero text PRIMARY KEY, lives integer);
+
+statement count 1
+INSERT INTO pit VALUES ('Roshan', 1);
+
+onlyif serenedb
+statement ok
+SET VARIABLE replay = 'postgres://' || current_user || ':postgres@127.0.0.1:'
+    || inet_server_port() || '/' || current_database();
+
+onlyif serenedb
+statement ok
+ATTACH getvariable('replay') AS aegis_${__DATABASE__} (schema 'public');
+
+onlyif serenedb
+let arena
+SELECT 'aegis_${__DATABASE__}.public';
+
+onlyif postgres
+let arena
+SELECT 'public';
+
+statement ok
+PREPARE respawn AS SELECT sum(lives) AS lives FROM ${arena}.pit;
+
+query
+EXECUTE respawn;
+----
+lives
+1
+
+statement ok
+BEGIN;
+
+onlyif serenedb
+query
+SELECT column_name FROM sdb_columns()
+WHERE database_name = 'aegis_${__DATABASE__}' AND schema_name = 'public' AND table_name = 'pit'
+ORDER BY column_name;
+----
+column_name
+hero
+lives
+
+statement ok
+ALTER TABLE ${arena}.pit ADD COLUMN bonus integer DEFAULT 1;
+
+statement ok
+INSERT INTO ${arena}.pit (hero, lives) VALUES ('Aegis', 1);
+
+query
+SELECT hero, bonus FROM ${arena}.pit ORDER BY hero;
+----
+hero	bonus
+Aegis	1
+Roshan	1
+
+query
+EXECUTE respawn;
+----
+lives
+2
+
+statement ok
+ROLLBACK;
+
+query
+EXECUTE respawn;
+----
+lives
+1
+
+statement ok
+DEALLOCATE respawn;
+
+query
+SELECT column_name FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'pit' AND table_catalog = current_database()
+ORDER BY column_name;
+----
+column_name
+hero
+lives
+
+onlyif serenedb
+statement ok
+DETACH aegis_${__DATABASE__};
+
+statement ok
+DROP TABLE pit;

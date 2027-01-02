@@ -1,0 +1,33 @@
+query
+SELECT hero, rune ~ '^[[:digit:]]+$' AS gold,
+       rune ~ '^\\p\{nv=[[:digit:]]+\}$' AS forged
+FROM (VALUES ('Rubick', '\p{nv=322}'), ('Alchemist', '322'), ('Riki', '')) AS runes(hero, rune)
+ORDER BY hero;
+----
+hero	gold	forged
+Alchemist	t	f
+Riki	f	f
+Rubick	f	t
+
+statement error
+SELECT 'Rubick!' LIKE E'R_bick\\';
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
+
+statement error
+SELECT '322' ~ '\p{nv=+-322}';
+----
+<REGEX>:^db error: ERROR: invalid regular expression: (?:invalid escape \\ sequence|invalid character class range: \\p\{nv=\+-322\}).*
+
+
+statement error
+SELECT 'Lína' ~ '\p{tccc=1e400}';
+----
+<REGEX>:^db error: ERROR: invalid regular expression: (?:invalid escape \\ sequence|invalid character class range: \\p\{tccc=1e400\}).*
+
+
+statement error
+SELECT 'Ancient' ~ ('\p{age=' || repeat('3', 128) || '}');
+----
+<REGEX>:^db error: ERROR: invalid regular expression: (?:invalid escape \\ sequence|invalid character class range: \\p\{age=3{128}\}).*

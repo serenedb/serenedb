@@ -54,13 +54,7 @@ class ExportStatement final
 class ImportStatement final
   : public StatementOf<ImportStatement, StatementType::IMPORT_STATEMENT> {
  public:
-  explicit ImportStatement(std::string directory)
-    : directory{std::move(directory)} {}
-
-  std::string ToString() const final {
-    return absl::StrCat("IMPORT DATABASE ", SQLString::ToString(directory),
-                        ";");
-  }
+  std::string ToString() const final;
 
   std::string directory;
 };

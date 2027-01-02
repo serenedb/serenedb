@@ -1,0 +1,41 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE time_locks(hero TEXT, landed DOUBLE PRECISION, damage INTEGER);
+
+statement count 5
+INSERT INTO time_locks VALUES
+    ('Faceless Void', 9223372036852, 20),
+    ('Pudge', 9223372036852.25, 30),
+    ('Rubick', 9223372036853.5, 80),
+    ('Chinchopa', 9223372036854, 322),
+    ('Riki', NULL, 0);
+
+query
+SELECT round(extract(microseconds FROM hit) / 1000000.0)::INTEGER AS hit_second, damage
+FROM (
+    SELECT to_timestamp(floor(landed))::TIMESTAMP AS hit, sum(damage) AS damage
+    FROM time_locks GROUP BY hit
+) hits ORDER BY hit NULLS LAST;
+----
+hit_second	damage
+52	50
+53	80
+54	322
+NULL	0
+
+query
+SELECT round(extract(microseconds FROM tick) / 1000000.0)::INTEGER AS next_tick, damage
+FROM (
+    SELECT to_timestamp(floor(-landed / 2) * -2)::TIMESTAMP AS tick, sum(damage) AS damage
+    FROM time_locks GROUP BY tick
+) ticks ORDER BY tick NULLS LAST;
+----
+next_tick	damage
+52	20
+54	432
+NULL	0
+
+statement ok
+RESET TimeZone;

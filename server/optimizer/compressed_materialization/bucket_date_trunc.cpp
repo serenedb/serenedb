@@ -220,14 +220,12 @@ std::vector<std::vector<std::unique_ptr<BucketRewrite>>> CollectCandidates(
     groups.size());
   for (idx_t group_idx = 0; group_idx < groups.size(); group_idx++) {
     auto& group = groups[group_idx].get();
-    auto& stats = group_stats[group_idx];
-    const auto dense_bits =
-      group.GetReturnType().IsIntegral() && UsableStatistics(stats.get())
-        ? PerfectHashBudget::RequiredBits(group.GetReturnType().InternalType(),
-                                          *stats)
-        : optional_idx();
-    const bool dense_already =
-      dense_bits.IsValid() && dense_bits.GetIndex() <= max_bits;
+    const auto& type = group.GetReturnType();
+    const auto key =
+      PerfectHashBudget::KeyOf(type, group_stats[group_idx].get());
+    const bool dense_already = key && key->bits <= max_bits &&
+                               !type.IsTemporal() &&
+                               type.id() != LogicalTypeId::DECIMAL;
     if (coordinate_rewrites[group_idx]) {
       candidates[group_idx].push_back(
         std::move(coordinate_rewrites[group_idx]));
@@ -514,9 +512,9 @@ void CompressedMaterialization::BucketDateTruncGroups(
           ranged = range_stats && candidate->TryBucketRange(
                                     *range_stats, group.min, group.max);
         }
-        const auto bits =
-          ranged ? PerfectHashBudget::RequiredBits(group.min, group.max)
-                 : optional_idx();
+        const auto bits = ranged
+                            ? PerfectHashBudget::KeyBits(group.min, group.max)
+                            : optional_idx();
         if (bits.IsValid()) {
           group.rewrite = std::move(candidate);
           group.bits = bits.GetIndex();
@@ -527,9 +525,9 @@ void CompressedMaterialization::BucketDateTruncGroups(
       if (group.rewrite) {
         bucketed.push_back(std::move(group));
       }
-    } else if (UsableStatistics(stats.get())) {
-      bits_of_group[group_idx] = PerfectHashBudget::RequiredBits(
-        groups[group_idx]->GetReturnType().InternalType(), *stats);
+    } else if (const auto key = PerfectHashBudget::KeyOf(
+                 analysed(group_idx).GetReturnType(), stats.get())) {
+      bits_of_group[group_idx] = key->bits;
     }
     if (groups_once && !bits_of_group[group_idx].IsValid()) {
       return;

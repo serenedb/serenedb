@@ -22,7 +22,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT * FROM test_structs WHERE i.a < 2;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*<.*2.*
+physical_plan	<REGEX>:.*Column Filter:.*i[.]a.*<.*2.*
 
 query
 SELECT * FROM test_structs WHERE i.a < 2;
@@ -32,7 +32,7 @@ SELECT * FROM test_structs WHERE i.a < 2;
 query
 EXPLAIN SELECT * FROM test_structs WHERE i.a > 2;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*>.*2.*
+physical_plan	<REGEX>:.*Column Filter:.*i[.]a.*>.*2.*
 
 query
 SELECT * FROM test_structs WHERE i.a > 2;
@@ -44,7 +44,7 @@ SELECT * FROM test_structs WHERE i.a > 2;
 query
 EXPLAIN SELECT * FROM test_structs WHERE i.A < 2;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*<.*2.*
+physical_plan	<REGEX>:.*Column Filter:.*i[.]a.*<.*2.*
 
 query
 SELECT * FROM test_structs WHERE i.A < 2;
@@ -85,7 +85,7 @@ INSERT INTO string_structs VALUES ({'a': 'foo', 'b': 'bar'}), ({'a': 'baz', 'b':
 query
 EXPLAIN SELECT * FROM string_structs WHERE s.a = 'foo';
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(s, 'a'\).*=.*'foo'.*
+physical_plan	<REGEX>:.*Column Filter:.*s[.]a.*=.*'foo'.*
 
 query rowsort
 SELECT * FROM string_structs WHERE s.a = 'foo';
@@ -119,13 +119,12 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT * FROM large_structs WHERE i.a > 150000;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*>.*150000.*
+physical_plan	<REGEX>:.*Column Filter:.*i[.]a.*>.*150000.*
 
-# serened's table scan prints the field access as struct_extract(i, 'a')
 query
 EXPLAIN SELECT MIN(i.a), MAX(i.a), COUNT(*) FROM large_structs WHERE i.a > 150000;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\) > 150000.*
+physical_plan	<REGEX>:.*Column Filter:.*i[.]a > 150000.*
 
 query
 SELECT MIN(i.a), MAX(i.a), COUNT(*) FROM large_structs WHERE i.a > 150000;
@@ -147,7 +146,7 @@ INSERT INTO nested_structs VALUES
 query
 EXPLAIN SELECT * FROM nested_structs WHERE s.a.b < 2;
 ----
-physical_plan	<REGEX>:.*Column Filter.*struct_extract\(s, 'a'\),.*'b'\).*<.*2.*
+physical_plan	<REGEX>:.*Column Filter.*s[.]a[.]b.*<.*2.*
 
 query
 SELECT * FROM nested_structs WHERE s.a.b < 2;
@@ -157,7 +156,7 @@ SELECT * FROM nested_structs WHERE s.a.b < 2;
 query
 EXPLAIN SELECT * FROM nested_structs WHERE s.a.c = true AND s.d.e = 5;
 ----
-physical_plan	<REGEX>:.*Column Filter.*struct_extract\(s, 'a'\),.*'c'\).*=.*true.*AND.*struct_extract\(s,.*'d'\),.*'e'\).*=.*5.*
+physical_plan	<REGEX>:.*Column Filter.*s[.]a[.]c = true,.*s[.]d[.]e = 5.*
 
 query
 SELECT * FROM nested_structs WHERE s.a.c = true AND s.d.e = 5;
@@ -167,7 +166,7 @@ SELECT * FROM nested_structs WHERE s.a.c = true AND s.d.e = 5;
 query
 EXPLAIN SELECT * FROM nested_structs WHERE s.d.f = 'bar';
 ----
-physical_plan	<REGEX>:.*Column Filter.*struct_extract\(s, 'd'\),.*'f'\).*=.*'bar'.*
+physical_plan	<REGEX>:.*Column Filter.*s[.]d[.]f.*=.*'bar'.*
 
 query
 SELECT * FROM nested_structs WHERE s.d.f = 'bar';

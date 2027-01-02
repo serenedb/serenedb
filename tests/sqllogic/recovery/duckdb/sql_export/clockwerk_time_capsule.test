@@ -1,0 +1,55 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE SEQUENCE respawns;
+
+statement ok
+CREATE MACRO replay() AS TABLE
+SELECT 'Pudge' AS hero, nextval('respawns') AS tick
+UNION ALL SELECT 'Riki', nextval('respawns');
+
+statement ok
+CREATE TYPE team AS ENUM ('Radiant', 'Dire');
+
+statement ok
+CREATE TABLE capsules AS
+SELECT struct_pack(
+    started := TIMESTAMP_S '2013-07-09 00:00:00',
+    stamped := TIMESTAMP_MS '2013-07-09 00:00:00.322',
+    finished := TIMESTAMP_NS '2013-07-09 00:00:00.322123456',
+    recorded := TIMESTAMPTZ '2013-07-09 00:00:00+00',
+    match_id := UUID '00000000-0000-0000-0000-000000000322',
+    badge := 'gear'::BLOB,
+    flags := '101'::BIT,
+    faction := side::team
+) AS stamp
+FROM (VALUES ('Dire'), ('Radiant')) t(side);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement error
+SELECT stamp.faction AS faction, stamp.finished = TIMESTAMP_NS '2013-07-09 00:00:00.322123456' AS exact_ns,
+       least(Pudge, Riki) AS first_tick, greatest(Pudge, Riki) AS last_tick
+FROM (
+    SELECT stamp, Pudge, Riki FROM (PIVOT replay() ON hero USING first(tick)) AS draft
+    CROSS JOIN capsules ORDER BY stamp, Pudge, Riki LIMIT 1 OFFSET 1
+) t;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL cannot retain source chunks for an effectful consumer
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT stamp.faction AS faction, stamp.finished = TIMESTAMP_NS '2013-07-09 00:00:00.322123456' AS exact_ns,
+       least(Pudge, Riki) AS first_tick, greatest(Pudge, Riki) AS last_tick
+FROM (
+    SELECT stamp, Pudge, Riki FROM (PIVOT replay() ON hero USING first(tick)) AS draft
+    CROSS JOIN capsules ORDER BY stamp, Pudge, Riki LIMIT 1 OFFSET 1
+) t;
+----
+faction	exact_ns	first_tick	last_tick
+Dire	t	3	4

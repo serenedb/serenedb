@@ -1,0 +1,29 @@
+statement ok
+CREATE TABLE battery_assault(fired TIMESTAMPTZ_NS, damage INTEGER);
+
+statement ok
+INSERT INTO battery_assault VALUES
+    ('1970-07-14 04:20:16.125000001+00', 50),
+    ('1970-07-14 05:20:17.125000002+01', 80),
+    ('1970-07-14 04:20:18.125000003+00', 100),
+    ('1970-07-14 04:20:18.875000004+00', 222);
+
+query
+SELECT floor(epoch(fired::TIMESTAMPTZ)) AS tick, sum(damage) AS damage
+FROM battery_assault GROUP BY 1 ORDER BY 1;
+----
+tick	damage
+16777216	50
+16777217	80
+16777218	322
+
+query
+SELECT tick::BIGINT AS tick, damage
+FROM (
+    SELECT floor(epoch(fired::TIMESTAMPTZ))::FLOAT AS tick, sum(damage) AS damage
+    FROM battery_assault GROUP BY 1
+) ticks ORDER BY 1;
+----
+tick	damage
+16777216	130
+16777218	322

@@ -1,0 +1,12 @@
+query
+SELECT hero,
+       date_bin(CASE WHEN false THEN lower('PUDGE')::interval END, cast_at, TIMESTAMP 'epoch') AS no_cooldown,
+       date_bin(INTERVAL '6 seconds', cast_at, CASE WHEN false THEN lower('VOID')::timestamp END) AS no_origin,
+       date_bin(INTERVAL '6 seconds', cast_at, TIMESTAMP 'epoch') AS ready_at
+FROM (VALUES ('Faceless Void', TIMESTAMP '1970-01-01 00:00:05'),
+             ('Rubick', TIMESTAMP '1969-12-31 23:59:59')) AS replay(hero, cast_at)
+ORDER BY hero;
+----
+hero	no_cooldown	no_origin	ready_at
+Faceless Void	NULL	NULL	1970-01-01 00:00:00
+Rubick	NULL	NULL	1969-12-31 23:59:54

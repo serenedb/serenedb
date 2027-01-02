@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE recall(hero TEXT, cast_at TIME, mana INTEGER, mana_cap INTEGER);
+
+statement count 5
+INSERT INTO recall VALUES
+    ('Chinchopa', '11:15:00', 322, 300),
+    ('Pudge', '09:30:00', -5, 400),
+    ('Riki', NULL, NULL, 400),
+    ('Rubick', '11:00:00', 322, NULL),
+    ('Zeus', '12:30:00', 322, 500);
+
+query
+SELECT hero, clamp(cast_at, TIME '10:00:00', TIME '12:00:00') AS recalled,
+       clamp(mana, 0, mana_cap) AS mana_left
+FROM recall ORDER BY hero;
+----
+hero	recalled	mana_left
+Chinchopa	11:15:00	300
+Pudge	10:00:00	0
+Riki	NULL	NULL
+Rubick	11:00:00	NULL
+Zeus	12:00:00	322

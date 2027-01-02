@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE purchases (id INT PRIMARY KEY, item TEXT NOT NULL);
+
+statement count 6
+INSERT INTO purchases VALUES
+    (1, 'shadow blade'), (2, 'silver edge'), (3, 'scythe of vyse'),
+    (4, 'shadow amulet'), (5, 'quelling blade'), (6, 'shadow blade');
+
+statement ok
+CREATE INDEX shop ON purchases USING inverted (item);
+
+query
+SELECT unnest(ts_dict_agg(item)) AS name, unnest(ts_dict_count(item)) AS sold
+FROM shop
+WHERE item @@ ts_compound([ts_starts_with('s'), ts_like('%e')], ts_phrase('silver edge'),
+    [ts_between(NULL, NULL, true, true), ts_like('%blade')])
+ORDER BY name;
+----
+name	sold
+scythe of vyse	1
+shadow blade	2
+
+query
+SELECT unnest(ts_dict_agg(item)) AS name, unnest(ts_dict_count(item)) AS sold
+FROM shop
+WHERE item @@ ts_compound([ts_starts_with('s'), ts_like('%e')], NULL,
+    [ts_between(NULL, NULL, true, true), ts_like('%blade'), ts_like('%edge')], 2)
+ORDER BY name;
+----
+name	sold
+shadow blade	2
+silver edge	1
+
+query
+SELECT unnest(ts_dict_agg(item)) AS name FROM shop
+WHERE item @@ ts_compound(
+    [ts_levenshtein('shdow', 1, starts_with := true), ts_like('%e'), ts_regexp('.*[ao].*')],
+    NULL, NULL)
+ORDER BY name;
+----
+name
+shadow blade

@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE persuaders (hero TEXT, mana INTEGER);
+
+statement ok
+CREATE TABLE neutral_camp (creep TEXT);
+
+statement count 1
+INSERT INTO persuaders VALUES ('Chen', 110);
+
+statement count 2
+INSERT INTO neutral_camp VALUES ('Satyr'), ('Centaur');
+
+statement ok
+CREATE VIEW holy_persuasion AS
+SELECT * EXCLUDE (mana) RENAME (hero AS captain)
+FROM persuaders CROSS JOIN (SELECT * FROM neutral_camp) AS pack;
+
+query
+SELECT * FROM holy_persuasion ORDER BY creep;
+----
+captain	creep
+Chen	Centaur
+Chen	Satyr
+
+onlyif serenedb
+statement ok
+ALTER TABLE persuaders RENAME COLUMN mana TO creep;
+
+onlyif serenedb
+query
+SELECT captain, creep
+FROM query_table(CASE WHEN user = current_user THEN 'holy_persuasion' ELSE 'persuaders' END)
+ORDER BY creep;
+----
+captain	creep
+Chen	Centaur
+Chen	Satyr
+
+onlyif serenedb
+statement ok
+SET VARIABLE roster = (SELECT pg_get_viewdef('holy_persuasion'::regclass));
+
+onlyif serenedb
+query
+SELECT * FROM query(getvariable('roster')) ORDER BY creep;
+----
+captain	creep
+Chen	Centaur
+Chen	Satyr
+
+statement ok
+DROP VIEW holy_persuasion;
+
+statement ok
+DROP TABLE persuaders;
+
+statement ok
+DROP TABLE neutral_camp;

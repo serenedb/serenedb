@@ -572,7 +572,7 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
   }
   for (const auto& cf : g.col_filters) {
     if (!cf.is_score && !cf.optional && !cf.row_gather &&
-        cf.extract_path.empty() && cf.row_fields.empty()) {
+        cf.extract_path.Empty() && cf.row_fields.empty()) {
       tighten(UniqueColumnBound(bind, cf.field,
                                 *duckdb::ExpressionFilter::GetExpressionFilter(
                                    *cf.filter, "UniqueBound")

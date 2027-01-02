@@ -1,0 +1,56 @@
+control substitution on
+
+statement count 5
+COPY (SELECT * FROM (VALUES
+    ('Alchemist', 1, 200), ('Alchemist', 2, 100),
+    ('Pudge', 1, 10), ('Pudge', 3, 322), ('Meepo', 1, 60)
+) AS bag(hero, tick, gold)) TO '${__TEST_DIR__}/gold.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW payouts AS
+SELECT hero, gold FROM read_parquet('${__TEST_DIR__}/gold.parquet')
+QUALIFY row_number() OVER (PARTITION BY hero ORDER BY tick DESC) = 1;
+
+statement ok
+CREATE VIEW losses AS
+SELECT hero, arg_min(gold, tick) - arg_max(gold, tick) AS gold
+FROM read_parquet('${__TEST_DIR__}/gold.parquet')
+GROUP BY hero HAVING arg_min(gold, tick) > arg_max(gold, tick);
+
+statement ok
+CREATE VIEW stakes AS
+WITH first_blood AS (SELECT * FROM read_parquet('${__TEST_DIR__}/gold.parquet') WHERE tick = 1)
+SELECT hero, gold FROM first_blood;
+
+statement ok
+CREATE VIEW purchases AS
+SELECT hero, gold FROM read_parquet('${__TEST_DIR__}/gold.parquet') USING SAMPLE 100 PERCENT;
+
+foreach graph payouts losses stakes purchases
+
+onlyif serenedb
+statement ok
+CREATE INDEX ${graph}_idx ON ${graph} USING inverted(gold included()) INCLUDE (hero);
+
+onlyif duckdb
+statement ok
+CREATE VIEW ${graph}_idx AS SELECT * FROM ${graph};
+
+endloop
+
+query
+SELECT 'latest' AS kind, hero, gold FROM payouts_idx WHERE gold >= 100
+UNION ALL SELECT 'lost', hero, gold FROM losses_idx WHERE gold > 0
+UNION ALL SELECT 'initial', hero, gold FROM stakes_idx WHERE gold >= 50
+UNION ALL SELECT 'all', hero, gold FROM purchases_idx WHERE gold >= 100
+ORDER BY kind, hero, gold;
+----
+kind	hero	gold
+all	Alchemist	100
+all	Alchemist	200
+all	Pudge	322
+initial	Alchemist	200
+initial	Meepo	60
+latest	Alchemist	100
+latest	Pudge	322
+lost	Alchemist	100

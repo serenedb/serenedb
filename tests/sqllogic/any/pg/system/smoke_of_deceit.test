@@ -1,0 +1,24 @@
+statement ok
+CREATE SCHEMA roshan_pit;
+
+query
+SELECT w.lane, n.nspname, to_json(n) IS NULL AS hidden
+FROM (VALUES ('river', 'roshan_pit'), ('jungle', 'secret_shop')) AS w(lane, spot)
+LEFT JOIN (pg_namespace AS n CROSS JOIN (VALUES (1)) AS ward(id))
+  ON n.nspname = w.spot
+ORDER BY w.lane;
+----
+lane	nspname	hidden
+jungle	NULL	t
+river	roshan_pit	f
+
+statement ok
+DROP SCHEMA roshan_pit;
+
+query
+SELECT count(n) AS sightings, count(*) AS wards
+FROM (VALUES ('roshan_pit'), ('secret_shop')) AS w(spot)
+LEFT JOIN pg_namespace AS n ON n.nspname = w.spot;
+----
+sightings	wards
+0	2

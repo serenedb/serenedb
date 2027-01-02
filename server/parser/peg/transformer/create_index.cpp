@@ -45,7 +45,7 @@ ParsedOptions DistinctOptions(std::vector<OptionClause> options,
 
 }  // namespace
 
-std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexInfo(
   PEGTransformer& transformer, const std::optional<bool>& unique,
   const bool& concurrently, const std::optional<bool>& if_not_exists,
   const std::optional<Identifier>& name, std::unique_ptr<BaseTableRef> relation,

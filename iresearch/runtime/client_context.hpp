@@ -89,6 +89,7 @@ class ClientContext {
     auto ready = [&] { return condition() || IsInterrupted(); };
     Block(absl::Condition{&ready});
   }
+  void Sleep(absl::Duration duration);
   static absl::Mutex& AwaitMutex();
   static void Notify();
 

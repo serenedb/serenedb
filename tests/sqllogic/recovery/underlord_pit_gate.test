@@ -1,0 +1,35 @@
+statement ok
+CREATE ROLE pudge_at_the_gate LOGIN PASSWORD 'chinchopa';
+
+statement ok
+SET hba = 'host all pudge_at_the_gate pit.invalid reject
+host all pudge_at_the_gate .dire.invalid reject
+host all pudge_at_the_gate samehost scram-sha-256
+host all all all reject';
+
+statement error
+SET hba = 'host all all all radius radiusservers="  " radiussecrets=pudge';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication method "radius" requires argument "radiusservers" to be set
+
+
+connection in_pit user=pudge_at_the_gate password=chinchopa
+query
+SELECT current_user;
+----
+current_user
+pudge_at_the_gate
+
+statement ok
+SET hba = 'host all pudge_at_the_gate all reject
+host all pudge_at_the_gate samehost scram-sha-256';
+
+connection out_of_pit user=pudge_at_the_gate password=chinchopa
+statement error
+SELECT current_user;
+----
+db error: FATAL: pg_hba.conf rejects connection for host "127.0.0.1", user "pudge_at_the_gate", database "<slt:ignore>", no encryption
+
+
+statement ok
+RESET hba;

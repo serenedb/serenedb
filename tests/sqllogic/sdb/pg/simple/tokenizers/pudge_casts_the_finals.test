@@ -1,0 +1,24 @@
+statement error
+SELECT ts_highlight('Pudge missed', ARRAY[0,5], 'HighlightAll=true, StartSel , StopSel=]');
+----
+db error: ERROR: option "StartSel" has no value
+HINT: Use Key=Value syntax.
+
+
+query
+SELECT ts_highlight('🪝 Pudge', ARRAY[5, 10], 'HighlightAll=true, StartSel="<carry>", StopSel="</carry>"') AS call;
+----
+call
+🪝 <carry>Pudge</carry>
+
+statement error
+SELECT split_by_pattern('Pudge > Riki', NULL);
+----
+db error: ERROR: required parameter "pattern" was not found
+
+
+query
+SELECT split_by_pattern('Pudge > Riki', ' > ') AS draft;
+----
+draft
+{Pudge,Riki}

@@ -484,6 +484,12 @@ db error: ERROR: COPY FREEZE cannot be used with COPY TO
 
 
 statement error
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' WITH CSV FREEZE;
+----
+db error: ERROR: COPY FREEZE cannot be used with COPY TO
+
+
+statement error
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.bin' (FORMAT binary, FREEZE);
 ----
 db error: ERROR: COPY FREEZE cannot be used with COPY TO

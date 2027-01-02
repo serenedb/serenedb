@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
+AS courier_${__DATABASE__} (TYPE postgres, remote true);
+
+statement ok
+CREATE SCHEMA courier_${__DATABASE__}.stash_${__DATABASE__};
+
+statement ok
+CREATE TABLE courier_${__DATABASE__}.stash_${__DATABASE__}.items(id int, item text);
+
+statement ok
+INSERT INTO courier_${__DATABASE__}.stash_${__DATABASE__}.items VALUES (1, 'Smoke');
+
+statement error
+CALL postgres_execute('courier_${__DATABASE__}', 'COPY stash_${__DATABASE__}.items FROM STDIN');
+----
+db error: ERROR: COPY from stdin failed: COPY FROM STDIN is not supported here
+
+
+statement ok
+BEGIN;
+
+statement ok
+CALL postgres_execute('courier_${__DATABASE__}', 'SET LOCAL application_name = ''Chinchopa''');
+
+query
+SELECT player, item FROM postgres_query('courier_${__DATABASE__}',
+    'SELECT current_setting(''application_name'') AS player, item FROM stash_${__DATABASE__}.items');
+----
+player	item
+Chinchopa	Smoke
+
+statement ok
+COMMIT;
+
+statement ok
+DROP SCHEMA courier_${__DATABASE__}.stash_${__DATABASE__} CASCADE;
+
+statement ok
+DETACH courier_${__DATABASE__};

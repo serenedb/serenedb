@@ -1,0 +1,37 @@
+statement ok
+CREATE TEMP VIEW shallow_grave AS SELECT 'Dazzle' AS hero;
+
+statement ok
+CREATE TEMP TABLE saved_grave AS
+SELECT ev_class AS view_oid, oid AS rule_oid
+FROM pg_rewrite WHERE ev_class = 'shallow_grave'::regclass AND rulename = '_RETURN';
+
+query
+SELECT pg_table_is_visible(view_oid) AS alive,
+       pg_get_ruledef(rule_oid) IS NOT NULL AS has_rule,
+       pg_get_ruledef(view_oid) IS NULL AS needs_rule_oid
+FROM saved_grave;
+----
+alive	has_rule	needs_rule_oid
+t	t	t
+
+statement ok
+DROP VIEW shallow_grave;
+
+query
+SELECT pg_table_is_visible(view_oid) AS alive,
+       pg_is_other_temp_schema(view_oid) AS other_session,
+       pg_get_ruledef(rule_oid) AS old_rule
+FROM saved_grave;
+----
+alive	other_session	old_rule
+NULL	f	NULL
+
+query
+SELECT type, schema, name, identity FROM pg_identify_object('pg_rewrite'::regclass, 0, 0);
+----
+type	schema	name	identity
+rule	NULL	NULL	NULL
+
+statement ok
+DROP TABLE saved_grave;

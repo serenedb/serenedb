@@ -400,8 +400,7 @@ EXPLAIN (FORMAT compact) SELECT id, (doc).status FROM (SELECT DISTINCT ON (id) i
 QUERY PLAN
 ORDER_BY (est=5000) Order By: id ASC
   HASH_GROUP_BY (est=5000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2)
-    PROJECTION (est=5000) Projections: id, struct_extract(doc, 'status'), ts
-      IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc, ts
+    IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc.status, ts
 
 
 query
@@ -443,8 +442,7 @@ EXPLAIN (FORMAT compact) SELECT id, (doc).a.x, (doc).b.z FROM (SELECT DISTINCT O
 ----
 QUERY PLAN
 PERFECT_HASH_GROUP_BY (est=49) Groups: #0; Aggregates: first(#1), first(#2)
-  PROJECTION (est=1000) Projections: id, struct_extract(struct_extract(doc, 'a'), 'x'), struct_extract(struct_extract(doc, 'b'), 'z')
-    IRESEARCH_SCAN (est=1000) Table: ev_nested; Projections: id, doc
+  IRESEARCH_SCAN (est=1000) Table: ev_nested; Projections: id, doc.a.x, doc.b.z
 
 
 statement ok

@@ -57,6 +57,7 @@ sdb_unity_sources(
     binder/expression/conjunction.cpp
     binder/expression/constant.cpp
     binder/expression/function.cpp
+    binder/expression/hypothetical_set.cpp
     binder/expression/lambda.cpp
     binder/expression/macro.cpp
     binder/expression/operator.cpp
@@ -159,6 +160,7 @@ sdb_unity_sources(
     expression/expanded.cpp
     expression/expression.cpp
     expression/function.cpp
+    expression/invoke.cpp
     expression/iterator.cpp
     expression/lambda.cpp
     expression/lambdaref.cpp

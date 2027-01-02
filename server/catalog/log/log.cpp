@@ -653,10 +653,9 @@ Log::Replayed Log::Replay(Closes apply) {
             [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
               closed = apply(payload, version);
             });
-  bool removed = false;
-  for (auto number = scanned.first;
-       number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
-    removed = true;
+  _lowest_number = scanned.first;
+  while (_lowest_number != 0 && _fs.FileExists(ChunkPath(_lowest_number - 1))) {
+    --_lowest_number;
   }
   RemoveFrom(_fs, _dir, scanned.next);
   absl::btree_map<Lsn, std::shared_ptr<Chunk>> chunks;
@@ -694,18 +693,14 @@ Log::Replayed Log::Replay(Closes apply) {
                             .file = std::move(file),
                           }));
     ++next;
-    removed = true;
+    SyncDirectory();
   }
   if (!duckdb::Path::IsRemote(_snapshot_path)) {
     _fs.TryRemoveFile(absl::StrCat(_snapshot_path, irs::kReplacingSuffix));
   }
   _snapshot_clean.store(scanned.clean, std::memory_order_relaxed);
   _covered.store(scanned.covered, std::memory_order_release);
-  _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
-  if (removed) {
-    SyncDirectory();
-  }
   absl::MutexLock lock{&_mutex};
   _next_number = next;
   _oldest.store(chunks.begin()->first, std::memory_order_relaxed);
@@ -943,11 +938,12 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   {
     absl::MutexLock lock{&_mutex};
     SDB_ASSERT(covered <= _durable.load(std::memory_order_acquire));
-    for (auto it = _chunks.begin(); it != _chunks.end() && it->first <= covered;
-         ++it) {
-      header.number = it->second->number;
-      header.begin = it->first;
+    auto last = _chunks.lower_bound(covered);
+    if (last != _chunks.begin()) {
+      --last;
     }
+    header.number = last->second->number;
+    header.begin = last->first;
   }
   const auto index = SegmentsRecord(segments);
   SDB_IF_FAILURE("fail_log_snapshot_write") {
@@ -984,11 +980,11 @@ void Log::DropCovered() {
     }
     _oldest.store(_chunks.begin()->first, std::memory_order_relaxed);
   }
-  if (dropped.empty()) {
+  if (_lowest_number >= first) {
     return;
   }
-  for (const auto& chunk : dropped) {
-    _fs.TryRemoveFile(ChunkPath(chunk->number));
+  for (; _lowest_number < first; ++_lowest_number) {
+    _fs.TryRemoveFile(ChunkPath(_lowest_number));
   }
   SyncDirectory();
 }

@@ -18,18 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -127,34 +131,104 @@ class WatchedFileSystem final : public duckdb::LocalFileSystem {
     if (nr_bytes < kFillBytes) {
       _before_change();
     }
+    const std::string_view bytes{static_cast<const char*>(buffer),
+                                 static_cast<size_t>(nr_bytes)};
+    const auto path = handle.GetPath();
+    auto& writes = FileAt(path)->writes;
+    const auto end = location + bytes.size();
+    const bool zeros = bytes.front() == '\0' &&
+                       bytes.substr(1) == bytes.substr(0, bytes.size() - 1);
+    const bool blank =
+      zeros && std::ranges::none_of(writes, [&](const auto& write) {
+        return write.first < end &&
+               location < write.first + write.second.size();
+      });
+    if (blank) {
+      std::filesystem::resize_file(
+        path, std::max<uint64_t>(end, std::filesystem::file_size(path)));
+      return;
+    }
+    writes.emplace_back(location, bytes);
     LocalFileSystem::Write(handle, buffer, nr_bytes, location);
   }
 
   void FileSync(duckdb::FileHandle& handle) final {
     _before_change();
-    LocalFileSystem::FileSync(handle);
+    auto& file = *FileAt(handle.GetPath());
+    file.synced = file.writes.size();
+    file.size = std::filesystem::file_size(handle.GetPath());
+    ++_flushes;
   }
 
   void MoveFile(const std::string& source, const std::string& target,
                 duckdb::optional_ptr<duckdb::FileOpener> opener) final {
     _before_change();
     LocalFileSystem::MoveFile(source, target, opener);
+    FileAt(target) = FileAt(source);
+    _files.erase(source);
   }
 
   bool TryRemoveFile(const std::string& filename,
                      duckdb::optional_ptr<duckdb::FileOpener> opener) final {
     _before_change();
+    _files.erase(filename);
     return LocalFileSystem::TryRemoveFile(filename, opener);
   }
 
   void SyncDirectory(const std::string& directory,
-                     duckdb::optional_ptr<duckdb::FileOpener> opener) final {
+                     duckdb::optional_ptr<duckdb::FileOpener>) final {
     _before_change();
-    LocalFileSystem::SyncDirectory(directory, opener);
+    const auto synced = (std::filesystem::path{directory} / "file")
+                          .lexically_normal()
+                          .parent_path();
+    std::erase_if(_names, [&](const auto& name) {
+      return std::filesystem::path{name.first}.parent_path() == synced;
+    });
+    for (const auto& entry : std::filesystem::directory_iterator{synced}) {
+      if (entry.is_regular_file()) {
+        _names[entry.path().string()] = FileAt(entry.path().string());
+      }
+    }
+    ++_flushes;
+  }
+
+  size_t Flushes() const noexcept { return _flushes; }
+
+  void CopyWhatAPowerCutLeaves(const std::filesystem::path& from,
+                               const std::filesystem::path& to) const {
+    for (const auto& [name, file] : _names) {
+      const auto path =
+        to / std::filesystem::path{name}.lexically_relative(from);
+      std::filesystem::create_directories(path.parent_path());
+      std::ofstream copy{path, std::ios::binary};
+      for (const auto& [at, bytes] :
+           std::span{file->writes}.first(file->synced)) {
+        copy.seekp(static_cast<std::streamoff>(at)) << bytes;
+      }
+      copy.close();
+      std::filesystem::resize_file(path, file->size);
+    }
   }
 
  private:
+  struct WatchedFile {
+    std::vector<std::pair<duckdb::idx_t, std::string>> writes;
+    size_t synced = 0;
+    uint64_t size = 0;
+  };
+
+  std::shared_ptr<WatchedFile>& FileAt(const std::string& path) {
+    auto& file = _files[path];
+    if (!file) {
+      file = std::make_shared<WatchedFile>();
+    }
+    return file;
+  }
+
   absl::AnyInvocable<void()> _before_change;
+  std::map<std::string, std::shared_ptr<WatchedFile>> _files;
+  std::map<std::string, std::shared_ptr<WatchedFile>> _names;
+  size_t _flushes = 0;
 };
 
 class LogTest : public ::testing::Test {
@@ -356,18 +430,48 @@ TEST_F(LogTest, ATornRecordLongerThanItsFileIsCleared) {
   EXPECT_EQ(Find(0, Payload('B')), std::string::npos);
 }
 
-TEST_F(LogTest, ChunksTheSnapshotCoversAreRemovedOnRestart) {
+TEST_F(LogTest, ChunksASnapshotLeftBehindAreRemovedAfterTheNextOne) {
+  {
+    auto log = Open();
+    log->Append(Bytes(Half('A')));
+    const auto b = log->Append(Bytes(Half('B')));
+    Snapshot(*log, b, {Half('A'), Half('B')});
+  }
+  {
+    auto log = Open();
+    EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
+    log->DropCovered();
+    EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
+    Snapshot(*log, log->End(), {Half('A'), Half('B')});
+    log->DropCovered();
+    EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
+    EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
+  }
+  Open();
+  EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
+}
+
+TEST_F(LogTest, ASnapshotNamesTheFileOfTheLastRecordItCovers) {
+  const auto named = [&] {
+    return Log::ReadHead(*_fs, SnapshotPath().string())->number;
+  };
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Half('A')));
-    log->Append(Bytes(Half('B')));
+    const auto b = WriteUnsynced(*log, Half('B'));
+    EXPECT_EQ(b.begin, a);
     Snapshot(*log, a, {Half('A')});
+    log->DropCovered();
+    EXPECT_EQ(named(), 0);
+    EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
+    log->Sync(b.end);
+    Snapshot(*log, b.end, {Half('A'), Half('B')});
+    log->DropCovered();
+    EXPECT_EQ(named(), 1);
+    EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
   }
-  EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
   Open();
   EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
-  EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
-  EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
 }
 
 TEST_F(LogTest, ASnapshotOfTheWholeLogKeepsTheCurrentChunk) {
@@ -998,6 +1102,174 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
   crash();
   EXPECT_EQ(synced, all.size());
   EXPECT_GT(crashes, 20);
+}
+
+TEST_F(LogTest, APowerCutAfterAKillLosesNothingThatWasSynced) {
+  constexpr auto kRecord = RecordBuffer::kFrameBytes + kPayload;
+  constexpr auto kSpace = Log::kChunkBytes - Log::kChunkHeaderBytes;
+  constexpr char kStop = 'S';
+  struct Killed {};
+  enum class Phase {
+    Preparing,
+    UntilKilled,
+    UntilPowerCut,
+  };
+  const std::filesystem::path memory{"/dev/shm"};
+  const auto root =
+    std::filesystem::exists(memory) ? memory / _root.filename() : _root;
+  const absl::Cleanup remove = [&] { std::filesystem::remove_all(root); };
+  const auto live = root / "live";
+  const auto cut = root / "cut";
+  const auto open = [](duckdb::FileSystem& fs,
+                       const std::filesystem::path& root,
+                       std::vector<std::string>& records) {
+    records.clear();
+    auto log = std::make_unique<Log>(fs, (root / "wal").string(),
+                                     (root / "snapshot").string());
+    log->Replay([&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+      records.emplace_back(payload.begin(), payload.end());
+      return payload.front() == kStop;
+    });
+    return log;
+  };
+  enum class RolledBack {
+    None,
+    BesideCommit,
+    AfterCommit,
+  };
+  const auto run = [&](size_t space_left, RolledBack rolled_back, bool snapshot,
+                       size_t steps) {
+    std::vector<std::string> written;
+    size_t synced = 0;
+    std::optional<std::pair<size_t, size_t>> checked;
+    WatchedFileSystem* watched = nullptr;
+    const auto cut_power = [&] {
+      const std::pair now{watched->Flushes(), synced};
+      if (std::exchange(checked, now) == now) {
+        return;
+      }
+      std::filesystem::remove_all(cut);
+      watched->CopyWhatAPowerCutLeaves(live, cut);
+      WatchedFileSystem disk{[] {}};
+      std::vector<std::string> left;
+      ASSERT_NO_THROW(open(disk, cut, left));
+      ASSERT_GE(left.size(), synced);
+      ASSERT_LE(left.size(), written.size());
+      ASSERT_TRUE(std::equal(left.begin(), left.end(), written.begin()));
+    };
+    auto phase = Phase::Preparing;
+    WatchedFileSystem fs{[&] {
+      if (phase == Phase::UntilKilled && steps-- == 0) {
+        throw Killed{};
+      }
+      if (phase == Phase::UntilPowerCut) {
+        cut_power();
+      }
+    }};
+    watched = &fs;
+    const auto lock_owner = [&] {
+      fs.SyncDirectory((live / "wal").string(), nullptr);
+    };
+    const auto start = [&] {
+      lock_owner();
+      std::vector<std::string> read;
+      auto log = open(fs, live, read);
+      EXPECT_GE(read.size(), synced);
+      EXPECT_LE(read.size(), written.size());
+      EXPECT_TRUE(std::equal(read.begin(), read.end(), written.begin()));
+      written = std::move(read);
+      const bool stopped = !written.empty() && written.back().front() == kStop;
+      synced = written.size() - (stopped ? 1 : 0);
+      return log;
+    };
+    std::filesystem::remove_all(live);
+    std::filesystem::create_directories(live);
+    Log::Create(fs, (live / "wal").string(), (live / "snapshot").string(),
+                {.server_id = UniqueId::New()}, 0, {});
+    {
+      const auto log = start();
+      log->Append(Bytes(
+        std::string(kSpace - space_left - RecordBuffer::kFrameBytes, '\0')));
+      log->WriteSnapshot(log->End(), 0, {}, {}, false);
+    }
+    bool killed = false;
+    phase = Phase::UntilKilled;
+    try {
+      const auto log = start();
+      const auto reserve = [&](char fill) {
+        written.push_back(Payload(fill));
+        return log->Reserve(kPayload);
+      };
+      const auto write = [&](const Log::Range& range, char fill) {
+        auto record = Bytes(Payload(fill));
+        log->Write(range, record);
+      };
+      const auto commit = reserve('A');
+      std::optional<Log::Range> other;
+      if (rolled_back == RolledBack::BesideCommit) {
+        other = reserve('R');
+      }
+      write(commit, 'A');
+      log->Sync(commit.end);
+      synced = 1;
+      if (rolled_back == RolledBack::AfterCommit) {
+        other = reserve('R');
+      }
+      if (snapshot) {
+        Snapshot(*log, commit.end, {Payload('A')});
+        log->DropCovered();
+        log->PrepareNext();
+      }
+      if (other) {
+        write(*other, 'R');
+      }
+      written.push_back(Payload(kStop));
+      log->Append(Bytes(written.back()));
+      synced = written.size();
+    } catch (const Killed&) {
+      killed = true;
+    }
+    phase = Phase::UntilPowerCut;
+    cut_power();
+    {
+      const auto log = start();
+      cut_power();
+      written.push_back(Payload('B'));
+      log->Append(Bytes(written.back()));
+      synced = written.size();
+      cut_power();
+      Snapshot(*log, log->End(), written);
+      log->DropCovered();
+      cut_power();
+    }
+    const auto needed = Log::ReadHead(fs, (live / "snapshot").string());
+    for (const auto& file : std::filesystem::directory_iterator{live / "wal"}) {
+      EXPECT_GE(file.path().filename().string(),
+                Log::ChunkName(needed->number));
+    }
+    return killed;
+  };
+  constexpr std::pair<bool, RolledBack> kLives[] = {
+    {false, RolledBack::None},       {false, RolledBack::AfterCommit},
+    {true, RolledBack::None},        {true, RolledBack::BesideCommit},
+    {true, RolledBack::AfterCommit},
+  };
+  for (const auto& [snapshot, rolled_back] : kLives) {
+    for (size_t fits = 0; fits != (snapshot ? 3 : 4); ++fits) {
+      for (size_t steps = 0;; ++steps) {
+        SCOPED_TRACE(absl::StrCat(
+          snapshot ? "with" : "without", " a snapshot, a rolled back record ",
+          rolled_back == RolledBack::None           ? "is missing, "
+          : rolled_back == RolledBack::BesideCommit ? "beside the commit, "
+                                                    : "after the commit, ",
+          fits, " records fit into the first file, killed after ", steps,
+          " steps"));
+        if (!run(fits * kRecord, rolled_back, snapshot, steps)) {
+          break;
+        }
+      }
+    }
+  }
 }
 
 TEST(RecordBufferTest, AVisitSpansThePiecesOfTheBuffer) {

@@ -266,6 +266,7 @@ class Log {
   std::atomic<uint64_t> _snapshot_bytes{0};
   std::atomic<bool> _snapshot_clean{false};
   absl::Mutex _files_mutex;
+  uint64_t _lowest_number ABSL_GUARDED_BY(_files_mutex) = 0;
 };
 
 }  // namespace sdb::catalog

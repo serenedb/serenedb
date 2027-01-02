@@ -94,5 +94,33 @@ id	a
 1	5
 
 
+# The row before and after a change as the subject of a call
+
+statement ok
+CREATE TABLE rn_call (id INT PRIMARY KEY, t TEXT);
+
+
+statement ok
+INSERT INTO rn_call VALUES (1, 'x');
+
+
+query
+UPDATE rn_call SET t = 'y' RETURNING old.t.upper() AS before, new.t.upper() AS after;
+----
+before	after
+X	Y
+
+
+query
+INSERT INTO rn_call VALUES (1, 'z') ON CONFLICT (id) DO UPDATE SET t = excluded.t RETURNING old.t.upper() AS before;
+----
+before
+Y
+
+
+statement ok
+DROP TABLE rn_call;
+
+
 statement ok
 DROP TABLE rn_t, rn_s, rn_seen;

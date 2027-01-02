@@ -26,6 +26,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
 #include "server/parser/expression/star.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 
@@ -40,6 +41,13 @@ bool ReturningClause::MayRead(const ParsedExpression& item,
       return downCast<StarExpression>(item).RelationName() == row;
     case ExpressionClass::COLUMN_REF:
       return downCast<ColumnRefExpression>(item).ColumnNames().front() == row;
+    case ExpressionClass::FUNCTION: {
+      const auto& call = downCast<FunctionExpression>(item).GetQualifiedName();
+      if ((call.place.empty() ? call.schema : call.place) == row) {
+        return true;
+      }
+      [[fallthrough]];
+    }
     default: {
       bool reads = false;
       ParsedExpressionIterator::EnumerateChildren(

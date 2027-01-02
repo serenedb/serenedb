@@ -171,8 +171,6 @@ struct ScalarExecutor {
     BatchRows<INPUT_TYPE, SOURCE> Rows() const { return rows; }
     const INPUT_TYPE& Loaded(idx_t i) const { return loaded[i]; }
 
-    //! The values of a batch in one piece, with one of them in place of each
-    //! NULL
     const INPUT_TYPE* Load(const ValidityMask& validity, idx_t begin, idx_t end,
                            optional_idx first_valid) {
       if constexpr (SOURCE != BatchSource::CONSTANT) {
@@ -186,7 +184,6 @@ struct ScalarExecutor {
       return loaded;
     }
 
-    //! Takes the value of a row in place of those that aren't covered
     const INPUT_TYPE* Keep(const std::array<bool, BATCH_SIZE>& covered,
                            idx_t size, idx_t row) {
       const auto filler = loaded[row];
@@ -247,7 +244,6 @@ struct ScalarExecutor {
     return uncovered * 4 <= rows;
   }
 
-  //! Whether the first rows say that most of the values are covered
   template<typename ADAPTER, typename... ROWS>
   static bool CoversMost(const ValidityMask& validity, idx_t count,
                          ADAPTER& adapter, const ROWS... rows) {
@@ -263,8 +259,6 @@ struct ScalarExecutor {
     return AreFew(uncovered, sampled);
   }
 
-  //! Computes the rows of a batch whose values no batch covers on their own,
-  //! and the others together
   template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
   IRS_NO_INLINE static bool ExecuteCoveredRows(RESULT_TYPE* result_data,
                                                idx_t begin, idx_t end,

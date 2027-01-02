@@ -217,7 +217,6 @@ struct DateDiff {
     if constexpr (PART == DatePartSpecifier::ISOYEAR) {
       return day.Thursday().YearDay().year;
     } else if constexpr (months > 0) {
-      // from January of the first year of a period: year 0, or 1 of a century
       constexpr uint32_t first_month =
         months >= Interval::MONTHS_PER_CENTURY ? Interval::MONTHS_PER_YEAR : 0;
       constexpr uint32_t from_january = irs::civil::kMarch - 1;

@@ -90,7 +90,6 @@ IRS_FORCE_INLINE inline uint32_t DayOfMicros(uint64_t micros) {
   return FloorDivide(micros / kUnit, double{kMicrosPerDay / kUnit});
 }
 
-// Time since a day that is `kEpoch` days before 1970
 template<uint32_t kEpoch = kEpochDay>
 IRS_FORCE_INLINE uint64_t SinceFirstDay(int64_t micros) {
   return static_cast<uint64_t>(micros) + uint64_t{kEpoch} * kMicrosPerDay;
@@ -202,7 +201,6 @@ IRS_FORCE_INLINE inline uint32_t MonthStart(uint32_t century, uint32_t year,
          DaysBeforeMonth(month);
 }
 
-// Months since March of year 0, and back
 IRS_FORCE_INLINE inline uint32_t MonthNumber(uint32_t day) {
   const auto civil = SplitDay(day);
   return (civil.century * 100 + civil.year) * kMonthsPerYear + civil.Month() -

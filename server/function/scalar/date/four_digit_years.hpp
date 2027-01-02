@@ -26,7 +26,6 @@
 
 namespace duckdb {
 
-// Tells the executors which values the formulas of civil_days.hpp cover
 struct FourDigitYears {
   static bool Covers(date_t value) {
     return irs::civil::IsDayOfFourDigitYear(value.days);

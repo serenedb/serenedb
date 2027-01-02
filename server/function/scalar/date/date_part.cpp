@@ -376,7 +376,6 @@ struct DatePart {
   template<typename OP>
   static constexpr bool IS_TIME_PART = requires { OP::kWithin; };
 
-  // The same parts of the local time of a zone
   template<typename OP>
   struct ZonedPartBatch : FourDigitYears {
     explicit ZonedPartBatch(const TimestampTzZone* zone) : zone(zone) {}

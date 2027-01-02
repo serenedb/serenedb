@@ -105,7 +105,6 @@ bool ReadText(const ReadPlan* plan, const char* text, Store&& store) {
   return true;
 }
 
-// A text that a plan reads, near the start of the batch
 const duckdb::string_t* FindExample(const PlansBySize& plans,
                                     const duckdb::UnifiedVectorFormat& input,
                                     size_t begin, size_t rows) {

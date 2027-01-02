@@ -28,6 +28,7 @@
 #include <span>
 
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/code_book.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
@@ -102,12 +103,14 @@ class PageCodes {
   size_t Count() const noexcept { return _count; }
 
   size_t CodesBefore(size_t parts) const noexcept {
-    return parts == 0 || _head.anchor_bits == 0
-             ? 0
-             : BitsAt(
-                 _in,
-                 _layout.anchors + (AnchorsOf(parts) - 1) * _head.anchor_bits,
-                 _head.anchor_bits);
+    if (_head.anchor_bits == 0) {
+      return 0;
+    }
+    const size_t anchor = std::max<size_t>(AnchorsOf(parts), 1) - 1;
+    const size_t codes =
+      BitsAt(_in, _layout.anchors + anchor * _head.anchor_bits,
+             _head.anchor_bits);
+    return parts == 0 ? 0 : codes;
   }
 
   uint64_t NodeSizes() const noexcept;
@@ -146,12 +149,39 @@ struct TextWindow {
   size_t count;
 };
 
+class RunEnds {
+ public:
+  explicit RunEnds(const byte_type* page) noexcept;
+
+  uint64_t Word(size_t word) const noexcept { return _words[word]; }
+
+  size_t RunOf(size_t text) const noexcept {
+    SDB_ASSERT(text < kPageTexts);
+    const uint64_t until = ~uint64_t{0} >> (63 - text % 64);
+    const bool far = text >= 64;
+    return static_cast<size_t>(std::popcount(_words[0] & (far ? ~uint64_t{0} : until))) +
+           static_cast<size_t>(std::popcount(_words[1] & (far ? until : 0)));
+  }
+
+  uint32_t After(size_t text) const noexcept {
+    SDB_ASSERT(text < kPageTexts);
+    const unsigned shift = text % 64;
+    const uint64_t near = text < 64 ? _words[0] : _words[1];
+    const uint64_t far = text < 64 ? _words[1] : 0;
+    return static_cast<uint32_t>(near >> shift | far << 1 << (63 - shift)) & ~1U;
+  }
+
+ private:
+  std::array<uint64_t, kPageTexts / 64> _words;
+};
+
 struct PageParts {
   void Open(const byte_type* page, std::span<const uint32_t> sizes) noexcept;
 
   void OpenNodes(const byte_type* page, size_t texts) noexcept;
 
   size_t ParentOf(size_t node) const noexcept { return ids[runs + node]; }
+
 
   size_t nodes = 0;
   size_t runs = 0;

@@ -296,12 +296,10 @@ LoneTexts& Texts::FindEach(std::span<const uint32_t> texts) {
     const auto window = lone.Window(i);
     const size_t page = texts[i] / kPageTexts;
     const size_t first = (page * kPageTexts + window.first) % kBlockRows;
-    std::array<uint32_t, kAnchorParts> sizes;
-    _sizes->Pick(
-      texts[i] / kBlockRows, window.count,
-      [&](size_t k) IRS_FORCE_INLINE { return first + k; },
-      [&](size_t k, uint32_t size) IRS_FORCE_INLINE { sizes[k] = size; });
-    lone.Open(i, sizes.data(), _codes);
+    std::array<uint32_t, kAnchorParts> room;
+    lone.Open(
+      i, _sizes->Near(texts[i] / kBlockRows, first, window.count, room.data()),
+      _codes);
   }
   const auto& table = Table();
   lone.Find(table, _rows || _table_was_kept ? &Rows() : nullptr,

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <random>
@@ -78,6 +79,45 @@ TEST(PackedLineTest, CopiesOfAnyStretchMatchTheValues) {
       ASSERT_NO_FATAL_FAILURE(Check(values));
     }
   }
+}
+
+template<typename T>
+void CheckFew(std::mt19937_64& gen) {
+  for (unsigned bits = 0;
+       bits <= std::min<unsigned>(8 * sizeof(T), FewReader::kMostBits);
+       ++bits) {
+    for (const size_t begin : {0, 3, 7, 41}) {
+      for (const size_t count : {1, 8, 13, 100}) {
+        std::vector<T> values(count);
+        Buffer bytes((begin + count * bits + 7) / 8);
+        std::fill(bytes.begin(), bytes.end(), irs::byte_type{0xFF});
+        for (size_t i = 0; i != count; ++i) {
+          values[i] =
+            static_cast<T>(gen() & ((uint64_t{1} << bits) - 1));
+          for (unsigned bit = 0; bit != bits; ++bit) {
+            const size_t at = begin + i * bits + bit;
+            const auto one = static_cast<irs::byte_type>(1U << at % 8);
+            bytes[at / 8] = static_cast<irs::byte_type>(
+              (values[i] >> bit & 1) != 0 ? bytes[at / 8] | one
+                                          : bytes[at / 8] & ~one);
+          }
+        }
+        const tests::GuardedPart part{bytes};
+        std::vector<T> read(count + FewReader::kTogether);
+        UnpackFew(part.Data(), begin, bits, count, read.data());
+        read.resize(count);
+        ASSERT_EQ(values, read)
+          << count << " values of " << bits << " bits from " << begin;
+      }
+    }
+  }
+}
+
+TEST(PackedLineTest, FewValuesComeBackFromAnyBit) {
+  std::mt19937_64 gen{45};
+  ASSERT_NO_FATAL_FAILURE(CheckFew<uint8_t>(gen));
+  ASSERT_NO_FATAL_FAILURE(CheckFew<uint16_t>(gen));
+  ASSERT_NO_FATAL_FAILURE(CheckFew<uint32_t>(gen));
 }
 
 }  // namespace

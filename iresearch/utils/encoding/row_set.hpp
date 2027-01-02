@@ -142,6 +142,13 @@ class RowSet {
 
   size_t List(size_t block, const Place& place, uint16_t* rows) const noexcept;
 
+  struct Window {
+    uint64_t members;
+    size_t before;
+  };
+
+  Window From(size_t block, const Place& place, size_t first) const noexcept;
+
   size_t Rank(size_t row) const noexcept;
 
   bool Contains(size_t row) const noexcept;
@@ -197,8 +204,44 @@ class RowSetWalk {
     return _place;
   }
 
-  RankedRows Ranked(size_t block) noexcept {
-    return RankedRows{_set, block, At(block)};
+  template<typename F>
+  void FindMembers(size_t block, std::span<const uint16_t> rows, F&& found) {
+    const auto& place = At(block);
+    if (place.count == 0 || rows.empty()) {
+      return;
+    }
+    constexpr size_t kMostWindows = 4;
+    const size_t reach = size_t{rows.back()} - rows.front();
+    if (std::min(rows.size(), reach / 64 + 1) <= kMostWindows) {
+      for (size_t at = 0; at != rows.size();) {
+        const size_t first = rows[at];
+        auto [members, before] = _set.From(block, place, first);
+        const size_t begin = at;
+        at = rows.back() - first < 64
+               ? rows.size()
+               : static_cast<size_t>(
+                   std::lower_bound(rows.begin() + at, rows.end(), first + 64) -
+                   rows.begin());
+        members &= ~uint64_t{0} >> (63 - (rows[at - 1] - first));
+        ForEachSetBit(members, [&](uint32_t bit) IRS_FORCE_INLINE {
+          size_t i = std::min(begin + bit, at - 1);
+          while (rows[i] > first + bit) {
+            --i;
+          }
+          if (rows[i] == first + bit) {
+            found(i, before);
+          }
+          ++before;
+        });
+      }
+      return;
+    }
+    const RankedRows ranked{_set, block, place};
+    for (size_t i = 0; i != rows.size(); ++i) {
+      if (ranked.Has(rows[i])) {
+        found(i, ranked.Before(rows[i]));
+      }
+    }
   }
 
  private:

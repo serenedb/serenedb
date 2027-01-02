@@ -67,15 +67,21 @@ class LoneTexts {
   };
 
   struct Part {
-    size_t piece;
+    uint32_t first_code;
+    uint32_t end_code;
     uint32_t skipped;
     uint32_t bytes;
+    bool on;
     bool back;
   };
+
+  template<typename Codes, typename BytesOfCode>
+  void FindIn(Codes codes, const uint8_t* sizes, const BytesOfCode& bytes_of);
 
   std::vector<Text> _texts;
   std::vector<Part> _parts;
   ScratchVector<FoundPiece> _pieces;
+  size_t _found = 0;
   ScratchVector<char> _flat;
 };
 

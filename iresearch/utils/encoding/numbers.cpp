@@ -543,21 +543,13 @@ class Exceptions {
   template<typename U>
   void Add(size_t block, unsigned bits, std::span<const uint16_t> rows,
            U* out) noexcept {
-    const auto& place = _rows.At(block);
-    if (place.count == 0) {
-      return;
-    }
-    const auto ranked = _rows.Ranked(block);
-    const auto [from, width] = Highs(block, place.count);
-    for (size_t i = 0; i != rows.size(); ++i) {
-      if (ranked.Has(rows[i])) {
-        const size_t at = ranked.Before(rows[i]);
-        const uint64_t high =
-          width == 0 ? 0 : BitsAt(_highs, from + at * width, width);
-        out[i] = static_cast<U>(
-          out[i] + (uint64_t{static_cast<U>(high + _least)} << bits));
-      }
-    }
+    _rows.FindMembers(block, rows, [&](size_t i, size_t at) {
+      const auto [from, width] = Highs(block, _rows.At(block).count);
+      const uint64_t high =
+        width == 0 ? 0 : BitsAt(_highs, from + at * width, width);
+      out[i] = static_cast<U>(
+        out[i] + (uint64_t{static_cast<U>(high + _least)} << bits));
+    });
   }
 
  private:
@@ -769,6 +761,13 @@ class PackedNumbers final : public Numbers<U> {
       for (size_t i = 0; i != rows.size(); ++i) {
         out[i] = static_cast<U>(
           base + bitpack::BlockValue<W>(data, size, bits, rows[i]));
+      }
+    } else if (rows.back() - rows.front() + size_t{1} == rows.size()) {
+      alignas(64) W values[kFewRows + kLaneBytes];
+      bitpack::UnpackRange<W>(data, size, bits, rows.front(), rows.size(),
+                              values);
+      for (size_t i = 0; i != rows.size(); ++i) {
+        out[i] = static_cast<U>(base + values[i]);
       }
     } else {
       alignas(64) W values[kBlockRows];
@@ -1604,11 +1603,11 @@ class PatchNumbers final : public Numbers<U> {
 
   U At(size_t index) final {
     const size_t block = index / kBlockRows;
-    const size_t row = index % kBlockRows;
-    const auto ranked = _rows.Ranked(block);
-    return ranked.Has(row)
-             ? _values->At(_rows.At(block).before + ranked.Before(row))
-             : _inner->At(index);
+    const auto& place = _rows.At(block);
+    const auto [members, before] =
+      _rows->From(block, place, index % kBlockRows);
+    return (members & 1) != 0 ? _values->At(place.before + before)
+                              : _inner->At(index);
   }
 
   size_t AloneRows() const noexcept final {
@@ -1706,17 +1705,10 @@ class PatchNumbers final : public Numbers<U> {
     } else if (!_inner->ReadFew(block, rows, out)) {
       return false;
     }
-    const auto& place = _rows.At(block);
-    if (place.count == 0) {
-      return true;
-    }
-    const auto ranked = _rows.Ranked(block);
-    for (size_t i = 0; i != rows.size(); ++i) {
-      if (ranked.Has(rows[i])) {
-        const size_t at = place.before + ranked.Before(rows[i]);
-        out[i] = _values.Block(at / kBlockRows)[at % kBlockRows];
-      }
-    }
+    _rows.FindMembers(block, rows, [&](size_t i, size_t before) {
+      const size_t at = _rows.At(block).before + before;
+      out[i] = _values.Block(at / kBlockRows)[at % kBlockRows];
+    });
     return true;
   }
 

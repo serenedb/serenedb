@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <random>
@@ -68,6 +69,32 @@ TYPED_TEST(PackedBlockTest, EveryWidthAndCountComesBack) {
       bitpack::UnpackBlock<T>(part.Data(), count, bits, base, read.data());
       read.resize(count);
       ASSERT_EQ(values, read) << bits << " bits, " << count << " values";
+    }
+  }
+}
+
+TYPED_TEST(PackedBlockTest, RangesOfEveryWidthComeBack) {
+  using T = TypeParam;
+  std::mt19937_64 gen{3};
+  constexpr size_t kRoom = 32 / sizeof(T);
+  for (unsigned bits = 0; bits <= 8 * sizeof(T); ++bits) {
+    for (const size_t count : {size_t{1}, size_t{129}, size_t{1024}}) {
+      const auto values = Values<T>(count, bits, T{0}, gen);
+      std::vector<byte_type> packed(bitpack::PackedBytes(count, bits) + 8);
+      bitpack::PackBlock<T>(values.data(), count, bits, T{0}, packed.data());
+      packed.resize(bitpack::PackedBytes(count, bits));
+      const tests::GuardedPart part{packed};
+      for (size_t i = 0; i != 40; ++i) {
+        const size_t first = gen() % count;
+        const size_t some = 1 + gen() % std::min<size_t>(count - first, 200);
+        std::vector<T> read(some + kRoom);
+        bitpack::UnpackRange<T>(part.Data(), count, bits, first, some,
+                                read.data());
+        read.resize(some);
+        ASSERT_TRUE(
+          std::equal(read.begin(), read.end(), values.begin() + first))
+          << bits << " bits, " << some << " of " << count << " from " << first;
+      }
     }
   }
 }

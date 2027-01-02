@@ -71,19 +71,42 @@ IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
 }
 
 size_t CountOnes(const byte_type* in, size_t bit, size_t count) noexcept {
-  size_t ones = 0;
-  size_t i = 0;
-  for (; i + 64 <= count; i += 64) {
-    ones += static_cast<size_t>(std::popcount(BitsAt(in, bit + i)));
+  const auto* const from = in + bit / 8;
+  const size_t skipped = bit % 8;
+  const size_t end = skipped + count;
+  const auto ones = [&](size_t word) IRS_FORCE_INLINE {
+    return ReadAs<uint64_t>(from + word * sizeof(uint64_t));
+  };
+  const uint64_t ahead = ones(0) & ((uint64_t{1} << skipped) - 1);
+  const uint64_t last = ones(end / 64) & ((uint64_t{1} << end % 64) - 1);
+  auto sum = static_cast<size_t>(std::popcount(last)) -
+             static_cast<size_t>(std::popcount(ahead));
+#pragma clang loop vectorize(disable) unroll(disable)
+  for (size_t word = 0; word != end / 64; ++word) {
+    sum += static_cast<size_t>(std::popcount(ones(word)));
   }
-  if (i != count) {
-    ones += static_cast<size_t>(
-      std::popcount(BitsAt(in, bit + i) << (64 - (count - i))));
-  }
-  return ones;
+  return sum;
 }
 
 inline constexpr size_t kRoom = 64;
+
+class BitSteps {
+ public:
+  static constexpr size_t kBits = 56;
+
+  BitSteps(const byte_type* in, size_t bit) noexcept
+    : _at{in + bit / 8}, _shift{static_cast<unsigned>(bit % 8)} {}
+
+  IRS_FORCE_INLINE uint64_t Next() noexcept {
+    const uint64_t word = ReadAs<uint64_t>(_at) >> _shift;
+    _at += kBits / 8;
+    return word;
+  }
+
+ private:
+  const byte_type* _at;
+  unsigned _shift;
+};
 
 struct Split {
   uint8_t* left;
@@ -142,9 +165,11 @@ IRS_TARGET_AVX512_VBMI2 void SplitPartWide(std::span<const uint8_t> part,
 }
 #endif
 
-struct Side {
-  const uint8_t* from;
-  size_t moves;
+struct Sides {
+  const uint8_t* left;
+  const uint8_t* right;
+  size_t left_moves;
+  size_t right_moves;
 };
 
 inline constexpr auto kMerges = [] {
@@ -160,23 +185,23 @@ inline constexpr auto kMerges = [] {
   return merges;
 }();
 
-void MergeSides(const byte_type* in, size_t bit, size_t count, Side left,
-                Side right, uint8_t* out) noexcept {
+void MergeSides(const byte_type* in, size_t bit, size_t count,
+                const Sides& from, uint8_t* out) noexcept {
+  auto [left, right, left_moves, right_moves] = from;
   for (size_t i = 0; i < count; i += 32) {
     auto word = static_cast<uint32_t>(BitsAt(in, bit + i));
 #pragma clang loop unroll(full)
     for (size_t step = 0; step != 4; ++step) {
       const size_t mask = word >> 8 * step & 0xFF;
       const auto ones = static_cast<size_t>(std::popcount(mask));
-      const simd::U64x2 sides{ReadAs<uint64_t>(left.from),
-                              ReadAs<uint64_t>(right.from)};
+      const simd::U64x2 sides{ReadAs<uint64_t>(left), ReadAs<uint64_t>(right)};
       const simd::U64x2 index{kMerges[mask], 0};
       const auto merged = std::bit_cast<simd::U64x2>(simd::Lookup16(
         std::bit_cast<simd::U8x16>(sides), std::bit_cast<simd::U8x16>(index)));
       const uint64_t eight = merged[0];
       std::memcpy(out + i + 8 * step, &eight, sizeof(eight));
-      left.from += (8 - ones) & left.moves;
-      right.from += ones & right.moves;
+      left += (8 - ones) & left_moves;
+      right += ones & right_moves;
     }
   }
 }
@@ -201,18 +226,20 @@ void BlendLeaves(const byte_type* in, size_t bit, size_t count, uint8_t left,
 
 #if defined(__x86_64__)
 IRS_TARGET_AVX512_VBMI2 void MergeSidesWide(const byte_type* in, size_t bit,
-                                            size_t count, Side left, Side right,
+                                            size_t count, const Sides& from,
                                             uint8_t* out) noexcept {
-  for (size_t i = 0; i < count; i += 64) {
-    const uint64_t word = BitsAt(in, bit + i);
-    const auto ones = static_cast<size_t>(std::popcount(word));
-    const auto lefts =
-      _mm512_maskz_expand_epi8(~word, simd::LoadApart(left.from));
+  auto [left, right, left_moves, right_moves] = from;
+  BitSteps steps{in, bit};
+  for (size_t i = 0; i < count; i += BitSteps::kBits) {
+    const uint64_t word = steps.Next();
+    const auto ones =
+      static_cast<size_t>(std::popcount(word << (64 - BitSteps::kBits)));
+    const auto lefts = _mm512_maskz_expand_epi8(~word, simd::LoadApart(left));
     const auto merged =
-      _mm512_mask_expand_epi8(lefts, word, simd::LoadApart(right.from));
+      _mm512_mask_expand_epi8(lefts, word, simd::LoadApart(right));
     _mm512_storeu_si512(out + i, merged);
-    left.from += (64 - ones) & left.moves;
-    right.from += ones & right.moves;
+    left += (BitSteps::kBits - ones) & left_moves;
+    right += ones & right_moves;
   }
 }
 
@@ -222,9 +249,10 @@ IRS_TARGET_AVX512_VBMI2 void BlendLeavesWide(const byte_type* in, size_t bit,
                                              uint8_t* out) noexcept {
   const auto lefts = _mm512_set1_epi8(static_cast<char>(left));
   const auto rights = _mm512_set1_epi8(static_cast<char>(right));
-  for (size_t i = 0; i < count; i += 64) {
-    _mm512_storeu_si512(
-      out + i, _mm512_mask_blend_epi8(BitsAt(in, bit + i), lefts, rights));
+  BitSteps steps{in, bit};
+  for (size_t i = 0; i < count; i += BitSteps::kBits) {
+    _mm512_storeu_si512(out + i,
+                        _mm512_mask_blend_epi8(steps.Next(), lefts, rights));
   }
 }
 #endif
@@ -389,11 +417,15 @@ size_t PivotTree::Unpack(const byte_type* in, size_t bit, size_t count,
     if (left >= kLeaf && right >= kLeaf) {
       blend(in, starts[i], counts[i], left - kLeaf, right - kLeaf, target);
     } else {
-      const auto side = [&](uint8_t child) {
-        return child >= kLeaf ? Side{kSame[child - kLeaf].data(), 0}
-                              : Side{made[child], ~size_t{0}};
+      const auto from = [&](uint8_t child) {
+        return child >= kLeaf ? kSame[child - kLeaf].data() : made[child];
       };
-      merge(in, starts[i], counts[i], side(left), side(right), target);
+      merge(in, starts[i], counts[i],
+            {.left = from(left),
+             .right = from(right),
+             .left_moves = left >= kLeaf ? 0 : ~size_t{0},
+             .right_moves = right >= kLeaf ? 0 : ~size_t{0}},
+            target);
     }
     made[i] = target;
     to += counts[i] + kRoom;

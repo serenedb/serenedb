@@ -214,22 +214,16 @@ void CodeBook::Pack(std::span<const uint16_t> codes, Buffer& out) const {
   out.resize(out.size() - sizeof(uint64_t));
 }
 
-void CodeBook::UnpackPlain(const byte_type* in, size_t first, size_t count,
-                           uint16_t* out) const noexcept {
-  duckdb::bitpacking::UnpackValues<uint16_t>(
-    PlainAt(in, first), static_cast<uint32_t>(first * _bits % 8), out, count,
-    _bits);
-}
-
-void CodeBook::Unpack(const byte_type* in, size_t count,
+void CodeBook::Unpack(const byte_type* in, size_t count, size_t wanted,
                       uint16_t* out) const noexcept {
+  SDB_ASSERT(wanted <= count);
   if (!_binned) {
-    UnpackPlain(in, 0, count, out);
+    duckdb::bitpacking::UnpackValues<uint16_t>(in, 0, out, wanted, _bits);
     return;
   }
   alignas(64) std::array<uint8_t, kCodeChunk + kLaneBytes> ids;
   const size_t bit = _tree.Unpack(in, 0, count, ids.data());
-  _table.Unpack(in, bit, count, count, ids.data(), out);
+  _table.Unpack(in, bit, count, wanted, ids.data(), out);
 }
 
 }  // namespace irs::encoding

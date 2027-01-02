@@ -155,6 +155,10 @@ IRS_FORCE_INLINE T StreamValue(const byte_type* in, unsigned bits,
 }
 
 template<typename T>
+void UnpackRange(const byte_type* in, size_t values, unsigned bits,
+                 size_t first, size_t count, T* out) noexcept;
+
+template<typename T>
 IRS_FORCE_INLINE T BlockValue(const byte_type* in, size_t values, unsigned bits,
                               size_t index) noexcept {
   SDB_ASSERT(index < values && values <= kBlockValues);

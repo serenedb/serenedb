@@ -141,6 +141,7 @@ constexpr ValueRange<U> RangeUpTo(U least, unsigned __int128 rise,
 }
 
 inline constexpr size_t kFewRows = kBlockRows / 8;
+inline constexpr size_t kNearRoom = 32;
 
 template<typename U>
 using KeepValues =
@@ -275,6 +276,20 @@ class NumberCursor {
     return room;
   }
 
+  const U* Near(size_t block, size_t first, size_t count, U* room) {
+    SDB_ASSERT(count <= kNearRoom);
+    if (block != _block) {
+      uint16_t rows[kFewRows];
+      for (size_t i = 0; i != count; ++i) {
+        rows[i] = static_cast<uint16_t>(first + i);
+      }
+      if (_numbers->ReadFew(block, {rows, count}, room)) {
+        return room;
+      }
+    }
+    return Block(block) + first;
+  }
+
   template<typename At, typename To>
   IRS_FORCE_INLINE void Pick(size_t block, size_t count, At at, To to) {
     if (block != _block && count <= kFewRows) {
@@ -300,7 +315,7 @@ class NumberCursor {
   static constexpr size_t kNone = ~size_t{0};
 
   struct alignas(64) Room {
-    U values[kBlockRows];
+    U values[kBlockRows + kNearRoom];
   };
 
   NumbersPtr<U> _numbers;

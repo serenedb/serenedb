@@ -45,6 +45,8 @@ class CodeBook {
 
   size_t Bins() const noexcept { return _bins; }
 
+  unsigned Bits() const noexcept { return _bits; }
+
   uint16_t FirstCode(size_t bin) const noexcept { return _lows[bin]; }
 
   uint8_t BinOf(uint16_t code) const noexcept;
@@ -55,15 +57,12 @@ class CodeBook {
 
   void Pack(std::span<const uint16_t> codes, Buffer& out) const;
 
-  void Unpack(const byte_type* in, size_t count, uint16_t* out) const noexcept;
-
-  const byte_type* PlainAt(const byte_type* in, size_t first) const noexcept {
-    SDB_ASSERT(!_binned);
-    return in + first * _bits / 8;
+  void Unpack(const byte_type* in, size_t count, uint16_t* out) const noexcept {
+    Unpack(in, count, count, out);
   }
 
-  void UnpackPlain(const byte_type* in, size_t first, size_t count,
-                   uint16_t* out) const noexcept;
+  void Unpack(const byte_type* in, size_t count, size_t wanted,
+              uint16_t* out) const noexcept;
 
  private:
   PivotTree _tree;

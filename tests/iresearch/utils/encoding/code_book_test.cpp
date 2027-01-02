@@ -127,16 +127,14 @@ TEST(CodeBookTest, CodesComeBackWholeAndByPick) {
           back.resize(count);
           ASSERT_EQ(codes, back)
             << pieces << " pieces, skew " << skew << (binned ? " binned" : "");
-          for (size_t first = 0; !read.Binned() && first < count;) {
-            const size_t some =
-              std::min<size_t>(count - first, 1 + gen() % 200);
-            std::vector<uint16_t> window(some + 64);
-            read.UnpackPlain(part.Data(), first, some, window.data());
-            window.resize(some);
-            ASSERT_TRUE(
-              std::equal(window.begin(), window.end(), codes.begin() + first))
-              << pieces << " pieces, " << some << " codes from " << first;
-            first += some;
+          for (size_t i = 0; i != 5; ++i) {
+            const size_t wanted = 1 + gen() % count;
+            std::vector<uint16_t> first(wanted + 64);
+            read.Unpack(part.Data(), count, wanted, first.data());
+            first.resize(wanted);
+            ASSERT_TRUE(std::equal(first.begin(), first.end(), codes.begin()))
+              << pieces << " pieces, the first " << wanted << " of " << count
+              << (binned ? " binned" : "");
           }
         }
       }

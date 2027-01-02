@@ -48,6 +48,45 @@ size_t ListPlaces(const byte_type* in, const SetShape& shape,
   return places;
 }
 
+size_t BehindGaps(const byte_type* in, size_t bit, size_t gaps) noexcept {
+  for (;; bit += 64) {
+    const uint64_t here = ~BitsAt(in, bit, 64);
+    const auto count = static_cast<size_t>(std::popcount(here));
+    if (gaps <= count) {
+      return bit + SelectInWord(here, gaps - 1) + 1;
+    }
+    gaps -= count;
+  }
+}
+
+RowSet::Window PlacesFrom(const byte_type* in, const SetShape& shape,
+                          size_t first) noexcept {
+  const unsigned low_bits = shape.low_bits;
+  const size_t highs = size_t{shape.places} * low_bits;
+  const size_t gaps = first >> low_bits;
+  size_t bit = gaps == 0 ? highs : BehindGaps(in, highs, gaps);
+  size_t place = bit - highs - gaps;
+  RowSet::Window window{0, place};
+  for (; place != shape.places; ++place, ++bit) {
+    uint64_t ahead = BitsAt(in, bit, 64);
+    for (; ahead == 0; ahead = BitsAt(in, bit, 64)) {
+      bit += 64;
+    }
+    bit += static_cast<size_t>(std::countr_zero(ahead));
+    const size_t row = (bit - highs - place) << low_bits |
+                       BitsAt(in, place * low_bits, low_bits);
+    if (row >= first + 64) {
+      break;
+    }
+    if (row < first) {
+      ++window.before;
+    } else {
+      window.members |= uint64_t{1} << (row - first);
+    }
+  }
+  return window;
+}
+
 constexpr size_t WordsOf(size_t rows) noexcept { return (rows + 63) / 64; }
 
 void FillMask(size_t rows, uint64_t* mask) noexcept {
@@ -248,48 +287,53 @@ size_t RowSet::List(size_t block, const Place& place,
   return ListMask(mask, WordsOf(size), rows);
 }
 
-size_t RowSet::Rank(size_t row) const noexcept {
-  const size_t block = row / kBlockRows;
-  if (block == BlocksOf(_rows)) {
-    return _size;
-  }
-  const auto place = Locate(block);
-  const size_t at = row % kBlockRows;
-  const auto shape = ShapeOf(place.count, RowsOf(block, _rows));
+RowSet::Window RowSet::From(size_t block, const Place& place,
+                            size_t first) const noexcept {
+  const size_t rows = RowsOf(block, _rows);
+  SDB_ASSERT(first < rows);
+  const uint64_t known =
+    ~uint64_t{0} >> (64 - std::min<size_t>(64, rows - first));
+  const auto shape = ShapeOf(place.count, rows);
   switch (shape.form) {
     case SetForm::None:
-      return place.before;
+      return {0, 0};
     case SetForm::All:
-      return place.before + at;
+      return {known, first};
     case SetForm::Bitmap: {
-      uint64_t mask[kMaskWords + 1] = {};
-      std::memcpy(mask, place.data, shape.bytes);
-      size_t rank = 0;
-      for (size_t w = 0; w != at / 64; ++w) {
-        rank += static_cast<size_t>(std::popcount(mask[w]));
+      const auto word = [&](size_t w) IRS_FORCE_INLINE {
+        return ReadAs<uint64_t>(place.data + w * sizeof(uint64_t));
+      };
+      const uint64_t below = (uint64_t{1} << first % 64) - 1;
+      auto before =
+        static_cast<size_t>(std::popcount(word(first / 64) & below));
+      for (size_t w = 0; w != first / 64; ++w) {
+        before += static_cast<size_t>(std::popcount(word(w)));
       }
-      const uint64_t below = (uint64_t{1} << at % 64) - 1;
-      return place.before + rank +
-             static_cast<size_t>(std::popcount(mask[at / 64] & below));
+      return {BitsAt(place.data, first, 64) & known, before};
     }
     case SetForm::Places: {
-      uint16_t places[kListRoom];
-      const size_t size = ListPlaces(place.data, shape, places);
-      size_t rank = 0;
-      for (size_t i = 0; i != size; ++i) {
-        rank += places[i] < at ? 1 : 0;
+      auto [members, before] = PlacesFrom(place.data, shape, first);
+      if (shape.inverted) {
+        members = ~members;
+        before = first - before;
       }
-      return place.before + (shape.inverted ? at - rank : rank);
+      return {members & known, before};
     }
   }
 }
 
+size_t RowSet::Rank(size_t row) const noexcept {
+  const size_t block = row / kBlockRows;
+  if (row == _rows) {
+    return _size;
+  }
+  const auto place = Locate(block);
+  return place.before + From(block, place, row % kBlockRows).before;
+}
+
 bool RowSet::Contains(size_t row) const noexcept {
   const size_t block = row / kBlockRows;
-  const auto place = Locate(block);
-  uint64_t mask[kMaskWords];
-  Mask(block, place, mask);
-  return (mask[row % kBlockRows / 64] >> row % 64 & 1) != 0;
+  return (From(block, Locate(block), row % kBlockRows).members & 1) != 0;
 }
 
 size_t RowSetBytes(std::span<const uint32_t> members, size_t rows) {

@@ -410,9 +410,6 @@ void PrefetchColumns(
   const ScanGlobalState& g, FetchLocalState& l,
   std::span<const irs::ScoreDoc> hits,
   std::span<const ScanGlobalState::TopKState::FetchUnit> units) {
-  if (!g.remote) {
-    return;
-  }
   l.EnsureHitBatcher(g);
   const auto& batcher = *l.hit_batcher;
   std::vector<duckdb::FileRange> extents;

@@ -143,7 +143,10 @@ class NodeRules:
                 create = f"auto result = transformer.Transform<{cpp_type}>({parsed});"
             elif not self.is_noise(part) and not (isinstance(part, OptionalNode) and self.is_noise(part.child)):
                 raise UnsupportedRule(f"part {index + 1} has a value, but no name, and there is no function")
-        return ["auto &list_pr = downCast<ListParseResult>(parse_result);", create, *lines, "return result;"]
+        parts = ["auto &list_pr = downCast<ListParseResult>(parse_result);"]
+        if not any("list_pr" in line for line in [create, *lines]):
+            parts = []
+        return [*parts, create, *lines, "return result;"]
 
     def fill_member(self, member, part, parsed):
         ast, is_optional = part.child, isinstance(part.child, OptionalNode)

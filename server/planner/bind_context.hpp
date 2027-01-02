@@ -33,7 +33,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/catalog/table_column.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/parsed_expression.hpp"
@@ -133,12 +133,13 @@ class BindContext {
                         std::vector<LogicalType>& result_types) const;
 
   Binding& AddBinding(std::unique_ptr<Binding> binding);
-  void AddTableFunction(TableIndex index, const Identifier& alias,
-                        const std::vector<Identifier>& names,
-                        const std::vector<LogicalType>& types,
-                        std::vector<ColumnIndex>& bound_column_ids,
-                        virtual_column_map_t virtual_columns,
-                        std::vector<column_t> row_id_columns = {});
+  std::unique_ptr<Binding> ReplaceByWritten(TableIndex target,
+                                            std::unique_ptr<Binding> rows);
+  void AddRowVersion(const Identifier& name, std::unique_ptr<Binding> row);
+  void KeepOnly(TableIndex index);
+  bool IsWritten(const SoughtColumn& column) const {
+    return written && written->NameOf(column);
+  }
   Binding& AddSubquery(TableIndex index, const Identifier& alias,
                        const std::vector<Identifier>& column_aliases,
                        BoundStatement& subquery);
@@ -169,9 +170,9 @@ class BindContext {
                                    const SoughtColumn& column);
   optional_ptr<Binding> GetBinding(TableIndex index);
   NearestTable FindNearest(const QualifiedNameView& table);
-  ErrorData NotFound(const QualifiedNameView& table) const;
-  ErrorData NotFound(const QualifiedNameView& table,
-                     const Identifier& column) const;
+  irs::pg::SqlErrorData NotFound(const QualifiedNameView& table) const;
+  irs::pg::SqlErrorData NotFound(const QualifiedNameView& table,
+                                 const Identifier& column) const;
 
   void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
   std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,
@@ -193,6 +194,16 @@ class BindContext {
                                      std::span<const Identifier> path);
   optional_ptr<Binding> FindInScopes(
     absl::FunctionRef<optional_ptr<Binding>(BindContext&)> find);
+  struct FoundTable {
+    Binding* table = nullptr;
+    bool is_only = true;
+  };
+
+  template<typename Matches>
+  FoundTable FindTable(const Matches& matches) const;
+  template<typename Matches>
+  optional_ptr<Binding> GetOnlyTable(const QualifiedNameView& table,
+                                     const Matches& matches) const;
   [[noreturn]] void ThrowAmbiguous(const QualifiedNameView& table) const;
   [[noreturn]] void ThrowAmbiguous(
     const Identifier& column,
@@ -201,6 +212,8 @@ class BindContext {
   Binder& binder;
   std::vector<std::unique_ptr<Binding>> bindings_list;
   std::vector<OutputItem> output;
+  std::vector<std::unique_ptr<Binding>> row_versions;
+  Binding* written = nullptr;
   InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier>
     using_columns;
   std::vector<std::unique_ptr<CTEBinding>> cte_bindings;

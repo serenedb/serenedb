@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -27,13 +29,6 @@ ShreddedVectorBuffer::ShreddedVectorBuffer(Vector& shredded_data_p,
   : VectorBuffer(VectorType::SHREDDED_VECTOR, VectorBufferType::SHREDDED_BUFFER,
                  count_p),
     shredded_data(std::make_unique<Vector>(Vector::Ref(shredded_data_p))) {}
-
-ShreddedVectorBuffer::~ShreddedVectorBuffer() = default;
-
-idx_t ShreddedVectorBuffer::GetDataSize(const LogicalType& type,
-                                        idx_t count) const {
-  return shredded_data->GetDataSize(count);
-}
 
 idx_t ShreddedVectorBuffer::GetAllocationSize() const {
   idx_t size = VectorBuffer::GetAllocationSize();
@@ -59,9 +54,9 @@ std::string ShreddedVectorBuffer::ToString(const LogicalType& type,
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
-  throw InternalException(
-    "ShreddedVectorBuffer::SetVectorType is not implemented and shouldn't be "
-    "reached");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("ShreddedVectorBuffer::SetVectorType is not "
+                          "implemented and shouldn't be reached"));
 }
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
@@ -79,14 +74,14 @@ bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
   Deserializer& deserializer, const LogicalType& type, idx_t count) {
   if (type.id() != LogicalTypeId::VARIANT) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "Shredded vectors can only be deserialized as VARIANT vectors");
   }
   auto shredded_type =
     deserializer.ReadProperty<LogicalType>(91, "shredded_type");
   if (shredded_type.id() != LogicalTypeId::STRUCT ||
       StructType::GetChildCount(shredded_type) != 2) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "Shredded vector data must be a struct with two children");
   }
   Vector shredded_data(shredded_type,

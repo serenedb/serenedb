@@ -30,6 +30,10 @@
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -46,19 +50,15 @@ FileSystem& RuntimeFileSystem::GetFileSystem() const {
   return *irs::Runtime::Get().Config().file_system;
 }
 
-bool RuntimeFileSystem::IsRemote(std::string_view path) {
-  return !path.starts_with(MemoryFileSystem::PREFIX) && Path::IsRemote(path);
-}
-
 void RuntimeFileSystem::ForgetRemoteFile(const std::string& path) {
-  if (IsRemote(path)) {
+  if (IsRemoteFile(path)) {
     irs::Runtime::Get().FileCache().ForgetFile(path);
   }
 }
 
 std::shared_ptr<InputFile> RuntimeFileSystem::OpenBlockFile(
   const std::string& path, optional_ptr<const WrittenFile> written) {
-  if (!IsRemote(path)) {
+  if (!IsRemoteFile(path)) {
     return OpenerFileSystem::OpenBlockFile(path, written);
   }
   auto& cache = irs::Runtime::Get().FileCache();
@@ -132,13 +132,15 @@ class RemoteFileWriter final : public FileWriter {
       try {
         SDB_IF_FAILURE("remote_write_cache_block") {
           if (appender->Size() > 0) {
-            throw OutOfMemoryException(
-              "Injected failure to get an external file cache block");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+              ERR_MSG("Injected failure to get an external file cache block",
+                      irs::pg::kOutOfMemoryAdvice));
           }
         }
         window = appender->Window();
         return window;
-      } catch (const OutOfMemoryException&) {
+      } catch (const irs::InsufficientResources&) {
         appender->Abandon();
         appender.reset();
       }
@@ -208,10 +210,7 @@ class RemoteFileWriter final : public FileWriter {
     } catch (std::exception&) {  // NOLINT
     }
     appender.reset();
-    try {
-      handle->AbortWrite();
-    } catch (std::exception&) {  // NOLINT
-    }
+    handle->AbortWriteQuietly();
     Finished();
   }
 
@@ -240,7 +239,7 @@ class RemoteFileWriter final : public FileWriter {
 
 std::unique_ptr<FileWriter> RuntimeFileSystem::OpenFileWriter(
   const std::string& path, optional_ptr<FileOpener> opener) {
-  if (!IsRemote(path)) {
+  if (!IsRemoteFile(path)) {
     return OpenerFileSystem::OpenFileWriter(path, opener);
   }
   auto handle = OpenFile(
@@ -315,7 +314,7 @@ bool RuntimeFileSystem::RemoveDirectoryExtended(
   optional_ptr<FileOpener> opener) {
   const auto removed =
     OpenerFileSystem::RemoveDirectoryExtended(directory, options, opener);
-  if (IsRemote(directory)) {
+  if (IsRemoteFile(directory)) {
     irs::Runtime::Get().FileCache().ForgetDirectory(directory);
   }
   return removed;
@@ -334,7 +333,5 @@ static FileSystem& ResolveLocalFileSystem(std::unique_ptr<FileSystem>& owned) {
 
 RuntimeLocalFileSystem::RuntimeLocalFileSystem()
   : local_fs(ResolveLocalFileSystem(owned_file_system)) {}
-
-FileSystem& RuntimeLocalFileSystem::GetFileSystem() const { return local_fs; }
 
 }  // namespace duckdb

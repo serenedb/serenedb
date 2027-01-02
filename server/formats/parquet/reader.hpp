@@ -24,6 +24,7 @@
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/io/cache/caching_file_system.hpp"
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -31,7 +32,6 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -57,7 +57,6 @@
 
 namespace duckdb_parquet {
 
-struct EncryptionAlgorithm;
 struct FileMetaData;
 struct RowGroup;
 struct SchemaElement;
@@ -73,7 +72,6 @@ namespace duckdb {
 class Allocator;
 class ClientContext;
 class BaseStatistics;
-class TableFilterSet;
 class ParquetEncryptionConfig;
 class ParquetReader;
 class DataChunk;
@@ -123,7 +121,6 @@ enum class RowGroupFilters : uint8_t {
 struct ParquetScanFilter {
   ParquetScanFilter(ClientContext& context, ProjectionIndex filter_idx,
                     TableFilter& filter);
-  ~ParquetScanFilter();
   ParquetScanFilter(ParquetScanFilter&&) = default;
 
   ProjectionIndex filter_idx;
@@ -200,7 +197,7 @@ struct ParquetPrefetchMetrics {
 
 struct ParquetReaderScanState {
  public:
-  ColumnReader& GetColumnReader(idx_t i);
+  ColumnReader& GetColumnReader(idx_t i) { return *column_readers[i]; }
   optional_ptr<ParquetScanFilter> GetScanFilter(idx_t column);
 
  public:
@@ -308,7 +305,6 @@ class ParquetReader : public BaseFileReader {
     std::shared_ptr<ParquetFileMetadataCache> metadata = nullptr,
     irs::containers::FlatHashMap<idx_t, ParquetReaderProjectionExpression>
       projection_expressions = {});
-  ~ParquetReader() override;
 
   mutable CachingFileSystem fs;
   Allocator& allocator;
@@ -361,8 +357,10 @@ class ParquetReader : public BaseFileReader {
   void InitializeScan(ClientContext& context, ParquetReaderScanState& state,
                       idx_t group_to_read) const;
 
-  idx_t NumRows() const;
-  idx_t NumRowGroups() const;
+  idx_t NumRows() const {
+    return NumericCast<idx_t>(GetFileMetadata()->num_rows);
+  }
+  idx_t NumRowGroups() const { return GetFileMetadata()->row_groups.size(); }
 
   const duckdb_parquet::FileMetaData* GetFileMetadata() const;
   ParquetIntervalBloomFilterVersion GetIntervalBloomFilterVersion() const {
@@ -372,7 +370,9 @@ class ParquetReader : public BaseFileReader {
   AllocatedData ReadEncrypted(ThriftFileTransport& transport,
                               CryptoMetaData& aad_crypto_metadata) const;
   uint32_t ReadData(ThriftFileTransport& transport, const data_ptr_t buffer,
-                    const uint32_t buffer_size) const;
+                    const uint32_t buffer_size) const {
+    return transport.read(buffer, buffer_size);
+  }
   uint32_t ReadDataEncrypted(ThriftFileTransport& transport,
                              const data_ptr_t buffer,
                              const uint32_t buffer_size,
@@ -389,7 +389,9 @@ class ParquetReader : public BaseFileReader {
     column_t virtual_column_id);
 
   LogicalType DeriveLogicalType(const SchemaElement& s_ele,
-                                ParquetColumnSchema& schema) const;
+                                ParquetColumnSchema& schema) const {
+    return DeriveLogicalType(s_ele, parquet_options, schema);
+  }
   static LogicalType DeriveLogicalType(const SchemaElement& s_ele,
                                        const ParquetOptions& options,
                                        ParquetColumnSchema& schema);
@@ -407,7 +409,6 @@ class ParquetReader : public BaseFileReader {
     std::vector<PartitionStatistics>& result,
     optional_ptr<ParquetColumnSchema> root_schema = nullptr,
     optional_ptr<ParquetOptions> parquet_options = nullptr);
-  static bool MetadataCacheEnabled(ClientContext& context);
   static std::shared_ptr<ParquetFileMetadataCache> GetMetadataCacheEntry(
     ClientContext& context, const OpenFileInfo& file);
 
@@ -431,10 +432,6 @@ class ParquetReader : public BaseFileReader {
     const ParquetColumnSchema& schema) const;
   const duckdb_parquet::RowGroup& GetGroup(ParquetReaderScanState& state);
   uint64_t GetGroupCompressedSize(ParquetReaderScanState& state);
-  idx_t GetGroupOffset(ParquetReaderScanState& state);
-  //! Group span is the distance between the min page offset and the max page
-  //! offset plus the max page compressed size
-  uint64_t GetGroupSpan(ParquetReaderScanState& state);
   void PrepareRowGroupBuffer(ClientContext& context,
                              ParquetReaderScanState& state, idx_t out_col_idx);
   //! What the statistics of a column in the row group being scanned say about
@@ -449,7 +446,7 @@ class ParquetReader : public BaseFileReader {
   //! Whole-group prefetch strategy.
   ParquetPrefetchStrategy WholeGroupPrefetch(
     ParquetReaderScanState& state, ThriftFileTransport& trans,
-    const duckdb_parquet::RowGroup& group, uint64_t total_row_group_span,
+    const duckdb_parquet::RowGroup& group, FileRange group_range,
     bool log_prefetch);
   //! Column-wise prefetch strategy.
   ParquetPrefetchStrategy ColumnWisePrefetch(

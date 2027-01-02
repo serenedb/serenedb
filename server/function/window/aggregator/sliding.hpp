@@ -22,7 +22,8 @@ class WindowSlidingAggregator : public WindowAggregator {
                            WindowAggregationMode mode);
 
   WindowSlidingAggregator(const BoundWindowExpression& wexpr,
-                          WindowSharedExpressions& shared);
+                          WindowSharedExpressions& shared)
+    : WindowAggregator(wexpr, shared) {}
 
   std::unique_ptr<GlobalSinkState> GetGlobalState(
     ClientContext& client, idx_t group_count,

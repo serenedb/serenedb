@@ -39,8 +39,6 @@
 
 namespace duckdb {
 
-RowGroupPruner::RowGroupPruner(ClientContext& context_p) : context(context_p) {}
-
 static std::shared_ptr<const Expression> LimitNodeExpression(
   const BoundLimitNode& node) {
   if (node.Type() == LimitNodeType::EXPRESSION_VALUE) {
@@ -67,9 +65,8 @@ static bool ReturnsEveryGroup(const LogicalOperator& op) {
     return false;
   }
   const auto& aggregate = downCast<LogicalAggregate>(op);
-  return GroupedAggregateData::CanLimitGroups(
-    aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-    !aggregate.grouping_functions.empty());
+  return aggregate.GroupsOnce() && GroupedAggregateData::CanLimitGroups(
+                                     aggregate.groups, aggregate.expressions);
 }
 
 static optional_idx GroupsOfRows(const LogicalOperator& op,
@@ -647,9 +644,6 @@ RowGroupPruner::CreateRowGroupReordererOptions(
           offset_puning_result.leading_null_group_offset > 0) {
         // We can prune row groups and/or reduce the offset by consuming
         // definite NULL-only groups
-        if (!logical_limit.unpruned_offset.IsValid()) {
-          logical_limit.unpruned_offset = row_offset;
-        }
         logical_limit.offset_val = BoundLimitNode::ConstantValue(
           NumericCast<int64_t>(offset_puning_result.offset_remainder));
 

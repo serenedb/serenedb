@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+CREATE TABLE numbered AS SELECT i, 'key' || i AS k, 'a value that is not inlined ' || i AS v FROM range(60000) t(i);
+
+statement ok
+CREATE TABLE started AS SELECT clock_timestamp() AS at;
+
+statement ok
+SET statement_timeout = '500ms';
+
+statement error
+SELECT count(o) FROM (SELECT json_object_agg(k, v) OVER (ORDER BY i ROWS BETWEEN 30000 PRECEDING AND CURRENT ROW) AS o FROM numbered) w;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement error
+SELECT count(o) FROM (SELECT array_agg(v ORDER BY k) OVER (ORDER BY i ROWS BETWEEN 30000 PRECEDING AND CURRENT ROW) AS o FROM numbered) w;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement error
+SELECT count(o) FROM (SELECT string_agg(DISTINCT v, ',') OVER (ORDER BY i ROWS BETWEEN 30000 PRECEDING AND CURRENT ROW) AS o FROM numbered) w;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout;
+
+query
+SELECT clock_timestamp() - at < INTERVAL '10 seconds' * ${SDB_SLOWDOWN} AS in_time FROM started;
+----
+in_time
+t
+
+statement ok
+DROP TABLE started;
+
+statement ok
+DROP TABLE numbered;

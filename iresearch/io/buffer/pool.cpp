@@ -38,8 +38,10 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -291,12 +293,9 @@ void BufferPool::CountEviction(const BlockMemory& memory) {
 }
 
 void BufferPool::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
-  throw InternalException(
-    "Released %llu evicted bytes, but only %llu were evicted", size, evicted);
-}
-
-idx_t BufferPool::GetEvictions(MemoryTag tag) const {
-  return evictions_per_tag[uint8_t(tag)].load(std::memory_order_relaxed);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Released ", size, " evicted bytes, but only ",
+                          evicted, " were evicted"));
 }
 
 EvictionQueue& BufferPool::GetEvictionQueueForBlockMemory(
@@ -333,9 +332,11 @@ void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
     failure = Reclaim(charge);
   }
   if (failure) {
-    throw OutOfMemoryException("failed to allocate data of size %s (%s)",
-                               StringUtil::BytesToHumanReadableString(bytes),
-                               failure.full->Usage());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("failed to allocate data of size ",
+              StringUtil::BytesToHumanReadableString(bytes), " (",
+              failure.full->Usage(), ")", irs::pg::kOutOfMemoryAdvice));
   }
 }
 
@@ -357,18 +358,22 @@ idx_t BufferPool::GetTagMemory(MemoryTag tag) const noexcept {
 }
 
 SharedBudget::Failure BufferPool::Reclaim(
-  TryChargeFunction charge, const GlobalObjectCache::Handle& requester,
-  bool may_spill) {
+  TryChargeFunction charge, const GlobalObjectCache::Handle& requester) {
   return EvictUntil(charge, [&](auto failure, EvictionGenerations seen) {
     FlushOnBulkDeallocation();
+    const auto fail = [&] [[noreturn]] (const irs::SqlException& error) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+        ERR_MSG("failed to free ",
+                StringUtil::BytesToHumanReadableString(failure.missing),
+                " of memory: ", error.Message(), irs::pg::kOutOfMemoryAdvice));
+    };
     try {
-      return EvictAny(QueryContext(), failure, seen, requester, 0, nullptr,
-                      may_spill);
-    } catch (const IOException& e) {
-      throw OutOfMemoryException(
-        "failed to free %s of memory: %s",
-        StringUtil::BytesToHumanReadableString(failure.missing),
-        ErrorData(e).RawMessage());
+      return EvictAny(QueryContext(), failure, seen, requester);
+    } catch (const irs::SqlError& error) {
+      fail(error);
+    } catch (const irs::DiskFull& error) {
+      fail(error);
     }
   });
 }
@@ -390,18 +395,6 @@ SharedBudget::Failure BufferPool::EvictUntil(
       return charge();
     }
   }
-}
-
-idx_t BufferPool::GetUsedMemory(bool flush) const {
-  return flush ? root.Used() : root.Estimate();
-}
-
-idx_t BufferPool::GetMaxMemory() const { return root.Limit(); }
-
-idx_t BufferPool::GetOperatorMemoryLimit() const { return GetMaxMemory(); }
-
-TemporaryMemoryManager& BufferPool::GetTemporaryMemoryManager() {
-  return *temporary_memory_manager;
 }
 
 std::expected<BufferPoolReservation, SharedBudget::Failure>
@@ -439,10 +432,6 @@ BufferPool::EvictionProgress::Scope::~Scope() {
   progress.state.notify_all();
 }
 
-uint64_t BufferPool::EvictionProgress::Generation() const {
-  return state.load(std::memory_order_acquire) / kGeneration;
-}
-
 bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
   while (true) {
     const auto now = state.load(std::memory_order_acquire);
@@ -459,9 +448,9 @@ bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
 bool BufferPool::EvictAny(QueryContext context, SharedBudget::Failure failure,
                           EvictionGenerations seen,
                           const GlobalObjectCache::Handle& requester,
-                          idx_t reuse_size, std::unique_ptr<FileBuffer>* buffer,
-                          bool may_spill) {
-  EvictionRequest request{context, reuse_size, buffer, may_spill, {}};
+                          idx_t reuse_size,
+                          std::unique_ptr<FileBuffer>* buffer) {
+  EvictionRequest request{context, reuse_size, buffer, {}};
   if (TryEvict(request, failure, seen, requester)) {
     return true;
   }
@@ -477,14 +466,10 @@ bool BufferPool::TryEvict(EvictionRequest& request,
                           const GlobalObjectCache::Handle& requester) {
   const auto bytes = failure.missing;
   request.owner = failure.full == &root ? nullptr : failure.full;
+  request.payer = failure.payer == &root ? nullptr : failure.payer;
   request.busy = false;
-  if (EvictQueues(request, bytes, requester)) {
-    return true;
-  }
-  if (!request.may_spill) {
-    return false;
-  }
-  if ((!request.owner || request.busy) && block_progress.Await(seen.blocks)) {
+  if (EvictQueues(request, bytes) ||
+      ((!request.owner || request.busy) && block_progress.Await(seen.blocks))) {
     return true;
   }
   return !request.owner &&
@@ -497,24 +482,24 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
     SharedCounter::kSlots * SharedCounter::kBatch;
   static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
   const auto client = context.GetClientContext();
-  const std::array<const SharedBudget*, 2> budgets{
-    client ? &client->memory->budget : &root, &root};
+  auto* const payer = client ? &client->memory->budget : &root;
+  const std::array<const SharedBudget*, 2> budgets{payer, &root};
   if (absl::c_all_of(budgets, [&](const SharedBudget* budget) {
         return budget->Estimate() + UNCOUNTED + bytes <= budget->Limit();
       })) {
     return 0;
   }
-  const auto fits = [&]() -> SharedBudget::Failure {
+  const auto fits = [&] -> SharedBudget::Failure {
     for (const auto* budget : budgets) {
       const auto wanted = budget->Used() + bytes;
       const auto limit = budget->Limit();
       if (wanted > limit) {
-        return {budget, wanted - limit};
+        return {budget, wanted - limit, payer};
       }
     }
     return {};
   };
-  EvictionRequest request{context, 0, nullptr, true, {}};
+  EvictionRequest request{context, 0, nullptr, {}};
   const auto failure = EvictUntil(
     fits, [&](SharedBudget::Failure step, const EvictionGenerations seen) {
       step.missing = std::min(step.missing, BYTES_AT_ONCE);
@@ -523,8 +508,7 @@ idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
   return failure.missing;
 }
 
-idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes,
-                              const GlobalObjectCache::Handle& requester) {
+idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {
   auto& remote_files = *queues[kRemoteFiles.first];
   const auto remote_floor = request.owner ? 0 : GetExternalFileCacheMinMemory();
   const std::span all{queues};
@@ -532,12 +516,11 @@ idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes,
   for (auto& queue :
        request.owner ? all.subspan(kManagedBuffers.first, kManagedBuffers.count)
                      : all) {
-    if (!request.owner && queue == queues[kManagedBuffers.first]) {
+    if (request.payer && !request.owner &&
+        queue == queues[kManagedBuffers.first]) {
       freed += GlobalObjectCache::Get().EvictDecodedData(
-        bytes - freed,
-        request.may_spill ? GetMaxMemory() / CACHE_MIN_MEMORY_DIVISOR : 0,
-        requester);
-      if (freed >= bytes || !request.may_spill) {
+        bytes - freed, irs::Runtime::Get().Objects(), *request.payer);
+      if (freed >= bytes) {
         return freed;
       }
     }
@@ -571,13 +554,17 @@ idx_t BufferPool::EvictQueue(EvictionRequest& request, EvictionQueue& queue,
     }
     const auto size = victim->GetMemoryUsage();
     std::unique_ptr<FileBuffer> unloaded;
-    try {
-      unloaded = victim->UnloadAndTakeBlock(lock, request.context);
-    } catch (const OutOfMemoryException&) {
+    const auto postpone = [&] {
       if (!request.spill_error) {
         request.spill_error = std::current_exception();
       }
-      continue;
+    };
+    try {
+      unloaded = victim->UnloadAndTakeBlock(lock, request.context);
+    } catch (const irs::OutOfMemory&) {
+      postpone();
+    } catch (const irs::ConfigurationLimitExceeded&) {
+      postpone();
     }
     if (!unloaded) {
       continue;
@@ -603,36 +590,25 @@ void BufferPool::SetLimit(idx_t limit, const char* exception_postscript) {
 }
 
 void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
-  const auto charge = [&]() -> SharedBudget::Failure {
+  const auto charge = [&] -> SharedBudget::Failure {
     const auto missing = root.TrySetLimit(limit);
     return {missing ? &root : nullptr, missing};
   };
   if (Reclaim(charge)) {
-    throw OutOfMemoryException(
-      "Failed to change memory limit to %lld: could not free up enough memory "
-      "for the new limit%s",
-      limit, exception_postscript);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("Failed to change memory limit to ", limit,
+              ": could not free up enough memory for the new limit",
+              exception_postscript, irs::pg::kOutOfMemoryAdvice));
   }
   GlobalObjectCache::Get().FollowMemoryLimit(limit);
-}
-
-void BufferPool::SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold) {
-  allocator_bulk_deallocation_flush_threshold = threshold;
-}
-
-idx_t BufferPool::GetAllocatorBulkDeallocationFlushThreshold() const {
-  return allocator_bulk_deallocation_flush_threshold;
-}
-
-void BufferPool::SetExternalFileCacheMinMemory(idx_t size) {
-  external_file_cache_min_memory = size;
 }
 
 idx_t BufferPool::GetExternalFileCacheMinMemory() const {
   const auto size =
     external_file_cache_min_memory.load(std::memory_order_relaxed);
   if (size == DConstants::INVALID_INDEX) {
-    return GetMaxMemory() / CACHE_MIN_MEMORY_DIVISOR;
+    return GetMaxMemory() / EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR;
   }
   return size;
 }
@@ -641,10 +617,6 @@ idx_t BufferPool::GetBulkDeallocationFlushThreshold() const {
   // freed memory that the allocator still holds must stay a small fraction of
   // the memory limit
   return GetMaxMemory() / BULK_DEALLOCATION_FLUSH_DIVISOR;
-}
-
-void BufferPool::FlushAllocator(const optional_idx extra_memory) {
-  block_allocator.FlushAll(extra_memory);
 }
 
 void BufferPool::FlushOnBulkDeallocation() {

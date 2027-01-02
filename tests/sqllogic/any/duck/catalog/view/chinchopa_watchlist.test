@@ -1,0 +1,71 @@
+statement ok
+CREATE TABLE chinchopa_squad (hero TEXT, reports INTEGER);
+
+statement count 2
+INSERT INTO chinchopa_squad VALUES ('Pudge', 4), ('Riki', 1);
+
+statement ok
+CREATE VIEW watchlist AS
+SELECT hero, reports FROM query_table('chinchopa_squad') WHERE reports > 1;
+
+statement ok
+CREATE VIEW roster_objects AS
+SELECT relname FROM query_table('pg_catalog.pg_class')
+WHERE relname IN ('chinchopa_squad', 'chinchopa_bench', 'watchlist');
+
+query
+SELECT relname FROM roster_objects ORDER BY relname;
+----
+relname
+chinchopa_squad
+watchlist
+
+query
+SELECT * FROM watchlist;
+----
+hero	reports
+Pudge	4
+
+onlyif serenedb
+statement ok
+ALTER TABLE chinchopa_squad RENAME TO chinchopa_bench;
+
+onlyif serenedb
+query
+SELECT relname FROM roster_objects ORDER BY relname;
+----
+relname
+chinchopa_bench
+watchlist
+
+onlyif serenedb
+query
+SELECT * FROM watchlist;
+----
+hero	reports
+Pudge	4
+
+onlyif serenedb
+statement ok
+SET VARIABLE rewatch = (SELECT pg_get_viewdef('watchlist'::regclass));
+
+onlyif serenedb
+query
+SELECT * FROM query(getvariable('rewatch'));
+----
+hero	reports
+Pudge	4
+
+statement ok
+DROP VIEW roster_objects;
+
+statement ok
+DROP VIEW watchlist;
+
+onlyif serenedb
+statement ok
+DROP TABLE chinchopa_bench;
+
+onlyif duckdb
+statement ok
+DROP TABLE chinchopa_squad;

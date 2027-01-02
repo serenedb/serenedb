@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
+import psycopg
 import pytest
 from iceberg_catalog import Catalog, query, rows
 from shell_harness import TEST_RESOURCES, shell  # noqa: F401
@@ -27,6 +29,35 @@ def test_merged_manifests_keep_their_equality_deletes(shell, tmp_path):
         assert rows(result) == [
             "4,d,2025-01-04", "5,e,2025-01-05", "DATA,2,2", "EQUALITY_DELETES,4,4",
             "4,d,2025-01-04", "5,e,2025-01-05", "7,g,2025-01-07", "DATA,2,3", "EQUALITY_DELETES,1,4"]
+
+
+@pytest.mark.parametrize("statements", [
+    ("INSERT INTO lake.db.events VALUES (7, 'g')",),
+    ("BEGIN", "INSERT INTO lake.db.events VALUES (7, 'g')", "COMMIT"),
+], ids=["insert", "commit"])
+def test_a_canceled_commit_keeps_the_files_of_its_snapshot(own_server, tmp_path, statements):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    ended = threading.Event()
+    with Catalog(tmp_path) as catalog, psycopg.connect(own_server.dsn(), autocommit=True) as conn:
+        catalog.metadata |= {"snapshots": [], "refs": {}, "last-sequence-number": 0}
+        del catalog.metadata["current-snapshot-id"]
+
+        def cancel() -> None:
+            conn.cancel()
+            assert ended.wait(60)
+
+        catalog.on_commit = cancel
+        conn.execute(f"ATTACH '' AS lake (TYPE iceberg, URI 'http://127.0.0.1:{catalog.server.server_port}', "
+                     "AUTHORIZATION_TYPE 'none')")
+        for statement in statements[:-1]:
+            conn.execute(statement)
+        try:
+            with pytest.raises(psycopg.errors.TransactionResolutionUnknown, match="did not confirm the commit"):
+                conn.execute(statements[-1])
+        finally:
+            ended.set()
+        assert conn.execute("SELECT id, kind FROM lake.db.events").fetchall() == [(7, "g")]
 
 
 def files_with_a_manifest_each(directory, partition, partition_ids, file_sequence_number):
@@ -78,3 +109,20 @@ def test_merged_manifests_keep_what_the_other_engine_left_out(
                        "FROM read_avro(getvariable('merged')) ORDER BY ALL")
         assert rows(result) == ["1,k1", "2,k2", "DATA,2,2", unknown, "1,k1", "2,k2", "3,k3", "DATA,2,3", unknown,
                                 f"1,{merged}", f"2,{merged}"]
+
+
+def test_a_total_that_the_other_engine_got_wrong_is_left_out(shell, tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    with Catalog(tmp_path) as catalog:
+        catalog.metadata["partition-specs"][0]["fields"] = [
+            {"source-id": 1, "field-id": 1001, "name": "id", "transform": "identity"}]
+        snapshot = catalog.metadata["snapshots"][0]
+        snapshot["manifest-list"] = f"{tmp_path}/metadata/list.avro"
+        snapshot["summary"] |= {"total-data-files": "2", "total-records": "1", "total-files-size": "1"}
+        result = query(shell, catalog, *files_with_a_manifest_each(tmp_path, "{{id: {i}::BIGINT}}", "id: 1001", 1),
+                       "TRUNCATE lake.db.events", "SELECT count(*) FROM lake.db.events")
+        assert rows(result) == ["0"]
+        assert catalog.metadata["snapshots"][-1]["summary"] == {
+            "operation": "delete", "total-data-files": "0", "deleted-data-files": "2", "deleted-records": "2",
+            "removed-files-size": "2000"}

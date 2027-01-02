@@ -19,46 +19,51 @@
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/scan/column_data_scan.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/row_id_handling.hpp"
+#include "server/planner/operator/write.hpp"
 
 namespace duckdb {
 
-#ifdef D_ASSERT_IS_ENABLED
-static bool ContainsRecursiveCTE(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsRecursiveCTE(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-#endif
-
 struct SubtreeShape {
   bool has_side_effects = false;
+  bool shares_rows = false;
   bool contains_recursive_cte = false;
 };
+
+static bool SharesRows(const LogicalOperator& op) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_INSERT:
+    case LogicalOperatorType::LOGICAL_UPDATE:
+    case LogicalOperatorType::LOGICAL_DELETE:
+    case LogicalOperatorType::LOGICAL_MERGE_INTO:
+      return static_cast<const LogicalWrite&>(op).row_id_handling ==
+             RowIdHandling::KEEP_FIRST_OF_STATEMENT;
+    default:
+      return false;
+  }
+}
 
 template<typename SHAPES>
 static SubtreeShape GetSubtreeShape(const LogicalOperator& op, SHAPES& shapes) {
   SubtreeShape result;
   result.has_side_effects = op.HasOwnSideEffects();
+  result.shares_rows = SharesRows(op);
   result.contains_recursive_cte =
     op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
-  bool first_child_has_side_effects = false;
+  SubtreeShape first_child;
   for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
     auto child_shape = GetSubtreeShape(*op.children[child_idx], shapes);
     if (child_idx == 0) {
-      first_child_has_side_effects = child_shape.has_side_effects;
+      first_child = child_shape;
     }
     result.has_side_effects |= child_shape.has_side_effects;
+    result.shares_rows |= child_shape.shares_rows;
     result.contains_recursive_cte |= child_shape.contains_recursive_cte;
   }
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
     shapes[downCast<LogicalMaterializedCTE>(op).table_index] = {
-      first_child_has_side_effects, result.contains_recursive_cte};
+      first_child.has_side_effects, first_child.shares_rows,
+      result.contains_recursive_cte};
   }
   return result;
 }
@@ -75,11 +80,14 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
   D_ASSERT_V(shape->second.definition_has_side_effects ==
              op.children[0]->HasSideEffects());
   D_ASSERT_V(shape->second.contains_recursive_cte ==
-             (ContainsRecursiveCTE(*op.children[0]) ||
-              ContainsRecursiveCTE(*op.children[1])));
+             (LogicalOperatorVisitor::Contains(
+                *op.children[0], LogicalOperatorType::LOGICAL_RECURSIVE_CTE) ||
+              LogicalOperatorVisitor::Contains(
+                *op.children[1], LogicalOperatorType::LOGICAL_RECURSIVE_CTE)));
   auto cte_body_has_side_effects = shape->second.definition_has_side_effects;
-  auto use_exchange =
-    planning_recursive_cte_depth == 0 && !shape->second.contains_recursive_cte;
+  auto use_exchange = planning_recursive_cte_depth == 0 &&
+                      !shape->second.contains_recursive_cte &&
+                      !shape->second.definition_shares_rows;
 
   // Create the working_table that the PhysicalCTE will use for evaluation.
   auto working_table =
@@ -117,15 +125,15 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(
   auto& cte = Make<PhysicalCTE>(op.ctename, op.table_index, right.types, left,
                                 right, op.estimated_cardinality);
   auto& cast_cte = downCast<PhysicalCTE>(cte);
-  cast_cte.working_table = working_table;
-  cast_cte.exchange = exchange;
+  cast_cte.working_table = std::move(working_table);
+  cast_cte.exchange = std::move(exchange);
   cast_cte.cte_scans = materialized_ctes[op.table_index];
   cast_cte.cte_body_has_side_effects = cte_body_has_side_effects;
   cast_cte.order = source_order;
   cast_cte.use_batch_index = use_batch_index;
   cast_cte.parallel = !preserve_cte_order || use_batch_index;
   if (source_order == OrderPreservationType::INSERTION_ORDER) {
-    insertion_ordered_ctes.push_back(cast_cte);
+    insertion_ordered_ctes.emplace_back(cast_cte);
   }
   return cte;
 }

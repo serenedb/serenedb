@@ -18,6 +18,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -39,6 +40,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/operator.hpp"
+#include "server/planner/filter/compile_zonemap.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
@@ -99,7 +101,9 @@ std::unique_ptr<ValueComparator> GetComparator(const Identifier& fun_name,
                                                const LogicalType& type) {
   if (type == LogicalType::VARCHAR) {
     return GetComparator<StringStats>(fun_name);
-  } else if (type.IsNumeric() || type.IsTemporal()) {
+  } else if (type.id() != LogicalTypeId::INTERVAL &&
+             BaseStatistics::GetStatsType(type) ==
+               StatisticsType::NUMERIC_STATS) {
     return GetComparator<NumericStats>(fun_name);
   }
   return nullptr;
@@ -288,20 +292,6 @@ std::optional<Value> TryGetCountOrSum(
                     : Value::HUGEINT(sum).WithType(result_type);
 }
 
-bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
-                                 idx_t group_idx) {
-  if (aggr.grouping_sets.empty()) {
-    return false;
-  }
-  const auto projection_idx = ProjectionIndex(group_idx);
-  for (const auto& grouping_set : aggr.grouping_sets) {
-    if (grouping_set.find(projection_idx) == grouping_set.end()) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool ReturnsInputValue(const BoundAggregateExpression& aggregate) {
   return aggregate.Function().GetStatisticsCallback() ==
            AggregateFunction::PropagateInputValueStats &&
@@ -459,7 +449,7 @@ void StatisticsPropagator::TryExecuteAggregates(
   if (get.table_filters.HasFilters()) {
     struct ColumnFilter {
       StorageIndex column;
-      const ExpressionFilter& filter;
+      std::unique_ptr<ZonemapChecker> checker;
     };
     std::vector<ColumnFilter> filters;
     filters.reserve(get.table_filters.FilterCount());
@@ -471,8 +461,10 @@ void StatisticsPropagator::TryExecuteAggregates(
       }
       filters.emplace_back(
         std::move(column),
-        ExpressionFilter::GetExpressionFilter(
-          entry.Filter(), "AggregateStats::CheckPartitionFilters"));
+        CompileZonemapChecker(
+          *ExpressionFilter::GetExpressionFilter(
+             entry.Filter(), "AggregateStats::CheckPartitionFilters")
+             .expr));
     }
     std::vector<PartitionStatistics> precomputed_partition_stats;
     for (idx_t partition_idx = 0; partition_idx < partition_stats.size();
@@ -482,7 +474,7 @@ void StatisticsPropagator::TryExecuteAggregates(
         return;
       }
       auto filter_result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
-      for (const auto& [column, filter] : filters) {
+      for (const auto& [column, checker] : filters) {
         auto& row_group = *stats.partition_row_group;
         const auto column_stats =
           row_group.MinMaxIsExact(column)
@@ -494,7 +486,7 @@ void StatisticsPropagator::TryExecuteAggregates(
           filter_result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
           continue;
         }
-        auto col_filter_result = filter.CheckStatistics(context, *column_stats);
+        auto col_filter_result = checker->Check(*column_stats, context);
         if (col_filter_result == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
           // all data in this partition is filtered out, remove this partition
           // entirely
@@ -592,7 +584,7 @@ void StatisticsPropagator::TryExecuteAggregates(
     // Partial precomputation: some partitions need scanning
     // Insert a LogicalProjection above the aggregate that combines pre-computed
     // constants with scan results
-    if (!get.function.set_partitions_to_scan) {
+    if (!get.function.set_partitions_to_scan || optimizer.BecomesSQL()) {
       // scan does not support partition filtering - or cannot promise that the
       // partitions it scans at execution are those it listed here, so that a
       // skipped partition would be scanned (and counted) again
@@ -628,9 +620,8 @@ void StatisticsPropagator::TryExecuteAggregates(
           fun_name == "min" ? "least" : "greatest", pre_val_expr->Copy(),
           std::move(agg_col_ref));
         auto coalesce = std::make_unique<BoundOperatorExpression>(
-          ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
-        coalesce->GetChildrenMutable().push_back(std::move(merged));
-        coalesce->GetChildrenMutable().push_back(pre_val_expr->Copy());
+          ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType(),
+          std::move(merged), pre_val_expr->Copy());
         coalesce->SetAlias(aggr.expressions[i]->GetAlias());
         proj_expressions.push_back(std::move(coalesce));
       }
@@ -642,8 +633,7 @@ void StatisticsPropagator::TryExecuteAggregates(
 
     // Create LogicalProjection above the aggregate
     auto projection = std::make_unique<LogicalProjection>(
-      proj_index, std::move(proj_expressions));
-    projection->children.push_back(std::move(node_ptr));
+      proj_index, std::move(proj_expressions), std::move(node_ptr));
 
     ColumnBindingReplacer replacer;
     for (idx_t i = 0; i < aggr.expressions.size(); i++) {
@@ -681,6 +671,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalAggregate& aggr, std::unique_ptr<LogicalOperator>& node_ptr) {
   // first propagate statistics in the child node
   node_stats = PropagateStatistics(aggr.children[0]);
+  if (node_stats && node_stats->has_max_cardinality) {
+    aggr.max_input_rows = node_stats->max_cardinality;
+  }
 
   // handle the groups: simply propagate statistics and assign the stats to the
   // group binding
@@ -690,14 +683,14 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
   for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
     auto stats = PropagateExpression(aggr.groups[group_idx]);
-    if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
-      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
     if (is_final) {
       aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
     }
     if (!stats) {
       continue;
+    }
+    if (aggr.LeavesOut(ProjectionIndex(group_idx))) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
     }
     ColumnBinding group_binding(aggr.group_index, ProjectionIndex(group_idx));
     statistics_map[group_binding] = std::move(stats);
@@ -708,6 +701,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     !aggr.groups.empty() &&
     absl::c_none_of(aggr.grouping_sets,
                     [](const GroupingSet& set) { return set.empty(); });
+  const bool reads_no_rows =
+    aggr.groups.empty() &&
+    aggr.children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT;
   for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size();
        aggregate_idx++) {
     auto& expr = aggr.expressions[aggregate_idx];
@@ -715,6 +711,12 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     auto stats = PropagateExpression(expr);
     if (!stats) {
       continue;
+    }
+    if (reads_no_rows &&
+        expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
+        ReturnsInputValue(downCast<BoundAggregateExpression>(*expr))) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+      stats->Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
     }
     if (groups_have_rows &&
         expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
@@ -738,39 +740,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     ColumnBinding aggregate_binding(aggr.aggregate_index,
                                     ProjectionIndex(aggregate_idx));
     statistics_map[aggregate_binding] = std::move(stats);
-  }
-
-  // check whether all inputs to the aggregate functions are valid
-  TupleDataValidityType distinct_validity =
-    TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
-  for (const auto& aggr_ref : aggr.expressions) {
-    if (distinct_validity == TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
-      break;
-    }
-    if (aggr_ref->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
-      // Bail if it's not a bound aggregate
-      distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-      break;
-    }
-    auto& aggr_expr = downCast<BoundAggregateExpression>(*aggr_ref);
-    for (const auto& child : aggr_expr.GetChildren()) {
-      if (child->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-        // Bail if bound aggregate child is not a colref
-        distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-        break;
-      }
-      const auto& col_ref = downCast<BoundColumnRefExpression>(*child);
-      auto it = statistics_map.find(col_ref.Binding());
-      if (it == statistics_map.end() || !it->second ||
-          it->second->CanHaveNull()) {
-        // Bail if no stats or if there can be a NULL
-        distinct_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES;
-        break;
-      }
-    }
-  }
-  if (is_final) {
-    aggr.distinct_validity = distinct_validity;
   }
 
   const auto is_ungrouped = aggr.groups.empty();

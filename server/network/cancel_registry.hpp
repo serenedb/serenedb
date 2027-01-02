@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/synchronization/mutex.h>
 
@@ -27,6 +28,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -51,6 +53,9 @@ class TransportBase {
 
 class CancelToken final {
  public:
+  static constexpr size_t kShortSecret = 4;
+  static constexpr size_t kLongSecret = 32;
+
   CancelToken() = default;
   explicit CancelToken(std::weak_ptr<TransportBase> client)
     : _client{std::move(client)}, _has_client{true} {}
@@ -105,6 +110,24 @@ class CancelToken final {
     return _role.load(std::memory_order_relaxed);
   }
 
+  void SetSecret(std::span<const uint8_t, kShortSecret> secret) {
+    absl::c_copy(secret, _secret.begin());
+  }
+  std::span<const uint8_t> Reveal(size_t size) {
+    const std::span secret{_secret};
+    if (size > kShortSecret &&
+        !irs::pg::RandomBytes(secret.first(size).subspan(kShortSecret))) {
+      return {};
+    }
+    _revealed.store(size, std::memory_order_release);
+    return secret.first(size);
+  }
+  bool IsSecret(std::span<const uint8_t> secret) const {
+    const auto size = _revealed.load(std::memory_order_acquire);
+    return size != 0 &&
+           irs::pg::ConstantTimeEqual(std::span{_secret}.first(size), secret);
+  }
+
  private:
   absl::Mutex _mutex;
   std::weak_ptr<TransportBase> _client ABSL_GUARDED_BY(_mutex);
@@ -112,39 +135,34 @@ class CancelToken final {
   bool _terminated ABSL_GUARDED_BY(_mutex) = false;
   const bool _has_client = false;
   std::atomic<catalog::Oid> _role = 0;
+  std::array<uint8_t, kLongSecret> _secret{};
+  std::atomic<size_t> _revealed = 0;
 };
 
-// Maps the pid of a session to its CancelToken. The 64-bit key is split into
-// the pid/secret halves sent in BackendKeyData; a CancelRequest must present
-// both halves to match, so a guessed pid alone cannot cancel a query.
 class CancelRegistry {
  public:
-  uint64_t Register(std::shared_ptr<CancelToken> token) {
+  uint32_t Register(const std::shared_ptr<CancelToken>& token) {
     bool terminating = false;
-    uint64_t key = 0;
-    for (bool first = true; key == 0; first = false) {
-      std::array<uint8_t, sizeof(uint64_t)> entropy;
+    uint32_t registered = 0;
+    for (bool first = true; registered == 0; first = false) {
+      std::array<uint8_t, sizeof(uint32_t) + CancelToken::kShortSecret> entropy;
       SDB_IF_FAILURE("cancel_key_random_fails") { return 0; }
       if (!irs::pg::RandomBytes(entropy)) {
         return 0;
       }
-      // The high 32 bits are the "pid" reported by pg_backend_pid() and sent
-      // in BackendKeyData; PG pids are positive int32, so keep that half in
-      // [1, INT32_MAX]. The low 32 bits stay the full-entropy secret.
       uint32_t pid = absl::big_endian::Load32(entropy.data()) & 0x7fffffffu;
       if (pid == 0) {
         pid = 1;
       }
-      const uint32_t secret = absl::big_endian::Load32(entropy.data() + 4);
       absl::MutexLock lock{&_mu};
       SDB_IF_FAILURE("cancel_registry_reuse_pid") {
         if (first && !_tokens.empty()) {
           pid = _tokens.begin()->first;
         }
       }
-      if (_tokens.try_emplace(pid, Entry{.secret = secret, .token = token})
-            .second) {
-        key = (static_cast<uint64_t>(pid) << 32) | secret;
+      if (_tokens.try_emplace(pid, token).second) {
+        token->SetSecret(std::span{entropy}.last<CancelToken::kShortSecret>());
+        registered = pid;
         terminating = _terminating;
       }
     }
@@ -152,27 +170,19 @@ class CancelRegistry {
       // Server shutdown already broadcast: this session raced past it.
       token->Terminate();
     }
-    return key;
+    return registered;
   }
 
-  void Unregister(uint64_t key) {
+  void Unregister(uint32_t pid) {
     absl::MutexLock lock{&_mu};
-    if (const auto it = Find(key); it != _tokens.end()) {
-      _tokens.erase(it);
-    }
+    _tokens.erase(pid);
   }
 
-  void Cancel(uint64_t key) {
-    std::shared_ptr<CancelToken> token;
-    {
-      absl::MutexLock lock{&_mu};
-      if (const auto it = Find(key); it != _tokens.end()) {
-        token = it->second.token;
-      }
-    }
+  void Cancel(uint32_t pid, std::span<const uint8_t> secret) {
     // Never hold the registry lock across Interrupt(): the token keeps the
     // target alive for the duration of the call.
-    if (token) {
+    const auto token = FindByPid(pid);
+    if (token && token->IsSecret(secret)) {
       token->Cancel();
     }
   }
@@ -185,8 +195,8 @@ class CancelRegistry {
       absl::MutexLock lock{&_mu};
       _terminating = true;
       tokens.reserve(_tokens.size());
-      for (const auto& [pid, entry] : _tokens) {
-        tokens.push_back(entry.token);
+      for (const auto& [pid, token] : _tokens) {
+        tokens.push_back(token);
       }
     }
     for (const auto& token : tokens) {
@@ -194,39 +204,24 @@ class CancelRegistry {
     }
   }
 
-  // Find by the pid half of the key alone (the high 32 bits sent in
-  // BackendKeyData / reported by pg_backend_pid). Unlike Cancel(), this needs
-  // no secret -- it backs the SQL pg_cancel_backend()/pg_terminate_backend(),
-  // which check the caller's role against the backend's, not the cancel key.
+  // Unlike Cancel(), this needs no secret -- it backs the SQL
+  // pg_cancel_backend()/pg_terminate_backend(), which check the caller's role
+  // against the backend's, not the cancel key.
   std::shared_ptr<CancelToken> FindByPid(uint32_t pid) {
     absl::MutexLock lock{&_mu};
     const auto it = _tokens.find(pid);
-    return it == _tokens.end() ? nullptr : it->second.token;
+    return it == _tokens.end() ? nullptr : it->second;
   }
 
  private:
-  struct Entry {
-    uint32_t secret = 0;
-    std::shared_ptr<CancelToken> token;
-  };
-  using Tokens = irs::containers::FlatHashMap<uint32_t, Entry>;
-
-  Tokens::iterator Find(uint64_t key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mu) {
-    const auto it = _tokens.find(static_cast<uint32_t>(key >> 32));
-    if (it == _tokens.end() ||
-        it->second.secret != static_cast<uint32_t>(key)) {
-      return _tokens.end();
-    }
-    return it;
-  }
-
   absl::Mutex _mu;
-  Tokens _tokens ABSL_GUARDED_BY(_mu);
+  irs::containers::FlatHashMap<uint32_t, std::shared_ptr<CancelToken>> _tokens
+    ABSL_GUARDED_BY(_mu);
   bool _terminating = false;
 };
 
-inline int32_t ProcessOf(uint64_t key) noexcept {
-  return static_cast<int32_t>(key >> 32);
+inline int32_t ProcessOf(uint32_t pid) noexcept {
+  return static_cast<int32_t>(pid);
 }
 
 }  // namespace sdb::network

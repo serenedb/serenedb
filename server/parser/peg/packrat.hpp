@@ -43,8 +43,11 @@ struct ParserPackratEntry {
 
 class ParserPackratCache {
  public:
-  ParserPackratCache(ParseResultAllocator& allocator, idx_t first_token,
-                     idx_t slot_count);
+  ParserPackratCache(ParseResultAllocator& allocator_p, idx_t first_token_p,
+                     idx_t slot_count_p)
+    : allocator(allocator_p),
+      first_token(first_token_p),
+      slot_count(slot_count_p) {}
 
   ParserPackratEntry& Entry(idx_t slot, idx_t token_index) {
     const auto offset = token_index - first_token;

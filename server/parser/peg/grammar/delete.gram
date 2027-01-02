@@ -1,11 +1,10 @@
 DeleteStatement <- WithClause? 'DELETE' 'FROM' TargetOptAlias DeleteUsingClause? WhereClause? ReturningClause?
-TruncateStatement <- 'TRUNCATE' 'TABLE'? List(TruncateTarget) TruncateIdentityClause? DropBehavior?
-TruncateTarget <- TruncateOnly? BaseTableName TruncateStar?
-TruncateOnly <- 'ONLY'
+TruncateStatement <- 'TRUNCATE' 'TABLE'? tables:List(TruncateTarget) restart_identity:TruncateIdentityClause? cascade:DropBehavior?
+TruncateTarget <- RelationExpr TruncateStar?
 TruncateStar <- '*'
 TruncateIdentityClause <- TruncateRestart / TruncateContinue
 TruncateRestart <- 'RESTART' 'IDENTITY'
 TruncateContinue <- 'CONTINUE' 'IDENTITY'
-TargetOptAlias <- BaseTableName TargetAlias?
+TargetOptAlias <- RelationExpr TargetAlias?
 TargetAlias <- 'AS'? ColId
 DeleteUsingClause <- 'USING' List(TableRef)

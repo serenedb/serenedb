@@ -11,9 +11,14 @@
 
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/operator/functions.hpp"
+#include "server/function/serialization.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -21,6 +26,29 @@
 #include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
+
+std::string CMUtils::NameFor(std::string_view prefix, const LogicalType& type) {
+  auto name = absl::StrCat(prefix, magic_enum::enum_name(type.id()));
+  absl::AsciiStrToLower(&name);
+  return name;
+}
+
+ScalarFunction CMUtils::Create(std::string name,
+                               std::vector<LogicalType> arguments,
+                               LogicalType return_type,
+                               scalar_function_t function,
+                               init_local_state_t init_local_state) {
+  ScalarFunction result(Identifier(std::move(name)), std::move(arguments),
+                        std::move(return_type), std::move(function), Bind,
+                        nullptr, init_local_state);
+  auto& signature = result.GetSignature();
+  signature.GetParameter(0).SetName("value");
+  if (signature.GetParameterCount() == 2) {
+    signature.GetParameter(1).SetName("min");
+  }
+  result.SetDeserializeCallback(TakeReturnType);
+  return result;
+}
 
 ScalarFunction InternalCompressedMaterializationCastFun::GetFunction() {
   auto function = CastFun::GetFunction();
@@ -49,14 +77,10 @@ CMExpressionType CMUtils::GetExpressionType(
   if (function.GetName() == InternalCompressedMaterializationCastFun::Name) {
     return CMExpressionType::CAST;
   }
-  auto type = GetIntegralType(function);
-  if (type == CMExpressionType::NONE) {
-    type = GetStringType(function);
-  }
-  if (type == CMExpressionType::NONE) {
-    type = GetGeometryType(function);
-  }
-  return type;
+  return function.GetName().GetIdentifierName().starts_with(
+           "__internal_compress_")
+           ? CMExpressionType::COMPRESS
+           : CMExpressionType::DECOMPRESS;
 }
 
 optional_ptr<const Expression> CMUtils::GetWrappedInput(
@@ -81,16 +105,14 @@ CMExpressionType CMUtils::GetExpressionType(const Expression& expression) {
 static std::unique_ptr<Expression> CompareUncompressed(
   const BoundFunctionExpression& comparison) {
   auto& compressed = BoundComparisonExpression::Left(comparison);
-  auto& constant = BoundComparisonExpression::Right(comparison);
+  const auto* constant = BoundConstantExpression::TryGet(
+    BoundComparisonExpression::Right(comparison));
   if (CMUtils::GetExpressionType(compressed) != CMExpressionType::CAST ||
-      !compressed.GetReturnType().IsIntegral() ||
-      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+      !compressed.GetReturnType().IsIntegral() || !constant) {
     return nullptr;
   }
   auto& column = *CMUtils::GetWrappedInput(compressed);
-  auto value =
-    downCast<BoundConstantExpression>(constant).GetValue().DefaultTryCastAs(
-      column.GetReturnType());
+  auto value = constant->DefaultTryCastAs(column.GetReturnType());
   return value && column.GetReturnType().IsIntegral()
            ? BoundComparisonExpression::Create(
                comparison.GetExpressionType(), column.Copy(),
@@ -134,11 +156,10 @@ const std::vector<LogicalType> CMUtils::StringTypes() {
           LogicalType::UBIGINT, LogicalType::UHUGEINT};
 }
 
-// LCOV_EXCL_START
 std::unique_ptr<FunctionData> CMUtils::Bind(BindScalarFunctionInput& input) {
-  throw BinderException(
-    "Compressed materialization functions are for internal use only!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Compressed materialization functions are for internal use only!"));
 }
-// LCOV_EXCL_STOP
 
 }  // namespace duckdb

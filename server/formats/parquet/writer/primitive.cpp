@@ -24,7 +24,8 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/column_schema.hpp"
+#include "server/formats/parquet/crypto.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
 #include "server/formats/parquet/encoding/rle_bp_encoder.hpp"
 #include "server/formats/parquet/geometry.hpp"
@@ -43,33 +45,6 @@ namespace duckdb {
 
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
-
-class ParquetPagePayloadBuffer : public AsyncWriteBuffer {
- public:
-  ParquetPagePayloadBuffer(idx_t size_p,
-                           std::unique_ptr<MemoryStream> temp_writer_p,
-                           AllocatedData compressed_buf_p)
-    : size(size_p),
-      temp_writer(std::move(temp_writer_p)),
-      compressed_buf(std::move(compressed_buf_p)) {
-    D_ASSERT(temp_writer || compressed_buf.IsSet());
-  }
-
-  data_ptr_t Ptr() override {
-    if (compressed_buf.IsSet()) {
-      return compressed_buf.get();
-    }
-    D_ASSERT(temp_writer);
-    return temp_writer->GetData();
-  }
-
-  idx_t Size() const override { return size; }
-
- private:
-  idx_t size;
-  std::unique_ptr<MemoryStream> temp_writer;
-  AllocatedData compressed_buf;
-};
 
 static PageWriteInformation CreateDictionaryPageWriteInformation(
   idx_t uncompressed_size, idx_t row_count) {
@@ -87,11 +62,6 @@ static PageWriteInformation CreateDictionaryPageWriteInformation(
   write_info.max_write_count = 0;
   return write_info;
 }
-
-PrimitiveColumnWriter::PrimitiveColumnWriter(
-  ParquetWriter& writer, ParquetColumnSchema&& column_schema,
-  std::vector<Identifier> schema_path)
-  : ColumnWriter(writer, std::move(column_schema), std::move(schema_path)) {}
 
 std::unique_ptr<ColumnWriterState> PrimitiveColumnWriter::InitializeWriteState(
   duckdb_parquet::RowGroup& row_group) {
@@ -112,17 +82,13 @@ void PrimitiveColumnWriter::RegisterToRowGroup(
   }
   column_chunk.meta_data.num_values = 0;
   column_chunk.meta_data.type = writer.GetType(SchemaIndex());
+  if (writer.IsEncrypted()) {
+    duckdb_parquet::ColumnCryptoMetaData crypto;
+    crypto.__set_ENCRYPTION_WITH_FOOTER_KEY({});
+    column_chunk.__set_crypto_metadata(crypto);
+  }
   writer.Append(row_group.columns, column_chunk);
 }
-
-std::unique_ptr<ColumnWriterPageState>
-PrimitiveColumnWriter::InitializePageState(PrimitiveColumnWriterState& state,
-                                           idx_t page_idx) {
-  return nullptr;
-}
-
-void PrimitiveColumnWriter::FlushPageState(WriteStream& temp_writer,
-                                           ColumnWriterPageState* state) {}
 
 void PrimitiveColumnWriter::Prepare(ColumnWriterState& state_p,
                                     ColumnWriterState* parent, Vector& vector,
@@ -192,11 +158,6 @@ void PrimitiveColumnWriter::Prepare(ColumnWriterState& state_p,
   }
 }
 
-duckdb_parquet::Encoding::type PrimitiveColumnWriter::GetEncoding(
-  PrimitiveColumnWriterState& state) {
-  return Encoding::PLAIN;
-}
-
 void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
   auto& state = downCast<PrimitiveColumnWriterState>(state_p);
 
@@ -222,13 +183,8 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
     hdr.data_page_header.definition_level_encoding = Encoding::RLE;
     hdr.data_page_header.repetition_level_encoding = Encoding::RLE;
 
-    write_info.temp_writer = std::make_unique<MemoryStream>(
-      BufferAllocator::Get(writer.GetContext()),
-      std::max<idx_t>(std::bit_ceil(page_info.estimated_page_size),
-                      MemoryStream::DEFAULT_INITIAL_CAPACITY));
     write_info.write_count = page_info.empty_count;
     write_info.max_write_count = page_info.row_count;
-    write_info.page_state = InitializePageState(state, page_idx);
 
     write_info.compressed_size = 0;
     write_info.compressed_data = nullptr;
@@ -240,46 +196,30 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
   NextPage(state);
 }
 
-void PrimitiveColumnWriter::WriteLevels(Allocator& allocator,
-                                        WriteStream& temp_writer,
+void PrimitiveColumnWriter::WriteLevels(MemoryStream& temp_writer,
                                         std::span<const uint16_t> levels,
                                         idx_t max_value, idx_t offset,
                                         idx_t count, optional_idx null_count) {
   // For definition levels: the column is REQUIRED, nothing to encode.
   // For repetition levels: the column is not repeated, every value appears
   // exactly once, nothing to encode.
-  if (max_value == 0) {
+  if (max_value == 0 || levels.empty() || count == 0) {
     return;
   }
 
-  if (levels.empty() || count == 0) {
-    return;
-  }
-
-  // write the levels using the RLE-BP encoding
-  const auto bit_width = RleBpDecoder::ComputeBitWidthFromMaxValue(max_value);
-  RleBpEncoder rle_encoder(bit_width);
-
-  // have to write to an intermediate stream first because we need to know the
-  // size
-  MemoryStream intermediate_stream(allocator);
-
-  rle_encoder.BeginWrite();
+  const auto size_position = temp_writer.GetPosition();
+  temp_writer.Write<uint32_t>(0);
+  const auto levels_position = temp_writer.GetPosition();
+  RleBpEncoder encoder(std::bit_width(max_value));
   if (null_count.IsValid() && null_count.GetIndex() == 0) {
-    // Fast path: no nulls
-    rle_encoder.WriteMany(intermediate_stream, levels[0], count);
+    encoder.WriteRepeated(levels[0], count);
   } else {
-    for (idx_t i = offset; i < offset + count; i++) {
-      rle_encoder.WriteValue(intermediate_stream, levels[i]);
-    }
+    encoder.Write(temp_writer, levels.subspan(offset, count));
   }
-  rle_encoder.FinishWrite(intermediate_stream);
-
-  // start off by writing the byte count as a uint32_t
-  temp_writer.Write(NumericCast<uint32_t>(intermediate_stream.GetPosition()));
-  // copy over the written data
-  temp_writer.WriteData(intermediate_stream.GetData(),
-                        intermediate_stream.GetPosition());
+  encoder.Finish(temp_writer);
+  Store<uint32_t>(
+    NumericCast<uint32_t>(temp_writer.GetPosition() - levels_position),
+    temp_writer.GetData() + size_position);
 }
 
 void PrimitiveColumnWriter::NextPage(PrimitiveColumnWriterState& state) {
@@ -293,17 +233,21 @@ void PrimitiveColumnWriter::NextPage(PrimitiveColumnWriterState& state) {
   }
   auto& page_info = state.page_info[state.current_page];
   auto& write_info = state.write_info[state.current_page];
+  write_info.temp_writer = std::make_unique<MemoryStream>(
+    BufferAllocator::Get(writer.GetContext()),
+    std::max<idx_t>(std::bit_ceil(page_info.estimated_page_size),
+                    MemoryStream::DEFAULT_INITIAL_CAPACITY));
+  write_info.page_state = InitializePageState(state, state.current_page);
   state.current_page++;
 
   auto& temp_writer = *write_info.temp_writer;
 
   // write the repetition levels
-  auto& allocator = BufferAllocator::Get(writer.GetContext());
-  WriteLevels(allocator, temp_writer, state.repetition_levels, MaxRepeat(),
+  WriteLevels(temp_writer, state.repetition_levels, MaxRepeat(),
               page_info.offset, page_info.row_count);
 
   // write the definition levels
-  WriteLevels(allocator, temp_writer, state.definition_levels, MaxDefine(),
+  WriteLevels(temp_writer, state.definition_levels, MaxDefine(),
               page_info.offset, page_info.row_count,
               state.null_count + state.parent_null_count);
 }
@@ -320,12 +264,14 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
   auto& hdr = write_info.page_header;
 
   FlushPageState(temp_writer, write_info.page_state.get());
+  write_info.page_state.reset();
 
   // now that we have finished writing the data we know the uncompressed size
   if (temp_writer.GetPosition() > idx_t(std::numeric_limits<int32_t>::max())) {
-    throw InternalException(
-      "Parquet writer: %d uncompressed page size out of range for type integer",
-      temp_writer.GetPosition());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
+              " uncompressed page size out of range for type integer"));
   }
   hdr.uncompressed_page_size =
     UnsafeNumericCast<int32_t>(temp_writer.GetPosition());
@@ -345,16 +291,12 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
   }
 }
 
-std::unique_ptr<ColumnWriterStatistics>
-PrimitiveColumnWriter::InitializeStatsState() {
-  return std::make_unique<ColumnWriterStatistics>();
-}
-
 idx_t PrimitiveColumnWriter::GetRowSize(
   const Vector& vector, const idx_t index,
   const PrimitiveColumnWriterState& state) const {
-  throw InternalException(
-    "GetRowSize unsupported for struct/list column writers");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("GetRowSize unsupported for struct/list column writers"));
 }
 
 void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
@@ -366,7 +308,8 @@ void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
   while (remaining > 0) {
     auto& write_info = state.write_info[state.current_page - 1];
     if (!write_info.temp_writer) {
-      throw InternalException("Writes are not correctly aligned!?");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Writes are not correctly aligned!?"));
     }
     auto& temp_writer = *write_info.temp_writer;
     idx_t write_count = std::min<idx_t>(
@@ -447,57 +390,36 @@ void PrimitiveColumnWriter::SetParquetStatistics(
   if (!state.stats_state) {
     return;
   }
-  column_chunk.meta_data.statistics.null_count =
-    NumericCast<int64_t>(state.null_count + state.parent_null_count);
-  column_chunk.meta_data.statistics.__isset.null_count = true;
+  auto& statistics = column_chunk.meta_data.statistics;
   column_chunk.meta_data.__isset.statistics = true;
+  statistics.__set_null_count(
+    NumericCast<int64_t>(state.null_count + state.parent_null_count));
+  const auto nan_count = state.stats_state->GetNaNCount();
   if (column_chunk.meta_data.type == duckdb_parquet::Type::FLOAT ||
       column_chunk.meta_data.type == duckdb_parquet::Type::DOUBLE) {
-    column_chunk.meta_data.statistics.nan_count =
-      NumericCast<int64_t>(state.stats_state->GetNaNCount());
-    column_chunk.meta_data.statistics.__isset.nan_count = true;
+    statistics.__set_nan_count(NumericCast<int64_t>(nan_count));
   }
 
   // if we have NaN values - don't write the min/max here
-  if (!state.stats_state->HasNaN()) {
-    // set min/max/min_value/max_value
-    // this code is not going to win any beauty contests, but well
-    auto min = state.stats_state->GetMin();
-    if (!min.empty()) {
-      column_chunk.meta_data.statistics.min = writer.KeepString(min);
-      column_chunk.meta_data.statistics.__isset.min = true;
-      column_chunk.meta_data.__isset.statistics = true;
-    }
-    auto max = state.stats_state->GetMax();
-    if (!max.empty()) {
-      column_chunk.meta_data.statistics.max = writer.KeepString(max);
-      column_chunk.meta_data.statistics.__isset.max = true;
-      column_chunk.meta_data.__isset.statistics = true;
-    }
-
-    if (state.stats_state->HasStats()) {
-      column_chunk.meta_data.statistics.min_value =
-        writer.KeepString(state.stats_state->GetMinValue());
-      column_chunk.meta_data.statistics.__isset.min_value = true;
-      column_chunk.meta_data.__isset.statistics = true;
-      column_chunk.meta_data.statistics.is_min_value_exact =
-        state.stats_state->MinIsExact();
-      column_chunk.meta_data.statistics.__isset.is_min_value_exact = true;
-
-      column_chunk.meta_data.statistics.max_value =
-        writer.KeepString(state.stats_state->GetMaxValue());
-      column_chunk.meta_data.statistics.__isset.max_value = true;
-      column_chunk.meta_data.__isset.statistics = true;
-      column_chunk.meta_data.statistics.is_max_value_exact =
-        state.stats_state->MaxIsExact();
-      column_chunk.meta_data.statistics.__isset.is_max_value_exact = true;
+  if (nan_count == 0 && state.stats_state->HasStats()) {
+    const auto min = writer.KeepString(state.stats_state->GetMinValue());
+    const auto max = writer.KeepString(state.stats_state->GetMaxValue());
+    statistics.__set_min_value(min);
+    statistics.__set_max_value(max);
+    statistics.__set_is_min_value_exact(state.stats_state->MinIsExact());
+    statistics.__set_is_max_value_exact(state.stats_state->MaxIsExact());
+    if (state.stats_state->HasDeprecatedMinMax()) {
+      if (!min.empty()) {
+        statistics.__set_min(min);
+      }
+      if (!max.empty()) {
+        statistics.__set_max(max);
+      }
     }
   }
   if (HasDictionary(state)) {
-    column_chunk.meta_data.statistics.distinct_count =
-      UnsafeNumericCast<int64_t>(DictionarySize(state));
-    column_chunk.meta_data.statistics.__isset.distinct_count = true;
-    column_chunk.meta_data.__isset.statistics = true;
+    statistics.__set_distinct_count(
+      UnsafeNumericCast<int64_t>(DictionarySize(state)));
   }
 
   if (state.stats_state->HasGeoStats()) {
@@ -540,12 +462,25 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
     D_ASSERT(!write_info.prepared_header);
     D_ASSERT(!write_info.prepared_payload);
 
+    if (writer.IsEncrypted()) {
+      write_info.page_header.compressed_page_size = NumericCast<int32_t>(
+        write_info.compressed_size + ParquetCrypto::FRAMING_BYTES);
+    }
     write_info.prepared_header = writer.PrepareWrite(write_info.page_header);
-    auto payload_buffer = std::make_unique<ParquetPagePayloadBuffer>(
-      write_info.compressed_size, std::move(write_info.temp_writer),
-      std::move(write_info.compressed_buf));
-    write_info.prepared_payload =
-      writer.PrepareWriteData(std::move(payload_buffer));
+    D_ASSERT(write_info.temp_writer || write_info.compressed_buf.IsSet());
+    D_ASSERT(write_info.compressed_data ==
+             (write_info.compressed_buf.IsSet()
+                ? write_info.compressed_buf.get()
+                : write_info.temp_writer->GetData()));
+    const auto hold =
+      [&]<typename OWNER>(OWNER& owner) -> std::unique_ptr<AsyncWriteBuffer> {
+      return std::make_unique<HeldPayload<OWNER>>(std::move(owner),
+                                                  write_info.compressed_data,
+                                                  write_info.compressed_size);
+    };
+    write_info.prepared_payload = write_info.compressed_buf.IsSet()
+                                    ? hold(write_info.compressed_buf)
+                                    : hold(write_info.temp_writer);
   }
 }
 
@@ -555,9 +490,6 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
   auto start_offset = writer.GetTotalWritten();
   if (HasDictionary(state)) {
-    column_chunk.meta_data.statistics.distinct_count =
-      UnsafeNumericCast<int64_t>(DictionarySize(state));
-    column_chunk.meta_data.statistics.__isset.distinct_count = true;
     column_chunk.meta_data.dictionary_page_offset =
       UnsafeNumericCast<int64_t>(writer.GetTotalWritten());
     column_chunk.meta_data.__isset.dictionary_page_offset = true;
@@ -569,7 +501,18 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
 
   // write the individual pages to disk
   idx_t total_uncompressed_size = 0;
-  for (auto& write_info : state.write_info) {
+  for (idx_t data_pages = 0; auto& write_info : state.write_info) {
+    const bool is_data =
+      write_info.page_header.type != PageType::DICTIONARY_PAGE;
+    ParquetModule written{
+      .type = is_data ? ParquetCrypto::DATA_PAGE_HEADER
+                      : ParquetCrypto::DICTIONARY_PAGE_HEADER,
+      .row_group = writer.NumberOfRowGroups(),
+      .column = state.col_idx,
+    };
+    if (is_data) {
+      written.page = data_pages++;
+    }
     // set the data page offset whenever we see the *first* data page
     if (column_chunk.meta_data.data_page_offset == 0 &&
         (write_info.page_header.type == PageType::DATA_PAGE ||
@@ -581,10 +524,12 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
     D_ASSERT(write_info.prepared_header);
     D_ASSERT(write_info.prepared_payload);
     // total uncompressed size in the column chunk includes the header size (!)
-    total_uncompressed_size += write_info.prepared_header->Size();
+    total_uncompressed_size +=
+      writer.WriteModule(std::move(write_info.prepared_header), written);
     total_uncompressed_size += write_info.page_header.uncompressed_page_size;
-    writer.WriteData(std::move(write_info.prepared_header));
-    writer.WriteData(std::move(write_info.prepared_payload));
+    written.type =
+      is_data ? ParquetCrypto::DATA_PAGE : ParquetCrypto::DICTIONARY_PAGE;
+    writer.WriteModule(std::move(write_info.prepared_payload), written);
   }
   column_chunk.meta_data.total_compressed_size =
     UnsafeNumericCast<int64_t>(writer.GetTotalWritten() - start_offset);
@@ -597,42 +542,18 @@ void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
     writer.BufferBloomFilter(state.col_idx, std::move(state.bloom_filter));
   }
   // finalize the stats
-  writer.FlushColumnStats(state.col_idx, column_chunk, state.stats_state.get());
+  writer.FlushColumnStats(SchemaIndex(), column_chunk, state.stats_state.get());
 }
 
 void PrimitiveColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
                                             ColumnWriterStatistics* stats) {
-  throw InternalException("This page does not have a dictionary");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("This page does not have a dictionary"));
 }
 
 idx_t PrimitiveColumnWriter::DictionarySize(PrimitiveColumnWriterState& state) {
-  throw InternalException("This page does not have a dictionary");
-}
-
-void PrimitiveColumnWriter::WriteDictionary(
-  PrimitiveColumnWriterState& state, std::unique_ptr<MemoryStream> temp_writer,
-  idx_t row_count) {
-  D_ASSERT(temp_writer);
-  D_ASSERT(temp_writer->GetPosition() > 0);
-
-  auto write_info =
-    CreateDictionaryPageWriteInformation(temp_writer->GetPosition(), row_count);
-  write_info.temp_writer = std::move(temp_writer);
-
-  // compress the contents of the dictionary page
-  CompressPage(*write_info.temp_writer, write_info.compressed_size,
-               write_info.compressed_data, write_info.compressed_buf);
-  write_info.page_header.compressed_page_size =
-    UnsafeNumericCast<int32_t>(write_info.compressed_size);
-
-  if (write_info.compressed_buf.IsSet()) {
-    // if the data has been compressed, we no longer need the uncompressed data
-    D_ASSERT(write_info.compressed_buf.get() == write_info.compressed_data);
-    write_info.temp_writer.reset();
-  }
-
-  // insert the dictionary page as the first page to write for this column
-  state.write_info.insert(state.write_info.begin(), std::move(write_info));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("This page does not have a dictionary"));
 }
 
 void PrimitiveColumnWriter::WriteDictionary(
@@ -663,35 +584,13 @@ void PrimitiveColumnWriter::WriteDictionary(
 
 idx_t PrimitiveColumnWriter::FinalizeSchema(
   std::vector<duckdb_parquet::SchemaElement>& schemas) {
-  idx_t schema_idx = schemas.size();
-
-  auto& schema = column_schema;
-  schema.SetSchemaIndex(schema_idx);
-
-  auto& repetition_type = schema.repetition_type;
-  auto& name = schema.name;
-  auto& field_id = schema.field_id;
-  auto& type = schema.type;
-  auto allow_geometry = schema.allow_geometry;
-
-  duckdb_parquet::SchemaElement schema_element;
-  schema_element.type = ParquetWriter::DuckDBTypeToParquetType(
-    type, writer.WriteTimestampAsInt96());
-  schema_element.repetition_type = repetition_type;
-  schema_element.__isset.num_children = false;
-  schema_element.__isset.type = true;
-  schema_element.__isset.repetition_type = true;
-  schema_element.name = writer.KeepString(name);
-  if (field_id.IsValid()) {
-    schema_element.__isset.field_id = true;
-    schema_element.field_id = NumericCast<int32_t>(field_id.GetIndex());
-  }
-  writer.SetSchemaProperties(
-    type, schema_element, allow_geometry, writer.GetContext(),
-    writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
-  schemas.push_back(std::move(schema_element));
-
   D_ASSERT(child_writers.empty());
+  auto& schema_element = AddSchemaElement(schemas);
+  schema_element.__set_type(ParquetWriter::DuckDBTypeToParquetType(
+    Type(), writer.WriteTimestampAsInt96()));
+  writer.SetSchemaProperties(
+    Type(), schema_element, column_schema.allow_geometry, writer.GetContext(),
+    writer.WriteTimestampAsInt96(), writer.TimestampIsAdjustedToUTC());
   return 1;
 }
 

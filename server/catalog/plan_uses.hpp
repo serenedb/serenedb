@@ -56,37 +56,6 @@ struct UsedData {
 
 class PlanUses final : public duckdb::PlanReads {
  public:
-  using duckdb::PlanReads::NoteSetting;
-
-  explicit PlanUses(duckdb::ClientContext& context);
-
-  void NoteObject(const Object& object);
-  void NoteOwner(const CatalogView& view, const Object& object);
-  void NoteName(const CatalogVersion& version, const NameView& name, Oid found);
-  void NoteFunctions(const CatalogVersion& version, Oid schema,
-                     std::string_view name);
-  void NoteList(const CatalogView& view, Oid referenced, Kind kind);
-  void NoteRight(const RoleAccess& role, const Object& object, AclMode use);
-  void NoteMissing(const RoleAccess& role, const Object& object, AclMode use);
-  void NoteRight(const RoleAccess& role, const Object& relation,
-                 std::span<const Oid> columns, AclMode use);
-  void NoteRemote(Oid server, uint64_t number);
-  void NoteWrittenInPlace(const Object& table,
-                          std::span<const duckdb::PhysicalIndex> columns);
-  void NoteData(duckdb::ClientContext& context, const Object& relation,
-                duckdb::TableIndex scan);
-  void NoteSetting(std::string_view name, const duckdb::Value& value);
-
-  std::span<const UsedData> Data() const noexcept { return _data; }
-  void DependsOnData() noexcept { _depends_on_data = true; }
-  void ReadsPointsOnly() noexcept { _points_only = true; }
-  void DependsOnSegments() noexcept { _depends_on_segments = true; }
-  void Outdate() noexcept { _outdated.store(true, std::memory_order_relaxed); }
-
-  void Finish(duckdb::ClientContext& context);
-  bool Holds(duckdb::ClientContext& context);
-
- private:
   struct Numbers {
     explicit Numbers(duckdb::ClientContext& context);
     bool operator==(const Numbers&) const = default;
@@ -101,6 +70,40 @@ class PlanUses final : public duckdb::PlanReads {
     Oid current_role;
   };
 
+  using duckdb::PlanReads::NoteSetting;
+
+  explicit PlanUses(duckdb::ClientContext& context);
+
+  void NoteObject(const Object& object);
+  void NoteOwner(const CatalogView& view, const Object& object);
+  void NoteName(const CatalogVersion& version, const NameView& name, Oid found);
+  void NoteFunctions(const CatalogVersion& version, Oid schema,
+                     std::string_view name);
+  void NoteList(const CatalogView& view, Oid referenced, Kind kind);
+  void NoteRight(const RoleAccess& role, const Object& object, AclMode use);
+  void NoteMissing(const RoleAccess& role, const Object& object, AclMode use);
+  void NoteRight(const RoleAccess& role, const Object& relation,
+                 std::span<const Oid> columns, AclMode use);
+  void NoteRemote(Oid server, uint64_t number) {
+    _remotes.emplace_back(server, number);
+  }
+  void NoteWrittenInPlace(const Object& table,
+                          std::span<const duckdb::PhysicalIndex> columns);
+  void NoteData(duckdb::ClientContext& context, const Object& relation,
+                duckdb::TableIndex scan);
+  void NoteSetting(std::string_view name, const duckdb::Value& value);
+
+  std::span<const UsedData> Data() const noexcept { return _data; }
+  void DependsOnData() noexcept { _depends_on_data = true; }
+  void ReadsPointsOnly() noexcept { _points_only = true; }
+  void DependsOnSegments() noexcept { _depends_on_segments = true; }
+  void Outdate() noexcept { _outdated.store(true, std::memory_order_relaxed); }
+
+  void Finish(duckdb::ClientContext& context);
+  bool Holds(duckdb::ClientContext& context);
+  const Numbers& PlannedAt() const noexcept { return _numbers; }
+
+ private:
   struct UsedObject {
     Oid oid = 0;
     const Definition* definition = nullptr;

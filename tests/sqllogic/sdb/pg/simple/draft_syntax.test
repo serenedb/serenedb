@@ -1,0 +1,103 @@
+control substitution on
+
+statement error
+LISTEN pudge_mid;
+----
+db error: ERROR: LISTEN is not supported by SereneDB yet
+
+
+statement error
+NOTIFY pudge_mid, 'Chinchopa has left the game';
+----
+db error: ERROR: NOTIFY is not supported by SereneDB yet
+
+
+statement ok
+UNLISTEN *;
+
+statement error
+SHOW TABLES FROM radiant.mid.pudge;
+----
+db error: ERROR: Expected "SHOW TABLES FROM database" or "SHOW TABLES FROM database.schema"
+
+
+statement error
+SUMMARIZE;
+----
+db error: ERROR: Expected table name with SUMMARIZE
+
+
+statement error
+PRAGMA storage_info('Pudge' = 'mid');
+----
+db error: ERROR: Named parameter requires a column reference on the LHS
+
+
+statement error
+ATTACH 'pord weather';
+----
+db error: ERROR: ATTACH needs a name
+HINT: Write ATTACH 'pord weather' AS name.
+
+
+statement error
+CREATE MACRO draft_pick(hero) AS hero, (hero, lane) AS TABLE SELECT hero, lane;
+----
+db error: ERROR: Cannot mix table and scalar macro function definitions
+
+
+statement error
+CREATE DOMAIN solo_mid AS TEXT DEFAULT 'Pudge' DEFAULT 'Chinchopa';
+----
+db error: ERROR: multiple default expressions
+
+
+statement error
+CREATE DOMAIN team_chat AS TEXT COLLATE "C" COLLATE "POSIX";
+----
+db error: ERROR: multiple COLLATE clauses not allowed
+
+
+statement error
+ALTER SEQUENCE hook_streak RESTART WITH 0 RESTART WITH 1;
+----
+db error: ERROR: conflicting or redundant options
+
+
+query
+SELECT TIME(3) '00:00:01.2345' AS reaction_time;
+----
+reaction_time
+00:00:01.2345
+
+
+statement error
+SELECT TRY(hero := 'Pudge');
+----
+db error: ERROR: Named arguments are not supported in TRY expression
+
+
+statement error
+SELECT mode() WITHIN GROUP (ORDER BY hero, lane) FROM draft;
+----
+db error: ERROR: Cannot use multiple ORDER BY clauses with WITHIN GROUP
+
+
+statement error
+SELECT * FROM replay MATCH_RECOGNIZE (ORDER BY tick PATTERN (whiff+ hook));
+----
+db error: ERROR: MATCH_RECOGNIZE requires a DEFINE clause. A variable left out of it matches any row, but the clause itself has to be there: a pattern that constrains nothing writes DEFINE whiff AS true
+
+
+statement error
+WITH RECURSIVE buyback AS (DELETE FROM draft WHERE hero = 'Pudge' RETURNING hero)
+SELECT * FROM buyback;
+----
+db error: ERROR: Recursive CTEs with DML statements are not supported
+
+
+statement error
+WITH RECURSIVE leak AS (COPY draft TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet))
+SELECT * FROM leak;
+----
+db error: ERROR: Recursive CTEs with COPY statements are not supported

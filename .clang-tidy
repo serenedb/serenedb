@@ -1,12 +1,19 @@
 Checks: 'readability-identifier-naming,
   bugprone-use-after-move,
-  performance-inefficient-vector-operation'
+  performance-*,
+  -performance-enum-size,
+  -performance-faster-string-find,
+  -performance-no-int-to-ptr,
+  -performance-prefer-single-char-overloads,
+  -performance-unnecessary-value-param'
 
-WarningsAsErrors: '*, -readability-identifier-naming'
+WarningsAsErrors: '*, -readability-identifier-naming, -bugprone-use-after-move'
 
 CheckOptions:
   - key: performance-inefficient-vector-operation.VectorLikeClasses
     value: '::std::vector;::absl::InlinedVector;::boost::container::small_vector'
+  - key: performance-move-const-arg.CheckTriviallyCopyableMove
+    value: false
 
   - key: readability-identifier-naming.AggressiveDependentMemberLookup
     value: 0  # otherwise errors possible

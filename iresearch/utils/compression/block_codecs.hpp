@@ -23,11 +23,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <climits>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -65,8 +65,9 @@ enum class BlockCodec : uint8_t {
   ZLIB,
 };
 
+std::string_view BlockCodecName(BlockCodec codec);
 std::optional<BlockCodec> ParseBlockCodecOption(
-  const std::string& value, std::initializer_list<BlockCodec> allowed,
+  const std::string& value, std::span<const BlockCodec> allowed,
   std::string_view format);
 int ParseBlockLevelOption(std::optional<BlockCodec> codec,
                           std::optional<int64_t> level);

@@ -34,6 +34,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/search/filters/levenshtein.hpp"
 #include "iresearch/search/filters/prefix.hpp"
 #include "iresearch/search/filters/range.hpp"
@@ -41,7 +42,6 @@
 #include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/match/compiled_phrase.hpp"
-#include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/queries/phrase.hpp"
@@ -54,7 +54,6 @@
 #include "iresearch/search/terms/top_terms_selector.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -216,7 +215,7 @@ class WordTermsVisitor final : public FilterVisitor {
 
   bool Visit(score_t boost) final {
     SDB_ASSERT(_terms);
-    if (_terms->value().find(_separator) != bytes_view::npos) {
+    if (_terms->value().contains(_separator)) {
       return true;
     }
     return _words.Visit(boost);
@@ -248,12 +247,8 @@ struct GetVisitor {
     return [bounds, separator = separator](const SegmentView& segment,
                                            const TermReader& field,
                                            FilterVisitor& visitor) {
-      WordIterator<Bounds> terms{field, bounds, separator};
-      if (!terms.next()) {
-        return;
-      }
-      visitor.Prepare(segment, field, terms.GetImpl());
-      VisitTerms(terms, visitor);
+      VisitTermsOf<WordIterator<Bounds>>(segment, field, visitor, bounds,
+                                         separator);
     };
   }
 
@@ -371,69 +366,6 @@ SlotCounts CountSlots(const ByPhraseOptions& options) {
     }
   }
   return counts;
-}
-
-PhraseQuery::Positions MakePositions(const ByPhraseOptions& options) {
-  PhraseQuery::Positions positions(options.size());
-  auto position = positions.begin();
-  PosAttr::value_t look_back = 0;
-  for (const auto& word : options) {
-    position->offs_max = word.offs_max;
-    position->offs_min = word.offs_min;
-    position->lead_offset = look_back += ByPhraseOptions::WidthOf(word);
-    SDB_ASSERT(look_back <= pos_limits::max());
-    ++position;
-  }
-  return positions;
-}
-
-void ApplyTermGroups(const ByPhraseOptions& options,
-                     std::span<const std::vector<bstring>> part_terms,
-                     std::span<TermInterval> positions) {
-  const auto n = positions.size();
-  for (size_t i = 0; i != n; ++i) {
-    positions[i].term_group = static_cast<uint32_t>(i);
-  }
-  const auto find = [&](uint32_t x) {
-    return detail::slop::FindGroup(
-      [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
-  };
-
-  containers::FlatHashMap<bytes_view, uint32_t> first_owner;
-  const auto add_term = [&](bytes_view term, uint32_t slot) {
-    const auto [it, inserted] = first_owner.emplace(term, slot);
-    if (!inserted) {
-      const auto a = find(it->second);
-      const auto b = find(slot);
-      if (a != b) {
-        positions[b].term_group = a;
-      }
-    }
-  };
-
-  uint32_t slot = 0;
-  for (const auto& word : options) {
-    switch (ByPhraseOptions::KindOf(word.part)) {
-      case SlotKind::Term:
-        add_term(ByPhraseOptions::TermOf(word.part), slot);
-        break;
-      case SlotKind::Set:
-        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          add_term(term, slot);
-        }
-        break;
-      case SlotKind::Expansion:
-        for (const auto& term : part_terms[slot]) {
-          add_term(term, slot);
-        }
-        break;
-    }
-    ++slot;
-  }
-
-  for (size_t i = 0; i != n; ++i) {
-    positions[i].term_group = find(static_cast<uint32_t>(i));
-  }
 }
 
 QueryBuilder::ptr MakeTokenPhraseQuery(
@@ -636,21 +568,20 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                          ctx.Record(), false, state.positions.front());
   }
 
-  auto positions = MakePositions(options);
-  if (options.slop() != 0) {
-    ApplyTermGroups(options, part_terms, positions);
-  }
+  auto positions = PositionsOf(options, part_terms);
 
   const auto boost = ctx.boost;
   if (state.Fixed()) {
     auto query = std::make_unique<FixedPhraseQuery>(
-      segment, std::move(state), std::move(positions), boost, options.slop());
+      segment, std::move(state), std::move(positions), boost, options.slop(),
+      options.max_width());
     query->SetStats(ctx.Record());
     return query;
   }
 
   auto query = std::make_unique<VariadicPhraseQuery>(
-    segment, std::move(state), std::move(positions), boost, options.slop());
+    segment, std::move(state), std::move(positions), boost, options.slop(),
+    options.max_width());
   query->SetStats(ctx.Record());
   query->client = ctx.client;
   return query;
@@ -659,6 +590,9 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 }  // namespace
 
 void ByPhraseOptions::CheckWidth() const {
+  if (_max_width != 0) {
+    return;
+  }
   uint64_t width = 0;
   for (const auto& info : _phrase) {
     width += WidthOf(info);
@@ -672,6 +606,36 @@ void ByPhraseOptions::CheckWidth() const {
   }
 }
 
+uint64_t ByPhraseOptions::LeastWidth() const noexcept {
+  uint64_t width = !_phrase.empty();
+  for (const auto& info : _phrase) {
+    width += info.offs_min;
+  }
+  return width;
+}
+
+void ByPhraseOptions::LimitWidth(PosAttr::value_t width) {
+  const auto least = LeastWidth();
+  if (width < least) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("maxwidth ", width,
+              " is narrower than the phrase, which spans at least ", least,
+              " positions"),
+      ERR_HINT("Positions are counted after analysis: a removed stop word "
+               "takes none, and a word split into several tokens takes one "
+               "per token."));
+  }
+  const auto slack = width - least;
+  bool exact = true;
+  for (auto& info : _phrase) {
+    info.offs_max = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(info.offs_max, uint64_t{info.offs_min} + slack));
+    exact &= info.offs_min == info.offs_max;
+  }
+  _max_width = exact ? 0 : width;
+}
+
 QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
@@ -681,6 +645,7 @@ QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
   }
   SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
+  SDB_ASSERT(options().slop() == 0 || options().max_width() == 0);
   return PhrasePrepareSegment(segment, sub_ctx, field_id(), dict(), options());
 }
 
@@ -715,7 +680,7 @@ PrepareCollector::ptr ByPhrase::MakeCollectorImpl(const Scorer* scorer,
 
 void ByPhrase::ExplainStats(const PrepareCollector* collector,
                             explain::StatsIndex& out) const {
-  if (collector == nullptr) {
+  if (!collector) {
     return;
   }
   std::vector<bytes_view> terms;
@@ -725,11 +690,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
-        irs::containers::ReserveMore(
-          terms, std::get<TermSetOptions>(word.part).terms.size());
-        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          terms.push_back(term);
-        }
+        terms.append_range(std::get<TermSetOptions>(word.part).terms);
         break;
       case SlotKind::Expansion:
         break;
@@ -781,6 +742,21 @@ Filter::ptr PartFilter(field_id field, DictRef dict,
     part);
 }
 
+template<typename Options>
+static ByPhraseOptions::PhrasePart PatternPart(const Options& options) {
+  using PhrasePart = ByPhraseOptions::PhrasePart;
+  bstring buf;
+  return ExecutePattern(
+    buf, options,
+    [](bytes_view term) -> PhrasePart { return ByTermOptions{bstring{term}}; },
+    [](bytes_view prefix) -> PhrasePart {
+      return ByPrefixOptions{{bstring{prefix}}};
+    },
+    [&](bytes_view pattern) -> PhrasePart {
+      return AutomatonOptions{pattern, PatternOf(options)};
+    });
+}
+
 bool ByPhraseOptions::LowerParts() {
   bool changed = false;
   for (auto& info : _phrase) {
@@ -789,33 +765,10 @@ bool ByPhraseOptions::LowerParts() {
       info.part = ByTermOptions{*t->terms.begin()};
       changed = true;
     } else if (const auto* w = std::get_if<ByWildcardOptions>(&info.part); w) {
-      bstring buf;
-      info.part = ExecuteWildcard(
-        buf, bytes_view{w->term}, w->bytes,
-        [](bytes_view term) -> PhrasePart {
-          return ByTermOptions{bstring{term}};
-        },
-        [](bytes_view prefix) -> PhrasePart {
-          return ByPrefixOptions{{bstring{prefix}}};
-        },
-        [kind = WildcardPattern(w->bytes)](bytes_view term) -> PhrasePart {
-          return AutomatonOptions{term, kind};
-        });
+      info.part = PatternPart(*w);
       changed = true;
     } else if (const auto* r = std::get_if<ByRegexpOptions>(&info.part); r) {
-      bstring buf;
-      const auto kind = RegexpPattern(r->syntax, r->bytes);
-      info.part = ExecuteRegexp(
-        buf, bytes_view{r->pattern}, r->syntax,
-        [](bytes_view term) -> PhrasePart {
-          return ByTermOptions{bstring{term}};
-        },
-        [](bytes_view prefix) -> PhrasePart {
-          return ByPrefixOptions{{bstring{prefix}}};
-        },
-        [kind](bytes_view pattern) -> PhrasePart {
-          return AutomatonOptions{pattern, kind};
-        });
+      info.part = PatternPart(*r);
       changed = true;
     } else if (const auto* e = std::get_if<ByEditDistanceOptions>(&info.part);
                e) {

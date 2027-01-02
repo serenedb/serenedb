@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE overtime(hero TEXT, paused TIMESTAMP, mmr DOUBLE PRECISION);
+
+statement count 5
+INSERT INTO overtime VALUES
+    ('Axe', '-infinity', '-infinity'),
+    ('Pudge', '2027-01-01 03:22:05.001', 322.01),
+    ('Riki', NULL, NULL),
+    ('Techies', '2027-01-01 03:22:06', 'NaN'),
+    ('Void', 'infinity', 'infinity');
+
+query
+SELECT hero FROM overtime WHERE date_bin('6 seconds', paused, TIMESTAMP 'epoch') >= TIMESTAMP 'infinity'
+ORDER BY hero;
+----
+hero
+Void
+
+query
+SELECT hero FROM overtime WHERE date_trunc('minute', paused) IS DISTINCT FROM TIMESTAMP '-infinity'
+ORDER BY hero;
+----
+hero
+Pudge
+Riki
+Techies
+Void
+
+query
+SELECT hero FROM overtime WHERE floor(mmr) < 'infinity'::double precision
+ORDER BY hero;
+----
+hero
+Axe
+Pudge
+
+query
+SELECT hero FROM overtime
+WHERE ceil(mmr) IS NOT DISTINCT FROM '-infinity'::double precision
+ORDER BY hero;
+----
+hero
+Axe
+
+query
+SELECT hero, floor(mmr) >= 'infinity'::double precision AS top_rank
+FROM overtime ORDER BY hero;
+----
+hero	top_rank
+Axe	f
+Pudge	f
+Riki	NULL
+Techies	t
+Void	t

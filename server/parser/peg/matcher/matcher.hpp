@@ -45,7 +45,48 @@ enum class SuggestionState : uint8_t {
   SUGGEST_SETTING_NAME,
   SUGGEST_RESERVED_VARIABLE,
   SUGGEST_BARE_LABEL,
+  SUGGEST_BARE_ALIAS,
 };
+
+struct SuggestionInfo {
+  std::string_view name;
+  TokenType token = TokenType::IDENTIFIER;
+};
+
+constexpr SuggestionInfo InfoOf(SuggestionState state) {
+  switch (state) {
+    using enum SuggestionState;
+    case SUGGEST_KEYWORD:
+      return {"keyword"};
+    case SUGGEST_CATALOG_NAME:
+      return {"catalog", TokenType::CATALOG_NAME};
+    case SUGGEST_SCHEMA_NAME:
+      return {"schema", TokenType::SCHEMA_NAME};
+    case SUGGEST_TABLE_NAME:
+      return {"table", TokenType::TABLE_NAME};
+    case SUGGEST_TYPE_NAME:
+      return {"type", TokenType::TYPE_NAME};
+    case SUGGEST_COLUMN_NAME:
+      return {"column", TokenType::COLUMN_NAME};
+    case SUGGEST_FILE_NAME:
+      return {"file_name"};
+    case SUGGEST_DIRECTORY:
+      return {"directory"};
+    case SUGGEST_SCALAR_FUNCTION_NAME:
+      return {"scalar_function", TokenType::SCALAR_FUNCTION};
+    case SUGGEST_TABLE_FUNCTION_NAME:
+      return {"table_function", TokenType::TABLE_FUNCTION};
+    case SUGGEST_PRAGMA_NAME:
+      return {"pragma_function", TokenType::PRAGMA_FUNCTION};
+    case SUGGEST_SETTING_NAME:
+      return {"setting", TokenType::SETTING_NAME};
+    case SUGGEST_VARIABLE:
+    case SUGGEST_RESERVED_VARIABLE:
+    case SUGGEST_BARE_LABEL:
+    case SUGGEST_BARE_ALIAS:
+      return {};
+  }
+}
 
 enum class CandidateType {
   KEYWORD,
@@ -191,7 +232,7 @@ class ParseResultAllocator {
   static void VerifyUnescaped(std::string_view text);
 
   idx_t ChildCount() const { return children.size(); }
-  void PushChild(ParseResult& child) { children.push_back(child); }
+  void PushChild(ParseResult& child) { children.emplace_back(child); }
 
  private:
   static constexpr idx_t FIRST_CHUNK_SIZE = 32768;
@@ -300,7 +341,7 @@ class Matcher {
   idx_t Index() const { return index; }
   void SetRule(const CompiledGrammarRule& rule_p) { rule = rule_p; }
   optional_ptr<const CompiledGrammarRule> GetRule() const { return rule; }
-  std::string GetName() const;
+  std::string GetName() const { return rule ? rule->name : ToString(); }
   optional_idx GetPackratSlot() const { return packrat_slot; }
   bool IsPackratMemoized() const { return packrat_slot.IsValid(); }
   //! See ParsedGrammar::SetTransform

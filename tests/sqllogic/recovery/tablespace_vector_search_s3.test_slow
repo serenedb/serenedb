@@ -1,0 +1,101 @@
+# Vector indexes in an object store find the nearest rows of every segment, whatever their quantization,
+# when their files are read for the first time after a restart and when they are read again.
+control substitution on
+
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET tvs_secret (
+  TYPE s3,
+  KEY_ID '${MINIO_ACCESS_KEY}',
+  SECRET '${MINIO_SECRET_KEY}',
+  ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+  URL_STYLE 'path',
+  USE_SSL false,
+  SCOPE 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}'
+);
+
+statement ok
+CREATE TABLESPACE tvs_space LOCATION 's3://${MINIO_BUCKET}/recovery${__TEST_DIR__}/ts';
+
+statement ok
+CREATE MACRO tvs_vec(i) AS
+  list_transform(range(192), lambda j: (sin(i * sqrt(j % 13 + 2) * 0.1 + j) * (1 + j % 5))::FLOAT)::FLOAT[192];
+
+statement ok
+CREATE TABLE tvs (id INT, emb FLOAT[192]) WITH (compaction_interval = 0) TABLESPACE tvs_space;
+
+statement ok
+CREATE INDEX tvs_none ON tvs USING inverted (id, emb ivf (metric = 'l2', quant = 'none'));
+
+statement ok
+CREATE INDEX tvs_cosine ON tvs USING inverted (id, emb ivf (metric = 'cosine', quant = 'none'));
+
+statement ok
+CREATE INDEX tvs_sq8 ON tvs USING inverted (id, emb ivf (metric = 'l2', quant = 'sq8'));
+
+statement ok
+CREATE INDEX tvs_pq ON tvs USING inverted (id, emb ivf (metric = 'l2', quant = 'pq'));
+
+statement ok
+CREATE INDEX tvs_tq ON tvs USING inverted (id, emb ivf (metric = 'l2', quant = 'tq'));
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO tvs SELECT i, tvs_vec(i) FROM range(0, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tvs;
+
+statement ok
+INSERT INTO tvs SELECT i, tvs_vec(i) FROM range(2000, 4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tvs;
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SET sdb_ivf_search_nprobe = 1000;
+
+loop pass 0 2
+
+connection after_restart
+query
+SELECT 'none' AS index, string_agg(id::TEXT, ' ' ORDER BY d) AS nearest, round(min(d)::NUMERIC, 2) AS d FROM (SELECT id, emb <-> tvs_vec(417.3) AS d FROM tvs_none ORDER BY d LIMIT 5)
+UNION ALL SELECT 'cosine', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <=> tvs_vec(417.3) AS d FROM tvs_cosine ORDER BY d LIMIT 5)
+UNION ALL SELECT 'sq8', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <-> tvs_vec(417.3) AS d FROM tvs_sq8 ORDER BY d LIMIT 5)
+UNION ALL SELECT 'pq', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <-> tvs_vec(417.3) AS d FROM tvs_pq ORDER BY d LIMIT 5)
+UNION ALL SELECT 'tq', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <-> tvs_vec(417.3) AS d FROM tvs_tq ORDER BY d LIMIT 5)
+ORDER BY index;
+----
+index	nearest	d
+cosine	417 418 416 419 415	0.00
+none	417 418 416 419 415	2.73
+pq	417 418 416 419 415	2.73
+sq8	417 418 416 419 415	2.73
+tq	417 418 416 419 415	2.73
+
+connection after_restart
+query
+SELECT 'none' AS index, string_agg(id::TEXT, ' ' ORDER BY d) AS nearest, round(min(d)::NUMERIC, 2) AS d FROM (SELECT id, emb <-> tvs_vec(3210.6) AS d FROM tvs_none ORDER BY d LIMIT 5)
+UNION ALL SELECT 'cosine', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <=> tvs_vec(3210.6) AS d FROM tvs_cosine ORDER BY d LIMIT 5)
+UNION ALL SELECT 'sq8', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <-> tvs_vec(3210.6) AS d FROM tvs_sq8 ORDER BY d LIMIT 5)
+UNION ALL SELECT 'pq', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <-> tvs_vec(3210.6) AS d FROM tvs_pq ORDER BY d LIMIT 5)
+UNION ALL SELECT 'tq', string_agg(id::TEXT, ' ' ORDER BY d), round(min(d)::NUMERIC, 2) FROM (SELECT id, emb <-> tvs_vec(3210.6) AS d FROM tvs_tq ORDER BY d LIMIT 5)
+ORDER BY index;
+----
+index	nearest	d
+cosine	3211 3210 3212 3209 3213	0.01
+none	3211 3210 3212 3209 3213	3.58
+pq	3211 3210 3212 3209 3213	3.58
+sq8	3211 3210 3212 3209 3213	3.58
+tq	3211 3210 3212 3209 3213	3.58
+
+endloop

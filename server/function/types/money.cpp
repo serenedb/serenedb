@@ -37,7 +37,9 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/formats/values/input_error.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/cast.hpp"
@@ -347,29 +349,23 @@ void RegisterFactorOperators(Functions& functions,
                                       &DivideMoney<T>>}));
 }
 
-struct MoneySumState {
-  using STATE_TYPE = duckdb::OptionalStateType<duckdb::hugeint_t>;
-
-  duckdb::hugeint_t val;
-  bool is_set;
-};
-
 struct MoneyAdd {
+  static constexpr bool ZERO_IS_NEUTRAL = true;
+
   template<typename T>
   static T Operation(T left, T right) {
     return AddMoney(left, right);
   }
 };
 
-struct MoneySum : duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>> {
-  using Base = duckdb::EmptyValAggregate<MoneyAdd, duckdb::ConstantInit<0>>;
-  using Base::UpdateClusteredLocal;
-
-  template<typename Input, typename State>
-  static void UpdateClusteredLocal(State& local, const Input& input,
-                                   duckdb::idx_t count) {
-    for (duckdb::idx_t i = 0; i < count; ++i) {
-      Base::UpdateClusteredLocal<Input>(local, input);
+struct MoneySum : duckdb::ReduceAggregate<MoneyAdd> {
+  template<typename State, typename Input>
+  static void ReduceRepeated(State& state, const Input& input,
+                             duckdb::idx_t count) {
+    if (count != 0) {
+      const duckdb::hugeint_t times{static_cast<int64_t>(count)};
+      state.value = MoneyCents(state.value + input * times);
+      state.is_set = true;
     }
   }
 };
@@ -408,9 +404,10 @@ void RegisterFunctions(Functions& functions) {
                      [](hugeint_t l, hugeint_t r) { return std::min(l, r); }>});
   Add(functions, "cash_words",
       {{money}, duckdb::LogicalType::VARCHAR, CashWordsFunction});
-  auto sum = duckdb::AggregateFunction::UnaryAggregate<MoneySumState, hugeint_t,
-                                                       hugeint_t, MoneySum>(
-    money, money);
+  auto sum =
+    duckdb::AggregateFunction::UnaryAggregate<duckdb::SumState<hugeint_t>,
+                                              hugeint_t, hugeint_t, MoneySum>(
+      money, money);
   sum.GetSignature().GetParameter(0).SetName("arg");
   Add(functions, "sum", std::move(sum));
 }
@@ -419,11 +416,6 @@ void RegisterFunctions(Functions& functions) {
 
 std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
                                                    duckdb::hugeint_t& money) {
-  const auto out_of_range = [&] {
-    return SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-      ERR_MSG("value \"", text, "\" is out of range for type money"));
-  };
   size_t i = 0;
   const auto skip_spaces = [&] {
     while (i < text.size() &&
@@ -455,7 +447,7 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
         (!seen_dot || decimals < kFractionDigits)) {
       if (__builtin_mul_overflow(value, 10, &value) ||
           __builtin_sub_overflow(value, c - '0', &value)) {
-        return out_of_range();
+        return OutOfRange("money", text);
       }
       decimals += seen_dot;
     } else if (c == '.' && !seen_dot) {
@@ -466,11 +458,11 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
   }
   if (i < text.size() && text[i] >= '5' && text[i] <= '9' &&
       __builtin_sub_overflow(value, 1, &value)) {
-    return out_of_range();
+    return OutOfRange("money", text);
   }
   for (; decimals < kFractionDigits; ++decimals) {
     if (__builtin_mul_overflow(value, 10, &value)) {
-      return out_of_range();
+      return OutOfRange("money", text);
     }
   }
   while (i < text.size() &&
@@ -483,14 +475,12 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
       negative = true;
     } else if (!absl::ascii_isspace(static_cast<unsigned char>(c)) &&
                c != ')' && c != '+' && c != '$') {
-      return SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-        ERR_MSG("invalid input syntax for type money: \"", text, "\""));
+      return InvalidSyntax("money", text);
     }
   }
   if (!negative) {
     if (value == std::numeric_limits<int64_t>::min()) {
-      return out_of_range();
+      return OutOfRange("money", text);
     }
     value = -value;
   }

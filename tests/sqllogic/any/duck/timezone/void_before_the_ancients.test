@@ -1,0 +1,50 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'roc';
+
+query
+SELECT hero, era(arrival) AS age, year(arrival) AS year_in_era,
+       date_trunc('decade', arrival)::VARCHAR AS first_spawn
+FROM (VALUES ('Faceless Void', TIMESTAMPTZ '1800-01-01 12:00:00+00'),
+             ('Pudge', TIMESTAMPTZ '1911-12-31 23:59:59+00'),
+             ('Riki', TIMESTAMPTZ '1912-01-01 00:00:00+00'),
+             ('Weaver', TIMESTAMPTZ '2024-06-15 12:00:00+00')) ancients(hero, arrival)
+ORDER BY arrival;
+----
+hero	age	year_in_era	first_spawn
+Faceless Void	0	112	1802-01-01 00:00:00+00
+Pudge	0	1	1912-01-01 00:00:00+00
+Riki	1	1	1911-01-01 00:00:00+00
+Weaver	1	113	2021-01-01 00:00:00+00
+
+query
+SELECT date_sub('isoyear', started, finished) AS full_years,
+       date_sub('isoyear', finished, started) AS time_walk
+FROM (VALUES (TIMESTAMPTZ '1581-11-15 12:00:00+00',
+              TIMESTAMPTZ '1582-12-15 12:00:00+00')) chronosphere(started, finished);
+----
+full_years	time_walk
+1	-1
+
+statement ok
+SET SESSION Calendar = 'ethiopic';
+
+query
+SELECT hero, era(arrival) AS age, year(arrival) AS year_in_era,
+       era(date_trunc('decade', arrival)) AS first_era,
+       year(date_trunc('decade', arrival)) AS first_year
+FROM (VALUES ('Pudge', TIMESTAMPTZ '0001-01-01 12:00:00+00'),
+             ('Riki', TIMESTAMPTZ '2024-06-15 12:00:00+00')) ancients(hero, arrival)
+ORDER BY arrival;
+----
+hero	age	year_in_era	first_era	first_year
+Pudge	0	5493	0	5490
+Riki	1	2016	1	2010
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

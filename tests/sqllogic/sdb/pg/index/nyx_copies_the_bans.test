@@ -1,0 +1,29 @@
+statement ok
+CREATE TABLE bans(hero TEXT, banned TEXT[]);
+
+statement count 4
+INSERT INTO bans VALUES
+    ('Pudge', ARRAY['riki', 'sniper', 'lion']),
+    ('Nyx', ARRAY['lion', 'sniper', 'riki', 'riki']),
+    ('Riki', ARRAY['lion', NULL]),
+    ('AFK', NULL);
+
+query
+SELECT hero, length(minhash(banned, 1)) AS one, length(minhash(banned, 3)) AS three,
+       minhash(banned, 3) = minhash(ARRAY['sniper', 'riki', 'lion'], 3) AS same
+FROM bans ORDER BY hero;
+----
+hero	one	three	same
+AFK	NULL	NULL	NULL
+Nyx	1	3	t
+Pudge	1	3	t
+Riki	1	1	f
+
+query
+SELECT length(minhash(banned, 3)) AS size, string_agg(hero, ',' ORDER BY hero) AS team
+FROM bans GROUP BY minhash(banned, 3) ORDER BY team;
+----
+size	team
+NULL	AFK
+3	Nyx,Pudge
+1	Riki

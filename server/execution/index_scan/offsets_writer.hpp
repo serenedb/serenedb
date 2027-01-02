@@ -23,31 +23,25 @@
 #include <cstdint>
 #include <span>
 
+#include "iresearch/search/offsets/root.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/function/search/highlight/types.hpp"
 
 namespace sdb::connector {
 
 inline void WriteRowOffsets(duckdb::Vector& list_vec, duckdb::idx_t row_idx,
-                            std::span<const highlight::HitRange> hits) {
-  const auto running = duckdb::ListVector::GetListSize(list_vec);
-  const auto count = hits.size() * 2;
-  duckdb::ListVector::Reserve(list_vec, running + count);
-  auto* entries =
-    duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(list_vec);
-  entries[row_idx].offset = running;
-  entries[row_idx].length = count;
+                            std::span<const irs::offsets::Range> hits) {
+  const auto running =
+    duckdb::ListVector::AppendList(list_vec, row_idx, hits.size() * 2);
   if (!hits.empty()) {
     auto& child = duckdb::ListVector::GetChildMutable(list_vec);
     auto* child_data = duckdb::FlatVector::GetDataMutable<int32_t>(child);
     for (size_t i = 0; i < hits.size(); ++i) {
-      child_data[running + i * 2] = static_cast<int32_t>(hits[i].first);
-      child_data[running + i * 2 + 1] = static_cast<int32_t>(hits[i].second);
+      child_data[running + i * 2] = static_cast<int32_t>(hits[i].start);
+      child_data[running + i * 2 + 1] = static_cast<int32_t>(hits[i].end);
     }
   }
-  duckdb::ListVector::SetListSize(list_vec, running + count);
 }
 
 }  // namespace sdb::connector

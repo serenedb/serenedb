@@ -12,6 +12,7 @@
 #include "server/parser/expression/cast.hpp"
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -25,7 +26,7 @@ namespace {
 //! registered for it
 bool TakesLambdaSource(const LogicalType& type) {
   auto& casts = CastFunctionSet::Get();
-  const auto source = FunctionSignature::LambdaSourceType();
+  const auto& source = FunctionSignature::LambdaSourceType();
   return casts.HasExactRegisteredCast(source, type) &&
          casts.ImplicitCastCost(source, type) >= 0;
 }
@@ -36,7 +37,7 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   if (HoldsLambda(expr.Child())) {
     auto target_type = binder.BindLogicalType(expr.TargetType(), true);
     if (TakesLambdaSource(target_type)) {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       auto child = BindLambdaSource(expr.ChildMutable(), depth, error);
       if (!child) {
         return BindResult(std::move(error));
@@ -53,6 +54,8 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   auto target_type = binder.BindLogicalType(expr.TargetType(), true);
   // the children have been successfully resolved
   auto child = std::move(result.expression);
+  target_type =
+    FunctionBinder::KeepCollations(child->GetReturnType(), target_type);
   if (expr.IsTryCast()) {
     if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {
       // no cast required: type matches

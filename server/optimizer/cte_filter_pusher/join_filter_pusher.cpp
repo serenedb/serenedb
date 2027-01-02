@@ -11,8 +11,6 @@
 
 #include "server/optimizer/cte_filter_pusher/join_filter_pusher.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <cmath>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -27,9 +25,6 @@
 #include "server/planner/operator/materialized_cte.hpp"
 
 namespace duckdb {
-
-CTEJoinFilterPusher::CTEJoinFilterPusher(Optimizer& optimizer)
-  : optimizer(optimizer) {}
 
 bool CTEJoinFilterPusher::HasValidDependency(const MaterializedCTEInfo& info) {
   auto& cte = downCast<LogicalMaterializedCTE>(info.materialized_cte);
@@ -56,7 +51,7 @@ void CTEJoinFilterPusher::FindCandidates(LogicalOperator& op) {
     auto& ref = downCast<LogicalCTERef>(op);
     auto entry = cte_info_map.find(ref.cte_index);
     if (entry != cte_info_map.end()) {
-      entry->second->references.push_back(ref);
+      entry->second->references.emplace_back(ref);
     }
     return;
   }
@@ -180,14 +175,9 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     auto& source_cte = cte_info_map[best->source]->materialized_cte;
     source_cte.children[0]->ResolveOperatorTypes();
     auto& source_types = source_cte.children[0]->types;
-    std::vector<Identifier> names;
-    names.reserve(source_types.size());
-    for (idx_t i = 0; i < source_types.size(); i++) {
-      names.emplace_back(absl::StrCat("key_", i));
-    }
     auto source_ref = std::make_unique<LogicalCTERef>(
       optimizer.binder.GenerateTableIndex(), best->source, source_types,
-      std::move(names));
+      LogicalCTERef::GenerateColumnNames("key", source_types.size()));
     auto source_bindings = source_ref->GetColumnBindings();
     auto target_bindings = cte.children[0]->GetColumnBindings();
     cte.children[0]->ResolveOperatorTypes();
@@ -210,11 +200,11 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
         std::min(column.distinct_count.distinct_count, stats.cardinality);
     }
     restricted_stats.emplace(target, std::move(stats));
-    cte_info_map[best->source]->references.push_back(*source_ref);
+    cte_info_map[best->source]->references.emplace_back(*source_ref);
     join->children.push_back(std::move(cte.children[0]));
     join->children.push_back(std::move(source_ref));
     cte.children[0] = std::move(join);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
     if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
       CTEJoinFilterPusher fresh(optimizer);
       fresh.FindCandidates(op);
@@ -239,7 +229,6 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     }
 #endif
   }
-  return;
 }
 
 }  // namespace duckdb

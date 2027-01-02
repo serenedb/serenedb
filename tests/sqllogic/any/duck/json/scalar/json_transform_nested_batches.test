@@ -1,0 +1,72 @@
+query
+WITH input AS (
+    SELECT to_json(list([i, nullif(-i, -2048)] ORDER BY i)) AS doc
+    FROM range(4097) t(i)
+), decoded AS (
+    SELECT json_transform_strict(doc, '["INTEGER[2]"]') AS pairs FROM input
+)
+SELECT len(pairs) AS n, pairs[1][1] AS first_value,
+       pairs[2048][2] AS before_null, pairs[2049][2] AS missing,
+       pairs[2050][2] AS after_null, pairs[4097][2] AS last_value
+FROM decoded;
+----
+n	first_value	before_null	missing	after_null	last_value
+4097	0	-2047	NULL	-2049	-4096
+
+query
+WITH input AS (
+    SELECT to_json(map(range(-2048, 2049), range(4097))) AS doc
+), decoded AS (
+    SELECT from_json_strict(doc, '"MAP(INTEGER, INTEGER)"') AS m FROM input
+)
+SELECT cardinality(m) AS n, m[-2048] AS first_value, m[-1] AS negative,
+       m[0] AS zero_value, m[1] AS positive, m[2048] AS last_value, m[2049] AS missing
+FROM decoded;
+----
+n	first_value	negative	zero_value	positive	last_value	missing
+4097	0	2047	2048	2049	4096	NULL
+
+query
+WITH input(n, doc) AS (VALUES
+    (1, '{"v":{"i":42}}'),
+    (2, NULL),
+    (3, '{"v":{"s":"text"}}'),
+    (4, '{"v":null}'),
+    (5, '{"v":{"i":null}}'),
+    (6, '{}'),
+    (7, '{"v":{"i":-1}}')
+), decoded AS (
+    SELECT n, json_transform(doc, '{"v":"UNION(i INTEGER, s VARCHAR)"}').v AS v
+    FROM input
+)
+SELECT n, union_tag(v)::VARCHAR AS tag, union_extract(v, 'i') AS i, union_extract(v, 's') AS s
+FROM decoded
+ORDER BY n;
+----
+n	tag	i	s
+1	i	42	NULL
+2	NULL	NULL	NULL
+3	s	NULL	text
+4	NULL	NULL	NULL
+5	i	NULL	NULL
+6	NULL	NULL	NULL
+7	i	-1	NULL
+
+query
+SELECT n, a[1] AS start_date, a[2] AS end_date
+FROM (
+    SELECT n, json_transform(doc, '"DATE[2]"') AS a
+    FROM (VALUES
+        (1, '["2024-02-28","2024-02-29"]'),
+        (2, '["2023-02-29","2023-03-01"]'),
+        (3, NULL),
+        (4, '["2025-01-01",null]')
+    ) t(n, doc)
+)
+ORDER BY n;
+----
+n	start_date	end_date
+1	2024-02-28	2024-02-29
+2	NULL	2023-03-01
+3	NULL	NULL
+4	2025-01-01	NULL

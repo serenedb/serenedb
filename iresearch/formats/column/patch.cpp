@@ -563,9 +563,6 @@ void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   docs.AddSorted(rows);
 }
 
-ColumnPatch::Builder::Builder(duckdb::LogicalType type)
-  : _type{std::move(type)} {}
-
 ColumnPatch::Builder::Building& ColumnPatch::Builder::GroupOf(uint64_t id) {
   if (!_groups.empty() && _groups.back().id == id) {
     return _groups.back();
@@ -651,6 +648,30 @@ bool ColumnPatch::Overlaps(uint64_t first, uint64_t last) const noexcept {
   return false;
 }
 
+uint64_t ColumnPatch::NextRow(uint64_t first, uint64_t last) const noexcept {
+  auto it = absl::c_lower_bound(
+    _groups, first >> kGroupRowShift,
+    [](const auto& entry, uint64_t id) { return entry.first < id; });
+  for (; it != _groups.end(); ++it) {
+    const uint64_t group_row = it->first << kGroupRowShift;
+    first = std::max(first, group_row);
+    for (auto c = (first - group_row) >> kChunkShift; c != kGroupChunks; ++c) {
+      const auto chunk_row = group_row + (c << kChunkShift);
+      if (chunk_row >= last) {
+        return last;
+      }
+      if (const auto& chunk = it->second->chunks[c]) {
+        const auto next = absl::c_lower_bound(
+          chunk->offsets, first > chunk_row ? first - chunk_row : 0);
+        if (next != chunk->offsets.end()) {
+          return std::min(chunk_row + *next, last);
+        }
+      }
+    }
+  }
+  return last;
+}
+
 void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
                              duckdb::BaseStatistics& stats) const {
   if (first >= last) {
@@ -700,9 +721,7 @@ duckdb::idx_t NullColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,
                                           duckdb::idx_t count,
                                           duckdb::idx_t result_offset) const {
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    validity.SetInvalid(result_offset + i);
-  }
+  validity.SetInvalidRange(result_offset, result_offset + count);
   if (result.size() < result_offset + count) {
     duckdb::FlatVector::SetSize(result, result_offset + count);
   }

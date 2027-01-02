@@ -25,7 +25,8 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -33,7 +34,8 @@
 namespace duckdb {
 
 [[noreturn]] inline void ThrowFlatBufferError(const char* what) {
-  throw IOException("Invalid FlatBuffer: %s", what);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                  ERR_MSG("Invalid FlatBuffer: ", what));
 }
 
 class FlatBufferVector;

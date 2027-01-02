@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE peers AS
+SELECT g, i, (i * 7919 + g) % 1000 AS v, 's' || ((i * 7919 + g) % 1000) AS s
+FROM (VALUES (1, 1), (2, 16), (3, 17), (4, 240), (5, 241), (6, 256), (7, 257),
+             (8, 2872), (9, 300), (10, 1), (11, 5000), (12, 256),
+             (13, 2), (14, 253), (15, 272), (16, 240), (17, 273)) AS sizes(g, n),
+     range(5000) AS t(i)
+WHERE i < n;
+
+statement ok
+CREATE TABLE groups AS
+SELECT g, sum(v) AS total, max(v) AS largest, max(s) AS last_text
+FROM peers
+GROUP BY g;
+
+query
+SELECT count(*) AS found,
+       count(*) FILTER (WHERE sum_of_peers = total) AS totals,
+       count(*) FILTER (WHERE max_of_peers = largest) AS maxima,
+       count(*) FILTER (WHERE text_of_peers = last_text) AS texts
+FROM (
+    SELECT g, sum(v) OVER p AS sum_of_peers, max(v) OVER p AS max_of_peers,
+           max(s) OVER p AS text_of_peers
+    FROM peers
+    WINDOW p AS (ORDER BY g RANGE BETWEEN CURRENT ROW AND CURRENT ROW)
+) AS frames JOIN groups USING (g);
+----
+found	totals	maxima	texts
+10497	10497	10497	10497
+
+query
+SELECT count(*) AS found, count(sum_of_others) AS with_others,
+       count(*) FILTER (WHERE coalesce(sum_of_others, 0) + v = total) AS totals
+FROM (
+    SELECT g, v, sum(v) OVER (
+        ORDER BY g GROUPS BETWEEN CURRENT ROW AND CURRENT ROW EXCLUDE CURRENT ROW
+    ) AS sum_of_others
+    FROM peers
+) AS frames JOIN groups USING (g);
+----
+found	with_others	totals
+10497	10495	10497

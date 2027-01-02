@@ -30,7 +30,6 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/query_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -67,10 +66,16 @@ class BufferPool {
 
   //! If bulk deallocation larger than this occurs, flush outstanding
   //! allocations
-  void SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold);
-  idx_t GetAllocatorBulkDeallocationFlushThreshold() const;
+  void SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold) {
+    allocator_bulk_deallocation_flush_threshold = threshold;
+  }
+  idx_t GetAllocatorBulkDeallocationFlushThreshold() const {
+    return allocator_bulk_deallocation_flush_threshold;
+  }
 
-  void SetExternalFileCacheMinMemory(idx_t size);
+  void SetExternalFileCacheMinMemory(idx_t size) {
+    external_file_cache_min_memory = size;
+  }
   idx_t GetExternalFileCacheMinMemory() const;
 
   SharedBudget& Root() { return root; }
@@ -80,8 +85,7 @@ class BufferPool {
   void Charge(SharedBudget& account, MemoryTag tag, idx_t bytes);
   using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
   [[nodiscard]] SharedBudget::Failure Reclaim(
-    TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {},
-    bool may_spill = true);
+    TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
   void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
                       TryChargeFunction charge);
   idx_t MissingFor(QueryContext context, idx_t bytes);
@@ -108,7 +112,9 @@ class BufferPool {
       EvictionProgress& progress;
     };
 
-    uint64_t Generation() const;
+    uint64_t Generation() const {
+      return state.load(std::memory_order_acquire) / kGeneration;
+    }
     bool Await(uint64_t generation) const;
 
    private:
@@ -117,13 +123,17 @@ class BufferPool {
   };
   EvictionProgress& GetCacheProgress() { return cache_progress; }
 
-  idx_t GetUsedMemory(bool flush = true) const;
+  idx_t GetUsedMemory(bool flush = true) const {
+    return flush ? root.Used() : root.Estimate();
+  }
 
-  idx_t GetMaxMemory() const;
+  idx_t GetMaxMemory() const { return root.Limit(); }
 
-  idx_t GetOperatorMemoryLimit() const;
+  idx_t GetOperatorMemoryLimit() const { return GetMaxMemory(); }
 
-  TemporaryMemoryManager& GetTemporaryMemoryManager();
+  TemporaryMemoryManager& GetTemporaryMemoryManager() {
+    return *temporary_memory_manager;
+  }
 
   std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
@@ -145,22 +155,20 @@ class BufferPool {
                 EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester,
                 idx_t reuse_size = 0,
-                std::unique_ptr<FileBuffer>* buffer = nullptr,
-                bool may_spill = true);
+                std::unique_ptr<FileBuffer>* buffer = nullptr);
   struct EvictionRequest {
     QueryContext context;
     idx_t reuse_size;
     std::unique_ptr<FileBuffer>* buffer;
-    bool may_spill = true;
     std::exception_ptr spill_error;
     const SharedBudget* owner = nullptr;
+    SharedBudget* payer = nullptr;
     bool busy = false;
   };
   bool TryEvict(EvictionRequest& request, SharedBudget::Failure failure,
                 EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester);
-  idx_t EvictQueues(EvictionRequest& request, idx_t bytes,
-                    const GlobalObjectCache::Handle& requester);
+  idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
   idx_t EvictQueue(EvictionRequest& request, EvictionQueue& queue, idx_t bytes,
                    idx_t keep);
   void ChangeLimit(idx_t limit, const char* exception_postscript)
@@ -168,7 +176,9 @@ class BufferPool {
 
   //! Return freed memory to the OS, optionally releasing up to extra_memory
   //! from the block allocator's pool
-  void FlushAllocator(optional_idx extra_memory = optional_idx());
+  void FlushAllocator(const optional_idx extra_memory = optional_idx()) {
+    block_allocator.FlushAll(extra_memory);
+  }
   //! Flush the allocator if the memory freed since the last flush could push
   //! resident memory past the limit
   void FlushOnBulkDeallocation();
@@ -182,7 +192,9 @@ class BufferPool {
   void AddBlock(BlockMemory& memory);
   void RemoveBlock(BlockMemory& memory);
   //! The blocks of [tag] evicted since start
-  idx_t GetEvictions(MemoryTag tag) const;
+  idx_t GetEvictions(MemoryTag tag) const {
+    return evictions_per_tag[uint8_t(tag)].load(std::memory_order_relaxed);
+  }
   void CountEviction(const BlockMemory& memory);
   void SubtractEvictedData(MemoryTag tag, idx_t size) {
     const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(
@@ -210,7 +222,7 @@ class BufferPool {
   //! Freed memory is flushed once it exceeds this fraction of the memory limit
   static constexpr idx_t BULK_DEALLOCATION_FLUSH_DIVISOR = 16;
   std::atomic<idx_t> external_file_cache_min_memory;
-  static constexpr idx_t CACHE_MIN_MEMORY_DIVISOR = 20;
+  static constexpr idx_t EXTERNAL_FILE_CACHE_MIN_MEMORY_DIVISOR = 20;
   //! Eviction queues
   std::vector<std::unique_ptr<EvictionQueue>> queues;
   //! Memory manager for concurrently used temporary memory, e.g., for physical

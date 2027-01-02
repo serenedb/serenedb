@@ -24,8 +24,6 @@
 
 namespace duckdb {
 
-class Executor;
-
 //! The result of executing a PipelineExecutor
 enum class PipelineExecuteResult {
   //! PipelineExecutor is fully executed: the source is completely exhausted
@@ -43,7 +41,7 @@ class ExecutionBudget {
  public:
   explicit ExecutionBudget(
     idx_t maximum, TaskExecutionMode mode_p = TaskExecutionMode::PROCESS_ALL)
-    : processed(0), maximum_to_process(maximum), mode(mode_p) {}
+    : maximum_to_process(maximum), mode(mode_p) {}
 
  public:
   bool Next() {
@@ -60,7 +58,7 @@ class ExecutionBudget {
   bool IsDepleted() const { return processed >= maximum_to_process; }
 
  private:
-  idx_t processed;
+  idx_t processed{0};
   idx_t maximum_to_process;
   TaskExecutionMode mode;
 };
@@ -100,14 +98,19 @@ class PipelineExecutor {
 
   //! Initializes a chunk with the types that will flow out of the chunk
   void InitializeChunk(DataChunk& chunk);
+  void InitializeSourceChunk(DataChunk& chunk);
   //! Execute a pipeline without a sink, and retrieve a single DataChunk
   //! Returns an empty chunk when finished.
 
   //! Registers the task in the interrupt_state to allow Source/Sink operators
   //! to block the task
-  void SetTaskForInterrupts(std::weak_ptr<Task> current_task);
+  void SetTaskForInterrupts(std::weak_ptr<Task> current_task) {
+    SetInterruptState(InterruptState(std::move(current_task)));
+  }
   //! Replaces the interrupt state used by source/sink/finalize calls
-  void SetInterruptState(InterruptState interrupt_state_p);
+  void SetInterruptState(InterruptState interrupt_state_p) {
+    interrupt_state = std::move(interrupt_state_p);
+  }
 
   //! Resets the executor for re-execution while reusing allocated intermediate
   //! buffers. Reuses local source/sink/operator states where operators provide
@@ -117,7 +120,7 @@ class PipelineExecutor {
   //! first run.
   void PrepareForExecution();
   //! Whether this executor stopped consuming input early
-  bool IsFinishedProcessing() const;
+  bool IsFinishedProcessing() const { return IsFinished(); }
 
  private:
   enum class PipelineInputChunkMode : uint8_t {
@@ -229,11 +232,8 @@ class PipelineExecutor {
 
   void FinishProcessing(int32_t operator_idx);
   void NotifySourceFinished();
-  bool IsFinished() const;
+  bool IsFinished() const { return finished_processing_idx >= 0; }
 
-  //! Wrappers for sink/source calls to respective operators
-  SourceResultType GetData(DataChunk& chunk, OperatorSourceInput& input);
-  SinkResultType Sink(DataChunk& chunk, OperatorSinkInput& input);
   SinkNextBatchType UpdateMinBatchIndex();
 
   OperatorResultType ExecutePushInternal(DataChunk& input,
@@ -262,22 +262,6 @@ class PipelineExecutor {
   //! Tries to flush all state from intermediate operators. Will return true if
   //! all state is flushed, false in the case of a blocked sink.
   bool TryFlushCachingOperators(ExecutionBudget& chunk_budget);
-
-#ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
-  //! Blocks until the target count is reached, spawning a thread that fires the
-  //! interrupt callback shortly after
-  bool TryDebugBlock(int& debug_counter,
-                     const InterruptState& interrupt_state_p);
-
-  //! Debugging state: number of times blocked
-  int debug_blocked_sink_count = 0;
-  int debug_blocked_source_count = 0;
-  int debug_blocked_combine_count = 0;
-  int debug_blocked_next_batch_count = 0;
-  int debug_blocked_min_batch_count = 0;
-  //! Number of times the Sink/Source will block before actually returning data
-  int debug_blocked_target_count = 1;
-#endif
 };
 
 }  // namespace duckdb

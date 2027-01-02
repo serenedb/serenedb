@@ -115,8 +115,6 @@ catalog::ObjectPtr SigningSecret(catalog::RemoteCall& call);
 std::string RegionOfTables(std::string_view warehouse);
 
 std::string WithScheme(std::string_view uri, std::string_view scheme);
-std::string_view WithoutScheme(std::string_view uri) noexcept;
-std::string_view WithoutSlashes(std::string_view uri) noexcept;
 
 }  // namespace sdb::remote
 

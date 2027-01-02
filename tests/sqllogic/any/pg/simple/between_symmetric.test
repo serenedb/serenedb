@@ -1,0 +1,161 @@
+# BETWEEN SYMMETRIC takes its bounds in either order, reads untyped bounds as the value's type, and a NULL bound gives NULL
+statement ok
+CREATE TYPE bsy_pair AS (a INT, b INT);
+
+statement ok
+CREATE TABLE bsy (id INT, x INT, lo INT, hi INT, d DATE, n NUMERIC(10,2), l INT[], p bsy_pair);
+
+statement ok
+INSERT INTO bsy VALUES
+	(1, 9, 100, 5, '2024-01-05', 9.5, '{1}', ROW(1, 2)),
+	(2, 10, 5, 100, '2024-02-05', 10.5, '{2}', ROW(2, 1)),
+	(3, 100, NULL, 200, '2023-02-05', 100, NULL, NULL),
+	(4, 7, 8, NULL, NULL, NULL, '{3}', ROW(9, 9)),
+	(5, NULL, 1, 2, '2024-06-01', 0, '{}', ROW(0, 0)),
+	(6, 50, 60, 70, '2024-07-01', 60, '{9}', ROW(1, NULL));
+
+query
+SELECT id FROM bsy WHERE x BETWEEN SYMMETRIC '100' AND '9' ORDER BY id;
+----
+id
+1
+2
+3
+6
+
+
+query
+SELECT id FROM bsy WHERE d BETWEEN SYMMETRIC '2024-06-01' AND '2024-01-05' ORDER BY id;
+----
+id
+1
+2
+5
+
+
+query
+SELECT id, n BETWEEN SYMMETRIC '100' AND '9.5' AS n, l BETWEEN SYMMETRIC '{2}' AND '{1}' AS l FROM bsy ORDER BY id;
+----
+id	n	l
+1	t	t
+2	t	t
+3	t	NULL
+4	NULL	f
+5	f	f
+6	t	f
+
+
+query
+SELECT id FROM bsy WHERE x BETWEEN SYMMETRIC NULL AND 9 OR x NOT BETWEEN SYMMETRIC 50 AND NULL;
+----
+id
+
+
+query
+SELECT id, x BETWEEN SYMMETRIC lo AND hi AS inside, x NOT BETWEEN SYMMETRIC lo AND hi AS outside, x BETWEEN SYMMETRIC lo + 1 AND 8 AS mixed FROM bsy ORDER BY id;
+----
+id	inside	outside	mixed
+1	t	f	t
+2	t	f	f
+3	NULL	NULL	NULL
+4	NULL	NULL	f
+5	NULL	NULL	NULL
+6	f	t	t
+
+
+query
+SELECT id, l BETWEEN SYMMETRIC ARRAY[hi] AND ARRAY[lo / 50] AS arrays, d BETWEEN SYMMETRIC d - 1 AND '2024-01-01' AS dates, n NOT BETWEEN SYMMETRIC lo AND x + 0.5 AS numbers,
+	8 BETWEEN SYMMETRIC x AND lo AS value, x BETWEEN SYMMETRIC lo AND (SELECT 7) AS subquery FROM bsy ORDER BY id;
+----
+id	arrays	dates	numbers	value	subquery
+1	f	f	f	f	t
+2	t	f	f	t	f
+3	NULL	t	NULL	NULL	NULL
+4	t	NULL	NULL	t	t
+5	f	f	NULL	NULL	NULL
+6	t	f	f	f	t
+
+
+query
+SELECT count(*) AS n FROM bsy a JOIN bsy b ON a.x BETWEEN SYMMETRIC b.hi AND b.lo;
+----
+n
+10
+
+
+query
+SELECT id, p BETWEEN SYMMETRIC ROW(2, 1)::bsy_pair AND ROW(1, 2)::bsy_pair AS composite, ROW(x, lo) BETWEEN SYMMETRIC ROW(100, 1) AND ROW(9, 200) AS pair FROM bsy ORDER BY id;
+----
+id	composite	pair
+1	t	f
+2	t	t
+3	NULL	NULL
+4	f	f
+5	f	NULL
+6	t	t
+
+
+query
+SELECT ROW(1, 2) BETWEEN SYMMETRIC ROW(3, 1) AND ROW(1, 1) AS reversed, ROW(1, 2) BETWEEN SYMMETRIC ROW(3, NULL) AND ROW(3, 1) AS above, ROW(1, 2) BETWEEN SYMMETRIC ROW(1, NULL) AND ROW(3, 1) AS unknown;
+----
+reversed	above	unknown
+t	f	NULL
+
+
+query
+SELECT x BETWEEN SYMMETRIC (SELECT max(hi) FROM bsy) AND (SELECT min(lo) FROM bsy) AS b, count(*) AS n FROM bsy GROUP BY 1 ORDER BY 1;
+----
+b	n
+t	5
+NULL	1
+
+
+statement ok
+PREPARE bsy_range AS SELECT count(*) AS n FROM bsy WHERE x BETWEEN SYMMETRIC $1 AND $2;
+
+query
+EXECUTE bsy_range(100, 9);
+----
+n
+4
+
+
+query
+EXECUTE bsy_range(NULL, 9);
+----
+n
+0
+
+
+statement ok
+CREATE VIEW bsy_view AS SELECT id, x BETWEEN SYMMETRIC '10' AND '7' AS b FROM bsy;
+
+skipif postgres
+query
+SELECT pg_get_viewdef('bsy_view'::regclass) AS written;
+----
+written
+SELECT id, (x BETWEEN SYMMETRIC '10' AND '7') AS b FROM bsy;
+
+
+query
+SELECT * FROM bsy_view ORDER BY id;
+----
+id	b
+1	t
+2	t
+3	f
+4	t
+5	NULL
+6	f
+
+
+# A bound that is another value each time it is read
+query
+SELECT count(*) FILTER (WHERE (0.5 BETWEEN SYMMETRIC random() AND 0.5) IS NULL) AS unknown,
+  count(*) FILTER (WHERE (0.5 NOT BETWEEN SYMMETRIC 0.5 AND random()) IS NULL) AS unknown_not,
+  count(*) FILTER (WHERE random() BETWEEN SYMMETRIC random() + 1 AND -1) AS inside
+FROM generate_series(1, 1000);
+----
+unknown	unknown_not	inside
+0	0	1000

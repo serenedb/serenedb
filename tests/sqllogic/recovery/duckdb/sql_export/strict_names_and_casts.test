@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE names("MiXeD' name" INTEGER);
+
+statement ok
+INSERT INTO names VALUES (1), (NULL), (1);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT abs(-7::INTEGER) AS magnitude, sum(7::INTEGER) AS total;
+----
+magnitude	total
+7	7
+
+query
+SELECT alias("MiXeD' name"), alias("MiXeD' name") AS "explicit" FROM names;
+----
+alias	explicit
+MiXeD' name	explicit
+MiXeD' name	explicit
+MiXeD' name	explicit
+
+query
+SELECT 11 AS "select", 22 AS "Mixed Case", 33 AS "same name", 44 AS "same name";
+----
+select	Mixed Case	same name	same name
+11	22	33	44
+
+query
+SELECT abs(i) AS "x.y", CAST([i, NULL] AS VARCHAR[]) AS quoted,
+       TRY_CAST([i::VARCHAR, 'bad'] AS INTEGER[]) AS parsed
+FROM (VALUES (-7), (2)) t(i) ORDER BY i;
+----
+x.y	quoted	parsed
+7	{-7,NULL}	{-7,NULL}
+2	{2,NULL}	{2,NULL}
+
+statement ok
+RESET sdb_faults;

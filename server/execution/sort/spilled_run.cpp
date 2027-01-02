@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 #include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -138,7 +139,7 @@ RunReader::Rows RunReader::RowsFrom(size_t row) const {
 }
 
 void RunReader::Forget() {
-  absl::c_move(_retired, std::back_inserter(_free));
+  _free.append_range(std::views::as_rvalue(_retired));
   _retired.clear();
 }
 

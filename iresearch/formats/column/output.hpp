@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/base/optimization.h>
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -59,16 +57,6 @@ struct OutputArgs {
 
   bool operator==(const OutputArgs&) const noexcept = default;
 };
-
-IRS_FORCE_INLINE inline void PrefetchText(const char* text,
-                                          uint64_t bytes) noexcept {
-  __builtin_prefetch(text);
-  for (uint64_t at = ABSL_CACHELINE_SIZE -
-                     reinterpret_cast<uintptr_t>(text) % ABSL_CACHELINE_SIZE;
-       at < bytes; at += ABSL_CACHELINE_SIZE) {
-    __builtin_prefetch(text + at);
-  }
-}
 
 IRS_FORCE_INLINE inline std::string_view SliceOf(std::string_view value,
                                                  OutputArgs args) noexcept {
@@ -138,8 +126,11 @@ class ScanColumn {
     return column;
   }
 
+  void SetReadsEntries() noexcept { _reads_entries = true; }
+
   ColumnOutput Output() const noexcept { return _output; }
   OutputArgs Args() const noexcept { return _args; }
+  bool ReadsEntries() const noexcept { return _reads_entries; }
   uint64_t TextBytes() const noexcept {
     switch (_output) {
       case ColumnOutput::CharLength:
@@ -171,7 +162,7 @@ class ScanColumn {
     if (KeepsType() && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }
-    Resolve(_output, [&]<ColumnOutput O>() IRS_FORCE_INLINE {
+    Resolve(_output, [&]<ColumnOutput O> IRS_FORCE_INLINE {
       if constexpr (O != ColumnOutput::Values) {
         Map(values, count, from, out, to,
             [args = _args](const duckdb::string_t& value)
@@ -216,6 +207,7 @@ class ScanColumn {
 
   OutputArgs _args;
   ColumnOutput _output = ColumnOutput::Values;
+  bool _reads_entries = false;
 };
 
 }  // namespace irs

@@ -1,0 +1,37 @@
+statement ok
+CREATE SUBSCRIPTION roshan_spectators CONNECTION 'dbname=ancients'
+PUBLICATION pit_kills WITH (connect = false, slot_name = NONE);
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER SUBSCRIPTION roshan_spectators ADD PUBLICATION aegis_pickups WITH (refresh = false);
+
+statement ok
+ALTER SUBSCRIPTION roshan_spectators SET (streaming = off, origin = 'none');
+
+query
+SELECT s.subname, s.subpublications, s.substream, s.suborigin, r.srrelid
+FROM pg_subscription s
+JOIN pg_database d ON d.oid = s.subdbid
+LEFT JOIN pg_subscription_rel r ON r.srsubid = s.oid
+WHERE d.datname = current_database() AND s.subname = 'roshan_spectators';
+----
+subname	subpublications	substream	suborigin	srrelid
+roshan_spectators	{pit_kills,aegis_pickups}	f	none	NULL
+
+statement ok
+ROLLBACK;
+
+query
+SELECT subenabled, subslotname, subpublications, substream, suborigin
+FROM pg_subscription
+WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND subname = 'roshan_spectators';
+----
+subenabled	subslotname	subpublications	substream	suborigin
+f	NULL	{pit_kills}	p	any
+
+statement ok
+DROP SUBSCRIPTION roshan_spectators;

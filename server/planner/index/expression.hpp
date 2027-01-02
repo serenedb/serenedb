@@ -37,6 +37,9 @@
 
 namespace sdb::connector {
 
+std::string WithCurrentLabels(std::string_view bytes,
+                              duckdb::ClientContext& context);
+
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
 
@@ -87,6 +90,9 @@ std::vector<std::string> NormalizedConjuncts(
 
 std::unique_ptr<duckdb::Expression> OverColumns(
   std::unique_ptr<duckdb::Expression> over_row);
+
+bool IsParallelUnsafe(duckdb::ClientContext& context,
+                      const search::IndexConfig& config);
 
 bool ComputedFromRowAlone(const duckdb::Expression& expr);
 

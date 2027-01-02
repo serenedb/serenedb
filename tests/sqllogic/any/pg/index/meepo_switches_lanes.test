@@ -1,0 +1,68 @@
+statement ok
+CREATE TABLE lanes(hero TEXT PRIMARY KEY, tower INET, creep INET, river INET);
+
+statement ok
+INSERT INTO lanes VALUES
+    ('Meepo', '192.0.2.3', '192.0.2.2', '192.0.2.1'),
+    ('Pudge', '192.0.2.240/24', '192.0.2.1', '192.0.2.2'),
+    ('Riki', NULL, '192.0.2.1', '192.0.2.5'),
+    ('Rubick', '2001:db8::3/64', '2001:db8::5', '2001:db8::4');
+
+onlyif serenedb
+statement ok
+CREATE INDEX wards ON lanes USING inverted(hero, tower, creep, river);
+
+onlyif postgres
+statement ok
+CREATE VIEW wards AS SELECT * FROM lanes;
+
+query
+SELECT hero FROM wards
+WHERE creep BETWEEN SYMMETRIC tower AND river
+ORDER BY hero;
+----
+hero
+Meepo
+Pudge
+
+query
+SELECT hero FROM wards
+WHERE network(tower) >> creep
+ORDER BY hero;
+----
+hero
+Pudge
+Rubick
+
+query
+SELECT hero FROM wards
+WHERE (CASE WHEN true THEN creep ELSE tower + random()::int END)
+      BETWEEN INET '192.0.2.3' AND INET '192.0.2.1'
+   OR (CASE WHEN true THEN creep ELSE tower + random()::int END)
+      BETWEEN INET '2001:db8::1' AND INET '192.0.2.3'
+   OR hero = 'Rubick'
+ORDER BY hero;
+----
+hero
+Rubick
+
+query
+SELECT hero FROM wards
+WHERE (CASE WHEN true THEN creep ELSE tower + random()::int END)
+      BETWEEN NULL::INET AND INET '192.0.2.3'
+   OR (CASE WHEN true THEN creep ELSE tower + random()::int END)
+      BETWEEN INET '192.0.2.1' AND NULL::INET
+   OR hero = 'Riki'
+ORDER BY hero;
+----
+hero
+Riki
+
+query
+SELECT hero FROM wards
+WHERE (CASE WHEN true THEN creep ELSE tower + random()::int END)
+      BETWEEN tower AND river
+ORDER BY hero;
+----
+hero
+Pudge

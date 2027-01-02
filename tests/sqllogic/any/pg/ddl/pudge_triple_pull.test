@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+CREATE TABLE hooks (attempt int, hero text);
+
+statement ok
+CREATE TABLE assists (attempt int, gold int);
+
+statement ok
+CREATE TABLE stuns (attempt int, duration int);
+
+statement count 2
+INSERT INTO hooks VALUES (1, 'Pudge'), (2, 'Rubick');
+
+statement count 2
+INSERT INTO assists VALUES (1, 322), (2, 0);
+
+statement count 1
+INSERT INTO stuns VALUES (1, 3);
+
+statement ok
+CREATE VIEW hook_recap AS
+SELECT attempt, hero, assists AS payout, stuns AS stun
+FROM hooks JOIN assists USING (attempt) LEFT JOIN stuns USING (attempt);
+
+statement ok
+ALTER TABLE assists RENAME TO rewards;
+
+statement ok
+ALTER TABLE rewards RENAME COLUMN gold TO duration;
+
+statement ok
+ALTER TABLE stuns RENAME COLUMN attempt TO landing;
+
+let replay
+SELECT pg_get_viewdef('hook_recap'::regclass);
+
+statement ok
+CREATE VIEW cast_again AS ${replay}
+
+query
+SELECT attempt, hero, (payout).duration AS gold, (stun).landing AS hit, (stun).duration AS seconds
+FROM cast_again ORDER BY attempt;
+----
+attempt	hero	gold	hit	seconds
+1	Pudge	322	1	3
+2	Rubick	0	NULL	NULL
+
+statement ok
+DROP VIEW cast_again, hook_recap;
+
+statement ok
+DROP TABLE stuns, rewards, hooks;

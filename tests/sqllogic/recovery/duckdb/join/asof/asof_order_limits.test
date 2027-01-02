@@ -1,0 +1,88 @@
+statement ok
+SET asof_loop_join_threshold = 0;
+
+statement ok
+CREATE TABLE points(id INTEGER, k INTEGER, v INTEGER);
+
+statement ok
+INSERT INTO points VALUES
+    (1, 1, -2147483648), (2, 1, 0), (3, 1, 2147483647),
+    (4, 2, 0), (5, 2, NULL);
+
+foreach debug False True
+
+onlyif debug=True
+statement ok
+SET GLOBAL sdb_faults = 'asof_iejoin';
+
+query
+SELECT p.id AS probe_id, e.id AS event_id
+FROM points p ASOF LEFT JOIN points e ON p.v >= e.v AND p.k = e.k
+ORDER BY p.id;
+----
+probe_id	event_id
+1	1
+2	2
+3	3
+4	4
+5	NULL
+
+query
+SELECT p.id AS probe_id, e.id AS event_id
+FROM points p ASOF LEFT JOIN points e ON p.v > e.v AND p.k = e.k
+ORDER BY p.id;
+----
+probe_id	event_id
+1	NULL
+2	1
+3	2
+4	NULL
+5	NULL
+
+query
+SELECT p.id AS probe_id, e.id AS event_id
+FROM points p ASOF LEFT JOIN points e ON p.v <= e.v AND p.k = e.k
+ORDER BY p.id;
+----
+probe_id	event_id
+1	1
+2	2
+3	3
+4	4
+5	NULL
+
+query
+SELECT p.id AS probe_id, e.id AS event_id
+FROM points p ASOF LEFT JOIN points e ON p.v < e.v AND p.k = e.k
+ORDER BY p.id;
+----
+probe_id	event_id
+1	2
+2	3
+3	NULL
+4	NULL
+5	NULL
+
+query
+SELECT p.id AS probe_id, e.id AS event_id
+FROM (VALUES (1, 'infinity'::DOUBLE), (2, 1::DOUBLE)) p(id, v)
+ASOF JOIN (VALUES (11, 'infinity'::DOUBLE), (12, 0::DOUBLE)) e(id, v)
+  ON p.v >= e.v
+ORDER BY p.id;
+----
+probe_id	event_id
+1	11
+2	12
+
+query
+SELECT p.id AS probe_id, e.id AS event_id
+FROM (VALUES (1, '-infinity'::TIMESTAMP), (2, '2026-03-04'::TIMESTAMP)) p(id, ts)
+ASOF JOIN (VALUES (11, '-infinity'::TIMESTAMP), (12, '2026-03-05'::TIMESTAMP)) e(id, ts)
+  ON p.ts <= e.ts
+ORDER BY p.id;
+----
+probe_id	event_id
+1	11
+2	12
+
+endloop

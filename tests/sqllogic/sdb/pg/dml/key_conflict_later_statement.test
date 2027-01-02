@@ -239,7 +239,7 @@ statement ok
 COMMIT
 
 query
-SELECT count(*) AS rows, count(DISTINCT id) AS ids FROM kcls_many
+SELECT count(*) AS rows, count(DISTINCT -id) AS ids FROM kcls_many
 ----
 rows	ids
 3001	3001

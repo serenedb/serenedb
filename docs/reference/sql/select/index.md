@@ -301,6 +301,16 @@ Average the income of each street in each city:
 
 <SqlLogicTest id="reference/sql/select/index/groupby_002" />
 
+<a id="exploiting-functional-dependencies-for-group-by"></a>
+
+### `GROUP BY` and Primary Keys
+
+The primary key of a table picks one of its rows, so a query grouped by it can read every other column of that table without an aggregate:
+
+<SqlLogicTest id="reference/sql/select/index/groupby_primary_key" />
+
+This needs all columns of the primary key in the `GROUP BY` clause, or in every one of its [grouping sets](grouping-sets.md), and the table itself in the `FROM` clause: a unique constraint, a view or a subquery doesn't count. A view or function with such a query depends on the primary key, which can't be dropped before it.
+
 <a id="group-by-all-examples"></a>
 
 ### `GROUP BY ALL`
@@ -353,7 +363,7 @@ The [`QUALIFY` clause](./window-and-qualify.md) filters rows by the results of [
 
 `ORDER BY` applies just before `LIMIT` and `OFFSET`, if the query has them. It sorts the rows by its expressions, each in ascending or descending order, and each expression can also say whether `NULL` values go first or last.
 
-`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default).
+`ORDER BY` takes one or more expressions, separated by commas. An `ORDER BY` with no expression is a syntax error; leave the clause out instead. Each item is a scalar expression, such as a column name, a column position counted from 1, or the keyword `ALL`. An item can be followed by a direction, `ASC` or `DESC` (`ASC` by default), and by `NULLS FIRST` or `NULLS LAST` (`NULLS LAST` by default). `USING <` and `USING >` are PostgreSQL's other spelling of `ASC` and `DESC`.
 
 The examples below use this table:
 
@@ -431,8 +441,7 @@ Return 10% of the rows:
 
 ### Limitations
 
-- In a correlated subquery, such as a `LATERAL` subquery, `LIMIT` and `OFFSET` take only literal values: a parameter, a subquery or a column of the outer query fails with `Non-constant limit not supported in correlated subquery` or `Correlated columns not supported in LIMIT/OFFSET`.
-- On a `UNION`, `INTERSECT` or `EXCEPT`, `LIMIT` and `OFFSET` cannot be subqueries; a literal or a parameter works.
+- On a `UNION`, `INTERSECT` or `EXCEPT`, `LIMIT` and `OFFSET` cannot be subqueries; a literal, a parameter or a column of an outer query works.
 
 ## `VALUES` List
 

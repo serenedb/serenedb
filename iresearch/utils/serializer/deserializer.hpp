@@ -17,6 +17,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -33,10 +34,11 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/optionally_owned_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
+#include "iresearch/utils/meta/std.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
 
 namespace duckdb {
@@ -44,6 +46,7 @@ namespace duckdb {
 using RenumberType = absl::FunctionRef<sdb::catalog::Oid(sdb::catalog::Oid)>;
 //! The type that was written as its oid only
 using FindType = absl::FunctionRef<LogicalType(sdb::catalog::Oid)>;
+using UpdateEnum = absl::FunctionRef<LogicalType(const LogicalType&)>;
 
 class Deserializer {
  protected:
@@ -107,16 +110,13 @@ class Deserializer {
 
  public:
   [[noreturn]] virtual void ThrowInvalid(const std::string& error) const {
-    throw SerializationException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG(error));
   }
-
-  virtual bool CanDeserializeProperty(const field_id_t field_id,
-                                      const char* tag) = 0;
 
   // Read into an existing value
   template<typename T>
-  inline void ReadProperty(this auto& self, const field_id_t field_id,
-                           const char* tag, T& ret) {
+  void ReadProperty(this auto& self, const field_id_t field_id, const char* tag,
+                    T& ret) {
     self.OnPropertyBegin(field_id, tag);
     ret = self.template Read<T>();
     self.OnPropertyEnd();
@@ -124,8 +124,7 @@ class Deserializer {
 
   // Read and return a value
   template<typename T>
-  inline T ReadProperty(this auto& self, const field_id_t field_id,
-                        const char* tag) {
+  T ReadProperty(this auto& self, const field_id_t field_id, const char* tag) {
     self.OnPropertyBegin(field_id, tag);
     auto ret = self.template Read<T>();
     self.OnPropertyEnd();
@@ -134,11 +133,11 @@ class Deserializer {
 
   // Default Value return
   template<typename T>
-  inline T ReadPropertyWithDefault(this auto& self, const field_id_t field_id,
-                                   const char* tag) {
+  T ReadPropertyWithDefault(this auto& self, const field_id_t field_id,
+                            const char* tag) {
     if (!self.OnOptionalPropertyBegin(field_id, tag)) {
       self.OnOptionalPropertyEnd(false);
-      return std::forward<T>(SerializationDefaultValue::GetDefault<T>());
+      return SerializationDefaultValue::GetDefault<T>();
     }
     auto ret = self.template Read<T>();
     self.OnOptionalPropertyEnd(true);
@@ -146,16 +145,16 @@ class Deserializer {
   }
 
   template<typename T>
-  inline T ReadRequiredProperty(this auto& self, const field_id_t field_id,
-                                const char* tag) {
+  T ReadRequiredProperty(this auto& self, const field_id_t field_id,
+                         const char* tag) {
     auto ret = self.template ReadPropertyWithDefault<T>(field_id, tag);
     self.RequirePart(tag, IsComplete(ret));
     return ret;
   }
 
   template<typename T>
-  inline void ReadRequiredProperty(this auto& self, const field_id_t field_id,
-                                   const char* tag, T& ret) {
+  void ReadRequiredProperty(this auto& self, const field_id_t field_id,
+                            const char* tag, T& ret) {
     ret = self.template ReadRequiredProperty<T>(field_id, tag);
   }
 
@@ -188,12 +187,11 @@ class Deserializer {
   }
 
   template<typename T>
-  inline T ReadPropertyWithExplicitDefault(this auto& self,
-                                           const field_id_t field_id,
-                                           const char* tag, T default_value) {
+  T ReadPropertyWithExplicitDefault(this auto& self, const field_id_t field_id,
+                                    const char* tag, T default_value) {
     if (!self.OnOptionalPropertyBegin(field_id, tag)) {
       self.OnOptionalPropertyEnd(false);
-      return std::forward<T>(default_value);
+      return default_value;
     }
     auto ret = self.template Read<T>();
     self.OnOptionalPropertyEnd(true);
@@ -202,11 +200,10 @@ class Deserializer {
 
   // Default value in place
   template<typename T>
-  inline void ReadPropertyWithDefault(this auto& self,
-                                      const field_id_t field_id,
-                                      const char* tag, T& ret) {
+  void ReadPropertyWithDefault(this auto& self, const field_id_t field_id,
+                               const char* tag, T& ret) {
     if (!self.OnOptionalPropertyBegin(field_id, tag)) {
-      ret = std::forward<T>(SerializationDefaultValue::GetDefault<T>());
+      ret = SerializationDefaultValue::GetDefault<T>();
       self.OnOptionalPropertyEnd(false);
       return;
     }
@@ -215,12 +212,12 @@ class Deserializer {
   }
 
   template<typename T>
-  inline void ReadPropertyWithExplicitDefault(this auto& self,
-                                              const field_id_t field_id,
-                                              const char* tag, T& ret,
-                                              T default_value) {
+  void ReadPropertyWithExplicitDefault(this auto& self,
+                                       const field_id_t field_id,
+                                       const char* tag, T& ret,
+                                       T default_value) {
     if (!self.OnOptionalPropertyBegin(field_id, tag)) {
-      ret = std::forward<T>(default_value);
+      ret = std::move(default_value);
       self.OnOptionalPropertyEnd(false);
       return;
     }
@@ -230,16 +227,15 @@ class Deserializer {
 
   // Special case:
   // Read into an existing data_ptr_t
-  inline void ReadProperty(this auto& self, const field_id_t field_id,
-                           const char* tag, data_ptr_t ret, idx_t count) {
+  void ReadProperty(this auto& self, const field_id_t field_id, const char* tag,
+                    data_ptr_t ret, idx_t count) {
     self.OnPropertyBegin(field_id, tag);
     self.ReadDataPtr(ret, count);
     self.OnPropertyEnd();
   }
 
-  inline bool ReadOptionalProperty(this auto& self, const field_id_t field_id,
-                                   const char* tag, data_ptr_t ret,
-                                   idx_t count) {
+  bool ReadOptionalProperty(this auto& self, const field_id_t field_id,
+                            const char* tag, data_ptr_t ret, idx_t count) {
     if (!self.OnOptionalPropertyBegin(field_id, tag)) {
       self.OnOptionalPropertyEnd(false);
       return false;
@@ -361,7 +357,7 @@ class Deserializer {
  private:
   template<typename T>
   static bool IsComplete(const T& value) {
-    if constexpr (is_unique_ptr<T>::value) {
+    if constexpr (irs::utils::kIsSpecialization<T, std::unique_ptr>) {
       return value != nullptr;
     } else if constexpr (requires { value.begin()->second; }) {
       return absl::c_all_of(
@@ -372,322 +368,111 @@ class Deserializer {
     }
   }
 
-  // Deserialize anything implementing a Deserialize method
-  template<typename T = void>
-  inline typename std::enable_if<has_deserialize<T>::value, T>::type Read(
-    this auto& self) {
-    self.OnObjectBegin();
-    auto val = T::Deserialize(self);
-    self.OnObjectEnd();
-    return val;
-  }
-
-  // Deserialize a optionally_owned_ptr
-  template<typename T, typename ELEMENT_TYPE =
-                         typename is_optionally_owned_ptr<T>::ELEMENT_TYPE>
-  inline typename std::enable_if<is_optionally_owned_ptr<T>::value, T>::type
-  Read(this auto& self) {
-    return optionally_owned_ptr<ELEMENT_TYPE>(
-      self.template Read<std::unique_ptr<ELEMENT_TYPE>>());
-  }
-
-  // Deserialize unique_ptr if the element type has a Deserialize method
-  template<typename T,
-           typename ELEMENT_TYPE = typename is_unique_ptr<T>::ELEMENT_TYPE>
-  inline typename std::enable_if<
-    is_unique_ptr<T>::value && has_deserialize<ELEMENT_TYPE>::value, T>::type
-  Read(this auto& self) {
-    std::unique_ptr<ELEMENT_TYPE> ptr = nullptr;
-    auto is_present = self.OnNullableBegin();
-    if (is_present) {
+  template<typename T>
+  T Read(this auto& self) {
+    if constexpr (std::is_same_v<T, bool>) {
+      return self.ReadBool();
+    } else if constexpr (std::is_same_v<T, char>) {
+      return self.ReadChar();
+    } else if constexpr (std::is_same_v<T, int8_t>) {
+      return self.ReadSignedInt8();
+    } else if constexpr (std::is_same_v<T, uint8_t>) {
+      return self.ReadUnsignedInt8();
+    } else if constexpr (std::is_same_v<T, int16_t>) {
+      return self.ReadSignedInt16();
+    } else if constexpr (std::is_same_v<T, uint16_t>) {
+      return self.ReadUnsignedInt16();
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+      return self.ReadSignedInt32();
+    } else if constexpr (std::is_same_v<T, uint32_t>) {
+      return self.ReadUnsignedInt32();
+    } else if constexpr (std::is_same_v<T, int64_t>) {
+      return self.ReadSignedInt64();
+    } else if constexpr (std::is_same_v<T, uint64_t>) {
+      return self.ReadUnsignedInt64();
+    } else if constexpr (std::is_same_v<T, hugeint_t>) {
+      return self.ReadHugeInt();
+    } else if constexpr (std::is_same_v<T, uhugeint_t>) {
+      return self.ReadUhugeInt();
+    } else if constexpr (std::is_same_v<T, float>) {
+      return self.ReadFloat();
+    } else if constexpr (std::is_same_v<T, double>) {
+      return self.ReadDouble();
+    } else if constexpr (std::is_same_v<T, std::string> ||
+                         std::is_same_v<T, Identifier>) {
+      return T(self.ReadString());
+    } else if constexpr (kIsIndex<T>) {
+      return T(self.ReadUnsignedInt64());
+    } else if constexpr (std::is_same_v<T, optional_idx>) {
+      const auto index = self.ReadUnsignedInt64();
+      return index == DConstants::INVALID_INDEX ? optional_idx()
+                                                : optional_idx(index);
+    } else if constexpr (std::is_enum_v<T>) {
+      if (self.deserialize_enum_from_string) {
+        return EnumFromString<T>(self.ReadString());
+      }
+      return static_cast<T>(self.template Read<std::underlying_type_t<T>>());
+    } else if constexpr (kHasDeserialize<T>) {
       self.OnObjectBegin();
-      ptr = ELEMENT_TYPE::Deserialize(self);
+      auto value = T::Deserialize(self);
       self.OnObjectEnd();
-    }
-    self.OnNullableEnd();
-    return ptr;
-  }
-
-  // Deserialize a unique_ptr if the element type does not have a Deserialize
-  // method
-  template<typename T,
-           typename ELEMENT_TYPE = typename is_unique_ptr<T>::ELEMENT_TYPE>
-  inline typename std::enable_if<
-    is_unique_ptr<T>::value && !has_deserialize<ELEMENT_TYPE>::value, T>::type
-  Read(this auto& self) {
-    std::unique_ptr<ELEMENT_TYPE> ptr = nullptr;
-    auto is_present = self.OnNullableBegin();
-    if (is_present) {
+      return value;
+    } else if constexpr (irs::utils::kIsSpecialization<T,
+                                                       optionally_owned_ptr>) {
+      return T(self.template Read<std::unique_ptr<typename T::element_type>>());
+    } else if constexpr (irs::utils::kIsSpecialization<T, std::unique_ptr> ||
+                         irs::utils::kIsSpecialization<T, std::shared_ptr>) {
+      using Element = T::element_type;
+      T pointer;
+      if (self.OnNullableBegin()) {
+        self.OnObjectBegin();
+        if constexpr (kHasDeserialize<Element>) {
+          pointer = Element::Deserialize(self);
+        } else {
+          pointer = std::make_unique<Element>(self.template Read<Element>());
+        }
+        self.OnObjectEnd();
+      }
+      self.OnNullableEnd();
+      return pointer;
+    } else if constexpr (irs::utils::kIsSpecialization<T, std::optional>) {
+      T value;
+      if (self.OnNullableBegin()) {
+        value = self.template Read<typename T::value_type>();
+      }
+      self.OnNullableEnd();
+      return value;
+    } else if constexpr (irs::utils::kIsSpecialization<T, std::pair>) {
       self.OnObjectBegin();
-      ptr = std::make_unique<ELEMENT_TYPE>(self.template Read<ELEMENT_TYPE>());
+      auto first =
+        self.template ReadProperty<typename T::first_type>(0, "first");
+      auto second =
+        self.template ReadProperty<typename T::second_type>(1, "second");
       self.OnObjectEnd();
-    }
-    self.OnNullableEnd();
-    return ptr;
-  }
-
-  // Deserialize shared_ptr
-  template<typename T = void>
-  inline typename std::enable_if<is_shared_ptr<T>::value, T>::type Read(
-    this auto& self) {
-    using ELEMENT_TYPE = typename is_shared_ptr<T>::ELEMENT_TYPE;
-    std::shared_ptr<ELEMENT_TYPE> ptr = nullptr;
-    auto is_present = self.OnNullableBegin();
-    if (is_present) {
-      self.OnObjectBegin();
-      ptr = ELEMENT_TYPE::Deserialize(self);
-      self.OnObjectEnd();
-    }
-    self.OnNullableEnd();
-    return ptr;
-  }
-
-  // Deserialize a duckdb_optional
-  template<typename T,
-           typename ELEMENT_TYPE = typename is_duckdb_optional<T>::ELEMENT_TYPE>
-  inline typename std::enable_if<is_duckdb_optional<T>::value, T>::type Read(
-    this auto& self) {
-    auto is_present = self.OnNullableBegin();
-    T result;
-    if (is_present) {
-      result = self.template Read<ELEMENT_TYPE>();
-    }
-    self.OnNullableEnd();
-    return result;
-  }
-
-  // Deserialize a vector
-  template<typename T = void>
-  inline typename std::enable_if<is_vector<T>::value, T>::type Read(
-    this auto& self) {
-    using ELEMENT_TYPE = typename is_vector<T>::ELEMENT_TYPE;
-    T vec;
-    auto size = self.OnListBegin();
-    for (idx_t i = 0; i < size; i++) {
-      vec.push_back(self.template Read<ELEMENT_TYPE>());
-    }
-    self.OnListEnd();
-    return vec;
-  }
-
-  // Deserialize a map
-  template<typename T = void>
-  inline typename std::enable_if<is_map<T>::value, T>::type Read(
-    this auto& self) {
-    T map;
-    auto size = self.OnListBegin();
-    for (idx_t i = 0; i < size; i++) {
-      self.OnObjectBegin();
-      auto key = self.template ReadProperty<typename T::key_type>(0, "key");
-      auto value =
-        self.template ReadProperty<typename T::mapped_type>(1, "value");
-      self.OnObjectEnd();
-      map[std::move(key)] = std::move(value);
-    }
-    self.OnListEnd();
-    return map;
-  }
-
-  // Deserialize a set
-  template<typename T = void>
-  inline typename std::enable_if<is_set<T>::value, T>::type Read(
-    this auto& self) {
-    auto size = self.OnListBegin();
-    T set;
-    for (idx_t i = 0; i < size; i++) {
-      set.insert(self.template Read<typename T::key_type>());
-    }
-    self.OnListEnd();
-    return set;
-  }
-
-  // Deserialize a pair
-  template<typename T = void>
-  inline typename std::enable_if<is_pair<T>::value, T>::type Read(
-    this auto& self) {
-    using FIRST_TYPE = typename is_pair<T>::FIRST_TYPE;
-    using SECOND_TYPE = typename is_pair<T>::SECOND_TYPE;
-    self.OnObjectBegin();
-    auto first = self.template ReadProperty<FIRST_TYPE>(0, "first");
-    auto second = self.template ReadProperty<SECOND_TYPE>(1, "second");
-    self.OnObjectEnd();
-    return std::make_pair(first, second);
-  }
-
-  // Deserialize a priority_queue
-  template<typename T = void>
-  inline typename std::enable_if<is_queue<T>::value, T>::type Read(
-    this auto& self) {
-    using ELEMENT_TYPE = typename is_queue<T>::ELEMENT_TYPE;
-    T queue;
-    auto size = self.OnListBegin();
-    for (idx_t i = 0; i < size; i++) {
-      queue.emplace(self.template Read<ELEMENT_TYPE>());
-    }
-    self.OnListEnd();
-    return queue;
-  }
-
-  // Primitive types
-  // Deserialize a bool
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, bool>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadBool();
-  }
-
-  // Deserialize a char
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, char>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadChar();
-  }
-
-  // Deserialize a int8_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, int8_t>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadSignedInt8();
-  }
-
-  // Deserialize a uint8_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, uint8_t>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadUnsignedInt8();
-  }
-
-  // Deserialize a int16_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, int16_t>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadSignedInt16();
-  }
-
-  // Deserialize a uint16_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, uint16_t>::value, T>::type
-  Read(this auto& self) {
-    return self.ReadUnsignedInt16();
-  }
-
-  // Deserialize a int32_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, int32_t>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadSignedInt32();
-  }
-
-  // Deserialize a uint32_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, uint32_t>::value, T>::type
-  Read(this auto& self) {
-    return self.ReadUnsignedInt32();
-  }
-
-  // Deserialize a int64_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, int64_t>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadSignedInt64();
-  }
-
-  // Deserialize a uint64_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, uint64_t>::value, T>::type
-  Read(this auto& self) {
-    return self.ReadUnsignedInt64();
-  }
-
-  // Deserialize a float
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, float>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadFloat();
-  }
-
-  // Deserialize a double
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, double>::value, T>::type Read(
-    this auto& self) {
-    return self.ReadDouble();
-  }
-
-  // Deserialize a string
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, std::string>::value, T>::type
-  Read(this auto& self) {
-    return self.ReadString();
-  }
-
-  // Deserialize an Identifier (stored identically to a plain string)
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, Identifier>::value, T>::type
-  Read(this auto& self) {
-    return Identifier(self.ReadString());
-  }
-
-  // Deserialize a Enum
-  template<typename T = void>
-  inline typename std::enable_if<std::is_enum<T>::value, T>::type Read(
-    this auto& self) {
-    if (self.deserialize_enum_from_string) {
-      return EnumFromString<T>(self.ReadString());
+      return {std::move(first), std::move(second)};
     } else {
-      return (T)self.template Read<typename std::underlying_type<T>::type>();
+      T values;
+      const auto size = self.OnListBegin();
+      for (idx_t i = 0; i < size; i++) {
+        if constexpr (irs::utils::kIsMap<T>) {
+          self.OnObjectBegin();
+          auto key = self.template ReadProperty<typename T::key_type>(0, "key");
+          auto value =
+            self.template ReadProperty<typename T::mapped_type>(1, "value");
+          self.OnObjectEnd();
+          values[std::move(key)] = std::move(value);
+        } else {
+          auto value = self.template Read<typename T::value_type>();
+          if constexpr (requires { values.push_back(std::move(value)); }) {
+            values.push_back(std::move(value));
+          } else {
+            values.emplace(std::move(value));
+          }
+        }
+      }
+      self.OnListEnd();
+      return values;
     }
-  }
-
-  // Deserialize a hugeint_t
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, hugeint_t>::value, T>::type
-  Read(this auto& self) {
-    return self.ReadHugeInt();
-  }
-
-  // Deserialize a uhugeint
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, uhugeint_t>::value, T>::type
-  Read(this auto& self) {
-    return self.ReadUhugeInt();
-  }
-
-  // Deserialize a LogicalIndex
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, LogicalIndex>::value, T>::type
-  Read(this auto& self) {
-    return LogicalIndex(self.ReadUnsignedInt64());
-  }
-
-  // Deserialize a PhysicalIndex
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, PhysicalIndex>::value, T>::type
-  Read(this auto& self) {
-    return PhysicalIndex(self.ReadUnsignedInt64());
-  }
-
-  // Deserialize a TableIndex
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, TableIndex>::value, T>::type
-  Read(this auto& self) {
-    return TableIndex(self.ReadUnsignedInt64());
-  }
-
-  // Deserialize a ProjectionIndex
-  template<typename T = void>
-  inline
-    typename std::enable_if<std::is_same<T, ProjectionIndex>::value, T>::type
-    Read(this auto& self) {
-    return ProjectionIndex(self.ReadUnsignedInt64());
-  }
-
-  // Deserialize an optional_idx
-  template<typename T = void>
-  inline typename std::enable_if<std::is_same<T, optional_idx>::value, T>::type
-  Read(this auto& self) {
-    auto idx = self.ReadUnsignedInt64();
-    return idx == DConstants::INVALID_INDEX ? optional_idx()
-                                            : optional_idx(idx);
   }
 
  public:
@@ -708,7 +493,8 @@ class Deserializer {
   // Handle primitive types, a serializer needs to implement these.
   virtual bool ReadBool() = 0;
   virtual char ReadChar() {
-    throw NotImplementedException("ReadChar not implemented");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ReadChar not implemented"));
   }
   virtual int8_t ReadSignedInt8() = 0;
   virtual uint8_t ReadUnsignedInt8() = 0;
@@ -750,6 +536,8 @@ class Deserializer {
       return renumber_types;
     } else if constexpr (std::is_same_v<Kind, FindType>) {
       return find_types;
+    } else if constexpr (std::is_same_v<Kind, UpdateEnum>) {
+      return update_enums;
     } else {
       static_assert(std::is_same_v<Kind, ExpressionType>);
       return expression_types;
@@ -760,6 +548,7 @@ class Deserializer {
   std::vector<std::reference_wrapper<const LogicalType>> types;
   std::vector<RenumberType> renumber_types;
   std::vector<FindType> find_types;
+  std::vector<UpdateEnum> update_enums;
   std::vector<ExpressionType> expression_types;
   std::vector<Outside> outside;
 };

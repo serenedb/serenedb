@@ -121,8 +121,8 @@ void ClassifySegmentColFilters(
       .null_check = cf.null_check,
       .row_gather = cf.row_gather,
       .not_null = cf.not_null.get(),
-      .extract_path = cf.extract_path,
-      .extract_type = &cf.type,
+      .extract_path = cf.extract_path.Empty() ? nullptr : &cf.extract_path,
+      .type = &cf.type,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,
@@ -134,7 +134,7 @@ void ClassifySegmentColFilters(
     }
     const auto* column = seg.Column(spec.field);
     if (spec.row_gather) {
-      if (column == nullptr) {
+      if (!column) {
         out.segment_dead = true;
         out.active.clear();
         return;
@@ -143,22 +143,35 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* reader =
-      column != nullptr && !cf.extract_path.empty()
-        ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
+      column && spec.extract_path
+        ? irs::DirectExtractLeaf(*column, *spec.extract_path, cf.type)
         : column;
-    if (column != nullptr && reader == nullptr) {
-      out.active.push_back(spec);
-      continue;
+    std::unique_ptr<duckdb::BaseStatistics> field_stats;
+    if (column && !reader) {
+      field_stats = irs::FieldStatistics(column->MergedStatistics(),
+                                         *spec.extract_path, cf.type);
+      if (!field_stats) {
+        out.active.push_back(spec);
+        continue;
+      }
     }
-    if (reader == nullptr) {
-      if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
-        out.segment_dead = true;
-        out.active.clear();
-        return;
+    if (!column) {
+      switch (states.OnNull(*g.client_context, *spec.filter, cf.type)) {
+        case irs::NullVerdict::Passes:
+          break;
+        case irs::NullVerdict::Drops:
+          out.segment_dead = true;
+          out.active.clear();
+          return;
+        case irs::NullVerdict::Unknown:
+          spec.row_fields = {&cf.field, 1};
+          spec.row_types = {&cf.type, 1};
+          out.active.push_back(spec);
+          break;
       }
       continue;
     }
-    const auto& stats = reader->MergedStatistics();
+    const auto& stats = reader ? reader->MergedStatistics() : *field_stats;
     const auto& filter =
       irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter);
     auto& state = states.State(*g.client_context, filter);
@@ -183,7 +196,7 @@ void ClassifySegmentColFilters(
         out.active.push_back(spec);
         break;
       case duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE:
-        spec.stats = &stats;
+        spec.stats = reader ? &stats : nullptr;
         out.active.push_back(spec);
         break;
     }
@@ -191,8 +204,7 @@ void ClassifySegmentColFilters(
 }
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
-  return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
-         RowsOnlySegment(seg);
+  return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
@@ -208,9 +220,7 @@ void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
       seg_cls.segment_dead = true;
       seg_cls.active.clear();
     } else {
-      seg_cls.active.insert(seg_cls.active.end(),
-                            column_form_cls.active.begin(),
-                            column_form_cls.active.end());
+      seg_cls.active.append_range(column_form_cls.active);
     }
   }
   classified_seg = seg;
@@ -235,8 +245,7 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
     return nullptr;
   }
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
-  l.column_specs.insert(l.column_specs.end(), l.seg_cls.active.begin(),
-                        l.seg_cls.active.end());
+  l.column_specs.append_range(l.seg_cls.active);
   l.column_verify.Begin(seg, l.column_specs, *g.client_context,
                         l.filter_states);
   return l.column_verify.Empty() ? nullptr : &l.column_verify;

@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -49,7 +50,7 @@ namespace {
 template<typename Options>
 duckdb::LogicalTypeId ResolveTermType(const Options& /*options*/,
                                       const duckdb::LogicalType& input) {
-  using Owner = typename Options::Owner;
+  using Owner = Options::Owner;
   const auto input_type = TextOrBytes(Owner::type_name(), input);
   if constexpr (requires { Owner::kTermType; }) {
     return Owner::kTermType;
@@ -121,6 +122,20 @@ bool AnyRunsSql(std::span<const std::unique_ptr<TokenizerOptions>> children) {
                         [](const Child& child) { return AnyRunsSql(child); });
 }
 
+template<typename Field>
+void ClearStopwordsPaths(Field& /*field*/) {}
+
+void ClearStopwordsPaths(Child& child) {
+  SDB_ASSERT(child);
+  ClearStopwordsPaths(*child);
+}
+
+void ClearStopwordsPaths(Children& children) {
+  for (auto& child : children) {
+    ClearStopwordsPaths(child);
+  }
+}
+
 }  // namespace
 
 TokenizerOptions Clone(const TokenizerOptions& cfg) {
@@ -160,6 +175,19 @@ bool RunsSql(const TokenizerOptions& options) {
               return std::tuple_cat(TokenizerFields(field)...);
             },
             utils::FieldsOf(stage)));
+      }
+    },
+    options.config);
+}
+
+void ClearStopwordsPaths(TokenizerOptions& options) {
+  std::visit(
+    []<typename Options>(Options& stage) {
+      if constexpr (std::is_same_v<Options, StopwordsTokenizer::Options>) {
+        stage.stopwords_path.clear();
+      } else {
+        std::apply([](auto&... field) { (ClearStopwordsPaths(field), ...); },
+                   utils::FieldsOf(stage));
       }
     },
     options.config);

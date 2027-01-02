@@ -53,7 +53,7 @@ CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed
@@ -67,7 +67,7 @@ INSERT INTO scc_t (v) VALUES (99);
 
 connection after_restart
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) FILTER (WHERE v = 99) > 11 AS fresh FROM scc_t;
+SELECT count(*) AS n, count(DISTINCT -id) AS ids, min(id) FILTER (WHERE v = 99) > 11 AS fresh FROM scc_t;
 ----
 n	ids	fresh
 12	12	t

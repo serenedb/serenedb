@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE buybacks (hero text, respawn timetz);
+
+statement ok
+INSERT INTO buybacks VALUES
+    ('Void', '13:30+02'), ('Void', '09:05-03'),
+    ('Pudge', '13:45+02'), ('Pudge', '11:00+00'),
+    ('Riki', NULL), ('Sniper', '12:00+00');
+
+query
+SELECT hero, max(respawn) AS last_call
+FROM buybacks
+GROUP BY hero
+HAVING max(respawn) >= TIMETZ '12:00+00'
+ORDER BY last_call DESC;
+----
+hero	last_call
+Void	09:05:00-03
+Sniper	12:00:00+00
+
+query
+SELECT hero, min(respawn) AS first_call
+FROM buybacks
+GROUP BY hero
+ORDER BY first_call NULLS LAST
+LIMIT 2;
+----
+hero	first_call
+Pudge	11:00:00+00
+Void	13:30:00+02

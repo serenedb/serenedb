@@ -21,10 +21,12 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 
 namespace irs {
 
@@ -75,12 +77,15 @@ std::unique_ptr<QuantizerWriter> MakeQuantizerWriter(
   return nullptr;
 }
 
-std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
-  VectorQuantization quant, uint32_t d, std::span<const byte_type> stats,
+namespace {
+
+std::shared_ptr<const QuantizerStats> MakePinnedQuantizerStats(
+  VectorQuantization quant, uint32_t d, duckdb::FilePin&& pin,
   VectorMetric metric, bool row_major) {
+  const std::span<const byte_type> stats{pin.Ptr(), pin.Size()};
   switch (quant) {
     case VectorQuantization::None:
-      return quantizers::MakePanoramaStats(metric, d, stats);
+      return quantizers::MakePanoramaStats(metric, d, std::move(pin));
     case VectorQuantization::SQ8:
     case VectorQuantization::SQ4:
     case VectorQuantization::USQ8:
@@ -102,13 +107,22 @@ std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
   return nullptr;
 }
 
+}  // namespace
+
+std::shared_ptr<const QuantizerStats> MakeQuantizerStats(
+  VectorQuantization quant, uint32_t d, std::span<const byte_type> stats,
+  VectorMetric metric, bool row_major) {
+  return MakePinnedQuantizerStats(quant, d, {stats.data(), stats.size()},
+                                  metric, row_major);
+}
+
 std::shared_ptr<const QuantizerStats> ReadQuantizerStats(
   duckdb::InputFileReader& in, VectorQuantization quant, uint32_t d,
   VectorMetric metric, bool row_major) {
   const size_t size = in.Read<uint64_t>();
-  const auto stats = in.Pin(in.Position(), size);
+  auto pin = in.Pin(in.Position(), size);
   in.Skip(size);
-  return MakeQuantizerStats(quant, d, {stats.Ptr(), size}, metric, row_major);
+  return MakePinnedQuantizerStats(quant, d, std::move(pin), metric, row_major);
 }
 
 void QuantizerReader::ComputeGathered(const byte_type* base,

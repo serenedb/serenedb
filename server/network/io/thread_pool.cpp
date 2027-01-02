@@ -100,7 +100,7 @@ yaclib::Future<> IoThreadPool::Delay(
 
 void IoThreadPool::RequestStop() noexcept {
   SDB_ASSERT(!OnIoThread());
-  const auto delivered = [this]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
+  const auto delivered = [this] ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
     return _delays.empty();
   };
   absl::MutexLock lock{&_mutex};

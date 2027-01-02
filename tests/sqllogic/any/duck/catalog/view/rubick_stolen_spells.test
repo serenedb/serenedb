@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE stolen (hero TEXT, first_spell TEXT, second_spell TEXT);
+
+statement ok
+CREATE VIEW spell_steal (slot_one, slot_two) AS
+SELECT hero.upper() || ' / ' || COLUMNS(* EXCLUDE (hero)) FROM stolen;
+
+statement count 2
+INSERT INTO stolen VALUES
+    ('Pudge', 'Meat Hook', 'Dismember'),
+    ('Lina', 'Dragon Slave', 'Laguna Blade');
+
+query
+SELECT * FROM spell_steal ORDER BY slot_one;
+----
+slot_one	slot_two
+LINA / Dragon Slave	LINA / Laguna Blade
+PUDGE / Meat Hook	PUDGE / Dismember
+
+statement ok
+DROP VIEW spell_steal;
+
+statement ok
+DROP TABLE stolen;

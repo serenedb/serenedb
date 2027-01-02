@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
 #include <absl/synchronization/mutex.h>
 
 #include <span>
@@ -30,6 +31,7 @@
 #include "server/formats/json/direct.hpp"
 #include "server/formats/json/scan.hpp"
 #include "server/formats/json/source.hpp"
+#include "server/formats/json/structure_sample.hpp"
 #include "server/formats/pushed_filters.hpp"
 #include "server/formats/rows/chain.hpp"
 #include "server/formats/rows/range_lines.hpp"
@@ -113,7 +115,7 @@ class JsonScanGlobal {
   void Finish(idx_t unit, idx_t records);
   void AddError(idx_t unit, idx_t record, std::string message);
   [[noreturn]] void ThrowObjectSizeError(idx_t object_size) const;
-  idx_t BufferCapacity() const;
+  idx_t BufferCapacity() const { return options.maximum_object_size * 2; }
   void Publish(idx_t range, JsonRangeOrigin origin,
                const JsonRangeEntry& entry);
   JsonRangeStart StartState(idx_t range);
@@ -132,9 +134,9 @@ class JsonScanGlobal {
   bool parallel_values = false;
   idx_t stream_bytes = 0;
   std::unique_ptr<RowRanges> ranges;
-  alignas(ABSL_CACHELINE_SIZE)
-    RowChain<JsonRangeStart, JsonRangeEntry, JSON_RANGE_ORIGINS> chain;
-  alignas(ABSL_CACHELINE_SIZE) JSONReadFlags read_flags;
+  ABSL_CACHELINE_ALIGNED
+  RowChain<JsonRangeStart, JsonRangeEntry, JSON_RANGE_ORIGINS> chain;
+  ABSL_CACHELINE_ALIGNED JSONReadFlags read_flags;
   bool validate_only = false;
   bool direct = false;
   bool features = false;
@@ -165,15 +167,14 @@ class JsonScan {
   void UseFilterOrder(optional_ptr<AdaptiveFilter> order) {
     pushed_filters.UseOrder(order);
   }
-  bool Park(TableFunctionInput& input);
-  ~JsonScan();
+  bool Park(TableFunctionInput& input) { return intake.Park(input); }
 
   bool Claim();
   bool Claimed() const { return claimed; }
-  void Release();
+  void Release() { claimed = false; }
   idx_t Scan(DataChunk& output,
              optional_ptr<TableFunctionInput> input = nullptr);
-  idx_t Sample(const JSONNode**& values, idx_t& bytes);
+  idx_t Sample(JSONStructureSample& sample, idx_t& bytes);
   idx_t Lookup(std::span<const int64_t> offsets, std::span<idx_t> survivors,
                DataChunk& output);
 
@@ -201,6 +202,7 @@ class JsonScan {
   void SkipArrayStart();
   bool Parse(idx_t index, idx_t record, const char* data, idx_t size,
              idx_t readable);
+  bool ParseSampled(idx_t begin, idx_t json_size);
   bool ParseBatch();
   void PrepareDirect(idx_t rows);
   bool DecodeDirect(DataChunk& output, idx_t& rows);
@@ -242,8 +244,8 @@ class JsonScan {
                            JsonDirectPass pass,
                            std::span<Vector* const> vectors,
                            JSONParseError& error, bool& parsed);
-  JsonRecordResult DecodeOwned(std::shared_ptr<RowBytes> bytes, idx_t content,
-                               idx_t row, JsonDirectPass pass,
+  JsonRecordResult DecodeOwned(const std::shared_ptr<RowBytes>& bytes,
+                               idx_t content, idx_t row, JsonDirectPass pass,
                                std::span<Vector* const> vectors);
   [[gnu::always_inline]] JsonRecordResult DecodeRecord(
     idx_t record, idx_t row, JsonDirectPass pass,
@@ -291,15 +293,15 @@ class JsonScan {
   idx_t unit = 0;
   idx_t begin = 0;
   idx_t unit_records = 0;
-  bool claimed = false;
-  bool loaded = false;
-  bool sampling = false;
+  optional_ptr<JSONStructureSample> sample;
   bool first = false;
   bool done = false;
   bool stopped = false;
   bool idle = false;
   bool after_comma = false;
-  std::optional<RowIntake> intake;
+  bool claimed = false;
+  bool loaded = false;
+  RowIntake intake;
   ArenaAllocator arena;
   JSONTreeParser parser;
   JSONStringWriter writer;
@@ -315,7 +317,6 @@ class JsonScan {
   idx_t sizes[STANDARD_VECTOR_SIZE];
   idx_t lengths[STANDARD_VECTOR_SIZE];
   idx_t roots[STANDARD_VECTOR_SIZE];
-  const JSONNode* values[STANDARD_VECTOR_SIZE];
   JSONParserBuffers direct_memory;
   simdjson::ondemand::parser direct_parser;
   simdjson::ondemand::parser walk_parser;

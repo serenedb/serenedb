@@ -42,6 +42,7 @@
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -211,8 +212,7 @@ void ScanUnits::Slice() {
   _slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
-                      uint32_t& finished) noexcept {
+bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run) noexcept {
   const auto slices = static_cast<uint32_t>(_slices.size() - 1);
   for (;;) {
     auto packed = own.load(std::memory_order_relaxed);
@@ -224,7 +224,6 @@ bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
         return true;
       }
     }
-    Finished(std::exchange(finished, 0));
     if (_next.load(std::memory_order_relaxed) < slices) {
       if (const auto s = _next.fetch_add(1, std::memory_order_relaxed);
           s < slices) {
@@ -273,8 +272,8 @@ double ScanUnits::Progress() const noexcept {
   if (Size() == 0) {
     return -1;
   }
-  const auto done = std::min(_done.load(std::memory_order_relaxed), Size());
-  return 100.0 * static_cast<double>(done) / static_cast<double>(Size());
+  return duckdb::Percent(_half_groups,
+                         2 * (_run_groups.back() - _dropped_groups));
 }
 
 namespace {
@@ -558,7 +557,7 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
   }
   for (const auto& cf : g.col_filters) {
     if (!cf.is_score && !cf.optional && !cf.row_gather &&
-        cf.extract_path.empty() && cf.row_fields.empty()) {
+        cf.extract_path.Empty() && cf.row_fields.empty()) {
       tighten(UniqueColumnBound(bind, cf.field,
                                 *duckdb::ExpressionFilter::GetExpressionFilter(
                                    *cf.filter, "UniqueBound")
@@ -633,6 +632,50 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
     });
   return static_cast<double>(table_rows) / most_keys <
          kFewRowsPerThread * static_cast<double>(threads);
+}
+
+bool KnowsDifferentRows(const ScanGlobalState& g) {
+  return !g.pushed_filters ||
+         (g.pushed_filters->FilterCount() == 1 &&
+          g.cs_projections.size() == 1 &&
+          g.pushed_filters->HasFilter(
+            duckdb::ProjectionIndex{g.cs_projections.front().output_slot}));
+}
+
+uint64_t CountDifferentRows(const ScanGlobalState& g) {
+  const bool alone = g.cs_projections.size() == 1;
+  uint64_t rows = 0;
+  for (const auto seg : g.segment_order) {
+    const auto& sub = g.reader[seg];
+    uint64_t different = 1;
+    for (const auto& projection : g.cs_projections) {
+      const auto* column =
+        sub.Column(static_cast<irs::field_id>(projection.column_id));
+      if (column) {
+        different += projection.IsExtract() || sub.HasDeletes()
+                       ? sub.Docs()
+                       : column->DifferentRows(alone);
+      }
+    }
+    rows += std::min<uint64_t>(different, sub.Docs());
+  }
+  return rows;
+}
+
+void SizeChunks(ScanGlobalState& g) {
+  const auto& hint = *g.distinct_hint;
+  const auto share = irs::math::DivCeil64(hint.limit, g.workers);
+  const bool is_small = hint.limit < STANDARD_VECTOR_SIZE;
+  g.largest_chunk = STANDARD_VECTOR_SIZE;
+  if (hint.ends_at_limit) {
+    g.largest_chunk =
+      is_small ? STANDARD_VECTOR_SIZE / 4
+               : std::clamp<uint64_t>(share / 8, STANDARD_VECTOR_SIZE / 32,
+                                      STANDARD_VECTOR_SIZE);
+    g.short_chunks_until = std::min<uint64_t>(hint.limit, 2 * share);
+  }
+  g.first_chunk = std::min<uint64_t>(
+    is_small ? hint.limit : irs::math::DivCeil64(share, 4), g.largest_chunk);
 }
 
 struct PlacedRun {
@@ -835,11 +878,23 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       EveryRowQualifies(g)) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
+  if (g.distinct_hint && g.shape == ScanShape::ColScan &&
+      KnowsDifferentRows(g)) {
+    const auto full_vectors =
+      irs::math::DivCeil64(CountDifferentRows(g), STANDARD_VECTOR_SIZE);
+    const auto row_groups_of_vectors =
+      irs::math::DivCeil64(rgs * STANDARD_VECTOR_SIZE, g.rg_size);
+    parallel =
+      std::min(parallel, std::max(full_vectors, row_groups_of_vectors));
+  }
   g.workers = static_cast<uint32_t>(std::clamp<uint64_t>(
     std::min(threads, parallel), 1, std::numeric_limits<uint32_t>::max()));
   if (g.sampling.do_system_sample && g.sampling.is_percentage &&
       g.sample_seed.IsValid()) {
     g.workers = 1;
+  }
+  if (g.distinct_hint) {
+    SizeChunks(g);
   }
   g.units.Seal(g.total_segments, g.workers);
   if (ordered) {
@@ -879,11 +934,9 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {
-      g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimOrdered(l.order_cursor, claimed, l.claimed_run,
                                   KeysOfRuns(g), OrderPruned(g, l));
     } else if (g.in_order) {
-      g.units.Finished(std::exchange(l.finished, 0));
       more = g.units.ClaimNext(claimed, l.claimed_run);
     } else {
       if (!l.slot) {
@@ -892,7 +945,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
           l.slot = &l.private_slot;
         }
       }
-      more = g.units.Claim(*l.slot, claimed, l.claimed_run, l.finished);
+      more = g.units.Claim(*l.slot, claimed, l.claimed_run);
     }
     if (!more) {
       l.units_exhausted = true;
@@ -926,8 +979,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
         }
       }
     }
-    if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          context, *check.filter->expr, check.stats))) {
+    if (irs::ZoneDead(check.checker->Check(check.stats, context))) {
       return true;
     }
   }
@@ -969,6 +1021,18 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   return false;
 }
 
+bool LeaveUnit(ScanGlobalState& g, ScanLocalState& l) {
+  SDB_ASSERT(l.has_unit);
+  l.has_unit = false;
+  if (!g.units.Finish(l.unit)) {
+    return false;
+  }
+  if (auto& folds = g.segments[l.unit.seg].folds) {
+    folds->Clear();
+  }
+  return true;
+}
+
 }  // namespace
 
 void BuildRowGroupChecks(const ScanGlobalState& g,
@@ -996,11 +1060,12 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
       .window = {},
     });
   }
-  BuildMultiColumnChecks(g, col_reader, checks.multi);
+  BuildMultiColumnChecks(g, col_reader, states, checks.multi);
 }
 
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks) {
   if (!g.pushed_filters) {
     return;
@@ -1009,7 +1074,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
   for (const auto& filter : g.pushed_filters->GetMultiColumnFilters()) {
     const auto& expression =
       irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
-    MultiColumnCheck check{.filter = &expression};
+    MultiColumnCheck check;
     for (const auto projection : expression.column_indexes) {
       const auto proj = projection.GetIndex();
       const auto bind_col = proj < g.projected_columns.size()
@@ -1026,6 +1091,7 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
       check.readers.push_back(column);
     }
     if (check.readers.size() == expression.column_indexes.size()) {
+      check.checker = &states.MultiChecker(expression);
       check.stats.reserve(check.readers.size());
       for (const auto* reader : check.readers) {
         check.stats.push_back(
@@ -1049,27 +1115,21 @@ bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
   while (ClaimUnit(g, l)) {
     l.Classify(g, l.unit.seg);
     if (!l.seg_cls.segment_dead && UnitLive(g, l)) {
+      g.units.PassHalf(l.unit);
       if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
         StartReadAhead(g, l);
       }
       return true;
     }
-    FinishUnit(g, l);
+    g.units.Drop(l.unit);
+    LeaveUnit(g, l);
   }
   return false;
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
-  SDB_ASSERT(l.has_unit);
-  l.has_unit = false;
-  ++l.finished;
-  if (!g.units.Finish(l.unit)) {
-    return false;
-  }
-  if (auto& folds = g.segments[l.unit.seg].folds) {
-    folds->Clear();
-  }
-  return true;
+  g.units.PassHalf(l.unit);
+  return LeaveUnit(g, l);
 }
 
 }  // namespace sdb::connector

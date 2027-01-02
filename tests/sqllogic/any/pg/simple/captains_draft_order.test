@@ -1,0 +1,61 @@
+statement ok
+CREATE TABLE picks(side text, hero text);
+
+statement count 6
+INSERT INTO picks VALUES
+    ('Dire', 'Axe'), ('Dire', 'Pudge'), ('Dire', 'Zeus'),
+    ('Radiant', 'Pudge'), ('Radiant', 'Phantom Assassin'), ('Radiant', 'Riki');
+
+statement error (Parameter not supported in ORDER BY clause|invalid UNION/INTERSECT/EXCEPT ORDER BY clause)
+PREPARE draft_order(int) AS
+SELECT hero FROM picks WHERE side = 'Dire'
+UNION SELECT hero FROM picks WHERE side = 'Radiant'
+ORDER BY $1;
+
+statement ok
+PREPARE draft_page(int, int) AS
+SELECT hero COLLATE "C" AS pick FROM picks WHERE side = 'Dire'
+UNION SELECT hero COLLATE "C" FROM picks WHERE side = 'Radiant'
+ORDER BY pick LIMIT $1 OFFSET $2;
+
+query
+EXECUTE draft_page(3, 1);
+----
+pick
+Phantom Assassin
+Pudge
+Riki
+
+query
+EXECUTE draft_page(2, 4);
+----
+pick
+Zeus
+
+statement ok
+DEALLOCATE draft_page;
+
+statement ok
+CREATE SEQUENCE draft_turn START 1;
+
+query
+SELECT hero, count(*) AS votes, rank() OVER (ORDER BY count(*) DESC) AS popularity
+FROM picks GROUP BY hero ORDER BY hero LIMIT 2 OFFSET nextval('draft_turn');
+----
+hero	votes	popularity
+Phantom Assassin	1	2
+Pudge	2	1
+
+query
+SELECT hero, count(*) AS votes, rank() OVER (ORDER BY count(*) DESC) AS popularity
+FROM picks GROUP BY hero ORDER BY hero LIMIT 2 OFFSET nextval('draft_turn');
+----
+hero	votes	popularity
+Pudge	2	1
+Riki	1	2
+
+statement ok
+DROP SEQUENCE draft_turn;
+
+statement ok
+DROP TABLE picks;

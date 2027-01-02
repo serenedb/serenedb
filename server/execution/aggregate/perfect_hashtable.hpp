@@ -22,19 +22,19 @@
 #include "server/execution/aggregate/base_hashtable.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/aggregate/group_limits.hpp"
+#include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/group_runs.hpp"
+#include "server/execution/seen_ids.hpp"
 
 namespace duckdb {
 
 class PerfectAggregateHashTable : public BaseAggregateHashTable {
  public:
   PerfectAggregateHashTable(ClientContext& context, Allocator& allocator,
-                            std::span<const LogicalType> group_types,
                             std::vector<LogicalType> payload_types_p,
                             std::vector<AggregateObject> aggregate_objects,
-                            std::vector<Value> group_minima,
-                            std::vector<idx_t> required_bits);
+                            std::span<const PerfectHashKey> keys);
   ~PerfectAggregateHashTable() override;
 
  public:
@@ -62,29 +62,21 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
  protected:
   Vector addresses;
   Vector new_state_addresses;
-  //! The required bits per group
-  std::vector<idx_t> required_bits;
-  //! The total required bits for the HT (this determines the max capacity)
-  idx_t total_required_bits;
+  std::span<const PerfectHashKey> keys;
   //! The total amount of groups
   idx_t total_groups;
   //! The tuple size
   idx_t tuple_size;
-  //! The number of grouping columns
-  idx_t grouping_columns;
 
   // The actual pointer to the data
   data_ptr_t data;
   //! The owned data of the HT
   std::unique_ptr<data_t[]> owned_data;
-  //! Information on whether or not a specific group has any entries
-  std::unique_ptr<bool[]> group_is_set;
+  //! The groups that have any entries
+  irs::SeenIds seen_groups;
   //! The first group that has any entries, and the one behind the last
   idx_t first_group;
   idx_t end_group = 0;
-
-  //! The minimum values for each of the group columns
-  std::vector<Value> group_minima;
 
   SelectionVector new_groups;
   idx_t new_group_count = 0;
@@ -100,28 +92,34 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   std::string dictionary_id;
   irs::ScratchVector<uintptr_t> dictionary_groups;
   std::vector<uintptr_t> dictionary_addresses;
+  irs::SeenIds dictionary_entries;
 
  private:
   void AddDistinctGroups(DataChunk& groups);
   bool AddRuns(RowOperationsState& row_state, DataChunk& groups,
                DataChunk& payload);
   bool FindStates(DataChunk& groups, ClusteredAggr& clustered);
-  bool FindDictionaryStates(const Vector& group);
+  bool FindDictionaryGroups(const DataChunk& groups);
+  bool FindDictionaryStates(const SelectionVector& entries, idx_t count,
+                            ClusteredAggr& clustered);
+  [[noreturn]] void ThrowWrongEntry(idx_t group, idx_t new_count);
+  idx_t GroupOfEntry(idx_t entry, idx_t new_count) {
+    const auto group = dictionary_groups[entry];
+    if (group >= total_groups) [[unlikely]] {
+      ThrowWrongEntry(group, new_count);
+    }
+    return group;
+  }
   void FindGroupIds(DataChunk& groups, idx_t count,
                     const sel_t* rows = nullptr);
+  void AddGroups(idx_t count);
+  void GroupsToStates(idx_t count);
   void FindGroupStates(idx_t count);
   data_ptr_t SetGroup(idx_t group, idx_t& new_count) {
-    if (!group_is_set[group]) {
-      group_is_set[group] = true;
-      first_group = std::min(first_group, group);
-      end_group = std::max(end_group, group + 1);
-      new_groups.set_index(new_count++, group);
-    }
+    new_groups.AppendIf(new_count, group, seen_groups.Add(group));
     return data + group * tuple_size;
   }
   void InitializeNewStates(idx_t new_count);
-  template<typename Visit>
-  idx_t VisitGroups(idx_t from, idx_t end, Visit visit) const;
   bool HoldsStatesApart() const {
     return layout_ptr->HasDestructor() ||
            aggregate_allocator->SizeInBytes() != 0;

@@ -31,10 +31,11 @@ struct FunctionDataWrapper {
 struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
   AggregateObject(BoundAggregateFunction function, FunctionData* bind_data,
                   idx_t child_count, idx_t payload_size,
-                  AggregateType aggr_type, PhysicalType return_type,
+                  PhysicalType return_type,
                   optional_ptr<const Expression> filter = nullptr);
   explicit AggregateObject(BoundAggregateExpression& aggr);
-  explicit AggregateObject(BoundAggregateExpression* aggr);
+  explicit AggregateObject(BoundAggregateExpression* aggr)
+    : AggregateObject(*aggr) {}
   explicit AggregateObject(const BoundWindowExpression& window);
 
   FunctionData* GetFunctionData() const {
@@ -45,15 +46,15 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
   std::shared_ptr<FunctionDataWrapper> bind_data_wrapper;
   idx_t child_count;
   idx_t payload_size;
-  AggregateType aggr_type;
   PhysicalType return_type;
   optional_ptr<const Expression> filter = nullptr;
 
  public:
-  bool IsDistinct() const { return aggr_type == AggregateType::DISTINCT; }
   static std::vector<AggregateObject> CreateAggregateObjects(
     std::span<BoundAggregateExpression* const> bindings);
   static bool AnyDependsOnOrder(
+    std::span<const std::unique_ptr<Expression>> aggregates);
+  static std::vector<column_t> BindPayload(
     std::span<const std::unique_ptr<Expression>> aggregates);
 };
 
@@ -69,7 +70,7 @@ struct AggregateFilterData {
 };
 
 struct AggregateFilterDataSet {
-  AggregateFilterDataSet();
+  AggregateFilterDataSet() {}
 
   std::vector<std::unique_ptr<AggregateFilterData>> filter_data;
 

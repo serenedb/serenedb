@@ -18,7 +18,8 @@
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -83,9 +84,10 @@ FileBuffer::~FileBuffer() {
 
 void FileBuffer::ReallocBuffer(idx_t new_size) {
   if (internal_buffer && !owns_internal_buffer) {
-    throw InternalException(
-      "Cannot resize a FileBuffer that does not own its internal buffer (it "
-      "points into a memory-mapped region)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Cannot resize a FileBuffer that does not own its internal "
+              "buffer (it points into a memory-mapped region)"));
   }
   data_ptr_t new_buffer;
   if (internal_buffer) {

@@ -20,17 +20,33 @@
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/function/scalar/struct/functions.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/expression/window.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/pivot.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
 #include "server/planner/operator/repeatability.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
-
-LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder& binder)
-  : binder(binder) {}
-
 namespace {
 
 enum class RowsOfCopy : uint8_t {
@@ -77,27 +93,10 @@ bool IgnoresOrder(const BoundAggregateFunction& function,
 
 using expressions_t = std::vector<std::reference_wrapper<const Expression>>;
 
-void AddColumns(const Expression& key, std::vector<ColumnBinding>& columns) {
-  if (key.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    columns.push_back(downCast<BoundColumnRefExpression>(key).Binding());
-    return;
-  }
-  if (key.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return;
-  }
-  auto& function = downCast<BoundFunctionExpression>(key);
-  const auto& name = function.Function().GetName();
-  if (name == CreateSortKeyFun::Name || name == RowFun::Name) {
-    for (auto& child : function.GetChildren()) {
-      AddColumns(*child, columns);
-    }
-  }
-}
-
 std::vector<ColumnBinding> GetColumns(const expressions_t& keys) {
   std::vector<ColumnBinding> columns;
   for (const Expression& key : keys) {
-    AddColumns(key, columns);
+    AddKeyColumns(key, columns);
   }
   return columns;
 }
@@ -107,7 +106,7 @@ bool HasUniqueOrder(LogicalOperator& input, expressions_t keys,
   for (auto& order : orders) {
     keys.emplace_back(*order.expression);
   }
-  return KeysAreUnique(input, GetColumns(keys), true);
+  return KeysAreUnique(input, GetColumns(keys));
 }
 
 expressions_t ToExpressions(
@@ -440,25 +439,23 @@ struct TableIndexAccessor<LogicalJoin> {
   static TableIndex& Get(LogicalJoin& plan) { return plan.mark_index; }
 };
 
-// Single-field version
-template<typename T>
-void LogicalOperatorDeepCopy::ReplaceTableIndex(LogicalOperator& op) {
-  auto& plan = downCast<T>(op);
-  auto& field = TableIndexAccessor<T>::Get(plan);
+void LogicalOperatorDeepCopy::Renumber(TableIndex& field) {
   auto new_idx = binder.GenerateTableIndex();
   table_idx_replacements[field] = new_idx;
   field = new_idx;
 }
 
+// Single-field version
+template<typename T>
+void LogicalOperatorDeepCopy::ReplaceTableIndex(LogicalOperator& op) {
+  Renumber(TableIndexAccessor<T>::Get(downCast<T>(op)));
+}
+
 // Multi-field version
 template<typename T>
 void LogicalOperatorDeepCopy::ReplaceTableIndexMulti(LogicalOperator& op) {
-  auto& plan = downCast<T>(op);
-  for (auto& field_ref : TableIndexAccessor<T>::Get(plan)) {
-    auto& field = field_ref.get();
-    auto new_idx = binder.GenerateTableIndex();
-    table_idx_replacements[field] = new_idx;
-    field = new_idx;
+  for (auto& field : TableIndexAccessor<T>::Get(downCast<T>(op))) {
+    Renumber(field.get());
   }
 }
 
@@ -512,10 +509,10 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT: {
       auto& empty_result = downCast<LogicalEmptyResult>(op);
       for (auto& binding : empty_result.bindings) {
-        if (table_idx_replacements.find(binding.table_index) ==
-            table_idx_replacements.end()) {
-          table_idx_replacements[binding.table_index] =
-            binder.GenerateTableIndex();
+        const auto [replacement, is_new] =
+          table_idx_replacements.try_emplace(binding.table_index);
+        if (is_new) {
+          replacement->second = binder.GenerateTableIndex();
         }
       }
       break;
@@ -559,10 +556,6 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator& op) {
       break;
   }
 }
-
-TableBindingReplacer::TableBindingReplacer(
-  irs::containers::FlatHashMap<TableIndex, TableIndex>& table_idx_replacements)
-  : table_idx_replacements(table_idx_replacements) {}
 
 void TableBindingReplacer::VisitOperator(LogicalOperator& op) {
   switch (op.type) {

@@ -41,6 +41,7 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 

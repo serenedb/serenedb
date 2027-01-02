@@ -73,25 +73,6 @@ std::string Rights(const ParsedGrant& grant) {
 
 }  // namespace
 
-std::string AlterTarget::ToString() const {
-  return absl::StrCat(magic_enum::enum_name(type),
-                      if_exists ? " IF EXISTS" : "", " ", object.ToString());
-}
-
-std::string RenameInfo::ToString() const {
-  return Alter(target,
-               absl::StrCat("RENAME TO ", SQLIdentifier::ToString(new_name)));
-}
-
-std::string SetSchemaInfo::ToString() const {
-  return Alter(target,
-               absl::StrCat("SET SCHEMA ", SQLIdentifier::ToString(schema)));
-}
-
-std::string SetOwnerInfo::ToString() const {
-  return Alter(target, absl::StrCat("OWNER TO ", owner.ToString()));
-}
-
 std::string CommentInfo::ToString() const {
   const auto of = target.object.ToString();
   const auto on = [&] {
@@ -153,6 +134,21 @@ std::string AlterTableInfo::ToString(const Action& action) {
         return absl::StrCat("ALTER COLUMN ", path(set.column),
                             set.not_null ? " SET" : " DROP", " NOT NULL");
       },
+      [&](const AddIdentity& add) {
+        return absl::StrCat("ALTER COLUMN ", path(add.column), " ADD ",
+                            add.identity.ToString());
+      },
+      [&](const SetIdentity& set) {
+        return absl::StrCat("ALTER COLUMN ", path(set.column),
+                            set.kind ? " SET GENERATED " : "",
+                            set.kind ? ParsedIdentity::ToString(*set.kind) : "",
+                            set.change.ToString(" SET "));
+      },
+      [&](const DropIdentity& drop) {
+        return absl::StrCat("ALTER COLUMN ", path(drop.column),
+                            " DROP IDENTITY",
+                            drop.if_exists ? " IF EXISTS" : "");
+      },
       [&](const SetCompression& set) {
         const bool given = set.compression != CompressionType::COMPRESSION_AUTO;
         return absl::StrCat(
@@ -175,6 +171,13 @@ std::string AlterTableInfo::ToString(const Action& action) {
         return absl::StrCat(
           "DROP CONSTRAINT ", drop.if_exists ? "IF EXISTS " : "",
           SQLIdentifier::ToString(drop.name), drop.cascade ? " CASCADE" : "");
+      },
+      [&](const AlterConstraint& alter) {
+        return absl::StrCat("ALTER CONSTRAINT ",
+                            SQLIdentifier::ToString(alter.name),
+                            alter.check_mode == ConstraintCheckMode::DEFAULT
+                              ? " NOT DEFERRABLE"
+                              : AttributesOf(alter.check_mode));
       },
       [&](const RenameConstraint& rename) {
         return absl::StrCat("RENAME CONSTRAINT ",
@@ -305,15 +308,6 @@ std::string MembershipInfo::ToString() const {
     revoke && cascade ? " CASCADE" : "", ";");
 }
 
-std::string AlterOwnedInfo::ToString() const {
-  if (new_owner) {
-    return absl::StrCat("REASSIGN OWNED BY ", RoleSpec::ToString(roles), " TO ",
-                        new_owner->ToString(), ";");
-  }
-  return absl::StrCat("DROP OWNED BY ", RoleSpec::ToString(roles),
-                      cascade ? " CASCADE" : "", ";");
-}
-
 std::string ParsedGrant::ToString(std::string_view on,
                                   const RoleSpec& granted_by) const {
   return absl::StrCat(
@@ -358,14 +352,7 @@ std::string AlterIndexInfo::ToString() const {
 }
 
 std::string AlterSequenceInfo::ToString() const {
-  if (owned_by) {
-    return Alter(target, absl::StrCat("OWNED BY ", owned_by->column.empty()
-                                                     ? "NONE"
-                                                     : owned_by->ToString()));
-  }
-  return Alter(target, restart_with
-                         ? absl::StrCat("RESTART WITH ", *restart_with)
-                         : "RESTART");
+  return Alter(target, absl::StripPrefix(change.ToString(), " "));
 }
 
 std::string AlterFunctionInfo::ToString() const {
@@ -400,11 +387,30 @@ std::string AlterDomainInfo::ToString() const {
       action));
 }
 
-std::string AlterJobInfo::ToString() const {
-  if (schedule) {
-    return Alter(target, absl::StrCat("SET SCHEDULE ", schedule->ToString()));
-  }
-  return Alter(target, suspended ? "SUSPEND" : "RESUME");
+std::string AlterEnumInfo::ToString() const {
+  return Alter(
+    target, std::visit(absl::Overload{
+                         [](const AddValue& add) {
+                           auto text = absl::StrCat(
+                             "ADD VALUE ",
+                             add.if_not_exists ? "IF NOT EXISTS " : "",
+                             SQLString::ToString(add.value));
+                           if (add.neighbor) {
+                             absl::StrAppend(
+                               &text,
+                               add.neighbor->place == Place::Before ? " BEFORE "
+                                                                    : " AFTER ",
+                               SQLString::ToString(add.neighbor->value));
+                           }
+                           return text;
+                         },
+                         [](const RenameValue& rename) {
+                           return absl::StrCat(
+                             "RENAME VALUE ", SQLString::ToString(rename.value),
+                             " TO ", SQLString::ToString(rename.new_value));
+                         },
+                       },
+                       action));
 }
 
 std::string AlterSchemaInfo::ToString() const {
@@ -415,59 +421,6 @@ std::string AlterSchemaInfo::ToString() const {
 
 std::string AlterDatabaseInfo::ToString() const {
   return Alter(target, absl::StripPrefix(options.ToString(), " "));
-}
-
-std::string AlterServerInfo::ToString() const {
-  return Alter(
-    target, absl::StrCat(
-              "OPTIONS (",
-              absl::StrJoin(options, ", ",
-                            [](std::string* out, const Option& option) {
-                              absl::StrAppend(
-                                out,
-                                option.action == Action::Add   ? "ADD "
-                                : option.action == Action::Set ? "SET "
-                                                               : "DROP ",
-                                SQLLabel::ToString(option.name));
-                              if (option.action != Action::Drop) {
-                                absl::StrAppend(
-                                  out, " ", SQLString::ToString(option.value));
-                              }
-                            }),
-              ")"));
-}
-
-std::string AlterSubscriptionInfo::ToString() const {
-  const auto list = [&] {
-    return absl::StrJoin(publications, ", ", SQLIdentifierFormatter{});
-  };
-  const auto with = [&] {
-    return options.empty()
-             ? std::string{}
-             : absl::StrCat(" WITH (", duckdb::ToString(options), ")");
-  };
-  return Alter(target, [&] -> std::string {
-    switch (action) {
-      case Action::Enable:
-        return "ENABLE";
-      case Action::Disable:
-        return "DISABLE";
-      case Action::SetConnection:
-        return absl::StrCat("CONNECTION ", SQLString::ToString(connection));
-      case Action::SetPublication:
-        return absl::StrCat("SET PUBLICATION ", list(), with());
-      case Action::AddPublication:
-        return absl::StrCat("ADD PUBLICATION ", list(), with());
-      case Action::DropPublication:
-        return absl::StrCat("DROP PUBLICATION ", list(), with());
-      case Action::RefreshPublication:
-        return absl::StrCat("REFRESH PUBLICATION", with());
-      case Action::Skip:
-        return absl::StrCat("SKIP (", duckdb::ToString(options), ")");
-      case Action::SetOptions:
-        return absl::StrCat("SET (", duckdb::ToString(options), ")");
-    }
-  }());
 }
 
 }  // namespace duckdb

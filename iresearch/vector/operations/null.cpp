@@ -17,9 +17,10 @@
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
+namespace {
 
 template<bool INVERSE>
-static void IsNullLoop(const Vector& input, Vector& result) {
+void IsNullLoop(const Vector& input, Vector& result) {
   D_ASSERT(result.GetType() == LogicalType::BOOLEAN);
 
   auto count = input.size();
@@ -28,19 +29,52 @@ static void IsNullLoop(const Vector& input, Vector& result) {
     auto result_data = ConstantVector::GetData<bool>(result);
     *result_data =
       INVERSE ? !ConstantVector::IsNull(input) : ConstantVector::IsNull(input);
-  } else if (!input.Validity().CanHaveNull()) {
+    return;
+  }
+  const auto entries = input.Validity();
+  if (!entries.CanHaveNull()) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
     *ConstantVector::GetData<bool>(result) = INVERSE;
   } else {
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto result_data = FlatVector::Writer<bool>(result, count);
-    auto entries = input.Validity();
     for (idx_t i = 0; i < count; i++) {
       result_data.WriteValue(INVERSE ? entries.IsValid(i)
                                      : !entries.IsValid(i));
     }
   }
 }
+
+template<bool VALID>
+bool HasAny(const Vector& input) {
+  const auto count = input.size();
+  if (count == 0) {
+    return false;
+  }
+  switch (input.GetVectorType()) {
+    case VectorType::FLAT_VECTOR: {
+      const auto& validity = FlatVector::Validity(input);
+      return VALID ? !validity.CheckAllInvalid(count)
+                   : !validity.CheckAllValid(count);
+    }
+    case VectorType::CONSTANT_VECTOR:
+      return ConstantVector::IsNull(input) != VALID;
+    default: {
+      const auto entries = input.Validity();
+      if (entries.CannotHaveNull()) {
+        return VALID;
+      }
+      for (idx_t i = 0; i < count; i++) {
+        if (entries.IsValid(i) == VALID) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+}
+
+}  // namespace
 
 void VectorOperations::IsNotNull(const Vector& input, Vector& result) {
   IsNullLoop<true>(input, result);
@@ -51,45 +85,11 @@ void VectorOperations::IsNull(const Vector& input, Vector& result) {
 }
 
 bool VectorOperations::HasNotNull(const Vector& input) {
-  auto count = input.size();
-  if (count == 0) {
-    return false;
-  }
-  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    return !ConstantVector::IsNull(input);
-  } else {
-    auto entries = input.Validity();
-    if (!entries.CanHaveNull()) {
-      return true;
-    }
-    for (idx_t i = 0; i < count; i++) {
-      if (entries.IsValid(i)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  return HasAny<true>(input);
 }
 
 bool VectorOperations::HasNull(const Vector& input) {
-  auto count = input.size();
-  if (count == 0) {
-    return false;
-  }
-  if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    return ConstantVector::IsNull(input);
-  } else {
-    auto entries = input.Validity();
-    if (!entries.CanHaveNull()) {
-      return false;
-    }
-    for (idx_t i = 0; i < count; i++) {
-      if (!entries.IsValid(i)) {
-        return true;
-      }
-    }
-    return false;
-  }
+  return HasAny<false>(input);
 }
 
 idx_t VectorOperations::CountNotNull(const Vector& input) {

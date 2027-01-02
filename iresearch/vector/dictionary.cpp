@@ -12,6 +12,8 @@
 #include "iresearch/vector/dictionary.hpp"
 
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -20,21 +22,6 @@
 #include "iresearch/vector/selection_cache.hpp"
 
 namespace duckdb {
-
-DictionaryBuffer::DictionaryBuffer(const SelectionVector& sel,
-                                   idx_t sel_count_p,
-                                   std::shared_ptr<DictionaryEntry> entry_p)
-  : VectorBuffer(VectorType::DICTIONARY_VECTOR,
-                 VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
-    sel_vector(sel),
-    entry(std::move(entry_p)) {}
-DictionaryBuffer::DictionaryBuffer(std::shared_ptr<SelectionData> data,
-                                   idx_t sel_count_p,
-                                   std::shared_ptr<DictionaryEntry> entry_p)
-  : VectorBuffer(VectorType::DICTIONARY_VECTOR,
-                 VectorBufferType::DICTIONARY_BUFFER, count_t(sel_count_p)),
-    sel_vector(std::move(data)),
-    entry(std::move(entry_p)) {}
 
 idx_t DictionaryBuffer::GetDataSize(const LogicalType& type,
                                     idx_t count) const {
@@ -54,10 +41,10 @@ void DictionaryBuffer::VerifyInternal(const LogicalType& type,
   D_ASSERT(vector_type == VectorType::DICTIONARY_VECTOR);
   auto& child = GetEntry().data;
   if (type != child.GetType()) {
-    throw InternalException(
-      "Dictionary expression type mismatch - type %s does not match child type "
-      "%s",
-      type, child.GetType());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Dictionary expression type mismatch - type ", type.ToString(),
+              " does not match child type ", child.GetType().ToString()));
   }
   // consumers may read any entry in [0, dictionary size), not only the ones the
   // selection vector references - e.g. ColumnDataCollection copies the whole
@@ -94,21 +81,16 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceWithCache(
   idx_t count) {
   // dictionary vector: need to merge dictionaries
   // check if we have a cached entry
-  auto target_data = sel_vector.data();
-  auto cache_entry = cache.cache.find(target_data);
-  std::shared_ptr<VectorBuffer> result;
-  if (cache_entry != cache.cache.end()) {
+  auto& cached = cache.cache[sel_vector.data()];
+  if (cached) {
     // cached entry exists: use the cached selection vector with our dictionary
     // entry
-    auto& cached_dict = downCast<DictionaryBuffer>(*cache_entry->second);
-    result = std::make_shared<DictionaryBuffer>(cached_dict.GetSelVector(),
-                                                count, entry);
-  } else {
-    // no cached entry - perform the slice and store the result
-    result = Slice(type, sel, count);
-    cache.cache[target_data] = result;
+    return std::make_shared<DictionaryBuffer>(
+      downCast<DictionaryBuffer>(*cached).GetSelVector(), count, entry);
   }
-  return result;
+  // no cached entry - perform the slice and store the result
+  cached = Slice(type, sel, count);
+  return cached;
 }
 
 std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
@@ -116,7 +98,8 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
   // dictionary vector slice: slice the dictionary instead of stacking
   // dictionaries
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   auto count = end - offset;
   auto& sel_data = GetSelVector().sel_data();
@@ -144,7 +127,8 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
   // dictionary vector slice: slice the dictionary instead of stacking
   // dictionaries
   if (type.InternalType() == PhysicalType::STRUCT) {
-    throw InternalException("Struct vectors cannot be dictionary vectors");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Struct vectors cannot be dictionary vectors"));
   }
   auto sliced_dictionary = GetSelVector().Slice(sel, count);
   auto new_buffer = std::make_shared<DictionaryBuffer>(
@@ -154,8 +138,9 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::SliceInternal(
 
 Value DictionaryBuffer::GetValue(const LogicalType& type, idx_t index) const {
   if (index >= Size()) {
-    throw InternalException(
-      "DictionaryBuffer::GetValue out of range for selection vector");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("DictionaryBuffer::GetValue out of range for selection vector"));
   }
   auto resolved_index = sel_vector.get_index(index);
   return entry->data.GetValue(resolved_index);
@@ -205,71 +190,20 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-static const std::shared_ptr<TextHashes>& FindHashes(
-  const DictionaryEntry& entry)
-  ABSL_EXCLUSIVE_LOCKS_REQUIRED(entry.cached_hashes_lock) {
-  if (!entry.cached_hashes && !entry.looked_for_hashes) {
-    if (const auto texts = entry.cached_texts.lock()) {
-      entry.cached_hashes =
-        GlobalObjectCache::Get().Get<TextHashes>(texts->cache, texts->key);
-    }
-    entry.looked_for_hashes = true;
-  }
-  return entry.cached_hashes;
-}
-
-static bool NeedsFewTexts(const DictionaryEntry& entry, const idx_t rows) {
-  if (4 * rows >= entry.data.size()) {
-    return false;
-  }
-  const auto texts = entry.cached_texts.lock();
-  return texts && 4 * rows * texts->VectorCount() < entry.data.size();
-}
-
-const Vector& DictionaryVector::GetCachedHashes(const Vector& input,
-                                                const SelectionVector* rows,
-                                                const idx_t count) {
+const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
   D_ASSERT(CanCacheHashes(input));
 
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   absl::MutexLock guard(entry.cached_hashes_lock);
 
-  const auto needs_few = NeedsFewTexts(entry, count);
-  if (!FindHashes(entry)) {
-    entry.cached_hashes = needs_few
-                            ? std::make_shared<TextHashes>(entry.data.size())
-                            : std::make_shared<TextHashes>(entry.data);
+  if (!entry.cached_hashes) {
+    // Uninitialized: hash the dictionary
+    const auto dictionary_size = DictionarySize(input).GetIndex();
+    entry.cached_hashes =
+      std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
+    VectorOperations::Hash(entry.data, *entry.cached_hashes);
   }
-  return needs_few
-           ? entry.cached_hashes->Get(entry.data, SelVector(input), rows, count)
-           : entry.cached_hashes->GetAll(entry.data);
-}
-
-bool DictionaryVector::HasCachedHashes(const Vector& input) {
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  const absl::MutexLock guard(entry.cached_hashes_lock);
-  return FindHashes(entry) != nullptr;
-}
-
-void DictionaryVector::KeepHashes(const Vector& input) {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-    return;
-  }
-  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
-  const absl::MutexLock guard(entry.cached_hashes_lock);
-  if (FindHashes(entry)) {
-    return;
-  }
-  const auto texts = entry.cached_texts.lock();
-  if (!texts) {
-    return;
-  }
-  auto& cache = GlobalObjectCache::Get();
-  const auto count = entry.data.size();
-  if (cache.HasRoom(count * sizeof(hash_t))) {
-    entry.cached_hashes = std::make_shared<TextHashes>(count);
-    cache.Put(texts->cache, texts->key, entry.cached_hashes);
-  }
+  return *entry.cached_hashes;
 }
 
 bool DictionaryBuffer::TrySerialize(Serializer& serializer,

@@ -1,0 +1,17 @@
+statement error (missing FROM-clause entry for table "hook_target"|Referenced table "hook_target" not found)
+CREATE FUNCTION hook_target(hero text) RETURNS text LANGUAGE sql RETURN hook_target.victim;
+
+statement ok
+CREATE FUNCTION hook_target(hero text) RETURNS text LANGUAGE sql RETURN hook_target.hero;
+
+statement ok
+CREATE VIEW hook_log AS SELECT hook_target('Chinchopa') AS target;
+
+statement ok
+ALTER FUNCTION hook_target(text) RENAME TO meat_hook;
+
+query
+SELECT target, meat_hook(hero => 'Rubick') AS next_target FROM hook_log;
+----
+target	next_target
+Chinchopa	Rubick

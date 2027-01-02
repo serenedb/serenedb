@@ -15,10 +15,10 @@ WITH instants(ts) AS (VALUES
   ('1985-07-01 12:00:00+00'), ('2000-01-01 00:00:00+00'), ('2011-12-30 12:00:00+00'),
   ('2020-03-29 01:30:00+00'), ('2024-06-15 12:00:00+00'), ('2038-01-19 03:14:07+00'),
   ('2100-11-07 12:00:00+00'), ('2400-01-01 00:00:00+00'))
-SELECT count(*), sum(hash(strftime(timezone(name, ts), '%Y-%m-%d %H:%M:%S')))
+SELECT count(*), md5(string_agg(strftime(timezone(name, ts), '%Y-%m-%d %H:%M:%S'), ',' ORDER BY name, ts))
 FROM pg_timezone_names(), instants
 ----
-8932	80840795689058735835796
+8932	d6e4315c6f32d564df50a05ec8d89352
 
 # every zone, naive to instant, which resolves ambiguous local times
 # the 17 three-letter names differ from DuckDB's, as above
@@ -26,16 +26,16 @@ query
 WITH locals(ts) AS (VALUES
   ('1900-01-01 00:00:00'::TIMESTAMP), ('1970-01-01 00:00:00'), ('2020-03-29 02:30:00'),
   ('2020-10-25 02:30:00'), ('2024-06-15 12:00:00'), ('2100-01-01 00:00:00'))
-SELECT count(*), sum(hash(timezone(name, ts)::VARCHAR))
+SELECT count(*), md5(string_agg(timezone(name, ts)::VARCHAR, ',' ORDER BY name, ts))
 FROM pg_timezone_names(), locals
 ----
-3828	34968063201523348784538
+3828	b656173ae90ee55174fab869159f9d9f
 
 # the zone list
 query
-SELECT count(*), sum(hash(name)), sum(hash(abbrev)) FROM pg_timezone_names()
+SELECT count(*), md5(string_agg(name, ',' ORDER BY name)), md5(string_agg(abbrev, ',' ORDER BY name)) FROM pg_timezone_names()
 ----
-638	5737240465157071780492	5790669179389435450792
+638	c6dafcd772051ba699c65abde242baac	e2069ef74f88175198cda378a4bd0140
 
 # every calendar over two centuries
 query
@@ -65,142 +65,142 @@ statement ok
 SET Calendar='gregorian'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61079909010724569366867
+6641	db551dd8ecdd2a0b4a9d0da0cf31eea6
 
 statement ok
 SET Calendar='buddhist'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61079909010724569366867
+6641	db551dd8ecdd2a0b4a9d0da0cf31eea6
 
 statement ok
 SET Calendar='roc'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61079909010724569366867
+6641	db551dd8ecdd2a0b4a9d0da0cf31eea6
 
 statement ok
 SET Calendar='iso8601'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61079909010724569366867
+6641	db551dd8ecdd2a0b4a9d0da0cf31eea6
 
 statement ok
 SET Calendar='coptic'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	60948903795603447145377
+6641	b705cf6b8b66138394280cda049e9def
 
 statement ok
 SET Calendar='ethiopic'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61235793047582644006420
+6641	258f15ba8bacc50a2a0269390e2062b9
 
 statement ok
 SET Calendar='ethiopic-amete-alem'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	62222378378935803844555
+6641	e8e03a6056d6ca96c62784947c605d16
 
 statement ok
 SET Calendar='persian'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61533528049101997481225
+6641	69b53dc1bd91efde191948997518b223
 
 statement ok
 SET Calendar='indian'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	60957006754424010006592
+6641	7bdc65b8e5a5c2c68d5945158763c8bf
 
 statement ok
 SET Calendar='islamic'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61837974483399250722893
+6641	824e1bc6b7b86e364387c4f13e9b99e9
 
 statement ok
 SET Calendar='islamic-civil'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61098332677860066086814
+6641	781e9f538e146a1ba4a93e6c477f1b44
 
 statement ok
 SET Calendar='islamic-rgsa'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61837974483399250722893
+6641	824e1bc6b7b86e364387c4f13e9b99e9
 
 statement ok
 SET Calendar='islamic-tbla'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61609832933013523049434
+6641	d68d6c5a89f3846a08825a7be464e10b
 
 statement ok
 SET Calendar='islamic-umalqura'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61266968639849312114961
+6641	83afd46f682827039ad5c1e4965db3f4
 
 statement ok
 SET Calendar='hebrew'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61289697989697994061148
+6641	cbefa64a9838a4f03e7dd0ad86ea2794
 
 statement ok
 SET Calendar='japanese'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	61079909010724569366867
+6641	db551dd8ecdd2a0b4a9d0da0cf31eea6
 
 statement ok
 SET Calendar='chinese'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	60862461237295463618690
+6641	871b49937dd7c29661f7f1eb370c26fb
 
 statement ok
 SET Calendar='dangi'
 
 query
-SELECT count(*), sum(hash(ts::VARCHAR)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
+SELECT count(*), md5(string_agg(ts::VARCHAR, ',' ORDER BY ts)) FROM generate_series('1900-01-01 12:00:00+00'::TIMESTAMPTZ, '2100-01-01 12:00:00+00'::TIMESTAMPTZ, INTERVAL 11 DAY) t(ts)
 ----
-6641	60824899218399484854879
+6641	c05296e3d403303d44cd591c48a974cc

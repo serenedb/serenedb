@@ -1,0 +1,28 @@
+statement error
+SELECT * FROM unnest();
+----
+<REGEX>:^db error: ERROR: (No function matches the given name and argument types 'unnest\(\)'|function unnest\(\) does not exist).*
+
+
+query
+SELECT slot, item, price
+FROM unnest(ARRAY[]::text[], ARRAY[322, NULL, 42]) WITH ORDINALITY AS cart(item, price, slot)
+ORDER BY slot;
+----
+slot	item	price
+1	NULL	322
+2	NULL	NULL
+3	NULL	42
+
+query
+WITH detonations AS (
+    SELECT slot, item FROM unnest(ARRAY['Techies', 'Riki', NULL]) WITH ORDINALITY AS cart(item, slot)
+    UNION
+    SELECT slot, item FROM unnest(ARRAY['Techies', 'Riki', NULL]) WITH ORDINALITY AS cart(item, slot)
+)
+SELECT slot, item FROM detonations ORDER BY slot;
+----
+slot	item
+1	Techies
+2	Riki
+3	NULL

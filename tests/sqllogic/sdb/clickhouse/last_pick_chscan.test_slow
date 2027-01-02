@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS pick_tv (TYPE clickhouse);
+
+statement ok
+CREATE TYPE last_pick AS ENUM ('Pudge', 'Nature''s Prophet', 'Chinchopa');
+
+statement ok
+CREATE TABLE pick_tv.default.last_pick_votes (
+  id BIGINT PRIMARY KEY, pick STRUCT(hero last_pick, votes INTEGER),
+  locked TIMESTAMP_MS, started TIMESTAMP_NS
+);
+
+statement count 3
+INSERT INTO pick_tv.default.last_pick_votes VALUES
+  (1, {'hero': 'Pudge', 'votes': 322}, TIMESTAMP_MS '2026-01-01 03:22:05.321', TIMESTAMP_NS '2026-01-01 03:22:05.456'),
+  (2, {'hero': 'Nature''s Prophet', 'votes': 0}, NULL, NULL),
+  (3, {'hero': NULL, 'votes': 1}, NULL, NULL);
+
+query
+SELECT id, pick.hero AS hero, pick.votes AS votes, locked, started
+FROM pick_tv.default.last_pick_votes ORDER BY id;
+----
+id	hero	votes	locked	started
+1	Pudge	322	2026-01-01 03:22:05.321	2026-01-01 03:22:05.456
+2	Nature's Prophet	0	NULL	NULL
+3	NULL	1	NULL	NULL
+
+statement ok
+DROP TABLE pick_tv.default.last_pick_votes;
+
+statement ok
+DETACH pick_tv;

@@ -12,9 +12,11 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/utils/system/time_point.hpp"
+#include "server/session/result/table_layout.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
 
@@ -31,7 +33,6 @@ struct ResultMetadata {
 
   std::vector<std::string> column_names;
   std::vector<duckdb::LogicalType> types;
-  std::vector<std::string> type_names;
 
   idx_t ColumnCount() const { return column_names.size(); }
 };
@@ -43,9 +44,11 @@ struct RowData {
 };
 
 struct RenderingQueryResult {
-  RenderingQueryResult(duckdb::QueryResult& result, ShellRenderer& renderer);
+  RenderingQueryResult(duckdb::QueryResult& result, ShellRenderer& renderer)
+    : result(result), renderer(renderer), metadata(result) {}
   RenderingQueryResult(duckdb::QueryResultStream<>& stream,
-                       ShellRenderer& renderer);
+                       ShellRenderer& renderer)
+    : stream(stream), renderer(renderer), metadata(stream) {}
 
   //! The retained result, or null when the rows come from a stream
   duckdb::optional_ptr<duckdb::QueryResult> result;
@@ -65,7 +68,7 @@ struct RenderingQueryResult {
   void Drain(ShellState& state);
   //! Whether the query failed while its rows were streamed: Fetch then returns
   //! null, like a clean end
-  bool HasError() const;
+  bool HasError() const { return stream && stream->HasError(); }
   bool FailedBeforeFirstRow();
 
  public:
@@ -73,37 +76,21 @@ struct RenderingQueryResult {
   RenderingResultIterator end();    // NOLINT: match stl API
 };
 
-enum class TextAlignment {
-  CENTER,
-  LEFT,
-  RIGHT,
-};
-
 struct PrintStream {
  public:
-  explicit PrintStream(ShellState& state);
+  explicit PrintStream(ShellState& state) : state(state) {}
   virtual ~PrintStream() = default;
 
-  virtual void Print(const std::string& str) { state.Print(str); }
-  virtual void Print(duckdb::string_t str) { state.Print(str); }
-  virtual void Print(const char* str) { state.Print(str); }
+  virtual void Print(std::string_view text) { state.Print(text); }
   virtual void SetBinaryMode() { state.SetBinaryMode(); }
   virtual void SetTextMode() { state.SetTextMode(); }
   virtual bool SupportsHighlight() { return true; }
 
   // Print a complete SQL statement, applying syntax highlighting when the
   // output stream supports it
-  void PrintSQL(const std::string& sql);
+  void PrintSQL(std::string sql);
 
-  void RenderAlignedValue(const std::string& str, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER);
-  void RenderAlignedValue(const char* str, idx_t str_len, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER);
-  void RenderAlignedValue(duckdb::string_t str, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER);
-  void PrintDashes(idx_t N);
-  void OutputQuotedIdentifier(const std::string& str);
-  void OutputQuotedString(std::string_view str);
+  void PrintDashes(idx_t N) { Print(std::string(N, '-')); }
 
  public:
   ShellState& state;
@@ -111,11 +98,16 @@ struct PrintStream {
 
 class ShellRenderer {
  public:
-  explicit ShellRenderer(ShellState& state);
+  explicit ShellRenderer(ShellState& state)
+    : state(state),
+      show_header(state.showHeader),
+      col_sep(state.colSeparator),
+      row_sep(state.rowSeparator) {}
   virtual ~ShellRenderer() = default;
 
   ShellState& state;
   bool show_header;
+  bool automatic_pager = true;
   std::string col_sep;
   std::string row_sep;
 
@@ -123,12 +115,12 @@ class ShellRenderer {
   virtual SuccessState RenderQueryResult(PrintStream& out, ShellState& state,
                                          RenderingQueryResult& result);
   virtual void RemoveRenderLimits() {}
-  virtual void Analyze(RenderingQueryResult& result);
-  virtual void RenderHeader(PrintStream& out, ResultMetadata& result);
+  virtual void Analyze(RenderingQueryResult& result) {}
+  virtual void RenderHeader(PrintStream& out, ResultMetadata& result) {}
   virtual void RenderRow(PrintStream& out, ResultMetadata& result,
-                         RowData& row);
-  virtual void RenderFooter(PrintStream& out, ResultMetadata& result);
-  virtual const char* NullValue();
+                         RowData& row) {}
+  virtual void RenderFooter(PrintStream& out, ResultMetadata& result) {}
+  virtual const char* NullValue() { return state.nullValue.c_str(); }
   virtual bool RequireMaterializedResult() const = 0;
   virtual bool ShouldUsePager(RenderingQueryResult& result,
                               PagerMode global_mode) = 0;
@@ -138,35 +130,55 @@ class ShellRenderer {
   virtual bool ShouldConvertValue(const char* value, idx_t str_len) {
     return false;
   }
-  virtual std::string ConvertValue(const char* value, idx_t str_len);
+  virtual std::string ConvertValue(const char* value, idx_t str_len) {
+    return std::string(value, str_len);
+  }
+
+ protected:
+  std::unique_ptr<duckdb::DataChunk> CastColumns(
+    duckdb::DataChunk& chunk, std::span<const duckdb::LogicalType> types);
 };
 
 class ColumnRenderer : public ShellRenderer {
  public:
-  explicit ColumnRenderer(ShellState& state);
+  ColumnRenderer(ShellState& state, const duckdb::LineStyle& line_style)
+    : ShellRenderer(state), line_style(line_style) {}
 
   void Analyze(RenderingQueryResult& result) override;
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override;
 
-  virtual const char* GetColumnSeparator() = 0;
-  virtual const char* GetRowSeparator() = 0;
-  virtual const char* GetRowStart() { return nullptr; }
   bool RequireMaterializedResult() const override { return true; }
   bool ShouldUsePager(RenderingQueryResult& result,
                       PagerMode global_mode) override;
 
  protected:
+  duckdb::ValueRenderAlignment ValueAlignment(idx_t c) const {
+    return right_align[c] ? duckdb::ValueRenderAlignment::RIGHT
+                          : duckdb::ValueRenderAlignment::LEFT;
+  }
+  void StartCell(idx_t c) {
+    text_line += c == 0 ? line_style.start : line_style.separator;
+  }
+  void AppendCell(idx_t c, std::string_view text,
+                  duckdb::ValueRenderAlignment alignment);
+  void PrintLine(PrintStream& out);
+  void PrintRule(PrintStream& out, const duckdb::LineStyle& style,
+                 std::string_view line, idx_t padding);
+  void RenderCenteredNames(PrintStream& out, const ResultMetadata& result);
+
+  duckdb::LineStyle line_style;
   std::vector<idx_t> column_width;
   std::vector<bool> right_align;
+  std::string text_line;
 };
 
 class RowRenderer : public ShellRenderer {
  public:
-  explicit RowRenderer(ShellState& state);
+  explicit RowRenderer(ShellState& state) : ShellRenderer(state) {}
 
  public:
-  void RenderHeader(PrintStream& out, ResultMetadata& result) override;
+  void RenderHeader(PrintStream& out, ResultMetadata& result) override {}
   bool RequireMaterializedResult() const override { return false; }
   bool ShouldUsePager(RenderingQueryResult& result,
                       PagerMode global_mode) override;

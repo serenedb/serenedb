@@ -17,6 +17,23 @@ $2.00
 
 
 query
+SELECT first(m) AS f, last(m) AS l, first(m ORDER BY m DESC) AS fd, last(m ORDER BY m DESC) AS ld
+FROM (SELECT '1.5'::money AS m UNION ALL SELECT '1.5') t;
+----
+f	l	fd	ld
+$1.50	$1.50	$1.50	$1.50
+
+
+query
+SELECT a.m, b.m AS nearest
+FROM (VALUES ('2'::money), ('5')) a(m) ASOF JOIN (VALUES ('1'::money), ('3')) b(m) ON a.m >= b.m ORDER BY a.m;
+----
+m	nearest
+$2.00	$1.00
+$5.00	$3.00
+
+
+query
 SELECT pg_typeof(s * 7) AS s_type, s * 7 AS s7, pg_typeof(b * 7) AS b_type, b * 7 AS b7, pg_typeof(7 * b) AS rb_type
 FROM (VALUES (2::int2, 3::int8)) t(s, b);
 ----

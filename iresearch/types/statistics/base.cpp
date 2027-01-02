@@ -11,11 +11,14 @@
 
 #include "iresearch/types/statistics/base.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/array.hpp"
 #include "iresearch/types/statistics/list.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/variant/shredding.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -49,6 +52,20 @@ std::optional<hugeint_t> Subtract(std::optional<hugeint_t> whole,
   return whole && part && Hugeint::TrySubtractInPlace(*whole, *part)
            ? whole
            : std::nullopt;
+}
+
+using StatisticsKinds =
+  irs::TypeAxis<irs::TypeEntry<StatisticsType::NUMERIC_STATS, NumericStats>,
+                irs::TypeEntry<StatisticsType::STRING_STATS, StringStats>,
+                irs::TypeEntry<StatisticsType::LIST_STATS, ListStats>,
+                irs::TypeEntry<StatisticsType::STRUCT_STATS, StructStats>,
+                irs::TypeEntry<StatisticsType::ARRAY_STATS, ArrayStats>,
+                irs::TypeEntry<StatisticsType::GEOMETRY_STATS, GeometryStats>,
+                irs::TypeEntry<StatisticsType::VARIANT_STATS, VariantStats>>;
+
+template<typename Call>
+void WithKind(StatisticsType kind, Call&& call) {
+  irs::ResolveOr<StatisticsKinds>(kind, call, [] {});
 }
 
 Value ToValue(optional_idx count) {
@@ -88,25 +105,12 @@ void BaseStatistics::Construct(BaseStatistics& stats, LogicalType type) {
   stats.distinct_count = 0;
   memset(&stats.stats_union, 0, sizeof(stats.stats_union));
   stats.type = std::move(type);
-  switch (GetStatsType(stats.type)) {
-    case StatisticsType::LIST_STATS:
-      ListStats::Construct(stats);
-      break;
-    case StatisticsType::STRUCT_STATS:
-      StructStats::Construct(stats);
-      break;
-    case StatisticsType::ARRAY_STATS:
-      ArrayStats::Construct(stats);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      VariantStats::Construct(stats);
-      break;
-    default:
-      break;
-  }
+  WithKind(GetStatsType(stats.type), [&]<typename Kind> {
+    if constexpr (requires { Kind::Construct(stats); }) {
+      Kind::Construct(stats);
+    }
+  });
 }
-
-BaseStatistics::~BaseStatistics() = default;
 
 BaseStatistics::BaseStatistics(BaseStatistics&& other) noexcept {
   std::swap(type, other.type);
@@ -135,22 +139,10 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   if (type.id() == LogicalTypeId::VARIANT) {
     return StatisticsType::VARIANT_STATS;
   }
+  if (FixedWidthTypes::Contains(type.InternalType())) {
+    return StatisticsType::NUMERIC_STATS;
+  }
   switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-    case PhysicalType::INTERVAL:
-      return StatisticsType::NUMERIC_STATS;
     case PhysicalType::VARCHAR:
       return StatisticsType::STRING_STATS;
     case PhysicalType::STRUCT:
@@ -165,10 +157,6 @@ StatisticsType BaseStatistics::GetStatsType(const LogicalType& type) {
   }
 }
 
-StatisticsType BaseStatistics::GetStatsType() const {
-  return GetStatsType(GetType());
-}
-
 void BaseStatistics::InitializeUnknown() {
   SetCanHaveNull(true);
   SetCanHaveNoNull(true);
@@ -177,32 +165,6 @@ void BaseStatistics::InitializeUnknown() {
 void BaseStatistics::InitializeEmpty() {
   SetCanHaveNull(false);
   SetCanHaveNoNull(false);
-}
-
-bool BaseStatistics::CanHaveNull() const { return null_count != 0; }
-
-bool BaseStatistics::CanHaveNoNull() const { return value_count != 0; }
-
-static bool IsConstantType(const PhysicalType physical_type) {
-  switch (physical_type) {
-    case PhysicalType::BIT:
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      return true;
-    default:
-      return false;
-  }
 }
 
 bool BaseStatistics::IsConstant() const {
@@ -216,14 +178,9 @@ bool BaseStatistics::IsConstant() const {
     }
     return false;
   }
-  switch (GetStatsType()) {
-    case StatisticsType::NUMERIC_STATS:
-      return IsConstantType(type.InternalType()) &&
-             NumericStats::IsConstant(*this);
-    default:
-      break;
-  }
-  return false;
+  return GetStatsType() == StatisticsType::NUMERIC_STATS &&
+         type.InternalType() != PhysicalType::INTERVAL &&
+         NumericStats::IsConstant(*this);
 }
 
 bool BaseStatistics::CanHaveSum(const LogicalType& type) {
@@ -283,35 +240,13 @@ void BaseStatistics::Merge(const BaseStatistics& other,
   } else {
     AddCounts(other.null_count, other.value_count, other.Sum());
   }
-  switch (GetStatsType()) {
-    case StatisticsType::NUMERIC_STATS:
-      NumericStats::Merge(*this, other);
-      break;
-    case StatisticsType::STRING_STATS:
-      StringStats::Merge(*this, other);
-      break;
-    case StatisticsType::LIST_STATS:
-      ListStats::Merge(*this, other, merge_type);
-      break;
-    case StatisticsType::STRUCT_STATS:
-      StructStats::Merge(*this, other, merge_type);
-      break;
-    case StatisticsType::ARRAY_STATS:
-      ArrayStats::Merge(*this, other, merge_type);
-      break;
-    case StatisticsType::GEOMETRY_STATS:
-      GeometryStats::Merge(*this, other);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      VariantStats::Merge(*this, other);
-      break;
-    default:
-      break;
-  }
-}
-
-bool BaseStatistics::HasAdditiveStatistics() const {
-  return value_count.IsValid() && (Sum() || !CanHaveSum(type));
+  WithKind(GetStatsType(), [&]<typename Kind> {
+    if constexpr (requires { Kind::Merge(*this, other, merge_type); }) {
+      Kind::Merge(*this, other, merge_type);
+    } else {
+      Kind::Merge(*this, other);
+    }
+  });
 }
 
 void BaseStatistics::ResetAdditiveStatistics() {
@@ -370,48 +305,18 @@ void BaseStatistics::SubtractAdditiveStatistics(const BaseStatistics& part) {
   }
 }
 
-idx_t BaseStatistics::GetDistinctCount() { return distinct_count; }
-
 BaseStatistics BaseStatistics::CreateUnknownType(LogicalType type) {
-  switch (GetStatsType(type)) {
-    case StatisticsType::NUMERIC_STATS:
-      return NumericStats::CreateUnknown(std::move(type));
-    case StatisticsType::STRING_STATS:
-      return StringStats::CreateUnknown(std::move(type));
-    case StatisticsType::LIST_STATS:
-      return ListStats::CreateUnknown(std::move(type));
-    case StatisticsType::STRUCT_STATS:
-      return StructStats::CreateUnknown(std::move(type));
-    case StatisticsType::ARRAY_STATS:
-      return ArrayStats::CreateUnknown(std::move(type));
-    case StatisticsType::GEOMETRY_STATS:
-      return GeometryStats::CreateUnknown(std::move(type));
-    case StatisticsType::VARIANT_STATS:
-      return VariantStats::CreateUnknown(std::move(type));
-    default:
-      return BaseStatistics(std::move(type));
-  }
+  return irs::ResolveOr<StatisticsKinds>(
+    GetStatsType(type),
+    [&]<typename Kind> { return Kind::CreateUnknown(std::move(type)); },
+    [&] { return BaseStatistics(std::move(type)); });
 }
 
 BaseStatistics BaseStatistics::CreateEmptyType(LogicalType type) {
-  switch (GetStatsType(type)) {
-    case StatisticsType::NUMERIC_STATS:
-      return NumericStats::CreateEmpty(std::move(type));
-    case StatisticsType::STRING_STATS:
-      return StringStats::CreateEmpty(std::move(type));
-    case StatisticsType::LIST_STATS:
-      return ListStats::CreateEmpty(std::move(type));
-    case StatisticsType::STRUCT_STATS:
-      return StructStats::CreateEmpty(std::move(type));
-    case StatisticsType::ARRAY_STATS:
-      return ArrayStats::CreateEmpty(std::move(type));
-    case StatisticsType::GEOMETRY_STATS:
-      return GeometryStats::CreateEmpty(std::move(type));
-    case StatisticsType::VARIANT_STATS:
-      return VariantStats::CreateEmpty(std::move(type));
-    default:
-      return BaseStatistics(std::move(type));
-  }
+  return irs::ResolveOr<StatisticsKinds>(
+    GetStatsType(type),
+    [&]<typename Kind> { return Kind::CreateEmpty(std::move(type)); },
+    [&] { return BaseStatistics(std::move(type)); });
 }
 
 BaseStatistics BaseStatistics::CreateUnknown(LogicalType type) {
@@ -437,28 +342,12 @@ BaseStatistics BaseStatistics::CreateEmpty(LogicalType type) {
 void BaseStatistics::Copy(const BaseStatistics& other) {
   D_ASSERT(GetType() == other.GetType());
   CopyBase(other);
-  auto stats_type = GetStatsType();
-
   stats_union = other.stats_union;
-  switch (stats_type) {
-    case StatisticsType::LIST_STATS:
-      ListStats::Copy(*this, other);
-      break;
-    case StatisticsType::STRUCT_STATS:
-      StructStats::Copy(*this, other);
-      break;
-    case StatisticsType::ARRAY_STATS:
-      ArrayStats::Copy(*this, other);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      VariantStats::Copy(*this, other);
-      break;
-    case StatisticsType::STRING_STATS:
-      StringStats::Copy(*this, other);
-      break;
-    default:
-      break;
-  }
+  WithKind(GetStatsType(), [&]<typename Kind> {
+    if constexpr (requires { Kind::Copy(*this, other); }) {
+      Kind::Copy(*this, other);
+    }
+  });
 }
 
 std::unique_ptr<BaseStatistics> BaseStatistics::PushdownExtract(
@@ -470,9 +359,10 @@ std::unique_ptr<BaseStatistics> BaseStatistics::PushdownExtract(
     case StatisticsType::VARIANT_STATS:
       return VariantStats::PushdownExtract(*this, index);
     default:
-      throw InternalException(
-        "PushdownExtract not supported for StatisticsType::%s",
-        magic_enum::enum_name(stats_type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("PushdownExtract not supported for StatisticsType::",
+                magic_enum::enum_name(stats_type)));
   }
 }
 
@@ -480,6 +370,27 @@ BaseStatistics BaseStatistics::Copy() const {
   BaseStatistics result(type);
   result.Copy(*this);
   return result;
+}
+
+void BaseStatistics::TakeType(const LogicalType& other) {
+  D_ASSERT(type == other);
+  type = other;
+  switch (GetStatsType()) {
+    case StatisticsType::STRUCT_STATS:
+      for (idx_t i = 0; i < StructType::GetChildCount(type); ++i) {
+        StructStats::GetChildStats(*this, i).TakeType(
+          StructType::GetChildType(type, i));
+      }
+      break;
+    case StatisticsType::LIST_STATS:
+      ListStats::GetChildStats(*this).TakeType(ListType::GetChildType(type));
+      break;
+    case StatisticsType::ARRAY_STATS:
+      ArrayStats::GetChildStats(*this).TakeType(ArrayType::GetChildType(type));
+      break;
+    default:
+      break;
+  }
 }
 
 std::unique_ptr<BaseStatistics> BaseStatistics::ToUnique() const {
@@ -513,7 +424,9 @@ void BaseStatistics::Set(StatsInfo info) {
       SetHasNoNull();
       break;
     default:
-      throw InternalException("Unrecognized StatsInfo for BaseStatistics::Set");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized StatsInfo for BaseStatistics::Set"));
   }
 }
 
@@ -554,38 +467,11 @@ void BaseStatistics::CopyValidity(const BaseStatistics& stats) {
   SetCanHaveNoNull(stats.CanHaveNoNull());
 }
 
-void BaseStatistics::SetDistinctCount(idx_t count) {
-  this->distinct_count = count;
-}
-
 void BaseStatistics::Serialize(Serializer& serializer) const {
   serializer.WriteProperty(102, "distinct_count", distinct_count);
   serializer.WriteObject(103, "type_stats", [&](Serializer& serializer) {
-    switch (GetStatsType()) {
-      case StatisticsType::NUMERIC_STATS:
-        NumericStats::Serialize(*this, serializer);
-        break;
-      case StatisticsType::STRING_STATS:
-        StringStats::Serialize(*this, serializer);
-        break;
-      case StatisticsType::LIST_STATS:
-        ListStats::Serialize(*this, serializer);
-        break;
-      case StatisticsType::STRUCT_STATS:
-        StructStats::Serialize(*this, serializer);
-        break;
-      case StatisticsType::ARRAY_STATS:
-        ArrayStats::Serialize(*this, serializer);
-        break;
-      case StatisticsType::GEOMETRY_STATS:
-        GeometryStats::Serialize(*this, serializer);
-        break;
-      case StatisticsType::VARIANT_STATS:
-        VariantStats::Serialize(*this, serializer);
-        break;
-      default:
-        break;
-    }
+    WithKind(GetStatsType(),
+             [&]<typename Kind> { Kind::Serialize(*this, serializer); });
   });
   serializer.WritePropertyWithDefault(104, "null_count", null_count);
   serializer.WritePropertyWithDefault(105, "value_count", value_count);
@@ -604,31 +490,7 @@ BaseStatistics BaseStatistics::Deserialize(Deserializer& deserializer) {
   stats.distinct_count = distinct_count;
 
   deserializer.ReadObject(103, "type_stats", [&](Deserializer& obj) {
-    switch (stats_type) {
-      case StatisticsType::NUMERIC_STATS:
-        NumericStats::Deserialize(obj, stats);
-        break;
-      case StatisticsType::STRING_STATS:
-        StringStats::Deserialize(obj, stats);
-        break;
-      case StatisticsType::LIST_STATS:
-        ListStats::Deserialize(obj, stats);
-        break;
-      case StatisticsType::STRUCT_STATS:
-        StructStats::Deserialize(obj, stats);
-        break;
-      case StatisticsType::ARRAY_STATS:
-        ArrayStats::Deserialize(obj, stats);
-        break;
-      case StatisticsType::GEOMETRY_STATS:
-        GeometryStats::Deserialize(obj, stats);
-        break;
-      case StatisticsType::VARIANT_STATS:
-        VariantStats::Deserialize(obj, stats);
-        break;
-      default:
-        break;
-    }
+    WithKind(stats_type, [&]<typename Kind> { Kind::Deserialize(obj, stats); });
   });
   stats.null_count =
     deserializer.ReadPropertyWithDefault<optional_idx>(104, "null_count");
@@ -642,31 +504,8 @@ BaseStatistics BaseStatistics::Deserialize(Deserializer& deserializer) {
 
 Value BaseStatistics::ToStruct() const {
   child_list_t<Value> children;
-  switch (GetStatsType()) {
-    case StatisticsType::NUMERIC_STATS:
-      children = NumericStats::ToStruct(*this);
-      break;
-    case StatisticsType::STRING_STATS:
-      children = StringStats::ToStruct(*this);
-      break;
-    case StatisticsType::LIST_STATS:
-      children = ListStats::ToStruct(*this);
-      break;
-    case StatisticsType::STRUCT_STATS:
-      children = StructStats::ToStruct(*this);
-      break;
-    case StatisticsType::ARRAY_STATS:
-      children = ArrayStats::ToStruct(*this);
-      break;
-    case StatisticsType::GEOMETRY_STATS:
-      children = GeometryStats::ToStruct(*this);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      children = VariantStats::ToStruct(*this);
-      break;
-    default:
-      break;
-  }
+  WithKind(GetStatsType(),
+           [&]<typename Kind> { children = Kind::ToStruct(*this); });
   children.emplace_back("null_count", ToValue(null_count));
   children.emplace_back("value_count", ToValue(value_count));
   if (distinct_count > 0) {
@@ -675,36 +514,14 @@ Value BaseStatistics::ToStruct() const {
   return Value::STRUCT(std::move(children));
 }
 
-std::string BaseStatistics::ToString() const { return ToStruct().ToString(); }
-
 void BaseStatistics::Verify(const Vector& vector, const SelectionVector& sel,
                             idx_t count, const bool ignore_has_null) const {
   D_ASSERT(vector.GetType() == this->type);
-  switch (GetStatsType()) {
-    case StatisticsType::NUMERIC_STATS:
-      NumericStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::STRING_STATS:
-      StringStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::LIST_STATS:
-      ListStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::STRUCT_STATS:
-      StructStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::ARRAY_STATS:
-      ArrayStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::GEOMETRY_STATS:
-      GeometryStats::Verify(*this, vector, sel, count);
-      break;
-    case StatisticsType::VARIANT_STATS:
-      VariantStats::Verify(*this, vector, sel, count);
-      break;
-    default:
-      break;
-  }
+  WithKind(GetStatsType(), [&]<typename Kind> {
+    if constexpr (requires { Kind::Verify(*this, vector, sel, count); }) {
+      Kind::Verify(*this, vector, sel, count);
+    }
+  });
   if (CanHaveNull() && CanHaveNoNull()) {
     // nothing to verify
     return;
@@ -714,16 +531,18 @@ void BaseStatistics::Verify(const Vector& vector, const SelectionVector& sel,
     auto idx = sel.get_index(i);
     bool row_is_valid = validity_entries.IsValid(idx);
     if (row_is_valid && !CanHaveNoNull()) {
-      throw InternalException(
-        "Statistics mismatch: vector labeled as having only NULL values, but "
-        "vector contains valid values: %s",
-        vector.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Statistics mismatch: vector labeled as having only NULL "
+                "values, but vector contains valid values: ",
+                vector.ToString()));
     }
     if (!row_is_valid && !CanHaveNull() && !ignore_has_null) {
-      throw InternalException(
-        "Statistics mismatch: vector labeled as not having NULL values, but "
-        "vector contains null values: %s",
-        vector.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Statistics mismatch: vector labeled as not having NULL "
+                "values, but vector contains null values: ",
+                vector.ToString()));
     }
   }
 }
@@ -759,8 +578,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value& input) {
       std::vector<BaseStatistics> child_stats;
       child_stats.reserve(child_types.size());
       if (input.IsNull()) {
-        for (idx_t i = 0; i < child_types.size(); i++) {
-          child_stats.push_back(FromConstant(Value(child_types[i].second)));
+        for (const auto& child_type : child_types) {
+          child_stats.push_back(FromConstant(Value(child_type.second)));
         }
       } else {
         auto& struct_children = StructValue::GetChildren(input);

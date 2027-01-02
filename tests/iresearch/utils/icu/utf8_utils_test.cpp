@@ -23,10 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <iterator>
+#include <memory>
+#include <random>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -279,83 +282,6 @@ TEST(utf8_utils_test, test) {
   }
 }
 
-TEST(utf8_utils_test, find) {
-  // null sequence
-  {
-    const auto str = irs::bytes_view{};
-    ASSERT_EQ(0, irs::utf8_utils::Length(str));
-  }
-
-  // empty sequence
-  {
-    const auto str = irs::kEmptyStringView<irs::byte_type>;
-    ASSERT_EQ(0, irs::utf8_utils::Length(str));
-  }
-
-  // 1-byte sequence
-  {
-    const irs::bytes_view str =
-      irs::ViewCast<irs::byte_type>(std::string_view("abcd"));
-    const std::vector<uint32_t> expected = {0x0061, 0x0062, 0x0063, 0x0064};
-
-    ASSERT_EQ(expected.size(), irs::utf8_utils::Length(str));
-
-    auto begin = str.data();
-    for ([[maybe_unused]] auto expected_value : expected) {
-      irs::utf8_utils::ToChar32(begin);
-    }
-  }
-
-  // 2-byte sequence
-  {
-    const irs::bytes_view str = irs::ViewCast<irs::byte_type>(
-      std::string_view("\xD0\xBF\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));
-    const std::vector<uint32_t> expected = {0x043F, 0x0440, 0x0438,
-                                            0x0432, 0x0435, 0x0442};
-
-    ASSERT_EQ(expected.size(), irs::utf8_utils::Length(str));
-
-    auto begin = str.data();
-    for ([[maybe_unused]] auto expected_value : expected) {
-      irs::utf8_utils::ToChar32(begin);
-    }
-  }
-
-  // 3-byte sequence
-  {
-    const irs::bytes_view str = irs::ViewCast<irs::byte_type>(
-      std::string_view("\xE2\x9E\x96\xE2\x9D\xA4"));
-    const std::vector<uint32_t> expected = {
-      0x2796,  // heavy minus sign
-      0x2764   // heavy black heart
-    };
-
-    ASSERT_EQ(expected.size(), irs::utf8_utils::Length(str));
-
-    auto begin = str.data();
-    for ([[maybe_unused]] auto expected_value : expected) {
-      irs::utf8_utils::ToChar32(begin);
-    }
-  }
-
-  // 4-byte sequence
-  {
-    const irs::bytes_view str = irs::ViewCast<irs::byte_type>(
-      std::string_view("\xF0\x9F\x98\x81\xF0\x9F\x98\x82"));
-    const std::vector<uint32_t> expected = {
-      0x1F601,  // grinning face with smiling eyes
-      0x1F602,  // face with tears of joy
-    };
-
-    ASSERT_EQ(expected.size(), irs::utf8_utils::Length(str));
-
-    auto begin = str.data();
-    for ([[maybe_unused]] auto expected_value : expected) {
-      irs::utf8_utils::ToChar32(begin);
-    }
-  }
-}
-
 TEST(utf8_utils_test, general_category_of_the_last_code_points) {
   static_assert(irs::utf8_utils::CharGeneralCategory(0xFFFE) == 0x436e);
   static_assert(irs::utf8_utils::CharGeneralCategory(0xFFFF) == 0x436e);
@@ -413,5 +339,32 @@ TEST(utf8_utils_test, SimpleCaseStagesMatchTables) {
     ASSERT_EQ(lookup(irs::utf8_utils::kSimpleUpperTable, c),
               irs::utf8_utils::CharToUpperSimple(c))
       << c;
+  }
+}
+
+TEST(utf8_utils_test, characters_of_every_length) {
+  std::mt19937 random{42};
+  std::uniform_int_distribution<int> byte{0, 255};
+  for (size_t size = 0; size <= 100; ++size) {
+    for (size_t round = 0; round < 50; ++round) {
+      const auto text = std::make_unique<char[]>(size);
+      std::vector<size_t> starts;
+      for (size_t i = 0; i < size; ++i) {
+        text[i] = static_cast<char>(byte(random));
+        if (!irs::utf8_utils::IsContinuation(text[i])) {
+          starts.push_back(i);
+        }
+      }
+      ASSERT_EQ(starts.size(), duckdb::Utf8CharacterCount(text.get(), size))
+        << size;
+      for (size_t character = 0; character < starts.size(); ++character) {
+        ASSERT_EQ(starts[character],
+                  duckdb::Utf8CharacterStart(text.get(), size, character))
+          << size << ' ' << character;
+      }
+      ASSERT_EQ(size,
+                duckdb::Utf8CharacterStart(text.get(), size, starts.size()))
+        << size;
+    }
   }
 }

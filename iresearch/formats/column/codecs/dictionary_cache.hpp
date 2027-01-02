@@ -39,30 +39,21 @@ namespace irs::codecs {
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
   DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
-                    duckdb::CachedTexts texts, char* heap) noexcept
-    : _dictionary{std::move(dictionary)},
-      _texts{std::move(texts)},
-      _heap{heap} {}
+                    uint64_t bytes, char* heap) noexcept
+    : _dictionary{std::move(dictionary)}, _bytes{bytes}, _heap{heap} {}
 
-  duckdb::idx_t GetEstimatedCacheMemory() const final {
-    return _texts.cached_size;
-  }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
+  bool IsDecodedData() const final { return true; }
 
   const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
     return _dictionary;
   }
 
-  const duckdb::CachedTexts& Texts() const noexcept { return _texts; }
-
   char* Heap() const noexcept { return _heap; }
 
  private:
-  duckdb::CacheRank Rank() const final {
-    return duckdb::CacheRank::DecodedData;
-  }
-
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
-  duckdb::CachedTexts _texts;
+  uint64_t _bytes;
   char* _heap;
 };
 
@@ -72,14 +63,11 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
     : _bytes{std::move(bytes)} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes.size(); }
+  bool IsDecodedData() const final { return true; }
 
   std::span<const uint8_t> Bytes() const noexcept { return _bytes; }
 
  private:
-  duckdb::CacheRank Rank() const final {
-    return duckdb::CacheRank::DecodedData;
-  }
-
   ScratchVector<uint8_t> _bytes;
 };
 

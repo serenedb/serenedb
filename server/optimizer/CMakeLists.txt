@@ -34,6 +34,7 @@ sdb_unity_sources(
     cte_filter_pusher/join_filter_collector.cpp
     cte_filter_pusher/join_filter_pusher.cpp
     cte_inlining.cpp
+    distinct_pushdown.cpp
     empty_result_pullup.cpp
     execution_rewrites.cpp
     expression_heuristics.cpp
@@ -45,7 +46,6 @@ sdb_unity_sources(
     filter_statistics.cpp
     grouping_sets.cpp
     in_clause_rewriter.cpp
-    join_elimination.cpp
     join_filter_pushdown.cpp
     join_filter_pushdown/cte.cpp
     late_materialization.cpp
@@ -60,6 +60,7 @@ sdb_unity_sources(
     projection_pullup.cpp
     regex_range_filter.cpp
     remove_duplicate_groups.cpp
+    remove_redundant_distinct.cpp
     remove_redundant_order_keys.cpp
     remove_unused_columns.cpp
     row_group_pruner.cpp
@@ -67,6 +68,7 @@ sdb_unity_sources(
     runtime_filter_cast.cpp
     sampling_pushdown.cpp
     scalar_fn_pushdown.cpp
+    semi_join_reduction.cpp
     statistics_propagator.cpp
     topn.cpp
     topn_window_elimination.cpp
@@ -91,8 +93,6 @@ sdb_unity_sources(
     optimizer_join_order
     join_order/cardinality_estimator.cpp
     join_order/cost_model.cpp
-    join_order/filter_info.cpp
-    join_order/join_node.cpp
     join_order/join_predicate.cpp
     join_order/join_relation_set.cpp
     join_order/operator.cpp
@@ -193,6 +193,7 @@ sdb_unity_sources(
     statistics/expression/comparison.cpp
     statistics/expression/conjunction.cpp
     statistics/expression/constant.cpp
+    statistics/expression/derived.cpp
     statistics/expression/function.cpp
     statistics/expression/operator.cpp
 )

@@ -26,6 +26,7 @@
 #include <absl/strings/strip.h>
 
 #include <iterator>
+#include <ranges>
 #include <span>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -90,13 +91,12 @@ std::string PluralOf(Kind kind) {
   return absl::StrCat(noun, noun.ends_with('x') ? "es" : "s");
 }
 
-ParsedConstraint KeyOf(ConstraintType type,
-                       std::span<const std::string> columns,
+ParsedConstraint KeyOf(ConstraintType type, std::vector<Identifier> columns,
                        std::optional<ConstraintCheckMode> check_mode) {
   return {
     .type = type,
     .check_mode = check_mode.value_or(ConstraintCheckMode::DEFAULT),
-    .columns = {columns.begin(), columns.end()},
+    .columns = std::move(columns),
   };
 }
 
@@ -177,7 +177,7 @@ std::optional<LogicalType> TypeOfSerial(const ParsedExpression& type) {
 }
 
 void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
-          bool& two_defaults, bool& has_collation) {
+          bool& two_defaults, bool& two_identities, bool& has_collation) {
   auto& column = result.column;
   const bool generated = column.IsGenerated();
   std::visit(
@@ -223,6 +223,17 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
         constraint.columns = {column.name};
         result.constraints.push_back(std::move(constraint));
       },
+      [&](ParsedIdentity& identity) {
+        if (generated) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG("both identity and generation expression specified for "
+                    "column \"",
+                    column.name, "\""));
+        }
+        two_identities = two_identities || column.identity;
+        column.identity = std::move(identity);
+      },
     },
     clause);
 }
@@ -253,28 +264,49 @@ ColumnWithClauses MakeColumn(Identifier name,
   }
   bool explicit_null = false;
   bool two_defaults = false;
+  bool two_identities = false;
   bool has_collation = false;
   if (clauses) {
     for (auto& clause : *clauses) {
       Take(result, std::move(clause), explicit_null, two_defaults,
-           has_collation);
+           two_identities, has_collation);
     }
   }
   two_defaults |= column.serial && column.value;
+  const bool default_and_identity =
+    column.identity && (column.serial || column.value);
   const bool null_and_not_null =
     explicit_null &&
-    (column.serial ||
+    (column.serial || column.identity ||
      absl::c_any_of(result.constraints, [](const auto& constraint) {
        return constraint.type == ConstraintType::NotNull ||
               constraint.type == ConstraintType::Primary;
      }));
-  if (null_and_not_null || two_defaults) {
-    result.conflict =
-      absl::StrCat(null_and_not_null ? "conflicting NULL/NOT NULL declarations"
-                                     : "multiple default values specified",
-                   " for column \"", column.name.GetIdentifierName(), "\"");
+  if (null_and_not_null || two_defaults || two_identities ||
+      default_and_identity) {
+    result.conflict = absl::StrCat(
+      null_and_not_null      ? "conflicting NULL/NOT NULL declarations"
+      : two_defaults         ? "multiple default values specified"
+      : default_and_identity ? "both default and identity specified"
+                             : "multiple identity specifications",
+      " for column \"", column.name.GetIdentifierName(), "\"");
   }
   return result;
+}
+
+std::vector<LikePart> LikePartsOf(std::string_view name) {
+  const auto word = absl::AsciiStrToUpper(name);
+  std::vector<LikePart> parts;
+  for (const auto& [part_name, part] : kLikeParts) {
+    if (word == "ALL" || word == part_name) {
+      parts.push_back(part);
+    }
+  }
+  if (parts.empty() && word != "STATISTICS" && word != "STORAGE") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("unrecognized LIKE option \"", name, "\""));
+  }
+  return parts;
 }
 
 std::unique_ptr<CreateTableInfo> NewTable(
@@ -346,30 +378,19 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
   return std::make_unique<CreateStatement>(std::move(info));
 }
 
-bool PEGTransformerFactory::TransformPersistentKeyword(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformTemporaryKeyword(PEGTransformer&) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformOrReplace(PEGTransformer&) { return true; }
-
-bool PEGTransformerFactory::TransformIfNotExists(PEGTransformer&) {
-  return true;
-}
-
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTableStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name, TableClause definition,
-  const std::optional<bool>& commit_action,
+  const std::optional<OnCommit>& on_commit,
   const std::optional<Identifier>& tablespace) {
   CheckConflict(definition.conflict, name.name);
   auto info = std::move(definition.info);
   info->name = name;
   if (if_not_exists) {
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  if (on_commit) {
+    info->on_commit = *on_commit;
   }
   if (tablespace) {
     info->tablespace = *tablespace;
@@ -382,6 +403,7 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   const std::optional<std::vector<Identifier>>& columns,
   std::optional<PartitionAndSort> partition_and_sort,
   std::optional<ParsedOptions> options,
+  const std::optional<OnCommit>& on_commit,
   const std::optional<Identifier>& tablespace,
   std::unique_ptr<SQLStatement> statement,
   const std::optional<bool>& with_data) {
@@ -396,20 +418,13 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
       info->columns.push_back({.name = column, .type = LogicalType::ANY});
     }
   }
+  info->on_commit = on_commit.value_or(OnCommit::PreserveRows);
   if (tablespace) {
     info->tablespace = *tablespace;
   }
   info->query = std::move(downCast<SelectStatement>(*statement).node);
   info->with_data = with_data.value_or(true);
   return {.info = std::move(info)};
-}
-
-bool PEGTransformerFactory::TransformWithDataOnly(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithNoData(PEGTransformer&) {
-  return false;
 }
 
 TableClause PEGTransformerFactory::TransformCreateColumnList(
@@ -429,11 +444,15 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
                        result.conflict = std::move(column.conflict);
                      }
                      info->columns.push_back(std::move(column.column));
-                     absl::c_move(column.constraints,
-                                  std::back_inserter(info->constraints));
+                     info->constraints.append_range(
+                       std::views::as_rvalue(column.constraints));
                    },
                    [&](ParsedConstraint& constraint) {
                      info->constraints.push_back(std::move(constraint));
+                   },
+                   [&](LikeClause& like) {
+                     like.position = info->columns.size();
+                     info->likes.push_back(std::move(like));
                    },
                  },
                  element);
@@ -452,6 +471,30 @@ TableElement PEGTransformerFactory::TransformCreateTableConstraint(
   return constraint;
 }
 
+TableElement PEGTransformerFactory::TransformCreateTableLike(
+  PEGTransformer&, const QualifiedName& table,
+  const std::optional<std::vector<LikeOption>>& options) {
+  LikeClause like{.table = table};
+  if (options) {
+    for (const auto& option : *options) {
+      for (const auto part : option.parts) {
+        like.*part = option.included;
+      }
+    }
+  }
+  return like;
+}
+
+LikeOption PEGTransformerFactory::TransformIncludedPart(
+  PEGTransformer&, const std::string& name) {
+  return {.parts = LikePartsOf(name)};
+}
+
+LikeOption PEGTransformerFactory::TransformExcludedPart(
+  PEGTransformer&, const std::string& name) {
+  return {.parts = LikePartsOf(name), .included = false};
+}
+
 ColumnWithClauses PEGTransformerFactory::TransformColumnDefinition(
   PEGTransformer&, const Identifier& name,
   const std::optional<LogicalType>& type,
@@ -461,16 +504,15 @@ ColumnWithClauses PEGTransformerFactory::TransformColumnDefinition(
 }
 
 ColumnWithClauses PEGTransformerFactory::TransformAddColumnEntry(
-  PEGTransformer&, const std::vector<std::string>& path,
+  PEGTransformer&, std::vector<Identifier> path,
   const std::optional<LogicalType>& type,
   std::optional<GeneratedClause> generated,
   std::optional<std::vector<ColumnClause>> clauses) {
-  auto names = StringsToIdentifiers(path);
-  auto name = std::move(names.back());
-  names.pop_back();
+  auto name = std::move(path.back());
+  path.pop_back();
   auto column =
     MakeColumn(std::move(name), type, std::move(generated), std::move(clauses));
-  column.parent = std::move(names);
+  column.parent = std::move(path);
   return column;
 }
 
@@ -483,22 +525,10 @@ GeneratedClause PEGTransformerFactory::TransformGeneratedColumn(
           .content = stored.value_or(false) ? Stored : Virtual};
 }
 
-bool PEGTransformerFactory::TransformGeneratedAlways(PEGTransformer&) {
-  return true;
-}
-
 bool PEGTransformerFactory::TransformGeneratedByDefault(PEGTransformer&) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_SYNTAX_ERROR),
     ERR_MSG("for a generated column, GENERATED ALWAYS must be specified"));
-}
-
-bool PEGTransformerFactory::TransformVirtualGeneratedColumn(PEGTransformer&) {
-  return false;
-}
-
-bool PEGTransformerFactory::TransformStoredGeneratedColumn(PEGTransformer&) {
-  return true;
 }
 
 ColumnClause PEGTransformerFactory::TransformNamedColumnConstraint(
@@ -507,15 +537,6 @@ ColumnClause PEGTransformerFactory::TransformNamedColumnConstraint(
     constraint->name = name;
   }
   return clause;
-}
-
-ColumnClause PEGTransformerFactory::TransformNullConstraint(PEGTransformer&) {
-  return NullClause{};
-}
-
-ColumnClause PEGTransformerFactory::TransformNotNullConstraint(
-  PEGTransformer&) {
-  return ParsedConstraint{.type = ConstraintType::NotNull};
 }
 
 ColumnClause PEGTransformerFactory::TransformUniqueConstraint(
@@ -528,14 +549,43 @@ ColumnClause PEGTransformerFactory::TransformPrimaryKeyConstraint(
   return KeyOf(ConstraintType::Primary, {}, check_mode);
 }
 
-ConstraintCheckMode PEGTransformerFactory::TransformImmediateConstraint(
-  PEGTransformer&) {
-  return ConstraintCheckMode::IMMEDIATE;
-}
-
-ConstraintCheckMode PEGTransformerFactory::TransformDeferredConstraint(
-  PEGTransformer&) {
-  return ConstraintCheckMode::DEFERRED;
+ConstraintCheckMode PEGTransformerFactory::TransformConstraintAttributes(
+  PEGTransformer&, const std::vector<ConstraintAttribute>& attributes) {
+  std::optional<bool> deferrable;
+  std::optional<bool> deferred;
+  const auto set = [](std::optional<bool>& known, bool value) {
+    if (known.value_or(value) != value) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("conflicting constraint properties"));
+    }
+    known = value;
+  };
+  for (const auto attribute : attributes) {
+    switch (attribute) {
+      case ConstraintAttribute::Deferrable:
+        set(deferrable, true);
+        break;
+      case ConstraintAttribute::NotDeferrable:
+        set(deferrable, false);
+        break;
+      case ConstraintAttribute::InitiallyDeferred:
+        set(deferred, true);
+        break;
+      case ConstraintAttribute::InitiallyImmediate:
+        set(deferred, false);
+        break;
+    }
+  }
+  if (deferred.value_or(false)) {
+    if (!deferrable.value_or(true)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("constraint declared INITIALLY DEFERRED must be "
+                              "DEFERRABLE"));
+    }
+    return ConstraintCheckMode::DEFERRED;
+  }
+  return deferrable.value_or(false) ? ConstraintCheckMode::DEFERRABLE
+                                    : ConstraintCheckMode::DEFAULT;
 }
 
 ColumnClause PEGTransformerFactory::TransformDefaultValue(
@@ -552,21 +602,61 @@ ColumnClause PEGTransformerFactory::TransformCheckConstraint(
 
 ColumnClause PEGTransformerFactory::TransformForeignKeyConstraint(
   PEGTransformer&, std::unique_ptr<BaseTableRef> table,
-  const std::optional<std::vector<std::string>>& columns,
-  const std::optional<bool>& key_actions) {
-  ParsedConstraint constraint{.type = ConstraintType::Foreign};
+  std::optional<std::vector<Identifier>> columns,
+  const std::optional<bool>& key_actions,
+  const std::optional<ConstraintCheckMode>& check_mode) {
+  ParsedConstraint constraint{
+    .type = ConstraintType::Foreign,
+    .check_mode = check_mode.value_or(ConstraintCheckMode::DEFAULT),
+  };
   constraint.referenced_table = table->GetQualifiedName();
   if (columns) {
-    constraint.referenced_columns = StringsToIdentifiers(*columns);
+    constraint.referenced_columns = std::move(*columns);
   }
   return constraint;
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCollation(
-  PEGTransformer&, const std::vector<std::string>& name) {
+  PEGTransformer&, const std::vector<Identifier>& name) {
   const bool in_pg_catalog = name.size() == 2 && name[0] == "pg_catalog";
-  return CollationClause{.name =
-                           in_pg_catalog ? name[1] : absl::StrJoin(name, ".")};
+  return CollationClause{.name = in_pg_catalog ? name[1].GetIdentifierName()
+                                               : absl::StrJoin(name, ".")};
+}
+
+ColumnClause PEGTransformerFactory::TransformIdentityConstraint(
+  PEGTransformer&, const bool& always, std::optional<ParsedIdentity> options) {
+  auto identity = std::move(options).value_or(ParsedIdentity{});
+  identity.kind =
+    always ? ParsedIdentity::Kind::Always : ParsedIdentity::Kind::ByDefault;
+  return identity;
+}
+
+ParsedIdentity PEGTransformerFactory::TransformIdentityOptions(
+  PEGTransformer&, std::vector<ParsedIdentity> options) {
+  ParsedIdentity identity;
+  for (auto& option : options) {
+    if (!option.sequence.name.empty()) {
+      if (!identity.sequence.name.empty()) {
+        ThrowRedundantOptions();
+      }
+      identity.sequence = std::move(option.sequence);
+    }
+    Merge(identity.options, option.options);
+  }
+  if (identity.options.type || identity.options.owned_by) {
+    ThrowRedundantOptions();
+  }
+  return identity;
+}
+
+ParsedIdentity PEGTransformerFactory::TransformIdentitySequenceName(
+  PEGTransformer&, const QualifiedName& name) {
+  return {.sequence = name};
+}
+
+ParsedIdentity PEGTransformerFactory::TransformIdentitySequenceOption(
+  PEGTransformer&, const SequenceOptions& option) {
+  return {.options = option};
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCompression(
@@ -591,15 +681,6 @@ bool PEGTransformerFactory::TransformUpdateFirstKeyActions(
   return true;
 }
 
-bool PEGTransformerFactory::TransformDeleteFirstKeyActions(
-  PEGTransformer&, const bool&, const std::optional<bool>&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformSupportedKeyAction(PEGTransformer&) {
-  return true;
-}
-
 bool PEGTransformerFactory::TransformUnsupportedKeyAction(PEGTransformer&) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("FOREIGN KEY constraints cannot use CASCADE, SET "
@@ -621,37 +702,22 @@ ParsedConstraint PEGTransformerFactory::TransformTopCheckConstraint(
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopPrimaryKeyConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
+  PEGTransformer&, std::vector<Identifier> columns,
   const std::optional<ConstraintCheckMode>& check_mode) {
-  return KeyOf(ConstraintType::Primary, columns, check_mode);
+  return KeyOf(ConstraintType::Primary, std::move(columns), check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopUniqueConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
+  PEGTransformer&, std::vector<Identifier> columns,
   const std::optional<ConstraintCheckMode>& check_mode) {
-  return KeyOf(ConstraintType::Unique, columns, check_mode);
+  return KeyOf(ConstraintType::Unique, std::move(columns), check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopForeignKeyConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
-  ColumnClause foreign_key) {
+  PEGTransformer&, std::vector<Identifier> columns, ColumnClause foreign_key) {
   auto constraint = std::get<ParsedConstraint>(std::move(foreign_key));
-  constraint.columns = StringsToIdentifiers(columns);
+  constraint.columns = std::move(columns);
   return constraint;
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformColumnIdList(
-  PEGTransformer&, const std::vector<Identifier>& columns) {
-  return IdentifiersToStrings(columns);
-}
-
-bool PEGTransformerFactory::TransformPreserveRows(PEGTransformer&) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformDeleteRows(PEGTransformer&) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("Only ON COMMIT PRESERVE ROWS is supported"));
 }
 
 std::vector<SharedExpression> PEGTransformerFactory::TransformPartitionOptions(
@@ -709,14 +775,14 @@ Identifier PEGTransformerFactory::TransformStringLiteralIdentifier(
   return Identifier{std::move(literal)};
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformDottedIdentifier(
-  PEGTransformer&, const Identifier& name,
-  const std::optional<std::vector<std::string>>& labels) {
-  std::vector<std::string> parts;
+std::vector<Identifier> PEGTransformerFactory::TransformDottedIdentifier(
+  PEGTransformer&, Identifier name,
+  std::optional<std::vector<std::string>> labels) {
+  std::vector<Identifier> parts;
   parts.reserve(labels ? labels->size() + 1 : 1);
-  parts.push_back(name.GetIdentifierName());
+  parts.push_back(std::move(name));
   if (labels) {
-    absl::c_copy(*labels, std::back_inserter(parts));
+    parts.append_range(std::views::as_rvalue(*labels));
   }
   return parts;
 }

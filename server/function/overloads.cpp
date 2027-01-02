@@ -31,8 +31,8 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -128,6 +128,20 @@ bool IsTextOrList(const LogicalType& type) {
           IsTextOrList(ListType::GetChildType(type)));
 }
 
+LogicalTypeId PreferredType(const LogicalType& type) {
+  return type.IsNumeric()    ? LogicalTypeId::DOUBLE
+         : type.IsTemporal() ? LogicalTypeId::TIMESTAMP_TZ
+                             : LogicalTypeId::INVALID;
+}
+
+bool TakeAlike(std::span<const FunctionSignature* const> signatures,
+               idx_t position) {
+  const auto& type = TypeAt(*signatures.front(), position);
+  return absl::c_all_of(signatures, [&](const FunctionSignature* signature) {
+    return TypeAt(*signature, position) == type;
+  });
+}
+
 const LogicalType* AgreedType(
   std::span<const FunctionSignature* const> signatures, idx_t position) {
   const LogicalType* text = nullptr;
@@ -143,40 +157,68 @@ const LogicalType* AgreedType(
   if (text) {
     return text;
   }
-  const auto& type = TypeAt(*signatures.front(), position);
-  const bool agreed =
-    absl::c_all_of(signatures, [&](const FunctionSignature* signature) {
-      return TypeAt(*signature, position) == type;
-    });
-  return agreed && type.id() != LogicalTypeId::ANY && !type.IsTemplated()
-           ? &type
-           : nullptr;
+  if (TakeAlike(signatures, position)) {
+    const auto& type = TypeAt(*signatures.front(), position);
+    return type.id() != LogicalTypeId::ANY && !type.IsTemplated() ? &type
+                                                                  : nullptr;
+  }
+  const auto preferred = PreferredType(TypeAt(*signatures.front(), position));
+  const LogicalType* chosen = nullptr;
+  for (const auto* signature : signatures) {
+    const auto& type = TypeAt(*signature, position);
+    if (PreferredType(type) != preferred) {
+      return nullptr;
+    }
+    if (type.id() == preferred) {
+      chosen = &type;
+    }
+  }
+  return chosen;
+}
+
+bool KnownTypesDecide(std::span<const FunctionSignature* const> signatures,
+                      std::span<const ArgumentType> arguments) {
+  for (idx_t i = 0; i < arguments.size(); ++i) {
+    if (!arguments[i].type->IsUnknown() && !TakeAlike(signatures, i)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 optional_idx InferAndChoose(
   std::span<const FunctionSignature* const> signatures,
-  std::span<const ArgumentType> arguments) {
+  std::span<const ArgumentType> arguments, Inference inference) {
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
-  ArgumentTypes assumed{arguments.begin(), arguments.end()};
-  if (shared.IsValid()) {
+  const auto choose_by_shared = [&]() -> optional_idx {
+    if (!shared.IsValid()) {
+      return {};
+    }
+    ArgumentTypes assumed{arguments.begin(), arguments.end()};
     for (auto& argument : assumed) {
       if (argument.name.empty() && argument.type->IsUnknown()) {
         argument.type = &shared;
       }
     }
-    const auto chosen = OnlyCheapest(signatures, assumed);
-    if (chosen.IsValid()) {
+    return OnlyCheapest(signatures, assumed);
+  };
+  const bool shared_first =
+    inference == Inference::Operator ||
+    KnownTypesDecide(signatures, arguments.first(positional));
+  if (shared_first) {
+    if (const auto chosen = choose_by_shared(); chosen.IsValid()) {
       return chosen;
     }
   }
+  ArgumentTypes assumed{arguments.begin(), arguments.end()};
   for (idx_t i = 0; i < positional; ++i) {
     if (!arguments[i].type->IsUnknown()) {
       continue;
     }
     assumed[i].type = AgreedType(signatures, i);
     if (!assumed[i].type) {
-      return {};
+      return shared_first ? optional_idx{} : choose_by_shared();
     }
   }
   return OnlyCheapest(signatures, assumed);
@@ -216,27 +258,20 @@ std::string UnknownParameterHint(
   return {};
 }
 
-BinderException NoMatchingFunction(const Identifier& name,
-                                   const CallTypes& types,
-                                   std::span<const std::string> candidates,
-                                   std::string_view hint) {
-  auto extra_info =
-    Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation{});
-  auto call = Function::CallToString(name, types.positional, types.named);
-  auto text = absl::StrCat(
-    "No function matches the given name and argument types '", call,
-    "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
-    absl::StrJoin(candidates, "",
-                  [](std::string* out, const std::string& candidate) {
-                    absl::StrAppend(out, "\t", candidate, "\n");
-                  }),
-    hint.empty() ? "" : "\n", hint);
-  extra_info["name"] = name.GetIdentifierName();
-  extra_info["call"] = std::move(call);
-  if (!candidates.empty()) {
-    extra_info["candidates"] = absl::StrJoin(candidates, ",");
-  }
-  return BinderException(extra_info, text);
+irs::pg::SqlErrorData NoMatchingFunction(
+  const Identifier& name, const CallTypes& types,
+  std::span<const std::string> candidates, std::string_view hint) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+    ERR_MSG(
+      "No function matches the given name and argument types '",
+      Function::CallToString(name, types.positional, types.named),
+      "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
+      absl::StrJoin(candidates, "",
+                    [](std::string* out, const std::string& candidate) {
+                      absl::StrAppend(out, "\t", candidate, "\n");
+                    }),
+      hint.empty() ? "" : "\n", hint));
 }
 
 }  // namespace
@@ -258,11 +293,9 @@ ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
 
 ArgumentType ArgumentTypeOf(std::string_view name, const Expression& argument) {
   const auto& type = argument.GetReturnType();
-  return argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-           ? ArgumentTypeOf(
-               name, type,
-               downCast<BoundConstantExpression>(argument).GetValue())
-           : ArgumentType{.name = name, .type = &type};
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? ArgumentTypeOf(name, type, *value)
+               : ArgumentType{.name = name, .type = &type};
 }
 
 ArgumentTypes ArgumentTypesOf(std::span<const LogicalType> types) {
@@ -404,11 +437,12 @@ idx_t OverloadCost(const FunctionSignature& signature,
 
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
-                          bool infer_parameters) {
-  const auto chosen =
-    infer_parameters ? InferAndChoose(cheapest, arguments) : optional_idx{};
+                          Inference inference) {
+  const auto chosen = inference == Inference::None
+                        ? optional_idx{}
+                        : InferAndChoose(cheapest, arguments, inference);
   if (!chosen.IsValid()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   return chosen.GetIndex();
 }
@@ -516,10 +550,9 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
   return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};
 }
 
-ErrorData OverloadError(const Identifier& name,
-                        std::span<const SimpleFunction* const> functions,
-                        std::span<const ArgumentType> arguments,
-                        std::span<const uint32_t> cheapest) {
+irs::pg::SqlErrorData OverloadError(
+  const Identifier& name, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest) {
   const auto types = ToCallTypes(arguments);
   if (cheapest.empty()) {
     std::vector<std::string> candidates;
@@ -541,9 +574,7 @@ ErrorData OverloadError(const Identifier& name,
   };
   absl::c_for_each(cheapest.subspan(1), add);
   add(cheapest.front());
-  return BinderException(
-    Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", QueryLocation()),
-    text);
+  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION), ERR_MSG(text));
 }
 
 void ThrowUnknownParameter(const Identifier& name,
@@ -571,7 +602,7 @@ void ThrowUnknownParameter(const Identifier& name,
                                  absl::StrAppend(out, "    ", each.first, " ",
                                                  each.second->ToString(), "\n");
                                }))),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 NamedPlaces::NamedPlaces(const FunctionSignature& signature, idx_t positional,

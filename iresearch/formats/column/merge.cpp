@@ -115,17 +115,13 @@ uint32_t ValuedIn(std::span<const duckdb::sel_t> kept, uint64_t take) {
 }
 
 bool FixedRows(const duckdb::LogicalType& type) {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      return type.id() != duckdb::LogicalTypeId::VARIANT &&
-             absl::c_all_of(
-               duckdb::StructType::GetChildTypes(type),
-               [](const auto& child) { return FixedRows(child.second); });
-    case duckdb::PhysicalType::ARRAY:
-      return FixedRows(duckdb::ArrayType::GetChildType(type));
-    default:
-      return duckdb::TypeIsConstantSize(type.InternalType());
-  }
+  return !duckdb::TypeVisitor::Contains(
+    type, [](const duckdb::LogicalType& part) {
+      return part.id() == duckdb::LogicalTypeId::VARIANT ||
+             (!part.IsNested() &&
+              !duckdb::TypeIsConstantSize(part.InternalType())) ||
+             part.InternalType() == duckdb::PhysicalType::LIST;
+    });
 }
 
 }  // namespace
@@ -139,7 +135,8 @@ uint64_t DecodedEstimate(const SegmentView& segment, field_id column) {
   if (!reader) {
     return 0;
   }
-  const auto fixed = reader->RowCount() * NullRowBytes(reader->Type());
+  const auto fixed =
+    reader->RowCount() * duckdb::VectorRowBytes(reader->Type());
   return FixedRows(reader->Type()) ? fixed : fixed + StoredBytes(*reader);
 }
 
@@ -509,15 +506,15 @@ class ColumnMerger::OrderedCursor final : public Cursor {
       _live(merger._sources.size()),
       _last(merger._sources.size()),
       _cursors(merger._sources.size()),
-      _fresh{IngestsLists(_type)},
-      _step{OrderedStep(merger._sources.size())},
       _staging{_type},
       _null_row{duckdb::Value{_type}, duckdb::count_t{1}},
       _out_sel{STANDARD_VECTOR_SIZE},
       _row{begin},
       _run_end{begin},
       _end{end},
-      _chunk_at{begin} {
+      _chunk_at{begin},
+      _fresh{IngestsLists(_type)},
+      _step{OrderedStep(merger._sources.size())} {
     merger._order->LiveRowsBefore(begin, _live);
     merger._order->LiveRowsBefore(end, _last);
   }
@@ -673,8 +670,6 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   std::vector<uint64_t> _last;
   std::vector<std::unique_ptr<OrderedInput>> _cursors;
   std::vector<uint32_t> _active;
-  bool _fresh;
-  uint32_t _step;
   ColumnReader::VectorScratch _staging;
   std::optional<duckdb::Vector> _owned;
   std::optional<duckdb::Vector> _result;
@@ -691,6 +686,8 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   bool _nulls = false;
   bool _run_open = false;
   bool _flushed = false;
+  bool _fresh;
+  uint32_t _step;
 };
 
 class ColumnMerger::PermutedCursor final : public Cursor {
@@ -732,8 +729,9 @@ class ColumnMerger::PermutedCursor final : public Cursor {
 
  private:
   void FillNulls(uint64_t end) {
-    for (; _filled < end; ++_filled) {
-      duckdb::FlatVector::SetNull(_all, _filled, true);
+    if (_filled < end) {
+      duckdb::FlatVector::SetNulls(_all, _filled, end);
+      _filled = end;
     }
   }
 
@@ -955,7 +953,7 @@ ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
     _order{order},
     _cache{&cache},
     _row_group_size{field_options ? field_options->row_group_size
-                                  : uint32_t{DEFAULT_ROW_GROUP_SIZE}} {
+                                  : uint32_t{duckdb::DEFAULT_ROW_GROUP_SIZE}} {
   for (const auto& s : sources) {
     if (!s.col_reader) {
       continue;
@@ -998,7 +996,7 @@ uint64_t ColumnMerger::RowBytes(field_id column) const {
       rows += col->RowCount();
     }
   }
-  const auto null_row = NullRowBytes(First(column).Type());
+  const auto null_row = duckdb::VectorRowBytes(First(column).Type());
   return rows == 0 ? null_row
                    : std::max(math::DivCeil64(bytes, rows), null_row);
 }
@@ -1061,10 +1059,6 @@ std::unique_ptr<MergeItem> ColumnMerger::MergePart(
   SDB_ASSERT(!ranges.empty());
   return std::make_unique<PartItem>(*this, column, part, ranges, output,
                                     budget);
-}
-
-void ColumnMerger::Open(field_id column, ColWriter& output) const {
-  output.OpenColumn(column, First(column).Type(), WriterOptions(column));
 }
 
 std::unique_ptr<MergeItem> ColumnMerger::MergeColumn(

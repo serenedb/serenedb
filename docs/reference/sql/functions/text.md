@@ -266,7 +266,7 @@ Returns the largest value in lexicographical order, or in the order of a [collat
 
 #### `hash(value, ...)`
 
-Returns a `UBIGINT` with the hash of the `value`. Note that this is not a cryptographic hash.
+Returns a `UBIGINT` with the hash of the `value`, or of several values together. Note that this is not a cryptographic hash. When two hashes can be compared is described with the [utility functions](./utility.md#hashvalue).
 
 <SqlLogicTest id="reference/sql/functions/text/hash" />
 
@@ -298,7 +298,7 @@ Returns location of first occurrence of `search_string` in `string`, counting fr
 
 #### `is_normalized(string[, form])`
 
-Returns `true` if `string` is in the Unicode normalization form `form`, which is `NFC` when it is not given. The form is a string, as in [`normalize`](#normalizestring-form): `is_normalized('ﬁ', 'NFKC')` is `false`.
+Returns `true` if `string` is in the Unicode normalization form `form`, which is `NFC` when it is not given. The form is a string, as in [`normalize`](#normalizestring-form): `is_normalized('ﬁ', 'NFKC')` is `false`. The predicate `string IS [NOT] [form] NORMALIZED` does the same, with the form as a keyword: `'ﬁ' IS NFKC NORMALIZED`.
 
 <SqlLogicTest id="reference/sql/functions/text/is_normalized" />
 

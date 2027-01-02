@@ -63,12 +63,15 @@ idx_t SharedCounter::Get(bool flush) const noexcept {
 }
 
 idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
-  const auto previous = _limit.exchange(bytes);
-  const auto used = Used();
+  auto used = Used();
   if (used <= bytes) {
-    return 0;
+    const auto previous = _limit.exchange(bytes);
+    used = Used();
+    if (used <= bytes) {
+      return 0;
+    }
+    _limit.store(previous);
   }
-  _limit.store(previous);
   return used - bytes;
 }
 
@@ -126,7 +129,7 @@ SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
   for (auto* budget = this; budget; budget = budget->_parent) {
     if (const auto missing = budget->Take(bytes, slot)) [[unlikely]] {
       Release(bytes, slot, budget);
-      return {budget, missing};
+      return {budget, missing, this};
     }
   }
   return {};
@@ -137,10 +140,6 @@ void SharedBudget::Overdraw(idx_t bytes) noexcept {
   for (auto* budget = this; budget; budget = budget->_parent) {
     budget->_reserved.Add(static_cast<int64_t>(bytes), slot);
   }
-}
-
-void SharedBudget::Free(idx_t bytes, idx_t slot) noexcept {
-  Release(bytes, slot, nullptr);
 }
 
 void SharedBudget::Release(idx_t bytes, idx_t slot,

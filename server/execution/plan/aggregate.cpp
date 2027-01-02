@@ -13,12 +13,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <functional>
-#include <span>
-#include <vector>
-
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/partitioned_aggregate.hpp"
@@ -28,6 +25,7 @@
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/execution/scan/table_scan.hpp"
+#include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/partition_stats.hpp"
 #include "server/parser/expression_map.hpp"
@@ -35,26 +33,24 @@
 
 namespace duckdb {
 
-template<typename T>
-hugeint_t GetRangeHugeint(const BaseStatistics& nstats) {
-  return Hugeint::Convert(NumericStats::GetMax<T>(nstats)) -
-         Hugeint::Convert(NumericStats::GetMin<T>(nstats));
+static bool OnlyCounts(PhysicalOperator& input, const Expression& expression) {
+  const auto& aggregate = downCast<BoundAggregateExpression>(expression);
+  const auto& name = aggregate.Function().GetName();
+  return (name == CountFun::Name || name == CountStarFun::Name) &&
+         !aggregate.GetFilter() &&
+         absl::c_all_of(aggregate.GetChildren(), [&](const auto& column) {
+           return PhysicalHashAggregate::AggregateColumn(
+                    input, downCast<BoundReferenceExpression>(*column).Index())
+             .column.IsValid();
+         });
 }
 
 static bool CanUsePartitionedAggregate(
   ClientContext& context, LogicalAggregate& op, PhysicalOperator& child,
   std::vector<column_t>& partition_columns) {
-  if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
+  if (!op.HasOneGrouping()) {
     return false;
   }
-  for (auto& expression : op.expressions) {
-    auto& aggregate = downCast<BoundAggregateExpression>(*expression);
-    if (aggregate.IsDistinct()) {
-      // distinct aggregates are not supported in partitioned hash aggregates
-      return false;
-    }
-  }
-
   return PhysicalPlanGenerator::HasSingleValuePartitions(
     context, op.groups, child, partition_columns);
 }
@@ -144,117 +140,38 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
   return true;
 }
 
+static bool StopsAtFirstGroups(const LogicalAggregate& op) {
+  const auto& limit = op.group_limit;
+  return limit.is_ordered && !limit.filter && op.groups.size() > 1 &&
+         op.groups[limit.filter_column]->GetReturnType().id() ==
+           LogicalTypeId::BOOLEAN;
+}
+
 static bool CanUsePerfectHashAggregate(ClientContext& context,
-                                       LogicalAggregate& op,
-                                       std::vector<idx_t>& bits_per_group) {
-  if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
+                                       const LogicalAggregate& op,
+                                       std::vector<PerfectHashKey>& keys) {
+  if (StopsAtFirstGroups(op)) {
     return false;
   }
   idx_t perfect_hash_bits = 0;
   const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
   for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {
-    auto& group = op.groups[group_idx];
-    auto& stats = op.group_stats[group_idx];
-
-    switch (group->GetReturnType().InternalType()) {
-      case PhysicalType::INT8:
-      case PhysicalType::INT16:
-      case PhysicalType::INT32:
-      case PhysicalType::INT64:
-      case PhysicalType::UINT8:
-      case PhysicalType::UINT16:
-      case PhysicalType::UINT32:
-      case PhysicalType::UINT64:
-        break;
-      default:
-        // we only support simple integer types for perfect hashing
-        return false;
-    }
-    // check if the group has stats available
-    auto& group_type = group->GetReturnType();
-    if (!stats) {
-      // no stats, but we might still be able to use perfect hashing if the type
-      // is small enough for small types we can just set the stats to [type_min,
-      // type_max]
-      switch (group_type.InternalType()) {
-        case PhysicalType::INT8:
-        case PhysicalType::INT16:
-        case PhysicalType::UINT8:
-        case PhysicalType::UINT16:
-          break;
-        default:
-          // type is too large and there are no stats: skip perfect hashing
-          return false;
-      }
-      // construct stats with the min and max value of the type
-      stats = NumericStats::CreateUnknown(group_type).ToUnique();
-      NumericStats::SetMin(*stats, Value::MinimumValue(group_type));
-      NumericStats::SetMax(*stats, Value::MaximumValue(group_type));
-    }
-    auto& nstats = *stats;
-
-    if (!NumericStats::HasMinMax(nstats)) {
+    auto key = PerfectHashBudget::KeyOf(op.groups[group_idx]->GetReturnType(),
+                                        op.group_stats[group_idx].get());
+    if (!key) {
       return false;
     }
-
-    // we have a min and a max value for the stats: use that to figure out how
-    // many bits we have we add two here, one for the NULL value, and one to
-    // make the computation one-indexed (e.g. if min and max are the same, we
-    // still need one entry in total)
-    const auto range_h = [&]() -> hugeint_t {
-      switch (group_type.InternalType()) {
-        case PhysicalType::INT8:
-          return GetRangeHugeint<int8_t>(nstats);
-        case PhysicalType::INT16:
-          return GetRangeHugeint<int16_t>(nstats);
-        case PhysicalType::INT32:
-          return GetRangeHugeint<int32_t>(nstats);
-        case PhysicalType::INT64:
-          return GetRangeHugeint<int64_t>(nstats);
-        case PhysicalType::UINT8:
-          return GetRangeHugeint<uint8_t>(nstats);
-        case PhysicalType::UINT16:
-          return GetRangeHugeint<uint16_t>(nstats);
-        case PhysicalType::UINT32:
-          return GetRangeHugeint<uint32_t>(nstats);
-        case PhysicalType::UINT64:
-          return GetRangeHugeint<uint64_t>(nstats);
-        default:
-          throw InternalException(
-            "Unsupported type for perfect hash (should be caught before)");
-      }
-    }();
-
-    uint64_t range;
-    if (!Hugeint::TryCast(range_h, range)) {
-      return false;
-    }
-
-    // bail out on any range bigger than 2^32
-    if (range >= std::numeric_limits<int32_t>::max()) {
-      return false;
-    }
-
-    range += 2;
-    // figure out how many bits we need
-    idx_t required_bits =
-      PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range));
-    bits_per_group.push_back(required_bits);
-    perfect_hash_bits += required_bits;
-    // check if we have exceeded the bits for the hash
+    perfect_hash_bits += key->bits;
     if (perfect_hash_bits > max_bits) {
-      // too many bits for perfect hash
       return false;
     }
+    keys.push_back(std::move(*key));
   }
   for (auto& expression : op.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expression);
     const auto& function = aggregate.Function();
-    if (aggregate.IsDistinct() || !function.HasStateCombineCallback()) {
-      // distinct aggregates are not supported in perfect hash aggregates
-      return false;
-    }
-    if (!function.HasGetStateTypeCallback() ||
+    if (!function.HasStateCombineCallback() ||
+        !function.HasGetStateTypeCallback() ||
         function.HasStateDestructorCallback()) {
       return false;
     }
@@ -274,69 +191,18 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
   return true;
 }
 
-static bool KeepsFirstColumns(const PhysicalProjection& projection,
-                              const idx_t count) {
-  idx_t column = 0;
-  return absl::c_all_of(
-    std::span(projection.select_list).first(count),
-    [&](const std::unique_ptr<Expression>& expr) {
-      return expr->GetExpressionType() == ExpressionType::BOUND_REF &&
-             downCast<BoundReferenceExpression>(*expr).Index() == column++;
-    });
-}
-
-static void ReuseHashes(PhysicalOperator& child,
-                        PhysicalHashAggregate& group_by) {
-  auto& to = group_by.grouped_aggregate_data;
-  const auto count = to.GroupCount();
-  std::vector<std::reference_wrapper<PhysicalProjection>> between;
-  std::reference_wrapper<PhysicalOperator> source = child;
-  while (source.get().type == PhysicalOperatorType::PROJECTION) {
-    auto& projection = downCast<PhysicalProjection>(source.get());
-    if (!KeepsFirstColumns(projection, count)) {
-      return;
-    }
-    between.push_back(projection);
-    source = projection.children[0];
-  }
-  if (source.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
-    return;
-  }
-  auto& below = downCast<PhysicalHashAggregate>(source.get());
-  auto& from = below.grouped_aggregate_data;
-  const auto has_one_set = [](const PhysicalHashAggregate& op) {
-    return op.groupings.size() == 1 &&
-           op.grouping_sets[0].size() == op.grouped_aggregate_data.GroupCount();
-  };
-  const auto is_constant_size = [](const LogicalType& type) {
-    return TypeIsConstantSize(type.InternalType());
-  };
-  if (group_by.distinct_collection_info || !has_one_set(group_by) ||
-      !has_one_set(below) || below.groupings[0].ReturnsTopGroups() ||
-      from.GroupCount() < count || from.GroupCount() > 2 * count ||
-      absl::c_all_of(to.group_types, is_constant_size) ||
-      !absl::c_all_of(std::span(from.group_types).subspan(count),
-                      is_constant_size)) {
-    return;
-  }
-  from.hashed_groups = count;
-  to.hash_column = below.types.size();
-  below.types.push_back(LogicalType::HASH);
-  for (; !between.empty(); between.pop_back()) {
-    auto& projection = between.back().get();
-    projection.select_list.push_back(std::make_unique<BoundReferenceExpression>(
-      LogicalType::HASH, to.hash_column.GetIndex()));
-    to.hash_column = projection.types.size();
-    projection.types.push_back(LogicalType::HASH);
-  }
-}
-
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   D_ASSERT(op.children.size() == 1);
 
   std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
-  plan = ExtractAggregateExpressions(plan, op.expressions, op.groups,
-                                     op.grouping_sets);
+  plan = ExtractAggregateExpressions(plan, op.expressions, op.groups);
+  if (auto& source = PhysicalProjection::InputOf(plan);
+      op.groups.empty() && source.type == PhysicalOperatorType::HASH_GROUP_BY) {
+    downCast<PhysicalHashAggregate>(source)
+      .grouped_aggregate_data.counts_groups = absl::c_all_of(
+      op.expressions,
+      [&](const auto& expression) { return OnlyCounts(plan, *expression); });
+  }
 
   bool can_use_simple_aggregation = true;
   for (auto& expression : op.expressions) {
@@ -361,12 +227,11 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     break;
   }
 
-  D_ASSERT(!op.groups.empty() || op.grouping_sets.size() <= 1);
+  SDB_ASSERT(op.GroupsOnce());
   if (op.groups.empty()) {
     // no groups: use the dedicated ungrouped aggregate path
     auto& group_by = Make<PhysicalUngroupedAggregate>(
-      op.types, std::move(op.expressions), op.estimated_cardinality,
-      op.distinct_validity);
+      op.types, std::move(op.expressions), op.estimated_cardinality);
     group_by.children.push_back(plan);
     return group_by;
   }
@@ -374,7 +239,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   // groups! create a GROUP BY aggregator
   // use a partitioned or perfect hash aggregate if possible
   std::vector<column_t> partition_columns;
-  std::vector<idx_t> required_bits;
+  std::vector<PerfectHashKey> keys;
   if (!op.removes_duplicates && can_use_simple_aggregation &&
       CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
     auto& group_by = Make<PhysicalPartitionedAggregate>(
@@ -384,31 +249,27 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     return group_by;
   }
 
-  if (CanUsePerfectHashAggregate(context, op, required_bits)) {
+  if (CanUsePerfectHashAggregate(context, op, keys)) {
     auto& group_by = Make<PhysicalPerfectHashAggregate>(
       context, op.types, std::move(op.expressions), std::move(op.groups),
-      std::move(op.group_stats), std::move(required_bits),
-      std::move(op.group_limit), op.estimated_cardinality);
+      std::move(keys), std::move(op.group_limit), op.estimated_cardinality);
     group_by.children.push_back(plan);
     return group_by;
   }
 
   auto& group_by = Make<PhysicalHashAggregate>(
     context, op.types, std::move(op.expressions), std::move(op.groups),
-    std::move(op.grouping_sets), std::move(op.grouping_functions),
-    op.estimated_cardinality, group_validity, op.distinct_validity);
+    op.estimated_cardinality, group_validity, std::move(op.group_limit));
   auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
-  data.group_limit = std::move(op.group_limit);
+  data.unread_groups = std::move(op.unread_groups);
   data.group_stats = std::move(op.group_stats);
-  ReuseHashes(plan, downCast<PhysicalHashAggregate>(group_by));
   group_by.children.push_back(plan);
   return group_by;
 }
 
 PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
   PhysicalOperator& child, std::span<std::unique_ptr<Expression>> aggregates,
-  std::span<std::unique_ptr<Expression>> groups,
-  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+  std::span<std::unique_ptr<Expression>> groups) {
   std::vector<std::unique_ptr<Expression>> expressions;
   std::vector<LogicalType> types;
 
@@ -417,44 +278,35 @@ PhysicalOperator& PhysicalPlanGenerator::ExtractAggregateExpressions(
     auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
     if (bound_aggr.GetOrderBys()) {
       // sorted aggregate!
-      FunctionBinder::BindSortedAggregate(context, bound_aggr, groups,
-                                          grouping_sets);
+      FunctionBinder::BindSortedAggregate(context, bound_aggr, groups);
     }
   }
   expression_map_t<idx_t> dedupe_slots;
-  auto add_slot = [&](std::unique_ptr<Expression>& expr) {
-    const idx_t slot = expressions.size();
-    types.push_back(expr->GetReturnType());
-    if (!expr->IsVolatile()) {
-      dedupe_slots.emplace(*expr, slot);
-    }
-    expressions.push_back(std::move(expr));
-    return slot;
-  };
-  for (auto& group : groups) {
-    const idx_t slot = add_slot(group);
-    group = std::make_unique<BoundReferenceExpression>(types[slot], slot);
-  }
-  auto extract = [&](std::unique_ptr<Expression>& expr) {
+  auto extract = [&](std::unique_ptr<Expression>& expr, bool reuse_slots) {
     idx_t slot = expressions.size();
     if (!expr->IsVolatile()) {
-      auto entry = dedupe_slots.find(*expr);
-      if (entry != dedupe_slots.end()) {
+      const auto entry =
+        dedupe_slots.try_emplace(ExpressionKey(*expr), slot).first;
+      if (reuse_slots) {
         slot = entry->second;
       }
     }
     if (slot == expressions.size()) {
-      slot = add_slot(expr);
+      types.push_back(expr->GetReturnType());
+      expressions.push_back(std::move(expr));
     }
     expr = std::make_unique<BoundReferenceExpression>(types[slot], slot);
   };
+  for (auto& group : groups) {
+    extract(group, false);
+  }
   for (auto& aggr : aggregates) {
     auto& bound_aggr = downCast<BoundAggregateExpression>(*aggr);
     for (auto& child_expr : bound_aggr.GetChildrenMutable()) {
-      extract(child_expr);
+      extract(child_expr, true);
     }
     if (bound_aggr.GetFilter()) {
-      extract(bound_aggr.GetFilterMutable());
+      extract(bound_aggr.GetFilterMutable(), true);
     }
   }
   if (expressions.empty()) {

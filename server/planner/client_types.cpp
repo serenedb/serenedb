@@ -22,6 +22,7 @@
 
 #include <span>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/binder.hpp"
@@ -33,73 +34,28 @@
 #include "server/planner/pass.hpp"
 
 namespace sdb::optimizer {
+namespace {
 
-bool NeedsClientCast(const duckdb::LogicalType& type) {
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::VARIANT:
-      return true;
-    case duckdb::LogicalTypeId::UNION:
-      return true;
-    case duckdb::LogicalTypeId::SQLNULL:
-      return true;
-    case duckdb::LogicalTypeId::LIST:
-      return NeedsClientCast(duckdb::ListType::GetChildType(type));
-    case duckdb::LogicalTypeId::ARRAY:
-      return NeedsClientCast(duckdb::ArrayType::GetChildType(type));
-    case duckdb::LogicalTypeId::TUPLE:
-    case duckdb::LogicalTypeId::STRUCT:
-      for (const auto& [_, field] : duckdb::StructType::GetChildTypes(type)) {
-        if (NeedsClientCast(field)) {
-          return true;
-        }
-      }
-      return false;
-    case duckdb::LogicalTypeId::MAP:
-      return NeedsClientCast(duckdb::MapType::KeyType(type)) ||
-             NeedsClientCast(duckdb::MapType::ValueType(type));
-    default:
-      return false;
-  }
-}
-
-duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
-  if (!NeedsClientCast(type)) {
-    return type;
-  }
+std::optional<duckdb::LogicalType> ShownAs(const duckdb::LogicalType& type) {
   switch (type.id()) {
     case duckdb::LogicalTypeId::VARIANT:
       return duckdb::LogicalType::JSON();
     case duckdb::LogicalTypeId::UNION:
-      return duckdb::LogicalType::VARCHAR;
     case duckdb::LogicalTypeId::SQLNULL:
       return duckdb::LogicalType::VARCHAR;
-    case duckdb::LogicalTypeId::LIST:
-      return duckdb::LogicalType::LIST(
-        ClientCastTarget(duckdb::ListType::GetChildType(type)));
-    case duckdb::LogicalTypeId::ARRAY:
-      return duckdb::LogicalType::ARRAY(
-        ClientCastTarget(duckdb::ArrayType::GetChildType(type)),
-        duckdb::ArrayType::GetSize(type));
-    case duckdb::LogicalTypeId::TUPLE:
-    case duckdb::LogicalTypeId::STRUCT: {
-      duckdb::child_list_t<duckdb::LogicalType> children;
-      children.reserve(duckdb::StructType::GetChildTypes(type).size());
-      for (const auto& [name, field] :
-           duckdb::StructType::GetChildTypes(type)) {
-        children.emplace_back(name, ClientCastTarget(field));
-      }
-      if (type.id() == duckdb::LogicalTypeId::TUPLE) {
-        return duckdb::LogicalType::TUPLE(std::move(children));
-      }
-      return duckdb::LogicalType::STRUCT(std::move(children));
-    }
-    case duckdb::LogicalTypeId::MAP:
-      return duckdb::LogicalType::MAP(
-        ClientCastTarget(duckdb::MapType::KeyType(type)),
-        ClientCastTarget(duckdb::MapType::ValueType(type)));
     default:
-      return type;
+      return std::nullopt;
   }
+}
+
+}  // namespace
+
+bool NeedsClientCast(const duckdb::LogicalType& type) {
+  return duckdb::TypeVisitor::Contains(type, ShownAs);
+}
+
+duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
+  return duckdb::TypeVisitor::Replace(type, ShownAs);
 }
 
 namespace {
@@ -172,7 +128,7 @@ void WrapVariantOutputs(duckdb::PlannerPassInput& input,
   std::vector<duckdb::LogicalType> new_types;
   new_types.reserve(statement.types.size());
   for (const auto& t : statement.types) {
-    new_types.emplace_back(NeedsClientCast(t) ? ClientCastTarget(t) : t);
+    new_types.emplace_back(ClientCastTarget(t));
   }
   statement.plan = std::move(wrapped);
   statement.types = std::move(new_types);

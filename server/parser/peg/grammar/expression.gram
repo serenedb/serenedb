@@ -59,16 +59,14 @@ RenameEntries <- RenameEntryList / SingleRenameEntry
 RenameEntryList <- Parens(List(RenameEntry))
 SingleRenameEntry <- RenameEntry
 RenameEntry <- ExcludeName 'AS' Identifier
-SubqueryExpression <- SubqueryNot? SubqueryExists? SubqueryReference
-SubqueryNot <- 'NOT'
+SubqueryExpression <- NotKeyword? SubqueryExists? SubqueryReference
 SubqueryExists <- 'EXISTS'
 CaseExpression <- 'CASE' Expression? CaseWhenThen+ CaseElse? 'END'
 CaseWhenThen <- 'WHEN' Expression 'THEN' Expression
 CaseElse <- 'ELSE' Expression
 TypeLiteral <- Type StringLiteral
 IntervalLiteral <- 'INTERVAL' IntervalParameter Interval?
-IntervalParameter <- IntervalStringParameter / NumberLiteral / ParensExpression
-IntervalStringParameter <- StringLiteral
+IntervalParameter <- StringConstant / NumberLiteral / ParensExpression
 FrameClause <- Framing FrameExtent WindowExcludeClause?
 Framing <- RowsFraming / RangeFraming / GroupsFraming
 RowsFraming <- 'ROWS'
@@ -179,9 +177,11 @@ NotKeyword <- 'NOT'
 # LEVEL 4
 IsExpression <- IsDistinctFromExpression IsExpressionContinuation*
 IsExpressionContinuation <- IsTest PredicateTails InPredicate* BetweenLikeOp? ComparisonExpressionTail* IsDistinctFromTail*
-IsTest <- IsLiteral / IsDocument / NotNull / IsNull
+IsTest <- IsLiteral / IsDocument / IsNormalized / NotNull / IsNull
 IsLiteral <- 'IS' 'NOT'? IsLiteralValue
 IsDocument <- 'IS' 'NOT'? 'DOCUMENT'
+IsNormalized <- 'IS' 'NOT'? NormalForm? 'NORMALIZED'
+NormalForm <- 'NFC' / 'NFD' / 'NFKC' / 'NFKD'
 IsLiteralValue <- TrueLiteral / FalseLiteral / NullLiteral / UnknownLiteral
 UnknownLiteral <- 'UNKNOWN'
 NotNull <- NotNullKeyword / NotNullOperator
@@ -224,12 +224,11 @@ LikeAnyAllToken <- ILikeToken / LikeToken
 LikeClause <- LikeVariations OtherOperatorExpression EscapeClause?
 EscapeClause <- 'ESCAPE' OtherOperatorExpression
 
-LikeVariations <- SimilarToToken / RegexInsensitiveMatchToken / RegexMatchToken / ILikeToken / LikeToken / GlobToken / NotILikeOp / NotLikeOp / NotRegexInsensitiveMatchOp / NotSimilarToOp
+LikeVariations <- SimilarToToken / RegexInsensitiveMatchToken / TildeOperator / ILikeToken / LikeToken / GlobToken / NotILikeOp / NotLikeOp / NotRegexInsensitiveMatchOp / NotSimilarToOp
 LikeToken      <- 'LIKE' / '~~'
 ILikeToken     <- 'ILIKE' / '~~*'
 GlobToken      <- 'GLOB' / '~~~'
 SimilarToToken <- 'SIMILAR' 'TO'
-RegexMatchToken <- '~'
 RegexInsensitiveMatchToken <- '~*'
 NotILikeOp     <- '!~~*'
 NotLikeOp      <- '!~~'
@@ -260,17 +259,15 @@ OperatorLiteral <- Identifier
 AnyOperatorLiteral <- Identifier
 AnyAllOperator <- AnyAllOperatorName AnyOrAll
 AnyAllOperatorName <- QualifiedOperator / AnyOperatorLiteral
-AnyOrAll <- SubqueryAny / SubqueryAll
+AnyOrAll <- SubqueryAny / AllKeyword
 SubqueryAny <- 'ANY' / 'SOME'
-SubqueryAll <- 'ALL'
 QualifiedOperator <- 'OPERATOR' Parens(QualifiedOperatorContents)
 QualifiedOperatorContents <- ColIdDot* AnyOperatorLiteral
 # LEVEL 9
-TildeExpression <- TildePrefixOperator* AdditiveExpression
+TildeExpression <- TildeOperator* AdditiveExpression
 # LEVEL 10
 AdditiveExpression <- MultiplicativeExpression AdditiveExpressionTail*
-AdditiveExpressionTail <- Term MultiplicativeExpression
-Term <- '+' / '-'
+AdditiveExpressionTail <- PlusOrMinus MultiplicativeExpression
 # LEVEL 11
 MultiplicativeExpression <- ExponentiationExpression MultiplicativeExpressionTail*
 MultiplicativeExpressionTail <- Factor ExponentiationExpression
@@ -281,7 +278,9 @@ ExponentiationExpressionTail <- ExponentOperator AtTimeZoneExpression
 ExponentOperator <- '^' / '**'
 # LEVEL 13
 AtTimeZoneExpression <- CollateExpression AtTimeZoneExpressionTail*
-AtTimeZoneExpressionTail <- AtTimeZoneOperator CollateExpression
+AtTimeZoneExpressionTail <- AtTimeZoneTail / AtLocalTail
+AtTimeZoneTail <- AtTimeZoneOperator CollateExpression
+AtLocalTail <- 'AT' 'LOCAL'
 AtTimeZoneOperator <- 'AT' 'TIME' 'ZONE'
 # LEVEL 14
 CollateExpression <- UnaryExpression CollateExpressionTail*
@@ -295,12 +294,12 @@ QualifiedPrefixOperator <- QualifiedOperator / QuestionMarkPrefixOperator
 PrefixExpression <- PrefixOperator* BaseExpression
 PrefixedCustomExpression <- PrefixOperator* CustomPrefixExpression
 CustomPrefixExpression <- CustomPrefixOperator TildeExpression
-CustomPrefixOperator <- OperatorLiteral / TildePrefixOperator
+CustomPrefixOperator <- OperatorLiteral / TildeOperator
 PrefixOperator <- MinusPrefixOperator / PlusPrefixOperator
 QuestionMarkPrefixOperator <- '?' '|'
 MinusPrefixOperator <- '-'
 PlusPrefixOperator <- '+'
-TildePrefixOperator <- '~'
+TildeOperator <- '~'
 # LEVEL 16 (Highest)
 BaseExpression <- SingleExpression IndirectionList?
 IndirectionList <- Indirection+
@@ -313,8 +312,7 @@ DotColumnOperator <- '.' ColLabel
 DotStarOperator <- '.' '*'
 MethodExpression <- ColLabel MethodExpressionArguments
 MethodExpressionArguments <- Parens(MethodExpressionArgumentList)
-MethodExpressionArgumentList <- DistinctOrAll? MethodFunctionArguments? OrderByClause? IgnoreOrRespectNulls?
-MethodFunctionArguments <- List(FunctionArgument)
+MethodExpressionArgumentList <- DistinctOrAll? FunctionArgumentList? OrderByClause? IgnoreOrRespectNulls?
 SliceExpression <- '[' SliceBound ']'
 SliceBound <- Expression? SliceUpperBound?
 SliceUpperBound <- MinusStepSliceBound / EndStepSliceBound
@@ -340,8 +338,7 @@ PositionExpression <- 'POSITION' Parens(PositionArguments)
 PositionArguments <- OtherOperatorExpression 'IN' Expression
 RowExpression <- 'ROW' Parens(List(Expression)?) OverlapsTail?
 SubstringExpression <- 'SUBSTRING' Parens(SubstringArguments)
-SubstringArguments <- SubstringParameters / SubstringExpressionList
-SubstringExpressionList <- List(Expression)
+SubstringArguments <- SubstringParameters / ExpressionList
 SubstringParameters <- Expression SubstringFromFor
 SubstringFromFor <- SubstringFromOptionalFor / SubstringFor
 SubstringFromOptionalFor <- FromExpression ForExpression?
@@ -356,16 +353,13 @@ TrimLeading <- 'LEADING'
 TrimTrailing <- 'TRAILING'
 TrimSource <- Expression? 'FROM'
 OverlayExpression <- 'OVERLAY' Parens(OverlayArguments)
-OverlayArguments <- OverlayParameters / OverlayExpressionList
+OverlayArguments <- OverlayParameters / ExpressionList
 OverlayParameters <- Expression 'PLACING' Expression FromExpression ForExpression?
 FromExpression <- 'FROM' Expression
 ForExpression <- 'FOR' Expression
-OverlayExpressionList <- List(Expression)
 
-ExtractArgument <- ExtractDatePartArgument / ExtractIdentifierArgument / ExtractStringArgument
+ExtractArgument <- ExtractDatePartArgument / NameConstant / StringConstant
 ExtractDatePartArgument <- ExtractDatePart
-ExtractIdentifierArgument <- Identifier
-ExtractStringArgument <- StringLiteral
 ExtractDatePart <-
     YearKeyword / MonthKeyword / DayKeyword / HourKeyword / MinuteKeyword / SecondKeyword /
     MillisecondKeyword / MicrosecondKeyword / WeekKeyword / QuarterKeyword / DecadeKeyword /

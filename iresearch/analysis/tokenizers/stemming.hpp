@@ -26,10 +26,10 @@
 #include "iresearch/analysis/dict/stem_cache.hpp"
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/locale_serde.hpp"
 
-namespace irs {
-namespace analysis {
+namespace irs::analysis {
 
 // an tokenizer capable of stemming the text, treated as a single token,
 // for supported languages
@@ -68,5 +68,4 @@ class StemmingTokenizer final : public TypedTokenizer<StemmingTokenizer>,
 extern template class TypedTokenizer<StemmingTokenizer>;
 extern template struct TypedTokenStage<StemmingTokenizer>;
 
-}  // namespace analysis
-}  // namespace irs
+}  // namespace irs::analysis

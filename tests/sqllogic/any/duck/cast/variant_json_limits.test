@@ -1,0 +1,40 @@
+query
+SELECT id, variant_typeof(v::VARIANT) AS kind, v::VARIANT::VARCHAR AS text_value
+FROM (VALUES (1, '18446744073709551615'::JSON), (2, '{"a":null}'),
+             (3, '[null,1,null,3]'), (4, NULL), (5, 'true'), (6, 'null'),
+             (7, '-9223372036854775808'), (8, '9223372036854775808')) t(id, v)
+ORDER BY id;
+----
+id	kind	text_value
+1	UINT64	18446744073709551615
+2	OBJECT(a)	{'a': NULL}
+3	ARRAY(4)	[NULL, 1, NULL, 3]
+4	VARIANT_NULL	NULL
+5	BOOL_TRUE	true
+6	VARIANT_NULL	NULL
+7	INT64	-9223372036854775808
+8	UINT64	9223372036854775808
+
+query
+SELECT id, v::VARIANT::VARCHAR AS txt
+FROM (VALUES (1, [NULL::JSON, '[1,null]', '{"k":true}']), (2, []), (3, NULL),
+             (4, ['null'::JSON, '18446744073709551615', NULL])) t(id, v)
+ORDER BY id;
+----
+id	txt
+1	[NULL, [1, NULL], {'k': true}]
+2	[]
+3	NULL
+4	[NULL, 18446744073709551615, NULL]
+
+query
+SELECT id, TRY_CAST(v AS INT[])::VARCHAR AS numbers, TRY_CAST(v AS STRUCT(k INT))::VARCHAR AS obj
+FROM (VALUES (1, '[null,1,2]'::JSON::VARIANT), (2, '{"k": 3}'::JSON::VARIANT),
+             (3, NULL), (4, '{"k":"broken"}'::JSON::VARIANT)) t(id, v)
+ORDER BY id;
+----
+id	numbers	obj
+1	[NULL, 1, 2]	NULL
+2	NULL	{'k': 3}
+3	NULL	NULL
+4	NULL	NULL

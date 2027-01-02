@@ -35,6 +35,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/definition.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
@@ -43,6 +44,18 @@
 #include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
+
+enum class TypeChange : uint8_t {
+  Fields,
+  FieldTypes,
+  Labels,
+  Positions,
+};
+
+struct TypeUsers {
+  std::vector<Oid> tables;
+  std::vector<Oid> indexes;
+};
 
 class Change final {
  public:
@@ -80,13 +93,22 @@ class Change final {
   const Object& Put(const Object& before, Header header);
   const Object& Put(const Object& before,
                     std::shared_ptr<const Definition> definition);
+  TypeUsers PutLabels(const Object& before,
+                      std::shared_ptr<const Definition> definition,
+                      TypeChange change);
+  void Relabel(const RenamedLabel& renamed);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
-  void Send(RemoteChange change) { _operations.push_back(std::move(change)); }
+  void Send(RemoteChange change) {
+    _operations.emplace_back(std::move(change));
+  }
 
   void Notice(std::string_view message, std::string_view detail = {},
               std::string_view hint = {});
-  void Warn(int code, std::string_view message);
+  void Warn(int code, std::string_view message) {
+    _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
+  }
+  void ForgetNotices() noexcept { _notices.clear(); }
   void BindUsersAgain(const Object& changed, std::string refusal);
 
   void Apply() &&;
@@ -101,7 +123,7 @@ class Change final {
   const Object& Add(Object object);
   void AddUser(Oid user);
   void Follow(const Object& before, const Object& after);
-  void FollowRow(const Object& after, bool is_retyped);
+  TypeUsers FollowType(const Object& after, TypeChange change);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;

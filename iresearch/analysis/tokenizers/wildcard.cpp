@@ -26,9 +26,11 @@
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs::analysis {
@@ -44,7 +46,8 @@ void AppendEncodedTerm(bstring& terms, duckdb::string_t term) {
                             "-byte token exceeds the limit of ",
                             std::numeric_limits<int32_t>::max(), " bytes"));
   }
-  const auto vlen = bytes_io<uint32_t>::vsize(static_cast<uint32_t>(size));
+  const auto vlen =
+    duckdb::EncodingUtil::LEB128Size(static_cast<uint32_t>(size));
   const auto idx = terms.size();
   terms.resize_and_overwrite(
     idx + vlen + 1 + size + 1, [&](byte_type* p, size_t n) {
@@ -128,23 +131,16 @@ bool WildcardTokenizer::DoFill(duckdb::string_t raw, TokenSink& out) {
   return true;
 }
 
-bool WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
-                                   TokenSink& sink, FillCtx ctx) {
-  return DispatchFill(*this, ctx.layout, ctx.traits,
-                      [&](auto layout_tag, auto ascii_tag) IRS_FORCE_INLINE {
-                        _terms.clear();
-                        bool ascii = true;
-                        for (const auto& term : tokens) {
-                          AppendEncodedTerm(_terms, term);
-                          if constexpr (!ascii_tag()) {
-                            ascii = ascii && utf8_utils::IsAscii(
-                                               term.GetData(), term.GetSize());
-                          }
-                        }
-                        EmitEncoded<layout_tag()>(sink, 0, ascii);
-                        StoreTerms(sink);
-                        return true;
-                      });
+void WildcardTokenizer::FillTokens(std::span<const duckdb::string_t> tokens,
+                                   TokenSink& sink) {
+  _terms.clear();
+  bool ascii = true;
+  for (const auto& term : tokens) {
+    AppendEncodedTerm(_terms, term);
+    ascii = ascii && utf8_utils::IsAscii(term.GetData(), term.GetSize());
+  }
+  EmitEncoded<TokenLayout::Terms>(sink, 0, ascii);
+  StoreTerms(sink);
 }
 
 void WildcardTokenizer::FillRow(const duckdb::UnifiedVectorFormat& values,

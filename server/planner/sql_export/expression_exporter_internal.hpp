@@ -80,7 +80,8 @@ class BoundExpressionSQLExportState {
     substitutions;
 
   explicit BoundExpressionSQLExportState(
-    const BoundExpressionSQLExportContext& context_p);
+    const BoundExpressionSQLExportContext& context_p)
+    : context(context_p) {}
   BoundExpressionSQLExportResult Export(
     const Expression& expression, const LogicalPlanVerificationPath& path);
   BoundExpressionSQLExportResult ExportWindow(
@@ -108,9 +109,30 @@ class BoundExpressionSQLExportState {
   BoundExpressionSQLExportResult ExportWindowFunction(
     const BoundWindowExpression& expression, const FUNCTION& function,
     const LogicalPlanVerificationPath& path);
+  //! Restore result types when binding or optimization changed argument types.
+  template<typename FUNCTION>
   BoundExpressionSQLExportResult RestoreResultType(
+    const FUNCTION& definition, const LogicalType& type,
+    std::unique_ptr<ParsedExpression> result,
+    const LogicalPlanVerificationPath& path) {
+    const auto& defined = definition.GetReturnType();
+    if (defined == type ||
+        (!definition.HasBindCallback() &&
+         defined.id() != LogicalTypeId::SQLNULL) ||
+        type.IsAggregateState() ||
+        !SQLExportHelpers::IsSQLRepresentableType(type)) {
+      return BoundExpressionSQLExportResult::Success(std::move(result));
+    }
+    return CastToResultType(type, std::move(result), path);
+  }
+  BoundExpressionSQLExportResult CastToResultType(
     const LogicalType& type, std::unique_ptr<ParsedExpression> result,
     const LogicalPlanVerificationPath& path);
+  //! The arguments of a call by position and by name, nothing when some of the
+  //! names are missing
+  static std::optional<std::vector<FunctionArgument>> CallArguments(
+    const BoundSimpleFunction& function,
+    std::span<std::unique_ptr<ParsedExpression>> children);
   static bool RequiresConstantConstructor(const LogicalType& type);
   BoundExpressionSQLExportResult CastToConstructedType(
     const LogicalType& type, std::unique_ptr<ParsedExpression> child,
@@ -152,12 +174,6 @@ class BoundExpressionSQLExportState {
   BoundExpressionSQLExportResult ExportOperator(
     const BoundOperatorExpression& expression,
     const LogicalPlanVerificationPath& path);
-  BoundExpressionSQLExportResult CompressedMaterializationFailure(
-    const BoundFunctionExpression& expression,
-    const LogicalPlanVerificationPath& path, std::string message);
-  std::optional<BoundExpressionSQLExportResult>
-  TryExportCompressedMaterialization(const BoundFunctionExpression& expression,
-                                     const LogicalPlanVerificationPath& path);
   BoundExpressionSQLExportResult ExportScalarFunction(
     const BoundFunctionExpression& expression,
     const LogicalPlanVerificationPath& path);
@@ -169,7 +185,9 @@ class BoundExpressionSQLExportState {
     const LogicalPlanVerificationPath& path);
   BoundExpressionSQLExportResult ExportChild(
     const Expression& expression, const LogicalPlanVerificationPath& path,
-    idx_t child_index);
+    idx_t child_index) {
+    return Export(expression, SQLExportHelpers::ChildPath(path, child_index));
+  }
   void ExportChildren(const std::vector<std::unique_ptr<Expression>>& source,
                       const LogicalPlanVerificationPath& path,
                       std::vector<std::unique_ptr<ParsedExpression>>& result,

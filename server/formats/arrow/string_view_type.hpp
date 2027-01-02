@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <bit>
+
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -25,37 +28,24 @@ struct ArrowStringViewConstants {
 };
 
 union arrow_string_view_t {
-  arrow_string_view_t() {}
-
-  //! Constructor for inlined arrow string views
-  arrow_string_view_t(int32_t length, const char* data) {
-    D_ASSERT(length <= ArrowStringViewConstants::MAX_INLINED_BYTES);
-    inlined.length = length;
-    memcpy(inlined.data, data, UnsafeNumericCast<idx_t>(length));
-    if (length < ArrowStringViewConstants::MAX_INLINED_BYTES) {
-      // have to 0 pad
-      uint8_t remaining_bytes = ArrowStringViewConstants::MAX_INLINED_BYTES -
-                                NumericCast<uint8_t>(length);
-
-      memset(&inlined.data[length], '\0', remaining_bytes);
+  //! A short text has the same bytes in a string_t. A long one is in the first
+  //! buffer, at the offset.
+  static arrow_string_view_t Of(const string_t& text, int32_t offset) {
+    static_assert(string_t::INLINE_BYTES ==
+                  ArrowStringViewConstants::MAX_INLINED_BYTES);
+    auto view = std::bit_cast<arrow_string_view_t>(text);
+    if (!text.IsInlined()) {
+      view.ref.buffer_index = 0;
+      view.ref.offset = offset;
     }
-  }
-
-  //! Constructor for non-inlined arrow string views
-  arrow_string_view_t(int32_t length, const char* data, int32_t buffer_idx,
-                      int32_t offset) {
-    D_ASSERT(length > ArrowStringViewConstants::MAX_INLINED_BYTES);
-    ref.length = length;
-    memcpy(ref.prefix, data, ArrowStringViewConstants::PREFIX_BYTES);
-    ref.buffer_index = buffer_idx;
-    ref.offset = offset;
+    return view;
   }
 
   //! Representation of inlined arrow string views
   struct {
     int32_t length;
     char data[ArrowStringViewConstants::MAX_INLINED_BYTES];
-  } inlined;
+  } inlined = {};
 
   //! Representation of non-inlined arrow string views
   struct {

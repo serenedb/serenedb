@@ -45,6 +45,7 @@ void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {
 }
 
 std::string CommonTableExpressionMap::ToString() const {
+  StackDepth::Check();
   if (map.empty()) {
     return {};
   }
@@ -93,9 +94,8 @@ std::string QueryNode::SelectListToString(
 std::string QueryNode::WithResultModifiers(std::string result) const {
   bool ordered = false;
   bool limited = false;
-  for (idx_t modifier_idx = 0; modifier_idx < modifiers.size();
-       modifier_idx++) {
-    auto& modifier = *modifiers[modifier_idx];
+  for (const auto& entry : modifiers) {
+    auto& modifier = *entry;
     if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
       auto& order_modifier = downCast<OrderModifier>(modifier);
       if (ordered || limited) {
@@ -129,39 +129,22 @@ std::string QueryNode::WithResultModifiers(std::string result) const {
   return result;
 }
 
-bool QueryNode::Equals(const QueryNode* other) const {
-  StackDepth::Check();
-  if (!other) {
-    return false;
-  }
-  if (this == other) {
-    return true;
-  }
-  if (other->type != this->type) {
-    return false;
-  }
-
-  if (modifiers.size() != other->modifiers.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < modifiers.size(); i++) {
-    if (!modifiers[i]->Equals(*other->modifiers[i])) {
+bool QueryNode::WritesInWith() const {
+  return absl::c_any_of(cte_map.map, [](const auto& entry) {
+    const auto& body = entry.second->query_node;
+    if (!body) {
       return false;
     }
-  }
-  return absl::c_equal(
-    cte_map.map, other->cte_map.map, [](const auto& left, const auto& right) {
-      return left.first == right.first && left.second->Equals(*right.second);
-    });
-}
-
-void QueryNode::CopyProperties(QueryNode& other) const {
-  for (auto& modifier : modifiers) {
-    other.modifiers.push_back(modifier->Copy());
-  }
-  for (auto& kv : cte_map.map) {
-    other.cte_map.map[kv.first] = kv.second->Copy();
-  }
+    switch (body->type) {
+      case QueryNodeType::INSERT_QUERY_NODE:
+      case QueryNodeType::UPDATE_QUERY_NODE:
+      case QueryNodeType::DELETE_QUERY_NODE:
+      case QueryNodeType::MERGE_QUERY_NODE:
+        return true;
+      default:
+        return false;
+    }
+  });
 }
 
 }  // namespace duckdb

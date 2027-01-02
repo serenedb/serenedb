@@ -24,15 +24,16 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iterator>
 #include <ranges>
 #include <span>
 #include <string_view>
 #include <tuple>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -217,8 +218,7 @@ class StarList final {
           item.binding ? item.binding->GetColumnDisplayNames()[item.position]
                        : item.column);
       }
-      absl::c_sort(names);
-      names.erase(std::unique(names.begin(), names.end()), names.end());
+      irs::containers::SortUnique(names);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
         ERR_MSG(
@@ -227,7 +227,7 @@ class StarList final {
                                        : std::string_view{_star.RelationName()},
           StringUtil::CandidatesMessage(
             StringUtil::TopNJaroWinkler(names, column), "Candidate bindings")),
-        CURSOR_POS(_star.GetQueryLocation().CursorPosition()));
+        CURSOR_POS(_star.GetQueryLocation()));
     };
     if (_excluded.size() != _star.ExcludeList().size()) {
       for (const auto& column : _star.ExcludeList()) {
@@ -354,9 +354,11 @@ auto BindContext::Meant(const QualifiedNameView& table) const {
     SDB_UNREACHABLE();
   };
   const auto any_named = [&](By by) {
-    return absl::c_any_of(bindings_list, [&](const auto& binding) {
+    const auto has_name = [&](const auto& binding) {
       return is_named(*binding, by);
-    });
+    };
+    return absl::c_any_of(bindings_list, has_name) ||
+           absl::c_any_of(row_versions, has_name);
   };
   const auto by = [&] {
     using enum By;
@@ -400,6 +402,9 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
            table.SourceOf(table.GetBindingIndex(*table.NameOf(sought)))
                .column == sought.oid;
   };
+  if (IsWritten(sought)) {
+    return written;
+  }
   optional_ptr<Binding> result;
   for (const auto& binding : bindings_list) {
     if (!binding->NameOf(sought)) {
@@ -432,7 +437,7 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                     ERR_MSG("Ambiguous reference to column name \"",
                             sought.name.GetIdentifierName(), "\"", use),
-                    CURSOR_POS(location.CursorPosition()));
+                    CURSOR_POS(location));
   }
   return result;
 }
@@ -458,19 +463,33 @@ bool BindContext::Knows(const ColumnRefExpression& column) const {
 }
 
 bool BindContext::KnowsTable(const QualifiedNameView& table) const {
-  return absl::c_any_of(bindings_list, [&](const auto& binding) {
+  const auto is_named = [&](const auto& binding) {
     return binding->GetBindingAlias().EndsWith(table) ||
            binding->function.EndsWith(table);
-  });
+  };
+  return absl::c_any_of(bindings_list, is_named) ||
+         absl::c_any_of(row_versions, is_named);
 }
 
 Identifier BindContext::OtherSpelling(const SoughtColumn& sought,
                                       QueryLocation location,
                                       const QualifiedNameView& table) {
+  if (written && table.name.empty()) {
+    if (const auto match = written->OtherSpelling(sought)) {
+      return Identifier{match.name};
+    }
+  }
   Identifier name;
   optional_ptr<UsingColumnSet> set;
   bool is_ambiguous = false;
   const auto is_meant = Meant(table);
+  if (!table.name.empty()) {
+    if (const auto row = irs::FindIf(row_versions, [&](const auto& version) {
+          return is_meant(*version);
+        })) {
+      return Identifier{row->OtherSpelling(sought).name};
+    }
+  }
   for (const auto& binding : bindings_list) {
     if (!table.name.empty() && !is_meant(*binding)) {
       continue;
@@ -516,7 +535,7 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetMatchingBindings(
   std::vector<std::reference_wrapper<Binding>> result;
   for (const auto& binding : bindings_list) {
     if (binding->HasMatchingBinding(column_name)) {
-      result.push_back(*binding);
+      result.emplace_back(*binding);
     }
   }
   return result;
@@ -565,7 +584,7 @@ void BindContext::RemoveUsingBinding(UsingColumnSet& set) {
     }
     entry->second.erase(set);
     if (entry->second.empty()) {
-      using_columns.erase(column.name);
+      using_columns.erase(entry);
     }
   }
   std::erase_if(output,
@@ -635,22 +654,23 @@ void BindContext::ThrowAmbiguous(
             "\" can refer to either:\n", absl::StrJoin(sets, "", list)));
 }
 
-ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
+irs::pg::SqlErrorData BindContext::NotFound(
+  const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
     candidates.push_back(NameLike(table, NameOf(*binding)));
   }
   const auto name = NameLike(table, table);
-  return ErrorData(ExceptionType::BINDER,
-                   absl::StrCat("Referenced table \"", name, "\" not found!",
+  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                        ERR_MSG("Referenced table \"", name, "\" not found!",
                                 StringUtil::CandidatesMessage(
                                   StringUtil::TopNJaroWinkler(candidates, name),
                                   "Candidate tables")));
 }
 
-ErrorData BindContext::NotFound(const QualifiedNameView& table,
-                                const Identifier& column) const {
+irs::pg::SqlErrorData BindContext::NotFound(const QualifiedNameView& table,
+                                            const Identifier& column) const {
   const auto is_meant = Meant(table);
   const auto found = absl::c_find_if(
     bindings_list, [&](const auto& binding) { return is_meant(*binding); });
@@ -676,7 +696,7 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
       }
       if (*tables[i] == *tables[k]) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
+          ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
           ERR_MSG("Ambiguous reference to table \"", written,
                   "\" (duplicate alias \"", written,
                   "\", explicitly alias one of the tables using \"AS "
@@ -698,44 +718,56 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
                           "\" (use: ", names, ")"));
 }
 
-optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
-                                              const SoughtColumn& column) {
-  SDB_ASSERT(!table.name.empty());
-  Binding* result = nullptr;
-  const auto is_meant = Meant(table);
+template<typename Matches>
+BindContext::FoundTable BindContext::FindTable(const Matches& matches) const {
+  if (written && matches(*written)) {
+    return {.table = written};
+  }
+  FoundTable found;
   for (const auto& binding : bindings_list) {
-    if (!is_meant(*binding) || !binding->NameOf(column)) {
+    if (!matches(*binding)) {
       continue;
     }
-    if (result) {
-      ThrowAmbiguous(table);
+    if (found.table) {
+      found.is_only = false;
+      return found;
     }
-    result = binding.get();
+    found.table = binding.get();
   }
-  return result;
+  if (!found.table) {
+    found.table = irs::FindIf(
+      row_versions, [&](const auto& version) { return matches(*version); });
+  }
+  return found;
+}
+
+template<typename Matches>
+optional_ptr<Binding> BindContext::GetOnlyTable(const QualifiedNameView& table,
+                                                const Matches& matches) const {
+  SDB_ASSERT(!table.name.empty());
+  const auto found = FindTable(matches);
+  if (!found.is_only) {
+    ThrowAmbiguous(table);
+  }
+  return found.table;
+}
+
+optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
+                                              const SoughtColumn& column) {
+  const auto is_meant = Meant(table);
+  return GetOnlyTable(table, [&](const Binding& binding) {
+    return is_meant(binding) && binding.NameOf(column);
+  });
 }
 
 optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
-  SDB_ASSERT(!table.name.empty());
-  Binding* result = nullptr;
-  const auto is_meant = Meant(table);
-  for (const auto& binding : bindings_list) {
-    if (!is_meant(*binding)) {
-      continue;
-    }
-    if (result) {
-      ThrowAmbiguous(table);
-    }
-    result = binding.get();
-  }
-  return result;
+  return GetOnlyTable(table, Meant(table));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {
-  const auto binding = absl::c_find_if(
-    bindings_list,
-    [&](const auto& candidate) { return candidate->GetIndex() == index; });
-  return binding == bindings_list.end() ? nullptr : binding->get();
+  return irs::FindIf(bindings_list, [&](const auto& candidate) {
+    return candidate->GetIndex() == index;
+  });
 }
 
 optional_ptr<Binding> BindContext::FindInScopes(
@@ -759,15 +791,11 @@ optional_ptr<Binding> BindContext::FindInScopes(
 NearestTable BindContext::FindNearest(const QualifiedNameView& table) {
   NearestTable nearest;
   FindInScopes([&](BindContext& scope) {
-    optional_ptr<Binding> found;
-    const auto is_meant = scope.Meant(table);
-    for (const auto& binding : scope.bindings_list) {
-      if (is_meant(*binding)) {
-        nearest = {&scope.binder, found ? nullptr : binding.get()};
-        found = binding.get();
-      }
+    const auto found = scope.FindTable(scope.Meant(table));
+    if (found.table) {
+      nearest = {&scope.binder, found.is_only ? found.table : nullptr};
     }
-    return found;
+    return found.table;
   });
   return nearest;
 }
@@ -782,12 +810,10 @@ Identifier BindContext::GetColumnDisplayName(
   const auto& table = parts[parts.size() - 2];
   const auto binding =
     FindInScopes([&](BindContext& scope) -> optional_ptr<Binding> {
-      const auto found =
-        absl::c_find_if(scope.bindings_list, [&](const auto& candidate) {
-          return candidate->GetAlias() == table &&
-                 candidate->HasMatchingBinding(name);
-        });
-      return found == scope.bindings_list.end() ? nullptr : found->get();
+      return irs::FindIf(scope.bindings_list, [&](const auto& candidate) {
+        return candidate->GetAlias() == table &&
+               candidate->HasMatchingBinding(name);
+      });
     });
   SDB_ASSERT(binding);
   return Identifier{binding->NameInTree(binding->GetBindingIndex(name))};
@@ -878,7 +904,7 @@ std::unique_ptr<ColumnRefExpression> BindContext::PositionToColumn(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                     ERR_MSG("Positional reference ", ref.Index(),
                             " out of range (total ", count, " columns)"),
-                    CURSOR_POS(ref.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(ref.GetQueryLocation()));
   }
   return column;
 }
@@ -994,7 +1020,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     if (bindings_list.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("* expression without FROM clause!"),
-                      CURSOR_POS(star.GetQueryLocation().CursorPosition()));
+                      CURSOR_POS(star.GetQueryLocation()));
     }
   };
   if (star.RelationName().empty()) {
@@ -1025,7 +1051,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   }
   if (!binding) {
     require_from();
-    NotFound(relation).Throw();
+    irs::ThrowSqlError(NotFound(relation));
   }
   if (!column.table) {
     add_table(*binding, false);
@@ -1042,7 +1068,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("Cannot extract field from expression \"",
                             star.ToString(), "\" because it is not a struct"),
-                    CURSOR_POS(star.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(star.GetQueryLocation()));
   }
   const QualifiedName no_table;
   for (const auto& [field, _] : StructType::GetChildTypes(type)) {
@@ -1057,26 +1083,14 @@ void BindContext::GetTypesAndNames(
   std::vector<Identifier>& result_names,
   std::vector<LogicalType>& result_types) const {
   for (const auto& binding : bindings_list) {
-    absl::c_copy(binding->GetColumnNames(), std::back_inserter(result_names));
-    absl::c_copy(binding->GetColumnTypes(), std::back_inserter(result_types));
+    result_names.append_range(binding->GetColumnNames());
+    result_types.append_range(binding->GetColumnTypes());
   }
 }
 
 Binding& BindContext::AddBinding(std::unique_ptr<Binding> binding) {
   output.push_back({.table = binding.get()});
   return *bindings_list.emplace_back(std::move(binding));
-}
-
-void BindContext::AddTableFunction(TableIndex index, const Identifier& alias,
-                                   const std::vector<Identifier>& names,
-                                   const std::vector<LogicalType>& types,
-                                   std::vector<ColumnIndex>& bound_column_ids,
-                                   virtual_column_map_t virtual_columns,
-                                   std::vector<column_t> row_id_columns) {
-  AddBinding(std::make_unique<TableBinding>(
-    alias, types, ColumnNames{.bound = names}, index, bound_column_ids,
-    std::nullopt, std::vector<sdb::connector::RelationColumn>{},
-    std::move(virtual_columns), std::move(row_id_columns)));
 }
 
 ColumnNames NamesOf(const BoundStatement& statement) {
@@ -1163,10 +1177,9 @@ optional_ptr<CTEBinding> BindContext::GetCTEBinding(const QualifiedName& name,
     return cte && EndsWithIgnoringCase(cte->GetBindingAlias(), name) ? cte
                                                                      : nullptr;
   }
-  const auto binding = absl::c_find_if(cte_bindings, [&](const auto& cte) {
+  return irs::FindIf(cte_bindings, [&](const auto& cte) {
     return cte->GetBindingAlias().EndsWith(name);
   });
-  return binding == cte_bindings.end() ? nullptr : binding->get();
 }
 
 void BindContext::AddCTEBinding(std::unique_ptr<CTEBinding> binding) {
@@ -1189,14 +1202,46 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
     name, types, ColumnNames{.bound = names}, index, cte_type));
 }
 
+std::unique_ptr<Binding> BindContext::ReplaceByWritten(
+  TableIndex target, std::unique_ptr<Binding> rows) {
+  auto& scanned = *absl::c_find_if(bindings_list, [&](const auto& binding) {
+    return binding->GetIndex() == target;
+  });
+  for (auto& item : output) {
+    if (item.table == scanned.get()) {
+      item.table = rows.get();
+    }
+  }
+  written = rows.get();
+  return std::exchange(scanned, std::move(rows));
+}
+
+void BindContext::AddRowVersion(const Identifier& name,
+                                std::unique_ptr<Binding> row) {
+  row->alias = QualifiedName{name};
+  row_versions.push_back(std::move(row));
+}
+
+void BindContext::KeepOnly(TableIndex index) {
+  const auto is_other = [index](const auto& binding) {
+    return binding->GetIndex() != index;
+  };
+  std::erase_if(output,
+                [&](const OutputItem& item) { return is_other(item.table); });
+  std::erase_if(bindings_list, is_other);
+}
+
 void BindContext::AddContext(BindContext other) {
-  absl::c_move(other.bindings_list, std::back_inserter(bindings_list));
+  if (other.written) {
+    written = other.written;
+  }
+  bindings_list.append_range(std::views::as_rvalue(other.bindings_list));
   output.append_range(other.output);
   for (auto& [column, sets] : other.using_columns) {
     using_columns[column].insert(sets.begin(), sets.end());
   }
   plans.append_range(other.plans);
-  absl::c_move(other.row_marks, std::back_inserter(row_marks));
+  row_marks.append_range(std::views::as_rvalue(other.row_marks));
 }
 
 std::unique_ptr<ParsedExpression> BindContext::NullWithoutRow(
@@ -1242,8 +1287,8 @@ std::unique_ptr<ParsedExpression> BindContext::PresenceOf(
     std::vector<std::unique_ptr<Expression>> values;
     values.push_back(
       std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
-    auto row = std::make_unique<LogicalProjection>(added, std::move(values));
-    row->children.push_back(
+    auto row = std::make_unique<LogicalProjection>(
+      added, std::move(values),
       std::make_unique<LogicalDummyScan>(binder.GenerateTableIndex()));
     *side.plan =
       LogicalCrossProduct::Create(std::move(*side.plan), std::move(row));
@@ -1275,7 +1320,7 @@ void BindContext::RemoveContext(const std::vector<QualifiedName>& aliases) {
     std::vector<std::reference_wrapper<UsingColumnSet>> sets;
     for (const auto& item : output) {
       if (item.merged) {
-        sets.push_back(*item.merged);
+        sets.emplace_back(*item.merged);
       }
     }
     for (UsingColumnSet& set : sets) {

@@ -31,7 +31,7 @@ statement ok
 DELETE FROM huge_t WHERE id % 1000 = 0;
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

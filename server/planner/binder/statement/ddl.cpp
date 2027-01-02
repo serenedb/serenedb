@@ -29,7 +29,6 @@
 #include <span>
 #include <variant>
 
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -54,7 +53,7 @@
 #include "server/planner/operator/set_operation.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -75,24 +74,10 @@ std::string NounOf(ObjectType type) {
 }
 
 int MissingCode(ObjectType type) noexcept {
-  switch (type) {
-    case ObjectType::Table:
-    case ObjectType::View:
-    case ObjectType::Sequence:
-      return ERRCODE_UNDEFINED_TABLE;
-    case ObjectType::Schema:
-      return ERRCODE_UNDEFINED_SCHEMA;
-    case ObjectType::Database:
-      return ERRCODE_UNDEFINED_DATABASE;
-    case ObjectType::Function:
-    case ObjectType::Procedure:
-    case ObjectType::Routine:
-    case ObjectType::Macro:
-    case ObjectType::TableMacro:
-      return ERRCODE_UNDEFINED_FUNCTION;
-    default:
-      return ERRCODE_UNDEFINED_OBJECT;
-  }
+  const bool is_plain = type == ObjectType::Index || type == ObjectType::Server;
+  return is_plain
+           ? ERRCODE_UNDEFINED_OBJECT
+           : sdb::catalog::MissingCodeOf(sdb::catalog::SetOf(KindOf(type)));
 }
 
 std::string ArgumentsOf(const sdb::catalog::Lookup& names,
@@ -217,10 +202,14 @@ FoundTarget FindRelationTarget(Binder& binder, const SoughtTarget& sought) {
     return {.server = remote->server, .path = object.path};
   }
   if (const auto* system = std::get_if<sdb::catalog::SystemRelation>(&*found)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("permission denied: \"", system->object->header.name,
-              "\" is a system catalog"));
+    if (sought.use != AclMode::Select) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+        ERR_MSG("permission denied: \"", system->object->header.name,
+                "\" is a system catalog"));
+    }
+    Require(binder, *system->object, sought.use);
+    return {.object = system->object};
   }
   const auto& local = std::get<sdb::catalog::LocalRelation>(*found);
   if (local.directory) {
@@ -754,6 +743,18 @@ const Object* FindRole(Binder& binder, const RoleSpec& role, bool if_exists) {
                    : &lookup.Get(NameSet::Roles, asked);
 }
 
+std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles,
+                        absl::FunctionRef<void(const Object&)> check) {
+  std::vector<Oid> oids;
+  oids.reserve(roles.size());
+  for (const auto& spec : roles) {
+    const auto& role = *FindRole(binder, spec);
+    check(role);
+    oids.push_back(role.header.oid);
+  }
+  return oids;
+}
+
 std::vector<Oid> GranteesOf(Binder& binder,
                             const std::vector<RoleSpec>& roles) {
   std::vector<Oid> grantees;
@@ -966,9 +967,9 @@ Oid TablespaceFor(Binder& binder, const Identifier& written, Oid database,
   constexpr auto kDefault = static_cast<Oid>(sdb::pg::kPgDefaultTablespace);
   const bool named = !written.empty();
   const QualifiedName qualified{
-    named ? written
-          : Identifier{Settings::Get<"default_tablespace", std::string>(
-              binder.context)}};
+    named
+      ? written
+      : Identifier{Settings::Get<DefaultTablespaceSetting>(binder.context)}};
   if (qualified.empty()) {
     return 0;
   }

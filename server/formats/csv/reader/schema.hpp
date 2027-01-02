@@ -40,7 +40,7 @@ struct CSVSchema {
                   const std::string& file_path);
 
   //! If the schema is empty
-  bool Empty() const;
+  bool Empty() const { return columns.empty(); }
 
   //! Whether this schema was determined on a file without any data
   bool IsEmptyFile() const { return empty; }
@@ -56,7 +56,7 @@ struct CSVSchema {
 
   //! How many rows were read when generating this schema, this is only used for
   //! sniffing during the binder
-  idx_t GetRowsRead() const;
+  idx_t GetRowsRead() const { return rows_read; }
 
   //! Get a vector with names
   std::vector<std::string> GetNames() const;

@@ -19,7 +19,6 @@
 
 namespace duckdb {
 
-class StringReferences;
 struct TupleDataChunkPart;
 
 enum class TupleDataPinProperties : uint8_t {
@@ -50,7 +49,7 @@ class buffer_handle_map_t {
   std::pair<iterator, bool> emplace(const uint32_t& id, BufferHandle&& handle) {
     D_ASSERT(find(id) == end());  // Should have been checked by the caller
     handles.emplace_back(id, std::move(handle));
-    return std::make_pair(--end(), true);
+    return {--end(), true};
   }
 
   iterator erase(const iterator& it) { return handles.erase(it); }
@@ -118,9 +117,6 @@ struct TupleDataChunkState {
   Vector heap_sizes = Vector(LogicalType::UBIGINT);
 
   optional_ptr<absl::Mutex> chunk_lock;
-
-  optional_ptr<StringReferences> string_references;
-  bool refers_to_strings = false;
 
   SelectionVector utility = SelectionVector(STANDARD_VECTOR_SIZE);
 

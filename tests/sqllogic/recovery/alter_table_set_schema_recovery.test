@@ -85,7 +85,7 @@ ALTER FUNCTION mrbeast.six_seven SET SCHEMA feastables;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -180,7 +180,7 @@ FORCE CHECKPOINT;
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

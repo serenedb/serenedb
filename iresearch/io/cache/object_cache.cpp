@@ -27,11 +27,13 @@
 #include <mutex>
 
 #include "iresearch/io/buffer/pool.hpp"
-#include "iresearch/io/buffer/session_memory.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/lru_cache.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace duckdb {
 
@@ -65,16 +67,15 @@ SharedBudget::Failure ObjectCacheEntry::TryReserve() {
 }
 
 class PersistentObjects {
-  struct Entry {
-    std::once_flag once;
-    std::shared_ptr<void> value;
-  };
+  using Entry = irs::Lazy<std::shared_ptr<void>>;
 
  public:
   std::shared_ptr<void> Get(object_cache::KeyView key) {
     const absl::ReaderMutexLock guard(mutex);
     const auto entry = entries.find(key);
-    return entry == entries.end() ? nullptr : entry->second->value;
+    return entry != entries.end() && entry->second->Done()
+             ? entry->second->Value()
+             : nullptr;
   }
 
   std::shared_ptr<void> GetOrCreate(
@@ -88,17 +89,11 @@ class PersistentObjects {
       }
     }
     if (!entry) {
+      auto created = std::make_shared<Entry>();
       const absl::MutexLock guard(mutex);
-      entry =
-        entries.try_emplace(object_cache::Key{key}, std::make_shared<Entry>())
-          .first->second;
+      entry = entries.try_emplace(key, std::move(created)).first->second;
     }
-    std::call_once(entry->once, [&] {
-      auto value = create();
-      const absl::MutexLock guard(mutex);
-      entry->value = std::move(value);
-    });
-    return entry->value;
+    return entry->Get(create);
   }
 
   void Clear() {
@@ -110,7 +105,7 @@ class PersistentObjects {
  private:
   absl::Mutex mutex;
   irs::containers::FlatHashMap<object_cache::Key, std::shared_ptr<Entry>,
-                               object_cache::KeyHash, object_cache::KeyEqual>
+                               object_cache::KeyHash>
     entries ABSL_GUARDED_BY(mutex);
 };
 
@@ -119,42 +114,29 @@ class ObjectCache final {
   using Key = object_cache::Key;
   using KeyView = object_cache::KeyView;
 
-  PersistentObjects* Persistent() {
-    std::call_once(init,
-                   [&] { persistent = std::make_unique<PersistentObjects>(); });
-    return closed ? nullptr : persistent.get();
-  }
+  PersistentObjects* Persistent() { return closed ? nullptr : &persistent; }
 
   std::shared_ptr<ObjectCacheEntry> Get(KeyView key);
   void Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
            const GlobalObjectCache::Handle& self);
   void Delete(KeyView key);
   size_t GetEntryCount() const;
-  idx_t Bytes(CacheRank rank) const noexcept {
-    return bytes_per_rank[std::to_underlying(rank)].load(
-      std::memory_order_relaxed);
-  }
-  idx_t LastingBytes() const noexcept {
-    return Bytes(CacheRank::Object) + Bytes(CacheRank::DecodedData);
-  }
   idx_t Occupancy() const noexcept {
-    return LastingBytes() + Bytes(CacheRank::DerivedData);
+    return occupancy.load(std::memory_order_relaxed);
   }
   void Clear();
   bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t& freed,
-             size_t keep = 0, CacheRank down_to = CacheRank::Object);
+             size_t keep = 0, bool only_decoded = false);
 
  private:
   using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
 
-  void UpdateBytes();
+  void Resize(idx_t bytes);
 
   mutable absl::Mutex mutex;
-  std::once_flag init;
-  std::unique_ptr<PersistentObjects> persistent;
+  PersistentObjects persistent;
   Lru lru;
-  std::array<std::atomic<idx_t>, magic_enum::enum_count<CacheRank>()>
-    bytes_per_rank{};
+  std::atomic<idx_t> occupancy{0};
   idx_t evicting ABSL_GUARDED_BY(mutex) = 0;
   std::atomic<bool> closed{false};
 };
@@ -174,7 +156,6 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     return;
   }
   const auto bytes = value->GetEstimatedCacheMemory();
-  const auto rank = value->Rank();
   auto& cache = GlobalObjectCache::Get();
   auto& pool = BufferPool::Get();
   if (!bytes || bytes > cache.GetMaxMemory() ||
@@ -194,10 +175,8 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     };
     const auto reserved = [&] {
       try {
-        return !(rank == CacheRank::DerivedData
-                   ? charge()
-                   : pool.Reclaim(charge, self, rank == CacheRank::Object));
-      } catch (const OutOfMemoryException&) {
+        return !pool.Reclaim(charge, self);
+      } catch (const irs::InsufficientResources&) {
         return false;
       }
     }();
@@ -206,20 +185,20 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
       return;
     }
     scope->reclaimed = true;
-    auto pending = Lru::Prepare(std::move(key), std::move(value), bytes, rank);
+    auto pending = Lru::Prepare(std::move(key), std::move(value), bytes);
     SDB_PARK_ONCE_ON_FAILURE("object_cache_before_insert");
     const absl::MutexLock lock(mutex);
     if (closed) {
       return;
     }
-    lru.Put(pending);
-    UpdateBytes();
+    const auto replaced = lru.Put(pending);
+    Resize(Occupancy() - replaced + bytes);
   }
   cache.Evict(bytes <= cache.GetMaxMemory() ? this : nullptr, std::nullopt);
 }
 
 bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
-                        idx_t& freed, size_t keep, CacheRank down_to) {
+                        idx_t& freed, size_t keep, bool only_decoded) {
   Lru::Entries removed;
   std::unique_lock<absl::Mutex> lock(mutex, std::defer_lock);
   if (wait) {
@@ -230,12 +209,15 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
   D_ASSERT(!target_bytes || *target_bytes > freed);
   const auto bytes =
     target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
-  if (const auto evicted = lru.EvictOldest(
-        bytes, removed, keep, static_cast<bool>(target_bytes), down_to)) {
+  const auto skip = [&](const std::shared_ptr<ObjectCacheEntry>& value) {
+    return (target_bytes && value.use_count() > 1) ||
+           (only_decoded && !value->IsDecodedData());
+  };
+  if (const auto evicted = lru.EvictOldest(bytes, removed, keep, skip)) {
     BufferPool::EvictionProgress::Scope scope(
       BufferPool::Get().GetCacheProgress());
     scope.reclaimed = true;
-    UpdateBytes();
+    Resize(Occupancy() - evicted);
     freed += evicted;
     mutex.AssertHeld();
     ++evicting;
@@ -252,15 +234,14 @@ void ObjectCache::Delete(KeyView key) {
   std::optional<BufferPool::EvictionProgress::Scope> scope;
   Lru::Entries removed;
   const absl::MutexLock lock(mutex);
-  if (lru.Delete(key, removed)) {
+  if (const auto bytes = lru.Delete(key, removed)) {
     scope.emplace(BufferPool::Get().GetCacheProgress()).reclaimed = true;
-    UpdateBytes();
+    Resize(Occupancy() - bytes);
   }
 }
 
 void ObjectCache::Clear() {
   closed = true;
-  std::call_once(init, [] {});
   std::optional<BufferPool::EvictionProgress::Scope> scope;
   Lru::Entries removed;
   {
@@ -271,11 +252,9 @@ void ObjectCache::Clear() {
     if (!removed.empty()) {
       scope.emplace(BufferPool::Get().GetCacheProgress()).reclaimed = true;
     }
-    UpdateBytes();
+    Resize(0);
   }
-  if (persistent) {
-    persistent->Clear();
-  }
+  persistent.Clear();
 }
 
 size_t ObjectCache::GetEntryCount() const {
@@ -283,16 +262,13 @@ size_t ObjectCache::GetEntryCount() const {
   return lru.Size();
 }
 
-void ObjectCache::UpdateBytes() {
-  auto& cache = GlobalObjectCache::Get();
-  for (const auto rank : magic_enum::enum_values<CacheRank>()) {
-    const auto now = lru.Weight(rank);
-    if (const auto old = bytes_per_rank[std::to_underlying(rank)].exchange(
-          now, std::memory_order_relaxed);
-        old != now) {
-      (rank == CacheRank::Object ? cache.object_memory : cache.decoded_memory)
-        .fetch_add(now - old);
-    }
+void ObjectCache::Resize(idx_t bytes) {
+  auto& total = GlobalObjectCache::Get().current_memory;
+  const auto old = occupancy.exchange(bytes, std::memory_order_relaxed);
+  if (bytes > old) {
+    total.fetch_add(bytes - old);
+  } else if (bytes < old) {
+    total.fetch_sub(old - bytes);
   }
 }
 
@@ -342,7 +318,8 @@ std::shared_ptr<void> GlobalObjectCache::GetOrCreatePersistent(
   absl::FunctionRef<std::shared_ptr<void>()> create) {
   auto* objects = target.cache->Persistent();
   if (!objects) {
-    throw ConnectionException("Cannot create objects in a closed database");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                    ERR_MSG("Cannot create objects in a closed database"));
   }
   return objects->GetOrCreate(key, create);
 }
@@ -370,39 +347,11 @@ bool GlobalObjectCache::CanAdmit(const Handle& target, idx_t bytes,
                                  bool scan) const {
   const auto limit = GetMaxMemory();
   const auto room = scan ? limit / 2 : limit;
-  return bytes && bytes <= room && target &&
-         target.cache->LastingBytes() <= room - bytes;
-}
-
-idx_t GlobalObjectCache::ShareOfMemory() const {
-  return std::min(GetMaxMemory(),
-                  BufferPool::Get().GetMaxMemory() / MEMORY_LIMIT_DIVISOR);
-}
-
-bool GlobalObjectCache::HasRoom(const idx_t bytes) const {
-  return GetCurrentMemory() + bytes <= ShareOfMemory();
-}
-
-void GlobalObjectCache::Hold(idx_t& holders, const idx_t bytes,
-                             SessionMemory& session) {
-  if (std::atomic_ref(holders).fetch_add(1, std::memory_order_relaxed) == 0) {
-    held_memory.fetch_add(bytes, std::memory_order_relaxed);
-  }
-  session.held_dictionaries.fetch_add(bytes, std::memory_order_relaxed);
-}
-
-void GlobalObjectCache::Release(idx_t& holders, const idx_t bytes,
-                                SessionMemory& session) {
-  if (std::atomic_ref(holders).fetch_sub(1, std::memory_order_relaxed) == 1) {
-    held_memory.fetch_sub(bytes, std::memory_order_relaxed);
-  }
-  session.held_dictionaries.fetch_sub(bytes, std::memory_order_relaxed);
-}
-
-bool GlobalObjectCache::HoldsTooMuch(const SessionMemory& session) const {
-  return held_memory.load(std::memory_order_relaxed) > ShareOfMemory() ||
-         session.held_dictionaries.load(std::memory_order_relaxed) >
-           session.budget.Limit() / MEMORY_LIMIT_DIVISOR;
+  const auto is_short =
+    target.budget && target.budget->decoded_data_left.load(
+                       std::memory_order_relaxed) != SharedBudget::kNotShort;
+  return bytes && bytes <= room && target && !is_short &&
+         target.cache->Occupancy() <= room - bytes;
 }
 
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {
@@ -417,18 +366,6 @@ void GlobalObjectCache::SetMaxMemory(std::optional<idx_t> bytes) {
   } else {
     SetAutomaticMaxMemory(BufferPool::Get().GetMaxMemory());
   }
-}
-
-void GlobalObjectCache::SetMaxMemory(idx_t bytes) {
-  UpdateMaxMemory(bytes, LimitMode::Explicit);
-}
-
-void GlobalObjectCache::SetAutomaticMaxMemory(idx_t maximum_memory) {
-  UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Automatic);
-}
-
-void GlobalObjectCache::FollowMemoryLimit(idx_t maximum_memory) {
-  UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Follow);
 }
 
 void GlobalObjectCache::UpdateMaxMemory(idx_t bytes, LimitMode mode) {
@@ -457,20 +394,31 @@ idx_t GlobalObjectCache::EvictToReduceMemory(idx_t target_bytes,
   return Evict(requester.cache.get(), target_bytes);
 }
 
-idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
-                                          const Handle& requester) {
-  const auto decoded = decoded_memory.load();
-  const auto kept = keep_bytes + held_memory.load(std::memory_order_relaxed);
-  if (decoded <= kept) {
+idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes,
+                                          const Handle& target,
+                                          SharedBudget& payer) {
+  if (payer.Estimate() <= GetMaxMemory()) {
     return 0;
   }
-  return Evict(requester.cache.get(), std::min(target_bytes, decoded - kept),
-               CacheRank::DecodedData);
+  const auto occupancy = static_cast<int64_t>(target.cache->Occupancy());
+  auto& left = payer.decoded_data_left;
+  auto now = SharedBudget::kNotShort;
+  if (left.compare_exchange_strong(now, occupancy, std::memory_order_relaxed)) {
+    now = occupancy;
+  }
+  if (now <= 0) {
+    return 0;
+  }
+  const auto wanted = std::min(target_bytes, static_cast<idx_t>(now));
+  idx_t freed = 0;
+  target.cache->Evict(wanted, true, freed, 0, true);
+  left.fetch_sub(freed < wanted ? now : static_cast<int64_t>(freed),
+                 std::memory_order_relaxed);
+  return freed;
 }
 
 idx_t GlobalObjectCache::Evict(ObjectCache* requester,
-                               std::optional<idx_t> target_bytes,
-                               CacheRank down_to) {
+                               std::optional<idx_t> target_bytes) {
   idx_t freed = 0;
   const auto needed = [&] {
     return target_bytes ? freed < *target_bytes : Excess() != 0;
@@ -481,7 +429,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
   }
   absl::InlinedVector<ObjectCache*, 4> retry;
   if (requester && target_bytes &&
-      !requester->Evict(target_bytes, false, freed, 0, down_to)) {
+      !requester->Evict(target_bytes, false, freed)) {
     retry.push_back(requester);
   }
   if (!needed()) {
@@ -498,12 +446,6 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     candidates = snapshot;
     start = next++;
   }
-  for (const auto& cache : *candidates) {
-    if (needed() && cache->Bytes(CacheRank::DerivedData) != 0) {
-      cache->Evict(target_bytes, !target_bytes, freed, 0,
-                   CacheRank::DerivedData);
-    }
-  }
   if (!target_bytes) {
     const auto fullest =
       absl::c_max_element(*candidates, [](const auto& lhs, const auto& rhs) {
@@ -516,7 +458,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     if (!target_bytes) {
       cache->Evict(target_bytes, true, freed, cache == requester ? 1 : 0);
     } else if (cache != requester &&
-               !cache->Evict(target_bytes, false, freed, 0, down_to)) {
+               !cache->Evict(target_bytes, false, freed)) {
       retry.push_back(cache);
     }
   }
@@ -524,7 +466,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     if (!needed()) {
       break;
     }
-    cache->Evict(target_bytes, true, freed, 0, down_to);
+    cache->Evict(target_bytes, true, freed);
   }
   return freed;
 }

@@ -1,997 +1,1039 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/variant/json_writer.hpp"
+#include "iresearch/types/cast/variant/leaves.hpp"
+#include "iresearch/types/cast/variant/text_writer.hpp"
+#include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
-#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/map.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/variant.hpp"
 
 namespace duckdb {
 namespace {
 
-struct FromVariantConversionData {
- public:
-  FromVariantConversionData(RecursiveUnifiedVectorFormat& variant_format,
-                            optional_ptr<ClientContext> client)
-    : variant(variant_format), client(client), json_writer(client) {}
+struct FromVariantCastData final : BoundCastData {
+  explicit FromVariantCastData(optional_ptr<ClientContext> client)
+    : client{client} {}
 
-  std::optional<Value> TryCastAs(const Value& value,
-                                 const LogicalType& target_type) {
-    if (client) {
-      return value.TryCastAs(*client, target_type);
-    }
-    return value.DefaultTryCastAs(target_type);
+  std::unique_ptr<BoundCastData> Copy() const final {
+    return std::make_unique<FromVariantCastData>(client);
   }
 
- public:
-  //! The input Variant column
-  UnifiedVariantVectorData variant;
-  //! The optional client to use for casting
-  optional_ptr<ClientContext> client;
-  //! If unsuccessful - the error of the conversion
-  std::string error;
-  VariantJSONWriter json_writer;
-};
-
-struct EmptyConversionPayloadFromVariant {};
-
-//! string data
-struct StringConversionPayload {
- public:
-  explicit StringConversionPayload(Vector& vec) : vec(vec) {}
-
- public:
-  //! The string vector that needs to own the non-inlined data
-  Vector& vec;
-};
-
-//! decimal
-struct DecimalConversionPayloadFromVariant {
- public:
-  DecimalConversionPayloadFromVariant(idx_t width, idx_t scale)
-    : width(width), scale(scale) {}
-
- public:
-  idx_t width;
-  idx_t scale;
-};
-
-struct ToVariantCastData : public BoundCastData {
- public:
-  explicit ToVariantCastData(optional_ptr<ClientContext> client)
-    : client(client) {}
-
-  std::unique_ptr<BoundCastData> Copy() const override {
-    return std::make_unique<ToVariantCastData>(client);
-  }
-
- public:
   optional_ptr<ClientContext> client;
 };
 
-}  // namespace
+struct OtherValues {
+  struct Run {
+    uint32_t group;
+    uint32_t index;
+    uint32_t position;
+    uint32_t count;
+  };
 
-//===--------------------------------------------------------------------===//
-// VARIANT -> ANY
-//===--------------------------------------------------------------------===//
-
-static bool FinalizeErrorMessage(FromVariantConversionData& conversion_data,
-                                 Vector& result, CastParameters& parameters) {
-  auto conversion_error = absl::StrCat(conversion_data.error, " to '",
-                                       result.GetType().ToString(), "'");
-  if (parameters.error_message) {
-    *parameters.error_message = std::move(conversion_error);
-    return false;
-  }
-  throw ConversionException(conversion_error);
-}
-
-//! ------- Primitive Conversion Methods -------
-
-//! bool
-struct VariantBooleanConversion {
-  using type = bool;
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, bool& ret,
-                      const EmptyConversionPayloadFromVariant& payload,
-                      std::string& error) {
-    if (type_id != VariantLogicalType::BOOL_FALSE &&
-        type_id != VariantLogicalType::BOOL_TRUE) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
+  IRS_FORCE_INLINE void Add(VariantLeaves::Place place, uint32_t position,
+                            uint32_t count = 1) {
+    if (!runs.empty()) {
+      auto& last = runs.back();
+      if (last.group == place.group && last.index + last.count == place.index &&
+          last.position + last.count == position) {
+        last.count += count;
+        return;
       }
-      return false;
     }
-    ret = type_id == VariantLogicalType::BOOL_TRUE;
-    return true;
+    runs.push_back({place.group, place.index, position, count});
   }
+
+  VariantLeaves leaves;
+  std::vector<Run> runs;
+  std::optional<VariantTextWriter> texts;
 };
 
-//! any direct conversion (int8, date_t, dtime_t, timestamp, etc..)
-template<typename T, VariantLogicalType TYPE_ID>
-struct VariantDirectConversion {
-  using type = T;
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, T& ret,
-                      const EmptyConversionPayloadFromVariant& payload,
-                      std::string& error) {
-    if (type_id != TYPE_ID) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    ret = Load<T>(value + byte_offset);
-    return true;
-  }
+template<typename Node>
+class InRegisters {
+ public:
+  explicit InRegisters(const Node&) {}
 
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, T& ret,
-                      const StringConversionPayload& payload,
-                      std::string& error) {
-    if (type_id != TYPE_ID) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    ret = StringVector::CopyBlob(
-      payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
-    return true;
-  }
+  const auto& Load(const auto& node) const { return node; }
+  const auto& Store(const auto& node) const { return node; }
 };
 
-//! decimal
-template<typename T>
-struct VariantDecimalConversion {
-  using type = T;
-  static constexpr VariantLogicalType TYPE_ID = VariantLogicalType::DECIMAL;
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, T& ret,
-                      const DecimalConversionPayloadFromVariant& payload,
-                      std::string& error) {
-    if (type_id != TYPE_ID) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    const auto decimal = VariantUtils::DecodeDecimalData(value + byte_offset);
-    if (decimal.width != payload.width || decimal.scale != payload.scale) {
-      error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", decimal.width,
-                           ", ", decimal.scale, "))");
-      return false;
-    }
-    ret = Load<T>(decimal.value_ptr);
-    return true;
+template<>
+class InRegisters<PlainVariantNode> {
+ public:
+  explicit InRegisters(PlainVariantNode any)
+    : _source{any.Variants()}, _variants{_source} {}
+
+  IRS_FORCE_INLINE auto Load(const auto& node) const {
+    return node.In(_variants);
   }
+  IRS_FORCE_INLINE auto Store(const auto& node) const {
+    return node.In(_source);
+  }
+
+ private:
+  const UnifiedVariantVectorData& _source;
+  const UnifiedVariantVectorData _variants;
 };
 
-template<typename OP, typename T = typename OP::type, typename PAYLOAD_CLASS>
-static bool CastVariantToPrimitive(FromVariantConversionData& conversion_data,
-                                   Vector& result, const SelectionVector& sel,
-                                   idx_t offset, idx_t count, optional_idx row,
-                                   PAYLOAD_CLASS payload) {
-  auto& variant = conversion_data.variant;
-
-  auto& target_type = result.GetType();
-  auto result_data = FlatVector::GetDataMutable<T>(result);
-  auto& result_validity = FlatVector::ValidityMutable(result);
-
-  bool all_valid = true;
-  for (idx_t i = 0; i < count; i++) {
-    auto row_index = row.IsValid() ? row.GetIndex() : i;
-
-    if (!variant.RowIsValid(row_index)) {
-      result_validity.SetInvalid(offset + i);
-      continue;
-    }
-    if (!result_validity.RowIsValid(offset + i)) {
-      continue;
-    }
-
-    auto type_id = variant.GetTypeId(row_index, sel[i]);
-    auto byte_offset = variant.GetByteOffset(row_index, sel[i]);
-    auto value_blob_data =
-      const_data_ptr_cast(variant.GetData(row_index).GetData());
-    bool converted = false;
-    if (type_id != VariantLogicalType::OBJECT &&
-        type_id != VariantLogicalType::ARRAY) {
-      if (OP::Convert(type_id, byte_offset, value_blob_data,
-                      result_data[i + offset], payload,
-                      conversion_data.error)) {
-        converted = true;
+void CollectTexts(const Vector& vector, std::vector<const Vector*>& texts) {
+  switch (vector.GetType().InternalType()) {
+    case PhysicalType::VARCHAR:
+      texts.push_back(&vector);
+      break;
+    case PhysicalType::LIST:
+      CollectTexts(ListVector::GetChild(vector), texts);
+      break;
+    case PhysicalType::STRUCT:
+      for (const auto& child : StructVector::GetEntries(vector)) {
+        CollectTexts(child, texts);
       }
-    }
-    if (!converted) {
-      auto value = VariantUtils::ConvertVariantToValue(conversion_data.variant,
-                                                       row_index, sel[i]);
-      auto cast_value = conversion_data.TryCastAs(value, target_type);
-      if (!cast_value) {
-        conversion_data.error =
-          absl::StrCat("Can't convert VARIANT(", magic_enum::enum_name(type_id),
-                       ") value '", value.ToString(), "'");
-        cast_value = Value(target_type);
-        all_valid = false;
-      }
-      result.SetValue(i + offset, *cast_value);
-    }
+      break;
+    default:
+      break;
   }
-  return all_valid;
 }
 
-static bool FindValues(UnifiedVariantVectorData& variant, idx_t row_index,
-                       SelectionVector& sel,
-                       const VariantNestedData& nested_data_entry) {
-  for (idx_t child_idx = 0; child_idx < nested_data_entry.child_count;
-       child_idx++) {
-    auto value_id = variant.GetValuesIndex(
-      row_index, nested_data_entry.children_idx + child_idx);
-    sel[child_idx] = value_id;
-  }
-  return true;
-}
-
-static bool CastVariant(FromVariantConversionData& conversion_data,
-                        Vector& result, const SelectionVector& sel,
-                        idx_t offset, idx_t count, optional_idx row);
-
-static bool ConvertVariantToList(FromVariantConversionData& conversion_data,
-                                 Vector& result, const SelectionVector& sel,
-                                 idx_t offset, idx_t count, optional_idx row) {
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  const std::span child_data(owned_child_data.get(), count);
-
-  //! Initialize the validity with that of the result (in case some rows are
-  //! already set to invalid, we need to respect that)
-  auto& result_validity = FlatVector::ValidityMutable(result);
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
-
-  const auto collection_result = VariantUtils::CollectNestedData(
-    conversion_data.variant, VariantLogicalType::ARRAY, sel, count, row, offset,
-    child_data, validity);
-  if (!collection_result.success) {
-    conversion_data.error =
-      absl::StrCat("Expected to find VARIANT(ARRAY), found VARIANT(",
-                   magic_enum::enum_name(collection_result.wrong_type),
-                   ") instead, can't convert");
-    return false;
-  }
-  idx_t total_children = 0;
-  idx_t max_children = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto& child_data_entry = child_data[i];
-    if (!validity.RowIsValid(i)) {
-      continue;
-    }
-    if (child_data_entry.child_count > max_children) {
-      max_children = child_data_entry.child_count;
-    }
-    total_children += child_data_entry.child_count;
-  }
-
-  SelectionVector new_sel;
-  new_sel.Initialize(max_children);
-  idx_t total_offset = 0;
-  if (offset) {
-    total_offset += ListVector::GetListSize(result);
-  }
-
-  ListVector::Reserve(result, total_offset + total_children);
-  auto& child = ListVector::GetChildMutable(result);
-  auto result_data = FlatVector::Writer<list_entry_t>(result, count, offset);
-  for (idx_t i = 0; i < count; i++) {
-    auto row_index = row.IsValid() ? row.GetIndex() : i;
-    auto& child_data_entry = child_data[i];
-
-    if (!validity.RowIsValid(i)) {
-      result_data.WriteNull();
-      continue;
-    }
-
-    list_entry_t entry;
-    entry.offset = total_offset;
-    entry.length = child_data_entry.child_count;
-    result_data.WriteValue(entry);
-    total_offset += entry.length;
-
-    FindValues(conversion_data.variant, row_index, new_sel, child_data_entry);
-    if (!CastVariant(conversion_data, child, new_sel, entry.offset,
-                     child_data_entry.child_count, row_index)) {
-      // a TRY_CAST reports the failure by returning false rather than throwing,
-      // so the writer has to be told it is deliberately short of count before
-      // it goes out of scope
-      result_data.Truncate();
-      return false;
-    }
-  }
-  ListVector::SetListSize(result, total_offset);
-  return true;
-}
-
-static bool ConvertVariantToArray(FromVariantConversionData& conversion_data,
-                                  Vector& result, const SelectionVector& sel,
-                                  idx_t offset, idx_t count, optional_idx row) {
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  const std::span child_data(owned_child_data.get(), count);
-
-  //! Initialize the validity with that of the result (in case some rows are
-  //! already set to invalid, we need to respect that)
-  auto& result_validity = FlatVector::ValidityMutable(result);
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
-
-  auto collection_result = VariantUtils::CollectNestedData(
-    conversion_data.variant, VariantLogicalType::ARRAY, sel, count, row, offset,
-    child_data, validity);
-  if (!collection_result.success) {
-    conversion_data.error =
-      absl::StrCat("Expected to find VARIANT(ARRAY), found VARIANT(",
-                   magic_enum::enum_name(collection_result.wrong_type),
-                   ") instead, can't convert");
-    return false;
-  }
-
-  const auto array_size = ArrayType::GetSize(result.GetType());
-  for (idx_t i = 0; i < count; i++) {
-    auto& child_data_entry = child_data[i];
-    if (!validity.RowIsValid(i)) {
-      continue;
-    }
-    if (child_data_entry.child_count != array_size) {
-      conversion_data.error =
-        absl::StrCat("Array size '", array_size, "' was expected, found '",
-                     child_data_entry.child_count, "', can't convert VARIANT");
-      return false;
-    }
-  }
-
-  SelectionVector new_sel;
-  new_sel.Initialize(array_size);
-
-  auto& child = ArrayVector::GetChildMutable(result);
-  idx_t total_offset = offset * array_size;
-  for (idx_t i = 0; i < count; i++) {
-    auto row_index = row.IsValid() ? row.GetIndex() : i;
-    auto& child_data_entry = child_data[i];
-
-    if (!validity.RowIsValid(i)) {
-      FlatVector::SetNull(result, offset + i, true);
-      total_offset += array_size;
-      continue;
-    }
-
-    FindValues(conversion_data.variant, row_index, new_sel, child_data_entry);
-    if (!CastVariant(conversion_data, child, new_sel, total_offset, array_size,
-                     row_index)) {
-      return false;
-    }
-    total_offset += array_size;
-  }
-  return true;
-}
-
-static bool ConvertVariantToStruct(FromVariantConversionData& conversion_data,
-                                   Vector& result, const SelectionVector& sel,
-                                   idx_t offset, idx_t count,
-                                   optional_idx row) {
-  auto& target_type = result.GetType();
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span child_data(owned_child_data.get(), count);
-
-  //! Initialize the validity with that of the result (in case some rows are
-  //! already set to invalid, we need to respect that)
-  auto& result_validity = FlatVector::ValidityMutable(result);
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
-
-  auto collection_result = VariantUtils::CollectNestedData(
-    conversion_data.variant, VariantLogicalType::OBJECT, sel, count, row,
-    offset, child_data, validity);
-  if (!collection_result.success) {
-    conversion_data.error =
-      absl::StrCat("Expected to find VARIANT(OBJECT), found VARIANT(",
-                   magic_enum::enum_name(collection_result.wrong_type),
-                   ") instead, can't convert");
-    return false;
-  }
-
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      FlatVector::SetNull(result, offset + i, true);
-    }
-  }
-
-  auto& children = StructVector::GetEntries(result);
-  auto& child_types = StructType::GetChildTypes(target_type);
-
-  SelectionVector child_values_sel;
-  child_values_sel.Initialize(count);
-
-  auto row_sel = SelectionVector::Incremental(0ULL, count);
-  if (row.IsValid()) {
-    auto row_index = row.GetIndex();
-    for (idx_t i = 0; i < count; i++) {
-      row_sel[i] = static_cast<uint32_t>(row_index);
-    }
-  }
-
-  for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-    auto& child_name = child_types[child_idx].first;
-
-    //! Then find the relevant child of the OBJECTs we're converting
-    //! FIXME: there is nothing preventing an OBJECT from containing the same
-    //! key twice I believe ?
-    VariantPathComponent component;
-    component.key = child_name.GetIdentifierName();
-    component.lookup_mode = VariantChildLookupMode::BY_KEY;
-    ValidityMask lookup_validity(count);
-    VariantUtils::FindChildValues(conversion_data.variant, component, row_sel,
-                                  child_values_sel, lookup_validity, child_data,
-                                  validity, count);
-    if (lookup_validity.CanHaveNull()) {
-      optional_idx nested_index;
-      for (idx_t i = 0; i < count; i++) {
-        if (!lookup_validity.RowIsValid(i)) {
-          nested_index = i;
-          break;
-        }
-      }
-      D_ASSERT(nested_index.IsValid());
-      auto row_index = row.IsValid() ? row.GetIndex() : nested_index.GetIndex();
-      auto object_keys =
-        VariantUtils::GetObjectKeys(conversion_data.variant, row_index,
-                                    child_data[nested_index.GetIndex()]);
-      absl::c_sort(object_keys);
-      conversion_data.error =
-        absl::StrCat("VARIANT(OBJECT(", absl::StrJoin(object_keys, ","),
-                     ")) is missing key '", component.key, "'");
-      return false;
-    }
-    //! Now cast all the values we found to the target type
-    auto& child = children[child_idx];
-    if (!CastVariant(conversion_data, child, child_values_sel, offset, count,
-                     row)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-//! A TUPLE is read from a variant ARRAY - each element is read positionally
-//! into the matching tuple child
-static bool ConvertVariantToTuple(FromVariantConversionData& conversion_data,
-                                  Vector& result, const SelectionVector& sel,
-                                  idx_t offset, idx_t count, optional_idx row) {
-  auto& target_type = result.GetType();
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span child_data(owned_child_data.get(), count);
-
-  auto& result_validity = FlatVector::ValidityMutable(result);
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!result_validity.RowIsValid(offset + i)) {
-      validity.SetInvalid(i);
-    }
-  }
-
-  auto collection_result = VariantUtils::CollectNestedData(
-    conversion_data.variant, VariantLogicalType::ARRAY, sel, count, row, offset,
-    child_data, validity);
-  if (!collection_result.success) {
-    conversion_data.error =
-      absl::StrCat("Expected to find VARIANT(ARRAY), found VARIANT(",
-                   magic_enum::enum_name(collection_result.wrong_type),
-                   ") instead, can't convert");
-    return false;
-  }
-
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      FlatVector::SetNull(result, offset + i, true);
-    }
-  }
-
-  auto& children = StructVector::GetEntries(result);
-  auto& child_types = StructType::GetChildTypes(target_type);
-
-  SelectionVector child_values_sel;
-  child_values_sel.Initialize(count);
-
-  auto row_sel = SelectionVector::Incremental(0ULL, count);
-  if (row.IsValid()) {
-    auto row_index = row.GetIndex();
-    for (idx_t i = 0; i < count; i++) {
-      row_sel[i] = static_cast<uint32_t>(row_index);
-    }
-  }
-
-  for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-    //! Find the relevant element of the ARRAYs we're converting by position
-    VariantPathComponent component(NumericCast<uint32_t>(child_idx));
-    ValidityMask lookup_validity(count);
-    VariantUtils::FindChildValues(conversion_data.variant, component, row_sel,
-                                  child_values_sel, lookup_validity, child_data,
-                                  validity, count);
-    if (lookup_validity.CanHaveNull()) {
-      conversion_data.error =
-        absl::StrCat("VARIANT(ARRAY) is missing element at index ", child_idx,
-                     ", can't convert to TUPLE");
-      return false;
-    }
-    //! Now cast all the values we found to the target type
-    auto& child = children[child_idx];
-    if (!CastVariant(conversion_data, child, child_values_sel, offset, count,
-                     row)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-static bool CastVariantToJSON(FromVariantConversionData& conversion_data,
-                              Vector& result, const SelectionVector& sel,
-                              idx_t offset, idx_t count, optional_idx row) {
-  auto& error = conversion_data.error;
-
-  auto& variant = conversion_data.variant;
-  auto result_data = FlatVector::Writer<string_t>(result, count, offset);
-  for (idx_t i = 0; i < count; i++) {
-    const auto row_index = row.IsValid() ? row.GetIndex() : i;
-    if (!variant.RowIsValid(row_index)) {
-      // a SQL NULL row stays a SQL NULL - rendering it as the JSON token `null`
-      // would make it indistinguishable from a JSON null actually stored in the
-      // variant
-      result_data.WriteNull();
-      continue;
-    }
-    const auto serialized = conversion_data.json_writer.Write(
-      variant, row_index, sel[i], result_data.GetHeap(), error);
-    if (!serialized) {
-      // same as the list path: a TRY_CAST returns false instead of throwing, so
-      // the writer must be told it is deliberately short of count
-      result_data.Truncate();
-      return false;
-    }
-
-    result_data.WriteStringRef(*serialized);
-  }
-
-  return true;
-}
-
-//! * @param conversion_data The constant data relevant at all rows of the
-//! conversion
-//! * @param result The typed Vector to populate in this call
-//! * @param sel The selection of value indices to cast
-//! * @param offset The offset into the result where to write the converted
-//! values
-//! * @param count The amount of values we're converting
-//! * @param row The row of the Variant to pull data from, if 'IsValid()' is
-//! true
-static bool CastVariant(FromVariantConversionData& conversion_data,
-                        Vector& result, const SelectionVector& sel,
-                        idx_t offset, idx_t count, optional_idx row) {
-  auto& target_type = result.GetType();
-  auto& error = conversion_data.error;
-
-  if (target_type.IsNested()) {
-    switch (target_type.id()) {
-      case LogicalTypeId::STRUCT: {
-        if (ConvertVariantToStruct(conversion_data, result, sel, offset, count,
-                                   row)) {
-          return true;
-        }
-        break;
-      }
-      case LogicalTypeId::TUPLE: {
-        if (ConvertVariantToTuple(conversion_data, result, sel, offset, count,
-                                  row)) {
-          return true;
-        }
-        break;
-      }
-      case LogicalTypeId::ARRAY:
-        if (ConvertVariantToArray(conversion_data, result, sel, offset, count,
-                                  row)) {
-          return true;
-        }
-        break;
+std::string DescribeValue(const LogicalType& type, VariantLogicalType found,
+                          std::string_view text) {
+  const auto expected = [&] {
+    switch (type.id()) {
+      case LogicalTypeId::STRUCT:
+        return VariantLogicalType::OBJECT;
       case LogicalTypeId::LIST:
-      case LogicalTypeId::MAP: {
-        if (ConvertVariantToList(conversion_data, result, sel, offset, count,
-                                 row)) {
-          return true;
-        }
-        break;
-      }
-      case LogicalTypeId::UNION: {
-        error = "Can't convert VARIANT";
-        for (idx_t i = 0; i < count; i++) {
-          FlatVector::SetNull(result, offset + i, true);
-        }
-        return false;
-      }
-      default: {
-        error = absl::StrCat("Nested type: '", target_type.ToString(),
-                             "' not handled, can't convert VARIANT");
-        for (idx_t i = 0; i < count; i++) {
-          FlatVector::SetNull(result, offset + i, true);
-        }
-        return false;
-      }
-    };
-
-    // Fallback: try to convert to Value and then cast
-    // This may throw bind-time exceptions for incompatible type combinations
-    // In those cases, we should fail gracefully
-    bool all_valid = true;
-    for (idx_t i = 0; i < count; i++) {
-      auto row_index = row.IsValid() ? row.GetIndex() : i;
-
-      //! Get the index into 'values'
-      uint32_t value_index = sel[i];
-      auto value = VariantUtils::ConvertVariantToValue(conversion_data.variant,
-                                                       row_index, value_index);
-      try {
-        auto cast_value = conversion_data.TryCastAs(value, target_type);
-        if (!cast_value) {
-          cast_value = Value(target_type);
-          all_valid = false;
-        }
-        result.SetValue(i + offset, *cast_value);
-      } catch (const BinderException&) {
-        // Bind-time exceptions (e.g., incompatible struct layouts) should be
-        // treated as conversion failures Set the value to NULL and mark as
-        // failed
-        FlatVector::SetNull(result, offset + i, true);
-        all_valid = false;
-      }
+      case LogicalTypeId::MAP:
+      case LogicalTypeId::ARRAY:
+      case LogicalTypeId::TUPLE:
+        return VariantLogicalType::ARRAY;
+      default:
+        return found;
     }
-    return all_valid;
-  } else {
-    EmptyConversionPayloadFromVariant empty_payload;
-    switch (target_type.id()) {
+  }();
+  if (expected != found) {
+    return absl::StrCat("Expected to find VARIANT(",
+                        magic_enum::enum_name(expected), "), found VARIANT(",
+                        magic_enum::enum_name(found),
+                        ") instead, can't convert");
+  }
+  return absl::StrCat("Can't convert VARIANT(", magic_enum::enum_name(found),
+                      ") value '", text, "'");
+}
+
+template<typename Node>
+class FromVariantCast {
+ public:
+  struct Item {
+    Node node;
+    uint32_t position;
+  };
+  using Items = std::span<const Item>;
+
+  FromVariantCast(const Vector& variants, const LogicalType& target,
+                  optional_ptr<ClientContext> client,
+                  CastParameters& parameters)
+    : _target{target},
+      _client{client},
+      _parameters{parameters},
+      _json_writer{client} {
+    if (variants.GetVectorType() == VectorType::SHREDDED_VECTOR) {
+      _texts.push_back(
+        &VariantVector::GetData(ShreddedVector::GetUnshreddedVector(variants)));
+      CollectTexts(ShreddedVector::GetShreddedVector(variants), _texts);
+    } else {
+      _texts.push_back(&VariantVector::GetData(variants));
+    }
+  }
+
+  void Convert(Vector& result, idx_t count, Items items,
+               ValidityMask& converted) {
+    const auto& type = result.GetType();
+    if (type.IsJSONType()) {
+      return ConvertToJson(result, items, converted);
+    }
+    const auto read_as = [&]<typename T>(auto&& read) IRS_FORCE_INLINE {
+      ConvertValues<T>(result, items, converted, read);
+    };
+    switch (type.id()) {
+      case LogicalTypeId::STRUCT:
+        return ConvertToStruct(result, count, items, converted);
+      case LogicalTypeId::TUPLE:
+        return ConvertToTuple(result, count, items, converted);
+      case LogicalTypeId::LIST:
+      case LogicalTypeId::MAP:
+      case LogicalTypeId::ARRAY:
+        return ConvertToList(result, count, items, converted);
+      case LogicalTypeId::VARIANT:
+        return ConvertToVariant(result, count, items);
       case LogicalTypeId::BOOLEAN:
-        return CastVariantToPrimitive<VariantBooleanConversion>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TINYINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int8_t, VariantLogicalType::INT8>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::SMALLINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int16_t, VariantLogicalType::INT16>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::INTEGER:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int32_t, VariantLogicalType::INT32>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::BIGINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int64_t, VariantLogicalType::INT64>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::HUGEINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<hugeint_t, VariantLogicalType::INT128>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UTINYINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint8_t, VariantLogicalType::UINT8>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::USMALLINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint16_t, VariantLogicalType::UINT16>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UINTEGER:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint32_t, VariantLogicalType::UINT32>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UBIGINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint64_t, VariantLogicalType::UINT64>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UHUGEINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uhugeint_t, VariantLogicalType::UINT128>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::FLOAT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<float, VariantLogicalType::FLOAT>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::DOUBLE:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<double, VariantLogicalType::DOUBLE>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::DATE:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<date_t, VariantLogicalType::DATE>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_t, VariantLogicalType::TIMESTAMP_MICROS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_MS:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_ms_t, VariantLogicalType::TIMESTAMP_MILIS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_SEC:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_sec_t, VariantLogicalType::TIMESTAMP_SEC>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_NS:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_ns_t, VariantLogicalType::TIMESTAMP_NANOS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::BLOB: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::BLOB>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::GEOMETRY: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::GEOMETRY>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::VARCHAR: {
-        if (target_type.IsJSONType()) {
-          return CastVariantToJSON(conversion_data, result, sel, offset, count,
-                                   row);
-        }
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::VARCHAR>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::INTERVAL:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<interval_t, VariantLogicalType::INTERVAL>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
+        return read_as.template operator()<bool>(
+          [](const Node&, const Node&, VariantLogicalType type_id, bool& value)
+            IRS_FORCE_INLINE {
+              value = type_id == VariantLogicalType::BOOL_TRUE;
+              return value || type_id == VariantLogicalType::BOOL_FALSE;
+            });
       case LogicalTypeId::DECIMAL: {
-        auto physical_type = target_type.InternalType();
         uint8_t width;
         uint8_t scale;
-        target_type.GetDecimalProperties(width, scale);
-        DecimalConversionPayloadFromVariant decimal_payload(width, scale);
-
-        switch (physical_type) {
-          case PhysicalType::INT16:
-            return CastVariantToPrimitive<VariantDecimalConversion<int16_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          case PhysicalType::INT32:
-            return CastVariantToPrimitive<VariantDecimalConversion<int32_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          case PhysicalType::INT64:
-            return CastVariantToPrimitive<VariantDecimalConversion<int64_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          case PhysicalType::INT128:
-            return CastVariantToPrimitive<VariantDecimalConversion<hugeint_t>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          default:
-            throw NotImplementedException(
-              "Can't convert VARIANT to DECIMAL value of physical type: %s",
-              magic_enum::enum_name(physical_type));
-        };
-      }
-      case LogicalTypeId::TIME:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<dtime_t, VariantLogicalType::TIME_MICROS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIME_NS:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<dtime_ns_t, VariantLogicalType::TIME_NANOS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIME_TZ:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          dtime_tz_t, VariantLogicalType::TIME_MICROS_TZ>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_TZ:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_tz_t, VariantLogicalType::TIMESTAMP_MICROS_TZ>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_TZ_NS:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_tz_ns_t, VariantLogicalType::TIMESTAMP_NANOS_TZ>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UUID:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<hugeint_t, VariantLogicalType::UUID>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::BIT: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::BITSTRING>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::BIGNUM: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::BIGNUM>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
+        type.GetDecimalProperties(width, scale);
+        return irs::Resolve<DecimalTypes>(
+          type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+            read_as.template operator()<T>([&](const Node&, const Node& stored,
+                                               VariantLogicalType type_id,
+                                               T& value) IRS_FORCE_INLINE {
+              if (type_id != VariantLogicalType::DECIMAL) {
+                return false;
+              }
+              const auto decimal = stored.GetDecimal();
+              if (decimal.width != width || decimal.scale != scale) {
+                return false;
+              }
+              value = decimal.template GetValue<T>();
+              return true;
+            });
+          });
       }
       default:
-        error = "Can't convert VARIANT";
-        for (idx_t i = 0; i < count; i++) {
-          FlatVector::SetNull(result, offset + i, true);
+        return irs::ResolveOr<FixedVariantTypes::Join<TextVariantTypes>>(
+          VariantTypes::FromSQL(type.id()),
+          [&]<typename T, VariantLogicalType TypeId> IRS_FORCE_INLINE {
+            read_as.template operator()<T>(
+              [](const Node& node, const Node& stored,
+                 VariantLogicalType type_id, T& value) IRS_FORCE_INLINE {
+                if (type_id != TypeId) {
+                  return false;
+                }
+                if constexpr (std::is_same_v<T, string_t>) {
+                  value = stored.GetString();
+                } else {
+                  value = node.template GetData<T>();
+                }
+                return true;
+              });
+          },
+          [&] {
+            OtherValues others;
+            for (const auto& item : items) {
+              AddOther(result, item, item.node.GetTypeId(), others, converted);
+            }
+            ConvertOthers(result, others, converted);
+          });
+    }
+  }
+
+  Vector ConvertColumn(Vector& values, const LogicalType& type, idx_t count,
+                       ValidityMask& converted) {
+    auto [result, all_converted] =
+      VariantLeaves::CastTo(values, count, type, _client);
+    if (!all_converted) {
+      const auto valid = values.Validity();
+      const auto& result_valid = FlatVector::Validity(result);
+      for (idx_t row = 0; row < count; ++row) {
+        if (!result_valid.RowIsValid(row) && valid.IsValid(row)) {
+          FailValue(result, row, converted, values.GetValue(row));
         }
+      }
+    }
+    return std::move(result);
+  }
+
+  template<typename Reason>
+  void Fail(Vector& result, idx_t position, ValidityMask& converted,
+            Reason&& reason) {
+    if (!_has_failed) {
+      _has_failed = true;
+      auto error = absl::StrCat(reason(), " to '", _target.ToString(), "'");
+      if (!_parameters.error_message) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(error));
+      }
+      *_parameters.error_message = std::move(error);
+    }
+    FailWithPart(result, position, converted);
+  }
+
+ private:
+  static constexpr idx_t kNone = DConstants::INVALID_INDEX;
+
+  struct ObjectRow {
+    typename Node::Object object;
+    uint32_t position;
+  };
+
+  struct ArrayRow {
+    typename Node::Array array;
+    idx_t first;
+    uint32_t position;
+  };
+
+  template<typename T, typename Read>
+  void ConvertValues(Vector& result, Items items, ValidityMask& converted,
+                     Read&& read) {
+    if (items.empty()) {
+      return;
+    }
+    auto* const data = FlatVector::GetDataMutable<T>(result);
+    const InRegisters<Node> local{items[0].node};
+    OtherValues others;
+    idx_t longest = 0;
+    for (const auto& item : items) {
+      const auto& node = local.Load(item.node);
+      const auto type_id = node.GetTypeId();
+      auto& value = data[item.position];
+      if (!read(node, item.node, type_id, value)) {
+        AddOther(result, item, type_id, others, converted);
+      } else if constexpr (std::is_same_v<T, string_t>) {
+        longest = std::max<idx_t>(longest, value.GetSize());
+      }
+    }
+    if (longest > string_t::INLINE_LENGTH) {
+      for (const auto* texts : _texts) {
+        StringVector::AddHeapReference(result, *texts);
+      }
+    }
+    ConvertOthers(result, others, converted);
+  }
+
+  void ConvertToJson(Vector& result, Items items, ValidityMask& converted) {
+    auto* const data = FlatVector::GetDataMutable<string_t>(result);
+    auto& heap = StringVector::GetStringHeap(result);
+    std::string error;
+    for (const auto& [node, position] : items) {
+      if (const auto json =
+            _json_writer.Write(VariantNode{node}, heap, error)) {
+        data[position] = *json;
+      } else {
+        Fail(result, position, converted, [&] { return error; });
+      }
+    }
+  }
+
+  void ConvertToVariant(Vector& result, idx_t count, Items items) {
+    struct Source {
+      bool Emit(idx_t row, VariantBuilder& builder) {
+        if (items.empty() || items.front().position != row) {
+          return true;
+        }
+        const auto& node = items.front().node;
+        items = items.subspan(1);
+        if (node.GetTypeId() == VariantLogicalType::VARIANT_NULL) {
+          return true;
+        }
+        emitter.Emit(node, builder);
         return false;
+      }
+
+      Items items;
+      VariantEmitter<Node> emitter;
+    } source{items};
+    BuildVariant(source, count, result);
+  }
+
+  void ConvertToStruct(Vector& result, idx_t count, Items items,
+                       ValidityMask& converted) {
+    auto& children = StructVector::GetEntries(result);
+    if (items.empty()) {
+      for (auto& child : children) {
+        Convert(child, count, items, converted);
+      }
+      return;
+    }
+    const InRegisters<Node> local{items[0].node};
+    OtherValues others;
+    irs::ScratchVector<ObjectRow> objects(items.size());
+    auto* last_row = objects.data();
+    for (const auto& item : items) {
+      const auto& node = local.Load(item.node);
+      const auto type_id = node.GetTypeId();
+      if (type_id == VariantLogicalType::OBJECT) [[likely]] {
+        *last_row++ = {local.Store(typename Node::Object{node}), item.position};
+      } else {
+        AddOther(result, item, type_id, others, converted);
+      }
+    }
+    const std::span<const ObjectRow> rows{objects.data(), last_row};
+
+    const auto& fields = StructType::GetChildTypes(result.GetType());
+    std::vector<string_t> names;
+    names.reserve(fields.size());
+    for (const auto& [name, _] : fields) {
+      names.emplace_back(name.GetIdentifierName());
+    }
+    irs::ScratchVector<Item> values(rows.size());
+    std::vector<size_t> missing;
+    for (size_t field = 0; field < names.size(); ++field) {
+      const auto name = names[field];
+      auto* end = values.data();
+      idx_t found = 0;
+      for (const auto& row : rows) {
+        const auto& object = local.Load(row.object);
+        if (found >= object.size() || object.Key(found) != name ||
+            object.IsMissing(found)) [[unlikely]] {
+          const auto other = FindField(row.object, names, field);
+          if (other == kNone) {
+            FlatVector::SetNull(children[field], row.position, true);
+            missing.resize(rows.size());
+            ++missing[&row - rows.data()];
+            continue;
+          }
+          found = other;
+        }
+        *end++ = {local.Store(object.Value(found)), row.position};
+      }
+      Convert(children[field], count, {values.data(), end}, converted);
+    }
+    for (size_t row = 0; row < missing.size(); ++row) {
+      if (missing[row] == names.size()) {
+        Fail(result, rows[row].position, converted,
+             [&] { return DescribeMissing(rows[row].object, names[0]); });
+      }
+    }
+    ConvertOthers(result, others, converted);
+    FailWithFields(result, items, converted);
+  }
+
+  IRS_NO_INLINE static idx_t FindField(const typename Node::Object& object,
+                                       std::span<const string_t> names,
+                                       size_t field) {
+    const auto name = names[field];
+    const auto size = object.size();
+    for (idx_t position = 0; position < size; ++position) {
+      if (object.Key(position) == name && !object.IsMissing(position)) {
+        return position;
+      }
+    }
+    idx_t other = 0;
+    while (other < size &&
+           !absl::EqualsIgnoreCase(object.Key(other).AsView(), name.AsView())) {
+      ++other;
+    }
+    if (other == size) {
+      return kNone;
+    }
+    std::vector<string_t> keys;
+    std::vector<idx_t> positions;
+    keys.reserve(size);
+    positions.reserve(size);
+    for (idx_t position = 0; position < size; ++position) {
+      if (!object.IsMissing(position)) {
+        keys.push_back(object.Key(position));
+        positions.push_back(position);
+      }
+    }
+    const auto views = [](std::span<const string_t> texts) {
+      std::vector<std::string_view> views;
+      views.reserve(texts.size());
+      for (const auto& text : texts) {
+        views.push_back(text.AsView());
+      }
+      return views;
+    };
+    const auto fields = MatchNames(views(keys), views(names));
+    const auto match = absl::c_find(fields, field);
+    return match == fields.end() ? kNone : positions[match - fields.begin()];
+  }
+
+  void ConvertToTuple(Vector& result, idx_t count, Items items,
+                      ValidityMask& converted) {
+    auto& children = StructVector::GetEntries(result);
+    const auto size = children.size();
+    OtherValues others;
+    std::vector<Node> values;
+    std::vector<uint32_t> positions;
+    values.reserve(items.size() * size);
+    positions.reserve(items.size());
+    for (const auto& item : items) {
+      const auto type_id = item.node.GetTypeId();
+      if (type_id == VariantLogicalType::ARRAY) {
+        const typename Node::Array array{item.node};
+        if (array.size() < size) {
+          Fail(result, item.position, converted, [&] {
+            return absl::StrCat("VARIANT(ARRAY) is missing element at index ",
+                                array.size(), ", can't convert to TUPLE");
+          });
+          continue;
+        }
+        for (idx_t i = 0; i < size; ++i) {
+          values.push_back(array[i]);
+        }
+      } else if (type_id == VariantLogicalType::OBJECT) {
+        const typename Node::Object object{item.node};
+        const auto keys = _key_sorter.Sort(object, 0);
+        if (keys.size() != size) {
+          FailOther(result, item, type_id, converted);
+          continue;
+        }
+        for (const auto& key : keys) {
+          values.push_back(object.Value(key.position));
+        }
+      } else {
+        AddOther(result, item, type_id, others, converted);
+        continue;
+      }
+      positions.push_back(item.position);
+    }
+    irs::ScratchVector<Item> fields(positions.size());
+    for (size_t field = 0; field < size; ++field) {
+      for (size_t row = 0; row < positions.size(); ++row) {
+        fields[row] = {values[row * size + field], positions[row]};
+      }
+      Convert(children[field], count, fields, converted);
+    }
+    ConvertOthers(result, others, converted);
+    FailWithFields(result, items, converted);
+  }
+
+  void ConvertToList(Vector& result, idx_t count, Items items,
+                     ValidityMask& converted) {
+    const auto& type = result.GetType();
+    const bool is_array = type.id() == LogicalTypeId::ARRAY;
+    const bool is_map = type.id() == LogicalTypeId::MAP;
+    const auto array_size = is_array ? ArrayType::GetSize(type) : 0;
+    OtherValues others;
+    irs::ScratchVector<ArrayRow> rows(items.size());
+    auto* last_row = rows.data();
+    std::vector<Item> objects;
+    idx_t element_count = 0;
+    for (const auto& item : items) {
+      const auto type_id = item.node.GetTypeId();
+      if (is_map && type_id == VariantLogicalType::OBJECT) {
+        objects.push_back(item);
+        continue;
+      }
+      if (type_id != VariantLogicalType::ARRAY) {
+        AddOther(result, item, type_id, others, converted);
+        continue;
+      }
+      const typename Node::Array array{item.node};
+      if (is_array && array.size() != array_size) {
+        Fail(result, item.position, converted, [&] {
+          return absl::StrCat("Array size '", array_size,
+                              "' was expected, found '", array.size(),
+                              "', can't convert VARIANT");
+        });
+        continue;
+      }
+      const auto first = is_array ? item.position * array_size : element_count;
+      *last_row++ = {array, first, item.position};
+      element_count += array.size();
+    }
+    const std::span<const ArrayRow> arrays{rows.data(), last_row};
+
+    if (is_array) {
+      ConvertElements(ArrayVector::GetChildMutable(result), count * array_size,
+                      arrays, result, converted);
+      ConvertOthers(result, others, converted);
+      return;
+    }
+    auto* const lists = FlatVector::GetDataMutable<list_entry_t>(result);
+    std::fill_n(lists, count, list_entry_t{});
+    if (objects.empty() || !arrays.empty()) {
+      for (const auto& row : arrays) {
+        lists[row.position] = {row.first, row.array.size()};
+      }
+      ListVector::Reserve(result, element_count);
+      ConvertElements(ListVector::GetChildMutable(result), element_count,
+                      arrays, result, converted);
+      ListVector::SetListSize(result, element_count);
+      if (is_map) {
+        CheckKeys(result, count, arrays, converted);
+      }
+      if (!objects.empty()) {
+        ConvertObjectsApart(result, objects, converted);
+      }
+    } else {
+      ConvertObjects(result, count, objects, converted);
+    }
+    ConvertOthers(result, others, converted);
+  }
+
+  void ConvertElements(Vector& elements, idx_t count,
+                       std::span<const ArrayRow> rows, Vector& result,
+                       ValidityMask& converted) {
+    const auto& type = elements.GetType();
+    const auto type_id = VariantTypes::FromSQL(type.id());
+    const bool is_single = !type.IsNested() && !type.IsJSONType();
+    OtherValues others;
+    irs::ScratchVector<Item> items;
+    size_t item_count = 0;
+    for (const auto& [array, first, _] : rows) {
+      const auto size = array.size();
+      if (size == 0) {
+        continue;
+      }
+      VariantFixedValues fixed;
+      if (is_single && VariantTypes::FixedSize(array[0].GetTypeId()) != 0) {
+        fixed = array.GetFixedValues();
+      }
+      if (!fixed.data) {
+        if (items.empty()) {
+          items.resize(count);
+        }
+        auto* const values = items.data() + item_count;
+        for (idx_t i = 0; i < size; ++i) {
+          values[i] = {array[i], static_cast<uint32_t>(first + i)};
+        }
+        item_count += size;
+      } else if (fixed.type_id == type_id) {
+        memcpy(FlatVector::GetDataMutable(elements) + first * fixed.value_size,
+               fixed.data, size * fixed.value_size);
+      } else {
+        others.Add(others.leaves.Add(fixed, size), static_cast<uint32_t>(first),
+                   static_cast<uint32_t>(size));
+      }
+    }
+    ValidityMask converted_elements{count};
+    Convert(elements, count, {items.data(), item_count}, converted_elements);
+    ConvertOthers(elements, others, converted_elements);
+    if (converted_elements.CanHaveNull()) {
+      for (const auto& [array, first, position] : rows) {
+        if (!converted_elements.CheckAllValid(first + array.size(), first)) {
+          FailWithPart(result, position, converted);
+        }
+      }
     }
   }
-}
 
-static bool TryFromShreddedCast(Vector& variant_vec, Vector& result) {
-  if (variant_vec.GetVectorType() != VectorType::SHREDDED_VECTOR) {
-    // input vector is not shredded
-    return false;
-  }
-  // check if we are fully shredded on this type
-  if (result.GetType().IsNested()) {
-    // shredded casts for nested types not yet supported
-    return false;
-  }
-  auto& shredded_vec = ShreddedVector::GetShreddedVector(variant_vec);
-  if (shredded_vec.GetType() == result.GetType()) {
-    // direct type match: variant vector is fully shredded on this primitive
-    // type
-    result.Reference(shredded_vec);
-    return true;
-  }
-  // check if this is a {typed_value ..., untyped_value ...} struct with an
-  // empty (constant NULL) untyped_value
-  if (ShreddedVector::IsFullyShredded(variant_vec) &&
-      shredded_vec.GetType().id() == LogicalTypeId::STRUCT) {
-    // it is! check if the type of the typed_value entry matches
-    auto& shredded_entries = StructVector::GetEntries(shredded_vec);
-    auto& typed_value = shredded_entries[VariantStats::TYPED_VALUE_INDEX];
-    if (typed_value.GetType() == result.GetType()) {
-      // the typed_value matches - directly reference it
-      result.Reference(typed_value);
-      return true;
+  void ConvertObjects(Vector& result, idx_t count, Items objects,
+                      ValidityMask& converted) {
+    auto* const lists = FlatVector::GetDataMutable<list_entry_t>(result);
+    std::vector<string_t> names;
+    std::vector<Item> values;
+    for (const auto& [node, position] : objects) {
+      const typename Node::Object object{node};
+      const auto fields = _key_sorter.Sort(object, 0);
+      lists[position] = {names.size(), fields.size()};
+      for (const auto& field : fields) {
+        values.push_back(
+          {object.Value(field.position), static_cast<uint32_t>(names.size())});
+        names.push_back(field.key);
+      }
+    }
+    const auto size = names.size();
+    if (size == 0) {
+      return;
+    }
+    ListVector::Reserve(result, size);
+    auto& keys = MapVector::GetKeys(result);
+    Vector texts{LogicalType::VARCHAR, data_ptr_cast(names.data()), size};
+    ValidityMask converted_elements{size};
+    VectorOperations::Copy(
+      ConvertColumn(texts, keys.GetType(), size, converted_elements), keys,
+      size, 0, 0);
+    Convert(MapVector::GetValues(result), size, values, converted_elements);
+    ListVector::SetListSize(result, size);
+    if (converted_elements.CanHaveNull()) {
+      for (const auto& object : objects) {
+        const auto [first, length] = lists[object.position];
+        if (!converted_elements.CheckAllValid(first + length, first)) {
+          FailWithPart(result, object.position, converted);
+        }
+      }
+    }
+    if (keys.GetType().id() != LogicalTypeId::VARCHAR) {
+      CheckKeys(result, count, objects, converted);
     }
   }
-  return false;
+
+  void ConvertObjectsApart(Vector& result, std::span<Item> objects,
+                           ValidityMask& converted) {
+    std::vector<uint32_t> positions;
+    positions.reserve(objects.size());
+    for (auto& object : objects) {
+      positions.push_back(object.position);
+      object.position = static_cast<uint32_t>(positions.size() - 1);
+    }
+    Vector maps{result.GetType(), objects.size()};
+    ValidityMask converted_maps{objects.size()};
+    Convert(maps, objects.size(), objects, converted_maps);
+    for (size_t i = 0; i < positions.size(); ++i) {
+      if (converted_maps.RowIsValid(i)) {
+        VectorOperations::Copy(maps, result, i + 1, i, positions[i]);
+      } else {
+        FailWithPart(result, positions[i], converted);
+      }
+    }
+  }
+
+  template<typename Rows>
+  void CheckKeys(Vector& result, idx_t count, const Rows& rows,
+                 ValidityMask& converted) {
+    FlatVector::SetSize(result, count_t{count});
+    const auto& validity = FlatVector::Validity(result);
+    MapValidityChecker checker{result, MapVector::GetKeys(result)};
+    for (const auto& row : rows) {
+      if (!validity.RowIsValid(row.position)) {
+        continue;
+      }
+      const auto reason = checker.CheckRow(row.position);
+      if (reason != MapInvalidReason::VALID) {
+        Fail(result, row.position, converted, [&] {
+          return reason == MapInvalidReason::DUPLICATE_KEY
+                   ? "Map keys must be unique, can't convert VARIANT"
+                   : "Map keys can not be NULL, can't convert VARIANT";
+        });
+      }
+    }
+  }
+
+  void AddOther(Vector& result, const Item& item, VariantLogicalType type_id,
+                OtherValues& others, ValidityMask& converted) {
+    switch (type_id) {
+      case VariantLogicalType::VARIANT_NULL:
+        FlatVector::SetNull(result, item.position, true);
+        break;
+      case VariantLogicalType::OBJECT:
+      case VariantLogicalType::ARRAY:
+        if (result.GetType().id() == LogicalTypeId::VARCHAR) {
+          if (!others.texts) {
+            others.texts.emplace(others.leaves);
+          }
+          others.texts->Add(item.position, VariantNode{item.node});
+        } else if (result.GetType().id() != LogicalTypeId::UNION ||
+                   !ConvertToUnion(result, item)) {
+          FailOther(result, item, type_id, converted);
+        }
+        break;
+      default:
+        others.Add(others.leaves.Add(item.node, type_id), item.position);
+        break;
+    }
+  }
+
+  bool ConvertToUnion(Vector& result, const Item& item) {
+    Vector variant{LogicalType::VARIANT(), 1};
+    const Item root{item.node, 0};
+    ConvertToVariant(variant, 1, {&root, 1});
+    RecursiveUnifiedVectorFormat format;
+    Vector::RecursiveToUnifiedFormat(variant, format);
+    const UnifiedVariantVectorData data{format};
+    Vector value{VariantUtils::ConvertVariantToValue({data, 0, 0}), count_t{1}};
+    const auto [member, is_converted] =
+      VariantLeaves::CastTo(value, 1, result.GetType(), _client);
+    if (is_converted) {
+      VectorOperations::Copy(member, result, 1, 0, item.position);
+    }
+    return is_converted;
+  }
+
+  void ConvertOthers(Vector& result, OtherValues& others,
+                     ValidityMask& converted) {
+    const auto& leaves = others.leaves;
+    std::vector<VariantLeaves::Cast> casts;
+    casts.reserve(leaves.size());
+    bool has_null = false;
+    for (size_t group = 0; group < leaves.size(); ++group) {
+      auto values = leaves.Values(group);
+      const auto count = values.size();
+      const auto& cast = casts.emplace_back(
+        VariantLeaves::CastTo(values, count, result.GetType(), _client));
+      has_null |= FlatVector::Validity(cast.result).CanHaveNull();
+    }
+    if (others.texts) {
+      std::vector<const string_t*> texts;
+      texts.reserve(casts.size());
+      for (const auto& cast : casts) {
+        texts.push_back(FlatVector::GetData<string_t>(cast.result));
+      }
+      others.texts->Write(texts, result);
+    }
+    if (others.runs.empty()) {
+      return;
+    }
+    irs::ResolveOr<PrimitiveTypes>(
+      result.GetType().InternalType(),
+      [&]<typename T> {
+        std::vector<const T*> sources;
+        sources.reserve(casts.size());
+        for (const auto& cast : casts) {
+          sources.push_back(FlatVector::GetData<T>(cast.result));
+          if constexpr (std::is_same_v<T, string_t>) {
+            StringVector::AddHeapReference(result, cast.result);
+          }
+        }
+        auto* const data = FlatVector::GetDataMutable<T>(result);
+        for (const auto& run : others.runs) {
+          std::copy_n(sources[run.group] + run.index, run.count,
+                      data + run.position);
+        }
+      },
+      [&] {
+        for (const auto& run : others.runs) {
+          VectorOperations::Copy(casts[run.group].result, result,
+                                 run.index + run.count, run.index,
+                                 run.position);
+        }
+      });
+    if (!has_null) {
+      return;
+    }
+    for (const auto& run : others.runs) {
+      const auto& cast = casts[run.group];
+      const auto& validity = FlatVector::Validity(cast.result);
+      for (uint32_t i = 0; i < run.count; ++i) {
+        if (validity.RowIsValid(run.index + i)) {
+          continue;
+        }
+        if (cast.all_converted) {
+          FlatVector::SetNull(result, run.position + i, true);
+        } else {
+          FailValue(result, run.position + i, converted,
+                    leaves.Values(run.group).GetValue(run.index + i));
+        }
+      }
+    }
+  }
+
+  static void FailWithPart(Vector& result, idx_t position,
+                           ValidityMask& converted) {
+    FlatVector::SetNull(result, position, true);
+    converted.SetInvalid(position);
+  }
+
+  static void FailWithFields(Vector& result, Items items,
+                             ValidityMask& converted) {
+    if (converted.CannotHaveNull()) {
+      return;
+    }
+    for (const auto& item : items) {
+      if (!converted.RowIsValid(item.position)) {
+        FlatVector::SetNull(result, item.position, true);
+      }
+    }
+  }
+
+  void FailValue(Vector& result, idx_t position, ValidityMask& converted,
+                 const Value& value) {
+    Fail(result, position, converted, [&] {
+      const auto& type = value.type();
+      const auto found =
+        type.id() == LogicalTypeId::BOOLEAN && !BooleanValue::Get(value)
+          ? VariantLogicalType::BOOL_FALSE
+          : VariantTypes::FromSQL(type.id());
+      return DescribeValue(result.GetType(), found, value.ToString());
+    });
+  }
+
+  void FailOther(Vector& result, const Item& item, VariantLogicalType type_id,
+                 ValidityMask& converted) {
+    Fail(result, item.position, converted, [&] {
+      Vector text{LogicalType::VARCHAR, 1};
+      const Item root{item.node, 0};
+      ValidityMask is_text{1};
+      Convert(text, 1, {&root, 1}, is_text);
+      return DescribeValue(result.GetType(), type_id,
+                           text.GetValue(0).ToString());
+    });
+  }
+
+  static std::string DescribeMissing(const typename Node::Object& object,
+                                     const string_t& name) {
+    std::vector<std::string> keys;
+    keys.reserve(object.size());
+    for (idx_t position = 0; position < object.size(); ++position) {
+      if (!object.IsMissing(position)) {
+        keys.emplace_back(object.Key(position).AsView());
+      }
+    }
+    absl::c_sort(keys);
+    return absl::StrCat("VARIANT(OBJECT(", absl::StrJoin(keys, ","),
+                        ")) is missing key '", name.AsView(), "'");
+  }
+
+  const LogicalType& _target;
+  const optional_ptr<ClientContext> _client;
+  CastParameters& _parameters;
+  VariantJSONWriter _json_writer;
+  VariantKeySorter _key_sorter;
+  std::vector<const Vector*> _texts;
+  bool _has_failed = false;
+};
+
+template<typename Node, typename Root>
+bool CastRows(const Vector& variants, Vector& result, idx_t count,
+              optional_ptr<ClientContext> client, CastParameters& parameters,
+              Root&& root) {
+  using Cast = FromVariantCast<Node>;
+  irs::ScratchVector<typename Cast::Item> rows(count);
+  auto* last_row = rows.data();
+  for (uint32_t row = 0; row < count; ++row) {
+    last_row->position = row;
+    if (root(row, last_row->node)) [[likely]] {
+      ++last_row;
+    } else {
+      FlatVector::SetNull(result, row, true);
+    }
+  }
+  const typename Cast::Items items{rows.data(), last_row};
+  Cast cast{variants, result.GetType(), client, parameters};
+  ValidityMask converted{count};
+  if (result.GetType().id() == LogicalTypeId::UNION) {
+    for (const auto& item : items) {
+      cast.Fail(result, item.position, converted,
+                [] { return "Can't convert VARIANT"; });
+    }
+  } else {
+    cast.Convert(result, count, items, converted);
+  }
+  return converted.CannotHaveNull();
 }
 
-static bool CastFromVARIANT(Vector& variant_vec, Vector& result, idx_t count,
-                            CastParameters& parameters) {
-  if (TryFromShreddedCast(variant_vec, result)) {
+bool CastRows(const Vector& variants, Vector& result, idx_t count,
+              optional_ptr<ClientContext> client, CastParameters& parameters) {
+  if (variants.GetVectorType() == VectorType::SHREDDED_VECTOR) {
+    const VariantIterator rows{variants};
+    return CastRows<VariantNode>(variants, result, count, client, parameters,
+                                 [&](idx_t row, VariantNode& node)
+                                   IRS_FORCE_INLINE {
+                                     node = rows.Root(row);
+                                     return !node.IsNull();
+                                   });
+  }
+  RecursiveUnifiedVectorFormat format;
+  Vector::RecursiveToUnifiedFormat(variants, format);
+  const UnifiedVariantVectorData rows{format};
+  return CastRows<PlainVariantNode>(variants, result, count, client, parameters,
+                                    [&](idx_t row, PlainVariantNode& node)
+                                      IRS_FORCE_INLINE {
+                                        node = {rows, row, 0};
+                                        return rows.RowIsValid(row);
+                                      });
+}
+
+optional_ptr<Vector> GetTypedValues(Vector& variants) {
+  if (variants.GetVectorType() != VectorType::SHREDDED_VECTOR) {
+    return nullptr;
+  }
+  auto& shredded = ShreddedVector::GetShreddedVector(variants);
+  auto& typed =
+    shredded.GetType().id() == LogicalTypeId::STRUCT
+      ? StructVector::GetEntries(shredded)[VariantStats::TYPED_VALUE_INDEX]
+      : shredded;
+  return typed.GetType().IsNested() ? nullptr : &typed;
+}
+
+bool CastTypedValues(const Vector& variants, Vector& values, Vector& result,
+                     idx_t count, optional_ptr<ClientContext> client,
+                     CastParameters& parameters) {
+  const auto& type = result.GetType();
+  const bool has_others = !ShreddedVector::IsFullyShredded(variants);
+  if (!has_others && values.GetType() == type) {
+    result.Reference(values);
     return true;
   }
-  // fallback to conversion
-  D_ASSERT(variant_vec.GetType().id() == LogicalTypeId::VARIANT);
-  RecursiveUnifiedVectorFormat variant_format;
-  Vector::RecursiveToUnifiedFormat(variant_vec, variant_format);
+  using Cast = FromVariantCast<PlainVariantNode>;
+  Cast cast{variants, type, client, parameters};
+  ValidityMask converted{count};
+  const auto column = cast.ConvertColumn(values, type, count, converted);
+  if (!has_others) {
+    result.Reference(column);
+    return converted.CannotHaveNull();
+  }
+  VectorOperations::Copy(column, result, count, 0, 0);
+  const VariantIterator rows{variants};
+  auto& validity = FlatVector::ValidityMutable(result);
+  std::vector<Cast::Item> others;
+  for (uint32_t row = 0; row < count; ++row) {
+    const auto root = rows.Root(row);
+    if (const auto* other = root.GetUnshredded()) {
+      others.push_back({*other, row});
+      validity.SetValid(row);
+    }
+  }
+  cast.Convert(result, count, others, converted);
+  return converted.CannotHaveNull();
+}
+
+bool CastFromVariant(Vector& variants, Vector& result, idx_t count,
+                     CastParameters& parameters) {
+  SDB_ASSERT(variants.GetType().id() == LogicalTypeId::VARIANT);
   optional_ptr<ClientContext> client;
   if (parameters.cast_data) {
-    client = downCast<ToVariantCastData>(*parameters.cast_data).client;
+    client = downCast<FromVariantCastData>(*parameters.cast_data).client;
   }
-  FromVariantConversionData conversion_data(variant_format, client);
-
-  std::reference_wrapper<const SelectionVector> sel(
-    *ConstantVector::ZeroSelectionVector());
-  SelectionVector zero_sel;
-  if (count >= STANDARD_VECTOR_SIZE) {
-    zero_sel.Initialize(count);
-    for (idx_t i = 0; i < count; i++) {
-      zero_sel[i] = 0;
-    }
-    sel = zero_sel;
+  const auto& type = result.GetType();
+  if (auto values = GetTypedValues(variants);
+      values && !type.IsNested() && !type.IsJSONType()) {
+    return CastTypedValues(variants, *values, result, count, client,
+                           parameters);
   }
-
-  auto success =
-    CastVariant(conversion_data, result, sel, 0, count, optional_idx());
-  if (variant_vec.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
+  if (variants.GetVectorType() != VectorType::CONSTANT_VECTOR) {
+    return CastRows(variants, result, count, client, parameters);
   }
-  if (!success) {
-    return FinalizeErrorMessage(conversion_data, result, parameters);
-  }
-  return true;
+  const bool converted = CastRows(variants, result, 1, client, parameters);
+  result.FlattenAndSetConstant();
+  return converted;
 }
+
+}  // namespace
 
 BoundCastInfo DefaultCasts::VariantCastSwitch(BindCastInput& input,
                                               const LogicalType& source,
                                               const LogicalType& target) {
-  auto cast_data = std::make_unique<ToVariantCastData>(input.context);
   D_ASSERT(source.id() == LogicalTypeId::VARIANT);
   switch (target.id()) {
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::BIT:
-    case LogicalTypeId::BIGNUM:
-    case LogicalTypeId::INTERVAL:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::TIME_NS:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::MAP:
     case LogicalTypeId::UNION:
-    case LogicalTypeId::UUID:
     case LogicalTypeId::ARRAY:
-      return BoundCastInfo(CastFromVARIANT, std::move(cast_data));
-    case LogicalTypeId::GEOMETRY:
-      return BoundCastInfo(CastFromVARIANT, std::move(cast_data));
-    case LogicalTypeId::VARCHAR: {
-      return BoundCastInfo(CastFromVARIANT, std::move(cast_data));
-    }
+    case LogicalTypeId::ENUM:
+      break;
     default:
-      return TryVectorNullCast;
+      if (!VariantTypes::Has(target.id())) {
+        return TryVectorNullCast;
+      }
   }
+  return BoundCastInfo(CastFromVariant,
+                       std::make_unique<FromVariantCastData>(input.context));
 }
 
 }  // namespace duckdb

@@ -77,7 +77,7 @@ VACUUM (FLUSH_TABLE) srd2.st_numbered;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -158,7 +158,7 @@ INSERT INTO srd2.docs (body) VALUES ('after crash');
 
 connection after_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM srd2.docs;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM srd2.docs;
 ----
 n	d
 102	102

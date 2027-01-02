@@ -11,9 +11,15 @@
 
 #include "server/planner/operator/join.hpp"
 
-#include "iresearch/types/hugeint.hpp"
+#include <absl/numeric/int128.h>
+
+#include <functional>
+#include <limits>
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -122,34 +128,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(
 }
 
 static bool ReturnsOneSide(JoinType type) {
-  switch (type) {
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return true;
-    default:
-      return false;
-  }
-}
-
-static bool DropsRowsWithoutMatch(JoinType type, idx_t side) {
-  switch (type) {
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::RIGHT_SEMI:
-      return true;
-    case JoinType::MARK:
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-    case JoinType::SINGLE:
-      return side == 1;
-    case JoinType::RIGHT_ANTI:
-    case JoinType::RIGHT:
-      return side == 0;
-    default:
-      return false;
-  }
+  return type != JoinType::MARK && OutputsSide(type, 0) != OutputsSide(type, 1);
 }
 
 static bool EqualsWithoutNulls(ClientContext& context,
@@ -227,16 +206,9 @@ void StatisticsPropagator::PropagateStatistics(
           // the semantics of restricting to a single match
           // so we can't replace it with an equi-join on the remaining
           // conditions.
-          if (join.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-            switch (condition.GetComparisonType()) {
-              case ExpressionType::COMPARE_GREATERTHAN:
-              case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-              case ExpressionType::COMPARE_LESSTHAN:
-              case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-                continue;
-              default:
-                break;
-            }
+          if (join.type == LogicalOperatorType::LOGICAL_ASOF_JOIN &&
+              IsOrderingComparison(condition.GetComparisonType())) {
+            continue;
           }
           if (join.conditions.size() > 1) {
             // there are multiple conditions: erase this condition
@@ -291,10 +263,14 @@ void StatisticsPropagator::PropagateStatistics(
             ExpressionType::BOUND_COLUMN_REF &&
           condition.GetRHS().GetExpressionType() ==
             ExpressionType::BOUND_COLUMN_REF) {
-        CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
-                                  *stats_left, *updated_stats_left, 1);
-        CreateFilterFromJoinStats(join.children[1], condition.RightReference(),
-                                  *stats_right, *updated_stats_right, 1);
+        if (comparison != ExpressionType::COMPARE_EQUAL ||
+            condition.GetLHS().GetReturnType().IsIntegral()) {
+          CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
+                                    *stats_left, *updated_stats_left, 1);
+          CreateFilterFromJoinStats(join.children[1],
+                                    condition.RightReference(), *stats_right,
+                                    *updated_stats_right, 1);
+        }
 
         // Update join_stats when is already part of the join
         condition.SetLeftStats(std::move(updated_stats_left));
@@ -311,12 +287,12 @@ void StatisticsPropagator::PropagateStatistics(
     const auto matching_left = stats_left->ToUnique();
     const auto matching_right = stats_right->ToUnique();
     UpdateFilterStatistics(*matching_left, *matching_right, comparison);
-    if (DropsRowsWithoutMatch(join.join_type, 0)) {
+    if (DropsUnmatched(join.join_type, 0)) {
       CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
                                 *stats_left, *matching_left,
                                 MAX_KEPT_SHARE_OF_RANGE);
     }
-    if (DropsRowsWithoutMatch(join.join_type, 1)) {
+    if (DropsUnmatched(join.join_type, 1)) {
       CreateFilterFromJoinStats(
         join.children[1], condition.RightReference(), *stats_right,
         *matching_right,
@@ -346,29 +322,43 @@ void StatisticsPropagator::PropagateStatistics(
   }
 }
 
-void StatisticsPropagator::MultiplyCardinalities(
-  std::unique_ptr<NodeStatistics>& stats, NodeStatistics& new_stats) {
-  if (!stats->has_estimated_cardinality ||
-      !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
-      !new_stats.has_max_cardinality) {
+//! Forgets the numbers of rows if one of them isn't known, or if there can be
+//! more rows than can be counted
+template<typename Estimate, typename Max>
+static void CombineCardinalities(std::unique_ptr<NodeStatistics>& stats,
+                                 const NodeStatistics& other,
+                                 Estimate&& estimate, Max&& max) {
+  if (!stats) {
+    return;
+  }
+  if (!stats->has_estimated_cardinality || !other.has_estimated_cardinality ||
+      !stats->has_max_cardinality || !other.has_max_cardinality) {
     stats = nullptr;
     return;
   }
-  stats->estimated_cardinality = std::max<idx_t>(
-    stats->estimated_cardinality, new_stats.estimated_cardinality);
-  auto new_max =
-    Hugeint::Multiply(NumericCast<int64_t>(stats->max_cardinality),
-                      NumericCast<int64_t>(new_stats.max_cardinality));
-  if (new_max < std::numeric_limits<int64_t>::max()) {
-    int64_t result;
-    if (!Hugeint::TryCast<int64_t>(new_max, result)) {
-      throw InternalException("Overflow in cast in statistics propagation");
-    }
-    D_ASSERT(result >= 0);
-    stats->max_cardinality = idx_t(result);
-  } else {
+  const absl::uint128 rows =
+    max(absl::uint128{stats->max_cardinality}, other.max_cardinality);
+  if (rows >= std::numeric_limits<int64_t>::max()) {
     stats = nullptr;
+    return;
   }
+  stats->estimated_cardinality =
+    estimate(stats->estimated_cardinality, other.estimated_cardinality);
+  stats->max_cardinality = static_cast<idx_t>(rows);
+}
+
+static constexpr auto kLarger = [](const auto& left, const auto& right) {
+  return left < right ? right : left;
+};
+
+void StatisticsPropagator::AddCardinalities(
+  std::unique_ptr<NodeStatistics>& stats, const NodeStatistics& other) {
+  CombineCardinalities(stats, other, std::plus<>{}, std::plus<>{});
+}
+
+void StatisticsPropagator::MultiplyCardinalities(
+  std::unique_ptr<NodeStatistics>& stats, const NodeStatistics& other) {
+  CombineCardinalities(stats, other, kLarger, std::multiplies<>{});
 }
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::JoinCardinalities(
@@ -461,20 +451,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
-static void MaxCardinalities(std::unique_ptr<NodeStatistics>& stats,
-                             NodeStatistics& new_stats) {
-  if (!stats->has_estimated_cardinality ||
-      !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
-      !new_stats.has_max_cardinality) {
-    stats = nullptr;
-    return;
-  }
-  stats->estimated_cardinality = std::max<idx_t>(
-    stats->estimated_cardinality, new_stats.estimated_cardinality);
-  stats->max_cardinality =
-    std::max<idx_t>(stats->max_cardinality, new_stats.max_cardinality);
-}
-
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalPositionalJoin& join, std::unique_ptr<LogicalOperator>& node_ptr) {
   D_ASSERT(join.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN);
@@ -484,7 +460,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   auto result = PropagateStatistics(join.children[0]);
   const auto right_stats = PropagateStatistics(join.children[1]);
   if (result && right_stats) {
-    MaxCardinalities(result, *right_stats);
+    CombineCardinalities(result, *right_stats, kLarger, kLarger);
   } else {
     result = nullptr;
   }
@@ -514,17 +490,43 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
-static double CountValues(const Value& min, const Value& max) {
-  return max.GetValue<double>() - min.GetValue<double>() + 1;
+static double StoredNumber(const Value& value) {
+  switch (value.type().InternalType()) {
+    case PhysicalType::INT32:
+      return value.GetValueUnsafe<int32_t>();
+    case PhysicalType::INT64:
+      return static_cast<double>(value.GetValueUnsafe<int64_t>());
+    default:
+      return value.GetValue<double>();
+  }
+}
+
+static double CountValues(const BaseStatistics& stats) {
+  return StoredNumber(NumericStats::Max(stats)) -
+         StoredNumber(NumericStats::Min(stats)) + 1;
+}
+
+double StatisticsPropagator::MatchingShareOfRange(
+  const BaseStatistics& column, const BaseStatistics& other,
+  const ExpressionType comparison) {
+  if (column.GetType() != other.GetType() ||
+      !TypeIsIntegral(column.GetType().InternalType()) ||
+      !NumericStats::HasMinMax(column) || !NumericStats::HasMinMax(other)) {
+    return 1;
+  }
+  const auto matching = column.ToUnique();
+  const auto matching_other = other.ToUnique();
+  UpdateFilterStatistics(*matching, *matching_other, comparison);
+  return std::max(0.0, CountValues(*matching)) / CountValues(column);
 }
 
 void StatisticsPropagator::CreateFilterFromJoinStats(
   std::unique_ptr<LogicalOperator>& child, std::unique_ptr<Expression>& expr,
   const BaseStatistics& stats_before, const BaseStatistics& stats_after,
   double max_kept_share) {
-  // Only do this for integral colref's that have stats
+  // Only do this for colref's stored as integers that have stats
   if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-      !expr->GetReturnType().IsIntegral() ||
+      !TypeIsIntegral(expr->GetReturnType().InternalType()) ||
       !NumericStats::HasMinMax(stats_before) ||
       !NumericStats::HasMinMax(stats_after)) {
     return;
@@ -535,8 +537,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   auto max_before = NumericStats::Max(stats_before);
   auto min_after = NumericStats::Min(stats_after);
   auto max_after = NumericStats::Max(stats_after);
-  if (CountValues(min_after, max_after) >
-      max_kept_share * CountValues(min_before, max_before)) {
+  if (CountValues(stats_after) > max_kept_share * CountValues(stats_before)) {
     return;
   }
 
@@ -560,9 +561,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   filter->children.emplace_back(std::move(child));
   child = std::move(filter);
 
-  for (auto& filter_expr : filter_exprs) {
-    child->expressions.emplace_back(std::move(filter_expr));
-  }
+  child->expressions.append_range(std::views::as_rvalue(filter_exprs));
 
   // not allowed to let filter pushdown change mark joins to semi joins.
   // semi joins are potentially slower AND the conversion can ruin column

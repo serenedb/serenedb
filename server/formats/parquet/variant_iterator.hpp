@@ -25,8 +25,6 @@
 
 namespace duckdb {
 
-struct VariantBuilder;
-
 //! A "group" in the Parquet shredded VARIANT layout: STRUCT(value BLOB,
 //! [typed_value <T>]). The recursive view builds the (type-specific)
 //! VectorIterators of the group tree once, so each layer can be navigated by
@@ -71,11 +69,27 @@ class ParquetVariantIterator;
 class ParquetObjectIterator;
 class ParquetArrayIterator;
 
+//! A DECIMAL of a Parquet VARIANT. Its value is stored in the size of the
+//! Parquet type, which can be smaller than the one the width implies
+struct ParquetVariantDecimal {
+  template<typename T>
+  T GetValue() const {
+    return static_cast<T>(value);
+  }
+
+  uint32_t width;
+  uint32_t scale;
+  hugeint_t value;
+};
+
 //! A lightweight cursor pointing at a single logical Parquet VARIANT value. A
 //! value is either SHREDDED (a position in a typed vector tree) or BINARY (a
 //! Spark variant-encoded value at a byte offset in a 'value' blob).
 class ParquetVariantNode {
  public:
+  using Object = ParquetObjectIterator;
+  using Array = ParquetArrayIterator;
+
   enum class Kind : uint8_t {
     NULL_VALUE,
     MISSING,
@@ -123,9 +137,15 @@ class ParquetVariantNode {
   template<typename T>
   T GetData() const;
   string_t GetString() const;
-  VariantDecimalProperties GetDecimalProperties() const;
-  ParquetObjectIterator GetObjectChildren(VariantIterationOrder order) const;
-  ParquetArrayIterator GetArrayChildren() const;
+  ParquetVariantDecimal GetDecimal() const;
+
+  //! The iterator a binary value comes from
+  const ParquetVariantIterator& State() const { return *state; }
+  //! The fields of a binary OBJECT or the elements of a binary ARRAY
+  VariantChildren Children() const {
+    D_ASSERT(kind == Kind::BINARY);
+    return VariantChildren(binary, binary_end);
+  }
 
  private:
   explicit ParquetVariantNode(Kind kind) : kind(kind) {}
@@ -143,54 +163,42 @@ class ParquetVariantNode {
   const_data_ptr_t binary_end = nullptr;
 };
 
-//! A single (key, value) entry of an OBJECT
-struct ParquetObjectEntry {
-  string_t key;
-  ParquetVariantNode value;
-};
-
-//! Iterates the (key, value) children of a binary OBJECT, sorted
-//! lexicographically
+//! The (key, value) children of a binary OBJECT by their position
 class ParquetObjectIterator {
  public:
-  ParquetObjectIterator(const ParquetVariantIterator& state,
-                        const VariantMetadata& metadata, const_data_ptr_t data,
-                        const_data_ptr_t end);
+  explicit ParquetObjectIterator(const ParquetVariantNode& object)
+    : children(object.Children()), state(object.State()) {}
 
  public:
-  const ParquetObjectEntry* begin() const {  // NOLINT: match stl API
-    return ordered_entries.data();
-  }
-  const ParquetObjectEntry* end() const {  // NOLINT: match stl API
-    return ordered_entries.data() + ordered_entries.size();
+  idx_t size() const { return children.Count(); }
+  static constexpr bool IsMissing(idx_t) { return false; }
+  string_t Key(idx_t position) const;
+  ParquetVariantNode Value(idx_t position) const {
+    return ParquetVariantNode::MakeBinary(state, children.Child(position),
+                                          children.End());
   }
 
  private:
-  std::vector<ParquetObjectEntry> ordered_entries;
+  VariantChildren children;
+  std::reference_wrapper<const ParquetVariantIterator> state;
 };
 
 //! Iterates the element values of a binary ARRAY. Random-access.
 class ParquetArrayIterator {
  public:
-  ParquetArrayIterator(const ParquetVariantIterator& state,
-                       const VariantMetadata& metadata, const_data_ptr_t data,
-                       const_data_ptr_t end);
+  explicit ParquetArrayIterator(const ParquetVariantNode& array)
+    : children(array.Children()), state(array.State()) {}
 
  public:
-  idx_t size() const { return length; }
-  ParquetVariantNode operator[](idx_t i) const;
+  idx_t size() const { return children.Count(); }
+  ParquetVariantNode operator[](idx_t i) const {
+    return ParquetVariantNode::MakeBinary(state, children.Child(i),
+                                          children.End());
+  }
 
  private:
+  VariantChildren children;
   std::reference_wrapper<const ParquetVariantIterator> state;
-  idx_t length;
-
-  //! Where to read each element's value offset, and the values base
-  const_data_ptr_t field_offsets = nullptr;
-  const_data_ptr_t values = nullptr;
-  //! One past the end of the 'value' blob (for bounds-checking the binary
-  //! reads)
-  const_data_ptr_t binary_end = nullptr;
-  uint32_t field_offset_size = 0;
 };
 
 //! Iterates a shredded Parquet VARIANT column (metadata + group), handing out
@@ -203,7 +211,8 @@ class ParquetVariantIterator {
   //! Binary-only: each row is a full Spark variant-encoded value (the metadata
   //! blob immediately followed by the value blob). There is no shredded group -
   //! the value is read right after the metadata.
-  explicit ParquetVariantIterator(Vector& metadata);
+  explicit ParquetVariantIterator(Vector& metadata_vec)
+    : metadata(metadata_vec) {}
 
  public:
   //! Reset the per-row state (lazily-decoded metadata) for a new row
@@ -223,10 +232,6 @@ class ParquetVariantIterator {
   //! The recursive view of the Parquet group tree (used by the
   //! shredded-conversion path)
   const ShreddedGroupView& GetRootView() const { return root_view; }
-  //! Emit the binary value in ['data', 'end') of the current row into the
-  //! builder (BeginRow must precede)
-  void EmitBinary(const_data_ptr_t data, const_data_ptr_t end,
-                  VariantBuilder& builder) const;
 
  private:
   ShreddedGroupView root_view;

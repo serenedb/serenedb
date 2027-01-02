@@ -1,0 +1,19 @@
+statement error
+SELECT count(*) FROM (VALUES (1)) t(a)
+GROUP BY CUBE(a, a, a, a, a, a, a, a, a, a, a, a, a, a, a, a);
+----
+db error: ERROR: Maximum grouping set count of 65535 exceeded
+
+
+statement error
+SELECT count(*) FROM (VALUES (1)) t(a)
+GROUP BY CUBE(a, a, a, a, a, a, a, a), CUBE(a, a, a, a, a, a, a, a);
+----
+db error: ERROR: Maximum grouping set count of 65535 exceeded
+
+
+statement error
+SELECT count(*) FROM (VALUES (1)) t(a)
+GROUP BY GROUPING SETS (a, ROLLUP());
+----
+db error: ERROR: CUBE or ROLLUP column list cannot be empty

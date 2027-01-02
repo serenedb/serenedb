@@ -212,6 +212,14 @@ SELECT position('\xBB'::BLOB IN '\xAABB'::BLOB) AS position;
 position
 2
 
+# DOCS_TEST: blob_bit_count
+# DOCS_TEST_BODY
+query
+SELECT bit_count('\xFF0F'::BLOB) AS bit_count;
+----
+bit_count
+12
+
 # DOCS_TEST: blob_bit_length
 # DOCS_TEST_BODY
 query

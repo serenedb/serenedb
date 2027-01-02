@@ -1,0 +1,37 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT i AS tick, {hero: 'Pudge', line: 'го'} AS chat, encode('abc') AS packet
+    FROM range(3) t(i)
+) TO '${__TEST_DIR__}/old.parquet' (FORMAT PARQUET);
+
+statement ok
+COPY (
+    SELECT 3 AS tick, {line: '🪝', hero: 'Chinchopa'} AS chat, encode('го') AS packet
+) TO '${__TEST_DIR__}/new.parquet' (FORMAT PARQUET);
+
+query
+SELECT tick, strlen(chat.hero) AS hero_bytes, strlen(chat.line) AS message_bytes,
+       octet_length(packet) AS packet_bytes
+FROM read_parquet('${__TEST_DIR__}/*.parquet', union_by_name = true)
+WHERE tick >= 2 ORDER BY tick;
+----
+tick	hero_bytes	message_bytes	packet_bytes
+2	5	4	3
+3	9	4	4
+
+query
+SELECT strlen(chat.line) AS message_bytes, count(*) AS lines
+FROM read_parquet('${__TEST_DIR__}/old.parquet') GROUP BY message_bytes;
+----
+message_bytes	lines
+4	3
+
+query
+SELECT min(file_row_number) AS start_tick, max(file_row_number) AS end_tick,
+       sum(octet_length(packet)) AS packet_bytes
+FROM read_single_parquet_file('${__TEST_DIR__}/old.parquet');
+----
+start_tick	end_tick	packet_bytes
+0	2	9

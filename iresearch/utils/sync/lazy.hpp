@@ -24,6 +24,7 @@
 #include <new>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
 
 namespace irs {
@@ -65,8 +66,13 @@ class LazyPointer {
  public:
   bool Done() const noexcept { return _once.Done(); }
 
-  typename P::element_type* TryGet() const noexcept {
+  P::element_type* TryGet() const noexcept {
     return Done() ? _value.get() : nullptr;
+  }
+
+  const P& Value() const noexcept {
+    SDB_ASSERT(Done());
+    return _value;
   }
 
   template<typename Make>
@@ -75,7 +81,10 @@ class LazyPointer {
     return _value;
   }
 
-  void Reset() noexcept { _value = nullptr; }
+  void Reset() noexcept {
+    _value = nullptr;
+    _once.Reset();
+  }
 
  private:
   mutable BlockingOnce _once;

@@ -187,8 +187,8 @@ GROUP BY catcode
 ORDER BY catcode;
 ----
 catcode	keywords
-R	all, analyse, analyze, and, any, array, as, asc, asymmetric, both, case, cast, check, collate, column, constraint, create, default, deferrable, desc, describe, distinct, do, else, end, except, false, fetch, for, foreign, from, group, having, in, initially, intersect, into, lambda, lateral, leading, limit, match_recognize, not, null, offset, on, only, or, order, pivot, pivot_longer, pivot_wider, placing, primary, qualify, references, returning, select, show, some, summarize, symmetric, table, then, to, trailing, true, union, unique, unpivot, using, variadic, when, where, window, with
-T	anti, asof, authorization, binary, by, collation, concurrently, cross, freeze, full, glob, ilike, inner, is, isnull, join, left, like, natural, notnull, outer, overlaps, positional, right, semi, similar, tablesample, unpack, verbose
+R	all, analyse, analyze, and, any, array, as, asc, asymmetric, both, case, cast, check, collate, column, constraint, create, default, deferrable, desc, distinct, do, else, end, except, false, fetch, for, foreign, from, group, having, in, initially, intersect, into, lateral, leading, limit, not, null, offset, on, only, or, order, placing, primary, references, returning, select, some, symmetric, table, then, to, trailing, true, union, unique, using, variadic, when, where, window, with
+T	authorization, binary, collation, concurrently, cross, freeze, full, ilike, inner, is, isnull, join, left, like, natural, notnull, outer, overlaps, right, similar, tablesample, verbose
 
 # DOCS_TEST: categories
 
@@ -202,9 +202,9 @@ ORDER BY catcode;
 ----
 catcode	catdesc	keywords
 C	unreserved (cannot be function or type name)	49
-R	reserved	76
-T	reserved (can be function or type name)	29
-U	unreserved	345
+R	reserved	66
+T	reserved (can be function or type name)	22
+U	unreserved	367
 
 # DOCS_TEST: reserved_names
 

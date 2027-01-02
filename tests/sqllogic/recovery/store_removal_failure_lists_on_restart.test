@@ -46,7 +46,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'storage_removal_fails';
+SET GLOBAL sdb_faults = 'storage_removal_fails';
 
 
 statement ok
@@ -70,7 +70,7 @@ t
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed

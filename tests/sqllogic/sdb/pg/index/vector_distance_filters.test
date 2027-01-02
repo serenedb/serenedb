@@ -1,0 +1,110 @@
+control substitution on
+
+# a bound on a distance selects the same rows from a vector index as from a table
+statement ok
+CREATE TABLE near_plain (id INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+INSERT INTO near_plain VALUES (1, [1, 0]), (2, [3, 4]), (3, [0, 1]), (4, [2, 0]), (5, [-1, 0]),
+	(6, [0.0001, 1]), (7, [1, 0.0001]), (8, [0.00001, 1]), (9, [-0.0001, 1]), (10, NULL);
+
+statement ok
+CREATE TABLE near_cosine (id INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX near_cosine_idx ON near_cosine USING inverted (id, emb hnsw (metric = 'cosine', quant = 'sq8'));
+
+statement ok
+INSERT INTO near_cosine SELECT * FROM near_plain;
+
+statement ok
+CREATE TABLE near_l2 (id INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX near_l2_idx ON near_l2 USING inverted (id, emb hnsw (metric = 'l2', quant = 'sq8'));
+
+statement ok
+INSERT INTO near_l2 SELECT * FROM near_plain;
+
+statement ok
+CREATE TABLE near_ip (id INTEGER PRIMARY KEY, emb FLOAT[2]);
+
+statement ok
+CREATE INDEX near_ip_idx ON near_ip USING inverted (id, emb hnsw (metric = 'ip', quant = 'sq8'));
+
+statement ok
+INSERT INTO near_ip SELECT * FROM near_plain;
+
+statement ok
+SET sdb_ann_force_exact = true;
+
+query
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM near_cosine_idx WHERE emb <=> [1, 0]::FLOAT[2] < 0.4::FLOAT;
+----
+ids
+1,2,4,7
+
+foreach index,distance near_cosine_idx,<=> near_l2_idx,<-> near_ip_idx,<#>
+
+foreach op < <=
+
+foreach bound 0 1e-45 1e-9 0.0001 0.39999995 0.39999998 0.4 0.9999 0.99999 0.99999994 1 1.0000001 1.4142135 1.4142137 2 4.4721355 4.472136 1e30 -1 -1e-9 -3 Infinity NaN
+
+query
+SELECT (SELECT string_agg(id::text, ',' ORDER BY id) FROM ${index} WHERE emb ${distance} [1, 0]::FLOAT[2] ${op} '${bound}'::FLOAT)
+	IS NOT DISTINCT FROM
+	(SELECT string_agg(id::text, ',' ORDER BY id) FROM near_plain WHERE emb ${distance} [1, 0]::FLOAT[2] ${op} '${bound}'::FLOAT) AS same;
+----
+same
+t
+
+endloop
+
+endloop
+
+endloop
+
+# a row without a vector has no distance: only IS NULL finds it
+foreach index,distance near_cosine_idx,<=> near_l2_idx,<-> near_ip_idx,<#>
+
+query
+SELECT count(*) FILTER (WHERE id = 10) AS missing, count(*) AS rows FROM ${index} WHERE emb ${distance} [1, 0]::FLOAT[2] >= -100;
+----
+missing	rows
+0	9
+
+query
+SELECT count(*) FILTER (WHERE id = 10) AS missing, count(*) AS rows FROM ${index} WHERE (emb ${distance} [1, 0]::FLOAT[2]) + 1 > -100 OR id < 0;
+----
+missing	rows
+0	9
+
+query
+SELECT count(*) FILTER (WHERE id = 10) AS missing, count(*) AS rows FROM ${index} WHERE (emb ${distance} [1, 0]::FLOAT[2]) IS NOT NULL;
+----
+missing	rows
+0	9
+
+query
+SELECT id FROM ${index} WHERE (emb ${distance} [1, 0]::FLOAT[2]) IS NULL;
+----
+id
+10
+
+endloop
+
+foreach index,similarity near_cosine_idx,cosine_similarity near_ip_idx,inner_product
+
+query
+SELECT count(*) FILTER (WHERE id = 10) AS missing, count(*) AS rows FROM ${index} WHERE ${similarity}(emb, [1, 0]::FLOAT[2]) <= 100;
+----
+missing	rows
+0	9
+
+query
+SELECT id FROM ${index} WHERE ${similarity}(emb, [1, 0]::FLOAT[2]) IS NULL;
+----
+id
+10
+
+endloop

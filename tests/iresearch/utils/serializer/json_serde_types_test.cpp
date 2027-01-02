@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // Exhaustive coverage of the JSON sink adapter for basics/serializer.h:
-//   WriteObject -> JsonSink (JsonBuilder)
+//   WriteObject -> JsonSink (JSONStringWriter)
 //   ReadObject  <- JsonSource (simdjson ondemand)
 //
 // The bulk of the cases are failure modes where the JSON payload does not
@@ -58,18 +58,11 @@
 namespace {
 
 using irs::utils::ReadObject;
-using irs::utils::WriteObject;
-using sdb::utils::JsonSink;
 using sdb::utils::JsonSource;
 
 template<typename T>
 std::string ToJson(const T& value) {
-  sdb::utils::JsonBuilder sb(256);
-  {
-    JsonSink sink{sb};
-    WriteObject(sink, value);
-  }
-  return std::string{sb.View()};
+  return sdb::utils::ToJson(value);
 }
 
 template<typename T>
@@ -116,7 +109,7 @@ bool ReadFails(std::string_view json) {
     T out{};
     JsonSource source{doc};
     ReadObject(source, out);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return true;
   }
   return false;

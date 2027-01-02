@@ -1,0 +1,82 @@
+statement ok
+CREATE TABLE owners(account INTEGER, cohort TEXT);
+
+statement ok
+INSERT INTO owners VALUES
+    (1, 'a'), (1, 'a'), (2, 'a'), (2, 'b'), (3, 'b'),
+    (4, 'b'), (3, 'c'), (5, 'c'), (6, 'd'), (NULL, 'd');
+
+statement ok
+CREATE TABLE payments(account INTEGER, amount INTEGER);
+
+statement ok
+INSERT INTO payments VALUES
+    (1, 8), (1, 12), (1, NULL), (2, 20), (2, 40), (2, 60),
+    (3, NULL), (3, NULL), (4, -5), (4, 5), (5, 1), (NULL, 100);
+
+query
+SELECT o.cohort, sum(p.amount) AS total
+FROM owners o JOIN payments p ON p.account = o.account
+WHERE o.account IN (
+    SELECT account FROM payments GROUP BY account
+    HAVING sum(amount) > 0 AND count(amount) > 1
+)
+GROUP BY o.cohort
+ORDER BY o.cohort;
+----
+cohort	total
+a	160
+b	120
+
+query
+SELECT o.cohort, avg(p.amount)::DECIMAL(10,2) AS mean
+FROM owners o JOIN payments p ON p.account = o.account
+WHERE o.account IN (
+    SELECT account FROM payments GROUP BY account HAVING avg(amount) >= 1
+)
+GROUP BY o.cohort
+ORDER BY o.cohort;
+----
+cohort	mean
+a	22.86
+b	40.00
+c	1.00
+
+query
+SELECT o.cohort, count(p.amount) AS paid
+FROM owners o JOIN payments p ON p.account = o.account
+WHERE o.account IN (
+    SELECT account FROM payments GROUP BY account HAVING count(amount) = 0
+)
+GROUP BY o.cohort
+ORDER BY o.cohort;
+----
+cohort	paid
+b	0
+c	0
+
+query
+SELECT o.cohort, sum(p.amount) AS total
+FROM owners o JOIN payments p ON p.account = o.account
+WHERE o.account IN (
+    SELECT account::BIGINT FROM payments GROUP BY account
+    HAVING sum(amount) >= 20 OR sum(amount) IS NULL
+)
+GROUP BY o.cohort
+HAVING sum(p.amount) IS NULL OR sum(p.amount) >= 100
+ORDER BY total DESC NULLS LAST, o.cohort;
+----
+cohort	total
+a	160
+b	120
+c	NULL
+
+statement error (?i)more than one row returned by a subquery used as an expression
+SELECT (
+    SELECT sum(p.amount)
+    FROM owners o JOIN payments p ON p.account = o.account
+    WHERE o.account IN (
+        SELECT account FROM payments GROUP BY account HAVING sum(amount) >= 20
+    )
+    GROUP BY o.account
+);

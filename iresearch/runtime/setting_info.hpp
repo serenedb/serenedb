@@ -44,7 +44,6 @@ enum class SettingScope : uint8_t {
 enum class SettingScopeTarget : uint8_t {
   GLOBAL_ONLY,
   LOCAL_ONLY,
-  GLOBAL_DEFAULT,
   LOCAL_DEFAULT,
 };
 
@@ -96,6 +95,10 @@ struct SettingCallbackInfo {
 struct ConfigurationOption {
   bool IsGeneric() const noexcept {
     return !get_global && !get_local && !to_stored;
+  }
+
+  uint32_t StoredIndex() const noexcept {
+    return to_stored ? stored_as : index;
   }
 
   std::string_view name;

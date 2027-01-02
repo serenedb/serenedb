@@ -48,13 +48,7 @@ class RawTF final : public irs::ScorerBase<RawTF, void> {
     return IndexFeatures::Freq;
   }
 
-  ScoreBoundWriter::ptr PrepareScoreBoundWriter() const final;
-
-  ScoreBoundSource::ptr PrepareScoreBoundSource() const final;
-
-  bool HasScoreBounds() const noexcept final { return true; }
-
-  bool Compatible(const ScorerOptions& persisted) const noexcept final;
+  ScoreBoundType BoundType() const noexcept final { return BoundTypeOf({}); }
 
   ScoreFunction PrepareScorer(const ScoreContext& ctx) const final;
 

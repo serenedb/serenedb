@@ -12,9 +12,10 @@
 
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
-typedef uint32_t ProtocolVersion;
+using ProtocolVersion = uint32_t;
 
 /* These are the request codes sent by the frontend. */
 
@@ -69,10 +70,10 @@ typedef uint32_t ProtocolVersion;
 #define PG_PROTOCOL(m, n) (((m) << 16) | (n))
 
 #define PG_PROTOCOL_EARLIEST PG_PROTOCOL(3, 0)
-#define PG_PROTOCOL_LATEST PG_PROTOCOL(3, 0)
+#define PG_PROTOCOL_LATEST PG_PROTOCOL(3, 2)
 
 #define CANCEL_REQUEST_CODE PG_PROTOCOL(1234, 5678)
 #define NEGOTIATE_SSL_CODE PG_PROTOCOL(1234, 5679)
 #define NEGOTIATE_GSS_CODE PG_PROTOCOL(1234, 5680)
 
-#define MAX_STARTUP_PACKET_LENGTH 10000
+inline constexpr size_t MAX_STARTUP_PACKET_LENGTH = 10000;

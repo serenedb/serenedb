@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -41,7 +43,7 @@ struct SharedCounter {
   void Add(int64_t delta, idx_t slot) noexcept;
   idx_t Get(bool flush) const noexcept;
 
-  struct alignas(64) Slot {
+  struct ABSL_CACHELINE_ALIGNED Slot {
     std::atomic<int64_t> delta{0};
   };
   mutable std::atomic<int64_t> total{0};
@@ -51,10 +53,12 @@ struct SharedCounter {
 class SharedBudget {
  public:
   static constexpr idx_t kUnlimited = std::numeric_limits<idx_t>::max();
+  static constexpr int64_t kNotShort = std::numeric_limits<int64_t>::max();
 
   struct Failure {
     const SharedBudget* full;
     idx_t missing;
+    SharedBudget* payer = nullptr;
 
     explicit operator bool() const noexcept { return full != nullptr; }
   };
@@ -67,7 +71,9 @@ class SharedBudget {
   [[nodiscard]] Failure TryCharge(
     idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
   void Overdraw(idx_t bytes) noexcept;
-  void Free(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
+  void Free(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept {
+    Release(bytes, slot, nullptr);
+  }
 
   idx_t Used() const noexcept { return _reserved.Get(true); }
   idx_t Estimate() const noexcept { return _reserved.Get(false); }
@@ -75,6 +81,8 @@ class SharedBudget {
   [[nodiscard]] idx_t TrySetLimit(idx_t bytes) noexcept;
   void SetLimit(idx_t bytes) noexcept { _limit.store(bytes); }
   std::string Usage() const;
+
+  std::atomic<int64_t> decoded_data_left{kNotShort};
 
  private:
   idx_t Take(idx_t bytes, idx_t slot) noexcept;

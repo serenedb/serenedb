@@ -22,7 +22,6 @@ class VectorArrayBuffer : public VectorBuffer {
   explicit VectorArrayBuffer(
     const LogicalType& array,
     capacity_t initial = capacity_t(STANDARD_VECTOR_SIZE));
-  ~VectorArrayBuffer() override;
 
  public:
   ValidityMask& GetValidityMask() override { return validity; }
@@ -30,9 +29,11 @@ class VectorArrayBuffer : public VectorBuffer {
   idx_t Capacity() const override { return capacity; }
   void ResetCapacity(idx_t capacity) override;
   const ValidityMask& GetValidityMask() const override { return validity; }
-  Vector& GetChild();
-  idx_t GetChildSize() const;
-  void SetVectorType(VectorType vector_type) override;
+  Vector& GetChild() { return *child; }
+  idx_t GetChildSize() const { return capacity * array_size; }
+  void SetVectorType(VectorType new_vector_type) override {
+    vector_type = new_vector_type;
+  }
 
  public:
   idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
@@ -40,8 +41,6 @@ class VectorArrayBuffer : public VectorBuffer {
   std::shared_ptr<VectorBuffer> Flatten(const LogicalType& type) const override;
   void ToUnifiedFormat(UnifiedVectorFormat& format) const override;
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
@@ -51,6 +50,8 @@ class VectorArrayBuffer : public VectorBuffer {
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;
@@ -75,6 +76,14 @@ struct ArrayVector {
   static Vector& GetChildMutable(Vector& vector);
   //! Gets the total size of the underlying child-vector of an array
   static idx_t GetTotalSize(const Vector& vector);
+  //! Gets the positions of the elements of count arrays, which start at
+  //! sel * stride
+  static SelectionVector SelectElements(const SelectionVector& sel,
+                                        idx_t offset, idx_t count,
+                                        idx_t array_size, idx_t stride);
+  //! Returns whether the elements are values of a fixed size without NULLs, so
+  //! that arrays of them can be copied as a whole
+  static bool HasOnlyValues(const VectorBuffer& elements);
 
  private:
   template<typename T>

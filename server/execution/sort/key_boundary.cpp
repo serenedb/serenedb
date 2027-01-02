@@ -31,13 +31,6 @@
 
 namespace duckdb {
 
-SortKeyBoundary::SortKeyBoundary(
-  const LogicalType& first_type, OrderModifiers first_modifiers_p,
-  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
-  : dynamic_filter(std::move(dynamic_filter_p)),
-    first_modifiers(first_modifiers_p),
-    first_value(first_type, 1) {}
-
 SortKeyBoundary::~SortKeyBoundary() {
   if (dynamic_filter) {
     dynamic_filter->Reset();
@@ -157,33 +150,25 @@ void SortKeyBoundaryFilter::Compare(const Vector& input, idx_t col,
 const int8_t* SortKeyBoundaryFilter::DictionaryOrders(const Vector& input,
                                                       idx_t count) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+  const auto dictionary = DictionaryVector::View(input);
+  if (!dictionary.IsReusable(MAX_DICTIONARY_SIZE_THRESHOLD)) {
     return nullptr;
   }
-  const auto size = DictionaryVector::DictionarySize(input);
-  const auto& id = DictionaryVector::DictionaryId(input);
-  if (!size.IsValid() || id.empty() ||
-      size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
-    return nullptr;
-  }
-  const auto dictionary_size = size.GetIndex();
-  if (id != dictionary_id) {
-    if (dictionary_size > STANDARD_VECTOR_SIZE &&
-        2 * count <= STANDARD_VECTOR_SIZE) {
+  if (dictionary_id != dictionary.id) {
+    if (dictionary.IsLargeFor(count)) {
       return nullptr;
     }
-    if (dictionary_size > dictionary_capacity) {
+    if (dictionary.size > dictionary_capacity) {
       dictionary_orders =
-        std::make_unique<Vector>(LogicalType::TINYINT, dictionary_size);
-      dictionary_capacity = dictionary_size;
+        std::make_unique<Vector>(LogicalType::TINYINT, dictionary.size);
+      dictionary_capacity = dictionary.size;
     }
     dictionary_id.clear();
-    boundary_values.SetChildCardinality(dictionary_size);
-    Compare(DictionaryVector::Child(input), 0, *dictionary_orders,
-            dictionary_size);
+    boundary_values.SetChildCardinality(dictionary.size);
+    Compare(*dictionary.values, 0, *dictionary_orders, dictionary.size);
     boundary_values.SetChildCardinality(count);
     dictionary_orders->Flatten();
-    dictionary_id = id;
+    dictionary_id = dictionary.id;
   }
   return FlatVector::GetData<int8_t>(*dictionary_orders);
 }

@@ -20,8 +20,7 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
+#include <cstdint>
 #include <string>
 #include <utility>
 
@@ -31,22 +30,27 @@
 
 namespace duckdb {
 
+enum class ReindexScope : uint8_t {
+  INDEX,
+  TABLE,
+  SCHEMA,
+  DATABASE,
+  SYSTEM,
+};
+
 class ReindexStatement final
   : public StatementOf<ReindexStatement, StatementType::REINDEX_STATEMENT> {
  public:
-  ReindexStatement(QualifiedName name, bool concurrently, bool of_table = false)
-    : name{std::move(name)}, concurrently{concurrently}, of_table{of_table} {}
+  ReindexStatement(ReindexScope scope, QualifiedName name,
+                   bool concurrently = false)
+    : scope{scope}, concurrently{concurrently}, name{std::move(name)} {}
 
-  std::string ToString() const final {
-    return absl::StrCat("REINDEX ", of_table ? "TABLE " : "INDEX ",
-                        concurrently ? "CONCURRENTLY " : "", name.ToString(),
-                        ";");
-  }
+  std::string ToString() const final;
 
+  ReindexScope scope;
+  bool concurrently;
   QualifiedName name;
   Reference reference;
-  bool concurrently;
-  bool of_table;
 };
 
 }  // namespace duckdb

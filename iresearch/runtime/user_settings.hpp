@@ -45,7 +45,9 @@ class GlobalUserSettings final {
   const StoredSetting& Get(uint32_t index) const noexcept {
     return *_current[index].load(std::memory_order_acquire);
   }
-  bool IsSet(uint32_t index) const noexcept;
+  bool IsSet(uint32_t index) const noexcept {
+    return &Get(index) != &_options[index].initial;
+  }
   uint64_t Version() const noexcept {
     return _version.load(std::memory_order_acquire);
   }

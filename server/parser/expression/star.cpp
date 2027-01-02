@@ -17,10 +17,10 @@
 
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 namespace {
@@ -37,11 +37,8 @@ std::string Sorted(const auto& list, const auto& text) {
 
 }  // namespace
 
-StarExpression::StarExpression(Identifier relation_name_p)
-  : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR),
-    relation_name(std::move(relation_name_p)) {}
-
 std::string StarExpression::ToString() const {
+  StackDepth::Check();
   if (expr) {
     return columns ? absl::StrCat("COLUMNS(", expr->ToString(), ")")
                    : absl::StrCat("(", expr->ToString(), ").*");
@@ -93,12 +90,26 @@ void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
   }
 }
 
+bool StarExpression::IsIn(const ParsedExpression& a) {
+  return a.GetExpressionClass() == ExpressionClass::STAR ||
+         absl::c_any_of(a.Children(), IsIn);
+}
+
 bool StarExpression::IsStar(const ParsedExpression& a) {
   if (a.GetExpressionClass() != ExpressionClass::STAR) {
     return false;
   }
   auto& star = downCast<StarExpression>(a);
   return star.columns == false;
+}
+
+bool StarExpression::IsRow(const ParsedExpression& a) {
+  if (!IsStar(a)) {
+    return false;
+  }
+  const auto& star = downCast<StarExpression>(a);
+  return !star.relation_name.empty() && star.exclude_list.empty() &&
+         star.replace_list.empty() && star.rename_list.empty();
 }
 
 bool StarExpression::IsColumns(const ParsedExpression& a) {

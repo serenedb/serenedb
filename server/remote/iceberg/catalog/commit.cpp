@@ -33,6 +33,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -44,9 +45,9 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/catalog/manifests.hpp"
 #include "server/remote/iceberg/logging.hpp"
@@ -105,7 +106,7 @@ class Backoff {
     if (_attempts > 1 && absl::Now() - _start + _last > _retry.total) {
       return false;
     }
-    Pause(_context, _last);
+    _context.Sleep(_last);
     return true;
   }
 
@@ -201,6 +202,8 @@ class Stage final {
     if (metadata.iceberg_version >= duckdb::kIcebergV3) {
       metadata.next_row_id = _next_row_id;
     }
+    metadata.snapshot_log.emplace_back(*_latest->snapshot_id,
+                                       _latest->timestamp_ms);
     metadata.snapshots.emplace(*_latest->snapshot_id, std::move(*_latest));
   }
 
@@ -289,10 +292,9 @@ class Stage final {
       snapshot.added_rows = 0;
     }
     for (const auto& pending : rows.manifests) {
-      auto entries = pending.GetEntries();
       auto manifest = IcebergManifestListEntry::CreateFromEntries(
         _files, sequence_number, _metadata, pending.GetMetadata(),
-        std::move(entries), _next_row_id);
+        std::cref(pending.GetEntries()), _next_row_id);
       snapshot.metrics.AddManifestListEntry(manifest);
       if (lineage &&
           manifest.file.content == IcebergManifestContentType::DATA) {
@@ -337,8 +339,8 @@ void RemoveFiles(
       return;
     }
     SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
-      duckdb::ErrorData{duckdb::ExceptionType::IO, "intentional debug error"}
-        .Throw();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
     duckdb::FileSystem::GetFileSystem(context).RemoveFiles(files);
     DUCKDB_LOG(context, duckdb::IcebergLogType,
@@ -350,7 +352,7 @@ void RemoveFiles(
       logger,
       "Iceberg Transaction Cleanup, failed to delete one or more of %llu "
       "%s(s): %s",
-      files.size(), what, duckdb::ErrorData{error}.Message());
+      files.size(), what, irs::pg::FullMessage(irs::pg::ToSqlError(error)));
   }
 }
 

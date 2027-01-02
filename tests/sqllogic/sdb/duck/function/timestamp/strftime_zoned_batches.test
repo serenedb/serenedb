@@ -1,0 +1,142 @@
+# strftime of a TIMESTAMPTZ writes 256 rows at a time, and once for each offset among them if the format shows the offset. The digests come from Python: the offsets from zoneinfo, the texts from a formatter that shares nothing with ours. Outside the years of zoneinfo the offset is the one of the same day in another cycle of 400 years.
+
+statement ok
+CREATE TABLE instants AS
+SELECT i, timezone('UTC', t) AS at
+FROM (SELECT i::INTEGER AS i,
+             CASE WHEN i % 97 = 5
+                  THEN (['infinity', '-infinity', NULL, '10000-01-01 00:00:00.5', '12345-06-07 08:09:10.111213', '0001-12-31 (BC) 23:59:59.999999', '0044-03-15 (BC) 09:05:03.04'])[1 + i // 97 % 7]::TIMESTAMP
+                  ELSE TIMESTAMP '0001-01-01' + to_microseconds(i * 315667039123457) END AS t
+      FROM range(1000) r(i)
+      UNION ALL SELECT 1000 + i, TIMESTAMP '2024-02-28 21:59:58.75' + to_microseconds(i * 125000) FROM range(300) r(i)
+      UNION ALL SELECT 1300 + i, TIMESTAMP '2024-01-01' + to_microseconds(i * 7919 % 8784 * 3600000000 + i) FROM range(700) r(i)) moments;
+
+statement ok
+CREATE TABLE nanos AS
+SELECT i::INTEGER AS i,
+       timezone('UTC', CASE i % 111 WHEN 7 THEN NULL WHEN 8 THEN 'infinity'::TIMESTAMP_NS WHEN 9 THEN '-infinity'::TIMESTAMP_NS
+                       ELSE make_timestamp_ns((i - 500) * 18000000123456789) END) AS at
+FROM range(1001) r(i);
+
+statement ok
+CREATE TABLE expected AS
+SELECT * FROM (VALUES
+	('America/New_York', '%Y-%m-%d %H:%M:%S%z', '57f1f96815e0707fe2ce5c37d58472b7'),
+	('America/New_York', '%Y-%m-%dT%H:%M:%S.%f%z', 'b0e95e420363204502871e8cac6861c4'),
+	('America/New_York', '%a, %d %b %Y %-I:%M %p %z', 'd7396de416fe930a9931fa1533454f10'),
+	('America/New_York', '%H:%M', 'cdd191d595dac6763e0a99fa6158ef28'),
+	('America/New_York', '%Y-%m-%d %H:%M %Z', 'be648edfa8b60f59d78c0f15e14ef04b'),
+	('America/New_York', 'week %U, %H%z', '2ffacdc32d4e85b4417280bf7a452719'),
+	('America/New_York', '%f %n', 'c35d6d0596f41f926f4d8ed83d6c355e'),
+	('America/New_York', 'NS %Y-%m-%d %H:%M:%S.%f%z', '7a8fdc276b6e998a2a537a4052cfc388'),
+	('America/New_York', 'NS %Y-%m-%d %H:%M:%S.%n%z', '4a6fca3e69ba5a07e104c686618b5628'),
+	('Asia/Kolkata', '%Y-%m-%d %H:%M:%S%z', 'a458ae49fa785d7638a5514d3364fc74'),
+	('Asia/Kolkata', '%Y-%m-%dT%H:%M:%S.%f%z', '37886acddad013f8d7f52df7b85c6d30'),
+	('Asia/Kolkata', '%a, %d %b %Y %-I:%M %p %z', 'cf4f7d5270469a80906ca6f71de3816a'),
+	('Asia/Kolkata', '%H:%M', 'faa008f1fe4bb4e4378aa3de8758780d'),
+	('Asia/Kolkata', '%Y-%m-%d %H:%M %Z', 'c174e2806b4f3f45d2cf56e8f5796862'),
+	('Asia/Kolkata', 'week %U, %H%z', '2365df7fb1b1f512d505e3216279915e'),
+	('Asia/Kolkata', '%f %n', 'c35d6d0596f41f926f4d8ed83d6c355e'),
+	('Asia/Kolkata', 'NS %Y-%m-%d %H:%M:%S.%f%z', 'dad6268059489bad94be0b904baafe47'),
+	('Asia/Kolkata', 'NS %Y-%m-%d %H:%M:%S.%n%z', 'd5f797df2815cf4a7566a4a7c412b4b5'),
+	('Etc/GMT-14', '%Y-%m-%d %H:%M:%S%z', 'f7f885ee8c1e95a0bd80bddfb3464a1c'),
+	('Etc/GMT-14', '%Y-%m-%dT%H:%M:%S.%f%z', 'ff08a1b2ff5f9111e7b371b2a76d96b3'),
+	('Etc/GMT-14', '%a, %d %b %Y %-I:%M %p %z', 'c0ad63933bf30bec08bb8ba4557d83c6'),
+	('Etc/GMT-14', '%H:%M', 'a860d44bc05fb46971cbf16a75690319'),
+	('Etc/GMT-14', '%Y-%m-%d %H:%M %Z', '7a825619d5daf4ec0697842130919e1a'),
+	('Etc/GMT-14', 'week %U, %H%z', '440f3fe6c42b20a356e90b9f174167fa'),
+	('Etc/GMT-14', '%f %n', 'c35d6d0596f41f926f4d8ed83d6c355e'),
+	('Etc/GMT-14', 'NS %Y-%m-%d %H:%M:%S.%f%z', '7d9d6b07185802298ef0c435b9df2d90'),
+	('Etc/GMT-14', 'NS %Y-%m-%d %H:%M:%S.%n%z', '441a164455cf18fcb23eef1b84c1674d'),
+	('UTC', '%Y-%m-%d %H:%M:%S%z', '5699f050bf3c33849708132c5726de96'),
+	('UTC', '%Y-%m-%dT%H:%M:%S.%f%z', 'ec4ee286c6230779c74a56f1e1381544'),
+	('UTC', '%a, %d %b %Y %-I:%M %p %z', 'dae2af1cbf8bf5e1b5e71dd302360c46'),
+	('UTC', '%H:%M', 'da8a8c46d515dbd7d9da0acde86a7c14'),
+	('UTC', '%Y-%m-%d %H:%M %Z', '87b377ccae5cdd878aebf08e483c311e'),
+	('UTC', 'week %U, %H%z', 'c2f136a6cec8ce43db26ceee45d36239'),
+	('UTC', '%f %n', 'c35d6d0596f41f926f4d8ed83d6c355e'),
+	('UTC', 'NS %Y-%m-%d %H:%M:%S.%f%z', '693e1fc231a32d96fe80820416e05c17'),
+	('UTC', 'NS %Y-%m-%d %H:%M:%S.%n%z', '1709e9065806811e3c867b2b5a5abbf3')) t(zone, format, digest);
+
+control substitution on
+
+foreach zone America/New_York Asia/Kolkata Etc/GMT-14 UTC
+
+statement ok
+SET TimeZone = '${zone}';
+
+query
+WITH texts AS (
+	SELECT i, '%Y-%m-%d %H:%M:%S%z' AS format, strftime(at, '%Y-%m-%d %H:%M:%S%z') AS s FROM instants
+	UNION ALL SELECT i, '%Y-%m-%dT%H:%M:%S.%f%z', strftime(at, '%Y-%m-%dT%H:%M:%S.%f%z') FROM instants
+	UNION ALL SELECT i, '%a, %d %b %Y %-I:%M %p %z', strftime(at, '%a, %d %b %Y %-I:%M %p %z') FROM instants
+	UNION ALL SELECT i, '%H:%M', strftime(at, '%H:%M') FROM instants
+	UNION ALL SELECT i, '%Y-%m-%d %H:%M %Z', strftime(at, '%Y-%m-%d %H:%M %Z') FROM instants
+	UNION ALL SELECT i, 'week %U, %H%z', strftime(at, 'week %U, %H%z') FROM instants
+	UNION ALL SELECT i, '%f %n', strftime(at, '%f %n') FROM instants
+	UNION ALL SELECT i, 'NS %Y-%m-%d %H:%M:%S.%f%z', strftime(at, '%Y-%m-%d %H:%M:%S.%f%z') FROM nanos
+	UNION ALL SELECT i, 'NS %Y-%m-%d %H:%M:%S.%n%z', strftime(at, '%Y-%m-%d %H:%M:%S.%n%z') FROM nanos)
+SELECT format, texts, found = digest AS same
+FROM (SELECT format, count(s) AS texts, md5(string_agg(s, ',' ORDER BY i)) AS found FROM texts GROUP BY format) f JOIN expected USING (format)
+WHERE zone = '${zone}' ORDER BY format COLLATE "C";
+----
+format	texts	same
+%H:%M	1998	t
+%Y-%m-%d %H:%M %Z	1998	t
+%Y-%m-%d %H:%M:%S%z	1998	t
+%Y-%m-%dT%H:%M:%S.%f%z	1998	t
+%a, %d %b %Y %-I:%M %p %z	1998	t
+%f %n	1998	t
+NS %Y-%m-%d %H:%M:%S.%f%z	992	t
+NS %Y-%m-%d %H:%M:%S.%n%z	992	t
+week %U, %H%z	1998	t
+
+
+# A format in a column, a few rows between many NULLs and the other order of the arguments give the same texts.
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE by_row IS DISTINCT FROM CASE i % 3 WHEN 0 THEN usual WHEN 1 THEN clock ELSE week END) AS wrong_by_row,
+       count(*) FILTER (WHERE few IS DISTINCT FROM CASE WHEN i % 48 = 5 THEN usual END) AS wrong_few,
+       count(*) FILTER (WHERE format_first IS DISTINCT FROM usual) AS wrong_order
+FROM (SELECT i, strftime(at, (['%Y-%m-%d %H:%M:%S%z', '%H:%M', 'week %U, %H%z'])[1 + i % 3]) AS by_row,
+             strftime(at, '%Y-%m-%d %H:%M:%S%z') AS usual, strftime(at, '%H:%M') AS clock, strftime(at, 'week %U, %H%z') AS week,
+             strftime(CASE WHEN i % 48 = 5 THEN at END, '%Y-%m-%d %H:%M:%S%z') AS few, strftime('%Y-%m-%d %H:%M:%S%z', at) AS format_first
+      FROM instants) t;
+----
+rows	wrong_by_row	wrong_few	wrong_order
+2000	0	0	0
+
+
+endloop
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT i, strftime(at, '%Y-%m-%d %H:%M:%S%z') AS s FROM instants WHERE i IN (0, 5, 102, 199, 296, 393, 490, 587, 700, 1300, 1301, 1302, 1303) ORDER BY i;
+----
+i	s
+0	0000-12-31 19:03:58-04:56:02
+5	infinity
+102	-infinity
+199	NULL
+296	9999-12-31 19:00:00-05
+393	12345-06-07 04:09:10-04
+490	0000-12-31 19:03:57-04:56:02
+587	-43-03-15 04:09:01-04:56:02
+700	7003-03-02 09:03:06-05
+1300	2023-12-31 19:00:00-05
+1301	2024-11-25 18:00:00-05
+1302	2024-10-20 18:00:00-04
+1303	2024-09-14 17:00:00-04
+
+
+statement error
+SELECT strftime(at, '%Y %Q') FROM instants;
+----
+db error: ERROR: Failed to parse format specifier %Y %Q: Unrecognized format for strftime/strptime: %Q
+
+
+statement ok
+RESET TimeZone;

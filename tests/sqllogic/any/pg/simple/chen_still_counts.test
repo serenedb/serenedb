@@ -1,0 +1,27 @@
+statement ok
+CREATE TABLE battle_cup(id integer PRIMARY KEY, hero text, gold integer);
+
+statement count 5
+INSERT INTO battle_cup VALUES
+    (1, 'Chen', 40), (2, 'Riki', 1), (3, 'Pudge', 322), (4, 'Rubick', 90), (5, 'Meepo', 50);
+
+statement count 1
+DELETE FROM battle_cup WHERE hero = 'Riki';
+
+query
+SELECT count(DISTINCT pos) AS players, min(pos) AS first_pick, max(pos) AS last_pick,
+       sum(pos) AS total, sum(gold) AS purse
+FROM (SELECT gold, row_number() OVER () AS pos FROM battle_cup TABLESAMPLE SYSTEM (100)) lineup;
+----
+players	first_pick	last_pick	total	purse
+4	1	4	10	502
+
+query
+SELECT count(*) AS players, max(pos) AS last_pick
+FROM (SELECT row_number() OVER () AS pos FROM battle_cup TABLESAMPLE SYSTEM (0)) empty_cup;
+----
+players	last_pick
+0	NULL
+
+statement ok
+DROP TABLE battle_cup;

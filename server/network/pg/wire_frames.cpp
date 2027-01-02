@@ -62,7 +62,7 @@ bool HasNul(std::string_view value) {
   const auto* data = value.data();
   const auto size = value.size();
   if (size > 2 * sizeof(uint64_t)) {
-    return value.find('\0') != std::string_view::npos;
+    return value.contains('\0');
   }
   if (size >= sizeof(uint64_t)) {
     return (duckdb::SwarWord::MaybeZeroBytes(
@@ -363,6 +363,14 @@ void WriteReadyForQuery(message::Buffer& out, char txn_status) {
   absl::big_endian::Store32(data + kFrameTag, kInt32 + 1);
   data[kFrameHeader] = static_cast<uint8_t>(txn_status);
   w.Commit(false);
+}
+
+void WriteBackendKeyData(message::Buffer& out, uint32_t pid,
+                         std::span<const uint8_t> secret) {
+  WriteFrame(out, PQ_MSG_BACKEND_KEY_DATA, [&](message::Writer& w) {
+    WriteBigEndian(w, pid);
+    w.Write({reinterpret_cast<const char*>(secret.data()), secret.size()});
+  });
 }
 
 void WriteNegotiateProtocolVersion(

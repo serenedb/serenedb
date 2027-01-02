@@ -324,21 +324,12 @@ mask	bits
 query
 SELECT
     length('101'::BIT VARYING(8)) AS bit_varying,
+    length('101'::VARBIT(8)) AS varbit,
     length('101'::BITSTRING(8)) AS bitstring,
     length('1011'::BIT(3)) AS longer;
 ----
-bit_varying	bitstring	longer
-3	3	4
-
-# DOCS_TEST: bits_length_error
-
-# DOCS_TEST_BODY
-
-statement error
-SELECT '101'::VARBIT(8);
-----
-db error: ERROR: Type "varbit" does not take any type parameters
-
+bit_varying	varbit	bitstring	longer
+3	3	3	4
 
 # DOCS_TEST: bits_size
 
@@ -430,10 +421,11 @@ SELECT
 upper_digit	lower_digit	short	sign_bit
 1111	1111	15	-128
 
-statement error
-SELECT 'X1F'::BIT;
+query
+SELECT 'X1F'::BIT AS upper_x, 'b101'::BIT AS lower_b, 'B101'::BIT AS upper_b;
 ----
-db error: ERROR: Invalid character encountered in string -> bit conversion: 'X'
+upper_x	lower_b	upper_b
+00011111	101	101
 
 
 # DOCS_TEST: bits_bytes

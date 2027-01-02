@@ -27,7 +27,7 @@
 #include "iresearch/formats/norm/column_writer.hpp"
 #include "iresearch/formats/norm/reader.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 
@@ -56,7 +56,7 @@ class SegmentNorms final {
   };
 
   std::shared_ptr<duckdb::InputFile> _file;
-  containers::FlatHashMap<field_id, std::unique_ptr<LazyColumn>> _columns;
+  containers::NodeHashMap<field_id, LazyColumn> _columns;
 };
 
 }  // namespace irs

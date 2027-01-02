@@ -83,15 +83,14 @@ std::optional<std::string> FaultPoints::ArmedValue(std::string_view name) {
 bool FaultPoints::Arm(std::string_view name) {
   auto& registry = GetRegistry();
   const absl::MutexLock guard(&registry.lock);
-  if (registry.armed.contains(name)) {
+  if (!registry.armed.emplace(name).second) {
     return false;
   }
   if (const auto eq = name.find('='); eq != std::string_view::npos) {
     absl::erase_if(registry.armed, [&](const std::string& armed) {
-      return IsValueOf(armed, name.substr(0, eq));
+      return armed != name && IsValueOf(armed, name.substr(0, eq));
     });
   }
-  registry.armed.emplace(name);
   registry.Refresh();
   return true;
 }
@@ -134,7 +133,7 @@ void FaultPoints::WaitWhileArmed(std::string_view name) {
   TaskScheduler::BlockingScope blocking;
   auto& registry = GetRegistry();
   const absl::MutexLock guard(&registry.lock);
-  const auto disarmed = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
+  const auto disarmed = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
     return !registry.armed.contains(name);
   };
   registry.lock.Await(absl::Condition(&disarmed));
@@ -153,7 +152,7 @@ void FaultPoints::ParkOnce(std::string_view name) {
   registry.armed.emplace(absl::StrCat(name, ":parked"));
   const auto release = absl::StrCat(name, ":release");
   const auto clears = registry.clears;
-  const auto released = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
+  const auto released = [&] ABSL_EXCLUSIVE_LOCKS_REQUIRED(registry.lock) {
     return registry.clears != clears || registry.armed.contains(release);
   };
   registry.lock.Await(absl::Condition(&released));

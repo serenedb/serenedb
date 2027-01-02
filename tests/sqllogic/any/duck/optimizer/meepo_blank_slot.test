@@ -1,0 +1,30 @@
+statement ok
+CREATE VIEW drafts(lane, slot, pick) AS VALUES
+    (1, 2, ROW('Riki', ROW(7, NULL::INT))),
+    (1, 1, ROW('Pudge', ROW(5, 322))),
+    (2, 1, ROW('Meepo', ROW(2, NULL::INT))),
+    (2, 2, ROW('Meepo', ROW(0, 42)));
+
+query
+SELECT lane, pick[1] AS hero, pick[2][2] AS gold
+FROM (
+    SELECT DISTINCT ON (lane) lane, pick FROM drafts
+    ORDER BY lane, slot
+) captains
+ORDER BY lane;
+----
+lane	hero	gold
+1	Pudge	322
+2	Meepo	NULL
+
+query
+SELECT lane, pick[2][1] AS deaths
+FROM (
+    SELECT DISTINCT ON (lane) lane, pick FROM drafts
+    ORDER BY lane, slot DESC
+) anchors
+ORDER BY lane;
+----
+lane	deaths
+1	7
+2	0

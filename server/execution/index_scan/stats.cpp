@@ -25,12 +25,9 @@
 
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
-#include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
-#include "iresearch/types/statistics/struct.hpp"
-#include "iresearch/types/statistics/variant.hpp"
-#include "iresearch/types/variant/variant.hpp"
+#include "iresearch/types/storage_index.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "server/execution/index_scan/bind.hpp"
@@ -152,6 +149,9 @@ std::unique_ptr<duckdb::BaseStatistics> ColumnStats(
   uint64_t term_distinct = 0;
   const auto bounds = KeywordBounds(bind, reader, column_index, term_distinct);
   auto stats = stored ? stored->ToUnique() : nullptr;
+  if (stats) {
+    stats->TakeType(bind.columns.types[column_index]);
+  }
   if (bounds) {
     if (!stats) {
       stats = duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR)
@@ -199,8 +199,8 @@ size_t RowGroupCount(const ScanBindData& bind,
                      std::span<const irs::SegmentView> reader) {
   const auto rg_size = bind.relation.RowGroupSize();
   size_t row_groups = 0;
-  for (size_t seg = 0; seg < reader.size(); ++seg) {
-    row_groups += SegmentRowGroups{reader[seg], rg_size}.Count();
+  for (const auto& segment : reader) {
+    row_groups += SegmentRowGroups{segment, rg_size}.Count();
   }
   return row_groups;
 }
@@ -232,7 +232,7 @@ const irs::ColumnReader* StatsColumn(const ScanBindData& bind,
   const auto col_id = bind.columns.ids[column_index];
   const auto* column =
     StoresColumnStats(bind, col_id) ? segment.Column(col_id) : nullptr;
-  if (!column || column->DataBlocks().size() == 0 || column->RowCount() < end ||
+  if (!column || column->DataBlocks().empty() || column->RowCount() < end ||
       column->Type().IsNested() ||
       column->Type() != bind.columns.types[column_index]) {
     return nullptr;
@@ -480,9 +480,8 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   }
   const auto column_index = input.column_index.GetPrimaryIndex();
   const auto& reader = *bind.Read(context).version;
-  if (!input.column_index.HasChildren()) {
+  if (!input.column_index.IsPushdownExtract()) {
     auto stats = ColumnStats(bind, reader, column_index);
-    SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);
     if (stats &&
         (!bind.ReadsEveryRow() || reader.Docs() != reader.LiveDocs())) {
       stats->ResetAdditiveStatistics();
@@ -494,54 +493,16 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   }
   const auto* stats =
     StoredColumnStats(bind, reader, bind.columns.ids[column_index]);
-  if (!stats) {
+  if (!stats || stats->GetType() != bind.columns.types[column_index]) {
     return nullptr;
   }
-  const duckdb::BaseStatistics* leaf = stats;
-  const duckdb::ColumnIndex* node = &input.column_index;
-  if (bind.columns.types[column_index].id() == duckdb::LogicalTypeId::VARIANT) {
-    if (!duckdb::VariantStats::IsShredded(*stats)) {
-      return nullptr;
-    }
-    leaf = &duckdb::VariantStats::GetShreddedStats(*stats);
-    while (node->HasChildren()) {
-      node = &node->GetChildIndex(0);
-      if (node->HasPrimaryIndex()) {
-        return nullptr;
-      }
-      const duckdb::VariantPathComponent comp{node->GetFieldName()};
-      const auto child =
-        duckdb::VariantShreddedStats::FindChildStats(*leaf, comp);
-      if (!child) {
-        return nullptr;
-      }
-      leaf = child.get();
-    }
-  } else {
-    while (node->HasChildren()) {
-      node = &node->GetChildIndex(0);
-      if (!node->HasPrimaryIndex() ||
-          leaf->GetType().id() != duckdb::LogicalTypeId::STRUCT) {
-        return nullptr;
-      }
-      const auto field = node->GetPrimaryIndex();
-      if (field >= duckdb::StructType::GetChildCount(leaf->GetType())) {
-        return nullptr;
-      }
-      leaf = &duckdb::StructStats::GetChildStats(*leaf, field);
-    }
-  }
-  if (leaf->GetType().IsNested() || !input.column_index.HasType()) {
-    return nullptr;
-  }
-  const auto& want = input.column_index.GetScanType();
-  std::unique_ptr<duckdb::BaseStatistics> result;
-  if (leaf->GetType() == want) {
-    result = leaf->ToUnique();
-  } else if (leaf->GetType().IsNumeric() && want.IsNumeric()) {
-    result = duckdb::CastStatistics::TryPropagate(*leaf, leaf->GetType(), want);
-  }
+  auto result = stats->PushdownExtract(
+    duckdb::StorageIndex::FromColumnIndex(input.column_index.GetChildIndex(0)));
   if (result) {
+    if (const auto& type = input.column_index.GetScanType();
+        result->GetType() == type) {
+      result->TakeType(type);
+    }
     result->ResetAdditiveStatistics();
   }
   return result;

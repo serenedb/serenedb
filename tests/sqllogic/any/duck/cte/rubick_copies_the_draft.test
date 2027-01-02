@@ -1,0 +1,36 @@
+query
+WITH RECURSIVE draft(turn, hero) USING KEY (turn, last(union_value(pick := hero)::TEXT) AS hero) AS (
+    SELECT 1, 'Pudge'
+    UNION ALL
+    SELECT turn + 1, 'Rubick' FROM draft WHERE turn = 1
+)
+SELECT turn, hero FROM draft ORDER BY turn;
+----
+turn	hero
+1	Pudge
+2	Rubick
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+WITH RECURSIVE draft(turn, hero) USING KEY (turn, last(union_value(pick := hero)::TEXT) AS hero) AS (
+    SELECT 1, 'Pudge'
+    UNION ALL
+    SELECT turn + 1, 'Rubick' FROM draft WHERE turn = 1
+)
+SELECT turn, hero FROM draft ORDER BY turn;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+WITH RECURSIVE draft(turn, hero) USING KEY (turn, last(union_value(pick := hero)::TEXT) AS hero) AS MATERIALIZED (
+    SELECT 1, 'Pudge'
+    UNION ALL
+    SELECT turn + 1, 'Rubick' FROM draft WHERE turn = 1
+)
+SELECT turn, hero FROM draft ORDER BY turn;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained

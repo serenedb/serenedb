@@ -82,30 +82,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterStatement(
   return std::make_unique<AlterStatement>(std::move(info));
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterOwnerStmt(
-  PEGTransformer& transformer, AlterTarget target, const RoleSpec& owner) {
-  auto info = std::make_unique<SetOwnerInfo>();
-  info->target = std::move(target);
-  info->owner = owner;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRenameStmt(
-  PEGTransformer& transformer, AlterTarget target, const Identifier& name) {
-  auto info = std::make_unique<RenameInfo>();
-  info->target = std::move(target);
-  info->new_name = name;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSetSchemaStmt(
-  PEGTransformer& transformer, AlterTarget target, const Identifier& schema) {
-  auto info = std::make_unique<SetSchemaInfo>();
-  info->target = std::move(target);
-  info->schema = schema;
-  return info;
-}
-
 AlterTarget PEGTransformerFactory::TransformOwnedTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const QualifiedName& name) {
@@ -125,53 +101,11 @@ AlterTarget PEGTransformerFactory::TransformRenamedTarget(
   return TargetOf(type, if_exists, name);
 }
 
-AlterTarget PEGTransformerFactory::TransformRenamedPlaceTarget(
-  PEGTransformer& transformer, const ObjectType& type,
-  const QualifiedName& name) {
-  return TargetOf(type, false, name);
-}
-
-AlterTarget PEGTransformerFactory::TransformMovedTarget(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists, const QualifiedName& name) {
-  return TargetOf(type, if_exists, name);
-}
-
-AlterTarget PEGTransformerFactory::TransformRoutineTarget(
+AlterTarget PEGTransformerFactory::TransformAlterTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {
   return {
     .type = type, .if_exists = if_exists.value_or(false), .object = routine};
-}
-
-ObjectType PEGTransformerFactory::TransformOwnedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformOwnedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRenamedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRenamedPlaceType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformMovedType(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
-}
-
-ObjectType PEGTransformerFactory::TransformRoutineKind(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return ObjectTypeOf(parse_result);
 }
 
 ObjectName PEGTransformerFactory::TransformRoutineSignature(
@@ -198,11 +132,6 @@ std::vector<LogicalType> PEGTransformerFactory::TransformFuncArgSignature(
   return types;
 }
 
-LogicalType PEGTransformerFactory::TransformUntypedFuncArg(
-  PEGTransformer& transformer) {
-  return LogicalType::UNKNOWN;
-}
-
 ParameterClause PEGTransformerFactory::TransformNamedFuncArg(
   PEGTransformer& transformer, const std::optional<ParameterMode>& mode,
   const Identifier& name, const LogicalType& type) {
@@ -215,52 +144,10 @@ ParameterClause PEGTransformerFactory::TransformUnnamedFuncArg(
   return {.type = type, .mode = mode.value_or(ParameterMode::In)};
 }
 
-ParameterMode PEGTransformerFactory::TransformInArgMode(
-  PEGTransformer& transformer) {
-  return ParameterMode::In;
-}
-
-ParameterMode PEGTransformerFactory::TransformOutArgMode(
-  PEGTransformer& transformer) {
-  return ParameterMode::Out;
-}
-
-ParameterMode PEGTransformerFactory::TransformInoutArgMode(
-  PEGTransformer& transformer) {
-  return ParameterMode::InOut;
-}
-
 ParameterMode PEGTransformerFactory::TransformVariadicArgMode(
   PEGTransformer& transformer) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("VARIADIC parameters are not supported"));
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobStmt(
-  PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const QualifiedName& name, std::unique_ptr<AlterInfo> action) {
-  downCast<AlterJobInfo>(*action).target =
-    TargetOf(ObjectType::Job, if_exists, name);
-  return action;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobSuspend(
-  PEGTransformer& transformer) {
-  auto info = std::make_unique<AlterJobInfo>();
-  info->suspended = true;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobResume(
-  PEGTransformer& transformer) {
-  return std::make_unique<AlterJobInfo>();
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobSetSchedule(
-  PEGTransformer& transformer, ParsedSchedule schedule) {
-  auto info = std::make_unique<AlterJobInfo>();
-  info->schedule = std::move(schedule);
-  return info;
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(
@@ -345,7 +232,7 @@ TableActionClause PEGTransformerFactory::TransformAddColumn(
     if (!column.constraints.empty()) {
       refuse("constraints");
     }
-    if (column.column.serial) {
+    if (column.column.serial || column.column.identity) {
       refuse("a sequence");
     }
     if (column.column.compression != CompressionType::COMPRESSION_AUTO) {
@@ -415,19 +302,49 @@ TableActionClause PEGTransformerFactory::TransformSetDefault(
   return AlterTableInfo::SetDefault{.value = std::move(value)};
 }
 
-TableActionClause PEGTransformerFactory::TransformDropDefault(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetDefault{};
+TableActionClause PEGTransformerFactory::TransformAddIdentity(
+  PEGTransformer& transformer, ColumnClause identity) {
+  return AlterTableInfo::AddIdentity{
+    .identity = std::get<ParsedIdentity>(std::move(identity))};
 }
 
-TableActionClause PEGTransformerFactory::TransformSetNotNull(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetNotNull{.not_null = true};
+TableActionClause PEGTransformerFactory::TransformSetIdentity(
+  PEGTransformer& transformer, std::vector<TableActionClause> settings) {
+  AlterTableInfo::SetIdentity merged;
+  for (const auto& clause : settings) {
+    const auto& setting = std::get<AlterTableInfo::SetIdentity>(clause.action);
+    TakeOnce(merged.kind, setting.kind);
+    Merge(merged.change, setting.change);
+  }
+  return merged;
 }
 
-TableActionClause PEGTransformerFactory::TransformDropNotNull(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetNotNull{.not_null = false};
+TableActionClause PEGTransformerFactory::TransformSetIdentityKind(
+  PEGTransformer& transformer, const bool& always) {
+  return AlterTableInfo::SetIdentity{
+    .kind =
+      always ? ParsedIdentity::Kind::Always : ParsedIdentity::Kind::ByDefault};
+}
+
+TableActionClause PEGTransformerFactory::TransformSetIdentityOption(
+  PEGTransformer& transformer, const SequenceOptions& option) {
+  if (option.type || option.owned_by) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("sequence option \"", option.type ? "as" : "owned_by",
+              "\" not supported here"));
+  }
+  return AlterTableInfo::SetIdentity{.change = {.options = option}};
+}
+
+TableActionClause PEGTransformerFactory::TransformIdentityRestart(
+  PEGTransformer& transformer, const SequenceChange& restart) {
+  return AlterTableInfo::SetIdentity{.change = restart};
+}
+
+TableActionClause PEGTransformerFactory::TransformDropIdentity(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists) {
+  return AlterTableInfo::DropIdentity{.if_exists = if_exists.value_or(false)};
 }
 
 TableActionClause PEGTransformerFactory::TransformAlterType(
@@ -452,11 +369,6 @@ TableActionClause PEGTransformerFactory::TransformAlterType(
     change.expression = std::move(*conversion);
   }
   return change;
-}
-
-TableActionClause PEGTransformerFactory::TransformSetCompressionDefault(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetCompression{};
 }
 
 TableActionClause PEGTransformerFactory::TransformSetCompressionCodec(
@@ -493,6 +405,13 @@ TableActionClause PEGTransformerFactory::TransformDropConstraint(
                                         .cascade = cascade.value_or(false)};
 }
 
+TableActionClause PEGTransformerFactory::TransformAlterConstraint(
+  PEGTransformer& transformer, const Identifier& name,
+  const ConstraintCheckMode& check_mode) {
+  return AlterTableInfo::AlterConstraint{.name = name,
+                                         .check_mode = check_mode};
+}
+
 TableActionClause PEGTransformerFactory::TransformRenameConstraint(
   PEGTransformer& transformer, const Identifier& name,
   const Identifier& new_name) {
@@ -508,19 +427,9 @@ TableActionClause PEGTransformerFactory::TransformSetPartitionedBy(
   return change;
 }
 
-TableActionClause PEGTransformerFactory::TransformResetPartitionedBy(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetPartition{};
-}
-
 TableActionClause PEGTransformerFactory::TransformSetSortedBy(
   PEGTransformer& transformer, std::vector<OrderByNode> orders) {
   return AlterTableInfo::SetSort{.sort = SortKeysOf(std::move(orders))};
-}
-
-TableActionClause PEGTransformerFactory::TransformResetSortedBy(
-  PEGTransformer& transformer) {
-  return AlterTableInfo::SetSort{};
 }
 
 TableActionClause PEGTransformerFactory::TransformSetTablespace(
@@ -565,54 +474,26 @@ TableActionClause PEGTransformerFactory::TransformDisableTrigger(
                                           .firing = TriggerFiring::DISABLED};
 }
 
-TriggerFiring PEGTransformerFactory::TransformReplicaFireMode(
-  PEGTransformer& transformer) {
-  return TriggerFiring::REPLICA;
-}
-
-TriggerFiring PEGTransformerFactory::TransformAlwaysFireMode(
-  PEGTransformer& transformer) {
-  return TriggerFiring::ALWAYS;
-}
-
-Identifier PEGTransformerFactory::TransformAllTriggers(
-  PEGTransformer& transformer) {
-  return {};
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSequenceStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const QualifiedName& name, const std::vector<AlterSequenceClause>& clauses) {
+  const QualifiedName& name, const std::vector<SequenceChange>& clauses) {
   auto info = std::make_unique<AlterSequenceInfo>();
   info->target = TargetOf(ObjectType::Sequence, if_exists, name);
-  SequenceOptions options;
   for (const auto& clause : clauses) {
-    if (!clause.restart) {
-      Merge(options, clause.options);
-      continue;
-    }
-    if (std::exchange(info->restart, true)) {
-      ThrowRedundantOptions();
-    }
-    info->restart_with = clause.restart_with;
+    Merge(info->change, clause);
   }
-  info->owned_by = std::move(options.owned_by);
   return info;
 }
 
-AlterSequenceClause PEGTransformerFactory::TransformAlterSequenceSetting(
+SequenceChange PEGTransformerFactory::TransformAlterSequenceSetting(
   PEGTransformer& transformer, const SequenceOptions& option) {
-  if (!option.owned_by) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("ALTER SEQUENCE option not yet supported"));
-  }
   return {.options = option};
 }
 
-AlterSequenceClause PEGTransformerFactory::TransformSeqRestart(
+SequenceChange PEGTransformerFactory::TransformSeqRestart(
   PEGTransformer& transformer,
   std::optional<std::unique_ptr<ParsedExpression>> value) {
-  AlterSequenceClause clause{.restart = true};
+  SequenceChange clause{.restart = true};
   if (value) {
     clause.restart_with = IntegerOf(**value);
   }
@@ -639,6 +520,46 @@ QualifiedName PEGTransformerFactory::TransformQualifiedSequenceName(
   }
   parts.push_back(name);
   return QualifiedName::FromParts(std::move(parts));
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterTypeStmt(
+  PEGTransformer& transformer, const QualifiedName& name,
+  std::unique_ptr<AlterInfo> action) {
+  downCast<AlterEnumInfo>(*action).target =
+    TargetOf(ObjectType::Type, false, name);
+  return action;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAddEnumValue(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const std::string& value,
+  const std::optional<AlterEnumInfo::Neighbor>& neighbor) {
+  auto info = std::make_unique<AlterEnumInfo>();
+  info->action = AlterEnumInfo::AddValue{
+    .value = value,
+    .if_not_exists = if_not_exists.value_or(false),
+    .neighbor = neighbor,
+  };
+  return info;
+}
+
+AlterEnumInfo::Neighbor PEGTransformerFactory::TransformEnumBefore(
+  PEGTransformer& transformer, const std::string& value) {
+  return {.place = AlterEnumInfo::Place::Before, .value = value};
+}
+
+AlterEnumInfo::Neighbor PEGTransformerFactory::TransformEnumAfter(
+  PEGTransformer& transformer, const std::string& value) {
+  return {.place = AlterEnumInfo::Place::After, .value = value};
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRenameEnumValue(
+  PEGTransformer& transformer, const std::string& value,
+  const std::string& new_value) {
+  auto info = std::make_unique<AlterEnumInfo>();
+  info->action =
+    AlterEnumInfo::RenameValue{.value = value, .new_value = new_value};
+  return info;
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::DomainChange(
@@ -722,10 +643,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAddDomainConstraint(
   constraint->validated = false;
   return DomainChange(
     AlterDomainInfo::AddConstraint{.constraint = std::move(*constraint)});
-}
-
-bool PEGTransformerFactory::TransformNotValid(PEGTransformer& transformer) {
-  return true;
 }
 
 }  // namespace duckdb

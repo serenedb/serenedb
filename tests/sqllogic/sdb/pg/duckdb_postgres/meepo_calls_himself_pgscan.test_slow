@@ -1,0 +1,27 @@
+control substitution on
+
+statement ok
+CREATE SERVER clone_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
+    OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}', application_name 'Meepo');
+
+statement ok
+CREATE VIEW poof AS
+SELECT * FROM postgres_query('public.clone_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS hero');
+
+let second
+SELECT pg_get_viewdef('poof'::regclass);
+
+statement ok
+CREATE VIEW other_clone AS ${second}
+
+query
+SELECT a.hero, b.hero AS echo FROM poof a CROSS JOIN other_clone b;
+----
+hero	echo
+Meepo	Meepo
+
+statement ok
+DROP VIEW other_clone, poof;
+
+statement ok
+DROP SERVER clone_${__DATABASE__};

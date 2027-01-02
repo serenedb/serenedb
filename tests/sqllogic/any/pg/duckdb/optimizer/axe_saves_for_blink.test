@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE shop(item INT PRIMARY KEY, price INT);
+
+statement count 3
+INSERT INTO shop VALUES (1, 2250), (2, 2500), (3, NULL);
+
+statement ok
+CREATE TABLE quickbuy(hero TEXT, item INT, gold INT);
+
+statement count 8
+INSERT INTO quickbuy VALUES
+    ('Axe', 1, 2250), ('Centaur Warrunner', 1, 2249), ('Lina', 1, 3500),
+    ('Tinker', 2, 2500), ('Riki', 3, 1000), ('Rubick', 3, NULL),
+    ('Phantom Assassin', 4, NULL), ('Pudge', 4, 5000);
+
+query
+SELECT q.hero FROM quickbuy q
+WHERE (SELECT s.price <= q.gold FROM shop s WHERE s.item = q.item)
+ORDER BY q.gold DESC;
+----
+hero
+Lina
+Tinker
+Axe
+
+query
+SELECT q.hero FROM quickbuy q
+WHERE (SELECT s.price IS NOT DISTINCT FROM q.gold FROM shop s WHERE s.item = q.item)
+ORDER BY q.hero;
+----
+hero
+Axe
+Rubick
+Tinker
+
+statement ok
+DROP TABLE quickbuy;
+
+statement ok
+DROP TABLE shop;

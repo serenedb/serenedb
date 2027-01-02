@@ -36,7 +36,6 @@
 
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/cache_rank.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -46,26 +45,12 @@
 namespace duckdb {
 
 class ObjectCache;
-struct SessionMemory;
 
 namespace object_cache {
 
 using Key = std::pair<irs::TypeInfo::type_id, std::string>;
 using KeyView = std::pair<irs::TypeInfo::type_id, std::string_view>;
-
-struct KeyHash {
-  using is_transparent = void;
-
-  size_t operator()(KeyView key) const noexcept { return absl::HashOf(key); }
-};
-
-struct KeyEqual {
-  using is_transparent = void;
-
-  bool operator()(KeyView lhs, KeyView rhs) const noexcept {
-    return lhs == rhs;
-  }
-};
+using KeyHash = absl::TransparentHash<Key, KeyView>;
 
 }  // namespace object_cache
 
@@ -75,10 +60,10 @@ class ObjectCacheEntry {
  public:
   virtual ~ObjectCacheEntry();
   virtual idx_t GetEstimatedCacheMemory() const = 0;
+  virtual bool IsDecodedData() const { return false; }
 
  private:
   virtual idx_t UnaccountedMemory() const { return GetEstimatedCacheMemory(); }
-  virtual CacheRank Rank() const { return CacheRank::Object; }
   SharedBudget::Failure TryReserve();
   std::atomic<idx_t> reserved{0};
 };
@@ -111,11 +96,18 @@ class GlobalObjectCache final {
     Handle() = default;
     explicit Handle(const Scope& scope) : cache(scope.cache) {}
 
+    Handle For(const SharedBudget& payer) const {
+      auto handle = *this;
+      handle.budget = payer;
+      return handle;
+    }
+
     explicit operator bool() const { return cache != nullptr; }
     friend bool operator==(const Handle&, const Handle&) = default;
 
    private:
     std::shared_ptr<ObjectCache> cache;
+    optional_ptr<const SharedBudget> budget;
   };
 
   static GlobalObjectCache& Get();
@@ -135,7 +127,7 @@ class GlobalObjectCache final {
   std::shared_ptr<T> GetOrCreate(const Handle& target,
                                  std::string_view key = {}, Args&&... args) {
     return std::static_pointer_cast<T>(GetOrCreatePersistent(
-      target, {irs::Type<T>::id(), key}, [&]() -> std::shared_ptr<void> {
+      target, {irs::Type<T>::id(), key}, [&] -> std::shared_ptr<void> {
         return std::make_shared<T>(std::forward<Args>(args)...);
       }));
   }
@@ -152,36 +144,33 @@ class GlobalObjectCache final {
 
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
 
-  bool HasRoom(idx_t bytes) const;
-  void Hold(idx_t& holders, idx_t bytes, SessionMemory& session);
-  void Release(idx_t& holders, idx_t bytes, SessionMemory& session);
-  bool HoldsTooMuch(const SessionMemory& session) const;
-
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
-  idx_t EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
-                         const Handle& requester = {});
+  idx_t EvictDecodedData(idx_t target_bytes, const Handle& target,
+                         SharedBudget& payer);
   size_t GetEntryCount(const Handle& target) const;
 
   static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
   static constexpr idx_t MIN_AUTOMATIC_MAX_MEMORY = 256ULL * 1024 * 1024;
-  static constexpr idx_t MEMORY_LIMIT_DIVISOR = 8;
   static idx_t DefaultMaxMemory(idx_t maximum_memory) {
     if (maximum_memory == DConstants::INVALID_INDEX) {
       return DEFAULT_MAX_MEMORY;
     }
-    return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY,
-                           maximum_memory / MEMORY_LIMIT_DIVISOR);
+    return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
   }
 
   idx_t GetMaxMemory() const { return max_memory.load(); }
-  idx_t GetCurrentMemory() const {
-    return object_memory.load() + decoded_memory.load();
-  }
+  idx_t GetCurrentMemory() const { return current_memory.load(); }
   std::optional<idx_t> ExplicitMaxMemory() const;
-  void SetMaxMemory(idx_t max_memory);
+  void SetMaxMemory(idx_t bytes) {
+    UpdateMaxMemory(bytes, LimitMode::Explicit);
+  }
   void SetMaxMemory(std::optional<idx_t> max_memory);
-  void SetAutomaticMaxMemory(idx_t maximum_memory);
-  void FollowMemoryLimit(idx_t maximum_memory);
+  void SetAutomaticMaxMemory(idx_t maximum_memory) {
+    UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Automatic);
+  }
+  void FollowMemoryLimit(idx_t maximum_memory) {
+    UpdateMaxMemory(DefaultMaxMemory(maximum_memory), LimitMode::Follow);
+  }
 
  private:
   enum class LimitMode : uint8_t {
@@ -204,10 +193,8 @@ class GlobalObjectCache final {
   void PutObject(const Handle& target, object_cache::Key key,
                  std::shared_ptr<ObjectCacheEntry> value);
   void DeleteObject(const Handle& target, object_cache::KeyView key);
-  idx_t ShareOfMemory() const;
   idx_t Excess() const;
-  idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes,
-              CacheRank down_to = CacheRank::Object);
+  idx_t Evict(ObjectCache* requester, std::optional<idx_t> target_bytes);
 
   using Caches = std::vector<std::shared_ptr<ObjectCache>>;
   mutable absl::Mutex mutex;
@@ -216,9 +203,7 @@ class GlobalObjectCache final {
   size_t next = 0;
   bool explicit_max_memory = false;
   std::atomic<idx_t> max_memory;
-  std::atomic<idx_t> object_memory{0};
-  std::atomic<idx_t> decoded_memory{0};
-  std::atomic<idx_t> held_memory{0};
+  std::atomic<idx_t> current_memory{0};
 };
 
 }  // namespace duckdb

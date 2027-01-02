@@ -21,7 +21,9 @@
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/statistics/list.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -34,10 +36,12 @@
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/list/list_concat.hpp"
 #include "server/function/scalar/string/functions.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "server/function/types/range.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -168,15 +172,6 @@ void StringConcatFunction(DataChunk& args, Vector& result,
     }
     result_data[i].Finalize();
   }
-}
-
-string_t ConcatInlined(const string_t& a, const string_t& b) {
-  D_ASSERT(a.GetSize() + b.GetSize() <= string_t::INLINE_LENGTH);
-  constexpr auto LENGTH_BITS = 8 * (sizeof(string_t) - string_t::INLINE_LENGTH);
-  const auto appended = std::bit_cast<__uint128_t>(b) >>
-                        LENGTH_BITS << (8 * a.GetSize()) << LENGTH_BITS;
-  return std::bit_cast<string_t>(std::bit_cast<__uint128_t>(a) + b.GetSize() +
-                                 appended);
 }
 
 void ConcatOperator(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -340,9 +335,18 @@ std::unique_ptr<FunctionData> BindListConcat(
     ReadQuotedArray(context, arguments[0], arguments[1]->GetReturnType());
     ReadQuotedArray(context, arguments[1], arguments[0]->GetReturnType());
   }
-  idx_t dimensions = 0;
-  for (const auto& arg : arguments) {
-    dimensions = std::max(dimensions, ArrayDimensions(arg->GetReturnType()));
+  const auto deepest =
+    absl::c_max_element(arguments, [](const auto& left, const auto& right) {
+      return ArrayDimensions(left->GetReturnType()) <
+             ArrayDimensions(right->GetReturnType());
+    });
+  const auto array_type =
+    ArrayType::ConvertDimensionsToList((*deepest)->GetReturnType());
+  const auto dimensions = ArrayDimensions(array_type);
+  if (dimensions > 0) {
+    for (auto& arg : arguments) {
+      BoundParameterExpression::TakeType(*arg, array_type);
+    }
   }
   std::vector<ListConcatRole> roles(arguments.size(), ListConcatRole::List);
   absl::c_transform(arguments, roles.begin(), [&](const auto& arg) {
@@ -367,9 +371,6 @@ std::unique_ptr<FunctionData> BindListConcat(
       continue;
     }
     all_null = false;
-    if (return_type.id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
-    }
     const bool is_element = roles[i] != ListConcatRole::List;
     if (is_element ||
         IsJoinedAsList(bound_function, return_type, is_operator)) {
@@ -381,11 +382,12 @@ std::unique_ptr<FunctionData> BindListConcat(
       }
       if (absl::c_all_of(
             roles, [](auto role) { return role == ListConcatRole::List; })) {
-        throw BinderException(
-          *arg,
-          "Cannot concatenate lists of types %s[] and %s[] - "
-          "an explicit cast is required",
-          child_type.ToString(), next_type.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+          ERR_MSG("Cannot concatenate lists of types ", child_type.ToString(),
+                  "[] and ", next_type.ToString(),
+                  "[] - an explicit cast is required"),
+          CURSOR_POS(*arg));
       }
     }
     std::string type_list;
@@ -396,9 +398,10 @@ std::unique_ptr<FunctionData> BindListConcat(
                                                         : ", ",
                       arguments[arg_idx]->GetReturnType().ToString());
     }
-    throw BinderException(
-      *arg, "Cannot concatenate types %s - an explicit cast is required",
-      type_list);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Cannot concatenate types ", type_list,
+                            " - an explicit cast is required"),
+                    CURSOR_POS(*arg));
   }
   if (all_null) {
     // all arguments are NULL
@@ -423,9 +426,8 @@ std::unique_ptr<FunctionData> BindListConcat(
 }
 
 bool IsBitStringLiteral(const Expression& literal) {
-  return literal.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-         downCast<BoundConstantExpression>(literal).GetValue().DefaultTryCastAs(
-           LogicalType::BIT);
+  const auto* value = BoundConstantExpression::TryGet(literal);
+  return value && value->DefaultTryCastAs(LogicalType::BIT);
 }
 
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(
@@ -433,7 +435,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
-  bool has_unknown = false;
   // blob and bit string concat is only supported for the concat operator -
   // regular concat converts to varchar
   auto bytes_type = LogicalTypeId::VARCHAR;
@@ -441,7 +442,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   bool has_text_literal = false;
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      has_unknown = true;
       all_null = false;
       continue;
     }
@@ -466,9 +466,6 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     }
   }
   if (list_concat) {
-    if (has_unknown) {
-      throw ParameterNotResolvedException();
-    }
     return BindListConcat(context, bound_function, arguments, is_operator);
   }
   if (is_operator) {

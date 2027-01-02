@@ -42,8 +42,7 @@ class ReadContext;
 
 class HnswWriter final {
  public:
-  HnswWriter(AnnInfo info, HnswBases& bases);
-  ~HnswWriter();
+  HnswWriter(AnnInfo info, HnswBases& bases) : _info{info}, _bases{bases} {}
 
   void Compute(const ColumnReader& col, ReadContext& ctx,
                std::span<const MergeSource> donors, const Workers& workers);
@@ -58,7 +57,7 @@ class HnswWriter final {
     const Workers& workers);
 
   bool TrainQuantizer(const ColumnReader& col, ReadContext& ctx, bool normalize,
-                      std::vector<float>& batch_buf, const Workers& workers);
+                      const Workers& workers);
 
   AnnInfo _info;
   HnswBases& _bases;

@@ -31,20 +31,18 @@
 
 namespace {
 
-using duckdb::CacheRank;
 using Cache = duckdb::SharedLruCache<std::string, int32_t, std::string_view>;
 
 class SharedLruCacheTest : public ::testing::Test {
  protected:
   static Cache::Entries Prepare(std::string key, int32_t value,
-                                duckdb::idx_t weight = 100,
-                                CacheRank rank = CacheRank::Object) {
+                                duckdb::idx_t weight = 100) {
     return Cache::Prepare(std::move(key), std::make_shared<int32_t>(value),
-                          weight, rank);
+                          weight);
   }
 
-  void Put(std::string key, int32_t value, CacheRank rank = CacheRank::Object) {
-    auto pending = Prepare(std::move(key), value, 100, rank);
+  void Put(std::string key, int32_t value) {
+    auto pending = Prepare(std::move(key), value);
     ASSERT_EQ(_cache.Put(pending), 0);
     ASSERT_TRUE(pending.empty());
   }
@@ -156,93 +154,14 @@ TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   const auto used = _cache.Get("key1");
   Put("key2", 2);
   Put("key3", 3);
-  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true), 200);
+  EXPECT_EQ(
+    _cache.EvictOldest(1000, _removed, 0,
+                       [](const auto& value) { return value.use_count() > 1; }),
+    200);
   EXPECT_EQ(_cache.Size(), 1);
   Check("key1", 1);
   EXPECT_EQ(_cache.EvictOldest(1000, _removed), 100);
   EXPECT_EQ(_cache.Size(), 0);
-}
-
-TEST_F(SharedLruCacheTest, EntriesThatGoFirstAreEvictedNewestFirst) {
-  Put("key1", 1);
-  Put("first1", 2, CacheRank::DerivedData);
-  Put("first2", 3, CacheRank::DerivedData);
-  Put("key2", 4);
-  Check("first1", 2);
-  Check("first2", 3);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 200);
-
-  EXPECT_EQ(_cache.EvictOldest(1, _removed), 100);
-  EXPECT_FALSE(_cache.Get("first2"));
-  Check("first1", 2);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 100);
-
-  EXPECT_EQ(_cache.EvictOldest(150, _removed), 200);
-  EXPECT_FALSE(_cache.Get("first1"));
-  EXPECT_FALSE(_cache.Get("key1"));
-  Check("key2", 4);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 0);
-}
-
-TEST_F(SharedLruCacheTest, FirstWeightFollowsReplacementAndRemoval) {
-  Put("first", 1, CacheRank::DerivedData);
-  Put("key", 2);
-  auto larger = Prepare("first", 3, 250, CacheRank::DerivedData);
-  EXPECT_EQ(_cache.Put(larger), 100);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 250);
-  auto smaller = Prepare("first", 4, 50, CacheRank::DerivedData);
-  EXPECT_EQ(_cache.Put(smaller), 250);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 50);
-
-  EXPECT_EQ(_cache.Delete("key", _removed), 100);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 50);
-  EXPECT_EQ(_cache.Delete("first", _removed), 50);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 0);
-  EXPECT_EQ(_cache.Delete("first", _removed), 0);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 0);
-
-  Put("first", 5, CacheRank::DerivedData);
-  _cache.Clear(_removed);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 0);
-}
-
-TEST_F(SharedLruCacheTest, EntriesThatGoFirstCanBeInUse) {
-  Put("held", 1, CacheRank::DerivedData);
-  Put("idle", 2, CacheRank::DerivedData);
-  Put("key", 3);
-  const auto held = _cache.Get("held");
-  EXPECT_EQ(_cache.EvictOldest(1000, _removed, 0, true, CacheRank::DerivedData),
-            100);
-  EXPECT_FALSE(_cache.Get("idle"));
-  EXPECT_EQ(_cache.Get("held"), held);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 100);
-
-  EXPECT_EQ(
-    _cache.EvictOldest(1000, _removed, 0, false, CacheRank::DerivedData), 100);
-  EXPECT_FALSE(_cache.Get("held"));
-  EXPECT_EQ(*held, 1);
-  EXPECT_EQ(_cache.Weight(CacheRank::DerivedData), 0);
-  Check("key", 3);
-}
-
-TEST_F(SharedLruCacheTest, ObjectsStayWhenOnlyDecodedDataMayGo) {
-  Put("decoded1", 1, CacheRank::DecodedData);
-  Put("object", 2);
-  Put("decoded2", 3, CacheRank::DecodedData);
-  Put("derived", 4, CacheRank::DerivedData);
-  EXPECT_EQ(_cache.EvictOldest(150, _removed, 0, false, CacheRank::DecodedData),
-            200);
-  EXPECT_FALSE(_cache.Get("derived"));
-  EXPECT_FALSE(_cache.Get("decoded1"));
-  EXPECT_EQ(_cache.Weight(CacheRank::DecodedData), 100);
-  EXPECT_EQ(_cache.EvictOldest(1, _removed), 100);
-  EXPECT_FALSE(_cache.Get("object"));
-  EXPECT_EQ(_cache.Weight(CacheRank::Object), 0);
-  Put("object", 5);
-  EXPECT_EQ(
-    _cache.EvictOldest(1000, _removed, 0, false, CacheRank::DecodedData), 100);
-  EXPECT_FALSE(_cache.Get("decoded2"));
-  Check("object", 5);
 }
 
 TEST_F(SharedLruCacheTest, ClearHandsBackAllEntries) {

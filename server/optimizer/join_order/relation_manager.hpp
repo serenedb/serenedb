@@ -37,7 +37,8 @@ struct JoinOrderExtraction {
 struct SingleJoinRelation {
  public:
   SingleJoinRelation(LogicalOperator& op, optional_ptr<LogicalOperator> parent,
-                     RelationStats stats);
+                     RelationStats stats)
+    : op(op), parent(parent), stats(std::move(stats)) {}
 
  public:
   LogicalOperator& op;
@@ -47,10 +48,10 @@ struct SingleJoinRelation {
 
 class RelationManager {
  public:
-  explicit RelationManager(ClientContext& context);
+  explicit RelationManager(ClientContext& context) : context(context) {}
 
  public:
-  idx_t NumRelations();
+  idx_t NumRelations() { return relations.size(); }
 
   bool ExtractJoinRelations(
     JoinOrderOptimizer& optimizer, LogicalOperator& input_op,
@@ -68,9 +69,12 @@ class RelationManager {
   //! Extract the set of relations referred to inside an expression
   bool ExtractBindings(const Expression& expression,
                        irs::containers::FlatHashSet<RelationIndex>& bindings);
+  //! Extract the relations a filter reads, false if it has to stay where it is
+  bool ExtractMovableFilter(const Expression& filter,
+                            irs::containers::FlatHashSet<RelationIndex>& read);
   bool TryNormalizeBinding(ColumnBinding binding,
                            ColumnBinding& normalized) const;
-  bool HasCompleteStats() const;
+  bool HasCompleteStats() const { return stats_complete; }
   bool AddRelation(LogicalOperator& op, optional_ptr<LogicalOperator> parent,
                    const RelationStats& stats);
   //! Add an unnest relation which can come from a logical unnest or a logical
@@ -80,7 +84,9 @@ class RelationManager {
     LogicalOperator& input_op, optional_ptr<LogicalOperator> parent,
     RelationStats& child_stats, ChildSelections& selections,
     std::vector<std::reference_wrapper<LogicalOperator>>& datasource_filters);
-  std::vector<std::unique_ptr<SingleJoinRelation>> GetRelations();
+  std::vector<std::unique_ptr<SingleJoinRelation>> GetRelations() {
+    return std::move(relations);
+  }
 
   const std::vector<RelationStats> GetRelationStats();
   //! A mapping of base table index -> index into relations array (relation

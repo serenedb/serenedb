@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+CREATE TABLE keys_default (i INTEGER, j INTEGER, PRIMARY KEY (i), UNIQUE (j));
+
+statement ok
+CREATE TABLE keys_immediate (i INTEGER, j INTEGER, PRIMARY KEY (i) IMMEDIATE, UNIQUE (j) IMMEDIATE);
+
+statement ok
+CREATE TABLE keys_deferred (i INTEGER, j INTEGER, PRIMARY KEY (i) DEFERRED, UNIQUE (j) DEFERRED);
+
+loop cycle 0 2
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+statement error
+SELECT 1;
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT table_name, constraint_text, constraint_check_mode
+FROM sdb_constraints()
+WHERE database_name = current_database()
+  AND table_name IN ('keys_default', 'keys_immediate', 'keys_deferred')
+  AND constraint_type IN ('PRIMARY KEY', 'UNIQUE')
+ORDER BY table_name, constraint_type;
+----
+table_name	constraint_text	constraint_check_mode
+keys_default	PRIMARY KEY(i)	DEFAULT
+keys_default	UNIQUE(j)	DEFAULT
+keys_deferred	PRIMARY KEY(i) DEFERRED	DEFERRED
+keys_deferred	UNIQUE(j) DEFERRED	DEFERRED
+keys_immediate	PRIMARY KEY(i) IMMEDIATE	IMMEDIATE
+keys_immediate	UNIQUE(j) IMMEDIATE	IMMEDIATE
+
+statement ok
+CHECKPOINT;
+
+endloop

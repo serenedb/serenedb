@@ -12,6 +12,7 @@
 #include "server/execution/order/top_n.hpp"
 
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
@@ -97,11 +98,11 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
     data.group_limit.columns.size() == data.groups.size();
   if (data.group_limit.RanksByAggregate(data.groups.size()) ||
       (!orders_all_groups &&
-       MayOutgrowMemory(aggregate->groupings[0].Table().GetLayout(), limit))) {
+       MayOutgrowMemory(aggregate->Table().GetLayout(), limit))) {
     return false;
   }
   return aggregate->TryFuseTopN(context, op.offset) &&
-         aggregate->groupings[0].ReturnsSortedGroups();
+         aggregate->ReturnsSortedGroups();
 }
 
 static std::vector<idx_t> RebaseColumns(
@@ -109,9 +110,7 @@ static std::vector<idx_t> RebaseColumns(
   const LogicalOperator& to) {
   std::vector<idx_t> result;
   if (columns.empty()) {
-    for (idx_t i = 0; i < from.types.size(); i++) {
-      result.push_back(i);
-    }
+    result = irs::Indexes<idx_t>(from.types.size());
   } else {
     for (auto& idx : columns) {
       result.push_back(idx.GetIndex());

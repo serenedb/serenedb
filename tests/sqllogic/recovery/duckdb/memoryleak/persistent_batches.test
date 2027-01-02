@@ -1,0 +1,95 @@
+control substitution on
+
+statement ok
+SET memory_limit = '100MB';
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET SESSION preserve_insertion_order = false;
+
+statement ok
+CREATE TABLE batches(s VARCHAR, label VARCHAR, a BIGINT, b BIGINT, d DOUBLE);
+
+loop batch 0 4
+
+statement ok
+INSERT INTO batches
+SELECT lpad(i::VARCHAR, 40, 'x'), 'hello', 2 * i, 2 * i + 1, 0.5 + 1.25 * i
+FROM range(1000 * ${batch}, 1000 * (${batch} + 1)) t(i);
+
+statement ok
+CHECKPOINT;
+
+endloop
+
+loop iteration 0 3
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TABLE scratch(i BIGINT);
+
+statement ok
+INSERT INTO scratch SELECT a FROM batches;
+
+statement ok
+CREATE OR REPLACE TEMP TABLE copied AS SELECT * FROM batches;
+
+query
+SELECT COUNT(*) AS n, COUNT(DISTINCT s) AS labels, SUM(a) AS total
+FROM copied JOIN scratch ON copied.a = scratch.i;
+----
+n	labels	total
+4000	4000	15996000
+
+statement ok
+ROLLBACK;
+
+endloop
+
+statement ok
+CREATE TABLE saved(a VARCHAR);
+
+query
+INSERT INTO saved VALUES ('test') RETURNING *;
+----
+a
+test
+
+statement ok
+CREATE VIEW saved_view AS SELECT * FROM saved;
+
+query
+SELECT * FROM saved_view;
+----
+a
+test
+
+statement ok
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
+
+statement error
+SELECT 1;
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT * FROM saved_view;
+----
+a
+test
+
+query
+SELECT COUNT(*) AS n, COUNT(DISTINCT s) AS labels, MIN(a) AS first_id, MAX(b) AS last_id
+FROM batches
+WHERE length(s) = 40 AND label = 'hello' AND a + 1 = b AND d = 0.5 + 1.25 * (a / 2);
+----
+n	labels	first_id	last_id
+4000	4000	0	7999

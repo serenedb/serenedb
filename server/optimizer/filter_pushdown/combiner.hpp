@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 #include <map>
+#include <span>
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/value.hpp"
@@ -21,6 +24,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
 
 namespace duckdb {
@@ -53,7 +57,7 @@ enum class FilterPushdownResult {
 //! i.e. [X = 5 AND X > 6] => FALSE, prune branch
 class FilterCombiner {
  public:
-  explicit FilterCombiner(ClientContext& context);
+  explicit FilterCombiner(ClientContext& context) : context(context) {}
   explicit FilterCombiner(Optimizer& optimizer);
 
   ClientContext& context;
@@ -71,20 +75,23 @@ class FilterCombiner {
   //! Returns whether or not a set of integral values is a dense range (i.e. 1,
   //! 2, 3, 4, 5) If this returns true - this sorts "in_list" as a side-effect
   static bool IsDenseRange(std::vector<Value>& in_list);
-  static bool ContainsNull(std::vector<Value>& in_list);
 
   void GenerateFilters(
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
   bool HasFilters();
   void GenerateEquivalentFilters(
     const Expression& filter,
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
   void GenerateTableScanFilters(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     std::vector<FilterPushdownResult>& pushdown_results);
 
   FilterPushdownResult TryPushdownGenericExpression(LogicalGet& get,
                                                     Expression& expr);
+  //! A filter over several columns that the scan only uses to skip rows
+  static std::unique_ptr<ExpressionFilter> CreatePruningFilter(
+    const LogicalGet& get, const Expression& expr,
+    std::span<const ColumnBinding> columns);
   FilterPushdownResult TryPushdownOrClause(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     Expression& expr);
@@ -97,29 +104,36 @@ class FilterCombiner {
     std::optional<ExpressionValueInformation> upper;
     value_set_t not_equal;
   };
-  struct WrittenConstants {
-    std::vector<ExpressionValueInformation> constants;
-    ConstantComparisonIndex index;
+  struct StoredExpression {
+    std::unique_ptr<Expression> expr;
+    idx_t place = 0;
+    optional_idx equivalence_set;
+    std::vector<ExpressionValueInformation> written_constants;
+    ConstantComparisonIndex written_index;
+  };
+  struct RemainingFilter {
+    std::unique_ptr<Expression> expr;
+    idx_t place = 0;
   };
 
   FilterResult AddFilter(Expression& expr);
   FilterResult AddBoundComparisonFilter(Expression& expr);
   FilterResult AddTransitiveFilters(BoundFunctionExpression& comparison,
-                                    bool is_root = true);
+                                    bool is_root);
+  FilterResult AddRemainingTransitiveFilter(const Expression& expr,
+                                            bool is_root);
   std::unique_ptr<Expression> FindTransitiveFilter(const Expression& expr);
-  Expression& GetNode(Expression& expr);
-  idx_t GetEquivalenceSet(Expression& expr);
+  StoredExpression& GetNode(const Expression& expr);
+  idx_t GetEquivalenceSet(StoredExpression& node);
   FilterResult AddConstantComparison(idx_t equivalence_set,
                                      ExpressionValueInformation info);
   static FilterResult AddConstantComparison(
     std::vector<ExpressionValueInformation>& info_list,
     ConstantComparisonIndex& index, ExpressionValueInformation info);
-  void AddWrittenConstant(Expression& node,
-                          const ExpressionValueInformation& info);
   void GenerateConstantFilters(
-    Expression& node, const std::vector<ExpressionValueInformation>& constants,
-    bool derived,
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    const Expression& node,
+    const std::vector<ExpressionValueInformation>& constants, bool derived,
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
 
   FilterPushdownResult TryPushdownConstantFilter(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
@@ -145,16 +159,14 @@ class FilterCombiner {
     std::vector<ExpressionValueInformation>& info_list);
 
  private:
-  std::vector<std::unique_ptr<Expression>> remaining_filters;
+  //! The place of the filter that is being added among the written ones
+  idx_t place = 0;
+  std::vector<RemainingFilter> remaining_filters;
 
-  expression_map_t<std::unique_ptr<Expression>> stored_expressions;
-  irs::containers::NodeHashMap<
-    std::reference_wrapper<const Expression>, WrittenConstants,
-    ExpressionHashFunction<Expression>, ExpressionEquality<Expression>>
-    written_constants;
-  expression_map_t<idx_t> equivalence_set_map;
+  irs::containers::NodeHashMap<ExpressionKey<Expression>, StoredExpression>
+    stored_expressions;
   std::map<idx_t, std::vector<ExpressionValueInformation>> constant_values;
-  std::map<idx_t, std::vector<std::reference_wrapper<Expression>>>
+  std::map<idx_t, std::vector<std::reference_wrapper<StoredExpression>>>
     equivalence_map;
   idx_t set_index = 0;
 

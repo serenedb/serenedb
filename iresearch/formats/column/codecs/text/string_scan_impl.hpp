@@ -108,6 +108,7 @@ struct EntryFrames {
     if constexpr (kDedup) {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
+      dictionary->sorted = header.sorted != 0;
     } else {
       dictionary = std::make_shared<duckdb::DictionaryEntry>(
         duckdb::Vector{type, header.entry_count});
@@ -547,7 +548,7 @@ struct FetchFrames {
   ScratchVector<EntryAt> order;
   std::shared_ptr<DecodedDictionary> decoded;
   HeapReference heap_reference;
-  typename Leaf::Fetch leaf;
+  Leaf::Fetch leaf;
 };
 
 template<typename Scan>
@@ -555,17 +556,17 @@ std::unique_ptr<SegmentScanState> InitScan(const ColumnSegment& segment) {
   return std::make_unique<Scan>(segment, segment.Pin());
 }
 
-inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
-                            uint64_t size) noexcept {
-  if (size < kHeaderSize) {
-    return size;
+inline duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base,
+                                    uint64_t size, uint64_t,
+                                    duckdb::CompressionType) {
+  if (size >= kHeaderSize) {
+    const auto h = duckdb::Load<Header>(base);
+    if (h.version == kSegmentVersion && h.off_codes <= h.off_symtab &&
+        h.off_symtab <= size) {
+      return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
+    }
   }
-  const auto h = duckdb::Load<Header>(base);
-  if (h.version != kSegmentVersion || h.off_symtab > h.off_data ||
-      h.off_data > size) {
-    return size;
-  }
-  return h.off_symtab;
+  return {.offset = size};
 }
 
 template<typename Scan>
@@ -603,10 +604,8 @@ std::shared_ptr<DecodedDictionary> DecodeWhole(const ColumnSegment& segment) {
   typename Scan::Entries whole{segment, segment.Pin()};
   whole.EnsureDictionary();
   auto& entries = whole.entries;
-  const auto bytes = entries.CacheBytes();
   return std::make_shared<DecodedDictionary>(
-    std::move(entries.dictionary), duckdb::CachedTexts{.cached_size = bytes},
-    entries.heap);
+    std::move(entries.dictionary), entries.CacheBytes(), entries.heap);
 }
 
 template<typename Fetch>
@@ -747,6 +746,15 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
+DistinctScan DistinctValues(const ColumnSegment& segment,
+                            ColumnScanState& state, uint64_t rows, idx_t most,
+                            duckdb::TableFilterState* filter_state,
+                            duckdb::Vector& result) {
+  return utils::downCast<Scan>(*state.scan_state)
+    .DistinctValues(segment, state, rows, most, filter_state, result);
+}
+
+template<typename Scan>
 inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   DecompressionFunction f{
     .init_scan = InitScan<Scan>,
@@ -760,18 +768,23 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     f.filter = Filter<Scan>;
     f.filters_only_selected = true;
   }
+  if constexpr (Scan::kShape == Shape::Dictionary) {
+    f.distinct_values = DistinctValues<Scan>;
+    f.codes_range = CodesRange;
+  }
   return f;
 }();
 
 template<typename Scan, ColumnOutput O>
 inline constexpr DecompressionFunction kCommonOutput = [] consteval {
-  using Leaf = typename Scan::Leaf;
+  using Leaf = Scan::Leaf;
   auto f = kViaStrings<kStringDecompression<Scan>>;
   if constexpr (!kReadsText<O>) {
     f.fetch_rows = FetchLengths<Scan, O>;
   }
   if constexpr (kFromSizes<Leaf, O>) {
-    f.prefix_bytes = PrefixBytes;
+    f.codes_range = CodesRange;
+    f.reads_texts = false;
   }
   return f;
 }();

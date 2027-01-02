@@ -16,8 +16,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 
-namespace duckdb {
-namespace datetime {
+namespace duckdb::datetime {
 
 //! A pair of offsets (in seconds) that is in effect over some interval of a
 //! zone
@@ -113,5 +112,4 @@ extern const idx_t TZ_UNCOMPRESSED_SIZE;
 //! The IANA release that the data was generated from
 extern const char* const TZ_VERSION;
 
-}  // namespace datetime
-}  // namespace duckdb
+}  // namespace duckdb::datetime

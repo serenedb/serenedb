@@ -23,10 +23,6 @@
 
 namespace duckdb {
 
-SelectNode::SelectNode()
-  : QueryNode(QueryNodeType::SELECT_NODE),
-    aggregate_handling(AggregateHandling::STANDARD_HANDLING) {}
-
 std::unique_ptr<SelectNode> SelectNode::Of(
   std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from) {
   auto node = std::make_unique<SelectNode>();
@@ -114,74 +110,6 @@ std::string SelectNode::ToString() const {
     has_seed ? ", " : "",
     has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(),
     sample ? ")" : ""));
-}
-
-bool SelectNode::Equals(const QueryNode* other_p) const {
-  if (!QueryNode::Equals(other_p)) {
-    return false;
-  }
-  if (this == other_p) {
-    return true;
-  }
-  auto& other = downCast<SelectNode>(*other_p);
-
-  if (aggregate_handling != other.aggregate_handling) {
-    return false;
-  }
-  // SELECT
-  if (!ParsedExpression::NamedListEquals(select_list, other.select_list)) {
-    return false;
-  }
-  // FROM
-  if (!TableRef::Equals(from_table, other.from_table)) {
-    return false;
-  }
-  // WHERE
-  if (!ParsedExpression::Equals(where_clause, other.where_clause)) {
-    return false;
-  }
-  // GROUP BY
-  if (!ParsedExpression::ListEquals(groups.group_expressions,
-                                    other.groups.group_expressions)) {
-    return false;
-  }
-  if (groups.grouping_sets != other.groups.grouping_sets) {
-    return false;
-  }
-  if (!SampleOptions::Equals(sample.get(), other.sample.get())) {
-    return false;
-  }
-  // HAVING
-  if (!ParsedExpression::Equals(having, other.having)) {
-    return false;
-  }
-  // QUALIFY
-  if (!ParsedExpression::Equals(qualify, other.qualify)) {
-    return false;
-  }
-  return true;
-}
-
-std::unique_ptr<QueryNode> SelectNode::Copy() const {
-  auto result = std::make_unique<SelectNode>();
-  result->select_list.reserve(select_list.size());
-  for (auto& child : select_list) {
-    result->select_list.push_back(child->Copy());
-  }
-  result->from_table = from_table ? from_table->Copy() : nullptr;
-  result->where_clause = where_clause ? where_clause->Copy() : nullptr;
-  // groups
-  result->groups.group_expressions.reserve(groups.group_expressions.size());
-  for (auto& group : groups.group_expressions) {
-    result->groups.group_expressions.push_back(group->Copy());
-  }
-  result->groups.grouping_sets = groups.grouping_sets;
-  result->aggregate_handling = aggregate_handling;
-  result->having = having ? having->Copy() : nullptr;
-  result->qualify = qualify ? qualify->Copy() : nullptr;
-  result->sample = sample ? sample->Copy() : nullptr;
-  this->CopyProperties(*result);
-  return std::move(result);
 }
 
 void SelectNode::FinishDeserialize(const Deserializer& deserializer) {

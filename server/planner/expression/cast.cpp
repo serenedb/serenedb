@@ -11,9 +11,12 @@
 
 #include "server/planner/expression/cast.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/default.hpp"
@@ -46,9 +49,43 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
   auto cast = BoundCastExpression::Create(std::move(expr), target_type,
                                           std::move(bound_cast), try_cast);
   if (binder) {
-    downCast<BoundFunctionExpression>(*cast).SetScope(binder->GetRunScope());
+    auto& function = downCast<BoundFunctionExpression>(*cast);
+    function.SetScope(binder->GetRunScope());
+    binder->GetStatementProperties().parallel_unsafe |=
+      function.Function().IsParallelUnsafe();
   }
   return cast;
+}
+
+static std::unique_ptr<Expression> TypeParametersInside(
+  ClientContext& context, std::unique_ptr<Expression> expr,
+  const LogicalType& type) {
+  const bool is_row = StructType::IsStruct(type);
+  if ((!is_row && type.id() != LogicalTypeId::LIST) ||
+      expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return expr;
+  }
+  const std::string_view constructor_name = is_row ? "row" : "list_value";
+  auto& constructor = downCast<BoundFunctionExpression>(*expr);
+  auto& parts = constructor.GetChildrenMutable();
+  if (constructor.Function().GetName() != constructor_name ||
+      (is_row && StructType::GetChildTypes(type).size() != parts.size()) ||
+      absl::c_none_of(parts,
+                      [](const auto& part) {
+                        return BoundParameterExpression::IsUntyped(*part);
+                      }) ||
+      !type.IsComplete()) {
+    return expr;
+  }
+  for (idx_t i = 0; i < parts.size(); ++i) {
+    BoundParameterExpression::TakeType(
+      *parts[i], is_row ? StructType::GetChildType(type, i)
+                        : ListType::GetChildType(type));
+  }
+  auto typed =
+    BindBuiltinScalarFunction(context, constructor_name, std::move(parts));
+  typed->SetQueryLocation(expr->GetQueryLocation());
+  return typed;
 }
 
 static std::unique_ptr<Expression> AddCastToTypeInternal(
@@ -104,6 +141,10 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
   if (!target_type.IsValid()) {
     return expr;
   }
+  if (get_input.context) {
+    expr =
+      TypeParametersInside(*get_input.context, std::move(expr), target_type);
+  }
 
   auto cast_function = cast_functions.GetCastFunction(expr->GetReturnType(),
                                                       target_type, get_input);
@@ -145,18 +186,35 @@ std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
   Binder& binder, std::unique_ptr<Expression> expr,
   const LogicalType& target_type, bool try_cast) {
   std::string name;
-  if (expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-      irs::pg::IsRegLike(target_type)) {
-    const auto& value = downCast<BoundConstantExpression>(*expr).GetValue();
-    if (!value.IsNull() &&
-        value.type().InternalType() == PhysicalType::VARCHAR) {
-      name = StringValue::Get(value);
-    }
+  const auto* value = BoundConstantExpression::TryGetNotNull(*expr);
+  if (value && irs::pg::IsRegLike(target_type) &&
+      value->type().InternalType() == PhysicalType::VARCHAR) {
+    name = StringValue::Get(*value);
   }
   auto cast = AddContextCastToType(binder.context, std::move(expr), target_type,
                                    try_cast, &binder);
   return name.empty() ? std::move(cast)
                       : binder.BindName(name, std::move(cast));
+}
+
+std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
+  ClientContext& context, optional_ptr<Binder> binder,
+  std::unique_ptr<Expression> expr, const LogicalType& target_type) {
+  return binder ? AddCastToType(*binder, std::move(expr), target_type)
+                : AddCastToType(context, std::move(expr), target_type);
+}
+
+bool BoundCastExpression::IsParallelUnsafe(ClientContext& context,
+                                           optional_ptr<Binder> binder,
+                                           const LogicalType& target_type) {
+  if (!target_type.ContainsDomain()) {
+    return false;
+  }
+  GetCastFunctionInput input{context};
+  input.scope = binder ? &binder->Scope() : nullptr;
+  return CastFunctionSet::Get()
+    .GetCastFunction(LogicalType::VARCHAR, target_type, input)
+    .IsParallelUnsafe();
 }
 
 std::unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(
@@ -176,6 +234,25 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType& source_type,
          kept == CastFidelity::UnorderedValue || kept == CastFidelity::Value;
 }
 
+static bool TryCastCanFail(const BoundFunctionExpression& cast_expr,
+                           const LogicalType& source_type) {
+  return BoundCastExpression::IsTryCast(cast_expr) &&
+         BoundCastExpression::CastCanThrow(source_type,
+                                           cast_expr.GetReturnType(), false);
+}
+
+bool BoundCastExpression::KeepsValuesDistinct(
+  const BoundFunctionExpression& cast_expr, const Expression& child) {
+  return CastIsInvertible(child.GetReturnType(), cast_expr.GetReturnType()) &&
+         !TryCastCanFail(cast_expr, child.GetReturnType());
+}
+
+bool BoundCastExpression::WidensFloat(const BoundFunctionExpression& cast_expr,
+                                      const Expression& child) {
+  return cast_expr.GetReturnType().id() == LogicalTypeId::DOUBLE &&
+         child.GetReturnType().id() == LogicalTypeId::FLOAT;
+}
+
 bool BoundCastExpression::CanCompareSource(
   const BoundFunctionExpression& cast_expr, ExpressionType comparison) {
   const auto source_type = SourceType(cast_expr);
@@ -186,8 +263,7 @@ bool BoundCastExpression::CanCompareSource(
     !IsEqualityComparison(NegateComparisonExpression(comparison));
   return (kept == CastFidelity::Value ||
           (kept == CastFidelity::UnorderedValue && !by_order)) &&
-         (!IsTryCast(cast_expr) ||
-          !CastCanThrow(source_type, target_type, false));
+         !TryCastCanFail(cast_expr, source_type);
 }
 
 std::optional<Value> BoundCastExpression::TryInvertConstant(
@@ -349,11 +425,7 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
   // Casting to a TIMESTAMP overflows for values outside of the timestamp range,
   // even when widening the type, e.g. a DATE far in the future does not fit in
   // a TIMESTAMP
-  if (LogicalType::TypeIsTimestamp(target_type) ||
-      target_type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
-    return true;
-  }
-  if (target_type.id() == LogicalTypeId::TIME_TZ) {
+  if (target_type.IsTimestamp() || target_type.id() == LogicalTypeId::TIME_TZ) {
     return true;
   }
   // A cast only succeeds for every input if the target type can represent every

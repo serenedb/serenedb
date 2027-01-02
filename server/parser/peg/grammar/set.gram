@@ -1,4 +1,9 @@
 SetStatement <- 'SET' SetAssignmentOrTimeZone
+SetConstraintsStatement <- 'SET' 'CONSTRAINTS' names:ConstraintsToSet ConstraintsTime
+ConstraintsToSet <- AllConstraints / NamedConstraints
+AllConstraints <- 'ALL'
+NamedConstraints <- List(QualifiedName)
+ConstraintsTime <- ImmediateConstraint / DeferredConstraint
 VariableAssignment <- '$' Identifier ':=' Expression
 SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthorization / SetSessionAuthorization / SetTransaction / SetRole / SetSchema / StandardAssignment / SetTimeZone / SetNames
 
@@ -17,24 +22,20 @@ SetVariableOrSetting <- SetVariable / SetSetting
 SetTimeZone <- SettingScope? 'TIME' 'ZONE' ZoneValue
 SetTransaction <- RoleScope? 'TRANSACTION' TransactionModes
 SetNames <- RoleScope? 'NAMES' SetNamesValue?
-SetNamesValue <- ZoneDefault / ZoneStringLiteral
+SetNamesValue <- DefaultExpression / StringConstant
 SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' TransactionModes
 # PG: SET ROLE / SESSION AUTHORIZATION accept NonReservedWord_or_Sconst or DEFAULT.
-# RoleSpec reuses the Zone* leaf rules (DEFAULT -> DefaultExpression, string /
-# identifier -> string-typed ConstantExpression) so the choice auto-forwards.
+# DEFAULT is a DefaultExpression, a string or an identifier a string-typed
+# ConstantExpression, so the choice auto-forwards.
 SetRole <- RoleScope? 'ROLE' RoleSpec
 RoleScope <- LocalScope / SessionScope
 SetSessionAuthorization <- 'SESSION' 'AUTHORIZATION' RoleSpec
 SetScopedSessionAuthorization <- RoleScope 'SESSION' 'AUTHORIZATION' RoleSpec
-RoleSpec <- ZoneDefault / ZoneStringLiteral / ZoneIdentifier
+RoleSpec <- DefaultExpression / StringConstant / NameConstant
 
-ZoneValue <- ZoneIntervalWithPrecision / ZoneIntervalWithInterval / ZoneLocal / ZoneDefault / ZoneStringLiteral / ZoneIdentifier / ZoneNumber
-ZoneNumber <- ZoneSign? NumberLiteral
-ZoneSign <- '+' / '-'
+ZoneValue <- ZoneIntervalWithPrecision / ZoneIntervalWithInterval / ZoneLocal / DefaultExpression / StringConstant / NameConstant / ZoneNumber
+ZoneNumber <- PlusOrMinus? NumberLiteral
 ZoneLocal <- 'LOCAL'
-ZoneDefault <- 'DEFAULT'
-ZoneStringLiteral <- StringLiteral
-ZoneIdentifier <- Identifier
 ZoneIntervalWithInterval <- 'INTERVAL' StringLiteral ZoneIntervalField?
 ZoneIntervalField <- IntervalToIntervalAsType / Interval
 ZoneIntervalWithPrecision <- 'INTERVAL' Parens(NumberLiteral) StringLiteral

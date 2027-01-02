@@ -11,6 +11,7 @@
 
 #include "server/optimizer/statistics_propagator.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -19,8 +20,15 @@
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/optimizer/compressed_materialization.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/case.hpp"
+#include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/copy_to_file.hpp"
 #include "server/planner/operator/cross_product.hpp"
@@ -47,8 +55,8 @@ StatisticsPropagator::StatisticsPropagator(
   StatisticsPropagationMode mode_p)
   : optimizer(optimizer_p),
     context(optimizer.context),
-    mode(mode_p),
-    root(root_p) {
+    root(root_p),
+    mode(mode_p) {
   root->ResolveOperatorTypes();
 }
 
@@ -61,8 +69,8 @@ void StatisticsPropagator::ReplaceWithEmptyResult(
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(
   LogicalOperator& node, std::unique_ptr<LogicalOperator>& node_ptr) {
-  for (idx_t child_idx = 0; child_idx < node.children.size(); child_idx++) {
-    PropagateStatistics(node.children[child_idx]);
+  for (auto& child : node.children) {
+    PropagateStatistics(child);
   }
   return nullptr;
 }
@@ -161,7 +169,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   std::unique_ptr<LogicalOperator>& node_ptr) {
   StackDepth::Check();
-  path.push_back(node_ptr);
+  path.emplace_back(node_ptr);
   auto result = PropagateStatistics(*node_ptr, node_ptr);
   path.pop_back();
   SDB_IF_FAILURE("slow_statistics_propagation") {
@@ -188,6 +196,20 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
   CopyToPropagateStatsInput input{context, *op.bind_data, column_stats};
   op.function.copy_to_propagate_statistics(input);
+  return stats;
+}
+
+std::vector<BaseStatistics> StatisticsPropagator::PropagateArguments(
+  std::span<std::unique_ptr<Expression>> arguments) {
+  std::vector<BaseStatistics> stats;
+  stats.reserve(arguments.size());
+  for (auto& argument : arguments) {
+    if (auto stat = PropagateExpression(argument)) {
+      stats.push_back(std::move(*stat));
+    } else {
+      stats.push_back(BaseStatistics::CreateUnknown(argument->GetReturnType()));
+    }
+  }
   return stats;
 }
 
@@ -232,13 +254,18 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   std::unique_ptr<Expression>& expr) {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   auto return_type = expr->GetReturnType();
 #endif
+  const auto outer_may_be_volatile = may_be_volatile;
+  const absl::Cleanup restore = [&] {
+    may_be_volatile = outer_may_be_volatile;
+  };
+  may_be_volatile = may_be_volatile && expr->IsVolatile();
   auto stats = PropagateExpression(*expr, expr);
   D_ASSERT(expr->GetReturnType() != return_type ||
            expr->GetReturnType().EqualsIncludingCollation(return_type));
-  if (!stats || expr->IsVolatile()) {
+  if (!stats || (may_be_volatile && expr->IsVolatile())) {
     return nullptr;
   }
   if (!whole_columns ||

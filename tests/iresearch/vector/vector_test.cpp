@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/column/filter/masks.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/hugeint_t.hpp"

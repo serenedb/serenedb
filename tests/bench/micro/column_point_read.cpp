@@ -198,7 +198,7 @@ std::filesystem::path BenchDir(Shape shape, irs::Compression compression) {
     root = e;
   }
   auto dir = root / absl::StrCat("column_point_read_", static_cast<int>(shape),
-                                 "_", magic_enum::enum_name(compression));
+                                 "_", magic_enum::enum_name(compression.kind));
   std::filesystem::remove_all(dir);
   std::filesystem::create_directories(dir);
   return dir;
@@ -252,7 +252,7 @@ std::unique_ptr<Seg> BuildSeg(Shape shape, irs::Compression compression) {
   }
   irs::ReadContext ctx{*seg->reader};
   std::fprintf(stderr, "shape %d %s: %s\n", static_cast<int>(shape),
-               std::string{magic_enum::enum_name(compression)}.c_str(),
+               std::string{magic_enum::enum_name(compression.kind)}.c_str(),
                sdb::bench::PartName(*seg->col, 0, ctx).c_str());
   return seg;
 }
@@ -348,7 +348,7 @@ void Register() {
         irs::Compression::None}) {
     for (const auto& [shape, name] : kShapes) {
       const auto suffix =
-        absl::StrCat("/", name, "/", magic_enum::enum_name(compression));
+        absl::StrCat("/", name, "/", magic_enum::enum_name(compression.kind));
       benchmark::RegisterBenchmark(absl::StrCat("RandomWarm", suffix), Warm,
                                    shape, compression, &RandomRows);
       benchmark::RegisterBenchmark(absl::StrCat("Cold", suffix), Cold, shape,

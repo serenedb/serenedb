@@ -128,7 +128,7 @@ struct Column {
 };
 
 std::string NameOf(irs::Compression compression) {
-  return std::string{magic_enum::enum_name(compression)};
+  return std::string{magic_enum::enum_name(compression.kind)};
 }
 
 std::unique_ptr<Column> Build(const Shape& shape) {

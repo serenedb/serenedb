@@ -40,6 +40,8 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
     using Owner = StopwordsTokenizer;
     std::vector<std::string> mask;
     std::string stopwords_path;
+    std::string quoted_words;
+    bool quoted_hex = false;
   };
 
   static constexpr TokenTraits kTraits{

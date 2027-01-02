@@ -19,6 +19,38 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY dsw_bytes AS split_text_csv(' ') |
     remove_stopwords(stopwords := ['the'], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
 
+statement count 1
+COPY (SELECT encode(concat_ws(chr(10), 'don''t', '"over"', '"', 'the'))) TO '${__TEST_DIR__}/dictionary_words.txt' (FORMAT BLOB);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_quotes AS
+    remove_stopwords(stopwords := ['and', ' a b '], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement count 1
+COPY (SELECT encode('and,over')) TO '${__TEST_DIR__}/dictionary_words.txt' (FORMAT BLOB);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_comma_in_file AS split_text_csv(' ') |
+    remove_stopwords(stopwords := ['the'], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement ok
+COPY (SELECT 'word' || i AS word FROM range(100000) t(i)) TO '${__TEST_DIR__}/dictionary_words.txt' (HEADER false);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_comma_in_list AS split_text_csv(' ') |
+    remove_stopwords(stopwords := ['and,over', 'the'], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_many AS split_text_csv(' ') |
+    remove_stopwords(stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement count 1
+COPY (SELECT ''::BYTEA) TO '${__TEST_DIR__}/dictionary_words.txt' (FORMAT BLOB);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_empty AS split_text_csv(' ') |
+    remove_stopwords(stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
 statement ok
 COPY (SELECT 'fox' AS word) TO '${__TEST_DIR__}/dictionary_words.txt' (HEADER false);
 
@@ -30,11 +62,43 @@ SELECT ts_lexize('dsw_words', 'The fox and the cat over the hill') AS words,
 words	hex_words	byte_words
 {fox,cat,hill}	{fox,cat,hill}	{666F78}
 
+query
+SELECT list(word ORDER BY i) AS kept
+FROM unnest(['the', 'fox', 'don''t', 'don', 'and', '"over"', 'over', '"', ' a b ', 'a b']) WITH ORDINALITY AS t(word, i)
+WHERE ts_lexize('dsw_quotes', word) <> [];
+----
+kept
+{fox,don,over,"a b"}
+
+query
+SELECT ts_lexize('dsw_comma_in_file', 'the fox and,over and over') AS comma_in_file,
+       ts_lexize('dsw_comma_in_list', 'the fox and,over and word0 over') AS comma_in_list,
+       ts_lexize('dsw_many', 'word0 fox word99999 word100000') AS many,
+       ts_lexize('dsw_empty', 'the fox') AS empty;
+----
+comma_in_file	comma_in_list	many	empty
+{fox,and,over}	{fox,and,over}	{fox,word100000}	{the,fox}
+
 statement ok
 DROP TEXT SEARCH DICTIONARY dsw_bytes;
 
 statement ok
+DROP TEXT SEARCH DICTIONARY dsw_comma_in_file;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_comma_in_list;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_empty;
+
+statement ok
 DROP TEXT SEARCH DICTIONARY dsw_hex;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_many;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_quotes;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY dsw_words;

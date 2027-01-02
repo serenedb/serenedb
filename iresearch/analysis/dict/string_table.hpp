@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -39,6 +37,9 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/string/term_view.hpp"
 
 namespace irs::analysis::dict {
@@ -260,8 +261,11 @@ class StringTable {
   bool operator==(const StringTable& rhs) const = default;
 
   Digest<Sha256::kDigestSize> Hash() const {
+    const auto inlined = std::get<kTableOf<InlineKey>>(_tables).size();
     std::vector<__uint128_t> inline_words;
     std::vector<std::string_view> long_words;
+    inline_words.reserve(inlined);
+    long_words.reserve(Size() - inlined);
     ForEachTable([&](const auto& table) {
       for (const auto& entry : table) {
         const auto& key = KeyOf(entry);
@@ -271,18 +275,17 @@ class StringTable {
         } else if constexpr (std::is_same_v<K, Key<3>>) {
           long_words.push_back(ViewOf(key));
         } else {
-          const std::string_view word{key};
-          if (word.size() <= duckdb::string_t::INLINE_LENGTH) {
-            inline_words.push_back(
-              std::bit_cast<__uint128_t>(MakeTermView(word)));
-          } else {
-            long_words.push_back(word);
-          }
+          SDB_ASSERT(key.size() > duckdb::string_t::INLINE_LENGTH);
+          long_words.push_back(key);
         }
       }
     });
-    absl::c_sort(inline_words);
-    absl::c_sort(long_words);
+    ordering::RadixSortInPlace(
+      std::span{inline_words},
+      ordering::TwoWords{[](__uint128_t word, size_t depth) {
+        return static_cast<uint64_t>(depth == 0 ? word >> 64 : word);
+      }});
+    ordering::UnstableSort(std::span{long_words});
     Sha256 hash;
     const uint64_t count = inline_words.size();
     hash.Update(std::as_bytes(std::span{&count, 1}));
@@ -312,16 +315,6 @@ class StringSet
   void Insert(const auto& word) {
     detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
       this->TableFor(key).emplace(key);
-    });
-  }
-
-  void Insert(LongKey&& word) {
-    detail::Dispatch(detail::TermOf(word), [&](const auto& key) {
-      if constexpr (detail::kIsLongKey<decltype(key)>) {
-        this->TableFor(key).emplace(std::move(word));
-      } else {
-        this->TableFor(key).emplace(key);
-      }
     });
   }
 };

@@ -132,6 +132,34 @@ TEST(token_stopwords_stream_tests, load_from_path) {
     irs::SqlException);
 }
 
+TEST(token_stopwords_stream_tests, quoted_words) {
+  const auto make = [](std::string words, bool hex) {
+    return irs::analysis::StopwordsTokenizer::Make(
+      {.quoted_words = std::move(words), .quoted_hex = hex}, tests::MakeCtx());
+  };
+  const auto kept = [](irs::analysis::Tokenizer& stream,
+                       std::string_view word) {
+    const auto tokens = tests::Analyze(stream, word);
+    return tokens.has_value() && tokens->size() == 1;
+  };
+  const auto plain = make(
+    R"("the", "a b","don't", ,"",""","the-quick-brown-fox-jumps-over")", false);
+  for (const std::string_view word :
+       {"the", "a b", "don't", "\"", "the-quick-brown-fox-jumps-over"}) {
+    EXPECT_FALSE(kept(*plain, word)) << word;
+  }
+  for (const std::string_view word : {"fox", "a", "\"the\"", "616263"}) {
+    EXPECT_TRUE(kept(*plain, word)) << word;
+  }
+  const auto hex = make(R"("616263","ff2c","6D6e6F")", true);
+  for (const std::string_view word : {"abc", "\xff,", "mnO"}) {
+    EXPECT_FALSE(kept(*hex, word)) << word;
+  }
+  EXPECT_TRUE(kept(*hex, "616263"));
+  EXPECT_THROW(make("the", false), irs::SqlException);
+  EXPECT_THROW(make(R"("the")", true), irs::SqlException);
+}
+
 TEST(token_stopwords_stream_tests, test_load) {
   std::string_view data0("abc");
   std::string_view data1("ghi");

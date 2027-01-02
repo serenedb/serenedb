@@ -20,6 +20,14 @@ file_format	?column?	?column?	?column?
 PARQUET	t	t	t
 PARQUET	t	t	t
 
+query
+SELECT count(*) AS files, count(*) FILTER (WHERE len(delete_files) > 0) AS with_deletes
+FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable',
+                       allow_moved_paths = true, row_filter = 'id > 0');
+----
+files	with_deletes
+2	2
+
 # The planned tasks read back exactly what iceberg_scan reads, deletes applied.
 statement ok
 SET VARIABLE path_tasks = (SELECT list(task) FROM (SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true)) task);

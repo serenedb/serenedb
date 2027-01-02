@@ -18,6 +18,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
@@ -172,9 +173,8 @@ struct ArgMinMaxBase {
     constexpr bool KEEPS_BYTES = std::is_same_v<ARG_TYPE, string_t>;
     std::optional<Vector> by_keys;
     if constexpr (STATE::BY_IS_SORT_KEY) {
-      CreateSortKeyHelpers::CreateSortKeyWithValidity(
-        inputs[1], by_keys.emplace(LogicalType::BLOB), STATE::MODIFIERS,
-        inputs[1].size());
+      OrderedValue::EncodeOrder(inputs[1], inputs[1].size(), STATE::MODIFIERS,
+                                by_keys.emplace(LogicalType::BLOB));
     }
     UnifiedVectorFormat arg_format, by_format, state_format;
     inputs[0].ToUnifiedFormat(arg_format);
@@ -228,8 +228,7 @@ struct ArgMinMaxBase {
       const SelectionVector sel(rows, taken);
       Vector sliced(inputs[0], sel, taken);
       Vector keys(LogicalType::BLOB);
-      CreateSortKeyHelpers::CreateExactSortKey(sliced, taken, STATE::MODIFIERS,
-                                               keys);
+      OrderedValue::Encode(sliced, taken, STATE::MODIFIERS, keys);
       const auto* data = FlatVector::GetData<string_t>(keys);
       for (idx_t i = 0; i < taken; ++i) {
         states[state_format.sel->get_index(rows[i])]->AssignArg(data[i], input);
@@ -268,9 +267,8 @@ struct ArgMinMaxBase {
     if (!state.arg_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      CreateSortKeyHelpers::DecodeSortKey(state.arg, finalize_data.result,
-                                          finalize_data.result_idx,
-                                          STATE::MODIFIERS);
+      OrderedValue::Decode(state.arg, finalize_data.result,
+                           finalize_data.result_idx, STATE::MODIFIERS);
     }
   }
 };
@@ -515,8 +513,8 @@ void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type,
       }
     },
     [&] {
-      SpecializeArgMinMaxNFunction<NULLS, SortKeyValue, COMPARATOR>(arg_type,
-                                                                    function);
+      SpecializeArgMinMaxNFunction<NULLS, MinMaxValue, COMPARATOR>(arg_type,
+                                                                   function);
     });
 }
 

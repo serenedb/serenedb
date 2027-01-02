@@ -79,6 +79,8 @@ All general aggregate functions except [`count`](#countarg), [`countif`](#counti
 
 ## General Aggregate Functions
 
+When an aggregate such as `min`, `max`, `first`, `last` or `quantile_disc` selects a floating-point array, the result keeps the sign of each zero in that array. For ordering, `-0` and `0` compare equal, so a later element can decide which array comes first.
+
 The examples in this section run against the following table:
 
 <SqlLogicTest id="reference/sql/functions/aggregates/setup" />

@@ -16,6 +16,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -317,13 +318,12 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
     OrderModifiers modifiers;
     // slice with a selection vector and generate sort keys
     if (assign_count == count) {
-      CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), modifiers,
-                                               sort_key);
+      OrderedValue::Encode(input, input.size(), modifiers, sort_key);
     } else {
       SelectionVector sel(assign_sel, STANDARD_VECTOR_SIZE);
       Vector sliced_input(input, sel, assign_count);
-      CreateSortKeyHelpers::CreateExactSortKey(
-        sliced_input, sliced_input.size(), modifiers, sort_key);
+      OrderedValue::Encode(sliced_input, sliced_input.size(), modifiers,
+                           sort_key);
     }
     auto sort_key_data = FlatVector::GetData<string_t>(sort_key);
 
@@ -347,9 +347,8 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
     if (!state.is_set || !state.value_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      CreateSortKeyHelpers::DecodeSortKey(state.value, finalize_data.result,
-                                          finalize_data.result_idx,
-                                          OrderModifiers());
+      OrderedValue::Decode(state.value, finalize_data.result,
+                           finalize_data.result_idx, OrderModifiers());
     }
   }
 

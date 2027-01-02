@@ -19,6 +19,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -96,7 +97,7 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
         }
         const string_t sort_key =
           Load<string_t>(addresses[i] + base + field.field_offset);
-        CreateSortKeyHelpers::DecodeSortKey(
+        OrderedValue::Decode(
           sort_key, result, offset + i,
           OrderModifiers(field.sort_key_order, OrderByNullType::NULLS_LAST));
       }
@@ -165,8 +166,8 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
         }
         result_entries[row] = {child_offset, list_entry.GetListLength()};
         for (const auto sort_key : list_entry.GetChildValues()) {
-          CreateSortKeyHelpers::DecodeSortKey(
-            sort_key.GetValueUnsafe(), result_child, child_offset++, modifiers);
+          OrderedValue::Decode(sort_key.GetValueUnsafe(), result_child,
+                               child_offset++, modifiers);
         }
       }
       ListVector::SetListSize(result, child_offset);
@@ -197,7 +198,7 @@ void DeserializeField(const LogicalType& type, const AggregateStateField& field,
     }
     case AggregateFieldKind::SORT_KEY: {
       Vector sort_keys(LogicalType::BLOB);
-      CreateSortKeyHelpers::CreateExactSortKey(
+      OrderedValue::Encode(
         input_vec, count,
         OrderModifiers(field.sort_key_order, OrderByNullType::NULLS_LAST),
         sort_keys);
@@ -280,8 +281,8 @@ void DeserializeField(const LogicalType& type, const AggregateStateField& field,
         // child up front
         encoded_child = std::make_unique<Vector>(
           LogicalType::BLOB, std::max<idx_t>(child_count, 1));
-        CreateSortKeyHelpers::CreateExactSortKey(logical_child, child_count,
-                                                 modifiers, *encoded_child);
+        OrderedValue::Encode(logical_child, child_count, modifiers,
+                             *encoded_child);
         physical_child = *encoded_child;
       }
 

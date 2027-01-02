@@ -24,6 +24,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
@@ -216,8 +217,7 @@ void QuantileSortKeyUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
                            idx_t input_count, Vector& states, idx_t count) {
   D_ASSERT(input_count >= 1);
   Vector sort_keys(LogicalType::BLOB);
-  CreateSortKeyHelpers::CreateExactSortKey(inputs[0], count, OrderModifiers(),
-                                           sort_keys);
+  OrderedValue::Encode(inputs[0], count, OrderModifiers(), sort_keys);
   CreateSortKeyHelpers::CopyValidity(inputs[0], count, sort_keys);
   ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
@@ -270,8 +270,11 @@ void DecodeQuantileSortKey(AggregateFinalizeData& finalize_data,
     sort_key =
       string_t(sort_key.GetData() + key_size,
                UnsafeNumericCast<uint32_t>(sort_key.GetSize() - key_size));
+    CreateSortKeyHelpers::DecodeSortKey(sort_key, result, result_idx,
+                                        modifiers);
+  } else {
+    OrderedValue::Decode(sort_key, result, result_idx, modifiers);
   }
-  CreateSortKeyHelpers::DecodeSortKey(sort_key, result, result_idx, modifiers);
 }
 
 template<bool COLLATED>

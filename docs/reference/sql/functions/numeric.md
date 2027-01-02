@@ -367,7 +367,7 @@ Computes the greatest common divisor of `x` and `y`.
 
 #### `greatest(x1, x2, ...)`
 
-Selects the largest value.
+Selects the largest value. When comparing floating-point arrays, `-0` and `0` compare equal. The result keeps each zero's sign from the selected array.
 
 <SqlLogicTest id="reference/sql/functions/numeric/greatest" />
 
@@ -403,7 +403,7 @@ Computes the least common multiple of `x` and `y`.
 
 #### `least(x1, x2, ...)`
 
-Selects the smallest value.
+Selects the smallest value. Floating-point arrays follow the same signed-zero rules as [`greatest`](#greatestx1-x2-).
 
 <SqlLogicTest id="reference/sql/functions/numeric/least" />
 

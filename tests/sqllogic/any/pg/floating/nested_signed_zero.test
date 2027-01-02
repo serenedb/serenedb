@@ -1,0 +1,156 @@
+statement ok
+CREATE TABLE scores (id INT, x FLOAT8[], y REAL[]);
+
+
+statement ok
+INSERT INTO scores VALUES
+    (1, ARRAY['-0'::FLOAT8, 2], ARRAY['-0'::REAL, 3]),
+    (2, ARRAY[0, 1], ARRAY[0, 4]),
+    (3, ARRAY[1, 0], ARRAY[-1, 0]),
+    (4, NULL, NULL),
+    (5, ARRAY[NULL, 1], ARRAY[NULL, 1]);
+
+
+query
+SELECT least(ARRAY['-0'::FLOAT8], ARRAY[1::FLOAT8]) AS lo,
+       greatest(ARRAY['-0'::FLOAT8], ARRAY[-1::FLOAT8]) AS hi;
+----
+lo	hi
+{-0}	{-0}
+
+
+query
+SELECT id, least(x, ARRAY[0::FLOAT8, 2]) AS lo,
+       greatest(y, ARRAY[0::REAL, 3]) AS hi
+FROM scores ORDER BY id;
+----
+id	lo	hi
+1	{-0,2}	{-0,3}
+2	{0,1}	{0,4}
+3	{0,2}	{0,3}
+4	{0,2}	{0,3}
+5	{0,2}	{NULL,1}
+
+
+query
+SELECT min(x) AS lo, max(y) AS hi FROM scores WHERE id IN (1, 3, 4);
+----
+lo	hi
+{-0,2}	{-0,3}
+
+
+query
+SELECT min(x) AS lo_x, max(x) AS hi_x, min(y) AS lo_y, max(y) AS hi_y
+FROM scores WHERE id IN (1, 2, 4);
+----
+lo_x	hi_x	lo_y	hi_y
+{0,1}	{-0,2}	{-0,3}	{0,4}
+
+
+query
+SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY x) AS median_x,
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY y DESC) AS median_y
+FROM scores WHERE id <> 5;
+----
+median_x	median_y
+{-0,2}	{-0,3}
+
+
+query
+SELECT min(x) AS first_x, max(y) AS last_y,
+       percentile_disc(1.0) WITHIN GROUP (ORDER BY x) AS last_x
+FROM scores;
+----
+first_x	last_y	last_x
+{0,1}	{NULL,1}	{NULL,1}
+
+
+query
+SELECT id, x, y FROM scores ORDER BY x NULLS LAST, id;
+----
+id	x	y
+2	{0,1}	{0,4}
+1	{-0,2}	{-0,3}
+3	{1,0}	{-1,0}
+5	{NULL,1}	{NULL,1}
+4	NULL	NULL
+
+
+onlyif serenedb
+statement ok
+CREATE VIEW ranked AS
+SELECT min(x, 2) AS lows, max(y, 2) AS highs FROM scores WHERE id IN (1, 2, 4);
+
+
+onlyif postgres
+statement ok
+CREATE VIEW ranked AS
+SELECT array_agg(x ORDER BY x) AS lows, array_agg(y ORDER BY y DESC) AS highs
+FROM scores WHERE id IN (1, 2);
+
+
+query
+SELECT lows, highs FROM ranked;
+----
+lows	highs
+{{0,1},{-0,2}}	{{0,4},{-0,3}}
+
+
+statement ok
+CREATE SEQUENCE nested_seq;
+
+
+query
+SELECT min(ARRAY[nextval('nested_seq')::FLOAT8]) AS lo
+FROM generate_series(1, 3) AS s(i);
+----
+lo
+{1}
+
+
+query
+SELECT currval('nested_seq') AS used;
+----
+used
+3
+
+
+query
+SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY ARRAY[nextval('nested_seq')::FLOAT8]) AS middle
+FROM generate_series(1, 3) AS s(i);
+----
+middle
+{5}
+
+
+query
+SELECT currval('nested_seq') AS used;
+----
+used
+6
+
+
+query
+SELECT atan2((min(x))[1], -1::FLOAT8) < 0 AS below_axis
+FROM (VALUES (ARRAY['-0'::FLOAT8]), (ARRAY[1::FLOAT8])) AS z(x);
+----
+below_axis
+t
+
+
+query
+SELECT min(x) AS lo, max(x) AS hi,
+       percentile_disc(0.5) WITHIN GROUP (ORDER BY x) AS middle
+FROM (VALUES (ARRAY[]::FLOAT8[]), (ARRAY[1, '-0'::FLOAT8]), (ARRAY[2, 0])) AS z(x);
+----
+lo	hi	middle
+{}	{2,0}	{1,-0}
+
+
+query
+SELECT min(x) AS lo, max(x) AS hi
+FROM (VALUES (ARRAY[ARRAY[NULL::FLOAT8, '-0'::FLOAT8], ARRAY[1, 2]]),
+             (ARRAY[ARRAY[NULL::FLOAT8, 0], ARRAY[2, 3]])) AS z(x);
+----
+lo	hi
+{{NULL,-0},{1,2}}	{{NULL,0},{2,3}}

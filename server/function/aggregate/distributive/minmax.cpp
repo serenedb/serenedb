@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -227,7 +228,7 @@ struct VectorMinMaxBase {
     if (!state.is_set) {
       finalize_data.ReturnNull();
     } else {
-      CreateSortKeyHelpers::DecodeSortKey(
+      OrderedValue::Decode(
         state.value, finalize_data.result, finalize_data.result_idx,
         OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST));
     }
@@ -257,7 +258,8 @@ AggregateFunction GetMinMaxFunction(const LogicalType& type) {
   auto result = AggregateFunction(
     {type}, LogicalType::BLOB, AggregateFunction::StateSize<STATE>,
     AggregateFunction::StateInitialize<STATE, OP>,
-    AggregateSortKeyHelpers::UnaryUpdate<STATE, OP, OP::ORDER_TYPE, false>,
+    AggregateSortKeyHelpers::UnaryUpdate<STATE, OP, OP::ORDER_TYPE, false,
+                                         OrderedValue::Encode>,
     AggregateFunction::StateCombine<STATE, OP>,
     AggregateFunction::StateVoidFinalize<STATE, OP>,
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
@@ -440,7 +442,7 @@ void SpecializeMinMaxNFunction(PhysicalType arg_type,
     [&]<typename T> {
       SpecializeMinMaxNFunction<PlainValue<T>, COMPARATOR>(function);
     },
-    [&] { SpecializeMinMaxNFunction<SortKeyValue, COMPARATOR>(function); });
+    [&] { SpecializeMinMaxNFunction<MinMaxValue, COMPARATOR>(function); });
 }
 
 template<typename COMPARATOR>

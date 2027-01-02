@@ -1,0 +1,4 @@
+SELECT URL, EventTime FROM hits WHERE URL LIKE '%zzqx%' ORDER BY EventTime LIMIT 10;
+SELECT WatchID, UserID FROM hits WHERE SearchPhrase <> '' ORDER BY WatchID LIMIT 10;
+SELECT EventTime, URL FROM hits WHERE RegionID = 229 ORDER BY EventTime DESC LIMIT 100;
+SELECT UserID, COUNT(*) FROM hits WHERE AdvEngineID <> 0 GROUP BY UserID LIMIT 10;

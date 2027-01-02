@@ -278,7 +278,9 @@ ExponentiationExpressionTail <- ExponentOperator AtTimeZoneExpression
 ExponentOperator <- '^' / '**'
 # LEVEL 13
 AtTimeZoneExpression <- CollateExpression AtTimeZoneExpressionTail*
-AtTimeZoneExpressionTail <- AtTimeZoneOperator CollateExpression
+AtTimeZoneExpressionTail <- AtTimeZoneTail / AtLocalTail
+AtTimeZoneTail <- AtTimeZoneOperator CollateExpression
+AtLocalTail <- 'AT' 'LOCAL'
 AtTimeZoneOperator <- 'AT' 'TIME' 'ZONE'
 # LEVEL 14
 CollateExpression <- UnaryExpression CollateExpressionTail*

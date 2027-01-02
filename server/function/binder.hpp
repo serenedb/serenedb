@@ -66,12 +66,13 @@ class FunctionBinder {
   explicit FunctionBinder(Binder& binder) noexcept;
 
   template<typename T>
-  optional_idx BindFunction(
-    const Identifier& name, const FunctionSet<T>& functions,
-    std::span<const LogicalType> arguments,
-    std::unique_ptr<irs::pg::SqlErrorData>& error) const {
+  optional_idx BindFunction(const Identifier& name,
+                            const FunctionSet<T>& functions,
+                            std::span<const LogicalType> arguments,
+                            std::unique_ptr<irs::pg::SqlErrorData>& error,
+                            Inference inference = Inference::None) const {
     return ChooseOverload(_context, name, functions, ArgumentTypesOf(arguments),
-                          error);
+                          error, inference);
   }
 
   template<typename T>
@@ -194,8 +195,7 @@ class FunctionBinder {
 
   static void BindSortedAggregate(
     ClientContext& context, BoundAggregateExpression& expr,
-    std::span<const std::unique_ptr<Expression>> groups,
-    optional_ptr<std::vector<GroupingSet>> grouping_sets);
+    std::span<const std::unique_ptr<Expression>> groups);
   static void BindSortedAggregate(ClientContext& context,
                                   BoundWindowExpression& expr);
   static LogicalType SortedAggregateBufferType(

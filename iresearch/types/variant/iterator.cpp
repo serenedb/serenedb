@@ -245,15 +245,52 @@ VariantNode VariantNode::GetField(const string_t& key) const {
            : Missing();
 }
 
+VariantFixedValues PlainVariantArray::GetFixedValues() const {
+  if (count == 0) {
+    return {};
+  }
+  const auto& variants = array.Variants();
+  const auto first = variants.GetValueOfChild(first_child);
+  const auto last = variants.GetValueOfChild(first_child + count - 1);
+  const auto type_id = variants.GetTypeId(array.Row(), first);
+  const auto value_size = VariantTypes::FixedSize(type_id);
+  if (value_size == 0 || last - first != count - 1) {
+    return {};
+  }
+  const auto* const type_ids = variants.GetTypeIds(array.Row(), first, count);
+  if (!type_ids || memcmp(type_ids, type_ids + 1, count - 1) != 0) {
+    return {};
+  }
+  return {.type_id = type_id,
+          .value_size = value_size,
+          .data = array.InSameRow(first).GetDataPointer()};
+}
+
+VariantFixedValues VariantArrayIterator::GetFixedValues() const {
+  if (!element_node) {
+    return PlainVariantArray(unshredded).GetFixedValues();
+  }
+  const auto& values = element_node->logical_type.id() == LogicalTypeId::STRUCT
+                         ? element_node->children[TYPED_VALUE_INDEX]
+                         : *element_node;
+  const auto type_id = VariantTypes::FromSQL(values.logical_type.id());
+  const auto value_size = VariantTypes::FixedSize(type_id);
+  if (length == 0 || value_size == 0 || values.unified.sel->data() ||
+      !values.unified.validity.CheckAllValid(base + length, base)) {
+    return {};
+  }
+  return {.type_id = type_id,
+          .value_size = value_size,
+          .data = values.unified.data + base * value_size};
+}
+
 //===--------------------------------------------------------------------===//
 // VariantObjectIterator
 //===--------------------------------------------------------------------===//
 string_t VariantObjectIterator::TypedKey(idx_t position) const {
   //! A shredded (typed) field - struct fields preserve the (logical) index of
   //! the parent
-  const auto& name =
-    StructType::GetChildTypes(shredded.Layer().logical_type)[position].first;
-  return string_t(name.c_str(), NumericCast<uint32_t>(name.size()));
+  return string_t(typed_fields[position].first.GetIdentifierName());
 }
 
 }  // namespace duckdb

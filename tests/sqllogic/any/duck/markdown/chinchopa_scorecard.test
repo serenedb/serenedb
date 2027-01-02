@@ -115,7 +115,7 @@ query
 SELECT * FROM team_chat ORDER BY id;
 ----
 id	chat
-1	\t322. Pudge\r# GG
+1	\t322. Pudge\r\\# GG
 2	1234567890. Chinchopa
 3	www.pudge-hook.gg/\\*mid\\* or www.roshan.gg/\\*pit\\*
 4	https://.gg/\\*ward\\*

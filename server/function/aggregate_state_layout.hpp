@@ -240,6 +240,9 @@ struct AggregateStateField {
   //! resolved logical type)
   ListSegmentFunctions list_functions;
   bool reject_null_elements = false;
+  //! Whether a list without elements is written as NULL. An ordered aggregate
+  //! needs the difference: without rows a count is 0, without a state NULL
+  bool empty_list_is_null = true;
 
   bool IsFixedSize(const LogicalType& type) const {
     switch (kind) {

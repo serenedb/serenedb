@@ -581,71 +581,49 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("S3 endpoints cannot contain a query string or fragment"));
   }
-  const auto slash = input.find('/');
-  const auto scheme = input.find("://");
-  if (scheme != std::string_view::npos &&
-      (slash == std::string_view::npos || scheme < slash)) {
-    const auto name = absl::AsciiStrToLower(input.substr(0, scheme));
-    if (name == "http") {
-      result.https = false;
-    } else if (name == "https") {
-      result.https = true;
-    } else {
+  const auto parts = url::Split(input);
+  if (!parts.scheme.empty()) {
+    const auto name = absl::AsciiStrToLower(parts.scheme);
+    if (name != "http" && name != "https") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Unsupported S3 endpoint scheme '", name, "'"));
     }
-    input = input.substr(scheme + 3);
+    result.https = name == "https";
   }
-  const auto path = input.find('/');
-  const auto authority = input.substr(0, path);
+  const auto authority = parts.authority;
+  if (parts.user_info) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("S3 endpoints cannot contain user information"));
+  }
   if (authority.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("S3 endpoint authority cannot be empty"));
   }
-  if (authority.contains('@')) {
+  const auto host = url::SplitHost(authority);
+  if (!host || (host->bracketed && !IsIpv6(host->name))) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid bracketed IPv6 S3 endpoint",
+              host || !authority.contains(']') ? "" : " authority"));
+  }
+  if (host->IsBareIpv6()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("S3 endpoints cannot contain user information"));
+                    ERR_MSG("IPv6 S3 endpoints must use brackets"));
   }
-  if (authority[0] == '[') {
-    const auto bracket = authority.find(']');
-    if (bracket == std::string_view::npos || bracket == 1 ||
-        !IsIpv6(authority.substr(1, bracket - 1))) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Invalid bracketed IPv6 S3 endpoint"));
-    }
-    result.host = absl::AsciiStrToLower(authority.substr(1, bracket - 1));
-    result.ipv6 = true;
-    if (bracket + 1 < authority.size()) {
-      if (authority[bracket + 1] != ':') {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("Invalid bracketed IPv6 S3 endpoint authority"));
-      }
-      result.port = PortOf(authority.substr(bracket + 2));
-    }
-  } else {
-    const auto colon = authority.find(':');
-    if (colon != std::string_view::npos &&
-        authority.find(':', colon + 1) != std::string_view::npos) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("IPv6 S3 endpoints must use brackets"));
-    }
-    const auto host = authority.substr(0, colon);
-    if (host.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("S3 endpoint host cannot be empty"));
-    }
-    if (!IsHostName(host)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Invalid S3 endpoint host"));
-    }
-    result.host = absl::AsciiStrToLower(host);
-    if (colon != std::string_view::npos) {
-      result.port = PortOf(authority.substr(colon + 1));
-    }
+  if (host->name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("S3 endpoint host cannot be empty"));
   }
-  if (path != std::string_view::npos) {
-    auto base = input.substr(path);
+  if (!host->bracketed && !IsHostName(host->name)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid S3 endpoint host"));
+  }
+  result.host = absl::AsciiStrToLower(host->name);
+  result.ipv6 = host->bracketed;
+  if (host->port) {
+    result.port = PortOf(*host->port);
+  }
+  if (const auto base = parts.target; !base.empty()) {
     for (size_t i = 0; i < base.size(); ++i) {
       if (base[i] == '\\') {
         THROW_SQL_ERROR(

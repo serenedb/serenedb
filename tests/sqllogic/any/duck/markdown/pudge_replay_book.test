@@ -56,16 +56,6 @@ SELECT section.section_id AS id, section.section_path AS path, trim(section.cont
 FROM (SELECT unnest(md_extract_sections(note)) AS section FROM draft)
 WHERE section.level = 2;
 
-onlyif duckdb
-query
-SELECT * FROM picks ORDER BY id;
-----
-id	path	verdict
-pudge	draft/pudge	Ban
-pudge-1	draft/pudge-1	Pick
-pudge-1-1	draft/pudge-1-1	Report
-
-skipif duckdb
 query
 SELECT * FROM picks ORDER BY id;
 ----

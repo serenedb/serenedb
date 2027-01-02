@@ -103,6 +103,15 @@ bool StarExpression::IsStar(const ParsedExpression& a) {
   return star.columns == false;
 }
 
+bool StarExpression::IsRow(const ParsedExpression& a) {
+  if (!IsStar(a)) {
+    return false;
+  }
+  const auto& star = downCast<StarExpression>(a);
+  return !star.relation_name.empty() && star.exclude_list.empty() &&
+         star.replace_list.empty() && star.rename_list.empty();
+}
+
 bool StarExpression::IsColumns(const ParsedExpression& a) {
   if (a.GetExpressionClass() != ExpressionClass::STAR) {
     return false;

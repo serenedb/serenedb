@@ -92,7 +92,7 @@ class Bit {
   static void BitString(const string_t& input, idx_t len, bitstring_t& result);
   static void ExtendBitString(const bitstring_t& input, idx_t bit_length,
                               bitstring_t& result);
-  static void SetEmptyBitString(bitstring_t& target, string_t& input);
+  static void SetEmptyBitString(bitstring_t& target, const string_t& input);
   static void SetEmptyBitString(bitstring_t& target, idx_t len);
   static void CopyBits(const bitstring_t& source, idx_t from, idx_t count,
                        bitstring_t& target, idx_t to);
@@ -103,10 +103,8 @@ class Bit {
 
   static void Concat(const bitstring_t& lhs, const bitstring_t& rhs,
                      bitstring_t& result);
-  static void RightShift(const bitstring_t& bit_string, idx_t shift,
-                         bitstring_t& result);
-  static void LeftShift(const bitstring_t& bit_string, idx_t shift,
-                        bitstring_t& result);
+  static void Shift(const bitstring_t& bits, int64_t places_left,
+                    bitstring_t& result);
   template<typename OP, irs::utils::detail::FixedString VERB>
   static void Bitwise(const bitstring_t& rhs, const bitstring_t& lhs,
                       bitstring_t& result) {

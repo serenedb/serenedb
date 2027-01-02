@@ -39,6 +39,7 @@
 #include "server/formats/values/parse_integer.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -803,7 +804,10 @@ void CheckMarks(bool from, const CopyFormatOptions& options) {
                                     what, " specification"));
       }
     };
-    check(!delimiter.empty() && marker.contains(delimiter), "COPY delimiter");
+    // the marker and the delimiter behind it must not hold another delimiter
+    check(!delimiter.empty() &&
+            absl::StrCat(marker, delimiter).find(delimiter) < marker.size(),
+          "COPY delimiter");
     check(quote != '\0' && marker.contains(quote), "CSV quote");
     check(comment != '\0' && marker.contains(comment), "COPY comment");
   };
@@ -1269,6 +1273,10 @@ std::unique_ptr<Expression> BindCopyTimeFormat(
                                                      : std::string_view();
   if (format.empty()) {
     return nullptr;
+  }
+  if (id == LogicalTypeId::TIMESTAMP_SEC || id == LogicalTypeId::TIMESTAMP_MS) {
+    expr = BoundCastExpression::AddCastToType(context, std::move(expr),
+                                              LogicalType::TIMESTAMP);
   }
   FunctionBinder binder(context);
   std::vector<std::unique_ptr<Expression>> children;

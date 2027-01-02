@@ -28,3 +28,16 @@ SELECT epoch_ms(TIME_NS '01:02:03.004005006') AS millis;
 ----
 millis
 3723004
+
+query
+SELECT id FROM rune_spawns WHERE epoch_ms(t) = 45296789 OR epoch_ms(t) < 1 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM rune_spawns WHERE epoch_ms(t) = 86399999;
+----
+id
+3

@@ -115,6 +115,10 @@ We can use the `IN` operator in a similar manner as we used the `EXISTS` operato
 
 <SqlLogicTest id="reference/sql/expressions/subqueries/example_011" />
 
+To compare several columns, write them as a row, with as many columns in the subquery. The same works with `ANY` and `ALL`, and the subquery can be [correlated](#correlated-subqueries). For example, to find the best grade of every course:
+
+<SqlLogicTest id="reference/sql/expressions/subqueries/example_015" />
+
 ## Correlated Subqueries
 
 All the subqueries presented here so far have been **uncorrelated** subqueries, where the subqueries themselves are entirely self-contained and can be run without the parent query. There exists a second type of subqueries called **correlated** subqueries. For correlated subqueries, the subquery uses values from the parent subquery.

@@ -69,6 +69,9 @@ class RelationManager {
   //! Extract the set of relations referred to inside an expression
   bool ExtractBindings(const Expression& expression,
                        irs::containers::FlatHashSet<RelationIndex>& bindings);
+  //! Extract the relations a filter reads, false if it has to stay where it is
+  bool ExtractMovableFilter(const Expression& filter,
+                            irs::containers::FlatHashSet<RelationIndex>& read);
   bool TryNormalizeBinding(ColumnBinding binding,
                            ColumnBinding& normalized) const;
   bool HasCompleteStats() const { return stats_complete; }

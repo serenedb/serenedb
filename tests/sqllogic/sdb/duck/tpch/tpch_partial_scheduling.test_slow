@@ -14,12 +14,12 @@ onlyif i<=9
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q0${i}.csv
 
 onlyif i>=10
 query
 PRAGMA tpch(${i})
 ----
-<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+<FILE>:${WORKSPACE}/third_party/dbgen/answers/sf1/q${i}.csv
 
 endloop

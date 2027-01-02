@@ -121,11 +121,10 @@ EXPLAIN SELECT * FROM large_structs WHERE i.a > 150000;
 ----
 physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\).*>.*150000.*
 
-# serened's table scan prints the field access as struct_extract(i, 'a')
 query
 EXPLAIN SELECT MIN(i.a), MAX(i.a), COUNT(*) FROM large_structs WHERE i.a > 150000;
 ----
-physical_plan	<REGEX>:.*Column Filter:.*struct_extract\(i, 'a'\) > 150000.*
+physical_plan	<REGEX>:.*Column Filter:.*i[.]a > 150000.*
 
 query
 SELECT MIN(i.a), MAX(i.a), COUNT(*) FROM large_structs WHERE i.a > 150000;

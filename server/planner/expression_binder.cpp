@@ -56,9 +56,6 @@ namespace duckdb {
 BindResult::BindResult(irs::pg::SqlErrorData error)
   : error(std::make_unique<irs::pg::SqlErrorData>(std::move(error))) {}
 
-BindResult::BindResult(absl::FunctionRef<void(irs::pg::SqlErrorData&)> fill)
-  : BindResult(irs::pg::MakeSqlErrorData(fill)) {}
-
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression& col_ref) {
   if (col_ref.IsMacroArgument()) {
     return true;

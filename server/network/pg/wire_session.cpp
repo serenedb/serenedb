@@ -201,7 +201,7 @@ inline void ThrowIfDriveFailed(duckdb::QueryResult& pending,
                                duckdb::QueryResultState status) {
   if (status == duckdb::QueryResultState::EXECUTION_ERROR ||
       pending.HasError()) {
-    irs::ThrowSqlError(pending.GetErrorObject());
+    irs::ThrowSqlError(new irs::pg::SqlErrorData{pending.GetErrorObject()});
   }
 }
 

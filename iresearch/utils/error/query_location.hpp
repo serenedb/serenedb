@@ -98,16 +98,20 @@ struct QueryLocation {
 template<typename T>
 concept Located = requires(const T& what) { what.GetQueryLocation(); };
 
-inline void SetLocation(irs::pg::SqlErrorData& error,
-                        QueryLocation location) noexcept {
+inline QueryLocation LocationOf(QueryLocation location) noexcept {
+  return location;
+}
+
+inline QueryLocation LocationOf(const Located auto& at) {
+  return at.GetQueryLocation();
+}
+
+inline void SetLocation(irs::pg::SqlErrorData& error, const auto& at) {
+  const auto location = LocationOf(at);
   if (location.IsValid()) {
     error.cursorpos = static_cast<int>(location.offset) + 1;
     error.cursorlen = static_cast<int>(location.length);
   }
-}
-
-inline void SetLocation(irs::pg::SqlErrorData& error, const Located auto& at) {
-  SetLocation(error, at.GetQueryLocation());
 }
 
 std::string MessageAt(std::string_view query, std::string_view error_message,

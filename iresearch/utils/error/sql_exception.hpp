@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <exception>
 #include <string>
 #include <string_view>
@@ -45,10 +43,6 @@ class SqlException : public std::exception {
   pg::SqlErrorData _error;
 };
 
-struct ParameterNotResolved final : SqlException {
-  ParameterNotResolved();
-};
-
 struct StatementAborted : SqlException {
   using SqlException::SqlException;
 };
@@ -68,9 +62,8 @@ struct InputError : SqlError {
 #include "iresearch/utils/error/conditions.gen.inc"
 #undef SDB_CONDITION
 
-[[noreturn]] void ThrowSqlError(pg::SqlErrorData error);
-[[noreturn]] void ThrowSqlError(
-  absl::FunctionRef<void(pg::SqlErrorData&)> fill);
+[[noreturn, gnu::cold]] void ThrowSqlError(pg::SqlErrorData error);
+[[noreturn, gnu::cold]] void ThrowSqlError(pg::SqlErrorData* error);
 
 std::exception_ptr MakeSqlError(pg::SqlErrorData error);
 

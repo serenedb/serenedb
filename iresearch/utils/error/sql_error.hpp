@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -44,11 +44,14 @@ struct SqlErrorData {
   std::string schema;
   std::string table;
   std::string column;
+  std::string datatype;
   std::string constraint;
   std::string stack_pointers;
 };
 
-SqlErrorData MakeSqlErrorData(absl::FunctionRef<void(SqlErrorData&)> fill);
+[[gnu::cold]] SqlErrorData TakeSqlError(std::unique_ptr<SqlErrorData> error);
+
+std::string MessageWithDetails(const SqlErrorData& error);
 std::string FullMessage(const SqlErrorData& error, std::string_view query = {});
 
 inline bool IsWarning(const SqlErrorData& notice) noexcept {
@@ -61,7 +64,7 @@ inline constexpr std::string_view kStatementTimeout =
   "canceling statement due to statement timeout";
 
 inline constexpr std::string_view kOutOfMemoryAdvice =
-  "\n\nPossible solutions:\n"
+  "Possible solutions:\n"
   "* Reducing the number of threads (SET threads=X)\n"
   "* Disabling insertion-order preservation (SET "
   "preserve_insertion_order=false)\n"

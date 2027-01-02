@@ -1633,49 +1633,51 @@ TokenizerValue BindTokenizer(duckdb::Binder& parent,
   return TakeValueFrom(*binder, bound, operation);
 }
 
-const duckdb::Literal& LiteralOf(const duckdb::ParsedExpression& value) {
-  return irs::utils::downCast<duckdb::ConstantExpression>(value).GetLiteral();
-}
-
 bool NamesFile(const duckdb::FunctionArgument& argument) {
-  return argument.GetName() == pg::tokenizer_options::kStopwordsPath.name &&
-         !LiteralOf(argument.GetExpression()).text.empty();
+  if (argument.GetName() != pg::tokenizer_options::kStopwordsPath.name) {
+    return false;
+  }
+  const auto& path =
+    irs::utils::downCast<duckdb::ConstantExpression>(argument.GetExpression())
+      .GetLiteral();
+  return path.kind == duckdb::LiteralKind::STRING && !path.text.empty();
 }
 
 void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
   const auto* group = AsTemplateCall(call);
   auto& arguments = call.GetArgumentsMutable();
-  if (!group || group->name != pg::tokenizer_options::kStopwordsGroup.name ||
+  if (group != &pg::tokenizer_options::kStopwordsGroup ||
       absl::c_none_of(arguments, NamesFile)) {
     return;
   }
-  const auto option = [&](const pg::OptionInfo& info) -> auto& {
+  const auto value_of = [&](const pg::OptionInfo& info) {
     const auto argument =
       absl::c_find_if(arguments, [&](const duckdb::FunctionArgument& a) {
         return a.GetName() == info.name;
       });
-    SDB_ASSERT(argument != arguments.end());
-    return argument->GetExpressionMutable();
-  };
-  auto& given = option(pg::tokenizer_options::kStopwords);
-  auto& path = option(pg::tokenizer_options::kStopwordsPath);
-  auto& hex = option(pg::tokenizer_options::kHex);
-  const auto given_words = [&] {
-    const auto* list = AsListLiteral(*given);
-    if (list && list->GetArguments().empty()) {
-      return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, {});
+    if (argument == arguments.end()) {
+      return DefaultValue(info);
     }
-    duckdb::ConstantBinder constant{
-      binder, binder.context,
-      std::string{pg::tokenizer_options::kStopwords.name}};
-    return duckdb::ExpressionExecutor::EvaluateScalar(binder.context,
-                                                      *constant.Bind(given));
-  }();
-  auto stored = pg::StopwordsOf(given_words, LiteralOf(*path).text,
-                                LiteralOf(*hex).ToValue().GetValue<bool>());
-  given = duckdb::ConstantExpression::String(std::move(stored.words));
-  path = duckdb::ConstantExpression::String({});
-  hex = duckdb::ConstantExpression::Boolean(stored.hex);
+    duckdb::ConstantBinder constant{binder, binder.context,
+                                    std::string{info.name}};
+    const auto bound = constant.Bind(argument->GetExpressionMutable());
+    if (bound->HasParameter()) {
+      throw irs::ParameterNotResolved{};
+    }
+    return duckdb::ExpressionExecutor::EvaluateScalar(binder.context, *bound);
+  };
+  auto words = pg::StopwordsOf(value_of(pg::tokenizer_options::kStopwords),
+                               value_of(pg::tokenizer_options::kStopwordsPath),
+                               value_of(pg::tokenizer_options::kHex));
+  arguments.clear();
+  const auto add = [&](const pg::OptionInfo& info, const duckdb::Value& value) {
+    arguments.emplace_back(duckdb::Identifier{info.name},
+                           duckdb::ConstantExpression::FromValue(value));
+  };
+  add(pg::tokenizer_options::kStopwords, std::move(words.list));
+  add(pg::tokenizer_options::kStopwordsPath,
+      DefaultValue(pg::tokenizer_options::kStopwordsPath));
+  add(pg::tokenizer_options::kHex, duckdb::Value::BOOLEAN(words.hex));
 }
 
 }  // namespace

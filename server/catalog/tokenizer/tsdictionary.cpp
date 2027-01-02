@@ -34,6 +34,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -121,11 +122,9 @@ uint32_t ParseKeepMark(std::string_view item) {
 
 void ParseCommaSeparated(std::string_view input,
                          std::invocable<std::string_view> auto&& callback) {
-  for (std::string_view token : absl::StrSplit(input, ',')) {
+  for (std::string_view token :
+       absl::StrSplit(input, ',', absl::SkipWhitespace())) {
     token = absl::StripAsciiWhitespace(token);
-    if (token.empty()) {
-      continue;
-    }
     if (token.size() < 2 || token.front() != '\"' || token.back() != '\"') {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Invalid format of list of words(should be "
@@ -887,25 +886,35 @@ irs::analysis::TokenizerOptions BuildStage(std::string_view type,
     .Result();
 }
 
-Stopwords StopwordsOf(const duckdb::Value& words, std::string_view path,
-                      bool hex) {
+Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
+                      const duckdb::Value& hex) {
   std::vector<std::string> all;
-  const auto add = [&](std::string_view word) { all.emplace_back(word); };
-  ForEachWord(words, add);
-  const auto given = all.size();
-  irs::analysis::dict::ForEachStopword(path, add);
+  ForEachWord(words, [&](std::string_view word) { all.emplace_back(word); });
+  std::vector<std::string> of_file;
+  irs::analysis::dict::ForEachStopword(
+    duckdb::StringValue::Get(path),
+    [&](std::string_view word) { of_file.emplace_back(word); });
+  irs::containers::SortUnique(of_file);
+  const bool encoded = !hex.IsNull() && hex.GetValue<bool>();
   const bool encode =
-    hex || !absl::c_all_of(all, [](const std::string& word) {
-      return !word.contains(',') &&
-             irs::utf8_utils::IsValid(word.data(), word.size());
+    encoded || !absl::c_all_of(of_file, [](const std::string& word) {
+      return irs::utf8_utils::IsValid(word.data(), word.size());
     });
-  if (encode) {
-    for (auto& word : std::span{all}.subspan(hex ? given : 0)) {
+  if (encode && !encoded) {
+    for (auto& word : all) {
       word = absl::BytesToHexString(word);
     }
   }
+  std::vector<duckdb::Value> values;
+  values.reserve(all.size() + of_file.size());
+  values.append_range(std::views::as_rvalue(all));
+  for (auto& word : of_file) {
+    values.emplace_back(encode ? absl::BytesToHexString(word)
+                               : std::move(word));
+  }
   return {
-    .words = absl::StrCat("\"", absl::StrJoin(all, "\",\""), "\""),
+    .list =
+      duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(values)),
     .hex = encode,
   };
 }
@@ -953,7 +962,6 @@ catalog::DictionaryDefinition CompileDictionary(
     connector::CompileStages(*binder, std::move(stages), kCreateOperation);
   const auto features = ParseFeatures(with, TypeNameOf(cfg));
 
-  irs::analysis::ClearStopwordsPaths(cfg);
   const auto bound = BindAnyInput(context, cfg);
   auto test_analyzer =
     irs::analysis::CreateTokenizer(bound, irs::Runtime::Get().SharedObjects());

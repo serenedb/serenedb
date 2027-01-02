@@ -29,8 +29,6 @@ Because it is a filter, it is normally used on the output of an earlier tokenize
 | `STOPWORDS_PATH` | string | `''` | Path to a stop-word file, or to a directory whose files are all loaded. Each line contributes the text up to its first whitespace; the words add to `STOPWORDS`. A path that does not exist fails at `CREATE` with `File "<path>" referenced by option "stopwords_path" does not exist`, and one whose files cannot be read fails with `Cannot open file "<file>": <reason>` |
 | `HEX` | boolean | `false` | Hex-decode every entry of `STOPWORDS` before it goes into the set, which lets a stop word hold arbitrary bytes. Hex digits of either case, an even number of them; an entry that is not valid hex fails with `invalid hex stopword` |
 
-`CREATE TEXT SEARCH DICTIONARY` reads the files in `STOPWORDS_PATH` when you create the dictionary. Changing or deleting those files leaves the dictionary's stop words unchanged.
-
 ## Tokenization
 
 `remove_stopwords` compares each token it receives against the list and drops the ones that match, passing everything else through unchanged. Matching is byte-exact: the incoming token is compared as it arrives, with no case folding, normalization, accent folding or whitespace trimming, so a list containing `the` does not remove `The`. Put a case-folding stage before it — [`split_text`](./split-text.md) or [`normalize_tokens`](./normalize-tokens.md) with `case := 'lower'` — when you want case-insensitive filtering. A surviving token keeps both its value and its offsets.

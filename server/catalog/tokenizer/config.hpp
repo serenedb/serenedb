@@ -139,8 +139,6 @@ BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound);
 
 bool RunsSql(const TokenizerOptions& options);
 
-void ClearStopwordsPaths(TokenizerOptions& options);
-
 Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
                                duckdb::SharedObjectCache& cache);
 

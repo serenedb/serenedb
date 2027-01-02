@@ -555,12 +555,12 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan& physical_plan,
   counted = filter_of(conditions.counted);
   keeps_shapes =
     absl::c_contains(right_output, idx_t{0}) ||
-    absl::c_any_of(std::array{&cheap, &costly, &counted},
-                   [](const PairFilter* filter) {
-                     return absl::c_any_of(filter->columns, [](const auto& column) {
-                       return !column.of_left && column.column == 0;
-                     });
-                   });
+    absl::c_any_of(
+      std::array{&cheap, &costly, &counted}, [](const PairFilter* filter) {
+        return absl::c_any_of(filter->columns, [](const auto& column) {
+          return !column.of_left && column.column == 0;
+        });
+      });
 
   if (PropagatesBuildSide(join_type)) {
     stored.emplace_back(LogicalType::BOOLEAN);

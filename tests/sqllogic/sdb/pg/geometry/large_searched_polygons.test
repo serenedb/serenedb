@@ -1,0 +1,107 @@
+control substitution on
+
+# A large polygon of a query is prepared once for the cells, the checks and all
+# threads. Every function gives what it gives when the polygon comes from a row.
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE field AS SELECT i, ST_Point((i % 500) / 5.0, (i // 500) / 5.0) AS p, ST_MakeLine(ST_Point((i % 500) / 5.0, (i // 500) / 5.0), ST_Point((i % 500) / 5.0 + 0.3, (i // 500) / 5.0 + 0.1)) AS l FROM range(150000) t(i);
+
+statement ok
+CREATE TABLE indexed_field AS FROM field;
+
+statement ok
+CREATE INDEX ON indexed_field USING inverted (p, l);
+
+statement ok
+VACUUM (FLUSH_TABLE) indexed_field;
+
+statement ok
+CREATE TABLE lakes AS SELECT ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)) AS lake;
+
+query
+SELECT ST_NPoints(lake) AS corners, ST_NRings(lake) AS rings, ST_IsValid(lake) AS is_valid FROM lakes;
+----
+corners	rings	is_valid
+10802	2	t
+
+
+foreach table field indexed_field
+
+query
+SELECT (SELECT count(*) FROM ${table} WHERE ST_Intersects(p, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)))) AS points,
+       (SELECT count(*) FROM ${table} WHERE ST_Intersects(l, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)))) AS lines,
+       (SELECT count(*) FROM ${table} WHERE ST_Within(l, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)))) AS within,
+       (SELECT count(*) FROM ${table} WHERE ST_Crosses(l, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)))) AS crossing,
+       (SELECT count(*) FROM ${table} WHERE ST_DWithin(ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)), p, 2)) AS near,
+       (SELECT count(*) FROM ${table} WHERE ST_Distance(ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)), l) > 25) AS far,
+       (SELECT count(*) FROM ${table} WHERE ST_Relate(l, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700)), '1*1***2**')) AS by_pattern,
+       (SELECT count(*) FROM ${table} WHERE ST_Intersects(p::GEOGRAPHY, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700))::GEOGRAPHY)) AS on_globe;
+----
+points	lines	within	crossing	near	far	by_pattern	on_globe
+28592	29007	28185	819	36728	25358	819	28592
+
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM field JOIN lakes ON ST_Intersects(p, lake)) AS points, (SELECT count(*) FROM field JOIN lakes ON ST_Intersects(l, lake)) AS lines, (SELECT count(*) FROM field JOIN lakes ON ST_Within(l, lake)) AS within, (SELECT count(*) FROM field JOIN lakes ON ST_Crosses(l, lake)) AS crossing, (SELECT count(*) FROM field JOIN lakes ON ST_DWithin(lake, p, 2)) AS near, (SELECT count(*) FROM field CROSS JOIN lakes WHERE ST_Distance(lake, l) > 25) AS far, (SELECT count(*) FROM field JOIN lakes ON ST_Relate(l, lake, '1*1***2**')) AS by_pattern, (SELECT count(*) FROM field JOIN lakes ON ST_Intersects(p::GEOGRAPHY, lake::GEOGRAPHY)) AS on_globe;
+----
+points	lines	within	crossing	near	far	by_pattern	on_globe
+28592	29007	28185	819	36728	25358	819	28592
+
+
+query
+SELECT round(sum(ST_Distance(p, ST_Difference(ST_Buffer('POINT(50 30)', 20, 2000), ST_Buffer('POINT(45 32)', 6, 700))))::NUMERIC, 6) AS measured, (SELECT round(sum(ST_Distance(p, lake))::NUMERIC, 6) FROM field CROSS JOIN lakes) AS by_rows FROM field;
+----
+measured	by_rows
+1893352.116841	1893352.116841
+
+
+# --- A parameter is another polygon at the next call ---
+
+statement ok
+PREPARE inside (GEOMETRY) AS SELECT count(*) AS inside FROM field WHERE ST_Intersects(p, $1);
+
+query
+SELECT count(*) AS inside FROM field WHERE ST_Intersects(p, ST_Buffer('POINT(50 30)', 20, 2000));
+----
+inside
+31401
+
+
+query
+EXECUTE inside (ST_Buffer('POINT(50 30)', 20, 2000));
+----
+inside
+31401
+
+
+query
+SELECT count(*) AS inside FROM field WHERE ST_Intersects(p, ST_Buffer('POINT(50 30)', 10, 2000));
+----
+inside
+7829
+
+
+query
+EXECUTE inside (ST_Buffer('POINT(50 30)', 10, 2000));
+----
+inside
+7829
+
+
+query
+SELECT count(*) AS inside FROM field WHERE ST_Intersects(p, ST_Buffer('POINT(50 30)', 1, 2000));
+----
+inside
+73
+
+
+query
+EXECUTE inside (ST_Buffer('POINT(50 30)', 1, 2000));
+----
+inside
+73

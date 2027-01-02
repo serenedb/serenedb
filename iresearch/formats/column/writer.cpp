@@ -282,21 +282,24 @@ class ShapeSample {
     for (const auto hash : _hashes) {
       _seen.insert({hash});
     }
-    _shapes += _hashes.size();
+    if (_hashes.size() != count) {
+      _seen.insert({0});
+    }
+    _rows += count;
   }
 
-  bool IsEnough() const noexcept { return _shapes >= kEnoughShapes; }
+  bool IsEnough() const noexcept { return _rows >= kEnoughRows; }
 
   bool Repeats() const noexcept {
-    return _seen.size() * codecs::text::Values::kMinRepeat <= _shapes;
+    return _seen.size() * codecs::text::Values::kMinRepeat <= _rows;
   }
 
  private:
-  static constexpr uint64_t kEnoughShapes = 8 * STANDARD_VECTOR_SIZE;
+  static constexpr uint64_t kEnoughRows = 8 * STANDARD_VECTOR_SIZE;
 
   containers::FlatHashSet<containers::HashKey, containers::KeptHash> _seen;
   std::vector<uint64_t> _hashes;
-  uint64_t _shapes = 0;
+  uint64_t _rows = 0;
 };
 
 bool RepeatsShapes(const WriteRows& rows) {
@@ -891,6 +894,10 @@ WriteChunk& ColumnWriter::OpenChunk(const duckdb::LogicalType& type) {
     CloseChunk(*open);
   }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
+  return NextChunk(type);
+}
+
+WriteChunk& ColumnWriter::NextChunk(const duckdb::LogicalType& type) {
   if (_staged_chunks != _staged.size() &&
       _staged[_staged_chunks].data.GetType() != type) {
     while (_staged_chunks != _staged.size()) {
@@ -999,17 +1006,43 @@ void ColumnWriter::AppendShapes(const duckdb::Vector& vec,
     sample.Add(vec, count);
     form = sample.Repeats() ? ShapeForm::Blobs : ShapeForm::Numbers;
   }
-  if (form != ShapeForm::Numbers &&
+  const auto* open =
+    _staged_chunks != 0 ? &_staged[_staged_chunks - 1] : nullptr;
+  if (open && open->count == duckdb::idx_t{STANDARD_VECTOR_SIZE}) {
+    open = nullptr;
+  }
+  const bool open_holds_shapes = open && HoldsShapes(*open);
+  if (form != ShapeForm::Numbers && !open_holds_shapes &&
       vec.GetVectorType() != duckdb::VectorType::SHREDDED_VECTOR) {
     AppendValues(vec, count);
     return;
   }
   _staged_layout = geo::WidestLayout(_staged_layout, batch.Layout());
-  Stage(geo::ShreddedType(_type, _staged_layout.lists,
-                          duckdb::GeometryAxes::Of(_staged_layout.vertex)),
-        count, [&](WriteChunk& back, duckdb::idx_t off, duckdb::idx_t take) {
+  if (open_holds_shapes) {
+    _staged_layout = geo::WidestLayout(
+      _staged_layout,
+      geo::LayoutOf(geo::ShreddedRows{open->data}.shapes.GetType()));
+  }
+  const auto& type =
+    geo::ShreddedType(_type, _staged_layout.lists,
+                      duckdb::GeometryAxes::Of(_staged_layout.vertex));
+  if (open && open->data.GetType() != type) {
+    WidenOpenChunk(type);
+  }
+  Stage(type, count,
+        [&](WriteChunk& back, duckdb::idx_t off, duckdb::idx_t take) {
           batch.AppendTo(back.data, back.count, off, take);
         });
+}
+
+void ColumnWriter::WidenOpenChunk(const duckdb::LogicalType& type) {
+  const auto narrow = std::move(_staged[--_staged_chunks]);
+  const auto narrow_cache = std::move(_staged_caches[_staged_chunks]);
+  auto& wide = NextChunk(type);
+  geo::ShapeBatch{narrow.data, narrow.count}.AppendTo(wide.data, 0, 0,
+                                                      narrow.count);
+  wide.count = narrow.count;
+  duckdb::FlatVector::SetSize(wide.data, wide.count);
 }
 
 void ColumnWriter::Append(const duckdb::Vector& vec, duckdb::idx_t count) {

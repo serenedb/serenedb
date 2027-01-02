@@ -52,7 +52,7 @@ class Vertices {
   duckdb::idx_t size() const noexcept { return _size; }
   uint32_t Stride() const noexcept { return _stride; }
 
-  bool Has(size_t axis) const noexcept { return _axes[axis] != nullptr; }
+  bool Has(size_t axis) const noexcept { return _axes[axis]; }
 
   duckdb::const_data_ptr_t DataAt(size_t axis,
                                   duckdb::idx_t vertex) const noexcept {
@@ -460,7 +460,7 @@ class RowsByShape {
   static constexpr int kRowBits = 12;
   static constexpr uint64_t kRow = (uint64_t{1} << kRowBits) - 1;
 
-  std::vector<uint64_t> _places;
+  ScratchVector<uint64_t> _places;
 };
 
 }  // namespace irs::geo

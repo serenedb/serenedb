@@ -94,11 +94,11 @@ void AreaGroups::OrderAlongCurve(const double* xs, const double* ys,
       ++end;
     }
     if (end - first > 1) {
-      ordering::UnstableSort(
-        std::span{_places}.subspan(first, end - first),
-        [&](const BoxPlace& left, const BoxPlace& right) {
-          return ComesBefore(xs, ys, item_of(left), item_of(right));
-        });
+      ordering::UnstableSort(std::span{_places}.subspan(first, end - first),
+                             [&](const BoxPlace& left, const BoxPlace& right) {
+                               return ComesBefore(xs, ys, item_of(left),
+                                                  item_of(right));
+                             });
     }
     first = end;
   }

@@ -253,9 +253,8 @@ class ShapeBoxes {
 
   std::array<Box, STANDARD_VECTOR_SIZE> _boxes;
   std::array<Point, STANDARD_VECTOR_SIZE> _points;
-  [[no_unique_address]] utils::Need<kHasOwnPlaces,
-                                    std::array<Place, STANDARD_VECTOR_SIZE>>
-    _places;
+  [[no_unique_address]] utils::Need<
+    kHasOwnPlaces, std::array<Place, STANDARD_VECTOR_SIZE>> _places;
   std::array<uint32_t, STANDARD_VECTOR_SIZE> _rows;
   size_t _count = 0;
   bool _has_points = false;

@@ -92,9 +92,8 @@ ScalarFunction MakeGeoFunction(GeometryAxes reads,
                                LogicalType result, scalar_function_t execute,
                                const GeoTraits& traits) {
   constexpr bind_scalar_function_t kKeepsSystem = GeoTypes::PropagateCRS;
-  const auto bind = traits.pairs && traits.bind == kKeepsSystem
-                      ? PairData::Bind
-                      : traits.bind;
+  const auto bind =
+    traits.pairs && traits.bind == kKeepsSystem ? PairData::Bind : traits.bind;
   ScalarFunction function({}, std::move(result), execute, bind);
   AddParameters(function.GetSignature(), std::move(parameters));
   function.SetReadAxes(reads);

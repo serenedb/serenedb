@@ -1,0 +1,310 @@
+# The side of a spatial join that waits in memory keeps points by their
+# coordinates, and their shapes only when a column or a condition asks for them.
+# The answers are those of a look at all pairs.
+
+statement ok
+CREATE TABLE areas AS SELECT i, CASE i % 5 WHEN 0 THEN ST_Point(i % 10, i % 9) WHEN 1 THEN ST_MakeLine(ST_Point(i % 7, 0), ST_Point(i % 11, 9)) ELSE ST_Translate('POLYGON((0 0, 3 0, 3 3, 0 3, 0 0), (1 1, 2 1, 2 2, 1 2, 1 1))', i % 8, i % 7) END AS g FROM range(500) t(i);
+
+statement ok
+CREATE TABLE points AS SELECT i, CASE WHEN i = 50 THEN 'POINT EMPTY'::GEOMETRY WHEN i <> 60 THEN ST_Point(i % 10, i // 10) END AS g FROM range(100) t(i);
+
+
+statement ok
+CREATE TABLE others (i INT, g GEOMETRY);
+
+statement ok
+INSERT INTO others VALUES (100, 'LINESTRING(0 0, 5 5)'), (101, 'POLYGON((1 1, 4 1, 4 4, 1 1))'), (102, 'MULTIPOINT(3 3, 6 6)'), (103, 'POINT Z(4 4 1)'), (104, NULL), (105, 'POLYGON EMPTY'), (106, 'GEOMETRYCOLLECTION(POINT(2 2), LINESTRING(7 7, 8 8))');
+
+statement ok
+CREATE VIEW mixed AS SELECT i, g FROM points UNION ALL SELECT i, g FROM others UNION ALL SELECT i + 200, ST_Translate(g, 0.5, 0) FROM points;
+
+
+query
+SELECT (SELECT count(*) FROM areas a JOIN points p ON ST_Intersects(a.g, p.g)) AS meets,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_Touches(a.g, p.g)) AS touches,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_Covers(a.g, p.g)) AS covers,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_ContainsProperly(a.g, p.g)) AS has_inside,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_Within(p.g, a.g)) AS within,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_Equals(a.g, p.g)) AS equal,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_Relate(a.g, p.g, 'FF*F*****')) AS by_pattern,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_DWithin(a.g, p.g, 0.5)) AS near,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_DWithin(a.g, p.g, p.i / 200.0)) AS near_each,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_DFullyWithin(a.g, p.g, 2)) AS fully_within,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_3DDWithin(a.g, p.g, 0.5)) AS in_space,
+       (SELECT count(*) FROM areas a JOIN points p ON a.g && p.g) AS boxes,
+       (SELECT count(*) FROM areas a JOIN points p ON a.g ~= p.g) AS same_box;
+----
+meets	touches	covers	has_inside	within	equal	by_pattern	near	near_each	fully_within	in_space	boxes	same_box
+5030	4800	5030	230	230	90	44470	5733	5335	17826	5733	8955	90
+
+
+query
+SELECT (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Intersects(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Intersects(a.g, p.g))::INT = 1) AS meets,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Touches(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Touches(a.g, p.g))::INT = 1) AS touches,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Covers(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Covers(a.g, p.g))::INT = 1) AS covers,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_ContainsProperly(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_ContainsProperly(a.g, p.g))::INT = 1) AS has_inside,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Within(p.g, a.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Within(p.g, a.g))::INT = 1) AS within,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Equals(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Equals(a.g, p.g))::INT = 1) AS equal,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Relate(a.g, p.g, 'FF*F*****')) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Relate(a.g, p.g, 'FF*F*****'))::INT = 1) AS by_pattern,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_DWithin(a.g, p.g, 0.5)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_DWithin(a.g, p.g, 0.5))::INT = 1) AS near,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_DWithin(a.g, p.g, p.i / 200.0)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_DWithin(a.g, p.g, p.i / 200.0))::INT = 1) AS near_each,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_DFullyWithin(a.g, p.g, 2)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_DFullyWithin(a.g, p.g, 2))::INT = 1) AS fully_within,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_3DDWithin(a.g, p.g, 0.5)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_3DDWithin(a.g, p.g, 0.5))::INT = 1) AS in_space,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON a.g && p.g) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (a.g && p.g)::INT = 1) AS boxes,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON a.g ~= p.g) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (a.g ~= p.g)::INT = 1) AS same_box;
+----
+meets	touches	covers	has_inside	within	equal	by_pattern	near	near_each	fully_within	in_space	boxes	same_box
+t	t	t	t	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM areas a JOIN points p ON ST_Intersects(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) AS meets,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_Covers(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) AS covers,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000)) AS near,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000, false)) AS near_on_sphere,
+       (SELECT count(*) FROM areas a JOIN points p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, p.i * 1000)) AS near_each;
+----
+meets	covers	near	near_on_sphere	near_each
+4454	4454	5797	5797	5664
+
+
+query
+SELECT (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Intersects(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Intersects(a.g::GEOGRAPHY, p.g::GEOGRAPHY))::INT = 1) AS meets,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_Covers(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_Covers(a.g::GEOGRAPHY, p.g::GEOGRAPHY))::INT = 1) AS covers,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000))::INT = 1) AS near,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000, false)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000, false))::INT = 1) AS near_on_sphere,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, p.i * 1000)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN points p ON (ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, p.i * 1000))::INT = 1) AS near_each;
+----
+meets	covers	near	near_on_sphere	near_each
+t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM areas a JOIN mixed p ON ST_Intersects(a.g, p.g)) AS meets,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_Touches(a.g, p.g)) AS touches,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_Covers(a.g, p.g)) AS covers,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_ContainsProperly(a.g, p.g)) AS has_inside,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_Within(p.g, a.g)) AS within,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_Equals(a.g, p.g)) AS equal,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_Relate(a.g, p.g, 'FF*F*****')) AS by_pattern,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_DWithin(a.g, p.g, 0.5)) AS near,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_DWithin(a.g, p.g, p.i / 200.0)) AS near_each,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_DFullyWithin(a.g, p.g, 2)) AS fully_within,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_3DDWithin(a.g, p.g, 0.5)) AS in_space,
+       (SELECT count(*) FROM areas a JOIN mixed p ON a.g && p.g) AS boxes,
+       (SELECT count(*) FROM areas a JOIN mixed p ON a.g ~= p.g) AS same_box;
+----
+meets	touches	covers	has_inside	within	equal	by_pattern	near	near_each	fully_within	in_space	boxes	same_box
+9402	7657	8685	1413	1414	90	92735	13700	16964	35060	13700	17385	101
+
+
+query
+SELECT (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Intersects(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Intersects(a.g, p.g))::INT = 1) AS meets,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Touches(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Touches(a.g, p.g))::INT = 1) AS touches,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Covers(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Covers(a.g, p.g))::INT = 1) AS covers,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_ContainsProperly(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_ContainsProperly(a.g, p.g))::INT = 1) AS has_inside,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Within(p.g, a.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Within(p.g, a.g))::INT = 1) AS within,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Equals(a.g, p.g)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Equals(a.g, p.g))::INT = 1) AS equal,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Relate(a.g, p.g, 'FF*F*****')) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Relate(a.g, p.g, 'FF*F*****'))::INT = 1) AS by_pattern,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_DWithin(a.g, p.g, 0.5)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_DWithin(a.g, p.g, 0.5))::INT = 1) AS near,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_DWithin(a.g, p.g, p.i / 200.0)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_DWithin(a.g, p.g, p.i / 200.0))::INT = 1) AS near_each,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_DFullyWithin(a.g, p.g, 2)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_DFullyWithin(a.g, p.g, 2))::INT = 1) AS fully_within,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_3DDWithin(a.g, p.g, 0.5)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_3DDWithin(a.g, p.g, 0.5))::INT = 1) AS in_space,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON a.g && p.g) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (a.g && p.g)::INT = 1) AS boxes,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON a.g ~= p.g) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (a.g ~= p.g)::INT = 1) AS same_box;
+----
+meets	touches	covers	has_inside	within	equal	by_pattern	near	near_each	fully_within	in_space	boxes	same_box
+t	t	t	t	t	t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM areas a JOIN mixed p ON ST_Intersects(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) AS meets,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_Covers(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) AS covers,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000)) AS near,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000, false)) AS near_on_sphere,
+       (SELECT count(*) FROM areas a JOIN mixed p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, p.i * 1000)) AS near_each;
+----
+meets	covers	near	near_on_sphere	near_each
+7678	7033	13785	13785	24624
+
+
+query
+SELECT (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Intersects(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Intersects(a.g::GEOGRAPHY, p.g::GEOGRAPHY))::INT = 1) AS meets,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_Covers(a.g::GEOGRAPHY, p.g::GEOGRAPHY)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_Covers(a.g::GEOGRAPHY, p.g::GEOGRAPHY))::INT = 1) AS covers,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000))::INT = 1) AS near,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000, false)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, 60000, false))::INT = 1) AS near_on_sphere,
+       (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, p.i * 1000)) IS NOT DISTINCT FROM (SELECT (count(*), sum(a.i * 1000 + p.i)) FROM areas a JOIN mixed p ON (ST_DWithin(a.g::GEOGRAPHY, p.g::GEOGRAPHY, p.i * 1000))::INT = 1) AS near_each;
+----
+meets	covers	near	near_on_sphere	near_each
+t	t	t	t	t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM areas a JOIN mixed p ON ST_Touches(a.g, p.g);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=500) Join Type: INNER; Conditions: st_touches(g, g)
+    IRESEARCH_SCAN (est=500) Table: areas; Projections: g (x, y)
+    UNION
+      IRESEARCH_SCAN (est=100) Table: points; Projections: g (x, y)
+      IRESEARCH_SCAN (est=7) Table: others; Projections: g (x, y)
+      PROJECTION (est=100) Projections: st_translate(g, 0.5, 0, 0)
+        IRESEARCH_SCAN (est=100) Table: points; Projections: g
+
+
+# --- The shape is a column of the answer, or a condition reads it ---
+
+query
+SELECT a.i, p.i AS place, ST_AsText(p.g) AS shape FROM areas a JOIN mixed p ON ST_Touches(a.g, p.g) WHERE a.i BETWEEN 2 AND 3 ORDER BY ALL;
+----
+i	place	shape
+2	22	POINT(2 2)
+2	23	POINT(3 2)
+2	24	POINT(4 2)
+2	25	POINT(5 2)
+2	32	POINT(2 3)
+2	33	POINT(3 3)
+2	34	POINT(4 3)
+2	35	POINT(5 3)
+2	42	POINT(2 4)
+2	43	POINT(3 4)
+2	44	POINT(4 4)
+2	45	POINT(5 4)
+2	52	POINT(2 5)
+2	53	POINT(3 5)
+2	54	POINT(4 5)
+2	55	POINT(5 5)
+2	102	MULTIPOINT((3 3),(6 6))
+2	103	POINT Z (4 4 1)
+2	106	GEOMETRYCOLLECTION(POINT(2 2),LINESTRING(7 7,8 8))
+2	222	POINT(2.5 2)
+2	223	POINT(3.5 2)
+2	224	POINT(4.5 2)
+2	233	POINT(3.5 3)
+2	243	POINT(3.5 4)
+2	252	POINT(2.5 5)
+2	253	POINT(3.5 5)
+2	254	POINT(4.5 5)
+3	33	POINT(3 3)
+3	34	POINT(4 3)
+3	35	POINT(5 3)
+3	36	POINT(6 3)
+3	43	POINT(3 4)
+3	44	POINT(4 4)
+3	45	POINT(5 4)
+3	46	POINT(6 4)
+3	53	POINT(3 5)
+3	54	POINT(4 5)
+3	55	POINT(5 5)
+3	56	POINT(6 5)
+3	63	POINT(3 6)
+3	64	POINT(4 6)
+3	65	POINT(5 6)
+3	66	POINT(6 6)
+3	102	MULTIPOINT((3 3),(6 6))
+3	103	POINT Z (4 4 1)
+3	233	POINT(3.5 3)
+3	234	POINT(4.5 3)
+3	235	POINT(5.5 3)
+3	244	POINT(4.5 4)
+3	254	POINT(4.5 5)
+3	263	POINT(3.5 6)
+3	264	POINT(4.5 6)
+3	265	POINT(5.5 6)
+
+
+query
+SELECT count(*) AS above, sum(p.i) AS places FROM areas a JOIN mixed p ON ST_Touches(a.g, p.g) AND ST_Y(ST_Centroid(p.g)) > ST_Y(ST_Centroid(a.g));
+----
+above	places
+3785	478311
+
+
+query
+SELECT count(*) AS above, sum(p.i) AS places FROM areas a JOIN mixed p ON ST_Touches(a.g, p.g)::INT = 1 AND ST_Y(ST_Centroid(p.g)) > ST_Y(ST_Centroid(a.g));
+----
+above	places
+3785	478311
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS areas, count(p.i) AS places, count(p.g) AS shapes FROM areas a FULL JOIN mixed p ON ST_Touches(a.g, p.g);
+----
+rows	areas	places	shapes
+7751	7745	7663	7660
+
+
+query
+SELECT count(*) AS rows, count(a.i) AS areas, count(p.i) AS places, count(p.g) AS shapes FROM areas a FULL JOIN mixed p ON ST_Touches(a.g, p.g)::INT = 1;
+----
+rows	areas	places	shapes
+7751	7745	7663	7660
+
+
+# --- The nearest rows ---
+
+query
+SELECT count(*) AS rows, sum(a.i * 1000 + near.i) AS pairs, round(sum(near.d)::NUMERIC, 6) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g <-> p.g AS d FROM points p ORDER BY a.g <-> p.g, p.i LIMIT 3) AS near;
+----
+rows	pairs	distances
+1500	374303553	221.393618
+
+
+query
+SELECT count(*) AS rows, sum(a * 1000 + p) AS pairs, round(sum(d)::NUMERIC, 6) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g <-> p.g AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g <-> p.g, p.i) AS place FROM areas a CROSS JOIN points p) WHERE place <= 3;
+----
+rows	pairs	distances
+1500	374303553	221.393618
+
+
+query
+SELECT count(*) AS rows, sum(a.i * 1000 + near.i) AS pairs, round(sum(near.d)::NUMERIC, 6) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d FROM points p ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i LIMIT 3) AS near;
+----
+rows	pairs	distances
+1500	374309914	24539520.629051
+
+
+query
+SELECT count(*) AS rows, sum(a * 1000 + p) AS pairs, round(sum(d)::NUMERIC, 6) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i) AS place FROM areas a CROSS JOIN points p) WHERE place <= 3;
+----
+rows	pairs	distances
+1500	374309914	24539520.629051
+
+
+query
+SELECT count(*) AS rows, sum(a.i * 1000 + near.i) AS pairs, round(sum(near.d)::NUMERIC, 6) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g <-> p.g AS d FROM mixed p ORDER BY a.g <-> p.g, p.i LIMIT 3) AS near;
+----
+rows	pairs	distances
+1500	374341399	131.237214
+
+
+query
+SELECT count(*) AS rows, sum(a * 1000 + p) AS pairs, round(sum(d)::NUMERIC, 6) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g <-> p.g AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g <-> p.g, p.i) AS place FROM areas a CROSS JOIN mixed p) WHERE place <= 3;
+----
+rows	pairs	distances
+1500	374341399	131.237214
+
+
+query
+SELECT count(*) AS rows, sum(a.i * 1000 + near.i) AS pairs, round(sum(near.d)::NUMERIC, 6) AS distances FROM areas a CROSS JOIN LATERAL (SELECT p.i, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d FROM mixed p ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i LIMIT 3) AS near;
+----
+rows	pairs	distances
+1500	374348110	14545852.353263
+
+
+query
+SELECT count(*) AS rows, sum(a * 1000 + p) AS pairs, round(sum(d)::NUMERIC, 6) AS distances FROM (SELECT a.i AS a, p.i AS p, a.g::GEOGRAPHY <-> p.g::GEOGRAPHY AS d, row_number() OVER (PARTITION BY a.i ORDER BY a.g::GEOGRAPHY <-> p.g::GEOGRAPHY, p.i) AS place FROM areas a CROSS JOIN mixed p) WHERE place <= 3;
+----
+rows	pairs	distances
+1500	374348110	14545852.353263
+
+
+query
+SELECT near.i, ST_AsText(near.g) AS shape, round(near.d::NUMERIC, 6) AS distance FROM areas a CROSS JOIN LATERAL (SELECT p.i, p.g, a.g <-> p.g AS d FROM mixed p ORDER BY a.g <-> p.g, p.i LIMIT 4) AS near WHERE a.i = 5 ORDER BY distance, near.i;
+----
+i	shape	distance
+55	POINT(5 5)	0.000000
+100	LINESTRING(0 0,5 5)	0.000000
+254	POINT(4.5 5)	0.500000
+255	POINT(5.5 5)	0.500000

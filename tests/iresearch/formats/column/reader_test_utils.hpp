@@ -64,8 +64,9 @@ using ValueOf = std::function<duckdb::Value(uint64_t)>;
 
 inline void WriteColumn(const tests::IndexDir& dir, irs::field_id id,
                         const duckdb::LogicalType& type, uint64_t rows,
-                        uint32_t rg_size, const ValueOf& value_of) {
-  irs::ColWriter w{dir.Tracker("seg")};
+                        uint32_t rg_size, const ValueOf& value_of,
+                        const char* segment = "seg") {
+  irs::ColWriter w{dir.Tracker(segment)};
   auto& cw = w.OpenColumn(id, type, {.row_group_size = rg_size});
   for (uint64_t pos = 0; pos < rows;) {
     const auto take = std::min<duckdb::idx_t>(rows - pos, STANDARD_VECTOR_SIZE);
@@ -78,7 +79,7 @@ inline void WriteColumn(const tests::IndexDir& dir, irs::field_id id,
     pos += take;
   }
   w.Commit(0);
-  dir.Seal("seg", *w.TakeReader());
+  dir.Seal(segment, *w.TakeReader());
 }
 
 inline void ExpectVariantValuesEqual(const std::vector<duckdb::Value>& expected,

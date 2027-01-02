@@ -32,6 +32,7 @@
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/hilbert.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
@@ -80,8 +81,8 @@ struct FaceVertices {
   Point At(uint32_t vertex) const noexcept { return {us[vertex], vs[vertex]}; }
   static CellRange RangeOf(int face, const Box& box) noexcept;
 
-  std::vector<double> us;
-  std::vector<double> vs;
+  ScratchVector<double> us;
+  ScratchVector<double> vs;
   Box bounds;
   int face = 0;
 };

@@ -496,9 +496,9 @@ class FormBuilder final {
       ERR_MSG("a geo index checks the rows it finds against stored shapes, and "
               "the shapes of '",
               shapes.label, "' are not stored"),
-      ERR_HINT("Store them in the index with (", shapes.label, ") ",
-               catalog::kIncludedKeyMethod,
-               "(), or index a column of a table that stores them."));
+      ERR_HINT("Add (", shapes.label, ") ", catalog::kIncludedKeyMethod,
+               "() beside it, which stores them in the index, or index a "
+               "column of a table that stores them."));
   }
 
   void SetDictionary(const Added& added, const catalog::Object& dictionary) {

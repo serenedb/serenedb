@@ -86,7 +86,7 @@ statement error
 CREATE INDEX g21_gp_expr_v ON g21_t USING inverted(pk, (TRY_CAST(v AS GEOGRAPHY)) geo);
 ----
 db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'TRY_CAST(v AS geography)' are not stored
-HINT: Store them in the index with (TRY_CAST(v AS geography)) included(), or index a column of a table that stores them.
+HINT: Add (TRY_CAST(v AS geography)) included() beside it, which stores them in the index, or index a column of a table that stores them.
 
 
 # (i) A shape column twice.

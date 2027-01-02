@@ -185,10 +185,10 @@ CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
         return shapes->Get<irs::geo::PlaneShape>(blob);
       }
       const auto related = shapes->Get<irs::geo::RelateShape>(blob);
-      return related ? std::shared_ptr<const irs::geo::PlaneShape>{related,
-                                                                   &related
-                                                                      ->Shape()}
-                     : nullptr;
+      return related
+               ? std::shared_ptr<const irs::geo::PlaneShape>{related,
+                                                             &related->Shape()}
+               : nullptr;
     }();
     return CellSearch::OnPlane(row, question.extent, question.farthest,
                                prepared);

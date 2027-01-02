@@ -823,6 +823,13 @@ ShreddedRows ShredRows(const Rows& rows, const duckdb::LogicalType& of,
           others ? std::move(*others) : NoOthers(type, count)};
 }
 
+const duckdb::Vector* NumbersOf(const duckdb::Vector& shapes) {
+  return shapes.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR
+           ? &duckdb::ShreddedVector::GetData(shapes)
+         : IsShredded(shapes.GetType()) ? &shapes
+                                        : nullptr;
+}
+
 }  // namespace
 
 const duckdb::LogicalType& ShapeType(uint8_t lists, duckdb::GeometryAxes axes) {
@@ -1025,10 +1032,6 @@ uint64_t VerticesIn(const duckdb::string_t& wkb) {
 
 void HashShapes(const duckdb::Vector& shapes, idx_t count,
                 std::vector<uint64_t>& hashes) {
-  if (shapes.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR) {
-    HashShapes(duckdb::ShreddedVector::GetData(shapes), count, hashes);
-    return;
-  }
   const auto hash_blobs = [&](const duckdb::Vector& blobs) {
     const auto rows = blobs.Values<duckdb::string_t>();
     for (idx_t row = 0; row != count; ++row) {
@@ -1037,11 +1040,12 @@ void HashShapes(const duckdb::Vector& shapes, idx_t count,
       }
     }
   };
-  if (!IsShredded(shapes.GetType())) {
+  const auto* const numbers = NumbersOf(shapes);
+  if (!numbers) {
     hash_blobs(shapes);
     return;
   }
-  const ShreddedRows data{shapes};
+  const ShreddedRows data{*numbers};
   hash_blobs(data.others);
   const ShapeArrays arrays{data.shapes};
   for (idx_t row = 0; row != count; ++row) {
@@ -1080,8 +1084,8 @@ ShapeBatch::ShapeBatch(const duckdb::Vector& shapes, idx_t count)
     }
     _census.codes = seen & ~uint32_t{1};
   };
-  if (shapes.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR) {
-    const ShreddedRows rows{duckdb::ShreddedVector::GetData(shapes)};
+  if (const auto* const numbers = NumbersOf(shapes)) {
+    const ShreddedRows rows{*numbers};
     add(ArrayRows{rows});
     _vertices = CountVertices(rows);
   } else {
@@ -1110,8 +1114,8 @@ void ShapeBatch::AppendTo(duckdb::Vector& data, idx_t at, idx_t first,
         are_others.SetValid(at + row);
       });
   };
-  if (_shapes->GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR) {
-    const ShreddedRows rows{duckdb::ShreddedVector::GetData(*_shapes)};
+  if (const auto* const numbers = NumbersOf(*_shapes)) {
+    const ShreddedRows rows{*numbers};
     write(ArrayRows{rows});
   } else {
     out.Reserve(_vertices);

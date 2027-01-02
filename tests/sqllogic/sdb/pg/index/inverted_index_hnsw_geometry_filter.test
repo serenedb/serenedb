@@ -63,3 +63,42 @@ RESET sdb_hnsw_column_filter;
 
 statement ok
 RESET sdb_hnsw_ef_search;
+
+
+# A walk that gives up, because it has read more rows than all matches have,
+# starts again at the first row of the columns its filter reads.
+statement ok
+SET sdb_hnsw_column_filter = 'auto';
+
+statement ok
+CREATE TABLE far_matches (pk INTEGER PRIMARY KEY, emb FLOAT[4], g GEOMETRY, tags INT[]) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX far_matches_idx ON far_matches USING inverted(pk, emb hnsw (metric = 'l2', quant = 'none', m = 2, ef_construction = 20)) INCLUDE (g, tags);
+
+statement ok
+INSERT INTO far_matches
+SELECT i, [x / 1000.0, y / 1000.0, 0, 0]::FLOAT[4], ST_Point(x / 1000.0, y / 1000.0), [x::INT]
+FROM (SELECT i, hash(i) % 1000 AS x, hash(i * 7 + 1) % 1000 AS y FROM range(60000) t(i));
+
+statement ok
+VACUUM (FLUSH_TABLE) far_matches;
+
+statement ok
+VACUUM (COMPACT_TABLE) far_matches;
+
+statement ok
+SET sdb_hnsw_ef_search = 1;
+
+query
+SELECT tags[1] > 950 AS by_tag, ST_X(g) > 0.95 AS by_shape FROM far_matches_idx WHERE tags[1] > 950 ORDER BY emb <-> [0, 0, 0, 0]::FLOAT[4] LIMIT 1;
+----
+by_tag	by_shape
+t	t
+
+
+query
+SELECT tags[1] > 950 AS by_tag, ST_X(g) > 0.95 AS by_shape FROM far_matches_idx WHERE g && ST_MakeEnvelope(0.9505, 0, 2, 2) ORDER BY emb <-> [0, 0, 0, 0]::FLOAT[4] LIMIT 1;
+----
+by_tag	by_shape
+t	t

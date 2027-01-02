@@ -243,9 +243,7 @@ void ExpectNearest(const std::vector<FloatBox<Axes>>& entries,
   NearestWalk<Axes> walk;
   walk.Find(
     tree, asked, ask,
-    [&](uint32_t entry, double) {
-      return SquaredGap(*places[entry], asked);
-    },
+    [&](uint32_t entry, double) { return SquaredGap(*places[entry], asked); },
     [](double gap) { return gap; });
   std::vector<double> found;
   for (const auto& [gap, entry] : walk.Found()) {

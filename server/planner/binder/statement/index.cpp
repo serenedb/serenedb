@@ -309,6 +309,13 @@ class IndexBuilder final {
   }
 
   void Finish() {
+    if (_method == AccessMethod::Spatial && _definition.keys.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+        ERR_MSG("access method \"", _access, "\" has nothing to index"),
+        ERR_HINT("An element with ", sdb::catalog::kIncludedKeyMethod,
+                 "() is only stored: list the shape once more without it."));
+    }
     auto& used = _definition.used;
     irs::containers::SortUnique(used);
     if (_session_object && !sdb::catalog::IsSession(_index.header.oid)) {

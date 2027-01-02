@@ -74,7 +74,7 @@ The views `geometry_columns` and `geography_columns` list the columns of all tab
 
 ## Casts to Other Shape Types
 
-The [boxes](../functions/geometry.md#boxes) `BOX2D` and `BOX3D` hold the bounding box of a geometry, and a cast to one returns it. The PostgreSQL types `POINT`, `PATH` and `POLYGON` cast to a geometry and back. A `PATH` takes a line, and a `POLYGON` only the outer ring of a polygon. An empty geometry becomes `NULL`:
+The [boxes](../functions/geometry.md#boxes) `BOX2D` and `BOX3D` hold the bounding box of a geometry, and a cast to one returns it. The PostgreSQL types `POINT`, `PATH` and `POLYGON` cast to a geometry and back. A `PATH` takes a line, and a `POLYGON` only the outer ring of a polygon. A closed `PATH` becomes the line through its points, without the edge back to the first one. An empty geometry becomes `NULL`:
 
 <SqlLogicTest id="reference/sql/types/geometry/postgresql_shapes" />
 
@@ -137,7 +137,7 @@ A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic 
 
 The identifiers `EPSG:<number>` and `ESRI:<number>` name the systems of these two registries, such as `EPSG:4326` and `EPSG:3857`. The number is the SRID. SereneDB knows the more than 10,000 systems of both registries with their definitions, and those of OGC with longitude and latitude: `OGC:CRS84`, `OGC:CRS83` and `OGC:CRS27`. A geographic system keeps the longitude in `X` and the latitude in `Y`, whatever order the registry gives its axes. A number that neither registry has is kept as it is.
 
-An SRID stands for the same identifier: `'SRID=3857;POINT(1 2)'`, [`ST_SetSRID(geom, 3857)`](../functions/geometry.md#coordinate-reference-systems) and `GEOMETRY('EPSG:3857')` give the same type, `GEOMETRY(Geometry, 3857)` is the same for two-dimensional geometries, and `ST_SRID` returns the number. The SRID of a query parameter counts too, whether it is a parameter of its own or stands in the text of one. The shapes of an array share one system, so an array of texts with different SRIDs is an error. In the rows of a column of text or WKB, which can't all name one type, an SRID is dropped: set it with `ST_SetSRID`.
+An SRID stands for the same identifier: `'SRID=3857;POINT(1 2)'`, [`ST_SetSRID(geom, 3857)`](../functions/geometry.md#coordinate-reference-systems) and `GEOMETRY('EPSG:3857')` give the same type, `GEOMETRY(Geometry, 3857)` is the same for two-dimensional geometries, and `ST_SRID` returns the number. A PostgreSQL client sees both types as `geometry(Geometry,3857)`, the only name PostGIS has for them, also when the column takes `Z` and `M` coordinates: give it its own type, `GEOMETRY('EPSG:3857')`, in a table made from such a name. The SRID of a query parameter counts too, whether it is a parameter of its own or stands in the text of one. The shapes of an array share one system, so an array of texts with different SRIDs is an error. In the rows of a column of text or WKB, which can't all name one type, an SRID is dropped: set it with `ST_SetSRID`.
 
 The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every known CRS with its definition, and so does the view `spatial_ref_sys` with the columns it has in PostGIS:
 

@@ -22,7 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iterator>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -183,8 +185,9 @@ bool PlanExists(duckdb::ClientContext& context, LogicalFilter& filter,
     return ReadsTable(*part, mark);
   });
   if (asks == filter.expressions.end() ||
-      std::any_of(std::next(asks), filter.expressions.end(),
-                  [&](const auto& part) { return ReadsTable(*part, mark); })) {
+      absl::c_any_of(
+        std::span{std::next(asks), filter.expressions.end()},
+        [&](const auto& part) { return ReadsTable(*part, mark); })) {
     return false;
   }
   const auto type = AskedFor(**asks, mark);

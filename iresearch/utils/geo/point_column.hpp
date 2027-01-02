@@ -39,7 +39,7 @@ class PointColumn {
   PointColumn(const PointColumn&) = delete;
   PointColumn& operator=(const PointColumn&) = delete;
 
-  bool IsReadable() const noexcept { return _xs != nullptr; }
+  bool IsReadable() const noexcept { return _xs; }
 
   bool IsValid(duckdb::idx_t row) const {
     return !_validity || _validity->RowIsValid(_sel->get_index(row));

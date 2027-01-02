@@ -77,7 +77,7 @@ class CollectorOf final : public ShapeJoin::Collector {
     return _found.Rows();
   }
 
-  bool KnowsShapes() const noexcept final { return _found.Points() != nullptr; }
+  bool KnowsShapes() const noexcept final { return _found.Points(); }
 
   void Add(const ShapeJoin::Row* rows_read, bool with_shapes) final {
     const auto* const points = _found.Points();
@@ -573,8 +573,8 @@ class JoinOf final : public ShapeJoin {
     if ((_entries.rule.decides || finds_nearest) &&
         largest >= PreparedShapes<Shape>::kLeastBytes) {
       SDB_ASSERT(allocator.Budget());
-      _entries.prepared = std::make_unique<PreparedShapes<Shape>>(
-        _entries.count, allocator);
+      _entries.prepared =
+        std::make_unique<PreparedShapes<Shape>>(_entries.count, allocator);
     }
     if (finds_nearest && has_boundless) {
       constexpr size_t kAtOnce = size_t{1} << 16;

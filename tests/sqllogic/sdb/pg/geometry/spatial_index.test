@@ -269,11 +269,18 @@ statement error
 CREATE INDEX towns_place ON towns ((ST_Point(lon, lat)::GEOGRAPHY))
 ----
 db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'CAST(st_point(lon, lat) AS geography)' are not stored
-HINT: Store them in the index with (CAST(st_point(lon, lat) AS geography)) included(), or index a column of a table that stores them.
+HINT: Add (CAST(st_point(lon, lat) AS geography)) included() beside it, which stores them in the index, or index a column of a table that stores them.
+
+
+statement error
+CREATE INDEX towns_place ON towns USING gist ((ST_Point(lon, lat)::GEOGRAPHY) included())
+----
+db error: ERROR: access method "gist" has nothing to index
+HINT: An element with included() is only stored: list the shape once more without it.
 
 
 statement ok
-CREATE INDEX towns_place ON towns USING inverted ((ST_Point(lon, lat)::GEOGRAPHY) geo, (ST_Point(lon, lat)::GEOGRAPHY) included())
+CREATE INDEX towns_place ON towns USING gist ((ST_Point(lon, lat)::GEOGRAPHY), (ST_Point(lon, lat)::GEOGRAPHY) included())
 
 
 statement ok
@@ -402,7 +409,7 @@ statement error
 CREATE INDEX points_of_file_idx ON points_of_file USING inverted (id, geom, geog)
 ----
 db error: ERROR: a geo index checks the rows it finds against stored shapes, and the shapes of 'geom' are not stored
-HINT: Store them in the index with (geom) included(), or index a column of a table that stores them.
+HINT: Add (geom) included() beside it, which stores them in the index, or index a column of a table that stores them.
 
 
 statement ok

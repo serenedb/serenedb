@@ -1883,6 +1883,50 @@ TEST_F(ColumnReaderTest, RepeatedMapGathersMatchValues) {
   EXPECT_GT(stats.crossing, 0u) << "of " << stats.windows << " windows";
 }
 
+TEST_F(ColumnReaderTest, GathersOfAStructWithManyFieldsMatchValues) {
+  constexpr irs::field_id kId = 1;
+  constexpr uint64_t kRows = 5000;
+  constexpr uint64_t kFields = 70;
+  duckdb::child_list_t<duckdb::LogicalType> fields;
+  for (uint64_t field = 0; field != kFields; ++field) {
+    fields.emplace_back(absl::StrCat("f", field),
+                        field % 3 == 0 ? duckdb::LogicalType::VARCHAR
+                                       : duckdb::LogicalType::BIGINT);
+  }
+  const auto type = duckdb::LogicalType::STRUCT(fields);
+  const ValueOf value_of = [&](uint64_t row) {
+    if (row % 31 == 0) {
+      return duckdb::Value{type};
+    }
+    std::vector<duckdb::Value> values;
+    for (uint64_t field = 0; field != kFields; ++field) {
+      const auto number = static_cast<int64_t>(row * kFields + field);
+      values.push_back(
+        row % 17 == field % 17 ? duckdb::Value{fields[field].second}
+        : field % 3 == 0       ? duckdb::Value{absl::StrCat("text-", number)}
+                               : duckdb::Value::BIGINT(number));
+    }
+    return duckdb::Value::STRUCT(type, std::move(values));
+  };
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  WriteColumn(dir, kId, type, kRows, 4096, value_of);
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
+  const auto* col = r.Column(kId);
+  ASSERT_TRUE(col);
+  GatherStats stats;
+  for (const auto mode : {GatherMode::Dense, GatherMode::Scatter,
+                          GatherMode::ScatterAppend, GatherMode::Mixed}) {
+    for (const uint32_t per_mille : {10u, 200u, 1000u}) {
+      SCOPED_TRACE(testing::Message() << "mode " << static_cast<int>(mode)
+                                      << " per_mille " << per_mille);
+      CheckGathers(*col, r.Ctx(), value_of, mode, per_mille, stats);
+      if (HasFatalFailure()) {
+        return;
+      }
+    }
+  }
+}
+
 TEST_F(ColumnReaderTest, FrontCodedRowsGatherForEverySmallSelectionOfAGroup) {
   constexpr irs::field_id kId = 1;
   constexpr uint64_t kRows = 5 * STANDARD_VECTOR_SIZE;
@@ -8639,8 +8683,8 @@ TEST_F(ColumnReaderTest, AGeometryColumnKnowsTheCornersOfItsRows) {
       duckdb::StringHeap heap;
       duckdb::ShapeError error;
       const std::string text = text_of(row);
-      const auto parsed = duckdb::Geometry::FromText(
-        duckdb::string_t::Unsafe(text), heap, error);
+      const auto parsed =
+        duckdb::Geometry::FromText(duckdb::string_t::Unsafe(text), heap, error);
       EXPECT_TRUE(parsed) << error.message;
       return duckdb::Value::GEO(parsed->shape.AsView(), type);
     });

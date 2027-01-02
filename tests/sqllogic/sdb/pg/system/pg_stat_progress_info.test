@@ -43,3 +43,16 @@ pg_stat_progress_analyze
 pg_stat_progress_cluster
 pg_stat_progress_copy
 pg_stat_progress_vacuum
+
+# A COPY that fails before its query starts is not shown for the next statement
+statement error
+COPY (SELECT 1 AS a) TO STDOUT (FORMAT csv, FORCE_QUOTE (b));
+----
+db error: ERROR: FORCE_QUOTE column "b" not referenced by COPY
+
+
+query
+SELECT count(*) FROM pg_stat_progress_copy WHERE pid = pg_backend_pid();
+----
+count
+0

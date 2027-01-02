@@ -107,6 +107,8 @@ class FunctionBinder {
 
   static Value CastToParameterType(ClientContext& context, Value value,
                                    const LogicalType& type);
+  static LogicalType KeepCollations(const LogicalType& from,
+                                    const LogicalType& to);
   static void DropDomain(ClientContext& context,
                          std::unique_ptr<Expression>& argument);
   static std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>
@@ -196,6 +198,8 @@ class FunctionBinder {
     optional_ptr<std::vector<GroupingSet>> grouping_sets);
   static void BindSortedAggregate(ClientContext& context,
                                   BoundWindowExpression& expr);
+  static LogicalType SortedAggregateBufferType(
+    std::span<const LogicalType> columns);
   static void GetSortedAggregateStateLayout(
     const BoundAggregateExpression& expr, LogicalType& buffer_struct,
     std::vector<SortedAggregateStateOrder>& orders, idx_t& argument_count);

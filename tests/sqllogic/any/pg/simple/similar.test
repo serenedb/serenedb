@@ -357,3 +357,10 @@ SELECT E'\x1b' SIMILAR TO '#e' ESCAPE '#' AS esc, 'ab' SIMILAR TO 'a#Yb' ESCAPE 
 ----
 esc	no_boundary	boundary	string_end
 t	t	f	t
+
+
+query
+SELECT 'ö' SIMILAR TO 'ö' ESCAPE 'ä' AS other_letter, 'ö%' SIMILAR TO 'öä%' ESCAPE 'ä' AS escaped, 'öx' SIMILAR TO 'öä%' ESCAPE 'ä' AS not_escaped
+----
+other_letter	escaped	not_escaped
+t	t	f

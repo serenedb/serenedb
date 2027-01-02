@@ -76,7 +76,7 @@ class Cursor {
   bool IsForgotten() const noexcept;
 
   uint64_t RowsAhead(const duckdb::FetchTarget& target) const noexcept;
-  CursorStep Step(const duckdb::FetchTarget& target, uint64_t begin,
+  CursorStep Step(const duckdb::FetchTarget& target, bool moves, uint64_t begin,
                   uint64_t end);
   void Passed(uint64_t rows, bool ended) noexcept {
     position += rows + (ended ? 1 : 0);

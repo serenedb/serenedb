@@ -95,7 +95,7 @@ INSERT INTO crrs_t (v) SELECT i FROM generate_series(61, 65) AS s(i);
 
 connection after_crash
 query
-SELECT count(DISTINCT id) AS n FROM crrs_t;
+SELECT count(DISTINCT -id) AS n FROM crrs_t;
 ----
 n
 65

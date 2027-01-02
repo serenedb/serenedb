@@ -305,6 +305,19 @@ TEST(validity_mask_test, intersection_does_not_share_words) {
   EXPECT_FALSE(mask.IsMaskSet());
 }
 
+TEST(validity_mask_test, intersection_with_the_same_words_writes_nothing) {
+  constexpr auto kWords = kBits / duckdb::ValidityMask::BITS_PER_VALUE;
+  tests::GuardedMemory memory{kWords * sizeof(duckdb::validity_t)};
+  auto* const words = memory.First<duckdb::validity_t>();
+  std::fill_n(words, kWords, ~duckdb::validity_t{1});
+  memory.ForbidWrites();
+  duckdb::ValidityMask mask{words, kBits};
+  const duckdb::ValidityMask same{words, kBits};
+  mask.IntersectWith(same, kBits - 1);
+  EXPECT_FALSE(mask.RowIsValid(0));
+  EXPECT_TRUE(mask.RowIsValid(1));
+}
+
 TEST(validity_mask_test, all_valid_slice_spans_more_than_one_vector) {
   constexpr duckdb::idx_t kTotal = STANDARD_VECTOR_SIZE * 3;
   constexpr duckdb::idx_t kOffset = 100;

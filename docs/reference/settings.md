@@ -751,7 +751,7 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 | `http_client_pool_capacity` | The most idle HTTP connections the server keeps open for reuse; past it, the connection idle the longest closes. Without a value, it is the larger of twice the number of CPU cores, at least 16 and at most 256, and `async_threads`, at most an eighth of the server's limit of open files. | `BIGINT` | `GLOBAL` | `superuser` | automatic |
 | `http_connect_timeout_ms` | How long connecting to an HTTP server, TLS included, may take before the request is retried, in milliseconds; `0` sets no limit. It is never longer than `http_timeout`. | `UBIGINT` | `SESSION` | `superuser` | `2000` |
 | `http_keep_alive` | Keeps HTTP connections open between requests. Turning it off can help with connection failures. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `http_proxy` | The host of the HTTP proxy. | `VARCHAR` | `GLOBAL` | `superuser` |  |
+| `http_proxy` | The HTTP proxy, as `host:port` or `http://host:port`. Without a port it is 80, and an IPv6 address stands in brackets. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `http_proxy_password` | The password for the HTTP proxy. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `http_proxy_username` | The user name for the HTTP proxy. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `http_retries` | How many times an HTTP request is retried after an I/O error. | `UBIGINT` | `SESSION` | `superuser` | `3` |

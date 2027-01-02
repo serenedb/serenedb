@@ -11,8 +11,9 @@ import json
 import os
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import psycopg
@@ -38,6 +39,7 @@ ASSUMED_ROLE = b"""<AssumeRoleResponse><AssumeRoleResult><Credentials>
 </Credentials></AssumeRoleResult></AssumeRoleResponse>"""
 
 Refused = psycopg.errors.InsufficientPrivilege
+Canceled = psycopg.errors.QueryCanceled
 
 OPENED_BY_THE_QUERY = "columns => {'n': 'INTEGER'}, header => true, auto_detect => false"
 
@@ -344,6 +346,57 @@ def test_sessions_wait_for_the_first_credentials_of_a_secret(lake: _Lake) -> Non
         signers = lake.signers()
         assert set(signers) == {"server", "assumed"}
         assert signers["server"] == 1
+
+
+def _create_renewed_lake(lake: _Lake, admin: psycopg.Connection, role: str, seconds: int) -> None:
+    def answer(left: int) -> None:
+        until = datetime.now(timezone.utc) + timedelta(seconds=left)
+        lake.store.replace("", "", ASSUMED_ROLE.replace(
+            b"2099-01-01T00:00:00Z", until.strftime("%Y-%m-%dT%H:%M:%SZ").encode()))
+
+    answer(seconds)
+    _create_lake(admin, "PROVIDER credential_chain, CHAIN 'sts', REFRESH auto, "
+                        f"ASSUME_ROLE_ARN 'arn:aws:iam::123456789012:role/{role}'")
+    answer(3600)
+    lake.signers()
+
+
+def test_a_renewal_does_not_hold_up_who_has_credentials(lake: _Lake) -> None:
+    with (lake.connect() as admin, lake.connect() as first, lake.connect() as second,
+          ThreadPoolExecutor(2) as sessions):
+        _create_renewed_lake(lake, admin, "lasting", 200)
+        lake.store.stall("POST", "", answer=True)
+        try:
+            renewing = sessions.submit(_count, first, "'s3://lake/orders.csv'")
+            assert lake.store.stalled.wait(60)
+            counting = sessions.submit(_count, second, "'s3://lake/orders.csv'")
+            assert wait([renewing, counting], return_when=FIRST_COMPLETED).done == {counting}
+        finally:
+            lake.store.release.set()
+        assert [counting.result(60), renewing.result(60)] == [2, 2]
+        assert lake.signers()["server"] == 1
+
+
+def test_who_waits_for_credentials_can_be_canceled(lake: _Lake) -> None:
+    with (lake.connect() as admin, lake.connect() as first, lake.connect() as second,
+          ThreadPoolExecutor(2) as sessions):
+        _create_renewed_lake(lake, admin, "expired", 1)
+        time.sleep(1.5)
+        lake.store.stall("POST", "", answer=True)
+        try:
+            renewing = sessions.submit(_count, first, "'s3://lake/orders.csv'")
+            assert lake.store.stalled.wait(60)
+            waiting = sessions.submit(_count, second, "'s3://lake/orders.csv'")
+            assert not wait([renewing, waiting], timeout=1).done
+            second.cancel()
+            assert wait([renewing, waiting], return_when=FIRST_COMPLETED).done == {waiting}
+            with pytest.raises(Canceled):
+                waiting.result()
+        finally:
+            lake.store.release.set()
+        assert renewing.result(60) == 2
+        assert _count(second, "'s3://lake/orders.csv'") == 2
+        assert lake.signers()["server"] == 1
 
 
 def test_an_address_cannot_name_another_store(lake: _Lake) -> None:

@@ -400,6 +400,14 @@ std::unique_ptr<BucketRewrite> TimeBucketBucketRewrite(
   if (!TryGetTimeBucketSpec(children, spec)) {
     return nullptr;
   }
+  if (input_type.id() == LogicalTypeId::DATE && !spec.calendar) {
+    const bool starts_at_midnight =
+      spec.width % Interval::MICROS_PER_DAY == 0 &&
+      spec.anchor % Interval::MICROS_PER_DAY == 0;
+    if (!starts_at_midnight && !TimeOfDayGrid(spec.width, spec.anchor)) {
+      return nullptr;
+    }
+  }
   if (timed && (spec.calendar || spec.width > Interval::MICROS_PER_DAY ||
                 Interval::MICROS_PER_DAY % spec.width != 0)) {
     return nullptr;

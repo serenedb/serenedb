@@ -1,0 +1,86 @@
+statement ok
+CREATE TABLE readings (d DATE);
+
+statement ok
+INSERT INTO readings VALUES (DATE '2000-01-02'), (DATE '2000-01-03'),
+                            (DATE '2000-01-04'), (DATE '2000-01-05'), (NULL);
+
+query
+SELECT time_bucket(INTERVAL '23 hours', d)::VARCHAR AS bucket, count(*) AS n
+FROM readings GROUP BY 1 ORDER BY 1;
+----
+bucket	n
+2000-01-01	1
+2000-01-03	2
+2000-01-04	1
+NULL	1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT time_bucket(INTERVAL '23 hours', d)::VARCHAR AS bucket, count(*) AS n
+FROM readings GROUP BY 1;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=5) Projections: bucket
+    IRESEARCH_SCAN (est=5) Table: readings; Projections: d
+
+query
+SELECT time_bucket(INTERVAL '23 hours', d, DATE '2000-01-02')::TIMESTAMP AS bucket,
+       count(*) AS n
+FROM readings GROUP BY 1 ORDER BY 1;
+----
+bucket	n
+2000-01-02 00:00:00	2
+2000-01-03 00:00:00	1
+2000-01-04 00:00:00	1
+NULL	1
+
+query
+SELECT time_bucket(INTERVAL '1 day', d, INTERVAL '6 hours')::VARCHAR AS bucket,
+       time_bucket(INTERVAL '2 days', d, INTERVAL '6 hours')::VARCHAR AS coarse,
+       count(*) AS n
+FROM readings GROUP BY 1, 2 ORDER BY 1, 2;
+----
+bucket	coarse	n
+2000-01-01	2000-01-01	1
+2000-01-02	2000-01-01	1
+2000-01-03	2000-01-03	1
+2000-01-04	2000-01-03	1
+NULL	NULL	1
+
+query
+SELECT time_bucket(INTERVAL '23 hours', d::TIMESTAMP) AS bucket, count(*) AS n
+FROM readings GROUP BY 1 ORDER BY 1;
+----
+bucket	n
+2000-01-01 02:00:00	1
+2000-01-03 00:00:00	1
+2000-01-03 23:00:00	1
+2000-01-04 22:00:00	1
+NULL	1
+
+query
+SELECT time_bucket(INTERVAL '12 hours', d)::VARCHAR AS bucket,
+       time_bucket(INTERVAL '2 days', d)::VARCHAR AS coarse,
+       time_bucket(INTERVAL '1 month', d)::VARCHAR AS month_start,
+       count(*) AS n
+FROM readings GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+----
+bucket	coarse	month_start	n
+2000-01-02	2000-01-01	2000-01-01	1
+2000-01-03	2000-01-03	2000-01-01	1
+2000-01-04	2000-01-03	2000-01-01	1
+2000-01-05	2000-01-05	2000-01-01	1
+NULL	NULL	NULL	1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT time_bucket(INTERVAL '2 days', d)::VARCHAR AS bucket, count(*) AS n
+FROM readings GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: bucket, #1
+  PERFECT_HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=5) Projections: __internal_date_trunc_bucket(CAST(d AS TIMESTAMP), 172800000000, 86400000000)
+      IRESEARCH_SCAN (est=5) Table: readings; Projections: d

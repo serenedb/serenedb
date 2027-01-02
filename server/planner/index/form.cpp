@@ -682,7 +682,6 @@ std::shared_ptr<const search::IndexForm> MakeIndexForm(
 }
 
 }  // namespace sdb::connector
-
 namespace sdb::search {
 
 const BoundKeys& KeyExpressions::Bound(duckdb::ClientContext& context) const {

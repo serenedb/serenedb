@@ -12,6 +12,7 @@
 #include "server/formats/arrow/writer/to_arrow_ipc.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -20,6 +21,7 @@
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
 #include "server/formats/arrow/writer/column_data_collection_serializer.hpp"
+#include "server/formats/arrow/writer/write_arrow_stream.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/function.hpp"
 #include "server/function/table_function.hpp"
@@ -91,6 +93,11 @@ std::unique_ptr<FunctionData> ToArrowIPCFunction::Bind(
   names.emplace_back("header");
 
   result->options = sdb::ConnectionContext::Get(context).GetClientProperties();
+  for (auto& type : input.input_table_types) {
+    type = TypeVisitor::Replace(type, [&](const LogicalType& part) {
+      return ArrowWrittenType(context, part, CopyToType::COPY_TO_FILE);
+    });
+  }
   result->logical_types = input.input_table_types;
   result->schema = CreateArrowIpcSchema(
     input.input_table_types, input.input_table_names, result->options);

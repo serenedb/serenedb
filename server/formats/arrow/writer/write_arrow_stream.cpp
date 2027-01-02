@@ -370,6 +370,8 @@ void ArrowWriteFlushBatch(ClientContext& context, FunctionData& bind_data,
   global_state.writer->Flush(*batch.serializer);
 }
 
+}  // namespace
+
 std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
                                             const LogicalType& type,
                                             CopyToType copy_to_type) {
@@ -391,8 +393,6 @@ std::optional<LogicalType> ArrowWrittenType(ClientContext& context,
       return std::nullopt;
   }
 }
-
-}  // namespace
 
 void RegisterArrowStreamCopyFunction(BuiltinFunctions& loader) {
   CopyFunction function("arrows");

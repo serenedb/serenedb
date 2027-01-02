@@ -331,7 +331,7 @@ class Creation final {
   void BindBody(const std::shared_ptr<Tree>& tree) {
     const auto bound = binder->BindBody(
       in.holder, PlainBody(in.holder.As<FunctionDefinition>(), BodyOf(tree)));
-    MarkLabels(*bound.plan);
+    FixTexts(*bound.plan);
   }
 
   void BindQuery(const std::shared_ptr<QueryNode>& tree, StoredResult& result) {
@@ -343,7 +343,7 @@ class Creation final {
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
       auto bound = binder->Bind(*copy);
-      MarkLabels(*bound.plan);
+      FixTexts(*bound.plan);
       TakeColumns(std::move(bound), result);
       return;
     }
@@ -356,7 +356,7 @@ class Creation final {
       in.holder, *copy,
       List(relation, sdb::connector::ColumnsOf(binder->context, relation)),
       rows);
-    MarkLabels(*bound.plan);
+    FixTexts(*bound.plan);
   }
 
   LogicalType BindValue(const ParsedExpression& tree) {
@@ -460,57 +460,51 @@ class Creation final {
     return std::vector{std::move(tree)};
   }
 
-  void MarkLabels(const LogicalOperator& plan) {
+  void NoteCastTexts(const LogicalOperator& plan) {
     LogicalOperatorVisitor::EnumerateExpressions(
       plan, [&](const std::unique_ptr<Expression>* expression) {
-        MarkLabels(**expression);
+        recorder.NoteCastTexts(**expression);
       });
     for (const auto& child : plan.children) {
-      MarkLabels(*child);
+      NoteCastTexts(*child);
     }
   }
 
-  void MarkLabels(const Expression& bound) {
-    if (bound.GetExpressionType() == ExpressionType::OPERATOR_CAST) {
-      const auto& cast = downCast<BoundFunctionExpression>(bound);
-      const auto& value = BoundCastExpression::Child(cast);
-      if (value.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-        MarkLabel(downCast<BoundConstantExpression>(value),
-                  cast.GetReturnType().Base());
+  template<typename Bound>
+  void FixTexts(const Bound& bound) {
+    if constexpr (std::is_same_v<Bound, LogicalOperator>) {
+      NoteCastTexts(bound);
+    } else {
+      recorder.NoteCastTexts(bound);
+    }
+    for (const auto& read : recorder.TakeCastTexts()) {
+      const auto it = _texts.find(read.start);
+      if (it == _texts.end()) {
+        continue;
+      }
+      const auto& [text, node] = it->second;
+      if (TakesTimeZone(read.type)) {
+        FixTimeZone(read, node);
+      } else if (read.type.id() == LogicalTypeId::ENUM && text == read.text) {
+        MarkLabel(read, node);
       }
     }
-    ExpressionIterator::EnumerateChildren(
-      bound, [&](const Expression& child) { MarkLabels(child); });
   }
 
-  void MarkLabel(const BoundConstantExpression& constant,
-                 const LogicalType& type) {
-    const auto& value = constant.GetValue();
-    const auto it = _texts.find(constant.GetQueryLocation().Start());
-    if (it == _texts.end() || value.IsNull() ||
-        value.type().id() != LogicalTypeId::VARCHAR) {
-      return;
-    }
-    const auto& [text, node] = it->second;
-    if (TakesTimeZone(type)) {
-      FixTimeZone(value, type, node);
-    }
-    if (type.id() != LogicalTypeId::ENUM) {
-      return;
-    }
-    const auto& object = view.Holding(type.Oid());
-    if (object && text == StringValue::Get(value) &&
-        EnumType::GetPos(type, string_t{text}) >= 0) {
+  void MarkLabel(const CastText& label, uint32_t node) {
+    const auto& object = view.Holding(label.type.Oid());
+    if (object && EnumType::GetPos(label.type, string_t{label.text}) >= 0) {
       recorder.Label(node, *object);
     }
   }
 
   // Without an offset, each session would read the text in its own time zone
-  void FixTimeZone(const Value& text, const LogicalType& type, uint32_t node) {
+  void FixTimeZone(const CastText& read, uint32_t node) {
     if (in.place == StoredPlace::FunctionBody) {
       return;
     }
-    if (const auto value = text.TryCastAs(binder->context, type)) {
+    if (const auto value =
+          Value{read.text}.TryCastAs(binder->context, read.type)) {
       recorder.Text(node, StringValue::Get(value->CastAs(
                             binder->context, LogicalType::VARCHAR)));
     }
@@ -543,7 +537,7 @@ class Creation final {
     const bool is_text = IsWrittenText(*tree);
     auto bound = expression.Bind(tree);
     if (in.target.id() == LogicalTypeId::ANY) {
-      MarkLabels(*bound);
+      FixTexts(*bound);
       return bound;
     }
     const auto& type = bound->GetReturnType();
@@ -562,7 +556,7 @@ class Creation final {
     }
     bound =
       BoundCastExpression::AddCastToType(*binder, std::move(bound), in.target);
-    MarkLabels(*bound);
+    FixTexts(*bound);
     return bound;
   }
 
@@ -587,8 +581,8 @@ class Creation final {
     if (IsLiteral(tree)) {
       RequireValue(*bound);
     }
-    MarkLabels(*BoundCastExpression::AddCastToType(*binder, std::move(bound),
-                                                   in.target));
+    FixTexts(*BoundCastExpression::AddCastToType(*binder, std::move(bound),
+                                                 in.target));
     return type;
   }
 

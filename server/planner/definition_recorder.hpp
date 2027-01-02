@@ -41,11 +41,19 @@
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/tableref.hpp"
 #include "server/parser/tableref/pivot.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
 Reference ReferenceTo(const sdb::catalog::Object& object);
 Reference ReferenceTo(const sdb::catalog::NamedType& type);
+
+//! A text in the tree that a cast reads as a value of the type
+struct CastText {
+  uint32_t start;
+  std::string text;
+  LogicalType type;
+};
 
 class DefinitionRecorder final {
  public:
@@ -66,6 +74,9 @@ class DefinitionRecorder final {
             sdb::catalog::Oid oid);
   void Label(uint32_t node, const sdb::catalog::Object& type);
   void Text(uint32_t node, std::string text);
+  //! The binder calls this for what it folds or hides in a function
+  void NoteCastTexts(const Expression& bound);
+  std::vector<CastText> TakeCastTexts() { return std::move(_cast_texts); }
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
@@ -184,6 +195,7 @@ class DefinitionRecorder final {
     std::vector<std::unique_ptr<ParsedExpression>>& outputs) const;
 
   std::vector<Answer> _answers;
+  std::vector<CastText> _cast_texts;
   std::vector<SameNodes> _same;
   std::vector<sdb::catalog::Oid> _used;
   sdb::catalog::Oid _session_object = 0;

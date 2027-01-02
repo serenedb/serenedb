@@ -19,6 +19,9 @@ statement ok
 CREATE VIEW slz_view AS SELECT '2020-01-01 00:00'::timestamptz = '2020-01-01 00:00+00'::timestamptz AS same, '12:30'::timetz = '12:30+00'::timetz AS same_clock, '2020-01-01 00:00+05'::timestamptz = '2019-12-31 19:00+00'::timestamptz AS written, 'infinity'::timestamptz > '2020-01-01 00:00'::timestamptz AS endless;
 
 statement ok
+CREATE VIEW slz_listed AS SELECT '2020-01-01 00:00+00'::timestamptz = ANY ('{2020-01-01 00:00}'::timestamptz[]) AS any_of, '2020-01-01 00:00+00'::timestamptz <> ALL ('{2020-01-01 00:00, 2020-02-01 00:00}') AS all_of, '2020-01-01 00:00' = ANY (ARRAY['2020-01-01 00:00+00'::timestamptz]) AS any_left, '2020-01-01 00:00+00'::timestamptz IN ('2020-01-01 00:00', '2020-02-01 00:00') AS in_list, '2020-01-01 00:00+00'::timestamptz BETWEEN '2020-01-01 00:00' AND '2020-01-01 00:00' AS between_them, ARRAY['2020-01-01 00:00'::timestamptz] = ARRAY['2020-01-01 00:00+00'::timestamptz] AS in_array, coalesce(NULL, '2020-01-01 00:00'::timestamptz) = '2020-01-01 00:00+00'::timestamptz AS in_call;
+
+statement ok
 CREATE UNIQUE INDEX slz_late ON slz_default ((CASE WHEN at >= '2020-01-01 00:00'::timestamptz THEN id END));
 
 statement ok
@@ -64,6 +67,12 @@ SELECT same, same_clock, written, endless FROM slz_view;
 same	same_clock	written	endless
 t	t	t	t
 
+query
+SELECT any_of, all_of, any_left, in_list, between_them, in_array, in_call FROM slz_listed;
+----
+any_of	all_of	any_left	in_list	between_them	in_array	in_call
+t	f	t	t	t	t	t
+
 statement ok
 INSERT INTO slz_default VALUES (1, '2019-12-31 20:00+00');
 
@@ -74,7 +83,7 @@ INSERT INTO slz_default VALUES (1, '2020-01-01 00:00+00');
 
 
 statement ok
-DROP VIEW slz_view;
+DROP VIEW slz_view, slz_listed;
 
 statement ok
 DROP TABLE slz_checked, slz_computed, slz_default;

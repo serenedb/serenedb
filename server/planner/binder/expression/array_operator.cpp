@@ -45,6 +45,7 @@
 #include "server/parser/tableref/empty.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/bound_parameter_map.hpp"
+#include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -349,6 +350,11 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("op ANY/ALL (array) requires operator to yield boolean"),
       CURSOR_POS(expr.GetQueryLocation()));
+  }
+
+  if (auto recorder = binder.GetRecorder()) {
+    recorder->NoteCastTexts(*predicate);
+    recorder->NoteCastTexts(*array);
   }
 
   Value elements;

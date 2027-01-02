@@ -1,0 +1,40 @@
+# description: a literal in a lambda of a stored definition keeps the time zone it was written in, and follows RENAME VALUE
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TYPE sll_mood AS ENUM ('sad', 'ok', 'happy');
+
+statement ok
+CREATE VIEW sll_times AS SELECT list_filter(ARRAY['2020-01-01 00:00+00'::timestamptz, '2020-01-01 06:00+00'::timestamptz], lambda x: x > '2020-01-01 00:00') AS later;
+
+statement ok
+CREATE VIEW sll_labels AS SELECT list_filter(['ok'::sll_mood, 'sad'::sll_mood], lambda x: x = 'ok') AS fine, list_transform([1, 2], lambda i: CASE WHEN i = 1 THEN 'ok'::sll_mood ELSE 'sad'::sll_mood END) AS made;
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+statement ok
+ALTER TYPE sll_mood RENAME VALUE 'ok' TO 'fine';
+
+query
+SELECT len(later) AS later FROM sll_times;
+----
+later
+1
+
+query
+SELECT fine, made FROM sll_labels;
+----
+fine	made
+{fine}	{fine,sad}
+
+statement ok
+DROP VIEW sll_times, sll_labels;
+
+statement ok
+DROP TYPE sll_mood;
+
+statement ok
+RESET TimeZone;

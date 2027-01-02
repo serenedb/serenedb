@@ -5,7 +5,7 @@ statement ok
 SET debug_verification_mode = 'verify_vectors';
 
 statement ok
-SET sdb_faults = 'verify_vector_dictionary_operator';
+SET GLOBAL sdb_faults = 'verify_vector_dictionary_operator';
 
 query
 SELECT hero, wards, wards[1] AS observers, wards[2] AS sentries
@@ -29,7 +29,7 @@ wave	pudge	ward_spots
 4	{4,NULL}	{{4,5},NULL,{0,4}}
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification_mode;

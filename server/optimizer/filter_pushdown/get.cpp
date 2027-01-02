@@ -18,6 +18,7 @@
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -85,7 +86,7 @@ void FilterPushdown::PushdownBarrierFilters(
     // restrict this to single-column expressions - a multi-column expression is
     // only pushed down partially, and is then also used for zone map pruning
     std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(expr, bindings);
+    CollectColumns(expr, bindings);
     if (bindings.empty()) {
       continue;
     }
@@ -208,8 +209,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // WITH ORDINALITY numbers the rows the function emits, so pushing a filter
   // into the function would renumber the surviving rows rather than report
   // their original positions
-  const bool keeps_scan_filters =
-    get.table_filters.HasFilters() && !options.extends_scan_filters;
+  const bool only_join_filters =
+    options.implied_by_join && get.filters_implied_by_join;
+  const bool keeps_scan_filters = get.table_filters.HasFilters() &&
+                                  !options.extends_scan_filters &&
+                                  !only_join_filters;
   if (keeps_scan_filters || !get.function.filter_pushdown ||
       requires_partial_pushdown || assigns_ordinality) {
     // these filters cannot be pushed into the scan: push a LogicalFilter on top

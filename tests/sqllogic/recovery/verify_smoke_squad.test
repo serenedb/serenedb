@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE smoke_squad (
+    tick INTEGER,
+    loot MAP(VARCHAR, TUPLE(VARCHAR, DECIMAL(7,2)))
+);
+
+statement count 4
+INSERT INTO smoke_squad VALUES
+    (1, MAP {'Pudge': row('Blink', 2250.00), 'Riki': row('Smoke', 50.00)}),
+    (2, MAP {'Pudge': row('Tango', NULL)}),
+    (3, MAP {}),
+    (4, NULL);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_serialization';
+
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_expression';
+
+query
+SELECT tick, cardinality(loot) AS slots, loot['Pudge'][1] AS item,
+       loot['Pudge'][2] AS paid, loot['Riki'][1] AS stolen
+FROM smoke_squad ORDER BY tick;
+----
+tick	slots	item	paid	stolen
+1	2	Blink	2250.00	Smoke
+2	1	Tango	NULL	NULL
+3	0	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+
+query
+SELECT tick, map_keys(loot) AS heroes, map_values(loot)[1][1] AS first_item
+FROM smoke_squad WHERE tick % 2 = 1 ORDER BY tick;
+----
+tick	heroes	first_item
+1	{Pudge,Riki}	Blink
+3	{}	NULL
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

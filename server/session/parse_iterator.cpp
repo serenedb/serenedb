@@ -21,30 +21,16 @@
 #include "server/session/parse_iterator.hpp"
 
 #include "iresearch/utils/system/profiler.hpp"
-#include "server/parser/peg/compiled_grammar.hpp"
-#include "server/parser/peg/tokenizer/parser.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
-namespace {
-
-TokenIterator Tokenize(std::string_view sql,
-                       std::vector<MatcherToken>& tokens) {
-  Parser::VerifyUTF8(sql);
-  ParserTokenizerBehavior behavior{sql, tokens};
-  const auto& tokenizer = CompiledGrammar::Base().GetTokenizer();
-  tokenizer.TokenizeInput(behavior);
-  return {tokens, tokenizer.literal_table};
-}
-
-}  // namespace
 
 ParseIterator::ParseIterator(sdb::ConnectionContext& context,
                              std::string_view sql)
   : _context{context},
     _sql{sql},
     _parser{context},
-    _next{Tokenize(_sql, _tokens)} {}
+    _next{Parser::Tokenize(_sql, _tokens)} {}
 
 bool ParseIterator::Peek() {
   if (_statement) {

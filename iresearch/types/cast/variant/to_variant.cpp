@@ -11,10 +11,15 @@
 
 #include "iresearch/types/cast/variant/to_variant.hpp"
 
+#include <limits>
+
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -145,11 +150,7 @@ struct VariantLocalData : FunctionLocalState {
     shredded_vector = std::make_unique<Vector>(shredded_type, capacity);
     auto& top_shredded = StructVector::GetEntries(*shredded_vector);
     // NULL out everything in the unshredded part
-    auto& unshredded_child = top_shredded[0];
-    for (auto& unshredded_entry : StructVector::GetEntries(unshredded_child)) {
-      ConstantVector::SetNull(unshredded_entry, count_t(new_capacity));
-    }
-    ConstantVector::SetNull(unshredded_child, count_t(new_capacity));
+    ConstantVector::SetNull(top_shredded[0], count_t(new_capacity));
   }
 
   Vector& GetShreddedVector(idx_t req_capacity) {

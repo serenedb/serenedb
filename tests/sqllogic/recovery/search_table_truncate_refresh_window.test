@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE trw (id BIGINT, body TEXT)
@@ -17,7 +17,7 @@ statement ok
 INSERT INTO trw VALUES (2, 'pending');
 
 statement ok
-SET sdb_faults = 'pause_search_commit_before_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_before_irs';
 
 connection truncator
 statement async error connection closed
@@ -25,7 +25,7 @@ TRUNCATE trw;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_before_irs:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection refresher
 statement ok
@@ -33,7 +33,7 @@ VACUUM (FLUSH_TABLE) trw;
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed

@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE buyback_gold (slot INT, gold INT DEFAULT 322)
+WITH (compaction_interval = 0, compaction_floor_segment_bytes = 4096);
+
+
+statement count 3
+INSERT INTO buyback_gold VALUES (1, 0), (2, 0), (3, 0);
+
+
+connection farmer
+statement ok
+BEGIN;
+
+
+connection farmer
+statement count 2
+UPDATE buyback_gold SET gold = DEFAULT WHERE slot <= 2;
+
+
+connection farmer
+statement count 1
+DELETE FROM buyback_gold WHERE slot = 2;
+
+
+connection farmer
+statement count 2048
+INSERT INTO buyback_gold SELECT i, 50 FROM range(4, 2052) t(i);
+
+
+connection default
+statement ok
+ALTER TABLE buyback_gold ADD CONSTRAINT enough_gold CHECK (gold > 0) NOT VALID;
+
+
+connection farmer
+statement ok
+COMMIT;
+
+
+query
+SELECT gold, count(*) AS players, min(slot) AS first_slot, max(slot) AS last_slot
+FROM buyback_gold GROUP BY gold ORDER BY gold;
+----
+gold	players	first_slot	last_slot
+0	1	3	3
+50	2048	4	2051
+322	1	1	1
+
+
+statement ok
+DROP TABLE buyback_gold;

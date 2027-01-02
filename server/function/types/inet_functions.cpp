@@ -192,6 +192,7 @@ static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
   INET_T::STRUCT_STATE state;
   state.PrepareVector(source);
   auto result_data = FlatVector::GetDataMutable<string_t>(result);
+  auto& allocator = StringVector::GetStringAllocator(result);
   for (idx_t i = 0; i < count; i++) {
     auto idx = state.main_data.sel->get_index(i);
     if (!state.main_data.validity.RowIsValid(idx)) {
@@ -204,16 +205,18 @@ static bool InetToVarcharCast(Vector& source, Vector& result, idx_t count,
       continue;
     }
     const auto inet = AddressOf(input);
-    char buffer[INET_MAX_LENGTH + 2];
-    auto text = JSON ? buffer + 1 : buffer;
-    size_t written =
-      WITH_MASK ? cidr_to_string(inet, text) : ipaddress_to_string(inet, text);
-    if constexpr (JSON) {
-      buffer[0] = '"';
-      buffer[written + 1] = '"';
-      written += 2;
-    }
-    result_data[i] = StringVector::AddString(result, buffer, written);
+    result_data[i] = StringVector::WriteToHeap(
+      allocator, INET_MAX_LENGTH + 2, [&](char* buffer) {
+        auto text = JSON ? buffer + 1 : buffer;
+        size_t written = WITH_MASK ? cidr_to_string(inet, text)
+                                   : ipaddress_to_string(inet, text);
+        if constexpr (JSON) {
+          buffer[0] = '"';
+          buffer[written + 1] = '"';
+          written += 2;
+        }
+        return written;
+      });
   }
   return true;
 }
@@ -514,17 +517,17 @@ static BoundCastInfo BindStructToInetCast(BindCastInput& input,
 
 static void HostFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
+  auto& allocator = StringVector::GetStringAllocator(result);
   GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
       input.c_val = FullMask(input.a_val);
-      char buffer[INET_MAX_LENGTH + 1];
-      const auto size = ipaddress_to_string(AddressOf(input), buffer);
-      if (size == 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Invalid IP address type"));
-      }
-      return StringVector::AddString(result, buffer, size);
+      return StringVector::WriteToHeap(
+        allocator, INET_MAX_LENGTH + 1, [&](char* buffer) {
+          const auto size = ipaddress_to_string(AddressOf(input), buffer);
+          SDB_ENSURE(size != 0, "Invalid IP address type");
+          return size;
+        });
     });
 }
 
@@ -787,14 +790,15 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits,
 template<bool CIDR>
 static void AbbrevFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
+  auto& allocator = StringVector::GetStringAllocator(result);
   GenericExecutor::ExecuteUnary<INET_T, PrimitiveType<string_t>>(
     args.data[0], result, args.size(),
     [&](INET_T input) -> PrimitiveType<string_t> {
       const auto inet = AddressOf(input);
       if constexpr (!CIDR) {
-        char buffer[INET_MAX_LENGTH + 1];
-        return StringVector::AddString(result, buffer,
-                                       ipaddress_to_string(inet, buffer));
+        return StringVector::WriteToHeap(
+          allocator, INET_MAX_LENGTH + 1,
+          [&](char* buffer) { return ipaddress_to_string(inet, buffer); });
       } else {
         uint8_t bytes[16] = {};
         for (idx_t i = 0; i < 8; i++) {

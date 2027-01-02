@@ -79,60 +79,9 @@ struct CountFunction : public BaseCountOperation {
     }
   }
 
-  template<typename INDEXER>
-  static void CountClusteredRuns(const ClusteredAggr& cs,
-                                 const ValidityMask& validity,
-                                 INDEXER indexer) {
-    const bool all_valid = !validity.CanHaveNull();
-    idx_t pos = 0;
-    for (auto& run : cs.runs()) {
-      auto& state = *reinterpret_cast<STATE*>(run.state);
-      const auto* run_sel = run.sel;
-      const auto run_count = run.count;
-      if (all_valid) {
-        state += UnsafeNumericCast<STATE>(run_count);
-      } else {
-        for (idx_t k = 0; k < run_count; k++) {
-          state += validity.RowIsValidUnsafe(indexer(run_sel, pos, k));
-        }
-      }
-      pos += run_count;
-    }
-  }
-
-  static void CountScatterClusteredGeneric(Vector& input,
-                                           const ClusteredAggr& cs) {
-    if (input.GetVectorType() == VectorType::FLAT_VECTOR) {
-      auto& validity = FlatVector::Validity(input);
-      CountClusteredRuns(cs, validity,
-                         [&](const sel_t* run_sel, idx_t, idx_t k) {
-                           return run_sel ? run_sel[k] : k;
-                         });
-      return;
-    }
-    UnifiedVectorFormat idata;
-    input.ToUnifiedFormat(idata);
-    CountClusteredRuns(cs, idata.validity,
-                       [&](const sel_t* run_sel, idx_t, idx_t k) {
-                         return idata.sel->get_index(run_sel ? run_sel[k] : k);
-                       });
-  }
-
-  static void CountClusteredDict(Vector& input, const ClusteredAggr& clustered,
-                                 const sel_t* cluster_iter) {
-    UnifiedVectorFormat idata;
-    input.ToUnifiedFormat(idata);
-    CountClusteredRuns(
-      clustered, idata.validity,
-      [&](const sel_t*, idx_t pos, idx_t k) { return cluster_iter[pos + k]; });
-  }
-
   static void CountClusterUpdate(Vector inputs[], AggregateInputData&,
                                  idx_t input_count,
-                                 const ClusteredAggr& clustered, idx_t count) {
-    // COUNT(col) clustered fast path: add run counts when the input is
-    // all-valid, otherwise count validity bits over each run. For simple DICT
-    // input, ClusterIter pre-composes the dict sel once for the whole chunk.
+                                 const ClusteredAggr& clustered, idx_t) {
     D_ASSERT(input_count == 1);
     if (inputs[0].GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(inputs[0])) {
@@ -144,12 +93,12 @@ struct CountFunction : public BaseCountOperation {
       }
       return;
     }
-    auto* cluster_iter = clustered.ClusterIter(inputs[0]);
-    if (cluster_iter) {
-      CountClusteredDict(inputs[0], clustered, cluster_iter);
-      return;
-    }
-    CountScatterClusteredGeneric(inputs[0], clustered);
+    UnifiedVectorFormat format;
+    inputs[0].ToUnifiedFormat(format);
+    clustered.VisitRuns(format, [&](data_ptr_t state, const auto& rows) {
+      *reinterpret_cast<STATE*>(state) +=
+        UnsafeNumericCast<STATE>(rows.CountValid());
+    });
   }
 
   static void CountScatter(Vector inputs[], AggregateInputData&,

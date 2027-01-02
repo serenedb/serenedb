@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -37,7 +37,7 @@ INSERT INTO pmc VALUES (7, 'seven');
 
 
 statement ok
-SET sdb_faults = 'pause_log_truncate_before_cover';
+SET GLOBAL sdb_faults = 'pause_log_truncate_before_cover';
 
 
 connection checkpointer
@@ -47,12 +47,12 @@ CHECKPOINT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_log_truncate_before_cover:parked';
+SET GLOBAL sdb_faults = '-pause_log_truncate_before_cover:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged';
 
 
 connection default
@@ -62,12 +62,12 @@ INSERT INTO pmc VALUES (8, 'eight');
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_pieces_merged:parked';
+SET GLOBAL sdb_faults = '-pause_search_pieces_merged:parked';
 
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged:release';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged:release';
 
 
 connection default
@@ -77,7 +77,7 @@ DELETE FROM pmc WHERE id = 2;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_log_truncate_before_cover:release';
+SET GLOBAL sdb_faults = 'pause_log_truncate_before_cover:release';
 
 
 wait
@@ -90,7 +90,7 @@ INSERT INTO pmc VALUES (9, 'nine');
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

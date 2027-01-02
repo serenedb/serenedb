@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-SET sdb_faults = 'pause_csv_scan_finished'
+SET GLOBAL sdb_faults = 'pause_csv_scan_finished'
 
 
 connection joined
@@ -19,7 +19,7 @@ ON l.num = r.num
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_csv_scan_finished:parked'
+SET GLOBAL sdb_faults = '-pause_csv_scan_finished:parked'
 
 
 connection other
@@ -32,7 +32,7 @@ FROM read_csv(
 
 
 statement ok
-SET sdb_faults = 'pause_csv_scan_finished:release'
+SET GLOBAL sdb_faults = 'pause_csv_scan_finished:release'
 
 
 wait
@@ -63,4 +63,4 @@ files	scans
 
 
 statement ok
-RESET sdb_faults
+RESET GLOBAL sdb_faults

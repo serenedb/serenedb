@@ -15,14 +15,14 @@
 
 namespace duckdb {
 
-static void WriteTypeResult(const std::optional<VariantNode>& node,
+static void WriteTypeResult(const VariantNode& node,
                             VectorWriter<string_t>& types_writer) {
-  if (!node) {
+  if (node.IsMissing()) {
     types_writer.WriteNull();
     return;
   }
 
-  const auto type = node->GetTypeId();
+  const auto type = node.GetTypeId();
   types_writer.WriteValue(string_t(magic_enum::enum_name(type)));
 }
 

@@ -20,15 +20,20 @@
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 
 //! The writer of a file whose filesystem takes its bytes through a handle only,
 //! from start to end: its window is a buffer it writes to the file a buffer at
-//! a time, and bytes of the caller's go to the file as they are. A file written
-//! at the writer's own offsets is hinted to start writing back every
+//! a time, and bytes of the caller's go to the file as they are, except to an
+//! upload whose handle stays its owner's: it sends those before the write
+//! returns, but the ones it copies in the background. A file written at the
+//! writer's own offsets is hinted to start writing back every
 //! WRITEBACK_HINT_SIZE bytes and at its close
 class HandleFileWriter final : public FileWriter {
  public:
@@ -43,6 +48,7 @@ class HandleFileWriter final : public FileWriter {
   explicit HandleFileWriter(std::unique_ptr<FileHandle> handle,
                             QueryContext context = QueryContext(),
                             bool sequential = false);
+  explicit HandleFileWriter(FileHandle& handle);
   ~HandleFileWriter() override;
 
   FileHandle& Handle() { return *handle; }
@@ -61,9 +67,11 @@ class HandleFileWriter final : public FileWriter {
   void Write(const_data_ptr_t data, idx_t nr_bytes);
 
  private:
-  std::unique_ptr<FileHandle> handle;
+  std::unique_ptr<FileHandle> owned;
+  optional_ptr<FileHandle> handle;
   QueryContext context;
   const bool sequential;
+  const bool direct;
   const std::unique_ptr<data_t[]> buffer;
   idx_t written = 0;
   idx_t unhinted = 0;

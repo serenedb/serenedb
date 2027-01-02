@@ -96,24 +96,21 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-      CTE (est=800, rows=0) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+      HASH_JOIN (est=800, rows=1956) Join Type: SEMI; Conditions: few_k = #0, low > #1
         TABLE_SCAN (est=4000, rows=4000) Table: srf_many; Projections: few_k, low
           Index Filter Prepare: Segments: 1 of 1
-        PROJECTION (est=800, rows=1956) Projections: 42
-          HASH_JOIN (est=800, rows=1956) Join Type: SEMI; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
-            CTE_SCAN (est=4000, rows=4000) CTE Index: 18
-            PROJECTION (est=100000, rows=621) Projections: low, few_k
-              HASH_JOIN (est=100000, rows=621) Join Type: INNER; Conditions: k = few_k, v < low
-                FILTER (est=50000, rows=621) Expression: (k <= 399)
-                  TABLE_SCAN (est=50000, rows=621) Table: srf_big; Projections: k, v
-                    Index Filter Prepare: Segments: 1 of 1
-                    Column Filter:
-                      And
-                        Column {Field: k; Check: optional: k IN PRF(few_k)}
-                        Column {Field: v; Check: (v <= 2) AND optional: (v <= 2)}
-                PERFECT_HASH_GROUP_BY (est=2000, rows=1200) Groups: #0, #1
-                  PROJECTION (est=4000, rows=4000) Projections: #[0.1], #[0.0]
-                    CTE_SCAN (est=4000, rows=4000) CTE Index: 18; CTE Mode: DIRECT; Consumer: 1
+          Column Filter:
+            And
+              Column {Field: few_k; Check: optional: few_k IN PRF(#0)}
+              Column {Field: low; Check: optional: (low >= 0)}
+        PERFECT_HASH_GROUP_BY (est=1000, rows=400) Groups: #0; Aggregates: min(#1)
+          PROJECTION (est=50000, rows=621) Projections: few_k, low
+            TABLE_SCAN (est=50000, rows=621) Table: srf_big; Projections: v, k
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                And
+                  Column {Field: k; Check: k <= 399}
+                  Column {Field: v; Check: v <= 2}
 
 
 query
@@ -150,19 +147,19 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v < m.low) AS found FROM srf_many m) q;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0
-  CTE (est=4000) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
-    IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
-    PROJECTION (est=4000) Projections: #1
-      HASH_JOIN (est=4000) Join Type: MARK; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
-        CTE_SCAN (est=4000) CTE Index: 24
-        PROJECTION (est=100000) Projections: low, few_k
-          HASH_JOIN (est=100000) Join Type: INNER; Conditions: k = few_k, v < low
-            FILTER (est=50000) Expression: (k <= 399)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=800) Projections: 42
+    CTE (est=800) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
+      PROJECTION (est=800) Projections: 42
+        FILTER (est=800) Expression: found
+          HASH_JOIN (est=4000) Join Type: MARK; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
+            CTE_SCAN (est=4000) CTE Index: 24
+            HASH_JOIN (est=2000) Join Type: RIGHT_SEMI; Conditions: k = few_k, v < low
               IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (v <= 2)
-            PERFECT_HASH_GROUP_BY (est=2000) Groups: #0, #1
-              PROJECTION (est=4000) Projections: #[0.1], #[0.0]
-                CTE_SCAN (est=4000) CTE Index: 24
+              PERFECT_HASH_GROUP_BY (est=2000) Groups: #0, #1
+                PROJECTION (est=4000) Projections: #[0.1], #[0.0]
+                  CTE_SCAN (est=4000) CTE Index: 24
 
 
 query
@@ -178,11 +175,12 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FILTER (WHERE found) FROM (SELECT EXISTS (SELECT 1 FROM srf_big b WHERE b.k = m.few_k AND b.v <> m.low) AS found FROM srf_many m) q;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0
-  PROJECTION (est=4000) Projections: found
-    HASH_JOIN (est=4000) Join Type: MARK; Conditions: few_k IS NOT DISTINCT FROM few_k, low IS DISTINCT FROM low
-      IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
-      IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: (k <= 399)
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=800) Projections: 42
+    FILTER (est=800) Expression: found
+      HASH_JOIN (est=4000) Join Type: MARK; Conditions: few_k IS NOT DISTINCT FROM few_k, low IS DISTINCT FROM low
+        IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, k; Column Filter: (k <= 399)
 
 
 query
@@ -579,7 +577,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
           CTE_SCAN (est=10000) CTE Index: 18
         PROJECTION (est=999) Projections: #1, #2, #3
           FILTER (est=999) Expression: (count_star() > 5)
-            HASH_GROUP_BY (est=4999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Having: count_star() > 5
+            HASH_GROUP_BY (est=4999) Groups: #0, #1, #2, #3; Aggregates: count_star(); Unread Groups: #0; Having: count_star() > 5
               PROJECTION (est=5000) Projections: k, v, k, name
                 HASH_JOIN (est=5000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, name = name, v < v
                   IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (k < 250)

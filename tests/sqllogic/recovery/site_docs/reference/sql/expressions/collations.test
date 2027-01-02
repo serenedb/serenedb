@@ -266,6 +266,27 @@ WHERE email = 'ANN@EXAMPLE.COM';
 name
 Ann
 
+# DOCS_TEST: domain
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE DOMAIN email_address AS VARCHAR COLLATE nocase;
+
+statement ok
+CREATE TABLE contacts (address email_address);
+
+statement ok
+INSERT INTO contacts VALUES ('Ann@example.com'), ('Bob@example.org');
+
+query
+SELECT address
+FROM contacts
+WHERE address LIKE '%@EXAMPLE.COM';
+----
+address
+Ann@example.com
+
 # DOCS_TEST: column_duplicate
 
 # DOCS_TEST_BODY

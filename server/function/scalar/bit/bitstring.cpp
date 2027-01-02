@@ -151,8 +151,8 @@ static void SetBitOperation(DataChunk& args, ExpressionState& state,
       }
       string_t target = StringVector::EmptyString(result, input.GetSize());
       memcpy(target.GetDataWriteable(), input.GetData(), input.GetSize());
-      Bit::SetBit(target, UnsafeNumericCast<idx_t>(n),
-                  UnsafeNumericCast<idx_t>(new_value));
+      Bit::SetBit(target, UnsafeNumericCast<idx_t>(n), new_value == 1);
+      target.Finalize();
       return target;
     });
 }

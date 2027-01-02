@@ -11,12 +11,14 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/aggregate_reuse.hpp"
 #include "server/optimizer/aggregate_reuse/internal.hpp"
-#include "server/optimizer/aggregate_rewrite_helper.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -391,19 +393,27 @@ static bool SourceFiltersMatch(
 }
 
 static optional_idx FindProducerOutput(LogicalOperator& producer,
-                                       const TableColumnOrigin& origin) {
-  auto bindings = producer.GetColumnBindings();
-  for (idx_t idx = 0; idx < bindings.size(); idx++) {
-    auto candidate = GetTableColumnOrigin(producer, idx, true);
-    if (candidate && SameOrigin(*candidate, origin)) {
-      return optional_idx(idx);
+                                       std::span<const LogicalType> outputs,
+                                       const TableColumnOrigin& origin,
+                                       const LogicalType& wanted) {
+  optional_idx found;
+  for (idx_t idx = 0; idx < outputs.size(); idx++) {
+    const auto candidate = GetTableColumnOrigin(producer, idx, true);
+    if (!candidate || !SameOrigin(*candidate, origin)) {
+      continue;
+    }
+    if (outputs[idx] == wanted) {
+      return idx;
+    }
+    if (!found.IsValid()) {
+      found = idx;
     }
   }
-  return optional_idx();
+  return found;
 }
 
 static std::unique_ptr<Expression> RewriteToCTE(
-  const Expression& expression, LogicalOperator& scope,
+  ClientContext& context, const Expression& expression, LogicalOperator& scope,
   LogicalOperator& producer, LogicalCTERef& cte_ref,
   const std::vector<std::pair<TableColumnOrigin, TableColumnOrigin>>& key_map,
   bool& success) {
@@ -421,9 +431,9 @@ static std::unique_ptr<Expression> RewriteToCTE(
         success = false;
         return nullptr;
       }
-      return RewriteToCTE(*projection.expressions[output_idx.GetIndex()],
-                          *projection.children[0], producer, cte_ref, key_map,
-                          success);
+      return RewriteToCTE(
+        context, *projection.expressions[output_idx.GetIndex()],
+        *projection.children[0], producer, cte_ref, key_map, success);
     }
     auto origin = GetTableColumnOrigin(scope, output_idx.GetIndex(), true);
     if (!origin) {
@@ -436,23 +446,27 @@ static std::unique_ptr<Expression> RewriteToCTE(
         break;
       }
     }
-    auto producer_idx = FindProducerOutput(producer, *origin);
-    if (!producer_idx.IsValid() ||
-        producer_idx.GetIndex() >= cte_ref.types.size()) {
+    const auto& type = expression.GetReturnType();
+    const auto producer_idx =
+      FindProducerOutput(producer, cte_ref.types, *origin, type);
+    if (!producer_idx.IsValid()) {
       success = false;
       return nullptr;
     }
-    return std::make_unique<BoundColumnRefExpression>(
-      cte_ref.types[producer_idx.GetIndex()],
-      ColumnBinding(cte_ref.table_index,
-                    ProjectionIndex(producer_idx.GetIndex())));
+    return BoundCastExpression::AddCastToType(
+      context,
+      std::make_unique<BoundColumnRefExpression>(
+        cte_ref.types[producer_idx.GetIndex()],
+        ColumnBinding(cte_ref.table_index,
+                      ProjectionIndex(producer_idx.GetIndex()))),
+      type);
   }
   auto result = expression.Copy();
   ExpressionIterator::EnumerateChildren(
     *result, [&](std::unique_ptr<Expression>& child) {
       if (success) {
-        child =
-          RewriteToCTE(*child, scope, producer, cte_ref, key_map, success);
+        child = RewriteToCTE(context, *child, scope, producer, cte_ref, key_map,
+                             success);
       }
     });
   return success ? std::move(result) : nullptr;
@@ -600,8 +614,8 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(
   }
 
   auto cte_ref_index = optimizer.binder.GenerateTableIndex();
-  auto names = AggregateRewriteHelper::GenerateColumnNames("__aggregate_reuse",
-                                                           cte.column_count);
+  auto names =
+    LogicalCTERef::GenerateColumnNames("__aggregate_reuse", cte.column_count);
   std::vector<LogicalType> types(
     producer_op.types.begin(),
     producer_op.types.begin() +
@@ -616,13 +630,14 @@ bool AggregateReuseOptimizer::TryReuseMaterializedAggregate(
   std::vector<std::unique_ptr<Expression>> groups;
   std::vector<std::unique_ptr<Expression>> expressions;
   for (auto& group : aggregate.groups) {
-    groups.push_back(RewriteToCTE(*group, *aggregate.children[0], producer_op,
+    groups.push_back(RewriteToCTE(optimizer.context, *group,
+                                  *aggregate.children[0], producer_op,
                                   *replacement, key_map, success));
   }
   for (auto& expression : aggregate.expressions) {
-    expressions.push_back(RewriteToCTE(*expression, *aggregate.children[0],
-                                       producer_op, *replacement, key_map,
-                                       success));
+    expressions.push_back(RewriteToCTE(optimizer.context, *expression,
+                                       *aggregate.children[0], producer_op,
+                                       *replacement, key_map, success));
   }
   if (!success) {
     return false;

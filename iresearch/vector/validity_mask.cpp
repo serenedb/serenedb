@@ -28,10 +28,11 @@ void ValidityMask::Combine(const Vector& other, idx_t count) {
     Combine(FlatVector::Validity(other), count);
     return;
   }
+  // the words of this mask may be those of a vector that it was combined with
   if (other.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(other)) {
       // other is constant NULL - result is constant NULl
-      SetAllInvalid(count);
+      InitializeInvalid(count);
     }
     // other is not NULL - skip
     return;
@@ -41,11 +42,13 @@ void ValidityMask::Combine(const Vector& other, idx_t count) {
     // no NULL values - we can skip this
     return;
   }
+  ValidityMask valid(count);
   for (idx_t r = 0; r < count; r++) {
     if (!validity.IsValid(r)) {
-      SetInvalid(r);
+      valid.SetInvalid(r);
     }
   }
+  Combine(valid, count);
 }
 
 void ValidityMask::Combine(const ValidityMask& other, idx_t count) {

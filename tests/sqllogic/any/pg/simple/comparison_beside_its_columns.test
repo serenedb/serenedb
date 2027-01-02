@@ -1,0 +1,31 @@
+# description: a comparison whose answer the statistics know, beside the two columns with NULLs that it compares
+
+statement ok
+CREATE TABLE smaller (k BIGINT, a BIGINT);
+
+statement ok
+CREATE TABLE larger (k BIGINT, b BIGINT);
+
+statement ok
+INSERT INTO smaller SELECT i, CASE WHEN i % 7 <> 0 THEN i END FROM generate_series(0, 19999) r(i);
+
+statement ok
+INSERT INTO larger SELECT i, CASE WHEN i % 5 <> 0 THEN i + 100000 END FROM generate_series(0, 19999) r(i);
+
+statement ok
+ANALYZE smaller;
+
+statement ok
+ANALYZE larger;
+
+query
+SELECT count(less) AS compared, count(a) AS a, sum(a) AS sum_a, count(b) AS b, sum(b) AS sum_b FROM (SELECT s.a < l.b AS less, s.a, l.b FROM smaller s JOIN larger l USING (k)) q;
+----
+compared	a	sum_a	b	sum_b
+13714	17142	171411429	16000	1760000000
+
+query
+SELECT count(*) AS wrong FROM (SELECT s.k, s.a > l.b AS greater, s.a, l.b FROM smaller s JOIN larger l USING (k)) q WHERE a IS DISTINCT FROM CASE WHEN k % 7 <> 0 THEN k END OR b IS DISTINCT FROM CASE WHEN k % 5 <> 0 THEN k + 100000 END OR (greater IS NULL) <> (k % 7 = 0 OR k % 5 = 0) OR greater;
+----
+wrong
+0

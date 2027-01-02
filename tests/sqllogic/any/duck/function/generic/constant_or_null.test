@@ -30,3 +30,21 @@ SELECT constant_or_null(1);
 
 statement error
 SELECT constant_or_null();
+
+statement ok
+CREATE TABLE sevenths AS SELECT i AS k, CASE WHEN i % 7 <> 0 THEN i END AS a FROM range(20000) r(i);
+
+statement ok
+CREATE TABLE fifths AS SELECT i AS k, CASE WHEN i % 5 <> 0 THEN i END AS b FROM range(20000) r(i);
+
+# both columns keep their values beside it
+
+query
+SELECT count(c), count(a), count(b) FROM (SELECT constant_or_null(1, s.a, f.b) AS c, s.a, f.b FROM sevenths s JOIN fifths f USING (k)) q;
+----
+13714	17142	16000
+
+query
+SELECT count(c), count(a), count(b) FROM (SELECT constant_or_null(1, f.b, s.a) AS c, s.a, f.b FROM sevenths s JOIN fifths f USING (k)) q;
+----
+13714	17142	16000

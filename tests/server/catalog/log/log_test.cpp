@@ -81,6 +81,18 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   bool fail_reads = false;
   bool fail_writes = false;
   bool fail_removal = false;
+  size_t flushes = 0;
+
+  void FileSync(duckdb::FileHandle& handle) final {
+    ++flushes;
+    LocalFileSystem::FileSync(handle);
+  }
+
+  void SyncDirectory(const std::string& directory,
+                     duckdb::optional_ptr<duckdb::FileOpener> opener) final {
+    ++flushes;
+    LocalFileSystem::SyncDirectory(directory, opener);
+  }
 
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             duckdb::idx_t location) final {
@@ -688,6 +700,60 @@ TEST_F(LogTest, ABuildAppendsOnlyToAWalFileOfItsVersion) {
   }
 }
 
+TEST_F(LogTest, AStartFlushesWhatMayBeMissingOnTheDisk) {
+  const auto open = [&](bool closed) {
+    auto log =
+      std::make_unique<Log>(*_fs, _dir.string(), SnapshotPath().string());
+    _fs->flushes = 0;
+    log->Replay(
+      [&](std::span<uint8_t>, duckdb::StorageVersion) { return closed; });
+    return log;
+  };
+  {
+    const tests::FakeBuild old{1, 1, 1};
+    Log::Create(*_fs, _dir.string(), SnapshotPath().string(),
+                {.server_id = UniqueId::New()}, 0, {});
+    {
+      const auto log = open(false);
+      EXPECT_EQ(_fs->flushes, 0) << "nothing was read";
+      log->Append(Bytes(Payload('A')));
+      EXPECT_EQ(_fs->flushes, 1);
+    }
+    open(false);
+    EXPECT_EQ(_fs->flushes, 1) << "after a crash: the file";
+    {
+      const auto log = open(true);
+      EXPECT_EQ(_fs->flushes, 0) << "after a stop: nothing before the append";
+      log->Append(Bytes(Half('B')));
+      EXPECT_EQ(_fs->flushes, 1);
+      log->PrepareNext();
+    }
+    {
+      const auto log = open(true);
+      EXPECT_EQ(_fs->flushes, 0) << "the prepared file is kept";
+      EXPECT_TRUE(log->HasNext());
+      log->Append(Bytes(Half('C')));
+      EXPECT_EQ(_fs->flushes, 2) << "the file of the closing record and the "
+                                    "prepared one";
+    }
+    ASSERT_TRUE(std::filesystem::exists(Chunk(1)));
+    open(true);
+    EXPECT_EQ(_fs->flushes, 3) << "the closing record begins a file: all files "
+                                  "and their names";
+    open(false)->Append(Bytes(Payload('D')));
+    const auto log = open(true);
+    EXPECT_EQ(_fs->flushes, 0);
+    log->Append(Bytes(Payload('E')));
+    EXPECT_EQ(_fs->flushes, 1);
+  }
+  const tests::FakeBuild next{2, 1, 2};
+  const auto log = open(true);
+  EXPECT_EQ(_fs->flushes, 2) << "a new version: its file and the name of it";
+  log->Append(Bytes(Payload('F')));
+  EXPECT_EQ(_fs->flushes, 4)
+    << "the file of the closing record and the new one";
+}
+
 TEST_F(LogTest, AWalFileWithoutItsHeaderEndsTheWal) {
   {
     Open()->Append(Bytes(Payload('A')));
@@ -1167,11 +1233,7 @@ TEST_F(LogTest, APowerCutAfterAKillLosesNothingThatWasSynced) {
       }
     }};
     watched = &fs;
-    const auto lock_owner = [&] {
-      fs.SyncDirectory((live / "wal").string(), nullptr);
-    };
     const auto start = [&] {
-      lock_owner();
       std::vector<std::string> read;
       auto log = open(fs, live, read);
       EXPECT_GE(read.size(), synced);
@@ -1224,7 +1286,7 @@ TEST_F(LogTest, APowerCutAfterAKillLosesNothingThatWasSynced) {
         write(*other, 'R');
       }
       written.push_back(Payload(kStop));
-      log->Append(Bytes(written.back()));
+      log->Close(Bytes(written.back()));
       synced = written.size();
     } catch (const Killed&) {
       killed = true;

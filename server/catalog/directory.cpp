@@ -467,10 +467,13 @@ void Location::Create() const {
             .sync = true,
             .owner_only = true});
   Claim();
-  fs.CreateDirectoryExtended(StoreDirOf(_path),
-                             {.mode = duckdb::CreateDirectoryMode::SINGLE,
-                              .sync = true,
-                              .owner_only = true});
+  const bool created = fs.CreateDirectoryExtended(
+    StoreDirOf(_path), {.mode = duckdb::CreateDirectoryMode::SINGLE,
+                        .sync = true,
+                        .owner_only = true});
+  if (!created && !duckdb::Path::IsRemote(_path)) {
+    fs.SyncDirectory(_path);
+  }
 }
 
 void Location::Claim() const {
@@ -603,7 +606,6 @@ LockedOwner LockOwner(std::string_view what, const std::string& directory) {
   fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                       duckdb::FileFlags::FILE_FLAGS_FILE_CREATE)
     ->Close();
-  fs.SyncDirectory(directory);
   auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);
   if (!lock.ok()) {
     THROW_SQL_ERROR(
@@ -612,6 +614,9 @@ LockedOwner LockOwner(std::string_view what, const std::string& directory) {
       ERR_DETAIL(lock.status().message()));
   }
   auto content = irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  if (content.empty()) {
+    fs.SyncDirectory(directory);
+  }
   return {
     .path = std::move(path),
     .lock = *std::move(lock),

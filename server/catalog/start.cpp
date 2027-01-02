@@ -675,7 +675,7 @@ void StartCatalog(const CatalogStart& start) {
 
 void LogStop() {
   if (auto* log = Transactions::Get().GetLog(); log && StorageTidy()) {
-    log->Append(StoppedRecord(true));
+    log->Close(StoppedRecord(true));
   }
 }
 

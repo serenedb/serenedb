@@ -170,6 +170,7 @@ class Log {
   void Sync(Lsn end);
 
   Lsn Append(RecordBuffer record);
+  void Close(RecordBuffer record);
 
   void WriteSnapshot(Lsn covered, uint64_t oids,
                      std::span<const uint64_t> segments,

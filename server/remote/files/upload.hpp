@@ -30,6 +30,7 @@
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "server/remote/files/file_system.hpp"
 #include "server/remote/files/store.hpp"
 
 namespace duckdb {
@@ -76,11 +77,13 @@ class Upload {
   };
 
   Upload(std::shared_ptr<Store> store, std::string key,
-         duckdb::BufferManager& buffers, UploadConfig config)
+         duckdb::BufferManager& buffers, UploadConfig config,
+         std::shared_ptr<QueryState> query)
     : _store{std::move(store)},
       _key{std::move(key)},
       _buffers{buffers},
-      _config{config} {}
+      _config{config},
+      _query{std::move(query)} {}
 
   Claim Write(duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
               absl::crc32c_t held_crc,
@@ -145,6 +148,7 @@ class Upload {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   [[noreturn]] void Fail(std::exception_ptr error);
   std::string ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::exception_ptr SendAbort(const std::string& upload) noexcept;
   void RunCleanup(const std::string& upload) noexcept;
   [[noreturn]] static void Throw(const Failure& failure);
   void ThrowIfFailed();
@@ -170,6 +174,7 @@ class Upload {
   const std::string _key;
   duckdb::BufferManager& _buffers;
   const UploadConfig _config;
+  const std::shared_ptr<QueryState> _query;
 
   absl::Mutex _mutex;
   Lifecycle _lifecycle ABSL_GUARDED_BY(_mutex) = Lifecycle::Active;

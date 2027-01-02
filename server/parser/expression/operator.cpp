@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 
@@ -33,6 +34,7 @@ OperatorExpression::OperatorExpression(ExpressionType type,
 }
 
 std::string OperatorExpression::ToString() const {
+  StackDepth::Check();
   if (GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
     return ToString<OperatorExpression>(*this);
   }

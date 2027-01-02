@@ -399,15 +399,22 @@ void ParseStateParameters(const Value& parameters,
 void ParseOrderBys(const Value& order_value, idx_t column_count,
                    std::vector<SortedAggregateStateOrder>& orders);
 
+[[noreturn]] void InvalidStateArgument(const BoundSimpleFunction& function,
+                                       idx_t position,
+                                       const LogicalType& type) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_MSG("Argument ", position, " of ",
+            SQLQuotedIdentifier::ToString(function.GetName()),
+            " must have type AGGREGATE_STATE, got ", type.ToString()));
+}
+
 std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   ClientContext& context, BoundSimpleFunction& function,
   std::span<const std::unique_ptr<Expression>> arguments) {
   auto& arg_return_type = arguments[0]->GetReturnType();
   if (!arg_return_type.IsAggregateState()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("Can only ", SQLQuotedIdentifier::ToString(function.GetName()),
-              " ", arg_return_type.ToString(), ", not AGGREGATE_STATE"));
+    InvalidStateArgument(function, 1, arg_return_type);
   }
   //
   // now we can look up the function in the catalog again and bind it
@@ -480,7 +487,7 @@ std::unique_ptr<FunctionData> BindAggregateState(
       arguments[0]->GetReturnType() != arguments[1]->GetReturnType()) {
     auto& left_type = arguments[0]->GetReturnType();
     auto& right_type = arguments[1]->GetReturnType();
-    if (left_type.IsAggregateState() && right_type.IsAggregateState()) {
+    if (right_type.IsAggregateState()) {
       // both are aggregate states but they are not equal - if the function and
       // signature match, the states were bound with different constant
       // parameters (e.g. string_agg states with different separators)
@@ -505,6 +512,8 @@ std::unique_ptr<FunctionData> BindAggregateState(
                     ? "?"
                     : right_params->second.ToString()));
       }
+    } else {
+      InvalidStateArgument(bound_function, 2, right_type);
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

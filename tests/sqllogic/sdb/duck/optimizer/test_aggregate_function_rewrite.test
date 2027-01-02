@@ -122,3 +122,8 @@ query
 SELECT sum(a + 1), sum(a + 2), sum(b + 1), sum(3 + b), sum(a + 4), sum(a), avg(a), avg(b), avg(a) FROM two_columns WHERE a IS NOT NULL OR b > 0
 ----
 36	42	22	30	54	30	5.0	4.5	5.0
+
+query
+SELECT sum(a + 1), sum(b + 1), sum(a + 2), sum(b + 2), avg(a), avg(b), sum(a + b), sum(b + 3) FROM two_columns WHERE a IS NOT NULL OR b > 0
+----
+36	22	42	26	5.0	4.5	12	30

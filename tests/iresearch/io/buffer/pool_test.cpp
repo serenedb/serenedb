@@ -1936,11 +1936,23 @@ TEST_F(ArenaAllocatorTest, ChargesOneAllocationPerChunk) {
 }
 
 TEST_F(ArenaAllocatorTest, ALargeAllocationGetsAChunkOfItsSize) {
-  constexpr auto kLarge =
-    duckdb::ArenaAllocator::ARENA_ALLOCATOR_MAX_CAPACITY + kMiB;
+  constexpr auto kMax = duckdb::ArenaAllocator::ARENA_ALLOCATOR_MAX_CAPACITY;
+  for (const auto large : {5 * kKiB, kMiB + 8, kMax - kMiB, kMax + kMiB}) {
+    duckdb::ArenaAllocator arena{_allocator};
+    arena.Allocate(large);
+    EXPECT_EQ(large + sizeof(duckdb::ArenaChunk), arena.AllocationSize());
+    EXPECT_EQ(arena.AllocationSize(), _account.Used());
+  }
+}
+
+TEST_F(ArenaAllocatorTest, ChunksKeepDoublingAfterALargeAllocation) {
   duckdb::ArenaAllocator arena{_allocator};
-  arena.Allocate(kLarge);
-  EXPECT_EQ(kLarge + sizeof(duckdb::ArenaChunk), arena.AllocationSize());
+  arena.Allocate(5 * kKiB);
+  const auto large = arena.AllocationSize();
+  arena.Allocate(16);
+  EXPECT_EQ(large + 8 * kKiB, arena.AllocationSize());
+  arena.Allocate(8 * kKiB);
+  EXPECT_EQ(large + 24 * kKiB, arena.AllocationSize());
   EXPECT_EQ(arena.AllocationSize(), _account.Used());
 }
 

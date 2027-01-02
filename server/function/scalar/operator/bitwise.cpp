@@ -198,19 +198,11 @@ template<bool LEFT>
 void ShiftBits(DataChunk& args, ExpressionState& state, Vector& result) {
   BinaryExecutor::Execute<string_t, int32_t, string_t>(
     args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      const auto places_left = LEFT ? int64_t{shift} : -int64_t{shift};
-      if (places_left == 0) {
+      if (shift == 0) {
         return input;
       }
       auto target = StringVector::EmptyString(result, input.GetSize());
-      const auto places = static_cast<idx_t>(std::abs(places_left));
-      if (places >= Bit::BitLength(input)) {
-        Bit::SetEmptyBitString(target, input);
-      } else if (places_left > 0) {
-        Bit::LeftShift(input, places, target);
-      } else {
-        Bit::RightShift(input, places, target);
-      }
+      Bit::Shift(input, LEFT ? int64_t{shift} : -int64_t{shift}, target);
       return target;
     });
 }

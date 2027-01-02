@@ -143,12 +143,43 @@ statement ok
 SET GLOBAL sdb_faults = 'pause_job_after_run:release';
 
 
+# The next timer of the dropped job has nothing to run.
+statement ok
+SELECT pg_sleep(1.5);
+
+
+statement error
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
+----
+db error: ERROR: failure point '-pause_job_before_run:parked' not set
+
+
+# A job that is dropped when it is about to run doesn't.
+statement ok
+CREATE JOB jsds_late AFTER 1 SECOND AS INSERT INTO jsds_log VALUES (2, 'late');
+
+
 statement ok retry 40 backoff 250ms
 SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 
 
 statement ok
+DROP JOB jsds_late;
+
+
+statement ok
 SET GLOBAL sdb_faults = 'pause_job_before_run:release';
+
+
+statement ok
+SELECT pg_sleep(0.5);
+
+
+query
+SELECT count(*) AS late FROM jsds_log WHERE note = 'late';
+----
+late
+0
 
 
 statement ok

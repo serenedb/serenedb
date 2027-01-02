@@ -8,8 +8,21 @@ SELECT 1 FROM (SELECT 2) t0, (SELECT 3) t1 WHERE INTERVAL '1' DAYS USING SAMPLE 
 <slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
 
 
+onlyif duckdb
 statement error
 SELECT (SELECT 1 WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
+----
+<slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
+
+
+skipif duckdb
+query
+SELECT (SELECT 1 WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
+----
+1
+
+statement error
+SELECT (SELECT count(*) WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
 ----
 <slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
 

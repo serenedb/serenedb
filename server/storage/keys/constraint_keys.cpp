@@ -83,8 +83,11 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
 
 bool AllHaveEqual(const duckdb::LogicalType& own,
                   const duckdb::LogicalType& type) {
-  return duckdb::BoundCastExpression::CastIsInvertible(own, type) &&
-         !duckdb::BoundCastExpression::CastCanThrow(own, type, false);
+  const bool names_label = own.id() == duckdb::LogicalTypeId::ENUM &&
+                           type.id() == duckdb::LogicalTypeId::VARCHAR;
+  return names_label ||
+         (duckdb::BoundCastExpression::CastIsInvertible(own, type) &&
+          !duckdb::BoundCastExpression::CastCanThrow(own, type, false));
 }
 
 std::unique_ptr<duckdb::Expression> EqualOf(

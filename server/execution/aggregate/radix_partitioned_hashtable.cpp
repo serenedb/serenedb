@@ -579,12 +579,13 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   lookups_may_rest = !pruning && !radix_ht.op.group_limit.limit.IsValid() &&
                      StoresSmallRows(radix_ht);
   const auto& limited = radix_ht.op.group_limit;
-  asks_source =
-    !Way().is_off &&
-    ((Way().asks_all || Way().one_question || likely_rows != input_rows) &&
-       !limited.limit.IsValid() ||
-     ((Way().expects || Way().general) && limited.limit.IsValid() &&
-      !limited.TakesFirstGroups()));
+  const auto has_limit = limited.limit.IsValid();
+  const auto asks_without_limit =
+    !has_limit &&
+    (Way().asks_all || Way().one_question || likely_rows != input_rows);
+  const auto asks_with_order = has_limit && !limited.TakesFirstGroups() &&
+                               (Way().expects || Way().general);
+  asks_source = !Way().is_off && (asks_without_limit || asks_with_order);
   may_share = likely_rows != input_rows && !limited.limit.IsValid() &&
               number_of_threads > 16;
   StartLimit();
@@ -2020,10 +2021,12 @@ static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
                static_cast<double>(gstate.block_alloc_size) &&
            !GroupsFitOneTable(gstate, lstate);
   }
-  if (gstate.asks_source &&
-      (Way().general && (knows_rows || gstate.Pruning() ||
-                         gstate.radix_ht.op.group_limit.limit.IsValid()) ||
-       Way().one_question && knows_rows && !gstate.Pruning())) {
+  const auto has_limit = gstate.radix_ht.op.group_limit.limit.IsValid();
+  const auto asks_everywhere =
+    Way().general && (knows_rows || has_limit || gstate.Pruning());
+  const auto asks_plan_only =
+    Way().one_question && knows_rows && !gstate.Pruning();
+  if (gstate.asks_source && (asks_everywhere || asks_plan_only)) {
     const auto& config = gstate.config;
     const auto partitions =
       RadixPartitioning::NumberOfPartitions(config.GetRadixBits());

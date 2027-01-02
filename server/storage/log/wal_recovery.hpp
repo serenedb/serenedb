@@ -36,6 +36,7 @@ namespace sdb::search {
 std::vector<std::shared_ptr<Store>> StoresOf(
   const catalog::CatalogVersion& version);
 bool RecoverSearchStorages(duckdb::ClientContext& context,
+                           const catalog::VersionPtr& version,
                            std::span<const std::shared_ptr<Store>> tables);
 void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores);
 std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);

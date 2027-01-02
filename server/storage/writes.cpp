@@ -224,7 +224,7 @@ KeyColumns ColumnsToRead(const connector::ConstraintKeyEncoder& encoder,
   const auto& key = encoder.Key();
   KeyColumns columns;
   for (size_t i = 0; i != key.columns.size(); ++i) {
-    if (i >= key.expressions.size() || key.expressions[i].empty()) {
+    if (!key.IsComputed(i)) {
       columns.ids.push_back(key.columns[i]);
       columns.types.push_back(type_of(i));
     }
@@ -2015,8 +2015,8 @@ void Writes::CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
   const auto is_arbiter = [&](irs::field_id field) {
     return upserted &&
            absl::c_any_of(
-             ConflictKeys(ConnectionContext::Get(context).View(), *TableOf(w),
-                          *upserted),
+             ConflictKeys(context, ConnectionContext::Get(context).View(),
+                          *TableOf(w), *upserted),
              [&](const ConflictKey& key) { return key.field == field; });
   };
   const KeySpec* refusing = nullptr;

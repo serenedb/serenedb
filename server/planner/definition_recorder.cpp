@@ -63,6 +63,10 @@
 #include "server/parser/tableref/subquery.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/planner/column_qualifier.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/stored_definition.hpp"
 #include "server/remote/source.hpp"
@@ -298,6 +302,28 @@ void DefinitionRecorder::Label(uint32_t node,
   Meets(type.header.oid);
   answer.reference = ReferenceTo(type);
   answer.is_label = true;
+}
+
+void DefinitionRecorder::Text(uint32_t node, std::string text) {
+  _answers[node].text = std::move(text);
+}
+
+void DefinitionRecorder::NoteCastTexts(const Expression& bound) {
+  if (bound.GetExpressionType() == ExpressionType::OPERATOR_CAST) {
+    const auto& cast = downCast<BoundFunctionExpression>(bound);
+    const auto& child = BoundCastExpression::Child(cast);
+    const auto* value = BoundConstantExpression::TryGetNotNull(child);
+    if (value && value->type().id() == LogicalTypeId::VARCHAR &&
+        child.GetQueryLocation().IsValid()) {
+      _cast_texts.push_back({
+        .start = child.GetQueryLocation().Start(),
+        .text = StringValue::Get(*value),
+        .type = cast.GetReturnType().Base(),
+      });
+    }
+  }
+  ExpressionIterator::EnumerateChildren(
+    bound, [&](const Expression& child) { NoteCastTexts(child); });
 }
 
 void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
@@ -675,6 +701,9 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
     }
     case ExpressionClass::CONSTANT: {
       auto& literal = downCast<ConstantExpression>(node).GetLiteralMutable();
+      if (!answer.text.empty()) {
+        literal.text = answer.text;
+      }
       for (const auto& [_, name] : answer.names) {
         literal.text = name.GetIdentifierName();
       }

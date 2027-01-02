@@ -109,7 +109,8 @@ std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
     ERR_HINT("Name the columns of a constraint that is not deferrable."));
 }
 
-std::vector<RelationKey> ArbitersOf(const CatalogView& view,
+std::vector<RelationKey> ArbitersOf(ClientContext& context,
+                                    const CatalogView& view,
                                     const OnConflictInfo& conflict,
                                     const WriteTarget& target,
                                     const BoundConflictTarget& named) {
@@ -121,7 +122,8 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
       ThrowDeferrable();
     }
     return local && conflict.action_type == OnConflictAction::NOTHING
-             ? sdb::connector::ArbitersOf(view, *local->object, named.form)
+             ? sdb::connector::ArbitersOf(context, view, *local->object,
+                                          named.form)
              : std::move(keys);
   }
   if (named.columns.size() != conflict.target.size()) {
@@ -132,9 +134,9 @@ std::vector<RelationKey> ArbitersOf(const CatalogView& view,
     keys, [&](const RelationKey& key) { return SetOf(key.columns) != wanted; });
   const auto deferrable =
     std::erase_if(keys, [](const RelationKey& key) { return key.deferrable; });
-  auto arbiters =
-    local ? sdb::connector::ArbitersOf(view, *local->object, named.form)
-          : std::move(keys);
+  auto arbiters = local ? sdb::connector::ArbitersOf(context, view,
+                                                     *local->object, named.form)
+                        : std::move(keys);
   if (const auto whole = absl::c_find_if(
         arbiters, [](const RelationKey& key) { return !key.predicate; });
       whole != arbiters.end()) {
@@ -1048,8 +1050,11 @@ BoundConflictTarget Binder::BindConflictTarget(const InsertQueryNode& node,
       sdb::connector::NormalizedExpression(*bound, numbers, context));
   }
   if (conflict.condition && !target.source) {
-    result.form.predicate = sdb::connector::NormalizedConjuncts(
-      over_columns(*conflict.condition), numbers, context);
+    for (const auto& conjunct : sdb::connector::Conjuncts(
+           over_columns(*conflict.condition), context)) {
+      result.form.predicate.push_back(
+        sdb::connector::NormalizedExpression(*conjunct, numbers, context));
+    }
   }
   auto used = result.columns;
   for (const auto& column : read) {
@@ -1086,7 +1091,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
     SpellClause(target, *clause);
     const bool updates = clause->action_type != OnConflictAction::NOTHING;
     if (updates && clause->target.empty()) {
-      arbiters = ArbitersOf(View(), conflict, target, named);
+      arbiters = ArbitersOf(context, View(), conflict, target, named);
       if (arbiters.size() == 1) {
         for (const auto column : arbiters.front().columns) {
           clause->target.push_back(
@@ -1107,7 +1112,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
     }
   }
 
-  arbiters = ArbitersOf(View(), conflict, target, named);
+  arbiters = ArbitersOf(context, View(), conflict, target, named);
   insert.conflict_target = std::move(named.form);
   if (target.source || conflict.action_type == OnConflictAction::UPDATE) {
     return false;

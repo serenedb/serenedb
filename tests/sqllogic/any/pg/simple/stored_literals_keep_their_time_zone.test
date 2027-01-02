@@ -1,0 +1,95 @@
+# description: a literal with a time zone in a stored definition means the same in every session, whatever its TimeZone
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE slz_checked (at TIMESTAMPTZ CHECK (at >= '2020-01-01 00:00'::timestamptz));
+
+statement ok
+CREATE TABLE slz_computed (at TIMESTAMPTZ, late BOOLEAN GENERATED ALWAYS AS (at >= '2020-01-01 00:00') STORED, listed BOOLEAN GENERATED ALWAYS AS (at = ANY ('{2020-01-01 00:00, 2020-06-01 12:00}'::timestamptz[])) STORED);
+
+statement ok
+CREATE TABLE slz_default (id INTEGER, at TIMESTAMPTZ DEFAULT '2020-01-01 00:00', clock TIMETZ DEFAULT '12:30');
+
+statement ok
+CREATE DOMAIN slz_recent AS TIMESTAMPTZ CHECK (VALUE > '2020-01-01 00:00'::timestamptz);
+
+statement ok
+CREATE VIEW slz_view AS SELECT '2020-01-01 00:00'::timestamptz = '2020-01-01 00:00+00'::timestamptz AS same, '12:30'::timetz = '12:30+00'::timetz AS same_clock, '2020-01-01 00:00+05'::timestamptz = '2019-12-31 19:00+00'::timestamptz AS written, 'infinity'::timestamptz > '2020-01-01 00:00'::timestamptz AS endless;
+
+statement ok
+CREATE VIEW slz_listed AS SELECT '2020-01-01 00:00+00'::timestamptz = ANY ('{2020-01-01 00:00}'::timestamptz[]) AS any_of, '2020-01-01 00:00+00'::timestamptz <> ALL ('{2020-01-01 00:00, 2020-02-01 00:00}') AS all_of, '2020-01-01 00:00' = ANY (ARRAY['2020-01-01 00:00+00'::timestamptz]) AS any_left, '2020-01-01 00:00+00'::timestamptz IN ('2020-01-01 00:00', '2020-02-01 00:00') AS in_list, '2020-01-01 00:00+00'::timestamptz BETWEEN '2020-01-01 00:00' AND '2020-01-01 00:00' AS between_them, ARRAY['2020-01-01 00:00'::timestamptz] = ARRAY['2020-01-01 00:00+00'::timestamptz] AS in_array, coalesce(NULL, '2020-01-01 00:00'::timestamptz) = '2020-01-01 00:00+00'::timestamptz AS in_call;
+
+statement ok
+CREATE UNIQUE INDEX slz_late ON slz_default ((CASE WHEN at >= '2020-01-01 00:00'::timestamptz THEN id END));
+
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+statement error
+INSERT INTO slz_checked VALUES ('2019-12-31 20:00+00');
+----
+db error: ERROR: new row for relation "slz_checked" violates check constraint "slz_checked_at_check"
+DETAIL: Failing row contains (2020-01-01 05:00:00+09).
+
+
+statement ok
+INSERT INTO slz_checked VALUES ('2020-01-01 00:00+00');
+
+statement ok
+INSERT INTO slz_computed VALUES ('2019-12-31 20:00+00'), ('2020-01-01 00:00+00'), ('2020-06-01 12:00+00'), ('2020-06-01 03:00+00');
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE late) AS late, count(*) FILTER (WHERE listed) AS listed FROM slz_computed;
+----
+rows	late	listed
+4	3	2
+
+statement ok
+INSERT INTO slz_default (id) VALUES (1);
+
+query
+SELECT at = '2020-01-01 00:00+00'::timestamptz AS at, clock = '12:30+00'::timetz AS clock FROM slz_default;
+----
+at	clock
+t	t
+
+statement error
+SELECT '2019-12-31 20:00+00'::timestamptz::slz_recent;
+----
+db error: ERROR: value for domain slz_recent violates check constraint "slz_recent_check"
+
+
+query
+SELECT same, same_clock, written, endless FROM slz_view;
+----
+same	same_clock	written	endless
+t	t	t	t
+
+query
+SELECT any_of, all_of, any_left, in_list, between_them, in_array, in_call FROM slz_listed;
+----
+any_of	all_of	any_left	in_list	between_them	in_array	in_call
+t	f	t	t	t	t	t
+
+statement ok
+INSERT INTO slz_default VALUES (1, '2019-12-31 20:00+00');
+
+statement error
+INSERT INTO slz_default VALUES (1, '2020-01-01 00:00+00');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "slz_late".*
+
+
+statement ok
+DROP VIEW slz_view, slz_listed;
+
+statement ok
+DROP TABLE slz_checked, slz_computed, slz_default;
+
+statement ok
+DROP DOMAIN slz_recent;
+
+statement ok
+RESET TimeZone;

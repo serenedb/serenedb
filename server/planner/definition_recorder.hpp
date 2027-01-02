@@ -41,11 +41,18 @@
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/tableref.hpp"
 #include "server/parser/tableref/pivot.hpp"
+#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
 Reference ReferenceTo(const sdb::catalog::Object& object);
 Reference ReferenceTo(const sdb::catalog::NamedType& type);
+
+struct CastText {
+  uint32_t start;
+  std::string text;
+  LogicalType type;
+};
 
 class DefinitionRecorder final {
  public:
@@ -65,6 +72,9 @@ class DefinitionRecorder final {
   void Mark(uint32_t node, const sdb::catalog::Object& object,
             sdb::catalog::Oid oid);
   void Label(uint32_t node, const sdb::catalog::Object& type);
+  void Text(uint32_t node, std::string text);
+  void NoteCastTexts(const Expression& bound);
+  std::vector<CastText> TakeCastTexts() { return std::move(_cast_texts); }
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
@@ -162,6 +172,7 @@ class DefinitionRecorder final {
     uint32_t fields = 0;
     uint32_t dot_call = 0;
     uint32_t rows_of = 0;
+    std::string text;
     bool in_tree = false;
     bool is_label = false;
   };
@@ -186,6 +197,7 @@ class DefinitionRecorder final {
     std::vector<std::unique_ptr<ParsedExpression>>& outputs) const;
 
   std::vector<Answer> _answers;
+  std::vector<CastText> _cast_texts;
   std::vector<SameNodes> _same;
   std::vector<sdb::catalog::Oid> _used;
   sdb::catalog::Oid _session_object = 0;

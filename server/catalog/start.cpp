@@ -664,7 +664,7 @@ void StartCatalog(const CatalogStart& start) {
   const auto stores = search::StoresOf(*version);
   bool tidy = true;
   context.RunFunctionInTransaction(
-    [&] { tidy = search::RecoverSearchStorages(context, stores); });
+    [&] { tidy = search::RecoverSearchStorages(context, version, stores); });
   if (sweep) {
     tidy = RemoveOrphans(listings, paths) && tidy;
   }
@@ -759,7 +759,7 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
     object->running = store;
     stores.push_back(std::move(store));
   }
-  search::RecoverSearchStorages(context, stores);
+  search::RecoverSearchStorages(context, version, stores);
   for (const auto& store : stores) {
     store->RequireReadable();
   }

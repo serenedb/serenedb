@@ -97,21 +97,18 @@ Optimizer::Optimizer(Binder& binder, ClientContext& context)
 void Optimizer::OptimizeExpressions(
   ClientContext& context,
   std::vector<std::unique_ptr<Expression>>& expressions) {
-  if (OptimizerDisabled(context, OptimizerType::EXPRESSION_REWRITER)) {
-    return;
+  if (!OptimizerDisabled(context, OptimizerType::EXPRESSION_REWRITER)) {
+    RewriteExpressions(context, expressions);
   }
+}
+
+void Optimizer::RewriteExpressions(
+  ClientContext& context,
+  std::vector<std::unique_ptr<Expression>>& expressions) {
   ExpressionRewriter rewriter(context);
   LogicalProjection projection(TableIndex(0), std::move(expressions));
   rewriter.VisitOperator(projection);
   expressions = std::move(projection.expressions);
-}
-
-std::unique_ptr<Expression> Optimizer::OptimizeExpression(
-  ClientContext& context, std::unique_ptr<Expression> expr) {
-  std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.push_back(std::move(expr));
-  OptimizeExpressions(context, expressions);
-  return std::move(expressions[0]);
 }
 
 static bool WritesPlanAsSQL(const LogicalOperator& op) {

@@ -153,7 +153,7 @@ std::unique_ptr<search::ConflictArbiter> SereneDBSearchInsert::Arbitrate(
   auto& connection = ConnectionContext::Get(context);
   std::vector<irs::field_id> arbiters;
   for (const auto& key : search::ConflictKeys(
-         connection.View(), connection.View().Get(_table), *_target)) {
+         context, connection.View(), connection.View().Get(_table), *_target)) {
     arbiters.push_back(key.field);
   }
   return connection.Transaction().Writes().ArbitrateConflicts(context, store,

@@ -1,0 +1,114 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY iort_words AS split_text() WITH (frequency, position);
+
+
+statement ok
+CREATE DOMAIN iort_name AS TEXT;
+
+
+statement ok
+CREATE DOMAIN iort_positive AS INTEGER CHECK (VALUE > 0);
+
+
+statement ok
+CREATE TYPE iort_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TYPE iort_pair AS (a INTEGER, b TEXT);
+
+
+statement ok
+CREATE TABLE iort_t (id INTEGER, t TEXT, n INTEGER, m TEXT);
+
+
+statement ok
+CREATE INDEX iort_i ON iort_t USING inverted (id, (t::iort_name) iort_words, (n::iort_positive), (lower((m::iort_mood)::TEXT)), ((ROW(n, t)::iort_pair).b), (n::iort_positive + 1) included());
+
+
+statement ok
+INSERT INTO iort_t VALUES (1, 'red fox', 1, 'ok'), (2, 'blue bird', 2, 'sad'), (3, 'grey fox', 3, 'ok');
+
+
+statement ok
+ALTER DOMAIN iort_name RENAME TO iort_title;
+
+
+statement ok
+ALTER DOMAIN iort_positive RENAME TO iort_number;
+
+
+statement ok
+ALTER TYPE iort_mood RENAME TO iort_feeling;
+
+
+statement ok
+ALTER TYPE iort_pair RENAME TO iort_couple;
+
+
+query
+SELECT id FROM iort_t WHERE t::iort_title @@ 'fox' ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id, n::iort_number + 1 AS stored FROM iort_i WHERE t::iort_title @@ 'fox' AND n::iort_number > 1;
+----
+id	stored
+3	4
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+query
+EXPLAIN SELECT id FROM iort_t WHERE n::iort_number = 2;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*Index Filter.*Term.*
+
+
+query
+EXPLAIN SELECT id FROM iort_t WHERE lower((m::iort_feeling)::TEXT) = 'ok';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*Index Filter.*Term.*
+
+
+query
+EXPLAIN SELECT id FROM iort_t WHERE (ROW(n, t)::iort_couple).b = 'red fox';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*Index Filter.*Term.*
+
+
+# Another domain over the same type is another key.
+statement ok
+CREATE DOMAIN iort_name AS TEXT;
+
+
+query
+EXPLAIN SELECT id FROM iort_t WHERE t::iort_name = 'red fox';
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*Column Filter.*
+
+
+statement ok
+DROP TABLE iort_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY iort_words;
+
+
+statement ok
+DROP TYPE iort_couple, iort_feeling;
+
+
+statement ok
+DROP DOMAIN iort_title, iort_number, iort_name;

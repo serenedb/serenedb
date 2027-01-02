@@ -347,7 +347,11 @@ std::optional<connector::SearchColumnInfo> ColumnInfoOf(
   const auto& config = *scan.relation.config;
   return ExpressionColumnInfo(
     config, context,
-    config.FindExpressionKeys(config.FindKey(col_id)->expression).term, col_id);
+    config
+      .FindExpressionKeys(context,
+                          config.FindKey(col_id)->Bound(context).identity)
+      .term,
+    col_id);
 }
 
 }  // namespace
@@ -426,6 +430,7 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
       return std::nullopt;
     }
     const auto keys = config.FindExpressionKeys(
+      context,
       connector::NormalizedExpression(expr, scan.Ids(), context, &config));
     return finish_info(
       ExpressionColumnInfo(
@@ -463,6 +468,7 @@ irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
     return irs::field_limits::invalid();
   }
   return bind_data.relation.config->FindFieldIdByExpression(
+    client_context,
     connector::NormalizedExpression(col_arg, scan.Ids(), client_context));
 }
 
@@ -1019,17 +1025,19 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
       index.NullPadded(op, *scan)) {
     return false;
   }
-  const auto* stored = config
-                         .FindExpressionKeys(connector::NormalizedExpression(
-                           *expr, scan->Ids(), context))
-                         .stored;
+  const auto* stored =
+    config
+      .FindExpressionKeys(
+        context, connector::NormalizedExpression(*expr, scan->Ids(), context))
+      .stored;
   if (!stored || stored->type != expr->GetReturnType()) {
     return false;
   }
   const std::string text{config.ExpressionText(stored->field)};
-  const auto get_column = scan->Ensure(stored->field, stored->type, text);
+  const auto& type = expr->GetReturnType();
+  const auto get_column = scan->Ensure(stored->field, type, text);
   auto out = std::make_unique<duckdb::BoundColumnRefExpression>(
-    duckdb::Identifier{text}, stored->type,
+    duckdb::Identifier{text}, type,
     duckdb::ColumnBinding{*table_index, duckdb::ProjectionIndex{get_column}});
   out->SetAlias(expr->GetAlias());
   expr = std::move(out);

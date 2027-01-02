@@ -719,12 +719,13 @@ std::vector<RelationKey> KeysOf(const catalog::Relation& relation) {
     relation);
 }
 
-std::vector<RelationKey> ArbitersOf(const catalog::CatalogView& view,
+std::vector<RelationKey> ArbitersOf(duckdb::ClientContext& context,
+                                    const catalog::CatalogView& view,
                                     const catalog::Object& table,
                                     const search::ConflictTarget& target) {
   const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<RelationKey> result;
-  for (const auto& key : search::ConflictKeys(view, table, target)) {
+  for (const auto& key : search::ConflictKeys(context, view, table, target)) {
     result.push_back(key.index ? KeyOf(definition, *key.index)
                                : KeyOf(definition, *key.constraint));
   }

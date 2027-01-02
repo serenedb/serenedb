@@ -216,6 +216,7 @@ class ConnectionContext final
   catalog::Session& Session() const noexcept { return *_session; }
   catalog::Transaction& Transaction() const;
   const catalog::CatalogView& View() const { return Transaction().View(); }
+  catalog::VersionPtr OtherCatalogHolding(catalog::Oid oid) const;
   const catalog::RoleAccess& Role(catalog::Oid bound = 0,
                                   catalog::Oid database = 0) const;
 
@@ -478,7 +479,8 @@ class ConnectionContext final
   irs::Lazy<std::shared_ptr<connector::ai::AIQuery>> ai_query;
 
   bool plans_ahead = false;
-  bool replays_rows = false;
+  catalog::VersionPtr replayed;
+  bool checks_domains = true;
   uint32_t job_depth = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;

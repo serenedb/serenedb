@@ -42,9 +42,10 @@ class Optimizer {
   static bool OptimizerDisabled(ClientContext& context, OptimizerType type);
   bool BecomesSQL() const { return becomes_sql; }
 
-  static std::unique_ptr<Expression> OptimizeExpression(
-    ClientContext& context, std::unique_ptr<Expression> expr);
   static void OptimizeExpressions(
+    ClientContext& context,
+    std::vector<std::unique_ptr<Expression>>& expressions);
+  static void RewriteExpressions(
     ClientContext& context,
     std::vector<std::unique_ptr<Expression>>& expressions);
 

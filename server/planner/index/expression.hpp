@@ -84,9 +84,13 @@ std::string NormalizedExpression(
   duckdb::ClientContext& context,
   const search::IndexConfig* stored_expressions = nullptr);
 
-std::vector<std::string> NormalizedConjuncts(
+search::BoundKey BindKey(const duckdb::Expression& expr,
+                         std::span<const ColumnId> col_index_to_id,
+                         duckdb::ClientContext& context);
+
+std::vector<std::unique_ptr<duckdb::Expression>> Conjuncts(
   std::unique_ptr<duckdb::Expression> condition,
-  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context);
+  duckdb::ClientContext& context);
 
 std::unique_ptr<duckdb::Expression> OverColumns(
   std::unique_ptr<duckdb::Expression> over_row);

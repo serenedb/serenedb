@@ -31,6 +31,7 @@
 
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -58,6 +59,8 @@
 #include "server/planner/index/expression.hpp"
 #include "server/planner/index/options.hpp"
 #include "server/planner/index/view_fast_path.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/store_options.hpp"
 
@@ -297,6 +300,50 @@ std::vector<ColumnId> NumbersOfColumns(const catalog::Object& relation) {
   return numbers;
 }
 
+struct KeyValue {
+  std::string label;
+  duckdb::LogicalType type;
+  ColumnId column = kInvalidColumnId;
+  std::unique_ptr<duckdb::Expression> expression;
+};
+
+KeyValue ColumnOfView(const catalog::ViewDefinition& view, Oid column) {
+  const auto own = absl::c_find_if(
+    view.columns, [&](const auto& each) { return each.oid == column; });
+  SDB_ASSERT(own != view.columns.end());
+  return {
+    .label = own->name,
+    .type = own->type,
+    .column = static_cast<ColumnId>(own - view.columns.begin()),
+  };
+}
+
+KeyValue ValueOf(duckdb::ClientContext& context,
+                 const catalog::Object& relation, Oid column,
+                 const catalog::StoredExpression& expression) {
+  const auto* table = relation.If<TableDefinition>();
+  if (table && column != 0) {
+    const auto& own = *ColumnOf(*table, column);
+    if (own.content != catalog::Column::Content::Virtual) {
+      return {.label = own.name, .type = own.type, .column = own.storage};
+    }
+    return {
+      .label = own.name,
+      .type = own.type,
+      .expression = BindOverColumns(context, relation, *own.value, own.type),
+    };
+  }
+  if (column != 0) {
+    return ColumnOfView(relation.As<catalog::ViewDefinition>(), column);
+  }
+  auto bound = BindOverColumns(context, relation, *expression);
+  return {
+    .label = expression->ToString(),
+    .type = bound->GetReturnType(),
+    .expression = std::move(bound),
+  };
+}
+
 class FormBuilder final {
  public:
   FormBuilder(const catalog::Change& change, const catalog::Object& relation,
@@ -326,6 +373,10 @@ class FormBuilder final {
       _form.query_number = view->query_number;
     }
     _form.pk = RowKeyOf(_index.options, KeyOfRows(), _table);
+    _form.default_collation =
+      _index.form
+        ? _index.form->default_collation
+        : duckdb::Settings::Get<duckdb::DefaultCollationSetting>(_context);
     if (const auto it = _index.options.find(search::kOptimizeTopKOption);
         it != _index.options.end() && !it->second.IsNull()) {
       _form.top_k_scorer =
@@ -335,13 +386,6 @@ class FormBuilder final {
   }
 
  private:
-  struct Value {
-    std::string label;
-    duckdb::LogicalType type;
-    ColumnId column = kInvalidColumnId;
-    std::unique_ptr<duckdb::Expression> expression;
-  };
-
   struct Added {
     void RefuseTwice(std::string_view what, std::string_view hint) const {
       THROW_SQL_ERROR(
@@ -364,40 +408,8 @@ class FormBuilder final {
                   : ++_last_number;
   }
 
-  Value ColumnOfView(Oid column) const {
-    const auto& columns = _relation.As<catalog::ViewDefinition>().columns;
-    const auto own = absl::c_find_if(
-      columns, [&](const auto& each) { return each.oid == column; });
-    SDB_ASSERT(own != columns.end());
-    return {
-      .label = own->name,
-      .type = own->type,
-      .column = static_cast<ColumnId>(own - columns.begin()),
-    };
-  }
-
-  Value ValueOf(Oid column, const catalog::StoredExpression& expression) const {
-    if (_table && column != 0) {
-      const auto& own = *ColumnOf(*_table, column);
-      if (own.content != catalog::Column::Content::Virtual) {
-        return {.label = own.name, .type = own.type, .column = own.storage};
-      }
-      return {.label = own.name,
-              .type = own.type,
-              .expression =
-                BindOverColumns(_context, _relation, *own.value, own.type)};
-    }
-    if (column != 0) {
-      return ColumnOfView(column);
-    }
-    auto bound = BindOverColumns(_context, _relation, *expression);
-    return {.label = expression->ToString(),
-            .type = bound->GetReturnType(),
-            .expression = std::move(bound)};
-  }
-
   Added Add(Oid column, const catalog::StoredExpression& expression) {
-    auto value = ValueOf(column, expression);
+    auto value = ValueOf(_context, _relation, column, expression);
     const auto block =
       kFirstIndexFieldId + _form.keys.size() * kNumbersOfExpression;
     _last_number = block;
@@ -406,9 +418,8 @@ class FormBuilder final {
     key.type = value.type;
     if (value.expression) {
       CheckExpression(_context, *value.expression);
-      key.expression =
-        NormalizedExpression(*value.expression, _columns, _context);
-      const auto [it, added] = _expressions.try_emplace(key.expression, block);
+      const auto [it, added] = _expressions.try_emplace(
+        NormalizedExpression(*value.expression, _columns, _context), block);
       if (added && _table) {
         it->second = NewNumber();
       }
@@ -525,14 +536,6 @@ class FormBuilder final {
     for (const auto& key : keys) {
       unique.columns.push_back(key.column);
     }
-    if (absl::c_any_of(keys, [](const search::FormKey& key) {
-          return !key.expression.empty();
-        })) {
-      unique.expressions.reserve(keys.size());
-      for (const auto& key : keys) {
-        unique.expressions.push_back(key.expression);
-      }
-    }
   }
 
   void SetPredicate() {
@@ -565,8 +568,6 @@ class FormBuilder final {
           unique.predicate_columns.push_back(column);
         }
       });
-    unique.predicate =
-      NormalizedConjuncts(std::move(predicate), _columns, _context);
   }
 
   std::optional<duckdb::LogicalType> KeyOfRows() {
@@ -630,31 +631,47 @@ std::unique_ptr<duckdb::Expression> BindOverColumns(
     context, relation, expression, type, duckdb::RowBinder::kIndex));
 }
 
-std::shared_ptr<const search::IndexForm> WithLabelsOf(
-  duckdb::ClientContext& context, const search::IndexForm& form,
-  const duckdb::LogicalType& type) {
-  auto after = std::make_shared<search::IndexForm>(form);
-  bool holds = false;
-  const auto follow = [&](std::string& expression) {
-    if (expression.empty()) {
-      return;
-    }
-    auto now = WithCurrentLabels(expression, context);
-    holds |= now != expression;
-    expression = std::move(now);
+search::BoundKeys BindKeys(duckdb::ClientContext& context,
+                           const catalog::Object& relation,
+                           const catalog::IndexDefinition& index) {
+  const auto columns = NumbersOfColumns(relation);
+  search::BoundKeys keys;
+  keys.expressions.reserve(index.keys.size() + index.included.size());
+  const auto add = [&](Oid column,
+                       const catalog::StoredExpression& expression) {
+    const auto value = ValueOf(context, relation, column, expression);
+    keys.expressions.push_back(value.expression
+                                 ? BindKey(*value.expression, columns, context)
+                                 : search::BoundKey{});
   };
-  for (auto& key : after->keys) {
-    if (catalog::HoldsType(key.type, type.Oid())) {
-      key.type = catalog::Retyped(key.type, type);
-      holds = true;
+  for (const auto& key : index.keys) {
+    add(key.column, key.expression);
+  }
+  for (const auto& included : index.included) {
+    add(included.column, included.expression);
+  }
+  if (index.unique && index.predicate) {
+    for (const auto& conjunct : Conjuncts(
+           BindOverColumns(context, relation, *index.predicate), context)) {
+      keys.predicate.push_back(BindKey(*conjunct, columns, context));
     }
-    follow(key.expression);
   }
-  if (auto& unique = after->unique) {
-    absl::c_for_each(unique->expressions, follow);
-    absl::c_for_each(unique->predicate, follow);
+  return keys;
+}
+
+std::shared_ptr<const search::IndexForm> WithLabelsOf(
+  const search::IndexForm& form, const duckdb::LogicalType& type) {
+  const auto holds = [&](const search::FormKey& key) {
+    return catalog::HoldsType(key.type, type.Oid());
+  };
+  if (absl::c_none_of(form.keys, holds)) {
+    return nullptr;
   }
-  return holds ? std::move(after) : nullptr;
+  auto after = std::make_shared<search::IndexForm>(form);
+  for (auto& key : after->keys) {
+    key.type = catalog::Retyped(key.type, type);
+  }
+  return after;
 }
 
 std::shared_ptr<const search::IndexForm> MakeIndexForm(
@@ -665,3 +682,24 @@ std::shared_ptr<const search::IndexForm> MakeIndexForm(
 }
 
 }  // namespace sdb::connector
+namespace sdb::search {
+
+const BoundKeys& KeyExpressions::Bound(duckdb::ClientContext& context) const {
+  return _bound.Get([&] {
+    const auto& index = _index.As<catalog::IndexDefinition>();
+    auto& caller = ConnectionContext::Get(context);
+    const auto own = std::make_shared<ConnectionContext>(SessionIdentity{});
+    own->SetSetting(duckdb::DefaultCollationSetting::Name,
+                    duckdb::Value{index.form->default_collation});
+    own->replayed = caller.replayed;
+    own->checks_domains = false;
+    BoundKeys keys;
+    own->RunFunctionInTransaction([&] {
+      own->Transaction().ReadAs(caller.Transaction());
+      keys = connector::BindKeys(*own, _relation, index);
+    });
+    return keys;
+  });
+}
+
+}  // namespace sdb::search

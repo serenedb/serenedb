@@ -1018,7 +1018,7 @@ struct ReadColumns {
     for (const auto& index : change.indexes) {
       const auto& form = *index->As<catalog::IndexDefinition>().form;
       for (const auto& key : form.keys) {
-        all |= !key.expression.empty();
+        all |= key.IsComputed();
         columns.insert(key.column);
       }
       if (form.unique) {

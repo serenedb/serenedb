@@ -1,0 +1,93 @@
+# description: index keys and predicates over an enum stay right when a label is added in the middle, also if only a literal of the key has the type
+
+statement ok
+CREATE TYPE lmk_state AS ENUM ('new', 'open', 'closed');
+
+statement ok
+CREATE TABLE lmk_t (id INTEGER, n INTEGER, s lmk_state);
+
+statement ok
+INSERT INTO lmk_t VALUES (1, 1, 'new'), (2, 1, 'closed'), (3, 2, 'open'), (4, 2, 'closed'), (5, 3, NULL);
+
+statement ok
+CREATE UNIQUE INDEX lmk_closed ON lmk_t (n) WHERE s = 'closed';
+
+statement ok
+CREATE UNIQUE INDEX lmk_of_closed ON lmk_t ((CASE WHEN s = 'closed' THEN n ELSE -id END));
+
+statement ok
+CREATE UNIQUE INDEX lmk_literal ON lmk_t ((CASE WHEN 'closed'::lmk_state > 'open'::lmk_state THEN id ELSE 0 END));
+
+statement ok
+INSERT INTO lmk_t VALUES (6, 4, 'closed') ON CONFLICT (n) WHERE s = 'closed' DO NOTHING;
+
+statement ok
+ALTER TYPE lmk_state ADD VALUE 'paused' BEFORE 'closed';
+
+statement ok
+ALTER TYPE lmk_state ADD VALUE 'draft' BEFORE 'new';
+
+statement error
+INSERT INTO lmk_t VALUES (7, 1, 'closed');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint.*
+
+
+statement ok
+INSERT INTO lmk_t VALUES (7, 1, 'paused'), (8, 1, 'paused'), (9, 5, 'closed');
+
+statement ok
+INSERT INTO lmk_t VALUES (10, 5, 'closed') ON CONFLICT (n) WHERE s = 'closed' DO UPDATE SET id = excluded.id;
+
+statement ok
+INSERT INTO lmk_t VALUES (11, 5, 'closed') ON CONFLICT ((CASE WHEN s = 'closed' THEN n ELSE -id END)) DO NOTHING;
+
+statement error
+INSERT INTO lmk_t VALUES (10, 9, 'new');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint.*
+
+
+query
+SELECT id, n, s FROM lmk_t WHERE (CASE WHEN s = 'closed' THEN n ELSE -id END) IN (1, 5, -7) ORDER BY id;
+----
+id	n	s
+2	1	closed
+7	1	paused
+10	5	closed
+
+query
+SELECT id, n, s FROM lmk_t WHERE s = 'closed' ORDER BY id;
+----
+id	n	s
+2	1	closed
+4	2	closed
+6	4	closed
+10	5	closed
+
+statement ok
+ALTER TYPE lmk_state RENAME TO lmk_step;
+
+statement ok
+ALTER TYPE lmk_step RENAME VALUE 'closed' TO 'done';
+
+statement error
+INSERT INTO lmk_t VALUES (12, 2, 'done');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint.*
+
+
+statement ok
+INSERT INTO lmk_t VALUES (12, 2, 'done') ON CONFLICT (n) WHERE s = 'done' DO NOTHING;
+
+query
+SELECT id, s FROM lmk_t WHERE (CASE WHEN s = 'done' THEN n ELSE -id END) = 2;
+----
+id	s
+4	done
+
+statement ok
+DROP TABLE lmk_t;
+
+statement ok
+DROP TYPE lmk_step;

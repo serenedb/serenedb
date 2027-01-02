@@ -92,7 +92,8 @@ std::vector<duckdb::column_t> RowAddressOf(const catalog::Relation& relation);
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
                                const catalog::Relation& relation);
 std::vector<RelationKey> KeysOf(const catalog::Relation& relation);
-std::vector<RelationKey> ArbitersOf(const catalog::CatalogView& view,
+std::vector<RelationKey> ArbitersOf(duckdb::ClientContext& context,
+                                    const catalog::CatalogView& view,
                                     const catalog::Object& table,
                                     const search::ConflictTarget& target);
 std::vector<const catalog::Object*> TriggersOf(

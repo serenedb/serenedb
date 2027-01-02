@@ -275,7 +275,7 @@ TypeUsers Change::FollowType(const Object& after, TypeChange change) {
       if (!user || key.object == after.header.oid) {
         return;
       }
-      if (change == TypeChange::Labels && key.kind == Kind::Index) {
+      if (of_labels && key.kind == Kind::Index) {
         users.indexes.push_back(key.object);
       }
       const auto* table = user->If<TableDefinition>();
@@ -324,8 +324,8 @@ TypeUsers Change::FollowType(const Object& after, TypeChange change) {
           users.indexes.push_back(index.header.oid);
         });
     }
-    irs::containers::SortUnique(users.indexes);
   }
+  irs::containers::SortUnique(users.indexes);
   return users;
 }
 

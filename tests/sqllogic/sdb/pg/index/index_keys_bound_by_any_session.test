@@ -1,0 +1,155 @@
+# description: the keys of an index over expressions are bound by the session that needs them first and serve all others, whatever settings it has
+
+statement ok
+CREATE TYPE ikb_state AS ENUM ('new', 'done');
+
+statement ok
+CREATE TABLE ikb_t (id INTEGER, n INTEGER, s ikb_state, t TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO ikb_t SELECT i, i, (ARRAY['new', 'done'])[1 + i % 2]::ikb_state, 'word ' || i % 10 FROM range(1000) r(i);
+
+connection odd
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+connection odd
+statement ok
+SET TimeZone = 'Asia/Tokyo';
+
+statement ok
+CREATE INDEX ikb_i ON ikb_t USING inverted (id, (n + 1 - 1 + 7), (lower(t)), (lower(t)) included(), (CASE WHEN s = 'done' THEN n ELSE -1 END));
+
+statement ok
+CREATE UNIQUE INDEX ikb_u ON ikb_t ((CASE WHEN s = 'done' THEN n + 0 ELSE -id END)) WHERE n >= 0 + 0;
+
+connection odd
+query
+SELECT count(*) AS found FROM ikb_t WHERE lower(t) = 'word 3';
+----
+found
+100
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS found FROM ikb_t WHERE lower(t) = 'word 3';
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=200) Table: ikb_t; Output: row-count only
+    Index Filter:
+      Term {Field: lower(t)(string); Value: word 3}
+
+query
+EXPLAIN (FORMAT compact) SELECT lower(t) FROM ikb_i WHERE n + 1 - 1 + 7 = 12;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Index: ikb_i; Lookup: search; Projections: lower(t); Column Filter: (n = 5)
+
+query
+SELECT id FROM ikb_t WHERE (CASE WHEN s = 'done' THEN n ELSE -1 END) = 7;
+----
+id
+7
+
+statement ok
+ALTER TYPE ikb_state ADD VALUE 'paused' BEFORE 'new';
+
+query
+SELECT id FROM ikb_t WHERE (CASE WHEN s = 'done' THEN n ELSE -1 END) = 9;
+----
+id
+9
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM ikb_t WHERE (CASE WHEN s = 'done' THEN n ELSE -1 END) = 9;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: ikb_t; Projections: id
+  Index Filter:
+    Term {Field: CASE  WHEN ((s = 'done')) THEN (n) ELSE -1 END(numeric); Value: 9}
+
+statement error
+INSERT INTO ikb_t VALUES (5000, 9, 'done', 'x');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "ikb_u".*
+
+
+connection odd
+query
+INSERT INTO ikb_t VALUES (5000, 9, 'done', 'x') ON CONFLICT ((CASE WHEN s = 'done' THEN n + 0 ELSE -id END)) WHERE n >= 0 + 0 DO UPDATE SET t = 'changed' RETURNING id, t;
+----
+id	t
+9	changed
+
+query
+INSERT INTO ikb_t VALUES (5001, 11, 'done', 'x') ON CONFLICT ((CASE WHEN s = 'done' THEN n + 0 ELSE -id END)) WHERE n >= 0 + 0 DO UPDATE SET t = 'changed too' RETURNING id, t;
+----
+id	t
+11	changed too
+
+statement ok
+INSERT INTO ikb_t VALUES (5002, 11, 'paused', 'x');
+
+statement ok
+CREATE TABLE ikb_bytes (id INTEGER, s TEXT);
+
+statement ok
+CREATE UNIQUE INDEX ikb_bytes_u ON ikb_bytes (id) WHERE s = 'done';
+
+statement ok
+CREATE TABLE ikb_nocase (id INTEGER, s TEXT);
+
+connection nocase
+statement ok
+SET SESSION default_collation = 'nocase';
+
+connection nocase
+statement ok
+CREATE UNIQUE INDEX ikb_nocase_u ON ikb_nocase (id) WHERE s = 'done';
+
+connection nocase
+statement count 2
+INSERT INTO ikb_bytes VALUES (1, 'DONE'), (1, 'DONE');
+
+connection nocase
+statement error
+INSERT INTO ikb_bytes VALUES (2, 'done'), (2, 'done');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "ikb_bytes_u".*
+
+
+statement error
+INSERT INTO ikb_nocase VALUES (1, 'DONE'), (1, 'done');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "ikb_nocase_u".*
+
+
+statement count 1
+INSERT INTO ikb_nocase VALUES (1, 'DONE');
+
+connection nocase
+statement count 0
+INSERT INTO ikb_nocase VALUES (1, 'Done') ON CONFLICT (id) WHERE s = 'done' DO NOTHING;
+
+statement count 1
+INSERT INTO ikb_bytes VALUES (1, 'done') ON CONFLICT (id) WHERE s = 'done' DO NOTHING;
+
+query
+SELECT id, s FROM ikb_bytes ORDER BY id, s;
+----
+id	s
+1	DONE
+1	DONE
+1	done
+
+statement ok
+DROP TABLE ikb_bytes;
+
+statement ok
+DROP TABLE ikb_nocase;
+
+statement ok
+DROP TABLE ikb_t;
+
+statement ok
+DROP TYPE ikb_state;

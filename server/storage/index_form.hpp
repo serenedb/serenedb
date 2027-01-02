@@ -39,6 +39,9 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/serializer/serde.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
+#include "server/catalog/object.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/catalog/tokenizer/features.hpp"
 #include "server/catalog/tokenizer/pool.hpp"
@@ -52,10 +55,12 @@ enum class PkColumnKind : uint8_t {
 };
 
 struct FormKey {
+  bool IsComputed() const noexcept { return !irs::field_limits::valid(column); }
+
   irs::field_id field = irs::field_limits::invalid();
   irs::field_id column = irs::field_limits::invalid();
   duckdb::LogicalType type;
-  std::string expression;
+  irs::utils::Deleted<std::string> expression;
 };
 
 struct FormField {
@@ -86,8 +91,8 @@ struct FormField {
 struct UniqueForm {
   irs::field_id field = irs::field_limits::invalid();
   std::vector<irs::field_id> columns;
-  std::vector<std::string> expressions;
-  std::vector<std::string> predicate;
+  irs::utils::Deleted<std::vector<std::string>> expressions;
+  irs::utils::Deleted<std::vector<std::string>> predicate;
   std::vector<irs::field_id> predicate_columns;
 };
 
@@ -99,12 +104,50 @@ struct IndexForm {
   std::optional<UniqueForm> unique;
   uint64_t query_number = 0;
   duckdb::LogicalType remote_key;
+  std::string default_collation;
+};
+
+struct BoundKey {
+  std::string expression;
+  std::string identity;
+};
+
+struct BoundKeys {
+  std::vector<BoundKey> expressions;
+  std::vector<BoundKey> predicate;
+};
+
+class KeyExpressions final {
+ public:
+  KeyExpressions(const catalog::Object& relation, const catalog::Object& index)
+    : _relation{.header = relation.header, .definition = relation.definition},
+      _index{.header = index.header, .definition = index.definition} {}
+
+  const BoundKeys& Bound(duckdb::ClientContext& context) const;
+
+ private:
+  catalog::Object _relation;
+  catalog::Object _index;
+  irs::Lazy<BoundKeys> _bound;
+};
+
+using KeyExpressionsPtr = std::shared_ptr<const KeyExpressions>;
+
+struct IndexKey : FormKey {
+  const BoundKey& Bound(duckdb::ClientContext& context) const {
+    return expressions->Bound(context).expressions[position];
+  }
+
+  KeyExpressionsPtr expressions;
+  uint32_t position = 0;
 };
 
 struct ConstraintKey {
+  bool IsComputed(size_t part) const noexcept {
+    return !irs::field_limits::valid(columns[part]);
+  }
   bool HoldsOneColumn() const noexcept {
-    return columns.size() == 1 && predicate.empty() &&
-           (expressions.empty() || expressions.front().empty());
+    return columns.size() == 1 && !has_predicate && !IsComputed(0);
   }
   bool Reads(irs::field_id column) const noexcept {
     return absl::c_linear_search(columns, column) ||
@@ -119,9 +162,9 @@ struct ConstraintKey {
   irs::field_id field = irs::field_limits::invalid();
   std::vector<irs::field_id> columns;
   std::vector<duckdb::LogicalType> types;
-  std::vector<std::string> expressions;
-  std::vector<std::string> predicate;
+  KeyExpressionsPtr expressions;
   std::vector<irs::field_id> predicate_columns;
+  bool has_predicate = false;
 };
 
 struct DeclaredCodec {
@@ -138,8 +181,8 @@ struct FieldLookup {
 };
 
 struct ExpressionKeys {
-  const FormKey* term = nullptr;
-  const FormKey* stored = nullptr;
+  const IndexKey* term = nullptr;
+  const IndexKey* stored = nullptr;
 };
 
 struct ColumnTokenizer {
@@ -152,7 +195,7 @@ class IndexConfig final : public irs::IndexFieldOptions {
  public:
   using Fields = irs::containers::NodeHashMap<irs::field_id, FormField>;
 
-  IndexConfig(std::vector<FormKey> index_keys, Fields index_fields);
+  IndexConfig(std::vector<IndexKey> index_keys, Fields index_fields);
 
   irs::ColumnOptions GetColumnOptions(irs::field_id id) const final;
   irs::field_id GetNormColumnId(irs::field_id id) const final;
@@ -173,17 +216,18 @@ class IndexConfig final : public irs::IndexFieldOptions {
   duckdb::LogicalType ExpressionType(irs::field_id field) const noexcept;
   std::string_view ExpressionText(irs::field_id field) const noexcept;
 
-  irs::field_id FindFieldIdByExpression(
-    std::string_view normalized) const noexcept;
-  ExpressionKeys FindExpressionKeys(std::string_view normalized) const noexcept;
-  const FormKey* FindKey(irs::field_id field) const noexcept;
+  irs::field_id FindFieldIdByExpression(duckdb::ClientContext& context,
+                                        std::string_view identity) const;
+  ExpressionKeys FindExpressionKeys(duckdb::ClientContext& context,
+                                    std::string_view identity) const;
+  const IndexKey* FindKey(irs::field_id field) const noexcept;
   bool WritesField(const FormKey& key) const noexcept {
     return FindKey(key.field) == &key;
   }
-  std::string_view StoredExpression(irs::field_id field) const noexcept;
+  const IndexKey* StoredExpression(irs::field_id field) const noexcept;
   bool StoresExpressions() const noexcept { return _stores_expressions; }
   bool StoresExpressionOf(const duckdb::LogicalType& type) const;
-  bool HasExpressionKeys() const noexcept { return !_expressions.empty(); }
+  bool HasExpressionKeys() const noexcept { return _has_expression_keys; }
   bool HasTermExpressions() const noexcept { return _has_term_expressions; }
   bool ReadsColumn(irs::field_id column) const noexcept {
     return HasExpressionKeys() || FindColumnInfo(column);
@@ -194,7 +238,7 @@ class IndexConfig final : public irs::IndexFieldOptions {
   duckdb::LogicalTypeId ResolveTermType(irs::field_id field,
                                         duckdb::LogicalTypeId values) const;
 
-  const std::vector<FormKey> keys;
+  const std::vector<IndexKey> keys;
   const Fields fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
   CompressionByColumn declared_compression;
@@ -213,23 +257,30 @@ class IndexConfig final : public irs::IndexFieldOptions {
     uint32_t term = kNoKey;
     uint32_t stored = kNoKey;
   };
+  using SlotsByIdentity =
+    irs::containers::FlatHashMap<std::string_view, ExpressionSlots>;
   struct FieldTokenizer {
     std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
   };
 
-  const FormKey* KeyAt(uint32_t key) const noexcept {
+  const IndexKey* KeyAt(uint32_t key) const noexcept {
     return key == kNoKey ? nullptr : &keys[key];
   }
-  ExpressionSlots SlotsOf(std::string_view normalized) const noexcept;
+  bool Stores(const FormKey& key) const noexcept {
+    return key.IsComputed() && FindEntry(key.field)->IsStored();
+  }
+  ExpressionSlots SlotsOf(duckdb::ClientContext& context,
+                          std::string_view identity) const;
   const FieldTokenizer& TokenizerOf(irs::field_id field) const;
 
+  bool _has_expression_keys = false;
   bool _stores_expressions = false;
   bool _has_term_expressions = false;
   irs::containers::FlatHashMap<irs::field_id, uint32_t> _field_keys;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _column_fields;
-  irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
+  irs::Lazy<SlotsByIdentity> _slots;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   irs::containers::FlatHashMap<irs::field_id, FieldTokenizer> _tokenizers;
 };

@@ -533,9 +533,8 @@ void BuildOnTable(ClientContext& context, const Object& table,
       sdb::ConnectionContext::Get(context)
         .Transaction()
         .Writes()
-        .VerifyUniqueKey(
-          context, table,
-          sdb::search::UniqueKeyOf(*index, table.As<TableDefinition>()));
+        .VerifyUniqueKey(context, table,
+                         sdb::search::UniqueKeyOf(table, *index));
     }
   }
 }

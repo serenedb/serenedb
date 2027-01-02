@@ -53,7 +53,8 @@ struct ConflictKey {
   const catalog::Object* index = nullptr;
 };
 
-std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
+std::vector<ConflictKey> ConflictKeys(duckdb::ClientContext& context,
+                                      const catalog::CatalogView& view,
                                       const catalog::Object& table,
                                       const ConflictTarget& target);
 

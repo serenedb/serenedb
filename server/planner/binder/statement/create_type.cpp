@@ -289,7 +289,7 @@ void FollowLabels(ClientContext& context, const sdb::catalog::RunScope* scope,
   for (const auto oid : indexes) {
     const auto& index = change.Get(oid);
     const auto& before = index.As<IndexDefinition>();
-    if (auto form = sdb::connector::WithLabelsOf(context, *before.form, now)) {
+    if (auto form = sdb::connector::WithLabelsOf(*before.form, now)) {
       auto after = std::make_shared<IndexDefinition>(before);
       after->form = std::move(form);
       change.Put(index, std::move(after));
@@ -431,7 +431,7 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
       }
       std::move(change).Apply();
       if (converts) {
-        ConvertRowsOfType(context, scope.get(), users.tables, oid);
+        ConvertRowsOfType(context, scope.get(), users, oid);
       } else {
         FollowLabels(context, scope.get(), users.indexes, oid);
       }

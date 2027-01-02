@@ -34,19 +34,15 @@ TEST(IndexConfigTest, StoredExpressionNeedsAStoredField) {
     IndexConfig::Fields fields;
     fields.emplace(7, FormField{.store_values = store_values});
     return IndexConfig{
-      {{
-        .field = 7,
-        .type = duckdb::LogicalType::VARCHAR,
-        .expression = "lower(title)",
-      }},
+      {{{.field = 7, .type = duckdb::LogicalType::VARCHAR}}},
       std::move(fields),
     };
   };
   const auto unstored = config_of(false);
-  EXPECT_EQ(unstored.StoredExpression(7), "");
+  EXPECT_EQ(unstored.StoredExpression(7), nullptr);
   EXPECT_FALSE(unstored.StoresExpressions());
   const auto stored = config_of(true);
-  EXPECT_EQ(stored.StoredExpression(7), "lower(title)");
+  EXPECT_EQ(stored.StoredExpression(7), &stored.keys[0]);
   EXPECT_TRUE(stored.StoresExpressions());
   EXPECT_FALSE(unstored.StoresExpressionOf(duckdb::LogicalType::VARCHAR));
   EXPECT_TRUE(stored.StoresExpressionOf(duckdb::LogicalType::VARCHAR));
@@ -61,14 +57,12 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   constexpr irs::field_id kStored = 21;
   constexpr irs::field_id kBoth = 22;
   constexpr auto kNone = irs::field_limits::invalid();
-  const auto key = [](irs::field_id field, irs::field_id column,
-                      std::string expression) {
-    return FormKey{
+  const auto key = [](irs::field_id field, irs::field_id column) {
+    return IndexKey{{
       .field = field,
       .column = column,
       .type = duckdb::LogicalType::VARCHAR,
-      .expression = std::move(expression),
-    };
+    }};
   };
   IndexConfig::Fields fields;
   fields.emplace(kColumn, FormField{
@@ -81,11 +75,11 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
                  FormField{.store_values = true, .term_dictionary = true});
   const IndexConfig config{
     {
-      key(kColumn, kColumn, ""),
-      key(kColumn, kColumn, ""),
-      key(kTerms, kNone, "e"),
-      key(kStored, kNone, "e"),
-      key(kBoth, kNone, "e"),
+      key(kColumn, kColumn),
+      key(kColumn, kColumn),
+      key(kTerms, kNone),
+      key(kStored, kNone),
+      key(kBoth, kNone),
     },
     std::move(fields),
   };
@@ -100,13 +94,8 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   EXPECT_EQ(config.TermField(42), irs::field_id{42});
   EXPECT_EQ(config.ColumnOf(kColumn), kColumn);
   EXPECT_EQ(config.ColumnOf(kTerms), kTerms);
-  EXPECT_EQ(config.FindFieldIdByExpression("e"), kTerms);
-  const auto expression = config.FindExpressionKeys("e");
-  EXPECT_EQ(expression.term, &config.keys[4]);
-  EXPECT_EQ(expression.stored, &config.keys[3]);
-  EXPECT_EQ(config.FindExpressionKeys("f").term, nullptr);
-  EXPECT_EQ(config.StoredExpression(kStored), "e");
-  EXPECT_EQ(config.StoredExpression(kTerms), "");
+  EXPECT_EQ(config.StoredExpression(kStored), &config.keys[3]);
+  EXPECT_EQ(config.StoredExpression(kTerms), nullptr);
   EXPECT_TRUE(config.StoresExpressions());
   EXPECT_TRUE(config.HasTermExpressions());
   const auto owner = config.LookupField(kSynthetic);

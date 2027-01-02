@@ -105,8 +105,7 @@ BoundStatement BindAlterSubscription(Binder& binder,
 BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info);
 void ConvertRowsOfType(ClientContext& context,
                        const sdb::catalog::RunScope* scope,
-                       std::span<const sdb::catalog::Oid> tables,
-                       sdb::catalog::Oid type);
+                       sdb::catalog::TypeUsers users, sdb::catalog::Oid type);
 BoundStatement BindDefaultPrivileges(Binder& binder,
                                      DefaultPrivilegesInfo& info);
 BoundStatement BindGrant(Binder& binder, GrantInfo& info);

@@ -1,0 +1,447 @@
+control substitution on
+
+statement ok
+CREATE DOMAIN iont_name AS TEXT;
+
+
+statement ok
+CREATE DOMAIN iont_positive AS INTEGER CHECK (VALUE > 0);
+
+
+statement ok
+CREATE TYPE iont_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TYPE iont_pair AS (a INTEGER, b TEXT);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iont_words AS split_text() WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE iont_t (id INTEGER, t TEXT, n INTEGER, m TEXT, w TEXT);
+
+
+statement ok
+CREATE INDEX iont_i ON iont_t USING inverted (id, (t::iont_name) iont_words, ((m::iont_mood)::TEXT), ((ROW(n, t)::iont_pair).b), w iont_words);
+
+
+statement ok
+CREATE UNIQUE INDEX iont_u ON iont_t ((n::iont_positive));
+
+
+statement ok
+INSERT INTO iont_t VALUES (1, 'red fox', 1, 'ok', 'oak'), (2, 'blue bird', 2, 'sad', 'maple');
+
+
+statement ok
+ALTER DOMAIN iont_name RENAME TO iont_title;
+
+
+statement ok
+ALTER DOMAIN iont_positive RENAME TO iont_number;
+
+
+statement ok
+ALTER TYPE iont_mood RENAME TO iont_feeling;
+
+
+statement ok
+ALTER TYPE iont_pair RENAME TO iont_couple;
+
+
+statement ok
+INSERT INTO iont_t VALUES (3, 'grey fox', 30, 'ok', 'birch');
+
+
+statement ok
+CREATE TABLE iont_states (id INTEGER, s TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX iont_done ON iont_states (id) WHERE s = 'done';
+
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+
+statement ok
+CREATE UNIQUE INDEX iont_open ON iont_states ((id + 0)) WHERE s = 'open';
+
+
+statement ok
+RESET default_collation;
+
+
+statement count 3
+INSERT INTO iont_states VALUES (1, 'DONE'), (1, 'DONE'), (1, 'OPEN');
+
+
+statement ok
+CREATE TYPE iont_level AS ENUM ('low', 'mid', 'high');
+
+
+statement ok
+CREATE TABLE iont_levels (id INTEGER, t TEXT);
+
+
+statement ok
+CREATE UNIQUE INDEX iont_by_level ON iont_levels ((t::iont_level));
+
+
+statement ok
+INSERT INTO iont_levels VALUES (1, 'mid'), (2, 'high');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) iont_levels;
+
+
+statement ok
+ALTER TYPE iont_level ADD VALUE 'between' BEFORE 'mid';
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_replay
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_replay
+statement ok
+SET SESSION default_collation = 'nocase';
+
+
+connection after_replay
+statement count 1
+INSERT INTO iont_states VALUES (1, 'DONE');
+
+
+connection after_replay
+statement error
+INSERT INTO iont_states VALUES (1, 'open');
+----
+db error: ERROR: duplicate key value violates unique constraint "iont_open"
+DETAIL: Key ((id + 0))=(1) already exists.
+
+
+connection after_replay
+statement ok
+RESET default_collation;
+
+
+connection after_replay
+statement ok
+DROP TABLE iont_states;
+
+
+foreach level mid high
+
+connection after_replay
+statement error
+INSERT INTO iont_levels VALUES (3, '${level}');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "iont_by_level".*
+
+
+endloop
+
+connection after_replay
+statement ok
+INSERT INTO iont_levels VALUES (3, 'between');
+
+
+connection after_replay
+statement ok
+DROP TABLE iont_levels;
+
+
+connection after_replay
+statement ok
+DROP TYPE iont_level;
+
+
+connection after_replay
+query
+SELECT id FROM iont_t WHERE t::iont_title @@ 'fox' ORDER BY id;
+----
+id
+1
+3
+
+
+connection after_replay
+query
+SELECT id FROM iont_i WHERE (m::iont_feeling)::TEXT = 'ok' ORDER BY id;
+----
+id
+1
+3
+
+
+connection after_replay
+statement error
+INSERT INTO iont_t VALUES (4, 'black cat', 30, 'sad', 'elm');
+----
+db error: ERROR: duplicate key value violates unique constraint "iont_u"
+DETAIL: Key ((CAST(n AS iont_number)))=(30) already exists.
+
+
+connection after_replay
+query
+INSERT INTO iont_t VALUES (4, 'black cat', 30, 'sad', 'elm') ON CONFLICT ((n::iont_number)) DO UPDATE SET t = 'grey cat' RETURNING id, t;
+----
+id	t
+3	grey cat
+
+
+# Domains take constraints that rows of the log do not meet.
+connection after_replay
+statement ok
+ALTER DOMAIN iont_number ADD CONSTRAINT iont_small CHECK (VALUE < 10) NOT VALID;
+
+
+connection after_replay
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_replay
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_replay
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_second_replay
+query
+SELECT id, t FROM iont_t ORDER BY id;
+----
+id	t
+1	red fox
+2	blue bird
+3	grey cat
+
+
+connection after_second_replay
+query
+SELECT id FROM iont_t WHERE w @@ 'oak';
+----
+id
+1
+
+
+connection after_second_replay
+statement ok
+INSERT INTO iont_t VALUES (5, 'white owl', 5, 'ok', 'poplar');
+
+
+connection after_second_replay
+statement ok
+CREATE DATABASE iont_copy;
+
+
+connection after_second_replay
+statement ok
+CREATE DATABASE iont_source;
+
+
+connection after_second_replay
+statement ok
+USE iont_source;
+
+
+connection after_second_replay
+statement ok
+CREATE DOMAIN positive AS INTEGER CHECK (VALUE > 0);
+
+
+connection after_second_replay
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+
+
+connection after_second_replay
+statement ok
+CREATE TEXT SEARCH DICTIONARY upper_words AS (lambda x: upper(x));
+
+
+connection after_second_replay
+statement ok
+CREATE TABLE t (id INTEGER, n INTEGER, m TEXT, w TEXT);
+
+
+connection after_second_replay
+statement ok
+CREATE UNIQUE INDEX u ON t ((n::positive)) WHERE m::mood <> 'sad';
+
+
+connection after_second_replay
+statement ok
+CREATE INDEX i ON t USING inverted (id, ((m::mood)::TEXT), (n::positive + 1) included(), w upper_words);
+
+
+connection after_second_replay
+statement ok
+INSERT INTO t VALUES (1, 1, 'ok', 'oak'), (2, 2, 'sad', 'elm');
+
+
+connection after_second_replay
+statement ok
+COPY FROM DATABASE iont_source TO iont_copy;
+
+
+connection after_second_replay
+query
+SELECT pg_backup_start('iont') IS NOT NULL AS started;
+----
+started
+t
+
+
+connection after_second_replay
+system ok
+rm -rf $__TEST_DIR__/iont_folder && mkdir -p $__TEST_DIR__/iont_folder && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/iont_folder/
+
+
+connection after_second_replay
+statement ok
+SELECT * FROM pg_backup_stop();
+
+
+connection after_second_replay
+statement ok
+USE iont_copy;
+
+
+connection after_second_replay
+statement ok
+DROP DATABASE iont_source;
+
+
+connection after_second_replay
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_second_replay
+statement error connection closed
+SELECT 1;
+
+
+connection after_third_replay
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_third_replay
+statement ok
+USE iont_copy;
+
+
+connection after_third_replay
+statement error
+INSERT INTO t VALUES (3, -3, 'ok', 'fir');
+----
+db error: ERROR: value for domain positive violates check constraint "positive_check"
+
+
+connection after_third_replay
+query
+INSERT INTO t VALUES (3, 1, 'ok', 'fir') ON CONFLICT ((n::positive)) WHERE m::mood <> 'sad' DO UPDATE SET id = 4 RETURNING id, n, m;
+----
+id	n	m
+4	1	ok
+
+
+connection after_third_replay
+query
+SELECT id, n::positive + 1 AS stored FROM i WHERE (m::mood)::TEXT = 'ok' AND w @@ 'oak';
+----
+id	stored
+4	2
+
+
+# The rows of the attached folder are still in its log.
+connection after_third_replay
+statement ok
+ATTACH '${__TEST_DIR__}/iont_folder' AS iont_attached (TYPE serenedb, READ_ONLY, DATABASE 'iont_source');
+
+
+connection after_third_replay
+query
+SELECT id, n::iont_attached.public.positive + 1 AS stored FROM iont_attached.public.i WHERE (m::iont_attached.public.mood)::TEXT = 'ok';
+----
+id	stored
+1	2
+
+
+connection after_third_replay
+query
+SELECT id FROM iont_attached.public.i WHERE w @@ 'elm';
+----
+id
+2
+
+
+connection after_third_replay
+query
+SELECT id FROM iont_attached.public.t WHERE w @@ 'oak';
+----
+id
+1
+
+
+connection after_third_replay
+statement error
+SELECT (-1)::iont_attached.public.positive;
+----
+db error: ERROR: value for domain positive violates check constraint "positive_check"
+
+
+connection after_third_replay
+statement ok
+DETACH iont_attached;
+
+
+connection after_third_replay
+statement ok
+USE ${__DATABASE__};
+
+
+connection after_third_replay
+statement ok
+DROP DATABASE iont_copy;
+
+
+connection after_third_replay
+statement ok
+DROP TABLE iont_t;
+
+
+connection after_third_replay
+statement ok
+DROP TEXT SEARCH DICTIONARY iont_words;
+
+
+connection after_third_replay
+statement ok
+DROP TYPE iont_couple, iont_feeling;
+
+
+connection after_third_replay
+statement ok
+DROP DOMAIN iont_title, iont_number;

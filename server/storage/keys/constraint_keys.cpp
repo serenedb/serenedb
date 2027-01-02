@@ -73,10 +73,9 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
     return names;
   }
   for (size_t i = 0; i != spec.names.size(); ++i) {
-    const bool column =
-      spec.key.expressions.empty() || spec.key.expressions[i].empty();
-    names.push_back(column ? duckdb::SQLIdentifier::ToString(spec.names[i])
-                           : spec.names[i]);
+    names.push_back(spec.key.IsComputed(i)
+                      ? spec.names[i]
+                      : duckdb::SQLIdentifier::ToString(spec.names[i]));
   }
   return names;
 }
@@ -138,15 +137,21 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads) {
 ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
                                            const search::ConstraintKey& key)
   : _context{&context}, _key{key} {
-  _expressions.resize(key.expressions.size());
-  for (size_t i = 0; i != key.expressions.size(); ++i) {
-    if (!key.expressions[i].empty()) {
-      _expressions[i] = DeserializeBoundExpression(key.expressions[i], context);
+  if (!key.expressions) {
+    return;
+  }
+  const auto& bound = key.expressions->Bound(context);
+  _expressions.resize(key.columns.size());
+  for (size_t i = 0; i != key.columns.size(); ++i) {
+    if (key.IsComputed(i)) {
+      _expressions[i] =
+        DeserializeBoundExpression(bound.expressions[i].expression, context);
     }
   }
-  _predicate.reserve(key.predicate.size());
-  for (const auto& conjunct : key.predicate) {
-    _predicate.push_back(DeserializeBoundExpression(conjunct, context));
+  _predicate.reserve(bound.predicate.size());
+  for (const auto& conjunct : bound.predicate) {
+    _predicate.push_back(
+      DeserializeBoundExpression(conjunct.expression, context));
   }
 }
 
@@ -349,7 +354,9 @@ std::optional<std::string> ConstraintKeyText(
   }
   const auto& view = ConnectionContext::Get(context).View();
   if (!catalog::Check(view, role, table, catalog::AclMode::Select)) {
-    if (!spec.key.expressions.empty()) {
+    if (absl::c_any_of(spec.key.columns, [](const irs::field_id column) {
+          return !irs::field_limits::valid(column);
+        })) {
       return std::nullopt;
     }
     std::vector<catalog::Oid> columns;

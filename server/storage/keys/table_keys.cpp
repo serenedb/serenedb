@@ -25,6 +25,8 @@
 #include <bitset>
 #include <memory>
 #include <numeric>
+#include <span>
+#include <string>
 #include <utility>
 
 #include "iresearch/formats/posting/reader.hpp"
@@ -38,6 +40,8 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/storage/index_form.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
+#include "server/storage/layout.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::search {
 namespace {
@@ -60,31 +64,71 @@ const irs::TermReader* KeyField(const irs::SegmentView& sub,
   return nullptr;
 }
 
-bool Names(const ConflictTarget& target, const UniqueForm& key) {
-  const auto in = [](const auto& parts) {
-    return [&](const auto& part) { return absl::c_linear_search(parts, part); };
+constexpr auto kIn = [](const auto& parts) {
+  return [&](const auto& part) { return absl::c_linear_search(parts, part); };
+};
+
+bool NamesColumns(const ConflictTarget& target,
+                  std::span<const irs::field_id> columns) {
+  return absl::c_all_of(columns,
+                        [&](const irs::field_id column) {
+                          return irs::field_limits::valid(column)
+                                   ? kIn(target.columns)(column)
+                                   : !target.expressions.empty();
+                        }) &&
+         absl::c_all_of(target.columns, kIn(columns));
+}
+
+bool NamesExpressions(const ConflictTarget& target, const BoundKeys& keys) {
+  const auto is_named = [&](const BoundKey& key) {
+    return key.identity.empty() || kIn(target.expressions)(key.identity);
   };
-  for (size_t i = 0; i != key.columns.size(); ++i) {
-    const bool is_column =
-      key.expressions.empty() || key.expressions[i].empty();
-    if (!(is_column ? in(target.columns)(key.columns[i])
-                    : in(target.expressions)(key.expressions[i]))) {
-      return false;
+  const auto is_key = [&](const std::string& named) {
+    return absl::c_any_of(keys.expressions, [&](const BoundKey& key) {
+      return key.identity == named;
+    });
+  };
+  return absl::c_all_of(target.expressions, is_key) &&
+         absl::c_all_of(keys.expressions, is_named) &&
+         absl::c_all_of(keys.predicate, [&](const BoundKey& conjunct) {
+           return kIn(target.predicate)(conjunct.identity);
+         });
+}
+
+KeyExpressionsPtr ExpressionsOf(const catalog::Object& table,
+                                const catalog::Object& index) {
+  if (table.running) {
+    const auto layout = table.RunningAs<Store>().CurrentLayout();
+    for (const auto* parts : {&layout->Committed(), &layout->Added()}) {
+      const auto* own = FindIndex(*parts, index.header.oid);
+      if (own && own->form == index.As<catalog::IndexDefinition>().form) {
+        return own->config->constraint_keys.front().expressions;
+      }
     }
   }
-  return absl::c_all_of(target.columns, in(key.columns)) &&
-         absl::c_all_of(target.expressions, in(key.expressions)) &&
-         absl::c_all_of(key.predicate, in(target.predicate));
+  return std::make_shared<const KeyExpressions>(table, index);
+}
+
+bool Names(duckdb::ClientContext& context, const ConflictTarget& target,
+           const catalog::Object& table, const catalog::Object& index) {
+  const auto& definition = index.As<catalog::IndexDefinition>();
+  const auto& form = *definition.form;
+  if (!NamesColumns(target, form.unique->columns)) {
+    return false;
+  }
+  if (!definition.predicate &&
+      absl::c_none_of(form.keys, &FormKey::IsComputed)) {
+    return target.expressions.empty();
+  }
+  return NamesExpressions(target, ExpressionsOf(table, index)->Bound(context));
 }
 
 }  // namespace
 
-std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
+std::vector<ConflictKey> ConflictKeys(duckdb::ClientContext& context,
+                                      const catalog::CatalogView& view,
                                       const catalog::Object& table,
                                       const ConflictTarget& target) {
-  const auto is_meant = [&](const UniqueForm& key) {
-    return target.Empty() || Names(target, key);
-  };
   const auto oid = table.header.oid;
   const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<ConflictKey> keys;
@@ -92,18 +136,19 @@ std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
     if (!constraint.IsKey() || constraint.IsDeferrable()) {
       continue;
     }
-    UniqueForm key;
-    key.columns.reserve(constraint.columns.size());
+    std::vector<irs::field_id> columns;
+    columns.reserve(constraint.columns.size());
     for (const auto column : constraint.columns) {
-      key.columns.push_back(catalog::ColumnOf(definition, column)->storage);
+      columns.push_back(catalog::ColumnOf(definition, column)->storage);
     }
-    if (is_meant(key)) {
+    if (target.Empty() ||
+        (target.expressions.empty() && NamesColumns(target, columns))) {
       keys.push_back({.field = constraint.oid, .constraint = &constraint});
     }
   }
   view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
     const auto& unique = index.As<catalog::IndexDefinition>().form->unique;
-    if (unique && is_meant(*unique)) {
+    if (unique && (target.Empty() || Names(context, target, table, index))) {
       keys.push_back({.field = unique->field, .index = &index});
     }
   });

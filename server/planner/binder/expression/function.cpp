@@ -856,6 +856,12 @@ BindResult ExpressionBinder::BindLambdaFunction(
                        bind_lambda_result);
   }
 
+  if (auto recorder = binder.GetRecorder()) {
+    recorder->NoteCastTexts(
+      *downCast<BoundLambdaExpression>(*bind_lambda_result.expression)
+         .LambdaExpr());
+  }
+
   // successfully bound: keep the bound lambda alongside the other bound
   // children
   auto alias = lambda_expr.GetAlias();

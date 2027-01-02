@@ -27,6 +27,25 @@ FROM range(4097) t(i);
 ----
 ||	NULL
 
+query
+SELECT list_aggr(words, 'string_agg', '|')
+FROM (VALUES (1, ['a', NULL, '', 'b']), (2, [NULL, NULL]),
+             (3, ['', 'z', NULL]), (4, []::VARCHAR[])) t(n, words)
+ORDER BY n;
+----
+a||b
+NULL
+|z
+NULL
+
+query
+SELECT g, string_agg(i::TEXT, ':' ORDER BY i DESC)
+FROM (SELECT i, i % 2 AS g FROM range(18) t(i)) t
+GROUP BY g ORDER BY g;
+----
+0	16:14:12:10:8:6:4:2:0
+1	17:15:13:11:9:7:5:3:1
+
 # test incorrect usage of STRING_AGG function
 
 statement error

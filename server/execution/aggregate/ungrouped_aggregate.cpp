@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 
@@ -27,7 +28,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
-#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection_cache.hpp"
@@ -197,7 +197,7 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
 //===--------------------------------------------------------------------===//
 LocalUngroupedAggregateState::LocalUngroupedAggregateState(
   GlobalUngroupedAggregateState& gstate)
-  : state(gstate.CreateState()) {}
+  : state(gstate.CreateState()), repeated_state_vector(LogicalType::POINTER) {}
 
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
@@ -265,11 +265,11 @@ void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
     cluster_update(start_of_input, aggr_input_data, payload_cnt, clustered,
                    count);
   } else {
-    state_pointer.SetVectorType(VectorType::CONSTANT_VECTOR);
-    FlatVector::SetSize(state_pointer, count);
-    *ConstantVector::GetData<data_ptr_t>(state_pointer) = address;
+    FlatVector::SetSize(repeated_state_vector, count);
+    std::fill_n(FlatVector::GetDataMutable<data_ptr_t>(repeated_state_vector),
+                count, address);
     func.GetStateUpdateCallback()(start_of_input, aggr_input_data, payload_cnt,
-                                  state_pointer, count);
+                                  repeated_state_vector, count);
   }
 }
 

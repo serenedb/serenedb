@@ -20,6 +20,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -109,41 +110,32 @@ struct StringAggFunction {
            [&](char* out) { Append(out, text, sep); });
   }
 
-  static void Update(Vector inputs[], AggregateInputData& input,
-                     const idx_t input_count, Vector& states,
-                     const idx_t count) {
-    if (states.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-      AggregateFunction::UnaryScatterUpdate<StringAggState, string_t,
-                                            StringAggFunction>(
-        inputs, input, input_count, states, count);
-      return;
-    }
-    auto& state = **ConstantVector::GetData<StringAggState*>(states);
-    const auto texts = inputs[0].Values<string_t>();
+  static void ClusterUpdate(Vector inputs[], AggregateInputData& input, idx_t,
+                            const ClusteredAggr& clustered, idx_t) {
+    UnifiedVectorFormat format;
+    inputs[0].ToUnifiedFormat(format);
+    const auto* texts = UnifiedVectorFormat::GetData<string_t>(format);
     const std::string_view sep =
       downCast<StringAggBindData>(*input.bind_data).sep;
-    idx_t size = state.value.GetSize();
-    idx_t valid = 0;
-    for (idx_t i = 0; i < count; ++i) {
-      const auto text = texts[i];
-      if (text.IsValid()) {
-        size += text.GetValueUnsafe().GetSize();
+    clustered.VisitRuns(format, [&](data_ptr_t ptr, const auto& rows) {
+      auto& state = *reinterpret_cast<StringAggState*>(ptr);
+      idx_t size = state.value.GetSize();
+      idx_t valid = 0;
+      rows.VisitValid(0, [&](idx_t i) {
+        size += texts[i].GetSize();
         ++valid;
+      });
+      if (!valid) {
+        return;
       }
-    }
-    if (!valid) {
-      return;
-    }
-    size += (state.is_set ? valid : valid - 1) * sep.size();
-    Extend(state, input.allocator, size, size, [&](char* out) {
-      auto separator = state.is_set ? sep : std::string_view{};
-      for (idx_t i = 0; i < count; ++i) {
-        const auto text = texts[i];
-        if (text.IsValid()) {
-          out = Append(out, text.GetValueUnsafe(), separator);
+      size += (state.is_set ? valid : valid - 1) * sep.size();
+      Extend(state, input.allocator, size, size, [&](char* out) {
+        auto separator = state.is_set ? sep : std::string_view{};
+        rows.VisitValid(0, [&](idx_t i) {
+          out = Append(out, texts[i], separator);
           separator = sep;
-        }
-      }
+        });
+      });
     });
   }
 
@@ -253,10 +245,12 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
     {LogicalType::ANY_PARAMS(LogicalType::VARCHAR)}, LogicalType::VARCHAR,
     AggregateFunction::StateSize<StringAggState>,
     AggregateFunction::StateInitialize<StringAggState, StringAggFunction>,
-    StringAggFunction::Update, StringAggFunction::CombineStates,
+    AggregateFunction::UnaryScatterUpdate<StringAggState, string_t,
+                                          StringAggFunction>,
+    StringAggFunction::CombineStates,
     AggregateFunction::StateFinalize<StringAggState, string_t,
                                      StringAggFunction>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, StringAggBind);
+    StringAggFunction::ClusterUpdate, StringAggBind);
 
   string_agg_param.GetSignature().GetParameter(0).SetName("str");
   string_agg_param.SetSerializeCallback(StringAggSerialize);

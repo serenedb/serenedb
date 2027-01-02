@@ -86,9 +86,12 @@ inline void Note(const char* name, uint32_t kind, int64_t arg = 0) {
 inline thread_local int64_t blocks_made = 0;
 inline thread_local int64_t asks_made = 0;
 
+inline thread_local bool may_share = true;
+
 inline bool Shares(size_t radix_bits) {
   static const char* const mode = std::getenv("SIX_SHARE");
-  return mode && (*mode == 'a' || radix_bits > 4);
+  return mode && (*mode == 'a' || radix_bits > 4) &&
+         (*mode != 'p' || may_share);
 }
 
 struct Scope {

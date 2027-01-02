@@ -484,6 +484,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::unique_ptr<GroupPruning> pruning;
   bool lookups_may_rest = false;
   bool asks_source = false;
+  bool may_share = false;
   ABSL_CACHELINE_ALIGNED std::atomic<idx_t> stored_rows{0};
 };
 
@@ -496,6 +497,8 @@ struct SixWay {
   bool stops = false;
   bool first_table = false;
   bool follows = false;
+  bool one_question = false;
+  bool expects = false;
   bool is_alone = false;
   double tables = 3;
   idx_t steps = 8;
@@ -521,6 +524,8 @@ static const SixWay& Way() {
         result.stops = tail.find('s') != std::string_view::npos;
         result.first_table = tail.find('t') != std::string_view::npos;
         result.follows = tail.find('w') != std::string_view::npos;
+        result.one_question = tail.find('k') != std::string_view::npos;
+        result.expects = tail.find('e') != std::string_view::npos;
       }
     }
     return result;
@@ -571,9 +576,14 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   }
   lookups_may_rest = !pruning && !radix_ht.op.group_limit.limit.IsValid() &&
                      StoresSmallRows(radix_ht);
-  asks_source = !Way().is_off &&
-                (Way().asks_all || likely_rows != input_rows) &&
-                !radix_ht.op.group_limit.limit.IsValid();
+  const auto& limited = radix_ht.op.group_limit;
+  asks_source =
+    !Way().is_off &&
+    ((Way().asks_all || Way().one_question || likely_rows != input_rows) &&
+       !limited.limit.IsValid() ||
+     (Way().expects && limited.limit.IsValid() && !limited.TakesFirstGroups()));
+  may_share = likely_rows != input_rows && !limited.limit.IsValid() &&
+              number_of_threads > 16;
   StartLimit();
 
   minimum_reservation = MinimumReservation();
@@ -1034,6 +1044,7 @@ void RadixHTLocalSinkState::CreateTable(
   RadixHTGlobalSinkState& gstate, const idx_t first_rows) {
   const six::Scope scope{"table",
                          static_cast<int64_t>(gstate.config.sink_capacity)};
+  six::may_share = gstate.may_share;
   ht = radix_ht.CreateHT(context, gstate.config.FirstCapacity(first_rows),
                          gstate.config.GetRadixBits());
   ht->GrowsTo(gstate.config.sink_capacity);
@@ -1926,6 +1937,10 @@ struct OpenSegments {
 };
 template struct OpenSegments<&TupleDataCollection::segments>;
 
+static double RowsAtTheEnd(ExecutionContext& context,
+                           const RadixHTGlobalSinkState& gstate,
+                           const RadixHTLocalSinkState& lstate);
+
 static bool CountStoredRows(RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate,
                             const idx_t least_rows) {
@@ -1988,6 +2003,37 @@ static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
     lstate.six_source = SourceStateOf(*context.pipeline);
   }
   const auto* const source_state = lstate.six_source.get();
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  if (Way().expects && gstate.asks_source &&
+      gstate.radix_ht.op.group_limit.limit.IsValid()) {
+    const auto rows = RowsAtTheEnd(context, gstate, lstate) /
+                      static_cast<double>(gstate.number_of_threads);
+    const auto partitions =
+      RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits());
+    return gstate.config.GetRadixBits() < 6 &&
+           rows * static_cast<double>(gstate.config.row_width) /
+               static_cast<double>(partitions) >
+             gstate.config.BLOCK_FILL_FACTOR *
+               static_cast<double>(gstate.block_alloc_size) &&
+           !GroupsFitOneTable(gstate, lstate);
+  }
+  if (Way().one_question && knows_rows && gstate.asks_source &&
+      !gstate.Pruning()) {
+    const auto& config = gstate.config;
+    const auto partitions =
+      RadixPartitioning::NumberOfPartitions(config.GetRadixBits());
+    const auto rows = LossyNumericCast<idx_t>(
+      std::max(0., RowsAtTheEnd(context, gstate, lstate) -
+                     static_cast<double>(gstate.stored_rows)) /
+      static_cast<double>(partitions));
+    const auto bytes =
+      GroupedAggregateHashTable::GetCapacityForCount(rows) *
+        sizeof(ht_entry_t) +
+      (gstate.radix_ht.StoresHashOnly() ? 0 : rows * config.row_width);
+    return config.GetRadixBits() < 6 &&
+           static_cast<double>(bytes) > Way().tables * (1 << 20) &&
+           !GroupsFitOneTable(gstate, lstate);
+  }
   if (!gstate.asks_source || !source_state || gstate.Pruning() ||
       EndsBeforeSource(*context.pipeline)) {
     return std::nullopt;
@@ -2027,6 +2073,25 @@ static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
     six::Note("read", 2, static_cast<int64_t>(read_part * 100000));
   }
   return goes;
+}
+
+static double RowsAtTheEnd(ExecutionContext& context,
+                           const RadixHTGlobalSinkState& gstate,
+                           const RadixHTLocalSinkState& lstate) {
+  if (gstate.likely_rows == gstate.input_rows) {
+    const auto& ht = *lstate.ht;
+    return gstate.input_rows * static_cast<double>(ht.GetMaterializedCount()) /
+           static_cast<double>(std::max<idx_t>(ht.GetSinkCount(), 1));
+  }
+  const auto* const source_state = lstate.six_source.get();
+  if (!source_state) {
+    return 0;
+  }
+  const auto read = context.pipeline->GetSource()->GetProgress(
+    context.client, const_cast<GlobalSourceState&>(*source_state));
+  return !read.IsValid() || read.done == 0
+           ? 0
+           : static_cast<double>(gstate.stored_rows) / read.ProgressDone();
 }
 
 static bool FollowPartitions(const RadixHTGlobalSinkState& gstate,
@@ -2080,7 +2145,8 @@ void MaybeRepartition(ExecutionContext& context, RadixHTGlobalSinkState& gstate,
       width = ht.GetPartitionedData().SizeInBytes() / rows;
     }
     config.RaiseRadixBits(width);
-  } else if (ExpectsManyRows(gstate, ht) || many_rows.value_or(false)) {
+  } else if ((!Way().one_question && ExpectsManyRows(gstate, ht)) ||
+             many_rows.value_or(false)) {
     config.RaiseRadixBits(RadixHTConfig::ROW_WIDTH_THRESHOLD_TWO);
   }
   FollowPartitions(gstate, lstate, combine);
@@ -2117,6 +2183,7 @@ static void FinishChunk(ExecutionContext& execution,
                         RadixHTLocalSinkState& lstate,
                         const LimitUse limit_use) {
   auto& context = execution.client;
+  six::may_share = gstate.may_share;
   auto& ht = *lstate.ht;
   // Decide whether we should adapt our strategy to the data
   if (!lstate.adapted && lstate.ht->GetSinkCount() >=

@@ -23,6 +23,7 @@
 
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/aggregate/top_groups.hpp"
@@ -120,13 +121,14 @@ std::optional<duckdb::idx_t> ScanDistinct(ScanGlobalState& g,
   return scanned->values;
 }
 
-duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
-                           duckdb::DataChunk& output) {
+template<bool ReadsGroups>
+IRS_FORCE_INLINE duckdb::idx_t EmitFromUnit(ScanGlobalState& g,
+                                            ColScanLocalState& l,
+                                            duckdb::DataChunk& output) {
   auto& scanner = *l.scanner;
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
-  const bool reads_groups = l.run_writer || l.winner_reader;
   while (l.doc_cursor < l.doc_end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     if (dead_end > l.doc_cursor) {
@@ -148,7 +150,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     }
     const auto row = l.doc_cursor - l.unit.rows.begin;
     const auto window = l.first_window + row / STANDARD_VECTOR_SIZE;
-    const auto offset = reads_groups ? row % STANDARD_VECTOR_SIZE : 0;
+    const auto offset = ReadsGroups ? row % STANDARD_VECTOR_SIZE : 0;
     const auto take = static_cast<duckdb::idx_t>(std::min<uint64_t>(
       STANDARD_VECTOR_SIZE - offset, l.doc_end - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
@@ -159,7 +161,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     const irs::doc_id_t first = l.doc_cursor;
     const duckdb::SelectionVector* live = nullptr;
     duckdb::idx_t live_count = take;
-    if (l.winner_reader) {
+    if (ReadsGroups && l.winner_reader) {
       l.live_sel.Initialize(l.live_sel_data);
       live_count = l.winner_reader->Select(window, offset, take, l.live_sel);
       if (live_count == 0) {
@@ -192,7 +194,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     }
     DeclareProjectedRows(g, l);
     scanner.Project(l.doc_cursor, take, produced, output);
-    if (reads_groups) {
+    if constexpr (ReadsGroups) {
       output.SetChildCardinality(produced);
       if (l.run_writer) {
         l.run_writer->Write(output, window, offset, scanner.Selection());
@@ -243,19 +245,20 @@ void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
   }
   for (;;) {
     if (l.has_unit) {
-      const auto added = EmitFromUnit(g, l, output);
+      const auto added = g.counts ? EmitFromUnit<true>(g, l, output)
+                                  : EmitFromUnit<false>(g, l, output);
       if (added != 0) {
         output.SetChildCardinality(added);
         return;
       }
       FinishUnit(g, l);
     }
-    context.InterruptCheck();
     if (!NextLiveUnit(g, l)) {
       break;
     }
     StartUnit(g, l);
     if (g.counts) {
+      context.InterruptCheck();
       SDB_ASSERT(l.unit.rg_end == l.unit.rg_begin + 1);
       l.first_window = g.segments[l.unit.seg].FirstWindow(l.unit.rg_begin);
     }
@@ -266,16 +269,21 @@ void ScanRows(duckdb::ClientContext& context, ScanGlobalState& g,
   output.SetChildCardinality(0);
 }
 
+IRS_NO_INLINE void ScanSmallBatches(duckdb::ClientContext& context,
+                                    ScanGlobalState& g, ColScanLocalState& l,
+                                    duckdb::DataChunk& output) {
+  l.small->Next(context, output, [&] { ScanRows(context, g, l, output); });
+}
+
 }  // namespace
 
 void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
-  const auto scan = [&] { ScanRows(context, g, l, output); };
   if (l.small) {
-    l.small->Next(context, output, scan);
+    ScanSmallBatches(context, g, l, output);
   } else {
-    scan();
+    ScanRows(context, g, l, output);
   }
 }
 
@@ -302,7 +310,7 @@ void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, uint32_t unit,
     context.InterruptCheck();
     l.doc_end = std::min<uint64_t>(l.doc_cursor + STANDARD_VECTOR_SIZE, end);
     const auto window = l.doc_end - l.doc_cursor;
-    rows.SetChildCardinality(EmitFromUnit(g, l, rows));
+    rows.SetChildCardinality(EmitFromUnit<false>(g, l, rows));
     top.Look(look, rows, window);
     for (const auto& key : g.key_projections) {
       rows.ResetColumn(key.output_slot);

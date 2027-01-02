@@ -133,8 +133,10 @@ class BindContext {
                         std::vector<LogicalType>& result_types) const;
 
   Binding& AddBinding(std::unique_ptr<Binding> binding);
-  void ReadWritten(TableIndex target, std::unique_ptr<Binding> rows);
-  const Binding* Written() const noexcept { return written; }
+  void ReplaceByWritten(TableIndex target, std::unique_ptr<Binding> rows);
+  bool IsWritten(const SoughtColumn& column) const {
+    return written && written->NameOf(column);
+  }
   Binding& AddSubquery(TableIndex index, const Identifier& alias,
                        const std::vector<Identifier>& column_aliases,
                        BoundStatement& subquery);
@@ -189,6 +191,9 @@ class BindContext {
                                      std::span<const Identifier> path);
   optional_ptr<Binding> FindInScopes(
     absl::FunctionRef<optional_ptr<Binding>(BindContext&)> find);
+  template<typename Matches>
+  optional_ptr<Binding> FindTable(const QualifiedNameView& table,
+                                  const Matches& matches);
   [[noreturn]] void ThrowAmbiguous(const QualifiedNameView& table) const;
   [[noreturn]] void ThrowAmbiguous(
     const Identifier& column,

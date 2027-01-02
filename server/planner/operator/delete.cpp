@@ -47,4 +47,20 @@ void LogicalDelete::ResolveTypes() {
   types = TypesOfReturned(std::move(types));
 }
 
+bool LogicalDelete::DropInputs(const std::vector<bool>& is_returned) {
+  idx_t kept = 1;
+  for (idx_t i = 0; i != return_columns.size(); ++i) {
+    auto& column = return_columns[i];
+    if (!is_returned[i]) {
+      column = DConstants::INVALID_INDEX;
+      continue;
+    }
+    expressions[kept] = std::move(expressions[column]);
+    column = kept++;
+  }
+  expressions.erase(expressions.begin() + kept,
+                    expressions.end() - passed.size());
+  return true;
+}
+
 }  // namespace duckdb

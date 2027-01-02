@@ -57,7 +57,6 @@
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cte.hpp"
 #include "server/planner/operator/cteref.hpp"
-#include "server/planner/operator/delete.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/lookup_join.hpp"
@@ -67,7 +66,6 @@
 #include "server/planner/operator/repeatability.hpp"
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set_operation.hpp"
-#include "server/planner/operator/update.hpp"
 #include "server/planner/operator/window.hpp"
 #include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
@@ -826,64 +824,13 @@ bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
       !std::holds_alternative<sdb::catalog::LocalRelation>(write.relation)) {
     return false;
   }
-  const auto columns = write.GetColumnBindings().size();
-  std::vector<idx_t> returned(columns);
-  absl::c_iota(returned, idx_t{0});
+  const auto count = write.GetColumnBindings().size();
+  auto returned = irs::Indexes<idx_t>(count);
   ClearUnusedExpressions(returned, write.table_index);
   if (returned.empty()) {
     returned.push_back(0);
   }
-  if (returned.size() == columns) {
-    return false;
-  }
-  if (const auto before = std::exchange(write.returned, {}); !before.empty()) {
-    for (auto& column : returned) {
-      column = before[column];
-    }
-  }
-  std::vector<bool> is_returned(write.GetColumnBindings().size());
-  for (const auto column : returned) {
-    is_returned[column] = true;
-  }
-  write.returned = std::move(returned);
-  switch (write.type) {
-    case LogicalOperatorType::LOGICAL_UPDATE: {
-      auto& update = downCast<LogicalUpdate>(write);
-      if (update.update_is_del_and_insert) {
-        return false;
-      }
-      auto kept = update.update_column_count;
-      for (auto i = kept; i != update.columns.size(); ++i) {
-        if (is_returned[update.columns[i].index]) {
-          update.columns[kept] = update.columns[i];
-          update.expressions[kept++] = std::move(update.expressions[i]);
-        }
-      }
-      update.expressions.erase(
-        update.expressions.begin() + kept,
-        update.expressions.begin() + update.columns.size());
-      update.columns.erase(update.columns.begin() + kept, update.columns.end());
-      return true;
-    }
-    case LogicalOperatorType::LOGICAL_DELETE: {
-      auto& remove = downCast<LogicalDelete>(write);
-      idx_t kept = 1;
-      for (idx_t i = 0; i != remove.return_columns.size(); ++i) {
-        auto& column = remove.return_columns[i];
-        if (!is_returned[i]) {
-          column = DConstants::INVALID_INDEX;
-          continue;
-        }
-        remove.expressions[kept] = std::move(remove.expressions[column]);
-        column = kept++;
-      }
-      remove.expressions.erase(remove.expressions.begin() + kept,
-                               remove.expressions.end() - remove.passed.size());
-      return true;
-    }
-    default:
-      return false;
-  }
+  return returned.size() != count && write.ReturnOnly(std::move(returned));
 }
 
 void RemoveUnusedColumns::PruneOperator(

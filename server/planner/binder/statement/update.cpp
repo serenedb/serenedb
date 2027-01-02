@@ -246,9 +246,11 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   BoundStatement result;
   if (!node.returning_list.empty()) {
     auto returned = target.RowColumns();
-    result = BindReturning(std::move(node.returning_list),
-                           WrittenRows(node, target, index, returned),
-                           base == bases.end() ? &get : nullptr);
+    result = BindReturning(std::move(node.returning_list), {.node = node,
+                                                            .target = target,
+                                                            .index = index,
+                                                            .columns = returned,
+                                                            .scan = &get});
     for (auto& column : PassColumns(*update, result)) {
       update->expressions.push_back(std::make_unique<BoundColumnRefExpression>(
         column->GetReturnType(),

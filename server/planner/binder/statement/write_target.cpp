@@ -648,13 +648,15 @@ void Binder::EvaluateOnce(LogicalProjection& projection) {
 }
 
 std::unique_ptr<TableBinding> Binder::WrittenRows(
-  const QueryNode& node, const WriteTarget& target, TableIndex index,
-  std::vector<ColumnIndex>& columns) {
-  const bool for_triggers = global_binder_state->trigger_bases.contains(&node);
+  const ReturnedRows& returned) {
+  const auto& target = returned.target;
+  const bool for_triggers =
+    global_binder_state->trigger_bases.contains(&returned.node);
   auto rows = std::make_unique<TableBinding>(
     target.alias, TypesOf(target.columns),
-    for_triggers ? NamesOfNow(target.columns) : target.names, index, columns,
-    target.relation, target.columns, VirtualReturned(node, target),
+    for_triggers ? NamesOfNow(target.columns) : target.names, returned.index,
+    returned.columns, target.relation, target.columns,
+    VirtualReturned(returned.node, target),
     sdb::connector::RowIdOf(target.relation));
   if (!for_triggers) {
     rows->node = target.node;
@@ -665,11 +667,14 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
 
 BoundStatement Binder::BindReturning(
   std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-  std::unique_ptr<TableBinding> rows, optional_ptr<const LogicalGet> target) {
+  const ReturnedRows& returned) {
+  const auto& bases = global_binder_state->trigger_bases;
+  const auto base = bases.find(&returned.node);
   const auto binder = CreateBinder(context, this);
+  auto rows = WrittenRows(returned);
   auto& written = *rows;
-  if (target) {
-    bind_context.ReadWritten(target->table_index, std::move(rows));
+  if (returned.scan && base == bases.end()) {
+    bind_context.ReplaceByWritten(returned.scan->table_index, std::move(rows));
     binder->bind_context.AddContext(std::move(bind_context));
   } else {
     binder->bind_context.AddBinding(std::move(rows));
@@ -700,6 +705,14 @@ BoundStatement Binder::BindReturning(
   }
   result.plan = std::make_unique<LogicalProjection>(GenerateTableIndex(),
                                                     std::move(values));
+
+  if (base != bases.end()) {
+    for (const auto id : base->second.virtual_columns) {
+      const auto& column = written.virtual_columns.at(id);
+      ReturnHidden(result, column.name, column.type,
+                   written.GetColumnBinding(id));
+    }
+  }
 
   auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;
@@ -743,23 +756,6 @@ void Binder::ReturnHidden(BoundStatement& result, std::string_view name,
   });
   result.names.emplace_back(name);
   result.types.push_back(type);
-}
-
-void Binder::ReturnVirtual(const QueryNode& node, const WriteTarget& target,
-                           TableIndex index, std::vector<ColumnIndex>& returned,
-                           BoundStatement& result) {
-  const auto& bases = global_binder_state->trigger_bases;
-  const auto base = bases.find(&node);
-  if (base == bases.end()) {
-    return;
-  }
-  const auto columns = VirtualReturned(node, target);
-  for (const auto id : base->second.virtual_columns) {
-    const auto& column = columns.at(id);
-    ReturnHidden(result, column.name, column.type,
-                 {index, ProjectionIndex(returned.size())});
-    returned.emplace_back(id);
-  }
 }
 
 BoundStatement Binder::CountOf(std::unique_ptr<LogicalOperator> write) {

@@ -21,6 +21,7 @@
 #include "server/planner/operator/write.hpp"
 
 #include <string>
+#include <utility>
 #include <variant>
 
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -55,10 +56,24 @@ std::vector<LogicalType> LogicalWrite::RowTypes() const {
   return row;
 }
 
+bool LogicalWrite::ReturnOnly(std::vector<idx_t> columns) {
+  if (const auto before = std::exchange(returned, {}); !before.empty()) {
+    for (auto& column : columns) {
+      column = before[column];
+    }
+  }
+  std::vector<bool> is_returned(GetColumnBindings().size());
+  for (const auto column : columns) {
+    is_returned[column] = true;
+  }
+  returned = std::move(columns);
+  return DropInputs(is_returned);
+}
+
 std::vector<LogicalType> LogicalWrite::TypesOfReturned(
   std::vector<LogicalType> row) const {
   row.append_range(passed);
-  return OfReturned(std::move(row));
+  return PickReturned(std::move(row));
 }
 
 std::vector<ColumnBinding> LogicalWrite::BindingsOfReturned(

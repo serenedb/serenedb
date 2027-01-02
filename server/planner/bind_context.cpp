@@ -400,7 +400,7 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
            table.SourceOf(table.GetBindingIndex(*table.NameOf(sought)))
                .column == sought.oid;
   };
-  if (written && written->NameOf(sought)) {
+  if (IsWritten(sought)) {
     return written;
   }
   optional_ptr<Binding> result;
@@ -707,16 +707,16 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
                           "\" (use: ", names, ")"));
 }
 
-optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
-                                              const SoughtColumn& column) {
+template<typename Matches>
+optional_ptr<Binding> BindContext::FindTable(const QualifiedNameView& table,
+                                             const Matches& matches) {
   SDB_ASSERT(!table.name.empty());
-  Binding* result = nullptr;
-  const auto is_meant = Meant(table);
-  if (written && is_meant(*written) && written->NameOf(column)) {
+  if (written && matches(*written)) {
     return written;
   }
+  Binding* result = nullptr;
   for (const auto& binding : bindings_list) {
-    if (!is_meant(*binding) || !binding->NameOf(column)) {
+    if (!matches(*binding)) {
       continue;
     }
     if (result) {
@@ -727,23 +727,15 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
   return result;
 }
 
+optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
+                                              const SoughtColumn& column) {
+  return FindTable(table, [&, is_meant = Meant(table)](const Binding& binding) {
+    return is_meant(binding) && binding.NameOf(column);
+  });
+}
+
 optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
-  SDB_ASSERT(!table.name.empty());
-  Binding* result = nullptr;
-  const auto is_meant = Meant(table);
-  if (written && is_meant(*written)) {
-    return written;
-  }
-  for (const auto& binding : bindings_list) {
-    if (!is_meant(*binding)) {
-      continue;
-    }
-    if (result) {
-      ThrowAmbiguous(table);
-    }
-    result = binding.get();
-  }
-  return result;
+  return FindTable(table, Meant(table));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {
@@ -1188,18 +1180,18 @@ void BindContext::AddCTEBinding(TableIndex index, const Identifier& name,
     name, types, ColumnNames{.bound = names}, index, cte_type));
 }
 
-void BindContext::ReadWritten(TableIndex target,
-                              std::unique_ptr<Binding> rows) {
-  auto& read = *absl::c_find_if(bindings_list, [&](const auto& binding) {
+void BindContext::ReplaceByWritten(TableIndex target,
+                                   std::unique_ptr<Binding> rows) {
+  auto& scanned = *absl::c_find_if(bindings_list, [&](const auto& binding) {
     return binding->GetIndex() == target;
   });
   for (auto& item : output) {
-    if (item.table == read.get()) {
+    if (item.table == scanned.get()) {
       item.table = rows.get();
     }
   }
   written = rows.get();
-  read = std::move(rows);
+  scanned = std::move(rows);
 }
 
 void BindContext::AddContext(BindContext other) {

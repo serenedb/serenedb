@@ -126,7 +126,7 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
         irs::utils::downCast<duckdb::BoundReferenceExpression>(*column)
           .Index());
     }
-    _returned_columns = update.OfReturned(std::move(row));
+    _returned_columns = update.PickReturned(std::move(row));
   }
   _keeps_references =
     !_patch &&

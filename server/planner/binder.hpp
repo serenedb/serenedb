@@ -385,6 +385,14 @@ std::vector<std::unique_ptr<Expression>> TakeShared(
 
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
 
+struct ReturnedRows {
+  const QueryNode& node;
+  const WriteTarget& target;
+  TableIndex index;
+  std::vector<ColumnIndex>& columns;
+  optional_ptr<const LogicalGet> scan;
+};
+
 struct TriggerBase {
   bool old_row = false;
   std::vector<column_t> virtual_columns;
@@ -1072,21 +1080,14 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void BindGeneratedColumns(const WriteTarget& target, const LogicalGet& get,
                             AssignedValues& assigned);
   void EvaluateOnce(LogicalProjection& projection);
-  std::unique_ptr<TableBinding> WrittenRows(const QueryNode& node,
-                                            const WriteTarget& target,
-                                            TableIndex index,
-                                            std::vector<ColumnIndex>& columns);
+  std::unique_ptr<TableBinding> WrittenRows(const ReturnedRows& returned);
   BoundStatement BindReturning(
     std::vector<std::unique_ptr<ParsedExpression>> returning_list,
-    std::unique_ptr<TableBinding> rows,
-    optional_ptr<const LogicalGet> target = nullptr);
+    const ReturnedRows& returned);
   static std::vector<std::unique_ptr<Expression>> PassColumns(
     LogicalWrite& write, BoundStatement& result);
   static void ReturnHidden(BoundStatement& result, std::string_view name,
                            const LogicalType& type, ColumnBinding column);
-  void ReturnVirtual(const QueryNode& node, const WriteTarget& target,
-                     TableIndex index, std::vector<ColumnIndex>& returned,
-                     BoundStatement& result);
   BoundStatement CountOf(std::unique_ptr<LogicalOperator> write);
 
   WriteTarget BindInsertTarget(InsertQueryNode& node);

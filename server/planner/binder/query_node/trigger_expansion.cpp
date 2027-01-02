@@ -431,9 +431,10 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   std::vector<std::unique_ptr<ParsedExpression>> written_columns;
   if (!returning.empty()) {
     auto returned = irs::Indexes<ColumnIndex>(target.columns.size());
-    auto rows = WrittenRows(node, target, index, returned);
-    const auto virtual_columns = rows->virtual_columns;
-    result = BindReturning(std::move(returning), std::move(rows));
+    const ReturnedRows rows{
+      .node = node, .target = target, .index = index, .columns = returned};
+    const auto virtual_columns = WrittenRows(rows)->virtual_columns;
+    result = BindReturning(std::move(returning), rows);
     written_columns.reserve(returned.size());
     for (const auto& column : target.columns) {
       written_columns.push_back(

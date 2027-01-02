@@ -36,13 +36,14 @@ using Cache = duckdb::SharedLruCache<std::string, int32_t, std::string_view>;
 class SharedLruCacheTest : public ::testing::Test {
  protected:
   static Cache::Entries Prepare(std::string key, int32_t value,
-                                duckdb::idx_t weight = 100) {
+                                duckdb::idx_t weight = 100,
+                                bool decoded = false) {
     return Cache::Prepare(std::move(key), std::make_shared<int32_t>(value),
-                          weight);
+                          weight, decoded);
   }
 
-  void Put(std::string key, int32_t value) {
-    auto pending = Prepare(std::move(key), value);
+  void Put(std::string key, int32_t value, bool decoded = false) {
+    auto pending = Prepare(std::move(key), value, 100, decoded);
     ASSERT_EQ(_cache.Put(pending), 0);
     ASSERT_TRUE(pending.empty());
   }
@@ -159,6 +160,47 @@ TEST_F(SharedLruCacheTest, EvictionCanSpareValuesInUse) {
   Check("key1", 1);
   EXPECT_EQ(_cache.EvictOldest(1000, _removed), 100);
   EXPECT_EQ(_cache.Size(), 0);
+}
+
+TEST_F(SharedLruCacheTest, EvictionCanTakeOnlyDecodedData) {
+  Put("decoded1", 1, true);
+  Put("object", 2);
+  Put("decoded2", 3, true);
+  Put("decoded3", 4, true);
+  const auto held = _cache.Get("decoded2");
+  EXPECT_EQ(_cache.DecodedWeight(), 300);
+  EXPECT_EQ(_cache.EvictOldest(150, _removed, 0, true, true), 200);
+  EXPECT_FALSE(_cache.Get("decoded1"));
+  EXPECT_FALSE(_cache.Get("decoded3"));
+  Check("object", 2);
+  EXPECT_EQ(_cache.Get("decoded2"), held);
+  EXPECT_EQ(_cache.DecodedWeight(), 100);
+  EXPECT_EQ(_cache.EvictOldest(1000, _removed), 200);
+  EXPECT_EQ(_cache.DecodedWeight(), 0);
+  EXPECT_EQ(_cache.Size(), 0);
+}
+
+TEST_F(SharedLruCacheTest, DecodedWeightFollowsReplacementAndRemoval) {
+  Put("decoded", 1, true);
+  Put("object", 2);
+  auto larger = Prepare("decoded", 3, 250, true);
+  EXPECT_EQ(_cache.Put(larger), 100);
+  EXPECT_EQ(_cache.DecodedWeight(), 250);
+  auto smaller = Prepare("decoded", 4, 50, true);
+  EXPECT_EQ(_cache.Put(smaller), 250);
+  EXPECT_EQ(_cache.DecodedWeight(), 50);
+  _removed.clear();
+
+  EXPECT_EQ(_cache.Delete("object", _removed), 100);
+  EXPECT_EQ(_cache.DecodedWeight(), 50);
+  EXPECT_EQ(_cache.Delete("decoded", _removed), 50);
+  EXPECT_EQ(_cache.DecodedWeight(), 0);
+  EXPECT_EQ(_cache.Delete("decoded", _removed), 0);
+  EXPECT_EQ(_cache.DecodedWeight(), 0);
+
+  Put("decoded", 5, true);
+  _cache.Clear(_removed);
+  EXPECT_EQ(_cache.DecodedWeight(), 0);
 }
 
 TEST_F(SharedLruCacheTest, ClearHandsBackAllEntries) {

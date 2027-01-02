@@ -29,6 +29,7 @@ class SharedLruCache final {
     Key key;
     std::shared_ptr<Val> value;
     idx_t weight;
+    bool decoded;
     std::atomic<bool> looked_up{false};
   };
 
@@ -51,9 +52,10 @@ class SharedLruCache final {
     return entry.value;
   }
 
-  static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight) {
+  static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight,
+                         bool decoded = false) {
     Entries pending;
-    pending.emplace_front(std::move(key), std::move(value), weight);
+    pending.emplace_front(std::move(key), std::move(value), weight, decoded);
     return pending;
   }
 
@@ -62,15 +64,19 @@ class SharedLruCache final {
     auto& incoming = pending.front();
     const auto [it, inserted] =
       entries.try_emplace(incoming.key, pending.begin());
+    if (incoming.decoded) {
+      decoded_weight += incoming.weight;
+    }
     if (inserted) {
       lru.splice(lru.begin(), pending);
       return 0;
     }
     auto& entry = *it->second;
+    D_ASSERT(entry.decoded == incoming.decoded);
     entry.value.swap(incoming.value);
     std::swap(entry.weight, incoming.weight);
     lru.splice(lru.begin(), lru, it->second);
-    return incoming.weight;
+    return Forget(incoming);
   }
 
   idx_t Delete(const KeyView& key, Entries& removed) {
@@ -80,16 +86,17 @@ class SharedLruCache final {
     }
     removed.splice(removed.end(), lru, it->second);
     entries.erase(it);
-    return removed.back().weight;
+    return Forget(removed.back());
   }
 
   idx_t EvictOldest(idx_t weight, Entries& removed, size_t keep = 0,
-                    bool skip_used = false) {
+                    bool skip_used = false, bool only_decoded = false) {
     idx_t freed = 0;
     auto next = lru.end();
     while (next != lru.begin() && lru.size() > keep && freed < weight) {
       const auto oldest = std::prev(next);
-      if (skip_used && oldest->value.use_count() > 1) {
+      if ((only_decoded && !oldest->decoded) ||
+          (skip_used && oldest->value.use_count() > 1)) {
         next = oldest;
         continue;
       }
@@ -97,7 +104,7 @@ class SharedLruCache final {
         lru.splice(std::next(lru.begin(), keep), lru, oldest);
         continue;
       }
-      freed += oldest->weight;
+      freed += Forget(*oldest);
       entries.erase(oldest->key);
       removed.splice(removed.end(), lru, oldest);
     }
@@ -107,13 +114,23 @@ class SharedLruCache final {
   void Clear(Entries& removed) {
     entries.clear();
     removed.splice(removed.end(), lru);
+    decoded_weight = 0;
   }
 
   size_t Size() const { return entries.size(); }
+  idx_t DecodedWeight() const { return decoded_weight; }
 
  private:
+  idx_t Forget(const Entry& entry) {
+    if (entry.decoded) {
+      decoded_weight -= entry.weight;
+    }
+    return entry.weight;
+  }
+
   Entries lru;
   irs::containers::FlatHashMap<KeyView, typename Entries::iterator> entries;
+  idx_t decoded_weight = 0;
 };
 
 }  // namespace duckdb

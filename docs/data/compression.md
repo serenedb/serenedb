@@ -50,7 +50,7 @@ Queries that use only the lengths of a text column's values (`length`, `char_len
 
 Decompressed data stays in memory while there is room, so repeated scans and lookups can reuse it. All databases share the limit set by `SET GLOBAL sdb_object_cache_size = <bytes>`. A smaller value saves memory and makes repeated reads slower. Setting `0` restores the default of an eighth of `memory_limit`, at least 256 MB.
 
-Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
+Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. When the server's memory is full, a query takes this memory before it writes to the temporary directory, down to 5% of the server's `memory_limit`, and less when the query itself decompresses more while it writes. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
 
 ## How `auto` chooses
 

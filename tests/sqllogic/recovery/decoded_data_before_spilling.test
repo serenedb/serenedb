@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok
+SET GLOBAL temp_directory = '${__TEST_DIR__}/ddbs_spill';
+
+statement ok
+SET threads = 2;
+
+statement ok
+CREATE TABLE ddbs_texts (id INT, text TEXT USING COMPRESSION dict_fsst)
+  WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO ddbs_texts SELECT i, repeat(md5((i % 60000)::TEXT), 30) FROM range(120000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ddbs_texts;
+
+statement ok
+SET GLOBAL memory_limit = '300MB';
+
+loop i 0 2
+
+query
+SELECT count(*) AS texts FROM ddbs_texts WHERE length(text) + ascii(substr(text, 5)) > 1000;
+----
+texts
+120000
+
+endloop
+
+query
+SELECT memory_usage_bytes > 100000000 AS filled FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+filled
+t
+
+query
+WITH held AS MATERIALIZED (SELECT repeat('x', 2000) || i AS t FROM range(110000) r(i)),
+  n AS MATERIALIZED (SELECT count(*) AS rows, max(t) AS t FROM held)
+SELECT n.rows, sum(m.temporary_storage_bytes) AS written, sum(m.memory_usage_bytes) FILTER (m.tag = 'OBJECT_CACHE') < 100000000 AS made_room
+FROM sdb_memory() m, n
+WHERE (SELECT count(*) FROM held WHERE t < n.t) > 0
+GROUP BY n.rows;
+----
+rows	written	made_room
+110000	0	t
+
+statement ok
+SET GLOBAL memory_limit = '1GB';
+
+loop i 0 2
+
+query
+SELECT count(*) AS texts FROM ddbs_texts WHERE length(text) + ascii(substr(text, 5)) > 1000;
+----
+texts
+120000
+
+endloop
+
+statement ok
+SET memory_limit = '120MB';
+
+query
+WITH held AS MATERIALIZED (SELECT repeat('x', 2000) || i AS t FROM range(110000) r(i)),
+  n AS MATERIALIZED (SELECT count(*) AS rows, max(t) AS t FROM held)
+SELECT n.rows, sum(m.temporary_storage_bytes) > 0 AS session_wrote, sum(m.memory_usage_bytes) FILTER (m.tag = 'OBJECT_CACHE') > 100000000 AS cache_stayed
+FROM sdb_memory() m, n
+WHERE (SELECT count(*) FROM held WHERE t < n.t) > 0
+GROUP BY n.rows;
+----
+rows	session_wrote	cache_stayed
+110000	t	t
+
+statement ok
+RESET memory_limit;
+
+statement ok
+DROP TABLE ddbs_texts;

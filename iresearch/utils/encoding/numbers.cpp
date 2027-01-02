@@ -1859,12 +1859,8 @@ class StrideNumbers final : public Numbers<U> {
     const size_t others = _steps->Others(block, starts, steps);
     const size_t passed = starts[0] & 1;
     starts[0] &= ~uint64_t{1};
-    auto value = static_cast<U>(_firsts[block] + _bias);
-    values[0] = value;
-    for (size_t i = passed; i != others; ++i) {
-      value = static_cast<U>(value + steps[i] + _least);
-      values[i + 1 - passed] = value;
-    }
+    values[0] = static_cast<U>(_firsts[block] + _bias);
+    AddUp(steps + passed, others - passed, _least, values[0], values + 1);
     return others + 1 - passed;
   }
 

@@ -57,11 +57,17 @@ std::unique_ptr<MultiFileList> PruneFiles(
     if (IsVirtualColumn(info.column_ids[i])) {
       continue;
     }
-    filter_info.column_map.insert(
-      {info.column_names[info.column_ids[i]].GetIdentifierName(), i});
+    const auto& name =
+      info.column_names[info.column_ids[i]].GetIdentifierName();
+    if (options.filename && name == options.filename_column) {
+      filter_info.filename_index = i;
+    } else if (options.hive_partitioning) {
+      filter_info.column_map.emplace(name, i);
+    }
   }
-  filter_info.hive_enabled = options.hive_partitioning;
-  filter_info.filename_enabled = options.filename;
+  if (!filter_info.filename_index.IsValid() && filter_info.column_map.empty()) {
+    return nullptr;
+  }
 
   // FIXME: don't copy list until first file is filtered
   auto pruned = files.GetAllFiles();

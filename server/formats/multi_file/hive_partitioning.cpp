@@ -48,16 +48,13 @@ GetKnownColumnValues(const std::string& filename,
                      const HivePartitioningFilterInfo& filter_info) {
   irs::containers::FlatHashMap<ProjectionIndex, PartitioningColumnValue> result;
 
-  auto& column_map = filter_info.column_map;
-  if (filter_info.filename_enabled) {
-    auto lookup_column_id = column_map.find("filename");
-    if (lookup_column_id != column_map.end()) {
-      result.emplace(lookup_column_id->second,
-                     PartitioningColumnValue(filename));
-    }
+  if (filter_info.filename_index.IsValid()) {
+    result.emplace(filter_info.filename_index.GetIndex(),
+                   PartitioningColumnValue(filename));
   }
 
-  if (filter_info.hive_enabled) {
+  const auto& column_map = filter_info.column_map;
+  if (!column_map.empty()) {
     auto partitions = HivePartitioning::Parse(filename);
     for (auto& partition : partitions) {
       auto lookup_column_id = column_map.find(partition.first);
@@ -210,8 +207,7 @@ void HivePartitioning::ApplyFiltersToFileList(
   std::vector<bool> have_applied_filter(filters.size(), false);
   auto table_index = info.table_index;
 
-  if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||
-      filters.empty()) {
+  if (filters.empty()) {
     return;
   }
 

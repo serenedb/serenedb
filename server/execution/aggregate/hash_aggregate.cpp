@@ -165,12 +165,8 @@ bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
   }
   const auto group_validity = Table().group_validity;
   const auto is_sorted = GroupTopNTable::Sorts(context, data, group_limit);
-  const auto& top_n =
-    table.emplace<GroupTopNTable>(data, group_validity, std::move(group_limit),
-                                  is_sorted, is_sorted ? offset : 0);
-  if (const auto& filter = top_n.Limit().filter) {
-    filter->returns_least_keys = is_sorted;
-  }
+  table.emplace<GroupTopNTable>(data, group_validity, std::move(group_limit),
+                                is_sorted, is_sorted ? offset : 0);
   return true;
 }
 

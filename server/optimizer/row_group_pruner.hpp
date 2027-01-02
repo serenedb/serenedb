@@ -63,6 +63,7 @@ class RowGroupPruner {
   ClientContext& context;
 
  private:
+  void OrderFewGroups(LogicalOperator& op) const;
   void GetLimitAndOffset(const LogicalLimit& logical_limit,
                          optional_idx& row_limit,
                          optional_idx& row_offset) const;

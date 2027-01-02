@@ -6,6 +6,13 @@ statement ok
 SET threads = 1;
 
 query
+SELECT count(*) AS picked, count(DISTINCT -i) AS distinct_rows, min(i) >= 0 AND max(i) < 65536 AS in_range
+FROM range(65536) t(i) USING SAMPLE 8192 ROWS (reservoir, 42);
+----
+picked	distinct_rows	in_range
+8192	8192	t
+
+query
 SELECT count(*) FILTER (WHERE i >= 122880) >= 5 AS late_rows FROM range(1000000) t(i) USING SAMPLE 10 ROWS (reservoir, 1);
 ----
 late_rows

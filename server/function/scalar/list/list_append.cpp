@@ -32,19 +32,47 @@
 namespace duckdb {
 namespace {
 
-std::unique_ptr<FunctionData> KeepKnownTypes(BindScalarFunctionInput& input) {
-  const auto& arguments = input.GetArguments();
-  auto& types = input.GetBoundFunction().GetArguments();
-  for (idx_t i = 0; i < arguments.size(); ++i) {
-    switch (ExpressionBinder::GetExpressionReturnType(*arguments[i]).id()) {
-      case LogicalTypeId::UNKNOWN:
-      case LogicalTypeId::SQLNULL:
-      case LogicalTypeId::STRING_LITERAL:
-        break;
-      default:
-        types[i] = arguments[i]->GetReturnType();
-    }
+bool IsQuoted(const LogicalType& type) {
+  return type.id() == LogicalTypeId::STRING_LITERAL;
+}
+
+bool IsArray(const LogicalType& type) {
+  return type.id() == LogicalTypeId::LIST || type.id() == LogicalTypeId::ARRAY;
+}
+
+LogicalType TypeOfElement(ClientContext& context, const LogicalType& array,
+                          const LogicalType& element) {
+  if (!element.IsUnknown() && !IsQuoted(element)) {
+    return LogicalType::NormalizeType(element);
   }
+  if (!IsArray(array)) {
+    return LogicalType::VARCHAR;
+  }
+  const auto& type = ListOrArrayChildType(array);
+  LogicalType with_text;
+  return IsQuoted(element) && LogicalType::TryGetMaxLogicalType(
+                                context, type, LogicalType::VARCHAR, with_text)
+           ? LogicalType::VARCHAR
+           : type;
+}
+
+template<idx_t ELEMENT>
+std::unique_ptr<FunctionData> TypeElement(BindScalarFunctionInput& input) {
+  constexpr idx_t ARRAY = 1 - ELEMENT;
+  const auto type_of = [&](idx_t argument) {
+    return ExpressionBinder::GetExpressionReturnType(
+      *input.GetArguments()[argument]);
+  };
+  auto array = type_of(ARRAY);
+  auto element =
+    TypeOfElement(input.GetClientContext(), array, type_of(ELEMENT));
+  const auto joined = LogicalType::LIST(element);
+  auto& function = input.GetBoundFunction();
+  function.GetArguments()[ARRAY] = array.IsUnknown() || IsQuoted(array)
+                                     ? joined
+                                     : LogicalType::NormalizeType(array);
+  function.GetArguments()[ELEMENT] = std::move(element);
+  function.SetReturnType(joined);
   return nullptr;
 }
 
@@ -60,30 +88,34 @@ std::unique_ptr<Expression> JoinWithElement(
                                    std::move(input.children));
 }
 
-}  // namespace
-
-ScalarFunction ListAppendFun::GetFunction() {
-  const auto element = LogicalType::TEMPLATE("T");
+template<idx_t ELEMENT>
+ScalarFunction AddElement(const char* first, const char* second) {
   ScalarFunction function{
-    {}, LogicalType::LIST(element), nullptr, KeepKnownTypes};
+    {}, LogicalType::LIST(LogicalType::ANY), nullptr, TypeElement<ELEMENT>};
   function.GetSignature()
-    .AddParameter("list", LogicalType::LIST(element))
-    .AddParameter("element", element);
-  function.SetBindExpressionCallback(JoinWithElement<1>);
+    .AddParameter(first, LogicalType::ANY)
+    .AddParameter(second, LogicalType::ANY);
+  function.SetBindExpressionCallback(JoinWithElement<ELEMENT>);
   function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   return function;
 }
 
-ScalarFunction ListPrependFun::GetFunction() {
-  const auto element = LogicalType::TEMPLATE("T");
-  ScalarFunction function{
-    {}, LogicalType::LIST(element), nullptr, KeepKnownTypes};
-  function.GetSignature()
-    .AddParameter("element", element)
-    .AddParameter("list", LogicalType::LIST(element));
-  function.SetBindExpressionCallback(JoinWithElement<0>);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+}  // namespace
+
+ScalarFunction ListAppendFun::GetFunction() { return AddElement<1>("l", "e"); }
+
+ScalarFunction ListPrependFun::GetFunction() { return AddElement<0>("e", "l"); }
+
+ScalarFunction ArrayAppendFun::GetFunction() {
+  return AddElement<1>("arr", "el");
+}
+
+ScalarFunction ArrayPrependFun::GetFunction() {
+  return AddElement<0>("el", "arr");
+}
+
+ScalarFunction ArrayPushBackFun::GetFunction() {
+  return AddElement<1>("arr", "e");
 }
 
 }  // namespace duckdb

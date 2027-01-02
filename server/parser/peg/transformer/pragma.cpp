@@ -25,24 +25,9 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/comparison.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 
 namespace duckdb {
-namespace {
-
-std::unique_ptr<ParsedExpression> NameAsText(
-  std::unique_ptr<ParsedExpression> value) {
-  if (value->GetExpressionType() != ExpressionType::COLUMN_REF) {
-    return value;
-  }
-  const auto& name = downCast<ColumnRefExpression>(*value);
-  return ConstantExpression::String(
-    name.IsQualified() ? name.ToString()
-                       : name.GetColumnName().GetIdentifierName());
-}
-
-}  // namespace
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaStatement(
   PEGTransformer& transformer, const Identifier& pragma_name,

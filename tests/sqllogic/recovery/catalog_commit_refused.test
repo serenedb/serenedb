@@ -82,7 +82,7 @@ ccr_keep
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet'
+SET GLOBAL sdb_faults = 'crash_on_packet'
 
 
 statement error connection closed

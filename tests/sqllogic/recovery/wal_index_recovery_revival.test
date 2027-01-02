@@ -56,7 +56,7 @@ statement ok
 INSERT INTO rv_t VALUES (5, 'born after fault');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

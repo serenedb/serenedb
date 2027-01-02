@@ -7,7 +7,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 foreach threshold 0 100
 

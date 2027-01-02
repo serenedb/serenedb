@@ -24,33 +24,33 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::replication {
 namespace {
 
-template<irs::utils::detail::FixedString Name, typename T>
-T Global() {
-  return duckdb::Settings::Get<Name, T>(irs::Runtime::Get().Config());
+template<typename Setting>
+Setting::RETURN_TYPE Global() {
+  return duckdb::Settings::Get<Setting>(irs::Runtime::Get().Config());
 }
 
 }  // namespace
 
 int64_t WalReceiverTimeoutMillis() {
-  return Global<"wal_receiver_timeout", int64_t>();
+  return Global<duckdb::WalReceiverTimeoutSetting>();
 }
 
 int64_t WalReceiverStatusIntervalMillis() {
-  return Global<"wal_receiver_status_interval", int64_t>();
+  return Global<duckdb::WalReceiverStatusIntervalSetting>();
 }
 
 int64_t WalRetrieveRetryIntervalMillis() {
-  return Global<"wal_retrieve_retry_interval", int64_t>();
+  return Global<duckdb::WalRetrieveRetryIntervalSetting>();
 }
 
 uint32_t MaxSyncWorkersPerSubscription() {
-  return Global<"max_sync_workers_per_subscription", uint32_t>();
+  return Global<duckdb::MaxSyncWorkersPerSubscriptionSetting>();
 }
 
 uint32_t DefaultMaxLogicalReplicationWorkers() {

@@ -41,8 +41,7 @@ class BaseAggregateHashTable {
   static idx_t CountAggregatesClustered(
     std::span<const AggregateObject> aggregates);
   void UpdateOneGroup(RowOperationsState& row_state, uintptr_t address,
-                      idx_t count, DataChunk& payload,
-                      const std::vector<idx_t>* filter, bool all_clustered);
+                      idx_t count, DataChunk& payload, bool all_clustered);
 
   Allocator& allocator;
   BufferManager& buffer_manager;

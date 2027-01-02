@@ -1,0 +1,61 @@
+# description: One thread reads sorted rows that have arrays inside other types, while others fill chunks ahead of it
+
+control substitution on
+
+statement ok
+SET threads = 8;
+
+statement ok
+CREATE TABLE points AS
+SELECT i AS k,
+       {'x': [i, i + 1]::BIGINT[2], 'y': i, 't': 'a text that is not inlined ' || i} AS fields,
+       {'inside': {'x': [i, NULL]::BIGINT[2], 'y': i}, 'z': i} AS nested,
+       [{'x': [i, i]::BIGINT[2], 'y': i}, NULL, {'x': NULL, 'y': i + 1}] AS list,
+       MAP {i: {'x': [i, i]::BIGINT[2], 'y': i}} AS entries,
+       [{'x': [i, i]::BIGINT[2], 'y': i}]::STRUCT(x BIGINT[2], y BIGINT)[1] AS fixed,
+       CASE WHEN i % 3 <> 0 THEN {'x': [i, i]::BIGINT[2], 'y': i} END AS sparse,
+       [i, i + 1]::BIGINT[2] AS pair
+FROM range(130000) r(i);
+
+statement ok
+CREATE TABLE without_first AS SELECT * FROM points ORDER BY k OFFSET 1;
+
+statement ok
+CREATE TABLE numbered AS SELECT * FROM (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM points ORDER BY k) q) q;
+
+statement ok
+CREATE SEQUENCE ids;
+
+statement ok
+CREATE TABLE with_ids AS SELECT *, 0::BIGINT AS id FROM points LIMIT 0;
+
+statement ok
+ALTER TABLE with_ids ALTER COLUMN id SET DEFAULT nextval('ids');
+
+statement ok
+INSERT INTO with_ids (k, fields, nested, list, entries, fixed, sparse, pair) SELECT * FROM points ORDER BY k;
+
+foreach stored without_first numbered with_ids
+
+query
+SELECT count(*) FILTER (WHERE fields IS DISTINCT FROM {'x': [k, k + 1]::BIGINT[2], 'y': k, 't': 'a text that is not inlined ' || k}) AS fields,
+       count(*) FILTER (WHERE nested IS DISTINCT FROM {'inside': {'x': [k, NULL]::BIGINT[2], 'y': k}, 'z': k}) AS nested,
+       count(*) FILTER (WHERE list IS DISTINCT FROM [{'x': [k, k]::BIGINT[2], 'y': k}, NULL, {'x': NULL, 'y': k + 1}]) AS list,
+       count(*) FILTER (WHERE entries IS DISTINCT FROM MAP {k: {'x': [k, k]::BIGINT[2], 'y': k}}) AS entries,
+       count(*) FILTER (WHERE fixed IS DISTINCT FROM [{'x': [k, k]::BIGINT[2], 'y': k}]::STRUCT(x BIGINT[2], y BIGINT)[1]) AS fixed,
+       count(*) FILTER (WHERE sparse IS DISTINCT FROM CASE WHEN k % 3 <> 0 THEN {'x': [k, k]::BIGINT[2], 'y': k} END) AS sparse,
+       count(*) FILTER (WHERE pair IS DISTINCT FROM [k, k + 1]::BIGINT[2]) AS pair
+FROM ${stored};
+----
+fields	nested	list	entries	fixed	sparse	pair
+0	0	0	0	0	0	0
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM without_first) AS without_first,
+       (SELECT count(*) FROM numbered WHERE place = k + 1) AS numbered,
+       (SELECT count(*) FROM with_ids WHERE id = k + 1) AS with_ids;
+----
+without_first	numbered	with_ids
+129999	130000	130000

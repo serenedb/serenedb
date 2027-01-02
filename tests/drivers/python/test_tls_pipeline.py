@@ -176,11 +176,11 @@ def test_tls_starts_after_the_read_of_its_request_has_completed(
     with psycopg.connect(server.dsn(), sslmode="disable", autocommit=True) as control:
         with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
             time.sleep(0.3)
-            control.execute("SET sdb_faults='pause_recv_committed'")
+            control.execute("SET GLOBAL sdb_faults='pause_recv_committed'")
             sock.sendall(struct.pack("!II", 8, 80877103))
             assert sock.recv(1) == b"S"
             time.sleep(0.3)
-            control.execute("SET sdb_faults='pause_recv_committed:release'")
+            control.execute("SET GLOBAL sdb_faults='pause_recv_committed:release'")
             tls = _Tls(sock)
             params = b"user\0postgres\0database\0postgres\0\0"
             tls.write(struct.pack("!II", len(params) + 8, 196608) + params)
@@ -193,12 +193,12 @@ def test_tls_starts_after_the_read_of_its_request_has_completed(
 def test_a_connection_whose_tls_cannot_start_is_closed(own_tls_server):
     server = own_tls_server
     with psycopg.connect(server.dsn(), sslmode="disable", autocommit=True) as control:
-        control.execute("SET sdb_faults='ssl_new_fails'")
+        control.execute("SET GLOBAL sdb_faults='ssl_new_fails'")
         with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
             sock.sendall(struct.pack("!II", 8, 80877103))
             assert sock.recv(1) == b"S"
             assert sock.recv(1) == b""
-        control.execute("RESET sdb_faults")
+        control.execute("RESET GLOBAL sdb_faults")
     with psycopg.connect(server.dsn(), sslmode="require") as conn:
         assert conn.execute("SELECT 1").fetchone() == (1,)
 
@@ -405,7 +405,7 @@ def test_copies_the_session_reads_to_the_end_take_the_next_query(own_tls_server,
     with psycopg.connect(host="127.0.0.1", port=own_tls_server.port,
                          user="postgres", dbname="postgres",
                          autocommit=True) as conn:
-        conn.execute("SET sdb_faults='recv_read_ahead_off'")
+        conn.execute("SET GLOBAL sdb_faults='recv_read_ahead_off'")
     _copy_large_messages(own_tls_server, tls, _rest_at_once)
 
 
@@ -448,7 +448,7 @@ def test_reads_the_io_thread_leaves_to_the_session_arrive_whole(own_tls_server):
     with psycopg.connect(host="127.0.0.1", port=own_tls_server.port,
                          user="postgres", dbname="postgres", sslmode="require",
                          autocommit=True) as conn:
-        conn.execute("SET sdb_faults='tls_decrypt_contended'")
+        conn.execute("SET GLOBAL sdb_faults='tls_decrypt_contended'")
         conn.execute("CREATE TABLE t(a BIGINT, b BIGINT)")
         rows = b"".join(b"%d,%d\n" % (i, i * 2) for i in range(200000))
         with conn.cursor().copy("COPY t FROM STDIN (FORMAT csv)") as copy:

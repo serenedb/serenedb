@@ -5,7 +5,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_progress';
+SET GLOBAL sdb_faults = 'verify_progress';
 
 query
 SELECT count(*) AS pings, count(pudge) AS hooks, count(chinchopa) AS replies, count(roshan) AS roars,

@@ -791,3 +791,66 @@ SELECT * FROM otel_source_logs('public');
 
 statement error OpenTelemetry source functions can only be called by the OTLP/HTTP endpoint
 INSERT INTO otel_metrics_sum SELECT * FROM otel_source_metrics_sum('public');
+
+query
+SELECT service_name, body, event_name, log_attributes
+FROM otel_parse_logs('{"resourceLogs":[
+  {"resource":{"attributes":[{"key":"service.name","value":{"intValue":"42"}}]},
+   "scopeLogs":[{"logRecords":[
+     {"timeUnixNano":"1","body":{"bytesValue":"YWJjZGVmZ2hpamtsbW5vcA=="}},
+     {"timeUnixNano":"2","body":{"arrayValue":{"values":[{"stringValue":"long nested value"}]}},
+      "attributes":[{"key":"event.name","value":{"stringValue":"long event name"}}]},
+     {"timeUnixNano":"3","body":{}}]}]},
+  {"scopeLogs":[{"logRecords":[{"timeUnixNano":"4","body":{"stringValue":"plain text longer than twelve bytes"}}]}]}
+]}') ORDER BY "timestamp";
+----
+service_name	body	event_name	log_attributes
+42	YWJjZGVmZ2hpamtsbW5vcA==	NULL	{}
+42	["long nested value"]	long event name	{"event.name":"long event name"}
+42	NULL	NULL	{}
+NULL	plain text longer than twelve bytes	NULL	{}
+
+query
+SELECT metric_name, service_name, resource_schema_url, scope_schema_url,
+       scope_name, scope_version, resource_attributes::VARCHAR AS resource_attributes,
+       scope_attributes::VARCHAR AS scope_attributes, count(*) AS n
+FROM otel_parse_metrics_gauge('{"resourceMetrics":[
+  {"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"checkout-service"}}]},
+   "schemaUrl":"https://example.org/resource","scopeMetrics":[
+     {"scope":{"name":"instrumentation","version":"2.0",
+               "attributes":[{"key":"library","value":{"stringValue":"runtime"}}]},
+      "schemaUrl":"https://example.org/scope",
+      "metrics":[{"name":"a","gauge":{"dataPoints":[' ||
+        repeat('{"asInt":"1"},', 2050) || '{"asInt":"2"}]}}]},
+     {"metrics":[{"name":"b","gauge":{"dataPoints":[{},{}]}}]}]},
+  {"scopeMetrics":[{"metrics":[{"name":"c","gauge":{"dataPoints":[{}]}}]}]}
+]}') GROUP BY 1,2,3,4,5,6,7,8 ORDER BY 1;
+----
+metric_name	service_name	resource_schema_url	scope_schema_url	scope_name	scope_version	resource_attributes	scope_attributes	n
+a	checkout-service	https://example.org/resource	https://example.org/scope	instrumentation	2.0	{"service.name":"checkout-service"}	{"library":"runtime"}	2051
+b	checkout-service	https://example.org/resource	NULL	NULL	NULL	{"service.name":"checkout-service"}	{}	2
+c	NULL	NULL	NULL	NULL	NULL	{}	{}	1
+
+query
+SELECT span_name, resource_schema_url, scope_schema_url
+FROM otel_parse_traces('{"resourceSpans":[{"schemaUrl":"https://example.org/resource","scopeSpans":[
+  {"schemaUrl":"https://example.org/scope","spans":[{"name":"checkout"}]},
+  {"spans":[{"name":"without a scope schema"}]}]}]}') ORDER BY span_name;
+----
+span_name	resource_schema_url	scope_schema_url
+checkout	https://example.org/resource	https://example.org/scope
+without a scope schema	https://example.org/resource	NULL
+
+control substitution on
+
+foreach kind,field sum,sum histogram,histogram exponential_histogram,exponentialHistogram summary,summary
+
+query
+SELECT metric_name, metric_description, resource_schema_url, scope_schema_url
+FROM otel_parse_metrics_${kind}('{"resourceMetrics":[{"schemaUrl":"https://example.org/resource","scopeMetrics":[
+  {"schemaUrl":"https://example.org/scope","metrics":[{"name":"latency","description":"of the checkout","${field}":{"dataPoints":[{}]}}]}]}]}');
+----
+metric_name	metric_description	resource_schema_url	scope_schema_url
+latency	of the checkout	https://example.org/resource	https://example.org/scope
+
+endloop

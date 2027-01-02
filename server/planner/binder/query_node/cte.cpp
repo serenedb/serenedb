@@ -285,23 +285,20 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
   const auto table_of = [](const LogicalWrite& write) {
     return std::get<LocalRelation>(write.relation).object->header.oid;
   };
-  struct Writers {
-    size_t reaching_rows = 0;
-    bool free_keys = false;
-  };
-  irs::containers::FlatHashMap<sdb::catalog::Oid, Writers> writers;
+  constexpr uint64_t kFreesKeys = 1;
+  constexpr uint64_t kReachesRows = 2;
+  irs::containers::FlatHashMap<sdb::catalog::Oid, uint64_t> writers;
   for (const auto* write : writes) {
-    auto& table = writers[table_of(*write)];
-    table.reaching_rows += ReachesRows(*write);
-    table.free_keys |= FreesKeys(*write);
+    auto& of_table = writers[table_of(*write)];
+    of_table = (of_table + kReachesRows * ReachesRows(*write)) |
+               (kFreesKeys * FreesKeys(*write));
   }
-  for (auto* write : writes) {
-    if (writers[table_of(*write)].free_keys && !ReachesRows(*write)) {
+  std::erase_if(writes, [&](LogicalWrite* write) {
+    const auto of_table = writers.find(table_of(*write))->second;
+    if ((of_table & kFreesKeys) != 0 && !ReachesRows(*write)) {
       write->row_id_handling = RowIdHandling::KEEP_FIRST_OF_STATEMENT;
     }
-  }
-  std::erase_if(writes, [&](const LogicalWrite* write) {
-    return writers[table_of(*write)].reaching_rows < 2;
+    return of_table < 2 * kReachesRows;
   });
   if (writes.empty()) {
     return;

@@ -245,11 +245,13 @@ TEST(string_set_tests, equality) {
 TEST(string_table_tests, hash_is_content_keyed) {
   StringSet a;
   a.Insert("the");
+  a.Insert("of");
   a.Insert(std::string{kLonger});
 
   StringSet b;
   b.Reserve(36);
   b.Insert(std::string{kLonger});
+  b.Insert("of");
   b.Insert("the");
   b.Insert("the");
 
@@ -266,7 +268,9 @@ TEST(string_table_tests, hash_is_content_keyed) {
   StringMap<int> x;
   x["the"] = 1;
   x[kLonger] = 2;
+  x["of"] = 3;
   StringMap<int> y;
+  y["of"] = 6;
   y[kLonger] = 7;
   y["the"] = 8;
   EXPECT_EQ(HashOf(x), HashOf(y));

@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -125,9 +126,8 @@ template<typename Field>
 void ClearStopwordsPaths(Field& /*field*/) {}
 
 void ClearStopwordsPaths(Child& child) {
-  if (child) {
-    ClearStopwordsPaths(*child);
-  }
+  SDB_ASSERT(child);
+  ClearStopwordsPaths(*child);
 }
 
 void ClearStopwordsPaths(Children& children) {

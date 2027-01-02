@@ -26,6 +26,17 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY dsw_quotes AS
     remove_stopwords(stopwords := ['and', ' a b '], stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
 
+statement ok
+CREATE TEXT SEARCH DICTIONARY dsw_string AS
+    remove_stopwords(stopwords := '"and", "a b"', stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+
+statement error
+CREATE TEXT SEARCH DICTIONARY dsw_open_quote AS
+    remove_stopwords(stopwords := '"and", "over', stopwords_path := '${__TEST_DIR__}/dictionary_words.txt');
+----
+db error: ERROR: Invalid format of list of words(should be comma-separated and quoted)
+
+
 statement count 1
 COPY (SELECT encode('and,over')) TO '${__TEST_DIR__}/dictionary_words.txt' (FORMAT BLOB);
 
@@ -71,6 +82,14 @@ kept
 {fox,don,over,"a b"}
 
 query
+SELECT list(word ORDER BY i) AS kept
+FROM unnest(['the', 'fox', 'don''t', 'and', 'over', ' a b ', 'a b']) WITH ORDINALITY AS t(word, i)
+WHERE ts_lexize('dsw_string', word) <> [];
+----
+kept
+{fox,over," a b "}
+
+query
 SELECT ts_lexize('dsw_comma_in_file', 'the fox and,over and over') AS comma_in_file,
        ts_lexize('dsw_comma_in_list', 'the fox and,over and word0 over') AS comma_in_list,
        ts_lexize('dsw_many', 'word0 fox word99999 word100000') AS many,
@@ -99,6 +118,9 @@ DROP TEXT SEARCH DICTIONARY dsw_many;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY dsw_quotes;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dsw_string;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY dsw_words;

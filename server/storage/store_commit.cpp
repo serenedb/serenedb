@@ -732,7 +732,10 @@ void MergePatches(irs::TrackedVector<irs::FieldPatch>& patches,
                   irs::Parallel parallel) {
   for (const auto& [field, patch] : added) {
     MergeFieldWith(patches, field, [&](const irs::ColumnPatch* before) {
-      return before ? irs::ColumnPatch::Merge(before, *patch, parallel) : patch;
+      if (!before || before->SameRows(*patch)) {
+        return patch;
+      }
+      return irs::ColumnPatch::Merge(before, *patch, parallel);
     });
   }
 }

@@ -48,7 +48,9 @@ class ColumnPatch final {
   struct Chunk {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
 
-    TrackedVector<uint16_t> offsets;
+    std::span<const uint16_t> Offsets() const noexcept;
+
+    TrackedVector<uint16_t> sparse_offsets;
     duckdb::Vector values;
     duckdb::BaseStatistics stats;
     uint64_t bytes = 0;

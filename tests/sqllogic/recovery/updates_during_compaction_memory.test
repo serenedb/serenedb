@@ -54,6 +54,21 @@ total
 2000002000000
 
 statement ok
+BEGIN
+
+statement count 2000000
+UPDATE numbers SET i = i + 1
+
+query
+SELECT sum(i) AS total FROM numbers
+----
+total
+2000004000000
+
+statement ok
+ROLLBACK
+
+statement ok
 SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release'
 
 query ok retry 40 backoff 250ms

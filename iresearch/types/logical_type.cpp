@@ -1413,6 +1413,9 @@ LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
     deserializer.ThrowInvalid(
       "Failed to deserialize type: VARIANT can't have other fields");
   }
+  if (id == LogicalTypeId::ENUM && deserializer.Has<UpdateEnum>()) {
+    return deserializer.Get<UpdateEnum>()(result);
+  }
   return result;
 }
 

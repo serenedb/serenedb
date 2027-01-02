@@ -40,6 +40,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/table_columns.hpp"
@@ -656,6 +657,21 @@ search::BoundKeys BindKeys(duckdb::ClientContext& context,
     }
   }
   return keys;
+}
+
+std::shared_ptr<const search::IndexForm> WithLabelsOf(
+  const search::IndexForm& form, const duckdb::LogicalType& type) {
+  const auto holds = [&](const search::FormKey& key) {
+    return catalog::HoldsType(key.type, type.Oid());
+  };
+  if (absl::c_none_of(form.keys, holds)) {
+    return nullptr;
+  }
+  auto after = std::make_shared<search::IndexForm>(form);
+  for (auto& key : after->keys) {
+    key.type = catalog::Retyped(key.type, type);
+  }
+  return after;
 }
 
 std::shared_ptr<const search::IndexForm> MakeIndexForm(

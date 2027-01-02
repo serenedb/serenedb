@@ -1,0 +1,102 @@
+statement ok
+CREATE TYPE nli_state AS ENUM ('new', 'done');
+
+statement ok
+CREATE TABLE nli_t (id INTEGER, s nli_state, t TEXT);
+
+statement ok
+CREATE INDEX nli_i ON nli_t USING inverted (id, s, (s::TEXT), (s::TEXT || '!'), (COALESCE(s, 'new')) included());
+
+statement ok
+CREATE UNIQUE INDEX nli_u ON nli_t ((t::nli_state), (id + 0));
+
+statement ok
+INSERT INTO nli_t VALUES (1, 'done', 'done');
+
+statement ok
+VACUUM nli_t;
+
+connection temporary
+statement ok
+CREATE TEMPORARY TABLE nli_temp (id INTEGER, s nli_state);
+
+connection temporary
+statement ok
+CREATE UNIQUE INDEX nli_temp_u ON nli_temp ((COALESCE(s, 'new')));
+
+connection temporary
+statement ok
+INSERT INTO nli_temp VALUES (1, 'done');
+
+statement ok
+ALTER TYPE nli_state ADD VALUE 'gone';
+
+statement count 2
+INSERT INTO nli_t VALUES (2, 'gone', 'gone'), (3, 'done', 'gone');
+
+statement error
+INSERT INTO nli_t VALUES (2, 'new', 'gone');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "nli_u".*=\(gone, 2\) already exists.*
+
+
+foreach written yes merged
+
+query
+SELECT id FROM nli_t WHERE s::TEXT = 'gone';
+----
+id
+2
+
+query
+SELECT id FROM nli_t WHERE (s::TEXT || '!') = 'gone!';
+----
+id
+2
+
+query
+SELECT id, COALESCE(s, 'new') AS s FROM nli_t ORDER BY id;
+----
+id	s
+1	done
+2	gone
+3	done
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM nli_t WHERE (s::TEXT || '!') = 'gone!';
+----
+QUERY PLAN
+
+statement ok
+VACUUM (COMPACT_TABLE) nli_t;
+
+endloop
+
+connection temporary
+statement count 1
+INSERT INTO nli_temp VALUES (2, 'gone');
+
+connection temporary
+statement error
+INSERT INTO nli_temp VALUES (3, 'gone');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "nli_temp_u".*=\(gone\) already exists.*
+
+
+connection temporary
+query
+SELECT id, s FROM nli_temp ORDER BY id;
+----
+id	s
+1	done
+2	gone
+
+connection temporary
+statement ok
+DROP TABLE nli_temp;
+
+statement ok
+DROP TABLE nli_t;
+
+statement ok
+DROP TYPE nli_state;

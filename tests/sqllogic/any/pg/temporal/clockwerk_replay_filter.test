@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE replay_markers(hero TEXT, landed TIME, flags BIT(3));
+
+statement count 5
+INSERT INTO replay_markers VALUES
+    ('Clockwerk', '00:03:22', B'101'),
+    ('Riki', '00:03:22.000001', B'101'),
+    ('Pudge', '00:03:22.1', B'010'),
+    ('Chinchopa', '00:03:22.100000', B'101'),
+    ('Oracle', NULL, NULL);
+
+query
+SELECT hero, landed, flags::INTEGER AS mask
+FROM replay_markers
+WHERE landed::TEXT = '00:03:22.1' OR flags::TEXT = '010'
+ORDER BY hero;
+----
+hero	landed	mask
+Chinchopa	00:03:22.1	5
+Pudge	00:03:22.1	2
+
+query
+SELECT landed::TEXT AS tick, count(*) AS hits
+FROM replay_markers
+WHERE flags::INTEGER = 5
+GROUP BY 1 ORDER BY 1;
+----
+tick	hits
+00:03:22	1
+00:03:22.000001	1
+00:03:22.1	1

@@ -64,6 +64,7 @@ class DefinitionRecorder final {
   void FoundInTree(uint32_t node, uint32_t rows_of = 0);
   void Mark(uint32_t node, const sdb::catalog::Object& object,
             sdb::catalog::Oid oid);
+  void Label(uint32_t node, const sdb::catalog::Object& type);
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
@@ -85,6 +86,10 @@ class DefinitionRecorder final {
   }
   void InsertColumns(uint32_t node, std::vector<Identifier> columns) {
     _answers[node].insert_columns = std::move(columns);
+  }
+  void ConflictTarget(uint32_t node,
+                      std::vector<std::unique_ptr<ParsedExpression>> columns) {
+    _answers[node].arguments = std::move(columns);
   }
   void MergeColumns(uint32_t node, std::vector<Identifier> columns,
                     std::vector<std::unique_ptr<ParsedExpression>> values);
@@ -158,6 +163,7 @@ class DefinitionRecorder final {
     uint32_t dot_call = 0;
     uint32_t rows_of = 0;
     bool in_tree = false;
+    bool is_label = false;
   };
 
   void Meets(sdb::catalog::Oid oid);

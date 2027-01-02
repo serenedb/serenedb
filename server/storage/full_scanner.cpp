@@ -306,12 +306,12 @@ class FullScanner::Distinct {
   size_t _active = 0;
   bool _has_runs = false;
   bool _has_deleted = false;
+  bool _runs_pay = false;
   uint64_t _blocks_begin = 0;
   uint64_t _blocks_end = 0;
   irs::RunWindow _window;
   uint64_t _resume_at = 0;
   WindowPause _pause;
-  bool _runs_pay = false;
 };
 
 FullScanner::~FullScanner() = default;
@@ -365,19 +365,20 @@ FullScanner::FullScanner(
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.
-    if (!projection.IsExtract() &&
-        _filters.AttachOutputSlot(
-          static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot, projection.output)) {
+    if (projection.IsExtract()
+          ? _filters.AttachField(projection)
+          : _filters.AttachOutputSlot(
+              static_cast<irs::field_id>(projection.column_id),
+              projection.output_slot, projection.output)) {
       continue;
     }
     auto& b = _bound.emplace_back();
     b.reader = column_reader;
     b.output_slot = projection.output_slot;
-    if (projection.IsExtract()) {
-      b.extract = std::make_unique<irs::ExtractBinding>();
-      b.extract->Bind(*column_reader, *_ctx, projection.extract_path,
-                      projection.extract_scan_type, context);
+    if (projection.NeedsBinding(*column_reader)) {
+      b.extract = std::make_unique<irs::ExtractBinding>(
+        *column_reader, *_ctx, projection.extract_path, projection.type,
+        *context, _filters.Shared());
       continue;
     }
     const auto type_id = column_reader->Type().id();
@@ -443,12 +444,20 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
+  if (_filters.Empty()) {
+    _filters.Shared().NextWindow();
+  }
   if (!_selection) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {
       auto& out = output.data[b.output_slot];
       if (b.extract) {
-        b.extract->MaterializeContiguous(start_row, count, out);
+        b.extract->Read(
+          {.anchor = start_row,
+           .sel = *duckdb::FlatVector::IncrementalSelectionVector(),
+           .count = count,
+           .span = count},
+          out, 0, /*entire=*/true);
         continue;
       }
       if (b.is_list_like) {
@@ -471,11 +480,11 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
   for (auto& b : _bound) {
     auto& out = output.data[b.output_slot];
     if (b.extract) {
-      if (survivors == count) {
-        b.extract->MaterializeContiguous(start_row, count, out);
-      } else {
-        b.extract->MaterializeSelected(start_row, *_selection, survivors, out);
-      }
+      b.extract->Read({.anchor = start_row,
+                       .sel = *_selection,
+                       .count = survivors,
+                       .span = count},
+                      out, 0, /*entire=*/true);
       continue;
     }
     if (b.is_list_like) {

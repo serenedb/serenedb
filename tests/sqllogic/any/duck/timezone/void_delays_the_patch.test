@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+SET TimeZone = 'UTC';
+
+foreach calendar hebrew persian indian islamic-civil iso8601
+
+statement ok
+SET Calendar = '${calendar}';
+
+query
+WITH schedule(last_season, first_season) AS (VALUES (2147483647, -2147483648))
+SELECT try(make_timestamptz(last_season, 26, 1, 0, 0, 0, 'UTC')) IS NULL AS next_patch,
+       try(make_timestamptz(first_season, -26, 1, 0, 0, 0, 'UTC')) IS NULL AS beta,
+       make_timestamptz(2024, 1, 1, 0, 0, 0, 'UTC') IS NOT NULL AS released
+FROM schedule;
+----
+next_patch	beta	released
+t	t	t
+
+endloop
+
+foreach calendar chinese dangi
+
+statement ok
+SET Calendar = '${calendar}';
+
+query
+SELECT try(make_timestamptz(2147483647, 1, 1, 0, 0, 0, 'UTC')) IS NULL AS off_season;
+----
+off_season
+t
+
+endloop
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

@@ -398,15 +398,6 @@ void ThrowNoGoogleLogin() {
             "application-default login', or run on Google Cloud"));
 }
 
-void Pause(duckdb::ClientContext& context, absl::Duration duration) {
-  context.InterruptCheck();
-  {
-    const duckdb::TaskScheduler::BlockingScope blocking;
-    std::ignore = context.GetSchedulerAccount()->interrupts.Sleep(duration);
-  }
-  context.InterruptCheck();
-}
-
 void IcebergRest::Connect(RemoteCall& call) {
   _connected.Call([&] {
     const auto& credentials = _settings.credentials;
@@ -520,20 +511,17 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   if (_settings.login == IcebergLogin::SigV4) {
     keys =
       SigningKeysOf(*catalog::ValuesOf(&call.session, *SigningSecret(call)));
-    const auto rest = WithoutScheme(url);
-    const auto host = rest.substr(0, rest.find('/'));
-    const auto signer = SignerOf(_settings, host);
+    const auto parts = irs::url::Split(url);
+    const auto signer = SignerOf(_settings, parts.authority);
     hash = irs::aws::PayloadHash(body);
     const std::string_view payload_hash{hash.data(), hash.size()};
     std::string path;
-    irs::url::AppendEncoded(
-      path, rest.substr(host.size(), rest.find('?') - host.size()),
-      irs::url::kPathBytes);
+    irs::url::AppendEncoded(path, parts.Path(), irs::url::kPathBytes);
     signature =
       irs::aws::Sign(keys,
                      {
                        .method = irs::http::MethodName(request.method),
-                       .host = host,
+                       .host = parts.authority,
                        .path = path,
                        .query = request.query,
                        .headers = headers,

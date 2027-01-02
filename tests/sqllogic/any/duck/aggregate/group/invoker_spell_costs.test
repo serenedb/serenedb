@@ -1,0 +1,22 @@
+query
+WITH spells(spell, mana, discount) AS (
+    VALUES ('Cold Snap', [100, 125], 25), ('Tornado', [75, 100], 0),
+           ('Ghost Walk', [100, NULL], 25), ('Ice Wall', [125, 150], 25)
+)
+SELECT list_transform(mana, lambda cost: cost - discount) AS costs,
+       string_agg(spell, ', ' ORDER BY spell) AS spells
+FROM spells
+GROUP BY costs
+ORDER BY min(spell);
+----
+costs	spells
+{75,100}	Cold Snap, Tornado
+{75,NULL}	Ghost Walk
+{100,125}	Ice Wall
+
+statement error
+SELECT list_transform([100, 125], lambda cost: cost - unnest([0, 25])) AS costs,
+       count(*) AS spells
+GROUP BY costs;
+----
+<REGEX>:.*UNNEST in lambda expressions is not supported.*

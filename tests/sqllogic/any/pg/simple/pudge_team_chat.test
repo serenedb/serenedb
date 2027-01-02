@@ -1,0 +1,21 @@
+query
+SELECT concat_ws(' / ', hero, callout) AS message,
+       length(concat_ws(' / ', hero, callout)) AS chars,
+       upper(concat_ws(' / ', hero, callout)) AS shout
+FROM (VALUES ('Pudge', 'hook?'), ('Riki', NULL), (NULL, 'Yikes')) AS chat(hero, callout)
+ORDER BY message;
+----
+message	chars	shout
+Pudge / hook?	13	PUDGE / HOOK?
+Riki	4	RIKI
+Yikes	5	YIKES
+
+query
+SELECT overlay('Pudge' PLACING '?!' FROM 5 FOR 2147483642) AS ping,
+       overlay('Pudge' PLACING '?!' FROM 2147483645 FOR 1) AS reply;
+----
+ping	reply
+Pudg?!	Pudge?!
+
+statement error integer out of range|out of range for type integer
+SELECT overlay('Pudge' PLACING '?!' FROM '9223372036854775807' FOR 1);

@@ -1,0 +1,28 @@
+# a pattern with many groups returns every one of them, and needs little memory
+query
+SELECT groups, count(*) AS returned, count(g) AS matched, min(g) AS first
+FROM (VALUES ('20000 alternatives', regexp_match('xxaxx', repeat('(a)|', 20000) || '(b)')),
+             ('100000 alternatives', regexp_match('xxaxx', repeat('(a)|', 100000) || '(b)')),
+             ('the last of them', regexp_match('xxbxx', repeat('(a)|', 50000) || '(b)')),
+             ('20000 optional', regexp_match('axx', repeat('(a?)', 20000)))) AS t(groups, result),
+     unnest(result) AS u(g)
+GROUP BY groups
+ORDER BY groups
+----
+groups	returned	matched	first
+100000 alternatives	100001	1	a
+20000 alternatives	20001	1	a
+20000 optional	20000	20000	(empty)
+the last of them	50001	1	b
+
+
+# also where every row has a pattern of its own
+query
+SELECT n, array_length(regexp_match('xxaxx', repeat('(a)|', n) || '(b)'), 1) AS returned,
+       regexp_replace('xxaxx', repeat('(a)|', n) || '(b)', '<\1>') AS replaced
+FROM (VALUES (20000), (100000)) AS t(n)
+ORDER BY n
+----
+n	returned	replaced
+20000	20001	xx<a>xx
+100000	100001	xx<a>xx

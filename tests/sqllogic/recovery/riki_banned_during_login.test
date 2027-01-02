@@ -1,0 +1,38 @@
+statement ok
+CREATE ROLE riki LOGIN PASSWORD 'smoke';
+
+connection captain
+statement ok
+CREATE JOB ban_riki EVERY 1 HOUR SUSPENDED AS $$
+  SET GLOBAL sdb_faults = '-pause_login_before_register:parked';
+  DROP ROLE riki;
+  CREATE ROLE riki LOGIN PASSWORD 'smoke';
+  SET GLOBAL sdb_faults = 'pause_login_before_register:release';
+$$;
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_login_before_register';
+
+connection captain
+statement async ok retry 40 backoff 250ms
+EXECUTE JOB ban_riki;
+
+connection banned user=riki password=smoke
+statement error
+SELECT current_user;
+----
+db error: FATAL: role with OID <slt:ignore> does not exist
+DETAIL: It seems to have just been dropped.
+
+
+wait
+
+connection replacement user=riki password=smoke
+query
+SELECT current_user AS hero;
+----
+hero
+riki
+
+statement ok
+DROP JOB ban_riki;

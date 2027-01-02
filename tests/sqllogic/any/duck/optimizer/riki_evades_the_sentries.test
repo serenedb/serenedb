@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT i % 2 AS ward, {'tick': nullif(i, 0), 'hero': IF(i % 2 = 0, 'Riki', 'Axe')} AS sighting
+    FROM range(132) t(i)
+) TO '${__TEST_DIR__}/sentries.parquet' (FORMAT parquet);
+
+query
+SELECT sighting.hero AS hero, count(*) AS sightings
+FROM (
+    SELECT sighting FROM read_parquet('${__TEST_DIR__}/sentries.parquet')
+    WHERE ward = 1 LIMIT 64 OFFSET 1
+) AS replay
+GROUP BY sighting.hero ORDER BY hero;
+----
+hero	sightings
+Axe	64
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side,statistics_propagation';
+
+query
+SELECT w.ward, s.sighting IS NULL AS hidden
+FROM read_parquet('${__TEST_DIR__}/sentries.parquet') s
+RIGHT JOIN (VALUES ('mid', NULL::BIGINT), ('top', NULL::BIGINT)) w(ward, tick)
+    ON s.sighting.tick = w.tick
+ORDER BY w.ward;
+----
+ward	hidden
+mid	t
+top	t
+
+query
+SELECT w.ward, s.sighting.hero AS hero
+FROM read_parquet('${__TEST_DIR__}/sentries.parquet') s
+RIGHT JOIN (VALUES ('mid', NULL::BIGINT), ('top', NULL::BIGINT)) w(ward, tick)
+    ON s.sighting.tick IS NOT DISTINCT FROM w.tick
+ORDER BY w.ward;
+----
+ward	hero
+mid	Riki
+top	Riki
+
+statement ok
+RESET disabled_optimizers;

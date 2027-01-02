@@ -1,0 +1,26 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+SET threads = 2;
+
+statement ok
+COPY (
+    SELECT kind, refs
+    FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf')
+) TO '${__TEST_DIR__}/treant.parquet' (FORMAT parquet, PRESERVE_ORDER true);
+
+query
+SELECT kind, min(file_row_number) AS first_stop, max(file_row_number) AS last_stop,
+       count(*) AS visits, sum(len(refs)) AS links
+FROM read_parquet('${__TEST_DIR__}/treant.parquet', file_row_number = true)
+GROUP BY kind
+ORDER BY first_stop;
+----
+kind	first_stop	last_stop	visits	links
+node	0	3	4	NULL
+way	4	4	1	3
+relation	5	5	1	2

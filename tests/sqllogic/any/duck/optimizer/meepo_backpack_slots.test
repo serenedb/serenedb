@@ -1,0 +1,28 @@
+statement ok
+CREATE VIEW backpacks AS
+SELECT id, row(row(item, price), hero, 'Dire') AS stash
+FROM (VALUES (1, 'boots', 500, 'Meepo'), (2, 'blink', 2250, 'Pudge'),
+             (3, 'dust', 80, 'Riki'), (4, NULL, 0, 'Chinchopa')) t(id, item, price, hero);
+
+query
+SELECT id, stash[1][1] AS loot, stash[1][2] AS spent, stash[2] AS buyer
+FROM (SELECT id, stash FROM backpacks ORDER BY id DESC LIMIT 3) pick
+WHERE stash[1][2] < 1000 ORDER BY id;
+----
+id	loot	spent	buyer
+3	dust	80	Riki
+4	NULL	0	Chinchopa
+
+query
+SELECT draft[1][2] AS price, draft[1][2] + 50 AS delivery
+FROM (SELECT DISTINCT ON (id) id, stash AS draft FROM backpacks ORDER BY id) q
+ORDER BY price;
+----
+price	delivery
+0	50
+80	130
+500	550
+2250	2300
+
+statement ok
+DROP VIEW backpacks;

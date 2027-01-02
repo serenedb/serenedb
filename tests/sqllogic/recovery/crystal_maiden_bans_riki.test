@@ -1,0 +1,115 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1::BIGINT, 'Pudge'), (2, 'Riki'), (3, 'Rubick'), (4, NULL), (5, 'Puck')
+) t(id, kind)) TO '${__TEST_DIR__}/draft.parquet' (FIELD_IDS {id: 1, kind: 2});
+
+statement ok
+COPY (
+    SELECT encode(json_object('/v1/namespaces/db/tables/events/plan', json_object(
+        'status', 'completed', 'file-scan-tasks', json_array(json_object(
+          'data-file', json_object('content', 'data', 'file-path', filename, 'file-format', 'parquet',
+           'spec-id', 0, 'partition', json_array(), 'record-count', 5, 'file-size-in-bytes', size)
+        ))
+    ))::VARCHAR) FROM read_blob('${__TEST_DIR__}/draft.parquet')
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS ice (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+SET disabled_optimizers = 'join_order,statistics_propagation,partitioned_execution';
+
+statement ok
+CREATE TABLE calls (spell text, body JSON);
+
+statement ok
+PREPARE scout AS INSERT INTO calls SELECT $1, content::JSON FROM read_text('${__TEST_DIR__}/request.json');
+
+query
+SELECT sum(id) AS slots FROM ice.db.events WHERE kind = 'Pudge' OR kind IS DISTINCT FROM 'Riki';
+----
+slots
+13
+
+statement ok
+EXECUTE scout('dust');
+
+query
+SELECT sum(id) AS slots FROM ice.db.events WHERE kind > 'P' AND lower(kind) = 'pudge';
+----
+slots
+1
+
+statement ok
+EXECUTE scout('hook');
+
+query
+SELECT sum(id) AS slots FROM ice.db.events WHERE kind = 'Puck' OR lower(kind) = 'rubick';
+----
+slots
+8
+
+statement ok
+EXECUTE scout('smoke');
+
+query
+SELECT sum(id) AS slots FROM ice.db.events WHERE kind IN ('Puck', NULL, 'Riki');
+----
+slots
+7
+
+statement ok
+EXECUTE scout('blink');
+
+query
+SELECT sum(id) AS slots FROM ice.db.events WHERE id > 1 AND kind IS DISTINCT FROM 'Riki';
+----
+slots
+12
+
+statement ok
+EXECUTE scout('frost');
+
+query
+SELECT sum(id) AS slots FROM ice.db.events WHERE kind IS NOT DISTINCT FROM 'Pudge';
+----
+slots
+1
+
+statement ok
+EXECUTE scout('stolen');
+
+query
+SELECT spell, body -> 'filter' ->> 'type' AS op, body -> 'filter' ->> 'term' AS field,
+       body -> 'filter' ->> 'value' AS operand
+FROM calls ORDER BY spell;
+----
+spell	op	field	operand
+blink	NULL	NULL	NULL
+dust	NULL	NULL	NULL
+frost	gt	id	1
+hook	gt	kind	P
+smoke	NULL	NULL	NULL
+stolen	NULL	NULL	NULL
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DETACH ice;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

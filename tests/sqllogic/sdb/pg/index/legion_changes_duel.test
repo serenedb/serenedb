@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE duelists(id integer PRIMARY KEY, hero text);
+
+statement count 2
+INSERT INTO duelists VALUES (1, 'Legion Commander'), (2, 'Axe');
+
+statement ok
+CREATE VIEW duel AS SELECT id, hero FROM duelists WHERE id = 1;
+
+statement ok
+CREATE TEMP VIEW predictions AS SELECT id, hero FROM duel;
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE INDEX predicted_winner ON predictions USING inverted(id) INCLUDE(id, hero)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+statement ok
+CREATE INDEX winner ON duel USING inverted(id) INCLUDE(id, hero)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+connection axe
+statement ok
+CREATE OR REPLACE VIEW duel AS SELECT id, hero FROM duelists WHERE id = 2;
+
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "duel"
+
+
+query
+SELECT to_regclass('predicted_winner') IS NULL AS prediction_gone,
+       to_regclass('winner') IS NULL AS winner_gone;
+----
+prediction_gone	winner_gone
+t	t
+
+statement ok
+CREATE INDEX winner ON duel USING inverted(id) INCLUDE(id, hero)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+query
+SELECT hero FROM winner WHERE id > 0;
+----
+hero
+Axe

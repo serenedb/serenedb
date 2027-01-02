@@ -115,8 +115,15 @@ SELECT '101'::BIT << 0
 ----
 101
 
+onlyif duckdb
 statement error Cannot left-shift by negative number -2
 SELECT '010101'::BIT << -2
+
+skipif duckdb
+query
+SELECT '010101'::BIT << -2
+----
+000101
 
 query rowsort
 SELECT b << 3 FROM bits

@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE kill_feed(id INT, message TEXT);
+
+statement count 6
+INSERT INTO kill_feed VALUES
+    (1, NULL), (2, ''), (3, '米波'), (4, '影魔大招'), (5, '屠夫🪝米波'),
+    (6, repeat('米波', 170) || '被🪝屠夫击杀');
+
+onlyif serenedb
+statement ok
+CREATE VIEW fragments AS
+SELECT id, generate_ngrams(message, 3, 5) AS grams FROM kill_feed;
+
+onlyif postgres
+statement ok
+CREATE VIEW fragments AS
+SELECT id, CASE WHEN message IS NOT NULL THEN ARRAY(
+    SELECT substr(message, pos, width)
+    FROM generate_series(1, length(message) - 2) AS starts(pos)
+    CROSS JOIN generate_series(3, 5) AS sizes(width)
+    WHERE pos + width - 1 <= length(message)
+    ORDER BY pos, width
+) END AS grams
+FROM kill_feed;
+
+query
+SELECT id, grams FROM fragments WHERE id < 6 ORDER BY id;
+----
+id	grams
+1	NULL
+2	{}
+3	{}
+4	{影魔大,影魔大招,魔大招}
+5	{屠夫🪝,屠夫🪝米,屠夫🪝米波,夫🪝米,夫🪝米波,🪝米波}
+
+query
+SELECT cardinality(grams) AS total, grams[1024] AS short_call, grams[1025] AS longer_call,
+       grams[1026] AS full_call, grams[cardinality(grams)] AS last_call
+FROM fragments WHERE id = 6;
+----
+total	short_call	longer_call	full_call	last_call
+1029	🪝屠夫	🪝屠夫击	🪝屠夫击杀	夫击杀

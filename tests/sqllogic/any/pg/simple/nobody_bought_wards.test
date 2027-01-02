@@ -1,0 +1,16 @@
+query
+SELECT slot, hero, ward, spare, lane
+FROM (
+    (VALUES (1, 'Pudge'), (2, 'Riki'), (3, 'Chinchopa')) AS picks(slot, hero)
+    LEFT JOIN (VALUES ('Pudge', 'Sentry'), ('Riki', NULL)) AS bags(owner, ward)
+        ON picks.hero = bags.owner
+    LEFT JOIN (VALUES ('Observer')) AS stash(spare) ON num_nonnulls(bags) = 0
+)
+NATURAL FULL JOIN (VALUES (1, 'offlane'), (3, 'mid'), (4, 'jungle')) AS lanes(slot, lane)
+ORDER BY slot;
+----
+slot	hero	ward	spare	lane
+1	Pudge	Sentry	NULL	offlane
+2	Riki	NULL	NULL	NULL
+3	Chinchopa	NULL	Observer	mid
+4	NULL	NULL	NULL	jungle

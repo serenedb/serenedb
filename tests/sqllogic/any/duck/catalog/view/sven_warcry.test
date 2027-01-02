@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE squad (hero TEXT, stats STRUCT(faction TEXT, armor INT));
+
+statement ok
+CREATE MACRO allies(team) AS TABLE
+SELECT hero.upper() AS ally, stats.armor AS armor FROM squad WHERE stats.faction = team;
+
+statement ok
+CREATE VIEW warcry AS SELECT ally, armor + 8 AS boosted FROM allies('Radiant');
+
+statement count 3
+INSERT INTO squad VALUES
+    ('Sven', {faction: 'Radiant', armor: 6}),
+    ('Crystal Maiden', {faction: 'Radiant', armor: 2}),
+    ('Axe', {faction: 'Dire', armor: 4});
+
+query
+SELECT * FROM warcry ORDER BY ally;
+----
+ally	boosted
+CRYSTAL MAIDEN	10
+SVEN	14
+
+statement ok
+DROP VIEW warcry;
+
+statement ok
+DROP MACRO TABLE allies;
+
+statement ok
+DROP TABLE squad;

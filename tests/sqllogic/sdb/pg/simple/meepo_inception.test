@@ -1,0 +1,20 @@
+control substitution on
+
+foreach levels 63 64
+
+statement count 1
+COPY (FROM query('SELECT ' || repeat('[', ${levels}) || '322' || repeat(']', ${levels}) || ' AS meepo'))
+TO '${__TEST_DIR__}/meepo_${levels}.arrows' (FORMAT arrows);
+
+endloop
+
+query
+SELECT len(meepo) AS clones FROM read_arrow('${__TEST_DIR__}/meepo_63.arrows');
+----
+clones
+1
+
+statement error
+SELECT meepo FROM read_arrow('${__TEST_DIR__}/meepo_64.arrows');
+----
+db error: ERROR: Arrow IPC: fields are nested too deeply

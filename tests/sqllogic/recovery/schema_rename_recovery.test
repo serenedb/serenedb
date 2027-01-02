@@ -91,7 +91,7 @@ INSERT INTO srr_b.t (v) VALUES (4);
 
 connection after_wal_replay
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids, max(id) > 3 AS above FROM srr_b.t;
+SELECT count(*) AS n, count(DISTINCT -id) AS ids, max(id) > 3 AS above FROM srr_b.t;
 ----
 n	ids	above
 4	4	t

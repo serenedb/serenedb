@@ -26,6 +26,7 @@
 
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/index/iterators.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -33,9 +34,7 @@
 namespace irs {
 
 struct ScatterScratch {
-  static constexpr size_t kBlockShift = 16;
-  static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
-  static constexpr size_t kBlockMask = kBlockValues - 1;
+  static constexpr size_t kBlockValues = PostingRows::kBlockMask + 1;
 
   struct Occurrence {
     uint64_t doc_pos;

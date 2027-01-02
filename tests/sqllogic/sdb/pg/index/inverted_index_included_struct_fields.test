@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+CREATE TABLE heroes (id INT PRIMARY KEY, name TEXT, tips STRUCT("Hook" INT, "HOOK" INT, n TEXT, "N" TEXT, sub STRUCT(x INT, "X" TEXT, doc VARIANT), "SUB" INT));
+
+statement ok
+CREATE INDEX heroes_idx ON heroes USING inverted(id) INCLUDE (name, tips);
+
+statement ok
+INSERT INTO heroes VALUES
+	(1, 'Pudge', ROW(322, 1, 'a', 'A', ROW(10, 'ten', {'k': 1, 'K': 2}::VARIANT), 5)),
+	(2, 'Chinchopa', ROW(17, 2, 'b', 'B', ROW(20, 'twenty', {'k': 3, 'K': 4}::VARIANT), 6)),
+	(3, 'Riki', ROW(NULL, 3, NULL, 'C', NULL, 7)),
+	(4, 'Techies', NULL);
+
+foreach stored memory disk
+
+foreach relation heroes heroes_idx
+
+query
+SELECT name, tips."Hook" AS paid, tips."HOOK" AS missed, tips.n, tips."N" AS upper_n, tips.sub.x, tips.sub."X" AS upper_x, tips."SUB" AS upper_sub, tips.sub.doc['k']::INT AS k, tips.sub.doc['K']::INT AS upper_k
+FROM ${relation} ORDER BY name;
+----
+name	paid	missed	n	upper_n	x	upper_x	upper_sub	k	upper_k
+Chinchopa	17	2	b	B	20	twenty	6	3	4
+Pudge	322	1	a	A	10	ten	5	1	2
+Riki	NULL	3	NULL	C	NULL	NULL	7	NULL	NULL
+Techies	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT tips."HOOK" AS missed FROM ${relation} WHERE tips."N" = 'B';
+----
+missed
+2
+
+query
+SELECT count(*) AS n FROM ${relation} WHERE tips."HOOK" < 3 AND tips.sub."X" > 'th';
+----
+n
+1
+
+endloop
+
+statement ok
+VACUUM (FLUSH_TABLE) heroes;
+
+endloop
+
+query
+EXPLAIN (FORMAT compact) SELECT tips."HOOK", tips.sub."X" FROM heroes_idx WHERE tips."N" = 'B';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: heroes_idx; Lookup: search; Projections: tips.HOOK, tips.sub.X; Column Filter: (tips.N = 'B')

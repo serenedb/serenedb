@@ -1,0 +1,108 @@
+statement ok
+CREATE TABLE radiant (hero TEXT, lane INT, arrived INT, departed INT, kills INT, assists INT);
+
+statement count 4
+INSERT INTO radiant VALUES
+    ('Axe', 1, 1, 5, 8, 4), ('Legion Commander', 2, 5, 8, 8, 2),
+    ('Pudge', 1, 5, 7, 9, 4), ('Riki', 3, 5, 8, 9, 3);
+
+statement ok
+CREATE TABLE dire (hero TEXT, lane INT, arrived INT, departed INT, kills INT, assists INT);
+
+statement count 3
+INSERT INTO dire VALUES
+    ('Lina', 1, 3, 5, 9, 3), ('Rubick', 2, 6, 9, 10, 0), ('Tusk', 2, 2, 5, 9, 3);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement ok
+SET SESSION nested_loop_join_threshold = 0;
+
+query
+SELECT replay.bonus, duel.hero, duel.ahead
+FROM (VALUES (0), (1)) AS replay(bonus)
+CROSS JOIN LATERAL (
+    SELECT hero, (kills + replay.bonus, assists) > ANY (SELECT kills, assists FROM dire) AS ahead
+    FROM radiant
+) AS duel
+ORDER BY replay.bonus, duel.hero;
+----
+bonus	hero	ahead
+0	Axe	f
+0	Legion Commander	f
+0	Pudge	t
+0	Riki	f
+1	Axe	t
+1	Legion Commander	f
+1	Pudge	t
+1	Riki	t
+
+onlyif serenedb
+statement ok
+SET SESSION nested_loop_join_threshold = 100;
+
+onlyif serenedb
+statement ok
+SET SESSION prefer_range_joins = true;
+
+query
+SELECT replay.tick, duel.hero, duel.enemy
+FROM (VALUES (1), (5)) AS replay(tick)
+CROSS JOIN LATERAL (
+    SELECT r.hero, d.hero AS enemy
+    FROM (SELECT * FROM radiant WHERE arrived <= replay.tick) r
+    FULL JOIN dire d ON r.lane = d.lane AND r.arrived < d.departed AND r.departed > d.arrived
+) AS duel
+ORDER BY replay.tick, duel.hero NULLS LAST, duel.enemy;
+----
+tick	hero	enemy
+1	Axe	Lina
+1	NULL	Rubick
+1	NULL	Tusk
+5	Axe	Lina
+5	Legion Commander	Rubick
+5	Pudge	NULL
+5	Riki	NULL
+5	NULL	Tusk
+
+query
+SELECT replay.tick, duel.hero, duel.enemy, duel.stun
+FROM (VALUES (3), (NULL)) AS replay(tick)
+CROSS JOIN LATERAL (
+    SELECT r.hero, d.hero AS enemy, effect.stun
+    FROM radiant r FULL JOIN (
+        (SELECT * FROM dire WHERE arrived <= replay.tick) d
+        CROSS JOIN (VALUES ('None', 0), ('Time Lock', 1)) AS effect(stun, duration)
+    ) ON r.lane = d.lane AND r.arrived < d.departed + effect.duration AND r.departed > d.arrived
+) AS duel
+ORDER BY replay.tick NULLS LAST, duel.hero NULLS LAST, duel.enemy, duel.stun;
+----
+tick	hero	enemy	stun
+3	Axe	Lina	None
+3	Axe	Lina	Time Lock
+3	Legion Commander	Tusk	Time Lock
+3	Pudge	Lina	Time Lock
+3	Riki	NULL	NULL
+3	NULL	Tusk	None
+NULL	Axe	NULL	NULL
+NULL	Legion Commander	NULL	NULL
+NULL	Pudge	NULL	NULL
+NULL	Riki	NULL	NULL
+
+onlyif serenedb
+statement ok
+RESET prefer_range_joins;
+
+onlyif serenedb
+statement ok
+RESET nested_loop_join_threshold;
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = true;
+
+statement ok
+DROP TABLE radiant, dire;

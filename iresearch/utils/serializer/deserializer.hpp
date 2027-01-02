@@ -46,6 +46,7 @@ namespace duckdb {
 using RenumberType = absl::FunctionRef<sdb::catalog::Oid(sdb::catalog::Oid)>;
 //! The type that was written as its oid only
 using FindType = absl::FunctionRef<LogicalType(sdb::catalog::Oid)>;
+using UpdateEnum = absl::FunctionRef<LogicalType(const LogicalType&)>;
 
 class Deserializer {
  protected:
@@ -535,6 +536,8 @@ class Deserializer {
       return renumber_types;
     } else if constexpr (std::is_same_v<Kind, FindType>) {
       return find_types;
+    } else if constexpr (std::is_same_v<Kind, UpdateEnum>) {
+      return update_enums;
     } else {
       static_assert(std::is_same_v<Kind, ExpressionType>);
       return expression_types;
@@ -545,6 +548,7 @@ class Deserializer {
   std::vector<std::reference_wrapper<const LogicalType>> types;
   std::vector<RenumberType> renumber_types;
   std::vector<FindType> find_types;
+  std::vector<UpdateEnum> update_enums;
   std::vector<ExpressionType> expression_types;
   std::vector<Outside> outside;
 };

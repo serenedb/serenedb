@@ -1,0 +1,20 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+query
+WITH forecast(hero, bulletin) AS (
+    VALUES ('Chinchopa', E'---\r\nlane: mid\r\n---\r\n\r\n**pord weather** & fog'),
+           ('Pudge', E'---\r\nhooks: 0\r\n---\r\n'),
+           ('Riki', ''),
+           ('Silencer', NULL)
+)
+SELECT hero, length(md_to_html(bulletin)) AS bytes,
+       rtrim(md_to_html(bulletin), chr(10)) AS headline
+FROM forecast ORDER BY hero;
+----
+hero	bytes	headline
+Chinchopa	47	<p><strong>pord weather</strong> &amp; fog</p>
+Pudge	0	(empty)
+Riki	0	(empty)
+Silencer	NULL	NULL

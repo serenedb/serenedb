@@ -239,7 +239,7 @@ static std::vector<LogicalType> GroupRankTypes(
   for (const auto column : columns) {
     types.push_back(
       column < group_count
-        ? radix_ht.group_types[column]
+        ? radix_ht.op.group_types[column]
         : radix_ht.op.aggregate_return_types[column - group_count]);
   }
   return types;
@@ -384,9 +384,8 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
     return irs::CpuGroups::OfProcess().ShareCores(number_of_threads);
   }
   idx_t SureCacheBytes() const {
-    const auto bytes =
-      irs::CpuGroups::OfProcess().LeastCacheBytesPerThread(number_of_threads);
-    return LossyNumericCast<idx_t>(static_cast<double>(bytes) / tables_of_row);
+    return irs::CpuGroups::OfProcess().LeastCacheBytesPerThread(
+      number_of_threads);
   }
   bool GrowingPays(double table_bytes, double row_bytes,
                    double saved_part) const;
@@ -411,7 +410,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   ClientContext& context;
   //! Temporary memory state for managing this hash table's memory usage
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
-  std::atomic<idx_t> minimum_reservation;
+  idx_t minimum_reservation;
 
   idx_t number_of_threads;
   idx_t partition_threads;
@@ -432,7 +431,6 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   const RadixPartitionedHashTable& radix_ht;
   const double input_rows;
   const double likely_rows;
-  const double tables_of_row;
   //! The spill metadata of the aggregate layout, set if the states can spill
   std::unique_ptr<AggregateStateSpillPlan> spill_plan;
   //! Config for partitioning
@@ -505,23 +503,20 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     radix_ht(radix_ht_p),
     input_rows(static_cast<double>(input.rows)),
     likely_rows(input.LikelyRows()),
-    tables_of_row(static_cast<double>(input.tables)),
     spill_plan(
       AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout())),
     config(*this),
     finalize_done(0) {
   spill_phase = SpillPhase::NATIVE_ALLOWED;
   stored_allocators.reserve(number_of_threads);
-  if (radix_ht.grouping_set.size() == radix_ht.op.GroupCount()) {
-    const auto& group_limit = radix_ht.op.group_limit;
-    CreateFirstGroups();
-    rank = GroupRank::TryCreate(radix_ht);
-    if (group_limit.LeadsByGroup(radix_ht.op.GroupCount())) {
-      group_bound = std::make_shared<irs::GroupBound>(
-        BufferAllocator::Get(context), radix_ht.group_types, group_limit);
-    }
-    pruning = TryCreatePruning(radix_ht, rank.get());
+  const auto& group_limit = radix_ht.op.group_limit;
+  CreateFirstGroups();
+  rank = GroupRank::TryCreate(radix_ht);
+  if (group_limit.LeadsByGroup(radix_ht.op.GroupCount())) {
+    group_bound = std::make_shared<irs::GroupBound>(
+      BufferAllocator::Get(context), radix_ht.op.group_types, group_limit);
   }
+  pruning = TryCreatePruning(radix_ht, rank.get());
   lookups_may_rest = !pruning && !radix_ht.op.group_limit.limit.IsValid() &&
                      StoresSmallRows(radix_ht);
   StartLimit();
@@ -699,13 +694,6 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   const absl::MutexLock guard{sink.lock};
   const bool grows = may_grow();
   if (grows) {
-    if (external) {
-      const auto partition_multiplier =
-        RadixPartitioning::NumberOfPartitions(radix_bits_p) /
-        RadixPartitioning::NumberOfPartitions(sink_radix_bits);
-      sink.minimum_reservation =
-        sink.minimum_reservation * partition_multiplier;
-    }
     sink_radix_bits = radix_bits_p;
   }
   if (external && (grows || sink_radix_bits != 0)) {
@@ -884,13 +872,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
 
 RadixHTLocalSinkState::RadixHTLocalSinkState(
   ClientContext&, const RadixPartitionedHashTable& radix_ht) {
-  // If there are no groups we create a fake group so everything has the same
-  // group
-  group_chunk.InitializeEmpty(radix_ht.group_types);
-  if (radix_ht.grouping_set.empty()) {
-    group_chunk.data[0].Reference(Value::TINYINT(42),
-                                  count_t(STANDARD_VECTOR_SIZE));
-  }
+  group_chunk.InitializeEmpty(radix_ht.op.group_types);
 }
 
 RadixHTLocalSinkState::~RadixHTLocalSinkState() { DestroyData(); }
@@ -941,10 +923,6 @@ void RadixHTLocalSinkState::AbandonTable() {
 void RadixHTLocalSinkState::ResetForReuse(
   const RadixPartitionedHashTable& radix_ht, RadixHTGlobalSinkState& gstate) {
   group_chunk.Reset();
-  if (radix_ht.grouping_set.empty()) {
-    group_chunk.data[0].Reference(Value::TINYINT(42),
-                                  count_t(STANDARD_VECTOR_SIZE));
-  }
   DestroyData();
   abandoned_exported_data.clear();
   found_groups.reset();
@@ -1297,7 +1275,7 @@ bool RadixHTGlobalSinkState::GrowingPays(const double table_bytes,
   static constexpr idx_t TABLES_PER_SHARE = 4;
   const auto share = static_cast<double>(
     irs::CpuGroups::OfProcess().CacheBytesPerThread(number_of_threads));
-  const auto cached_bytes = std::min(MOST_CACHED_BYTES, share) / tables_of_row;
+  const auto cached_bytes = std::min(MOST_CACHED_BYTES, share);
   const auto misses_per_row = radix_ht.GetLayout().AllConstant() ? 1 : 3;
   const auto missed_part = 1 - std::min(1., cached_bytes / table_bytes);
   const auto misses_per_narrow_row = HasFewThreads()       ? 0.35
@@ -1738,11 +1716,24 @@ static bool FullTablesAreSmall(ClientContext& context,
   return TABLES_PER_SHARE * full_table <= share;
 }
 
+static void ReportHeldBytes(RadixHTGlobalSinkState& gstate,
+                            RadixHTLocalSinkState& lstate, const idx_t bytes) {
+  gstate.held_bytes.fetch_add(bytes - std::exchange(lstate.held_bytes, bytes),
+                              std::memory_order_relaxed);
+}
+
 static bool MustLeaveMemory(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate) {
   static constexpr idx_t CHECKS_PER_DOUBLING = 8;
-  const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
+  static constexpr idx_t REPORTS_PER_SHARE = 16;
+  const auto& ht = *lstate.ht;
+  const auto bytes = ht.GetPartitionedData().SizeInBytes();
+  const auto held = bytes + ht.Capacity() * sizeof(ht_entry_t) +
+                    ht.GetAggregateAllocator()->AllocationSize();
+  if (held > lstate.held_bytes + gstate.GetThreadLimit() / REPORTS_PER_SHARE) {
+    ReportHeldBytes(gstate, lstate, held);
+  }
   const auto added =
     bytes - std::min(bytes, std::exchange(lstate.last_bytes, bytes));
   if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
@@ -1807,9 +1798,7 @@ static void KeepWithinLimit(ClientContext& context,
     ht.GetAggregateAllocator()->AllocationSize();
   const auto total_size =
     aggregate_allocator_size + TableSize(gstate, ht, rows_to_come);
-  gstate.held_bytes.fetch_add(
-    total_size - std::exchange(lstate.held_bytes, total_size),
-    std::memory_order_relaxed);
+  ReportHeldBytes(gstate, lstate, total_size);
   if (!gstate.IsOverLimit(total_size)) {
     return;
   }
@@ -2021,11 +2010,13 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     !gstate.external && radix_bits_before == ht.GetRadixBits();
 
   if (!has_all_rows && ht.Count() != 0) {
-    // The rows are elsewhere, but we didn't clear the pointer table / reset the
-    // count because this table grows
-    lstate.AbandonTable();
-    if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
-      ht.Resize(lstate.local_sink_capacity);
+    if (gstate.config.GrowsTables() && !gstate.external) {
+      ht.Resize(ht.Capacity());
+    } else {
+      lstate.AbandonTable();
+      if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
+        ht.Resize(lstate.local_sink_capacity);
+      }
     }
   }
   if (grows && ht.Capacity() != lstate.local_sink_capacity) {
@@ -2670,7 +2661,7 @@ RadixHTLocalSourceState::RadixHTLocalSourceState(
     kept_row_locations(LogicalType::POINTER) {
   scan_chunk.Initialize(BufferAllocator::Get(context.client),
                         radix_ht.ScanChunkTypes());
-  alive_cast_vectors.resize(radix_ht.group_types.size());
+  alive_cast_vectors.resize(radix_ht.op.group_types.size());
   ResetForReuse();
 }
 
@@ -3317,43 +3308,6 @@ SourceResultType RadixPartitionedHashTable::GetData(
   }
 
   if (sink.count_before_combining == 0) {
-    if (grouping_set.empty()) {
-      // Special case hack to sort out aggregating from empty intermediates for
-      // aggregations without groups
-      D_ASSERT(chunk.ColumnCount() == null_groups.size() +
-                                        op.aggregates.size() +
-                                        op.grouping_functions.size());
-      // For each column in the aggregates, set to initial state
-      chunk.SetChildCardinality(1);
-      for (auto null_group : null_groups) {
-        ConstantVector::SetNull(chunk.data[null_group], count_t(1));
-      }
-      ArenaAllocator allocator(BufferAllocator::Get(context.client));
-      for (idx_t i = 0; i < op.aggregates.size(); i++) {
-        D_ASSERT(op.aggregates[i]->GetExpressionClass() ==
-                 ExpressionClass::BOUND_AGGREGATE);
-        auto& aggr = downCast<BoundAggregateExpression>(*op.aggregates[i]);
-        const auto state_size =
-          aggr.Function().GetStateSize(aggr.BindInfo().get());
-        auto aggr_state = std::make_unique_for_overwrite<data_t[]>(state_size);
-        Vector state_vector(LogicalType::POINTER, 1);
-        SetStateAddresses(state_vector, aggr_state.get(), state_size, 1);
-        const AggregateStates states(aggr.Function(), aggr.BindInfo().get(),
-                                     state_vector, 1, allocator);
-
-        AggregateFinalizeInputData aggr_input_data(aggr, allocator);
-        auto& agg_result = chunk.data[null_groups.size() + i];
-        aggr.Function().GetStateFinalizeCallback()(
-          state_vector, aggr_input_data, agg_result, 1, 0);
-        FlatVector::SetSize(agg_result, count_t(1));
-      }
-      // Place the grouping values (all the groups of the grouping_set condensed
-      // into a single value) Behind the null groups + aggregates
-      for (idx_t i = 0; i < op.grouping_functions.size(); i++) {
-        chunk.data[null_groups.size() + op.aggregates.size() + i].Reference(
-          grouping_values[i], count_t(1));
-      }
-    }
     gstate.finished = true;
     return SourceResultType::FINISHED;
   }

@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE spellbook (damage int, decoy int);
+
+statement count 1
+INSERT INTO spellbook VALUES (90, 1);
+
+statement ok
+CREATE MACRO manta(spell) AS TABLE
+  SELECT spell AS hit
+  FROM (SELECT damage AS "Hook", decoy AS copy, decoy AS copy FROM spellbook) AS illusions
+  CROSS JOIN (SELECT 2 AS "Amp") AS rune;
+
+query
+SELECT hit FROM manta(hook * amp);
+----
+hit
+180
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE spellbook ADD COLUMN hook int DEFAULT 404;
+
+query
+SELECT hit FROM manta(illusions.hook + rune.amp);
+----
+hit
+92
+
+statement ok
+ROLLBACK;
+
+query
+SELECT hit FROM manta("Hook" - "Amp");
+----
+hit
+88
+
+statement ok
+DROP MACRO TABLE manta;
+
+statement ok
+DROP TABLE spellbook;

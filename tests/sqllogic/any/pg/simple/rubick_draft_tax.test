@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE stolen_spells (slot INTEGER, spell TEXT);
+
+statement count 5
+INSERT INTO stolen_spells VALUES (1, 'Hook'), (2, 'Rot'), (3, 'Fissure'), (4, 'Toss'), (5, 'Doom');
+
+statement ok
+CREATE SEQUENCE spell_tax;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL) SELECT spell FROM stolen_spells ORDER BY slot
+LIMIT ((SELECT min(slot) FROM stolen_spells) + nextval('spell_tax'));
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL LIMIT requires an independent, single-row scalar input
+
+
+query
+SELECT spell FROM stolen_spells ORDER BY slot
+LIMIT (SELECT min(slot) + nextval('spell_tax') FROM stolen_spells);
+----
+spell
+Hook
+Rot
+
+query
+SELECT currval('spell_tax') AS charges;
+----
+charges
+1
+
+onlyif serenedb
+statement ok
+EXPLAIN (SQL) SELECT spell FROM stolen_spells ORDER BY slot
+LIMIT ((SELECT max(slot) FROM stolen_spells) - (SELECT min(slot) FROM stolen_spells))
+OFFSET (SELECT count(*) FROM stolen_spells WHERE spell = 'Hook');
+
+query
+SELECT spell FROM stolen_spells ORDER BY slot
+LIMIT ((SELECT max(slot) FROM stolen_spells) - (SELECT min(slot) FROM stolen_spells))
+OFFSET (SELECT count(*) FROM stolen_spells WHERE spell = 'Hook');
+----
+spell
+Rot
+Fissure
+Toss
+Doom
+
+statement ok
+DROP TABLE stolen_spells;
+
+statement ok
+DROP SEQUENCE spell_tax;

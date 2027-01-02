@@ -1,0 +1,16 @@
+query
+WITH hooks(tick, damage, target) AS (
+    VALUES (1, 150, 'Roshan'), (2, 0, 'Rune'), (3, 322, 'Roshan'), (4, NULL, 'Riki')
+)
+SELECT tick,
+       len(lttb(tick::DOUBLE, damage::DOUBLE, 3) FILTER (WHERE target = 'Pudge') OVER hit) AS self_hooks,
+       len(lttb(tick::DOUBLE, damage::DOUBLE, 3) FILTER (WHERE target = 'Roshan') OVER hit) AS hits
+FROM hooks
+WINDOW hit AS (ORDER BY tick ROWS BETWEEN CURRENT ROW AND CURRENT ROW)
+ORDER BY tick;
+----
+tick	self_hooks	hits
+1	NULL	1
+2	NULL	NULL
+3	NULL	1
+4	NULL	NULL

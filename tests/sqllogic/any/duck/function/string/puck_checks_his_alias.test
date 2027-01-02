@@ -1,0 +1,9 @@
+query
+WITH names(nickname) AS (VALUES ('Puck'), ('Puck!'), ('Pugna'), (NULL))
+SELECT count(DISTINCT jaro_similarity(nickname, 'Puck') > 0.9) AS above,
+       count(DISTINCT jaro_similarity(nickname, 'Puck') = 0.9) AS exact,
+       count(DISTINCT jaro_similarity(nickname, 'Puck')::DECIMAL(21, 1) = 0.9) AS rounded
+FROM names;
+----
+above	exact	rounded
+2	1	2

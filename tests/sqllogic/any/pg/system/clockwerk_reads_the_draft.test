@@ -1,0 +1,19 @@
+query
+WITH draft(slot, kind, modifier) AS (VALUES
+    ('captain', 'bpchar'::regtype, 12),
+    ('bans', 'varbit'::regtype, 10),
+    ('check_in', 'timetz'::regtype, 2),
+    ('pick_time', 'interval'::regtype, 470286339)
+)
+SELECT slot,
+       information_schema._pg_char_max_length(kind, modifier) AS max_length,
+       information_schema._pg_char_octet_length(kind, modifier) AS max_bytes,
+       information_schema._pg_datetime_precision(kind, modifier) AS digits,
+       information_schema._pg_interval_type(kind, modifier) AS units
+FROM draft ORDER BY slot;
+----
+slot	max_length	max_bytes	digits	units
+bans	10	NULL	NULL	NULL
+captain	8	32	NULL	NULL
+check_in	NULL	NULL	2	NULL
+pick_time	NULL	NULL	3	DAY TO SECOND(3)

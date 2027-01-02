@@ -37,6 +37,46 @@ char* Copy(std::string_view text, char* out) noexcept {
 
 }  // namespace
 
+Parts Split(std::string_view url) noexcept {
+  Parts parts;
+  if (const auto slash = url.find_first_of("/?");
+      slash != std::string_view::npos && slash > 1 && url[slash - 1] == ':' &&
+      url.substr(slash).starts_with("//")) {
+    parts.scheme = url.substr(0, slash - 1);
+    url.remove_prefix(slash + 2);
+  }
+  const auto end = std::min(url.find_first_of("/?"), url.size());
+  parts.authority = url.substr(0, end);
+  parts.target = url.substr(end);
+  if (const auto at = parts.authority.rfind('@');
+      at != std::string_view::npos) {
+    parts.user_info = parts.authority.substr(0, at);
+    parts.authority.remove_prefix(at + 1);
+  }
+  return parts;
+}
+
+std::optional<Host> SplitHost(std::string_view authority) noexcept {
+  Host host{.name = authority};
+  auto colon = authority.rfind(':');
+  if (authority.starts_with('[')) {
+    const auto close = authority.find(']');
+    if (close == std::string_view::npos ||
+        (close + 1 < authority.size() && authority[close + 1] != ':')) {
+      return std::nullopt;
+    }
+    host.name = authority.substr(1, close - 1);
+    host.bracketed = true;
+    colon = close + 1 < authority.size() ? close + 1 : std::string_view::npos;
+  } else {
+    host.name = authority.substr(0, colon);
+  }
+  if (colon != std::string_view::npos) {
+    host.port = authority.substr(colon + 1);
+  }
+  return host;
+}
+
 size_t EncodedSize(std::string_view text, const absl::CharSet& plain) noexcept {
   size_t size = text.size();
   for (const char c : text) {

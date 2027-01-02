@@ -1,0 +1,26 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+COPY (SELECT 'LINESTRING(-122 47,-123 48)'::GEOMETRY('OGC:CRS83') AS fissure)
+TO '${__TEST_DIR__}/mid.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'V1');
+
+query
+WITH metadata AS (
+    SELECT decode(value)::JSON->'columns'->'fissure'->'crs'->'id' AS crs_id
+    FROM parquet_kv_metadata('${__TEST_DIR__}/mid.parquet') WHERE decode(key) = 'geo'
+)
+SELECT crs_id->>'authority' AS authority, crs_id->>'code' AS code FROM metadata;
+----
+authority	code
+OGC	CRS83
+
+query
+SELECT ST_CRS(fissure) AS crs, ST_AsText(fissure) AS lane
+FROM read_parquet('${__TEST_DIR__}/mid.parquet');
+----
+crs	lane
+OGC:CRS83	LINESTRING (-122 47, -123 48)

@@ -34,7 +34,7 @@ CREATE INDEX ssr_idx ON ssr USING inverted(id, body ssr_words);
 
 
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids
+SELECT count(*) AS n, count(DISTINCT -id) AS ids
 FROM (SELECT id FROM ssr_idx
       WHERE body @@ ts_phrase('fox')
       ORDER BY LM_JM(ssr_idx.tableoid, 0.7) DESC, id
@@ -45,7 +45,7 @@ n	ids
 
 
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids, min(score) > 0 AS positive
+SELECT count(*) AS n, count(DISTINCT -id) AS ids, min(score) > 0 AS positive
 FROM (SELECT id, LM_JM(ssr_idx.tableoid, 0.7) AS score FROM ssr_idx WHERE body @@ ts_phrase('fox'));
 ----
 n	ids	positive

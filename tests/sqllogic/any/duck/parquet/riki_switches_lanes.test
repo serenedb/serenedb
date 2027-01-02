@@ -1,0 +1,24 @@
+control substitution on
+
+statement count 3
+COPY (SELECT hero, {'lane': lane, 'stats': {'kills': k::SMALLINT, 'deaths': d}} AS card,
+             [k::SMALLINT, d::SMALLINT] AS kd
+      FROM (VALUES ('Pudge', 'mid', 3, 22), ('Riki', 'safe', 0, 0), ('Weaver', 'off', 4, 20)) t(hero, lane, k, d))
+TO '${__TEST_DIR__}/score_1.parquet' (FORMAT parquet);
+
+statement count 2
+COPY (SELECT hero, {'stats': {'deaths': d, 'kills': k::BIGINT, 'denies': 1}, 'lane': lane} AS card,
+             [k::BIGINT, d::BIGINT] AS kd
+      FROM (VALUES ('Chen', 'jungle', 1, 0), ('Techies', 'mid', 420, 69)) t(hero, lane, k, d))
+TO '${__TEST_DIR__}/score_2.parquet' (FORMAT parquet);
+
+query
+SELECT hero, card.lane AS lane, card.stats.denies AS denies
+FROM read_parquet('${__TEST_DIR__}/score_*.parquet', union_by_name := true)
+WHERE kd IN ([0, 0], [1, 0], [3, 22], [420, 69]) ORDER BY hero;
+----
+hero	lane	denies
+Chen	jungle	1
+Pudge	mid	NULL
+Riki	safe	NULL
+Techies	mid	1

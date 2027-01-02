@@ -385,13 +385,10 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT max(q.total) FROM (SELECT sum(p.id) AS total FROM sj_plain p WHERE p.grp = f.grp) q) AS m FROM sj_few f;
 ----
 QUERY PLAN
-PROJECTION (est=10000000) Projections: id, m
-  HASH_JOIN (est=10000000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
-    PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: max(#1)
-      PROJECTION (est=100000) Projections: grp, total
-        PROJECTION (est=100000) Projections: total, grp
-          PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
-            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+PROJECTION (est=20000000) Projections: id, m
+  HASH_JOIN (est=20000000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
 
 
@@ -418,8 +415,7 @@ EXPLAIN (FORMAT compact) SELECT s.id, (SELECT max(p.id) FROM sj_plain p WHERE p.
 ----
 QUERY PLAN
 CTE (est=10000000) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
-  PROJECTION (est=2000) Projections: #0, struct_extract(s, 'grp')
-    IRESEARCH_SCAN (est=2000) Table: sj_struct; Projections: id, s
+  IRESEARCH_SCAN (est=2000) Table: sj_struct; Projections: id, s.grp
   PROJECTION (est=10000000) Projections: #1, #0
     HASH_JOIN (est=10000000) Join Type: RIGHT; Conditions: struct_extract(s, 'grp') IS NOT DISTINCT FROM struct_extract(s, 'grp')
       PROJECTION (est=10000000) Projections: #0, finalize(#1)
@@ -644,25 +640,26 @@ PROJECTION (est=400) Projections: id, n
           Granular Range {Field: id(numeric); Range: >=3, <=5}
       HASH_JOIN (est=400) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
         CTE_SCAN (est=400) CTE Index: 28
-        PROJECTION (est=10000000000) Projections: CASE  WHEN ((#2 IS NULL)) THEN (#4) ELSE count(DISTINCT id) END, grp
+        PROJECTION (est=2000000) Projections: CASE  WHEN ((#2 IS NULL)) THEN (#4) ELSE count(DISTINCT id) END, grp
           CROSS_PRODUCT
-            HASH_JOIN (est=10000000000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM grp
-              CTE (est=500000000) CTE Name: __aggregate_cte_33; Table Index: 33; Execution Mode: PIPELINE_DEPENDENT
+            HASH_JOIN (est=2000000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM grp
+              CTE (est=100000) CTE Name: __aggregate_cte_34; Table Index: 34; Execution Mode: PIPELINE_DEPENDENT
                 IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
-                PROJECTION (est=500000000) Projections: #2, #3, #1
-                  HASH_JOIN (est=500000000) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+                PROJECTION (est=100000) Projections: #0, #1, #3
+                  HASH_JOIN (est=100000) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+                    PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: count_star()
+                      PROJECTION (est=200000) Projections: #0
+                        HASH_GROUP_BY (est=200000) Groups: #0, #1
+                          CTE_SCAN (est=200000) CTE Index: 34
                     PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: count_star()
                       PROJECTION (est=200000) Projections: grp
-                        CTE_SCAN (est=200000) CTE Index: 33
-                    PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: count_star()
-                      PROJECTION (est=100000) Projections: #0
-                        HASH_GROUP_BY (est=100000) Groups: #0, #1
-                          CTE_SCAN (est=200000) CTE Index: 33
+                        CTE_SCAN (est=200000) CTE Index: 34
               PERFECT_HASH_GROUP_BY (est=200) Groups: #0
                 PROJECTION (est=400) Projections: #[0.2]
                   CTE_SCAN (est=400) CTE Index: 28
             UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-              EMPTY_RESULT
+              PROJECTION (est=0) Projections: id
+                EMPTY_RESULT
     IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id
 
 
@@ -695,13 +692,12 @@ CTE (est=300) CTE Name: __correlated_rows_33; Table Index: 33; Execution Mode: P
     IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
     HASH_JOIN (est=300) Join Type: LEFT; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
       CTE_SCAN (est=300) CTE Index: 27
-      PERFECT_HASH_GROUP_BY (est=75) Groups: #0, #1; Aggregates: max(#2)
-        PROJECTION (est=150) Projections: grp, id, levenshtein(name, CAST(grp AS VARCHAR))
-          HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
-            IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
-            PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
-              PROJECTION (est=300) Projections: #[0.1], #[0.0]
-                CTE_SCAN (est=300) CTE Index: 27
+      PROJECTION (est=150) Projections: grp, id, levenshtein(name, CAST(grp AS VARCHAR))
+        HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
+          IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+          PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+            PROJECTION (est=300) Projections: #[0.1], #[0.0]
+              CTE_SCAN (est=300) CTE Index: 27
   HASH_JOIN (est=300) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
     CTE_SCAN (est=300) CTE Index: 33
     PROJECTION (est=150) Projections: levenshtein(name, CAST(grp AS VARCHAR)), grp, id
@@ -844,12 +840,12 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT DISTINCT max(p.v) FROM sj_plain p WHERE p.grp = f.grp) AS m FROM sj_few f;
 ----
 QUERY PLAN
-HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
-  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
-  PERFECT_HASH_GROUP_BY (est=94916) Groups: #0, #1
+PROJECTION (est=2000) Projections: id, m
+  HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
     PROJECTION (est=100000) Projections: max(v), grp
       PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: max(#1)
         IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
 
 
 query
@@ -952,15 +948,16 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT sum(p.v) * (SELECT max(id) FROM sj_wide) + (SELECT min(grp) FROM sj_wide) FROM sj_plain p WHERE p.grp = f.grp) AS s FROM sj_few f;
 ----
 QUERY PLAN
-HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
-  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
-  PROJECTION (est=100000) Projections: ((sum(v) * CAST(SUBQUERY AS HUGEINT)) + CAST(SUBQUERY AS HUGEINT)), grp
-    CROSS_PRODUCT
-      PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
-        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+PROJECTION (est=2000) Projections: id, s
+  HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PROJECTION (est=100000) Projections: ((sum(v) * CAST(SUBQUERY AS HUGEINT)) + CAST(SUBQUERY AS HUGEINT)), grp
       CROSS_PRODUCT
-        COLUMN_DATA_SCAN (est=1)
-        COLUMN_DATA_SCAN (est=1)
+        PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+        CROSS_PRODUCT
+          COLUMN_DATA_SCAN (est=1)
+          COLUMN_DATA_SCAN (est=1)
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
 
 
 query
@@ -1088,23 +1085,24 @@ CTE (est=400) CTE Name: __correlated_rows_37; Table Index: 37; Execution Mode: P
           CROSS_PRODUCT
             HASH_JOIN (est=200) Join Type: LEFT; Conditions: ref IS NOT DISTINCT FROM #0
               CTE_SCAN (est=200) CTE Index: 22
-              CTE (est=12) CTE Name: __aggregate_cte_42; Table Index: 42; Execution Mode: PIPELINE_DEPENDENT
+              CTE (est=100) CTE Name: __aggregate_cte_46; Table Index: 46; Execution Mode: PIPELINE_DEPENDENT
                 PROJECTION (est=200) Projections: #1, #2
                   HASH_JOIN (est=200) Join Type: INNER; Conditions: (id + 1) = ref
                     IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v
                     CTE_SCAN (est=200) CTE Index: 22
-                PROJECTION (est=12) Projections: #2, #3, #1
-                  HASH_JOIN (est=12) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+                PROJECTION (est=100) Projections: #0, #1, #3
+                  HASH_JOIN (est=100) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+                    PERFECT_HASH_GROUP_BY (est=100) Groups: #0; Aggregates: count_star()
+                      PROJECTION (est=200) Projections: #0
+                        PERFECT_HASH_GROUP_BY (est=200) Groups: #0, #1
+                          PROJECTION (est=200) Projections: ref, v
+                            CTE_SCAN (est=200) CTE Index: 46
                     PERFECT_HASH_GROUP_BY (est=100) Groups: #0; Aggregates: count_star()
                       PROJECTION (est=200) Projections: ref
-                        CTE_SCAN (est=200) CTE Index: 42
-                    PERFECT_HASH_GROUP_BY (est=50) Groups: #0; Aggregates: count_star()
-                      PROJECTION (est=100) Projections: #0
-                        PERFECT_HASH_GROUP_BY (est=100) Groups: #0, #1
-                          PROJECTION (est=200) Projections: ref, v
-                            CTE_SCAN (est=200) CTE Index: 42
+                        CTE_SCAN (est=200) CTE Index: 46
             UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-              EMPTY_RESULT
+              PROJECTION (est=0) Projections: v
+                EMPTY_RESULT
   HASH_JOIN (est=400) Join Type: MARK; Conditions: ref IS NOT DISTINCT FROM ref, grp = #0
     CTE_SCAN (est=400) CTE Index: 37
     PERFECT_HASH_GROUP_BY (est=183) Groups: #0, #1

@@ -17,7 +17,6 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -88,18 +87,8 @@ bool IsAnyText(re2::Regexp& part) {
 class PatternParts {
  public:
   explicit PatternParts(re2::Regexp& regexp) {
-    std::vector<re2::Regexp*> left{&regexp};
-    while (!left.empty()) {
-      auto* part = left.back();
-      left.pop_back();
-      if (part->op() == re2::kRegexpConcat ||
-          part->op() == re2::kRegexpCapture) {
-        const std::span inner(part->sub(), part->nsub());
-        left.insert(left.end(), inner.rbegin(), inner.rend());
-      } else if (part->op() != re2::kRegexpEmptyMatch) {
-        parts.push_back(part);
-      }
-    }
+    irs::AppendParts<re2::kRegexpConcat, re2::kRegexpCapture,
+                     re2::kRegexpEmptyMatch>(&regexp, parts);
     TakeAnchors();
     if (!from_begin) {
       parts.erase(parts.begin(), absl::c_find_if_not(parts, CanBeEmpty));

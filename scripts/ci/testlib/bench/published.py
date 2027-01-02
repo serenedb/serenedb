@@ -12,6 +12,9 @@ UNITS = (("b", 10**9), ("m", 10**6), ("k", 10**3))
 def dataset(bench, scale):
     if scale == "large":
         scale = bench.large_scale
+    if bench.dataset_size:
+        size = bench.scales.get(scale, scale)
+        return size if bench.dataset_size.fullmatch(size) else ""
     rows = bench.scales.get(scale)
     rows = rows[0] if isinstance(rows, tuple) else rows
     if isinstance(rows, int):
@@ -20,6 +23,8 @@ def dataset(bench, scale):
 
 
 def datasets_text(bench):
+    if bench.dataset_size:
+        return f"smoke, ci, large or {bench.sizes}"
     return (f"smoke, ci, large or a dataset of serenedb/{bench.name} by its rows, such as "
             f"{dataset(bench, 'large')}")
 

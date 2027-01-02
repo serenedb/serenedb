@@ -17,17 +17,23 @@ from testlib.suites import bench  # noqa: E402
 REG = {
     "machines": {"a.small": {"arch": "x64"}, "b.large": {"arch": "x64"}, "g.arm": {"arch": "arm64"}},
     "benchmarks": {"clickbench": ["a.small", "b.large", "g.arm"], "searchbench": ["b.large"],
-                   "tpch": ["a.small", "b.large"], "aws-only": ["a.small"]},
+                   "tpch": ["a.small", "b.large"], "ssb": ["b.large"], "job": ["a.small"], "aws-only": ["a.small"]},
     "storages": {"clickbench": {"serenedb": "table", "serenedb-parquet": "Parquet, one file"}},
 }
-LOCAL = {
-    "clickbench": SimpleNamespace(name="clickbench", large_scale="full", scales={"ci": 1}, default_scale="ci"),
-    "searchbench": SimpleNamespace(name="searchbench", large_scale="1b", scales={"ci": 1}, default_scale="ci",
-                                   published_rows=True),
-    "tpch": SimpleNamespace(name="tpch", large_scale="10", scales={"smoke": 0.01, "ci": 1.0}, default_scale="ci",
-                            factor_scale=True, has_scale=lambda s: s in ("smoke", "ci") or api.scale_factor(s)),
-    "game": SimpleNamespace(name="game", large_scale=None, scales={"ci": None}, default_scale="ci"),
-}
+
+
+def benchmark(name, **members):
+    return type(name, (api.Benchmark,), {"name": name, **members})(".", ".")
+
+
+LOCAL = {b.name: b for b in (
+    benchmark("clickbench", large_scale="full", scales={"ci": 1}),
+    benchmark("searchbench", large_scale="1b", scales={"ci": 1}, published_datasets=True, aws_scale="large"),
+    benchmark("tpch", large_scale="10", scales={"smoke": 0.01, "ci": 1.0}, factor_scale=True),
+    benchmark("game", large_scale=None, scales={"ci": None}),
+    benchmark("ssb", versus_base=False, published_datasets=True, scales={"ci": "sf10"}, dataset_size=re.compile(r"sf\d+")),
+    benchmark("job", versus_base=False, published_datasets=True, scales={"ci": "full"}, dataset_size=re.compile("full")),
+)}
 
 
 def tick(body, *labels):
@@ -58,7 +64,9 @@ def test_each_benchmark_gets_its_own_boxes():
     assert "- tpch scale factor: 1\n" in form
     assert labels[-1] == bench_trigger.ONLY
     assert "aws-only: vs merge base (our CI server)" not in labels and "aws-only: AWS a.small" in labels
-    assert form.count("<details>") == form.count("</details>") == 8
+    assert [label for label in labels if label.startswith(("ssb", "job"))] == ["ssb: AWS b.large (sf10)",
+                                                                               "job: AWS a.small"]
+    assert form.count("<details>") == form.count("</details>") == 10
 
 
 def test_the_ticked_boxes_are_the_runs():
@@ -163,7 +171,7 @@ def test_every_box_of_the_real_form_is_a_run_the_aws_plan_takes():
     labels = re.findall(r"^- \[ \] (.+)$", form, re.M)
     assert len(labels) == len(set(labels))
     config, _, _ = bench_trigger.parse(tick(form, *runs(form)), reg, local)
-    assert sorted(config["BENCH"].split()) == sorted(local)
+    assert sorted(config["BENCH"].split()) == sorted(name for name, b in local.items() if b.versus_base)
     assert {r["benchmark"] for r in config["BENCH_AWS"]} == set(reg["benchmarks"])
     for run in config["BENCH_AWS"]:
         assert bench_cloud.plan(reg, run["benchmark"], run["machines"], run["scale"], run["storage"])

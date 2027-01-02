@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import bench_cloud  # noqa: E402
+from testlib.bench.compare import OURS as THIS_BUILD  # noqa: E402
 
 WORST = 5
 OURS = "this run"
@@ -81,7 +82,7 @@ def md_row(*cells):
 
 
 def query_names(comparisons):
-    names = {q["query"] for c in comparisons for q in c.get("queries", [])}
+    names = {name for c in comparisons for name in [q["query"] for q in c.get("queries", [])] + c.get("failed", [])}
     width = max((len(name) - 1 for name in names if NUMBERED.fullmatch(name)), default=0)
     return {name: f"Q{name[1:]:0>{width}}" if NUMBERED.fullmatch(name) else name for name in names}
 
@@ -110,15 +111,34 @@ def place(p):
     return f"{p['place']} of {p['systems']}"
 
 
+def measured(result, data):
+    ours = [r for r in data["rows"] if r["system"] == THIS_BUILD and r["query"] and r["unit"] == "s"] if data else []
+    times = {}
+    for r in ours:
+        times[r["part"]] = times.get(r["part"], 0) + r["value"]
+    tries = result["result"] if isinstance(result.get("result"), list) else []
+    names = [tag["id"] for tag in result.get("query_tags") or []] or [f"Q{i}" for i in range(len(tries))]
+    late = {r["query"] for r in ours if r.get("status") == "timeout"}
+    return {"times": times, "failed": [q for q, t in zip(names, tries) if not t or None in t or q in late]}
+
+
+def totals(c):
+    return ", ".join(f"{PART_MARKS.get(part, part)} {number(t, 's')}" for part, t in c.get("times", {}).items())
+
+
 def markdown(c):
     head = f"#### {c['benchmark']} {c['label']} on {c['machine']}\n\n"
+    names = query_names([c])
+    failed = [f"Failed: {', '.join(names[q] for q in c['failed'])}.\n"] if c.get("failed") else []
     if not c.get("place"):
-        return head + f"{c.get('note') or 'Nothing to compare with.'}\n"
+        total = f"All queries together: {totals(c)}. " if c.get("times") else ""
+        return "\n".join([f"{head}{total}{c.get('note') or 'Nothing to compare with.'}\n", *failed])
     rival = "next" if c["place"] == 1 else "leader"
     lines = [head + f"**{place(c)}** by {c['score']}: {OURS} {number(c['ours'], c['unit'])}, {rival} "
              f"{c['leader']} {number(c['leader_score'], c['unit'])}. Published results: {c['source']}.\n"]
     if c.get("note"):
         lines.append(f"{c['note']}\n")
+    lines += failed
     if c.get("parts"):
         lines += ["| | place | " + OURS + " | best other |", "| --- | ---: | ---: | --- |"]
         lines += [f"| {p['part']} | {place(p)} | {number(p['ours'], p['unit'])} | {p['leader']} "
@@ -128,7 +148,6 @@ def markdown(c):
     worst = [q for part in dict.fromkeys(q["part"] for q in slower)
              for q in sorted((q for q in slower if q["part"] == part), key=lambda q: -q["ratio"])[:WORST]]
     if worst:
-        names = query_names([c])
         lines += ["Slowest against the best other system:\n", f"| query | | {OURS} | the best other system | x |",
                   "| --- | --- | ---: | --- | ---: |"]
         lines += [md_row(query_cell(q, names), q["part"], number(q["ours"], q.get("unit", "s")),
@@ -163,9 +182,9 @@ def compare(args):
         s = json.loads(source.read_text())
         attach(found, links(s["repo"], s["commit"], s["queries"]))
     note = (f"{args.benchmark} publishes no results of other systems to compare with." if not bench.compare else
-            f"No published results of other systems to compare {args.label} on {args.machine} with.")
-    write({"benchmark": args.benchmark, "label": args.label, "machine": args.machine, **(found or {"note": note})},
-          args.out, data)
+            "No published results of other systems.")
+    write({"benchmark": args.benchmark, "label": args.label, "machine": args.machine, **measured(result, data),
+           **(found or {"note": note})}, args.out, data)
 
 
 def metadata():
@@ -294,18 +313,22 @@ def table(args):
     found = jobs(args.dir)
     if not found:
         return
-    lines = []
+    lines, summed = [], False
     for name, machines in by_benchmark(found).items():
         lines += [f"#### {name}\n", f"| on | place | {OURS} | best other | cost |", "| --- | ---: | ---: | --- | ---: |"]
         for machine, job in machines.items():
             c = job.get("comparison", {})
-            if c.get("place"):
-                cells = (place(c), number(c["ours"], c["unit"]),
-                         f"{c['leader']} {number(c['leader_score'], c['unit'])}")
-            else:
-                cells = ("", "", c.get("note", "no result"))
-            lines.append(md_row(machine, *cells, dollars(job["cost"]["usd"]["total"]) if "cost" in job else ""))
+            ranked = "place" in c
+            ours = number(c["ours"], c["unit"]) if ranked else totals(c)
+            summed = summed or bool(ours and not ranked)
+            failed = f"{len(c['failed'])} failed" if c.get("failed") else ""
+            best = f"{c['leader']} {number(c['leader_score'], c['unit'])}" if ranked else c.get("note", "no result")
+            lines.append(md_row(machine, place(c) if ranked else "", ", ".join(filter(None, (ours, failed))), best,
+                                dollars(job["cost"]["usd"]["total"]) if "cost" in job else ""))
         lines.append("")
+    if summed:
+        lines += [f"{PART_MARKS['hot']} and {PART_MARKS['cold']}: the hot and the cold times of all queries together.",
+                  ""]
     if spent(found):
         lines.append(f"Cost: {spent(found)}, from the boot of each VM to the end of its benchmark.")
     print("\n".join(lines).rstrip("\n"))

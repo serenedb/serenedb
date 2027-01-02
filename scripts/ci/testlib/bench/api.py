@@ -363,8 +363,12 @@ class Benchmark:
     in_all = True
     cost = {}
     disk_gb = {}
+    versus_base = True
+    aws_scale = "ci"
     published = None
-    published_rows = False
+    published_datasets = False
+    dataset_size = None
+    sizes = ""
     compare = None
 
     def __init__(self, directory, root):

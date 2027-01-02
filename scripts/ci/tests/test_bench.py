@@ -895,7 +895,10 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
 
 def test_every_shipped_benchmark_loads_and_parses_its_cases():
     head = api.Side("head", None, ROOT)
-    found = {b.name: b for b in bench.discover(ROOT)}
+    every = {b.name: b for b in bench.discover(ROOT)}
+    assert {name for name, b in every.items() if not b.versus_base} == {
+        "ssb", "job", "jsonbench", "mgbench", "ontime", "uk", "taxi", "coffeeshop"}
+    found = {name: b for name, b in every.items() if b.versus_base}
     assert {"clickbench", "searchbench", "search-benchmark-game", "vectorbench", "tpch", "tpcds"} <= found.keys()
     counts = {name: len(b.cases(head)) for name, b in found.items()}
     assert counts["clickbench"] == 43 and counts["searchbench"] == 92 and counts["vectorbench"] >= 3
@@ -1034,6 +1037,7 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
     assert {b.name for b in bench.discover(ROOT)} <= registry["benchmarks"].keys()
     for name, listed in registry["benchmarks"].items():
         assert listed and set(listed) <= machines.keys() and len(set(listed)) == len(listed), name
+        assert not set(listed) & clickbench or listed == registry["benchmarks"]["clickbench"], name
     for name, machine in machines.items():
         assert machine["arch"] == ("arm64" if name.startswith("c8g.") else "x64"), name
         assert machine["volume_type"] in ("gp2", "gp3") and machine["disk_gb"] > 0, name
@@ -1325,6 +1329,15 @@ def test_published_runs_take_the_benchmarks_with_a_driver_and_a_dataset_their_dr
             b.published = None
     with pytest.raises(SystemExit, match="^tpch has no published driver: run it without --bench-published$"):
         run_published(tmp_path, monkeypatch, "--test", "bench:tpch")
+    taken.clear()
+    run_published(tmp_path, monkeypatch, "--test", "bench:ssb", "--test", "bench:job", "--bench-scale", "ssb=sf30")
+    assert taken == {"ssb": {"scale": "sf30"}, "job": {"scale": "full"}}
+    with pytest.raises(SystemExit, match="^a scale of ssb is smoke, ci, large or a scale factor such as sf30, not 30$"):
+        run_published(tmp_path, monkeypatch, "--test", "bench:ssb", "--bench-scale", "ssb=30")
+    alone = cli.parse_args(["--suite", "bench", "--test", "bench:ssb", "--test", "bench:job"])
+    with pytest.raises(SystemExit, match="^job, ssb runs only its published driver, without a merge base: add "
+                                         "--bench-published$"):
+        bench.bench_units(SimpleNamespace(root=ROOT), alone, [])
     with pytest.raises(SystemExit, match="the --bench-\\* options apply to --suite bench"):
         cli.main(["--suite", "sqllogic", "--bench-published"])
 
@@ -1335,10 +1348,25 @@ def test_a_dataset_of_a_published_driver_is_named_by_its_rows():
         "10m", "100m", "1b", "1b", "10b", "", ""]
     assert [published.dataset(found["vectorbench"], s) for s in ("smoke", "ci", "large", "10m")] == [
         "100k", "1m", "10m", "10m"]
-    odd = SimpleNamespace(name="odd", scales={"ci": 1234, "big": 2_000_000_000}, large_scale="big")
+    odd = SimpleNamespace(name="odd", scales={"ci": 1234, "big": 2_000_000_000}, large_scale="big", dataset_size=None)
     assert (published.dataset(odd, "ci"), published.dataset(odd, "large")) == ("", "2b")
     assert published.datasets_text(found["vectorbench"]) == (
         "smoke, ci, large or a dataset of serenedb/vectorbench by its rows, such as 10m")
+
+
+def test_a_dataset_of_analyticsbench_is_named_by_its_size():
+    found = {b.name: b for b in bench.discover(ROOT)}
+    sizes = {"ssb": ("sf1", "sf10", "sf100"), "jsonbench": ("1m", "10m", "100m"), "taxi": ("1", "8", "65"),
+             "ontime": ("2010-2010", "full", "full"), "coffeeshop": ("1m", "50m", "500m"), "uk": ("full",) * 3}
+    for name, expected in sizes.items():
+        assert tuple(published.dataset(found[name], s) for s in ("smoke", "ci", "large")) == expected, name
+    taken = {"ssb": "sf30", "jsonbench": "1000m", "taxi": "65", "ontime": "2005-2010", "coffeeshop": "70m"}
+    refused = {"ssb": "sf0", "jsonbench": "5m", "taxi": "66", "ontime": "1986-1990", "coffeeshop": "7", "job": "10"}
+    for name, size in taken.items():
+        assert published.dataset(found[name], size) == size, name
+    for name, size in refused.items():
+        assert published.dataset(found[name], size) == "", name
+    assert published.datasets_text(found["taxi"]) == "smoke, ci, large or 1 to 65 files of about 20 million trips"
 
 
 class DriverRecorder:
@@ -1395,6 +1423,15 @@ def test_each_published_driver_runs_its_entry_on_this_build(tmp_path):
         ("sh", ["./benchmark.sh", "--index"], "W/vectorbench/serenedb-hnsw-quant",
          {"VECTORBENCH_DATA_DIR": "W/data", "VB_BINARY": "/build/bin/serened", "VECTORBENCH_DATASET": "wiki-v3-1024-1m"}),
         ("load", "W/vectorbench/serenedb-hnsw-quant/results/serenedb-hnsw-quant_wiki-v3-1024-1m.json")]
+    for name, scale, dataset in (("tpch", "10", "tpch_sf10"), ("ssb", "sf30", "ssb_sf30"), ("job", "full", "job")):
+        run = DriverRecorder(tmp_path / name, scale)
+        found[name].published(run)
+        assert run.calls == [
+            ("clone", "analyticsbench", "lib", "serenedb"), ("takes", "W/analyticsbench/serenedb", "SERENED_BIN"),
+            ("sh", ["./benchmark.sh"], "W/analyticsbench/serenedb",
+             {"SERENED_BIN": "/build/bin/serened", "ANALYTICSBENCH_DATASET": dataset, "ANALYTICSBENCH_DATA_DIR": "W/data",
+              "ANALYTICSBENCH_RESULTS": "W/results.json"}),
+            ("load", "W/results.json")]
     run = DriverRecorder(tmp_path / "g")
     found["search-benchmark-game"].published(run)
     assert run.calls == [

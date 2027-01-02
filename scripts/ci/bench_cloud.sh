@@ -38,7 +38,7 @@ sudo apt-get -o Acquire::Retries=5 -qq update &&
 	sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -qq install -y \
 		postgresql-client wget jq python3-venv python3-yaml make bzip2 >/dev/null ||
 	exit 1
-if [[ "$benchmark" == clickbench ]]; then
+if jq -e --arg machine "$machine" '.benchmarks.clickbench | index($machine)' scripts/ci/bench_machines.json >/dev/null; then
 	sudo fallocate -l 16G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile >/dev/null &&
 		sudo swapon /swapfile &&
 		sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -qq install -y earlyoom >/dev/null &&

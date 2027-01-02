@@ -213,6 +213,8 @@ def test_the_page_of_a_comparison_names_the_place_the_parts_and_the_worst_querie
     assert "| Q0 | hot | 1 s | Fast 500 ms | x1.98 |" in page and "| Q1 | cold | 4.1 s | Fast 2 s | x2.04 |" in page
     first = bench_report.markdown({**c, "place": 1, "leader": "Slow"})
     assert ", next Slow x" in first
+    assert "Failed" not in page
+    assert "\n\nFailed: Q01, Q12.\n\n| | place |" in bench_report.markdown({**c, "failed": ["Q1", "Q12"]})
     assert bench_report.markdown({"benchmark": "tpch", "label": "ci", "machine": "m", "note": "Nothing."}) == (
         "#### tpch ci on m\n\nNothing.\n")
 
@@ -259,8 +261,9 @@ def test_the_compare_command_writes_the_comparison_and_the_rows_of_a_result(tmp_
     assert (rows["benchmark"], rows["label"], rows["machine"], rows["run"]) == ("clickbench", "serenedb", "m.large",
                                                                                 run)
     assert len(rows["systems"]) == 6 and len(rows["rows"]) == 6 * 6
-    assert json.loads((tmp_path / "clickbench-m.xlarge" / "comparison.json").read_text())["note"] == (
-        "No published results of other systems to compare serenedb on m.xlarge with.")
+    alone = json.loads((tmp_path / "clickbench-m.xlarge" / "comparison.json").read_text())
+    assert (alone["note"], alone["failed"]) == ("No published results of other systems.", [])
+    assert alone["times"] == first["times"] == pytest.approx({"hot": 3.0, "cold": 6.1})
     assert list(json.loads((tmp_path / "clickbench-m.xlarge" / "rows.json").read_text())["systems"]) == [
         "SereneDB (this run)"]
     assert json.loads((tmp_path / "tpch-m.large" / "comparison.json").read_text())["note"] == (
@@ -273,14 +276,15 @@ def tpc(system, hot, machine="c6a.metal", dataset="tpch_sf10"):
     return {**search(system, hot, timeout=600, dataset=dataset), "machine": machine}
 
 
-def test_tpc_compares_with_the_results_of_tpcbench_on_the_same_machine_and_dataset(tmp_path):
+def test_a_dataset_of_analyticsbench_compares_with_its_results_on_the_same_machine_and_dataset(tmp_path):
     files = {"duckdb/results/duckdb_tpch_sf10_c6a.metal.json": json.dumps(tpc("DuckDB", [1.0, 4.0])),
              "duckdb/results/duckdb_tpch_sf10_c6a.4xlarge.json": json.dumps(tpc("DuckDB", [0.1, 0.1], "c6a.4xlarge")),
              "duckdb/results/duckdb_tpch_sf1_c6a.metal.json": json.dumps(tpc("DuckDB", [0.1, 0.1], dataset="tpch_sf1")),
-             "serenedb/queries/tpch.sql": "-- Q0\nSELECT 1;\n-- Q1\nSELECT\n  2;\n"}
+             "serenedb/queries/tpch.sql": "-- Q0\nSELECT 1;\n-- Q1\nSELECT\n  2;\n",
+             "serenedb/queries/ssb.sql": "-- Q01 ssb=1.1\nSELECT 11;\n"}
     c, data = BENCHES["tpch"].compare(tpc("SereneDB", [2.0, 2.0]), "c6a.metal", checkout_of(tmp_path, files))
     assert (c["source"], c["score"], c["place"], c["systems"], c["leader"]) == (
-        "serenedb/tpcbench@abc1234 (2026-12-24)", "tpch hot (tpch_sf10)", 1, 2, "DuckDB")
+        "serenedb/analyticsbench@abc1234 (2026-12-24)", "tpch hot (tpch_sf10)", 1, 2, "DuckDB")
     assert "note" not in c
     assert [(q["query"], q["part"], q["best_system"]) for q in c["queries"] if q["ratio"] > 1] == [
         ("Q0", "hot", "DuckDB"), ("Q0", "cold", "DuckDB")]
@@ -288,9 +292,37 @@ def test_tpc_compares_with_the_results_of_tpcbench_on_the_same_machine_and_datas
     c, data = BENCHES["tpch"].compare(tpc("SereneDB", [2.0, 2.0], "c6a.large"), "c6a.large",
                                       checkout_of(tmp_path, files))
     assert c is None and list(data["systems"]) == ["SereneDB (this run)"]
-    assert BENCHES["tpch"].query_sources(tmp_path / "serenedb/tpcbench") == {
+    checkout = tmp_path / "serenedb/analyticsbench"
+    assert BENCHES["tpch"].query_sources(checkout) == {
         "Q0": {"path": "serenedb/queries/tpch.sql", "line": 1, "sql": "SELECT 1;"},
         "Q1": {"path": "serenedb/queries/tpch.sql", "line": 3, "sql": "SELECT 2;"}}
+    assert BENCHES["ssb"].query_sources(checkout) == {
+        "Q01": {"path": "serenedb/queries/ssb.sql", "line": 1, "sql": "SELECT 11;"}}
+    c, _ = BENCHES["ssb"].compare({**tpc("SereneDB", [2.0]), "dataset": "ssb_sf10"}, "c6a.metal", checkout_of(tmp_path, files))
+    assert c is None
+
+
+def test_a_job_with_nobody_to_compare_with_shows_its_times_and_names_the_queries_that_failed(tmp_path, monkeypatch,
+                                                                                           capsys):
+    monkeypatch.setattr(bench_report, "checkouts", lambda work: checkout_of(work, {}))
+    (tmp_path / "work" / "serenedb" / "analyticsbench").mkdir(parents=True)
+    ours = tpc("SereneDB", [0.5, 1.0, 600, None], "c6a.large", "ssb_sf10")
+    ours["result"][:2] = [[2.0, 0.5, 0.25], [1.0, 1.0, None]]
+    (tmp_path / "result.json").write_text(json.dumps(ours))
+    assert bench_report.main(["compare", "--benchmark", "ssb", "--result", str(tmp_path / "result.json"), "--machine",
+                              "c6a.large", "--label", "sf10", "--work", str(tmp_path / "work"),
+                              "--out", str(tmp_path / "out")]) == 0
+    hot, cold = "\N{FIRE}", "\N{SNOWFLAKE}\N{VARIATION SELECTOR-16}"
+    assert (tmp_path / "out" / "comparison.md").read_text() == (
+        f"#### ssb sf10 on c6a.large\n\nAll queries together: {hot} 601 s, {cold} 603 s. "
+        "No published results of other systems.\n\nFailed: Q1, Q2, Q3.\n")
+    capsys.readouterr()
+    assert bench_report.main(["table", "--dir", str(tmp_path / "out")]) == 0
+    assert capsys.readouterr().out.splitlines()[4:] == [
+        f"| c6a.large | | {hot} 601 s, {cold} 603 s, 3 failed | No published results of other systems. | |", "",
+        f"{hot} and {cold}: the hot and the cold times of all queries together."]
+    clickbench = {**OURS_CLICKBENCH, "result": [[1.9, 1.0, 1.2], [4.0, 2.0, None]]}
+    assert bench_report.measured(clickbench, None) == {"times": {}, "failed": ["Q1"]}
 
 
 def job_cost(benchmark, label, machine, total):
@@ -301,7 +333,7 @@ def test_the_table_of_a_run_has_a_row_per_job_with_its_cost(tmp_path, capsys):
     rows = [{"benchmark": "tpch", "label": "10", "machine": "c6a.metal", "place": 1, "systems": 2,
              "ours": 0.97, "unit": "x", "leader": "DuckDB", "leader_score": 1.2},
             {"benchmark": "clickbench", "label": "serenedb", "machine": "m.large", "place": 2, "systems": 3,
-             "ours": 1.5, "unit": "x", "leader": "Fast", "leader_score": 1.0},
+             "ours": 1.5, "unit": "x", "leader": "Fast", "leader_score": 1.0, "times": {"hot": 3.0}, "failed": ["Q7"]},
             {"benchmark": "vectorbench", "label": "ci", "machine": "c7i.24xlarge", "note": "No published results."}]
     for i, c in enumerate(rows):
         (tmp_path / str(i)).mkdir()
@@ -312,7 +344,7 @@ def test_the_table_of_a_run_has_a_row_per_job_with_its_cost(tmp_path, capsys):
 
     assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        *block("clickbench serenedb", "| m.large | 2 of 3 | x1.50 | Fast x1.00 | |"),
+        *block("clickbench serenedb", "| m.large | 2 of 3 | x1.50, 1 failed | Fast x1.00 | |"),
         *block("tpch 10", "| c6a.metal | 1 of 2 | x0.97 | DuckDB x1.20 | |"),
         *block("vectorbench ci", "| c7i.24xlarge | | | No published results. | |")][:-1]
     for name, cost in (("0", job_cost("tpch", "10", "c6a.metal", 1.234)),
@@ -321,7 +353,7 @@ def test_the_table_of_a_run_has_a_row_per_job_with_its_cost(tmp_path, capsys):
         (tmp_path / name / "cost.json").write_text(json.dumps(cost))
     assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        *block("clickbench serenedb", "| m.large | 2 of 3 | x1.50 | Fast x1.00 | |"),
+        *block("clickbench serenedb", "| m.large | 2 of 3 | x1.50, 1 failed | Fast x1.00 | |"),
         *block("searchbench ci", "| m7i.8xlarge | | | no result | $0.50 |"),
         *block("tpch 10", "| c6a.metal | 1 of 2 | x0.97 | DuckDB x1.20 | $1.23 |"),
         *block("vectorbench ci", "| c7i.24xlarge | | | No published results. | |"),

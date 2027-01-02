@@ -19,7 +19,7 @@ FROM measured
 GROUP BY client;
 
 query
-SELECT count(*), count(DISTINCT host)
+SELECT count(*), count(DISTINCT hash(host))
 FROM (
     (
         SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
@@ -52,7 +52,7 @@ count	max
 5	4
 
 query
-SELECT count(*), count(DISTINCT client)
+SELECT count(*), count(DISTINCT hash(client))
 FROM (
     (
         SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
@@ -102,7 +102,7 @@ count	max
 2	1
 
 query
-SELECT count(*), count(DISTINCT host)
+SELECT count(*), count(DISTINCT hash(host))
 FROM (
     (
         SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
@@ -130,7 +130,7 @@ FROM measured
 GROUP BY k;
 
 query
-SELECT count(*), count(DISTINCT k)
+SELECT count(*), count(DISTINCT hash(k))
 FROM (
     (
         SELECT {'h': host, 'c': client} AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
@@ -146,7 +146,7 @@ count	count
 64	64
 
 query
-SELECT count(*), count(DISTINCT k)
+SELECT count(*), count(DISTINCT hash(k))
 FROM (
     (
         SELECT hash(host, client) % 20000 AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
@@ -165,7 +165,7 @@ statement ok
 SET threads = 1;
 
 query
-SELECT count(*), count(DISTINCT k)
+SELECT count(*), count(DISTINCT hash(k))
 FROM (
     (
         SELECT {'h': host, 'c': client} AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
@@ -181,7 +181,7 @@ count	count
 64	64
 
 query
-SELECT count(*), count(DISTINCT k)
+SELECT count(*), count(DISTINCT hash(k))
 FROM (
     (
         SELECT hash(host, client) % 20000 AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
@@ -205,7 +205,7 @@ SELECT CASE WHEN i % 10 = 9 THEN i % 100000 ELSE 100000 + i % 8 END AS client, i
 FROM range(1000000) t(i);
 
 query
-SELECT count(*), count(DISTINCT k)
+SELECT count(*), count(DISTINCT hash(k))
 FROM (
     (
         SELECT [client] AS k, len(list(i)) AS l, median(i) AS m
@@ -223,7 +223,7 @@ count	count
 10	10
 
 query
-SELECT count(*), count(DISTINCT k)
+SELECT count(*), count(DISTINCT hash(k))
 FROM (
     (
         SELECT {'c': client} AS k, count(*) AS n, median(i) AS m
@@ -241,7 +241,7 @@ count	count
 3000	3000
 
 query
-SELECT count(m), count(DISTINCT client), min(n) >= 1 AS have_rows
+SELECT count(m), count(DISTINCT hash(client)), min(n) >= 1 AS have_rows
 FROM (SELECT client, count(*) AS n, median(i) AS m FROM skewed GROUP BY client LIMIT 3000) t;
 ----
 count	count	have_rows

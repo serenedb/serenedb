@@ -150,33 +150,36 @@ SELECT g, avg(i) FROM integers GROUP BY g ORDER BY ALL
 2	3.0
 
 # ROLLUP cascades through exported aggregate states combined by combine_aggr.
-# The oracle is the same query with the rewrite disabled.
+# The oracle is the same query with the rewrite disabled. Few rows are read for every set instead.
+statement ok
+CREATE TABLE many_integers AS SELECT g, i FROM integers, range(1000)
+
 statement ok
 SET disabled_optimizers = 'grouping_sets'
 
 query nosort rollup_result
-SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+SELECT g, i, sum(i) FROM many_integers GROUP BY ROLLUP(g, i) ORDER BY ALL
 ----
 
 statement ok
 RESET disabled_optimizers
 
 query nosort rollup_result
-SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+SELECT g, i, sum(i) FROM many_integers GROUP BY ROLLUP(g, i) ORDER BY ALL
 ----
 
 query
-SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i) ORDER BY ALL
+SELECT g, i, sum(i) FROM many_integers GROUP BY ROLLUP(g, i) ORDER BY ALL
 ----
-1	1	1
-1	NULL	1
+1	1	1000
+1	NULL	1000
 1	NULL	NULL
-2	3	6
-2	NULL	6
-NULL	NULL	7
+2	3	6000
+2	NULL	6000
+NULL	NULL	7000
 
 query
-EXPLAIN SELECT g, i, sum(i) FROM integers GROUP BY ROLLUP(g, i)
+EXPLAIN SELECT g, i, sum(i) FROM many_integers GROUP BY ROLLUP(g, i)
 ----
 physical_plan	<REGEX>:.*combine_aggr.*
 

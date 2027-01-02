@@ -7,7 +7,7 @@ INSERT INTO pkb SELECT i, i % 10 FROM range(300000) t(i);
 
 
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS lo, max(id) AS hi FROM pkb;
+SELECT count(*) AS n, count(DISTINCT -id) AS ids, min(id) AS lo, max(id) AS hi FROM pkb;
 ----
 n	ids	lo	hi
 300000	300000	0	299999

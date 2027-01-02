@@ -1,0 +1,206 @@
+# description: A table scan reads only the fields of a STRUCT that a query asks for, and gives the same values as the whole
+
+control substitution on
+
+statement ok
+CREATE TABLE t (id BIGINT PRIMARY KEY, s STRUCT(a BIGINT, b STRUCT(x INTEGER, y VARCHAR, "Long Name" DOUBLE), l INTEGER[], v VARIANT));
+
+statement ok
+INSERT INTO t SELECT i,
+	CASE WHEN i % 11 = 3 THEN NULL ELSE {
+		'a': CASE WHEN i % 5 = 1 THEN NULL ELSE i END,
+		'b': CASE WHEN i % 7 = 2 THEN NULL ELSE {'x': i % 10, 'y': 'text ' || i, 'Long Name': i / 4.0} END,
+		'l': [i, NULL],
+		'v': {'p': i}::VARIANT} END
+FROM range(5000) r(i);
+
+foreach stored memory disk
+
+query
+SELECT count(*) AS n, count(s) AS s, count(s.a) AS a, count(s.b) AS b, count(s.b.x) AS x, count(s.b."Long Name") AS d, count(s.l) AS l, count(s.v) AS v, sum(s.a) AS sum_a, max(s.b.y) AS max_y
+FROM t;
+----
+n	s	a	b	x	d	l	v	sum_a	max_y
+5000	4545	3636	3896	3896	3896	4545	4545	9090001	text 999
+
+query
+SELECT id, s.a, s.b.y, s.b."Long Name" AS d, s.l[1] AS l1, s.v::VARCHAR AS v FROM t WHERE id < 16 ORDER BY id;
+----
+id	a	y	d	l1	v
+0	0	text 0	0	0	{'p': 0}
+1	NULL	text 1	0.25	1	{'p': 1}
+2	2	NULL	NULL	2	{'p': 2}
+3	NULL	NULL	NULL	NULL	NULL
+4	4	text 4	1	4	{'p': 4}
+5	5	text 5	1.25	5	{'p': 5}
+6	NULL	text 6	1.5	6	{'p': 6}
+7	7	text 7	1.75	7	{'p': 7}
+8	8	text 8	2	8	{'p': 8}
+9	9	NULL	NULL	9	{'p': 9}
+10	10	text 10	2.5	10	{'p': 10}
+11	NULL	text 11	2.75	11	{'p': 11}
+12	12	text 12	3	12	{'p': 12}
+13	13	text 13	3.25	13	{'p': 13}
+14	NULL	NULL	NULL	NULL	NULL
+15	15	text 15	3.75	15	{'p': 15}
+
+query
+SELECT s.b.x AS x, count(*) AS n, sum(s.a) AS a FROM t WHERE s.b.x < 4 OR s.b.x IS NULL GROUP BY s.b.x ORDER BY x NULLS LAST;
+----
+x	n	a
+0	390	973590
+1	390	NULL
+2	390	973600
+3	388	968644
+NULL	1104	1296430
+
+query
+SELECT s.b.x::VARCHAR AS x, s.b::VARCHAR AS b, s.b.y::VARCHAR AS y, (s.b.x + 1)::VARCHAR AS x1 FROM t WHERE id BETWEEN 1 AND 3 ORDER BY id;
+----
+x	b	y	x1
+1	{'x': 1, 'y': text 1, 'Long Name': 0.25}	text 1	2
+NULL	NULL	NULL	NULL
+NULL	NULL	NULL	NULL
+
+query
+SELECT s.b::VARCHAR AS b, s.b.x AS x, s.b.x::DOUBLE AS d FROM t WHERE s.a = 4;
+----
+b	x	d
+{'x': 4, 'y': text 4, 'Long Name': 1}	4	4
+
+query
+SELECT s.b.y, s.a FROM t WHERE s.b."Long Name" > 1200 ORDER BY s.a DESC NULLS LAST LIMIT 3;
+----
+y	a
+text 4999	4999
+text 4998	4998
+text 4995	4995
+
+query
+SELECT count(*) AS n FROM t l JOIN t r ON l.s.a = r.s.a + 1 AND l.s.b.x = 5;
+----
+n
+351
+
+query
+SELECT sum(length(s.b.y)) AS letters, count(*) AS n FROM t WHERE length(s.b.y) > 8;
+----
+letters	n
+28053	3117
+
+query
+SELECT count(s.b.y) AS y, sum(s.a) AS a, count(*) AS n FROM t WHERE rowid >= 0 AND s.b.x <> 3;
+----
+y	a	n
+3508	6824927	3508
+
+query
+SELECT s.b.y, s.a, rowid >= 0 AS known FROM t WHERE rowid >= 0 ORDER BY id DESC LIMIT 2;
+----
+y	a	known
+text 4999	4999	t
+text 4998	4998	t
+
+statement ok
+VACUUM (FLUSH_TABLE) t;
+
+endloop
+
+statement ok
+UPDATE t SET s = {'a': -id, 'b': {'x': 3, 'y': 'changed', 'Long Name': NULL}, 'l': NULL, 'v': 1::VARIANT} WHERE id % 1000 = 4;
+
+statement ok
+DELETE FROM t WHERE id % 4 = 1;
+
+query
+SELECT count(*) AS n, sum(s.a) AS a, count(s.b.y) FILTER (WHERE s.b.y = 'changed') AS changed, count(s.l) AS l FROM t;
+----
+n	a	changed	l
+3750	6800977	5	3405
+
+query
+WITH whole AS MATERIALIZED (SELECT id, s FROM t)
+SELECT count(*) AS n, count(*) FILTER (WHERE t.s.a IS DISTINCT FROM whole.s.a OR t.s.b.y IS DISTINCT FROM whole.s.b.y OR t.s.b."Long Name" IS DISTINCT FROM whole.s.b."Long Name" OR t.s.l IS DISTINCT FROM whole.s.l) AS wrong
+FROM t JOIN whole USING (id);
+----
+n	wrong
+3750	0
+
+query
+DELETE FROM t WHERE s.b.y = 'text 10' OR s.a BETWEEN 20 AND 24 RETURNING id, s.b.x, s.a;
+----
+id	x	a
+10	0	10
+20	0	20
+22	2	22
+23	NULL	23
+24	4	24
+
+query
+UPDATE t SET s = {'a': s.a + 1, 'b': s.b, 'l': [s.b.x], 'v': s.v} WHERE s.a = 27 RETURNING id, s;
+----
+id	s
+27	(28,"(7,""text 27"",6.75)",{7},"{""p"":27}")
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN SELECT s.b.y, s.a FROM t WHERE s.b.x = 3;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*s[.]b[.]y[^╰]*s[.]a[^╰]*Filter[^╰]*s[.]b[.]x = 3.*
+
+query
+EXPLAIN SELECT s.a, s FROM t;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: s .*
+
+query
+EXPLAIN SELECT s.b.y FROM t WHERE rowid >= 0;
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*FILTER.*rowid >= 0.*IRESEARCH_SCAN[^╰]*Projections: s[.]b[.]y,[^╰]*rowid.*
+
+statement ok
+RESET explain_output_format;
+
+statement ok
+COPY (SELECT id, s.b AS s FROM t) TO '${__TEST_DIR__}/struct_fields.parquet';
+
+query
+SELECT s.x::VARCHAR AS x, s::VARCHAR AS s, s.y FROM '${__TEST_DIR__}/struct_fields.parquet' WHERE id BETWEEN 2 AND 4 ORDER BY id;
+----
+x	s	y
+NULL	NULL	NULL
+NULL	NULL	NULL
+3	{'x': 3, 'y': changed, 'Long Name': NULL}	changed
+
+statement ok
+COPY (SELECT id, {'n': s.b, 'a': s.a} AS s FROM t) TO '${__TEST_DIR__}/struct_fields_nested.parquet';
+
+query
+SELECT s.n.x::VARCHAR AS x, s.n::VARCHAR AS n, s.n.y, s.a FROM '${__TEST_DIR__}/struct_fields_nested.parquet' WHERE id BETWEEN 2 AND 4 ORDER BY id;
+----
+x	n	y	a
+NULL	NULL	NULL	2
+NULL	NULL	NULL	NULL
+3	{'x': 3, 'y': changed, 'Long Name': NULL}	changed	-4
+
+statement ok
+ALTER TABLE t DROP COLUMN s.a;
+
+statement ok
+ALTER TABLE t RENAME COLUMN s.b.y TO "Y";
+
+statement ok
+ALTER TABLE t ADD COLUMN s.b.y INTEGER DEFAULT 7;
+
+query
+SELECT s.b.x, s.b."Y" AS upper_y, s.b.y, s.b."Long Name" AS d, s.l, s.v::VARCHAR AS v FROM t WHERE id BETWEEN 26 AND 28 ORDER BY id;
+----
+x	upper_y	y	d	l	v
+6	text 26	7	6.5	{26,NULL}	{'p': 26}
+7	text 27	7	6.75	{7}	{'p': 27}
+8	text 28	7	7	{28,NULL}	{'p': 28}

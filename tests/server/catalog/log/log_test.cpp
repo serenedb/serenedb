@@ -228,10 +228,14 @@ class LogTest : public ::testing::Test {
     log.WriteSnapshot(covered, 0, segments, Records(holds), clean);
   }
 
-  void StartOver() const {
-    Log::StartOver(*_fs, _dir.string(),
-                   *Log::ReadHead(*_fs, SnapshotPath().string()));
+  static void StartOver(duckdb::FileSystem& fs,
+                        const std::filesystem::path& wal,
+                        const std::filesystem::path& snapshot) {
+    const auto head = *Log::ReadHead(fs, snapshot.string());
+    Log::StartOver(fs, wal.string(), head.number, head.covered - head.begin);
   }
+
+  void StartOver() const { StartOver(*_fs, _dir, SnapshotPath()); }
 
   struct Written {
     Lsn begin = 0;
@@ -951,8 +955,7 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
   bool handed_over = false;
   const auto start_over = [](duckdb::FileSystem& fs,
                              const std::filesystem::path& root) {
-    Log::StartOver(fs, (root / "wal").string(),
-                   *Log::ReadHead(fs, (root / "snapshot").string()));
+    StartOver(fs, root / "wal", root / "snapshot");
   };
   const auto crash = [&] {
     ++crashes;

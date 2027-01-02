@@ -368,6 +368,8 @@ class PrimitiveDictionary {
   //! Maximum size and current size
   const idx_t maximum_size;
   uint32_t size{0};
+  //! More values inserted than possible
+  bool full{false};
 
   //! Dictionary capacity (power of two) and corresponding mask
   const idx_t maximum_capacity;
@@ -385,9 +387,6 @@ class PrimitiveDictionary {
 
   //! Pointers to allocated regions for convenience
   primitive_dictionary_entry_t* dictionary;
-
-  //! More values inserted than possible
-  bool full{false};
 };
 
 }  // namespace duckdb

@@ -802,8 +802,8 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   uint64_t stop_row = 0;
   bool unit_done = true;
   bool started = false;
-  uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   std::unique_ptr<SmallBatches> small;
 
   void ReleasePlans() final { root = nullptr; }

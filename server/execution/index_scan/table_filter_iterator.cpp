@@ -114,8 +114,7 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   if (!spec.extract_path) {
     return &column;
   }
-  SDB_ASSERT(spec.extract_type);
-  return DirectExtractLeaf(column, *spec.extract_path, *spec.extract_type);
+  return DirectExtractLeaf(column, *spec.extract_path, *spec.type);
 }
 
 void ColFilterLeaf::Prepare() {
@@ -291,11 +290,10 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     std::unique_ptr<ExtractBinding> extract;
     if (!reader) {
       extract = std::make_unique<ExtractBinding>();
-      extract->Bind(*column, ctx, *spec.extract_path, *spec.extract_type,
-                    &context);
+      extract->Bind(*column, ctx, *spec.extract_path, *spec.type, &context);
       reader = column;
     }
-    const auto& type = extract ? *spec.extract_type : reader->Type();
+    const auto& type = *spec.type;
     const bool list_like = type.id() == duckdb::LogicalTypeId::LIST ||
                            type.id() == duckdb::LogicalTypeId::MAP;
     const bool nested = spec.row_gather || extract || type.IsNested();
@@ -313,7 +311,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .state = &states.State(context, *spec.filter),
       .scan = reader->InitScan(ctx),
       .extract_path = spec.extract_path,
-      .extract_type = spec.extract_type,
+      .type = spec.type,
       .extract = std::move(extract),
     });
   }
@@ -364,9 +362,7 @@ void ColFilterChain::FinishBind() {
     c.column_state =
       derived ? &_states->State(*_context, *c.column_filter) : c.state;
     if (c.output_slots.empty()) {
-      c.scratch = &_states->Scratch(
-        *c.column_filter,
-        c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
+      c.scratch = &_states->Scratch(*c.column_filter, c.column.Type(*c.type));
     }
     if (c.nested && (!c.output_slots.empty() || c.state->can_throw)) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
@@ -786,9 +782,8 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       f.point = std::make_unique<irs::ColumnReader::PointReader>(
         *_col_reader, *f.reader, true);
       f.point_scratch =
-        std::make_unique<irs::ColumnReader::VectorScratch>(f.reader->Type());
-      f.point_heap =
-        !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
+        std::make_unique<irs::ColumnReader::VectorScratch>(*f.type);
+      f.point_heap = !duckdb::TypeIsConstantSize(f.type->InternalType());
       if (f.state->executor->FiltersValues()) {
         f.point_filter = f.state->executor;
       }
@@ -956,8 +951,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
     f.scan = f.reader->InitScan(ctx);
     ConfigureScan(f);
     if (f.extract) {
-      f.extract->Bind(*f.reader, ctx, *f.extract_path, *f.extract_type,
-                      _context);
+      f.extract->Bind(*f.reader, ctx, *f.extract_path, *f.type, _context);
     }
   }
   for (auto& r : _rows) {

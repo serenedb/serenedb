@@ -627,18 +627,18 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                  .column_id = term_dict::kPKFieldId});
   }
   if (state.row_number_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    state.cs_projections.emplace_back(irs::ColumnstoreProjection{
-      .output_slot = state.row_number_output_idx,
-      .column_id = term_dict::kPKFieldId,
-      .extract_path = {.struct_fields = {1}},
-      .extract_scan_type = duckdb::LogicalType::BIGINT});
+    state.cs_projections.emplace_back(
+      irs::ColumnstoreProjection{.output_slot = state.row_number_output_idx,
+                                 .column_id = term_dict::kPKFieldId,
+                                 .extract_path = {.struct_fields = {1}},
+                                 .type = duckdb::LogicalType::BIGINT});
   }
   if (state.file_index_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    state.cs_projections.emplace_back(irs::ColumnstoreProjection{
-      .output_slot = state.file_index_output_idx,
-      .column_id = term_dict::kPKFieldId,
-      .extract_path = {.struct_fields = {0}},
-      .extract_scan_type = duckdb::LogicalType::UBIGINT});
+    state.cs_projections.emplace_back(
+      irs::ColumnstoreProjection{.output_slot = state.file_index_output_idx,
+                                 .column_id = term_dict::kPKFieldId,
+                                 .extract_path = {.struct_fields = {0}},
+                                 .type = duckdb::LogicalType::UBIGINT});
   }
   if (bind_data.relation.OnTable()) {
     for (duckdb::idx_t proj = 0; proj < state.projected_columns.size();
@@ -655,12 +655,13 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
+        .type = bind_data.columns.types[bind_col],
         .output = bind_data.columns.Output(bind_col)};
       if (proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         cp.extract_path = ExtractPathOf(column_index);
         if (cp.IsExtract()) {
-          cp.extract_scan_type = column_index.GetScanType();
+          cp.type = column_index.GetScanType();
         }
       }
       state.cs_projections.emplace_back(std::move(cp));
@@ -682,12 +683,13 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
+        .type = bind_data.columns.types[bind_col],
         .output = bind_data.columns.Output(bind_col)};
       if (info->store_values && proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         cp.extract_path = ExtractPathOf(column_index);
         if (cp.IsExtract()) {
-          cp.extract_scan_type = column_index.GetScanType();
+          cp.type = column_index.GetScanType();
         }
       }
       state.cs_projections.emplace_back(std::move(cp));

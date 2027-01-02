@@ -27,6 +27,7 @@
 #include <dirent.h>
 #include <pthread.h>
 #include <sched.h>
+#include <unistd.h>
 #endif
 
 #include <algorithm>
@@ -37,6 +38,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -271,6 +273,22 @@ std::map<std::string, ThreadInfo> Threads() {
   }
   closedir(dir);
   return threads;
+}
+
+std::optional<int64_t> SleepsOfIdle(pid_t thread) {
+  std::ifstream status{absl::StrCat("/proc/self/task/", thread, "/status")};
+  std::string word;
+  bool idle = false;
+  int64_t sleeps = 0;
+  while (status >> word) {
+    if (word == "State:") {
+      status >> word;
+      idle = word == "S";
+    } else if (word == "voluntary_ctxt_switches:") {
+      status >> sleeps;
+    }
+  }
+  return idle ? std::optional{sleeps} : std::nullopt;
 }
 #endif
 
@@ -776,15 +794,16 @@ TEST(DuckDBScheduler,
 }
 
 TEST(DuckDBScheduler, WorkerThatChangesQueriesWakesNobodyForItsOwnSlot) {
-  constexpr std::string_view kWakeInFlight = "scheduler_woken_worker_pauses";
-  if (!duckdb::FaultPoints::Arm(kWakeInFlight)) {
+#ifdef __linux__
+  if (!duckdb::FaultPoints::Arm(kIdleForAMinute)) {
     GTEST_SKIP() << "this build has no fault injection";
   }
-  duckdb::FaultPoints::Disarm(kWakeInFlight);
+  std::array<std::atomic<pid_t>, 2> workers{};
   std::atomic<int> started{0};
   std::atomic<int> met{0};
   std::atomic<int> ran{0};
   duckdb::TaskScheduler scheduler;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   Start(scheduler, 1);
   const auto query = [&] {
     return scheduler.CreateProducer(
@@ -792,8 +811,9 @@ TEST(DuckDBScheduler, WorkerThatChangesQueriesWakesNobodyForItsOwnSlot) {
   };
   const auto pair = query();
   std::vector<std::shared_ptr<duckdb::Task>> two_threads;
-  for (int i = 0; i < 2; ++i) {
+  for (auto& worker : workers) {
     two_threads.push_back(std::make_shared<FunctionTask>([&] {
+      worker = gettid();
       ++started;
       met += WaitFor([&] { return started == 2; });
     }));
@@ -801,10 +821,16 @@ TEST(DuckDBScheduler, WorkerThatChangesQueriesWakesNobodyForItsOwnSlot) {
   scheduler.ScheduleTasks(*pair, two_threads, duckdb::TaskSchedulerType::ASYNC);
   ASSERT_TRUE(WaitFor([&] { return met == 2; }));
   SpinQuery heavy{scheduler, 1};
-  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  ASSERT_TRUE(WaitFor([&] { return heavy.state.running == 1; }));
+  pid_t idle = 0;
+  ASSERT_TRUE(WaitFor([&] {
+    const bool first_sleeps = SleepsOfIdle(workers[0]).has_value();
+    idle = first_sleeps ? workers[0] : workers[1];
+    return heavy.state.running == 1 &&
+           first_sleeps != SleepsOfIdle(workers[1]).has_value();
+  }));
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  duckdb::FaultPoints::Arm(kWakeInFlight);
+  const auto sleeps = SleepsOfIdle(idle);
+  ASSERT_TRUE(sleeps.has_value());
   const auto first = query();
   const auto second = query();
   scheduler.ScheduleTask(*first,
@@ -813,8 +839,10 @@ TEST(DuckDBScheduler, WorkerThatChangesQueriesWakesNobodyForItsOwnSlot) {
                          std::make_shared<FunctionTask>([&] { ++ran; }));
   ASSERT_TRUE(WaitFor([&] { return ran == 2; }));
   std::this_thread::sleep_for(std::chrono::milliseconds(50));
-  EXPECT_FALSE(
-    duckdb::FaultPoints::Armed(absl::StrCat(kWakeInFlight, ":parked")));
+  EXPECT_EQ(SleepsOfIdle(idle), sleeps);
+#else
+  GTEST_SKIP() << "Requires /proc";
+#endif
 }
 
 TEST(DuckDBScheduler, TaskThatComesWhileTheOnlyWorkerGoesToSleepRuns) {

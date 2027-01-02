@@ -55,13 +55,14 @@ SELECT
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE (s).t > 'text 3') AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).t > 'text 3') AS most,
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE b LIKE 'word%') AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).b LIKE 'word%') AS all_but_null,
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x IS NULL) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o IS NULL) AS no_object,
+	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE (s).t IS NULL) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).t IS NULL) AS no_text,
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE (s).n > 62000) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).n > 62000) AS last_row_group,
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7 AND (s).t < 'text 6' AND (s).n % 10 = 7) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o.x = 7 AND (d.s).t < 'text 6' AND (d.s).n::TEXT LIKE '%7') AS three_filters,
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE x = 7 OR (s).t = 'text 5') AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE (d.s).o.x = 7 OR (d.s).t = 'text 5') AS filter_on_two_fields,
 	(SELECT count(*) = (SELECT count(*) FROM wanted WHERE s IS NOT NULL AND (s).l[1] = 2) AND count(*) FILTER (WHERE d.s IS DISTINCT FROM wanted.s) = 0 FROM ${source} d JOIN wanted USING (id) WHERE d.s IS NOT NULL AND (d.s).l[1] = 2) AS filter_on_the_whole;
 ----
-every_row	few	most	all_but_null	no_object	last_row_group	three_filters	filter_on_two_fields	filter_on_the_whole
-t	t	t	t	t	t	t	t	t
+every_row	few	most	all_but_null	no_object	no_text	last_row_group	three_filters	filter_on_two_fields	filter_on_the_whole
+t	t	t	t	t	t	t	t	t	t
 
 query
 SELECT count(*) > 1000 AS many,
@@ -138,6 +139,57 @@ statement ok
 UPDATE wanted SET n = 'changed', t = 'text 5', b = NULL, x = 7, rare = NULL, doc = '{"n":"changed","o":{"x":7,"y":"y7"},"t":"text 5"}', s = {'n': 5, 't': 'text 5', 'b': 'changed', 'o': {'x': 7, 'y': 'y7'}, 'l': [2, 7]} WHERE n LIKE '%250';
 
 endloop
+
+statement ok
+CREATE TABLE no_nulls (id BIGINT PRIMARY KEY, kind TEXT, v VARIANT, s STRUCT(id BIGINT, x BIGINT, y TEXT, l BIGINT[])) WITH (row_group_size = 30720);
+
+statement ok
+CREATE INDEX no_nulls_idx ON no_nulls USING inverted(id, kind) INCLUDE (v, s);
+
+statement ok
+INSERT INTO no_nulls SELECT id, 'kind ' || id % 3, {'id': id, 'x': id % 7, 'y': 'y' || id % 5}::VARIANT, {'id': id, 'x': id % 7, 'y': 'y' || id % 5, 'l': [id % 2, id]} FROM range(70000) r(id);
+
+statement ok
+VACUUM (FLUSH_TABLE) no_nulls;
+
+foreach source no_nulls no_nulls_idx
+
+query
+SELECT count(*) AS n, sum(v['id']::BIGINT) AS ids, sum(v['x']::BIGINT) AS x FROM ${source} WHERE v['id']::BIGINT >= 31000;
+----
+n	ids	x
+39000	1969480500	117006
+
+query
+SELECT id, v, v['x'] AS x, v['y']::TEXT AS y, s, (s).y AS s_y, (s).l AS l FROM ${source} WHERE id IN (5, 31000, 31001, 69999) ORDER BY id;
+----
+id	v	x	y	s	s_y	l
+5	{"id":5,"x":5,"y":"y0"}	5	y0	(5,5,y0,"{1,5}")	y0	{1,5}
+31000	{"id":31000,"x":4,"y":"y0"}	4	y0	(31000,4,y0,"{0,31000}")	y0	{0,31000}
+31001	{"id":31001,"x":5,"y":"y1"}	5	y1	(31001,5,y1,"{1,31001}")	y1	{1,31001}
+69999	{"id":69999,"x":6,"y":"y4"}	6	y4	(69999,6,y4,"{1,69999}")	y4	{1,69999}
+
+query
+SELECT kind, count(*) AS n FROM ${source} WHERE v['x']::BIGINT = 3 AND (s).y = 'y2' GROUP BY kind ORDER BY kind;
+----
+kind	n
+kind 0	666
+kind 1	667
+kind 2	667
+
+endloop
+
+query
+SELECT list_sort(ts_dict_agg(kind)) AS kinds FROM no_nulls_idx WHERE v['x']::BIGINT = 3 AND (s).y = 'y2' AND v['id']::BIGINT < 40000;
+----
+kinds
+{"kind 0","kind 1","kind 2"}
+
+query
+SELECT list_sort(ts_dict_agg(kind)) AS kinds FROM no_nulls_idx WHERE v['id']::BIGINT = 35000 AND (s).y = 'y0';
+----
+kinds
+{"kind 2"}
 
 statement ok
 SET explain_output_format = 'CLI';

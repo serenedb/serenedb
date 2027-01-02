@@ -1,6 +1,8 @@
 statement ok
-CREATE TABLE sparse_ids WITH (compaction_interval = 0) AS
-SELECT i AS id FROM range(131072) t(i);
+CREATE TABLE sparse_ids (id BIGINT CHECK (id >= 0)) WITH (compaction_interval = 0);
+
+statement count 131072
+INSERT INTO sparse_ids SELECT i FROM range(131072) t(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) sparse_ids;
@@ -16,6 +18,22 @@ SELECT count(*) AS kept, count(*) FILTER (WHERE id % 63 = 0) AS deleted FROM spa
 ----
 kept	deleted
 128991	0
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement count 2533
+DELETE FROM sparse_ids WHERE id % 521 < 6 OR id % 127 = 0;
+
+query
+SELECT count(*) AS kept, count(*) FILTER (WHERE id % 521 < 6 OR id % 127 = 0) AS deleted
+FROM sparse_ids;
+----
+kept	deleted
+128539	0
 
 statement ok
 ROLLBACK;

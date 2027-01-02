@@ -48,6 +48,7 @@ struct DocRows {
 
 struct ExtractPath {
   std::vector<size_t> struct_fields;
+  duckdb::LogicalType field_type = duckdb::LogicalType::INVALID;
   std::vector<std::string_view> variant_keys;
 
   bool Empty() const noexcept {
@@ -116,6 +117,7 @@ class ExtractBinding {
 
   std::unique_ptr<irs::ColumnReader::ScanState> _state;
   std::span<const std::string_view> _variant_keys;
+  duckdb::LogicalType _field_type = duckdb::LogicalType::INVALID;
   duckdb::LogicalType _extract_scan_type = duckdb::LogicalType::INVALID;
   duckdb::ClientContext* _context = nullptr;
 

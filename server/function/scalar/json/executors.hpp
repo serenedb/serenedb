@@ -217,22 +217,19 @@ struct JSONExecutors {
     UnaryExecutor::Execute<string_t, list_entry_t>(
       args.data[0], result, args.size(), [&](string_t input) {
         Walk<OUTPUT>(lstate, matches, input, tree);
-        const auto offset = ListVector::GetListSize(result);
-        const auto size = matches.item_count;
-        ListVector::Reserve(result, offset + size);
+        const auto entry = ListVector::Extend(result, matches.item_count);
         auto& child = ListVector::GetChildMutable(result);
         auto child_data = FlatVector::GetDataMutable<T>(child);
         auto& child_validity = FlatVector::ValidityMutable(child);
-        for (idx_t i = 0; i < size; i++) {
+        for (idx_t i = 0; i < entry.length; i++) {
           if (OUTPUT == JSONPathOutput::EXISTS || matches.valid[i]) {
-            child_data[offset + i] =
+            child_data[entry.offset + i] =
               JSONPathResult<OUTPUT>::Convert(matches.items[i]);
           } else {
-            child_validity.SetInvalid(offset + i);
+            child_validity.SetInvalid(entry.offset + i);
           }
         }
-        ListVector::SetListSize(result, offset + size);
-        return list_entry_t{offset, size};
+        return entry;
       });
   }
 };

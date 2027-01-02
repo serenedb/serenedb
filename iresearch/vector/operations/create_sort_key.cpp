@@ -12,14 +12,19 @@
 #include "iresearch/vector/operations/create_sort_key.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/container/fixed_array.h>
+#include <absl/container/inlined_vector.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <span>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/bits/swar.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -58,6 +63,7 @@ struct SortKeyVectorData {
 
   SortKeyVectorData(const Vector& input, idx_t size, OrderModifiers modifiers)
     : vec(input),
+      size(size),
       null_byte(NullByte(modifiers.null_type)),
       valid_byte(ValidByte(modifiers.null_type)) {
     if (size != 0) {
@@ -65,8 +71,6 @@ struct SortKeyVectorData {
     } else {
       format.physical_type = input.GetType().InternalType();
     }
-    this->size = size;
-
     // NULLS FIRST/NULLS LAST passed in by the user are only respected at the
     // top level within nested types NULLS LAST/NULLS FIRST is dependent on
     // ASC/DESC order instead don't blame me this is what Postgres does
@@ -77,42 +81,36 @@ struct SortKeyVectorData {
     switch (input.GetType().InternalType()) {
       case PhysicalType::STRUCT: {
         auto& children = StructVector::GetEntries(input);
+        child_data.reserve(children.size());
         for (auto& child : children) {
-          child_data.push_back(
-            std::make_unique<SortKeyVectorData>(child, size, child_modifiers));
+          child_data.emplace_back(child, size, child_modifiers);
         }
         break;
       }
       case PhysicalType::ARRAY: {
         const auto& child_entry = ArrayVector::GetChild(input);
         auto array_size = ArrayType::GetSize(input.GetType());
-        child_data.push_back(std::make_unique<SortKeyVectorData>(
-          child_entry, size * array_size, child_modifiers));
+        child_data.emplace_back(child_entry, size * array_size,
+                                child_modifiers);
         break;
       }
       case PhysicalType::LIST: {
         const auto& child_entry = ListVector::GetChild(input);
         auto child_size = size == 0 ? 0 : ListVector::GetListSize(input);
-        child_data.push_back(std::make_unique<SortKeyVectorData>(
-          child_entry, child_size, child_modifiers));
+        child_data.emplace_back(child_entry, child_size, child_modifiers);
         break;
       }
       default:
         break;
     }
   }
-  // disable copy constructors
-  SortKeyVectorData(const SortKeyVectorData& other) = delete;
-  SortKeyVectorData& operator=(const SortKeyVectorData&) = delete;
-
-  void Initialize() {}
 
   PhysicalType GetPhysicalType() { return vec.GetType().InternalType(); }
 
   const Vector& vec;
   idx_t size;
   UnifiedVectorFormat format;
-  std::vector<std::unique_ptr<SortKeyVectorData>> child_data;
+  std::vector<SortKeyVectorData> child_data;
   data_t null_byte;
   data_t valid_byte;
 };
@@ -248,10 +246,8 @@ struct SortKeyChunk {
 // Get Sort Key Length
 //===--------------------------------------------------------------------===//
 struct SortKeyLengthInfo {
-  explicit SortKeyLengthInfo(idx_t size) { variable_lengths.resize(size, 0); }
-
   idx_t constant_length{0};
-  std::vector<idx_t> variable_lengths;
+  std::span<idx_t> variable_lengths;
 };
 
 static void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
@@ -287,7 +283,7 @@ void GetSortKeyLengthStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
   }
   // now recursively call GetSortKeyLength on the child elements
   for (auto& child_data : vector_data.child_data) {
-    GetSortKeyLengthRecursive(*child_data, chunk, result);
+    GetSortKeyLengthRecursive(child_data, chunk, result);
   }
 }
 
@@ -316,7 +312,7 @@ void GetSortKeyLengthList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
       // recursively call GetSortKeyLength for the children of this list
       SortKeyChunk child_chunk(
         list_entry.offset, list_entry.offset + list_entry.length, result_index);
-      GetSortKeyLengthRecursive(*child_data, child_chunk, result);
+      GetSortKeyLengthRecursive(child_data, child_chunk, result);
     }
   }
 }
@@ -350,24 +346,6 @@ void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
     });
 }
 
-void GetSortKeyLength(SortKeyVectorData& vector_data, SortKeyLengthInfo& result,
-                      SortKeyChunk chunk) {
-  // top-level method
-  auto physical_type = vector_data.GetPhysicalType();
-  if (TypeIsConstantSize(physical_type)) {
-    // every row is prefixed by a validity byte
-    result.constant_length += 1;
-    result.constant_length += GetTypeIdSize(physical_type);
-    return;
-  }
-  GetSortKeyLengthRecursive(vector_data, chunk, result);
-}
-
-void GetSortKeyLength(SortKeyVectorData& vector_data,
-                      SortKeyLengthInfo& result) {
-  GetSortKeyLength(vector_data, result, SortKeyChunk(0, vector_data.size));
-}
-
 //===--------------------------------------------------------------------===//
 // Construct Sort Key
 //===--------------------------------------------------------------------===//
@@ -378,12 +356,9 @@ enum class SortKeyValues : uint8_t {
 };
 
 struct SortKeyConstructInfo {
-  SortKeyConstructInfo(OrderModifiers modifiers_p, std::span<idx_t> offsets,
-                       data_ptr_t* result_data, SortKeyValues values)
-    : modifiers(modifiers_p),
-      values(values),
-      offsets(offsets),
-      result_data(result_data) {
+  SortKeyConstructInfo(OrderModifiers modifiers_p,
+                       std::span<data_ptr_t> cursors, SortKeyValues values)
+    : modifiers(modifiers_p), values(values), cursors(cursors) {
     flip_bytes = modifiers.order_type == OrderType::DESCENDING;
   }
 
@@ -391,8 +366,7 @@ struct SortKeyConstructInfo {
   SortKeyValues values;
   bool flip_bytes;
   bool decodes_exactly = true;
-  std::span<idx_t> offsets;
-  data_ptr_t* result_data;
+  std::span<data_ptr_t> cursors;
 };
 
 static void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
@@ -405,24 +379,21 @@ void TemplatedConstructSortKeyInternal(const SortKeyVectorData& vector_data,
                                        const SortKeyConstructInfo& info) {
   auto data =
     UnifiedVectorFormat::GetData<typename OP::TYPE>(vector_data.format);
-  auto& offsets = info.offsets;
+  const auto cursors = info.cursors;
+  const auto null_byte = vector_data.null_byte;
+  const auto valid_byte = vector_data.valid_byte;
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     const auto result_index = NO_SELS ? r : chunk.GetResultIndex(r);
     const auto idx = NO_SELS ? r : vector_data.format.sel->get_index(r);
-    auto offset = offsets[result_index];
-    auto result_ptr = info.result_data[result_index];
+    auto cursor = cursors[result_index];
     if (!ALL_VALID && !vector_data.format.validity.RowIsValidUnsafe(idx)) {
       // NULL value - write the null byte and skip
-      result_ptr[offset++] = vector_data.null_byte;
-      offsets[result_index] = offset;
-      continue;
+      *cursor++ = null_byte;
+    } else {
+      *cursor++ = valid_byte;
+      cursor += OP::template Encode<FLIP_BYTES>(cursor, data[idx]);
     }
-    // valid value - write the validity byte
-    result_ptr[offset++] = vector_data.valid_byte;
-    idx_t encode_len =
-      OP::template Encode<FLIP_BYTES>(result_ptr + offset, data[idx]);
-    offset += encode_len;
-    offsets[result_index] = offset;
+    cursors[result_index] = cursor;
   }
 }
 
@@ -494,31 +465,24 @@ void ConstructSortKeyStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,
   StackDepth::Check();
   bool list_of_structs = chunk.has_result_index;
   // write the validity data of the struct
-  auto& offsets = info.offsets;
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     auto result_index = chunk.GetResultIndex(r);
     auto idx = vector_data.format.sel->get_index(r);
-    auto& offset = offsets[result_index];
-    auto result_ptr = info.result_data[result_index];
-    if (!vector_data.format.validity.RowIsValid(idx)) {
-      // NULL value - write the null byte and skip
-      result_ptr[offset++] = vector_data.null_byte;
-    } else {
-      // valid value - write the validity byte
-      result_ptr[offset++] = vector_data.valid_byte;
-    }
+    *info.cursors[result_index]++ = vector_data.format.validity.RowIsValid(idx)
+                                      ? vector_data.valid_byte
+                                      : vector_data.null_byte;
     if (list_of_structs) {
       // for a list of structs we need to write the child data for every
       // iteration since the final layout needs to be [struct1][struct2][...]
       for (auto& child : vector_data.child_data) {
         SortKeyChunk child_chunk(r, r + 1, result_index);
-        ConstructSortKeyRecursive(*child, child_chunk, info);
+        ConstructSortKeyRecursive(child, child_chunk, info);
       }
     }
   }
   if (!list_of_structs) {
     for (auto& child : vector_data.child_data) {
-      ConstructSortKeyRecursive(*child, chunk, info);
+      ConstructSortKeyRecursive(child, chunk, info);
     }
   }
 }
@@ -527,15 +491,13 @@ template<typename OP>
 void ConstructSortKeyList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
                           SortKeyConstructInfo& info) {
   StackDepth::Check();
-  auto& offsets = info.offsets;
   for (idx_t r = chunk.start; r < chunk.end; r++) {
     auto result_index = chunk.GetResultIndex(r);
     auto idx = vector_data.format.sel->get_index(r);
-    auto& offset = offsets[result_index];
-    auto result_ptr = info.result_data[result_index];
+    auto& cursor = info.cursors[result_index];
     if (!vector_data.format.validity.RowIsValid(idx)) {
       // NULL value - write the null byte and skip
-      result_ptr[offset++] = vector_data.null_byte;
+      *cursor++ = vector_data.null_byte;
       if (!OP::IsArray()) {
         // for arrays we always write the child elements - also if the top-level
         // array is NULL
@@ -543,7 +505,7 @@ void ConstructSortKeyList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
       }
     } else {
       // valid value - write the validity byte
-      result_ptr[offset++] = vector_data.valid_byte;
+      *cursor++ = vector_data.valid_byte;
     }
 
     auto list_entry = OP::GetListEntry(vector_data, idx);
@@ -551,11 +513,11 @@ void ConstructSortKeyList(SortKeyVectorData& vector_data, SortKeyChunk chunk,
     if (list_entry.length > 0) {
       SortKeyChunk child_chunk(
         list_entry.offset, list_entry.offset + list_entry.length, result_index);
-      ConstructSortKeyRecursive(*vector_data.child_data[0], child_chunk, info);
+      ConstructSortKeyRecursive(vector_data.child_data[0], child_chunk, info);
     }
 
     // write the end-of-list delimiter
-    result_ptr[offset++] =
+    *cursor++ =
       static_cast<data_t>(info.flip_bytes ? ~SortKeyVectorData::LIST_DELIMITER
                                           : SortKeyVectorData::LIST_DELIMITER);
   }
@@ -602,30 +564,32 @@ void ConstructSortKey(SortKeyVectorData& vector_data,
                             info);
 }
 
-void PrepareSortData(Vector& result, idx_t size, SortKeyLengthInfo& key_lengths,
-                     data_ptr_t* data_pointers, const bool& all_constant) {
+void PrepareSortData(Vector& result, const SortKeyLengthInfo& key_lengths,
+                     std::span<data_ptr_t> cursors) {
+  const auto size = cursors.size();
   switch (result.GetType().id()) {
     case LogicalTypeId::BLOB: {
       auto result_data = FlatVector::Writer<string_t>(result, size);
-      if (all_constant &&
+      if (key_lengths.variable_lengths.empty() &&
           key_lengths.constant_length <= string_t::INLINE_LENGTH) {
-        // Fast path
         const auto length = key_lengths.constant_length;
         for (idx_t r = 0; r < size; r++) {
           auto& empty_string = result_data.WriteEmptyString(length);
-          data_pointers[r] = data_ptr_cast(empty_string.GetPrefixWriteable());
+          cursors[r] = data_ptr_cast(empty_string.GetPrefixWriteable());
 #ifdef DEBUG
-          memset(data_pointers[r], 0xFF, length);
+          memset(cursors[r], 0xFF, length);
 #endif
         }
       } else {
         for (idx_t r = 0; r < size; r++) {
-          auto blob_size =
-            key_lengths.variable_lengths[r] + key_lengths.constant_length;
+          auto blob_size = key_lengths.constant_length;
+          if (!key_lengths.variable_lengths.empty()) {
+            blob_size += key_lengths.variable_lengths[r];
+          }
           auto& empty_string = result_data.WriteEmptyString(blob_size);
-          data_pointers[r] = data_ptr_cast(empty_string.GetDataWriteable());
+          cursors[r] = data_ptr_cast(empty_string.GetDataWriteable());
 #ifdef DEBUG
-          memset(data_pointers[r], 0xFF, blob_size);
+          memset(cursors[r], 0xFF, blob_size);
 #endif
         }
       }
@@ -635,7 +599,7 @@ void PrepareSortData(Vector& result, idx_t size, SortKeyLengthInfo& key_lengths,
       auto result_data = FlatVector::GetDataMutable<int64_t>(result);
       for (idx_t r = 0; r < size; r++) {
         result_data[r] = 0;
-        data_pointers[r] = data_ptr_cast(&result_data[r]);
+        cursors[r] = data_ptr_cast(&result_data[r]);
       }
       break;
     }
@@ -645,17 +609,17 @@ void PrepareSortData(Vector& result, idx_t size, SortKeyLengthInfo& key_lengths,
   }
 }
 
-void FinalizeSortData(Vector& result, idx_t size,
-                      const SortKeyLengthInfo& key_lengths,
-                      std::span<const idx_t> offsets) {
+void FinalizeSortData(Vector& result, std::span<const data_ptr_t> cursors) {
+  const auto size = cursors.size();
   switch (result.GetType().id()) {
     case LogicalTypeId::BLOB: {
       auto result_data = FlatVector::GetDataMutable<string_t>(result);
       // call Finalize on the result
       for (idx_t r = 0; r < size; r++) {
-        result_data[r].SetSizeAndFinalize(
-          UnsafeNumericCast<uint32_t>(offsets[r]),
-          key_lengths.variable_lengths[r] + key_lengths.constant_length);
+        auto& key = result_data[r];
+        const auto written = cursors[r] - data_ptr_cast(key.GetDataWriteable());
+        key.SetSizeAndFinalize(UnsafeNumericCast<uint32_t>(written),
+                               key.GetSize());
       }
       break;
     }
@@ -672,66 +636,75 @@ void FinalizeSortData(Vector& result, idx_t size,
   }
 }
 
-bool CreateSortKeyInternal(
-  std::span<std::unique_ptr<SortKeyVectorData>> sort_key_data,
-  std::span<const OrderModifiers> modifiers, const bool& all_constant,
-  Vector& result, idx_t row_count, SortKeyValues values) {
+bool CreateSortKeyInternal(std::span<SortKeyVectorData> sort_key_data,
+                           std::span<const OrderModifiers> modifiers,
+                           Vector& result, idx_t row_count,
+                           SortKeyValues values) {
   // two phases
   // a) get the length of the final sorted key
   // b) allocate the sorted key and construct
   // we do all of this in a vectorized manner
-  SortKeyLengthInfo key_lengths(row_count);
+  absl::InlinedVector<idx_t, 1> lengths;
+  SortKeyLengthInfo key_lengths;
   for (auto& vector_data : sort_key_data) {
-    GetSortKeyLength(*vector_data, key_lengths);
+    if (const auto width =
+          CreateSortKeyHelpers::FixedWidth(vector_data.GetPhysicalType())) {
+      key_lengths.constant_length += width;
+      continue;
+    }
+    if (lengths.empty()) {
+      lengths.resize(row_count);
+      key_lengths.variable_lengths = lengths;
+    }
+    GetSortKeyLengthRecursive(vector_data, SortKeyChunk(0, vector_data.size),
+                              key_lengths);
   }
   // allocate the empty sort keys
-  auto data_pointers = std::make_unique_for_overwrite<data_ptr_t[]>(row_count);
-  PrepareSortData(result, row_count, key_lengths, data_pointers.get(),
-                  all_constant);
-
-  std::vector<idx_t> offsets;
-  offsets.resize(row_count, 0);
+  absl::FixedArray<data_ptr_t> cursors(row_count);
+  PrepareSortData(result, key_lengths, cursors);
   // now construct the sort keys
   bool decodes_exactly = true;
   for (idx_t c = 0; c < sort_key_data.size(); c++) {
-    SortKeyConstructInfo info(modifiers[c], offsets, data_pointers.get(),
-                              values);
-    ConstructSortKey(*sort_key_data[c], info);
+    SortKeyConstructInfo info(modifiers[c], cursors, values);
+    ConstructSortKey(sort_key_data[c], info);
     decodes_exactly &= info.decodes_exactly;
   }
-  FinalizeSortData(result, row_count, key_lengths, offsets);
+  FinalizeSortData(result, cursors);
   return decodes_exactly;
 }
 
 bool CreateSortKeyInternal(const Vector& input, idx_t count,
                            OrderModifiers modifiers, Vector& result,
                            SortKeyValues values) {
-  auto sort_key_data =
-    std::make_unique<SortKeyVectorData>(input, count, modifiers);
-  return CreateSortKeyInternal(std::span(&sort_key_data, 1),
-                               std::span(&modifiers, 1), false, result, count,
-                               values);
+  SortKeyVectorData sort_key_data{input, count, modifiers};
+  return CreateSortKeyInternal({&sort_key_data, 1}, {&modifiers, 1}, result,
+                               count, values);
+}
+
+absl::InlinedVector<SortKeyVectorData, 1> SortKeyColumns(
+  const DataChunk& input, std::span<const OrderModifiers> modifiers,
+  idx_t stride) {
+  SDB_ASSERT(input.ColumnCount() == modifiers.size() * stride);
+  absl::InlinedVector<SortKeyVectorData, 1> columns;
+  columns.reserve(modifiers.size());
+  const auto count = input.size();
+  for (idx_t c = 0; c < modifiers.size(); ++c) {
+    columns.emplace_back(input.data[c * stride], count, modifiers[c]);
+  }
+  return columns;
 }
 
 void CreateSortKeyInternal(DataChunk& input,
                            std::span<const OrderModifiers> modifiers,
                            Vector& result, SortKeyValues values) {
-  D_ASSERT(modifiers.size() == input.ColumnCount());
-  std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
-  sort_key_data.reserve(modifiers.size());
-  for (idx_t c = 0; c < modifiers.size(); c++) {
-    sort_key_data.push_back(std::make_unique<SortKeyVectorData>(
-      input.data[c], input.size(), modifiers[c]));
-  }
-  CreateSortKeyInternal(sort_key_data, modifiers, false, result, input.size(),
-                        values);
+  auto sort_key_data = SortKeyColumns(input, modifiers, 1);
+  CreateSortKeyInternal(sort_key_data, modifiers, result, input.size(), values);
 }
 
 #ifdef DEBUG
-void AssertSortKeyRoundTrip(
-  std::span<std::unique_ptr<SortKeyVectorData>> sort_key_data,
-  std::span<const OrderModifiers> modifiers, const Vector& result,
-  idx_t row_count) {
+void AssertSortKeyRoundTrip(std::span<const SortKeyVectorData> sort_key_data,
+                            std::span<const OrderModifiers> modifiers,
+                            const Vector& result, idx_t row_count) {
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(sort_key_data.size() == modifiers.size());
   UnifiedVectorFormat result_format;
@@ -747,7 +720,7 @@ void AssertSortKeyRoundTrip(
   if (!result_is_blob) {
     for (auto& column : sort_key_data) {
       constant_encoded_size +=
-        1 + GetTypeIdSize(column->vec.GetType().InternalType());
+        1 + GetTypeIdSize(column.vec.GetType().InternalType());
     }
     D_ASSERT(constant_encoded_size <= sizeof(int64_t));
   }
@@ -755,7 +728,7 @@ void AssertSortKeyRoundTrip(
   std::vector<Vector> decoded_columns;
   decoded_columns.reserve(sort_key_data.size());
   for (auto& column : sort_key_data) {
-    decoded_columns.emplace_back(column->vec.GetType());
+    decoded_columns.emplace_back(column.vec.GetType());
   }
 
   for (idx_t r = 0; r < row_count; r++) {
@@ -792,7 +765,7 @@ void AssertSortKeyRoundTrip(
 
     for (idx_t c = 0; c < sort_key_data.size(); c++) {
       auto& source_column = sort_key_data[c];
-      auto source_val = source_column->vec.GetValue(r);
+      auto source_val = source_column.vec.GetValue(r);
       auto decoded_val = decoded_columns[c].GetValue(r);
       D_ASSERT(source_val.IsNull() == decoded_val.IsNull());
       if (!source_val.IsNull()) {
@@ -804,6 +777,10 @@ void AssertSortKeyRoundTrip(
 #endif
 
 }  // namespace
+
+idx_t CreateSortKeyHelpers::FixedWidth(PhysicalType type) {
+  return TypeIsConstantSize(type) ? 1 + GetTypeIdSize(type) : 0;
+}
 
 idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType& type,
                                           const_data_ptr_t value,
@@ -887,15 +864,10 @@ void CreateSortKeyHelpers::CopyValidity(const Vector& input, idx_t count,
 
 void CreateSortKeyHelpers::CreateSortKeyOfArguments(
   DataChunk& arguments, std::span<const OrderModifiers> modifiers,
-  bool all_constant, Vector& result) {
-  // prepare the sort key data
-  std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
-  for (idx_t c = 0; c < arguments.ColumnCount(); c += 2) {
-    sort_key_data.push_back(std::make_unique<SortKeyVectorData>(
-      arguments.data[c], arguments.size(), modifiers[c / 2]));
-  }
-  CreateSortKeyInternal(sort_key_data, modifiers, all_constant, result,
-                        arguments.size(), SortKeyValues::Ordered);
+  Vector& result) {
+  auto sort_key_data = SortKeyColumns(arguments, modifiers, 2);
+  CreateSortKeyInternal(sort_key_data, modifiers, result, arguments.size(),
+                        SortKeyValues::Ordered);
 #ifdef DEBUG
   AssertSortKeyRoundTrip(sort_key_data, modifiers, result, arguments.size());
 #endif

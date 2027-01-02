@@ -26,7 +26,7 @@ VACUUM (FLUSH_TABLE) ifo_rows;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -66,7 +66,7 @@ CREATE INDEX ifo_empty_first ON ifo_empty USING inverted (a, b, c, d, e, f);
 
 connection after_crash
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_crash

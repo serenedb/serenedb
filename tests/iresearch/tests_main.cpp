@@ -228,12 +228,7 @@ int TestEnv::initialize(int argc, char* argv[],
     (gResDir / kTemporaryDir).string());
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
-  ::testing::InitGoogleTest(&gArgc, gArgv);
-  if (!sdb::test::SelectTests(mine)) {
-    return -1;
-  }
-
-  return RUN_ALL_TESTS();
+  return sdb::test::RunGoogleTests(gArgc, gArgv, mine);
 }
 
 TestBase::TestBase()

@@ -301,16 +301,20 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=5) Table: agg_dedupe; Projections: y, x
   PROJECTION (est=1) Projections: #1, #0
     CROSS_PRODUCT
-      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=2) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=2) Groups: #0, #1
-            PROJECTION (est=5) Projections: CAST(x AS TINYINT), (y < 25)
-              CTE_SCAN (est=5) CTE Index: 7
-      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=2) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=2) Groups: #0, #1
-            PROJECTION (est=5) Projections: CAST(x AS TINYINT), (y > 15)
-              CTE_SCAN (est=5) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+        PROJECTION (est=2) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=2) Groups: #0
+            PROJECTION (est=5) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=5) Projections: #1
+                FILTER (est=5) Expression: (y < 25)
+                  CTE_SCAN (est=5) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+        PROJECTION (est=2) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=2) Groups: #0
+            PROJECTION (est=5) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=5) Projections: #1
+                FILTER (est=5) Expression: (y > 15)
+                  CTE_SCAN (est=5) CTE Index: 7
 
 
 # Plan: volatile inputs are never shared -- min reads #0, max reads #1.

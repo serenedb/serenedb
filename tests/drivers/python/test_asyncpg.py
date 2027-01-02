@@ -303,3 +303,49 @@ async def test_a_result_whose_type_depends_on_a_value_is_read_as_text(conn):
         7,
         "2024-01-01 22:00:00+00",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change, columns",
+    [
+        ("COPY ({}) TO '{}' (FORMAT parquet)", 0),
+        ("INSERT INTO read_ids {}", 0),
+        ("INSERT INTO read_ids {} RETURNING id", 1),
+        ("CREATE TABLE read_copy AS {}", 0),
+        ("DELETE FROM read_ids USING ({}) r WHERE r.id = read_ids.id", 0),
+        ("UPDATE read_ids SET id = r.id FROM ({}) r WHERE r.id = read_ids.id", 0),
+    ],
+    ids=["copy", "insert", "returning", "create", "delete", "update"],
+)
+async def test_a_change_that_waits_for_a_value_says_whether_it_returns_rows(
+    conn, tmp_path, change, columns
+):
+    source = tmp_path / "in.parquet"
+    await conn.execute("CREATE TEMP TABLE read_ids (id INT8)")
+    await conn.execute(
+        f"COPY (SELECT i::INT8 AS id FROM range(3) t(i)) TO '{source}' (FORMAT parquet)"
+    )
+
+    def sql(prefix, file):
+        query = f"SELECT id FROM read_parquet({file})"
+        return prefix + change.format(query, tmp_path / "out.parquet")
+
+    plan = [tuple(r) for r in await conn.fetch(sql("EXPLAIN ", f"'{source}'"))]
+    statement = await conn.prepare(sql("EXPLAIN ", "$1"))
+    assert len(statement.get_attributes()) == 1
+    assert [tuple(r) for r in await statement.fetch(str(source))] == plan
+
+    transaction = conn.transaction()
+    await transaction.start()
+    statement = await conn.prepare(sql("EXPLAIN ANALYZE ", "$1"))
+    assert len(statement.get_attributes()) == 1
+    assert await statement.fetch(str(source))
+    await transaction.rollback()
+
+    transaction = conn.transaction()
+    await transaction.start()
+    statement = await conn.prepare(sql("", "$1"))
+    assert len(statement.get_attributes()) == columns
+    assert len(await statement.fetch(str(source))) == 3 * columns
+    await transaction.rollback()

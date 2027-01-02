@@ -20,15 +20,18 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <limits>
 #include <string_view>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/string/scattered_texts.hpp"
 #include "iresearch/utils/string/text_unit.hpp"
 
 namespace irs {
@@ -50,11 +53,6 @@ inline constexpr EditCosts kDamerauLevenshtein{
   .insertion = 1, .deletion = 1, .substitution = 1, .swap = 1};
 inline constexpr EditCosts kLcs{.insertion = 1, .deletion = 1};
 inline constexpr EditCosts kHamming{.substitution = 1};
-
-inline const char* DataOf(const duckdb::string_t& text) noexcept {
-  return __builtin_unpredictable(text.IsInlined()) ? text.GetPrefix()
-                                                   : text.GetPointer();
-}
 
 struct StringArgument {
   const duckdb::string_t* data;
@@ -96,43 +94,21 @@ struct DistanceBatch {
   }
 
   bool IsScattered() const noexcept {
-    constexpr size_t kProbes = 4;
-    constexpr ptrdiff_t kNear = ptrdiff_t{1} << 20;
-    if (count <= 2 * kRowsAhead) {
-      return false;
-    }
-    const size_t step = count / kProbes;
-    for (size_t i = step / 2; i + 1 < count; i += step) {
-      for (const auto* texts : {&a, &b}) {
-        const auto& text = (*texts)[RowAt(i)];
-        const auto& next = (*texts)[RowAt(i + 1)];
-        if (text.IsInlined() == next.IsInlined() &&
-            std::abs(DataOf(next) - DataOf(text)) > kNear) {
-          return true;
-        }
-      }
-    }
-    return false;
+    return absl::c_any_of(std::array{&a, &b}, [&](const StringArgument* texts) {
+      return AreTextsScattered(count,
+                               [&](size_t i) { return &(*texts)[RowAt(i)]; });
+    });
   }
 
   void PrefetchAhead(size_t i) const noexcept {
-    if (i + 2 * kRowsAhead >= count) {
-      return;
-    }
-    const size_t soon = RowAt(i + kRowsAhead);
-    const size_t later = RowAt(i + 2 * kRowsAhead);
     for (const auto* texts : {&a, &b}) {
       if (!texts->constant) {
-        const auto& text = (*texts)[soon];
-        const char* const data = DataOf(text);
-        __builtin_prefetch(data);
-        __builtin_prefetch(data + text.GetSize());
-        __builtin_prefetch(&(*texts)[later]);
+        PrefetchTextAhead(i, count, [&](size_t i) IRS_FORCE_INLINE {
+          return &(*texts)[RowAt(i)];
+        });
       }
     }
   }
-
-  static constexpr size_t kRowsAhead = 16;
 };
 
 inline constexpr int64_t kImpossible = -1;

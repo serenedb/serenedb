@@ -1,0 +1,59 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'persian';
+
+statement ok
+CREATE TABLE tournaments AS
+SELECT hero, season, make_timestamptz(season, 1, 1, 0, 0, 0) AS opening,
+       make_timestamptz(season, 12, 30, 0, 0, 0) AS overtime,
+       make_timestamptz(season + 1, 1, 1, 0, 0, 0) AS reset_at
+FROM (VALUES ('Pudge', 1502), ('Chinchopa', 1503), ('Riki', 1504),
+             ('Luna', 2987), ('Oracle', 2988)) t(hero, season);
+
+query
+SELECT hero, season, date_diff('day', opening, reset_at) AS season_days,
+       strftime(overtime, '%Y-%m-%d') AS finals, overtime = reset_at AS postponed
+FROM tournaments ORDER BY season;
+----
+hero	season	season_days	finals	postponed
+Pudge	1502	365	1503-01-01	t
+Chinchopa	1503	366	1503-12-30	f
+Riki	1504	365	1505-01-01	t
+Luna	2987	365	2988-01-01	t
+Oracle	2988	366	2988-12-30	f
+
+onlyif serenedb
+query
+SELECT hero, day(last_day(final_round)::TIMESTAMPTZ) AS last_day_of_esfand,
+       date_trunc('year', final_round) = opening AS same_season
+FROM (SELECT *, reset_at - INTERVAL '1 microsecond' AS final_round FROM tournaments) finals
+ORDER BY season;
+----
+hero	last_day_of_esfand	same_season
+Pudge	29	t
+Chinchopa	30	t
+Riki	29	t
+Luna	29	t
+Oracle	30	t
+
+onlyif duckdb
+query
+SELECT hero, date_diff('day', date_trunc('month', final_round), reset_at) AS last_day_of_esfand,
+       date_trunc('year', final_round) = opening AS same_season
+FROM (SELECT *, reset_at - INTERVAL '1 microsecond' AS final_round FROM tournaments) finals
+ORDER BY season;
+----
+hero	last_day_of_esfand	same_season
+Pudge	29	t
+Chinchopa	30	t
+Riki	29	t
+Luna	29	t
+Oracle	30	t
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

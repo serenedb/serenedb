@@ -1,0 +1,77 @@
+control substitution on
+
+
+statement ok
+COPY (SELECT 1::INTEGER AS id) TO '${__TEST_DIR__}/row.parquet' (FORMAT parquet, FIELD_IDS {id: 2});
+
+statement ok
+COPY (
+  SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+         {content: 0::INTEGER, file_path: '${__TEST_DIR__}/row.parquet', file_format: 'PARQUET', partition: {x: 5::INTEGER},
+          record_count: 1::BIGINT, file_size_in_bytes: 1000::BIGINT} AS data_file
+) TO '${__TEST_DIR__}/data.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, x: 1000}, record_count: 103, file_size_in_bytes: 104}}
+);
+
+foreach table,fields dropped,1 unknown,2
+
+statement ok
+COPY (
+  SELECT '${__TEST_DIR__}/data.avro' AS manifest_path, 1000::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id,
+         0::INTEGER AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id,
+         [{contains_null: false, lower_bound: unhex('05000000'), upper_bound: unhex('05000000')},
+          {contains_null: false, lower_bound: unhex('06000000'), upper_bound: unhex('06000000')}][1:${fields}] AS partitions
+) TO '${__TEST_DIR__}/list_${table}.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515,
+             min_sequence_number: 516, added_snapshot_id: 503,
+             partitions: {__duckdb_field_id: 507,
+                          list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}}
+);
+
+statement ok
+COPY (
+  SELECT to_json({
+    'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+    'last-sequence-number': 1, 'last-updated-ms': 1700000000000, 'last-column-id': 2, 'current-schema-id': 1,
+    'schemas': [
+      {'type': 'struct', 'schema-id': 0, 'fields': [
+        {'id': 1, 'name': 'x', 'required': false, 'type': 'int'},
+        {'id': 2, 'name': 'id', 'required': false, 'type': 'int'}]},
+      {'type': 'struct', 'schema-id': 1, 'fields': [
+        {'id': 2, 'name': 'id', 'required': false, 'type': 'int'}]}],
+    'default-spec-id': 0,
+    'partition-specs': [{'spec-id': 0, 'fields': [
+      {'source-id': 1, 'field-id': 1000, 'name': 'x', 'transform': 'identity'},
+      {'source-id': 7, 'field-id': 1001, 'name': 'y', 'transform': 'identity'}][1:${fields}]}],
+    'last-partition-id': 1001, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+    'current-snapshot-id': 1,
+    'snapshots': [{'snapshot-id': 1, 'sequence-number': 1, 'timestamp-ms': 1700000000000, 'schema-id': 1,
+                   'manifest-list': '${__TEST_DIR__}/list_${table}.avro', 'summary': {'operation': 'append'}}]
+  })::TEXT::BLOB
+) TO '${__TEST_DIR__}/${table}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/dropped.metadata.json');
+----
+id
+1
+
+statement error
+SELECT * FROM iceberg_partition_stats('${__TEST_DIR__}/unknown.metadata.json');
+----
+db error: ERROR: Partition y with field_id 1001 with source_id 7 not found in any table schema
+
+
+query
+SELECT partition_field_name, partition_source_columns, partition_field_type, lower_bound, upper_bound
+FROM iceberg_partition_stats('${__TEST_DIR__}/dropped.metadata.json');
+----
+partition_field_name	partition_source_columns	partition_field_type	lower_bound	upper_bound
+x	{x}	INTEGER	5	5

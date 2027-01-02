@@ -61,7 +61,7 @@ VACUUM (FLUSH_TABLE) fb
 
 
 statement ok
-SET sdb_faults = 'TopKFetchBudget';
+SET GLOBAL sdb_faults = 'TopKFetchBudget';
 
 
 # Reading a heavy column for more than 100 rows raises the failure point's
@@ -76,7 +76,7 @@ n	distinct_heavy
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 # With the budget off again: a limit spanning several fetch units, and one with

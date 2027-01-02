@@ -1,0 +1,253 @@
+# Aggregates over few groups, partitions and lists, where many values in a row belong to one result
+
+statement ok
+CREATE TABLE readings AS SELECT id, id % 5 AS few, id // 40 AS part, CASE WHEN id % 7 <> 0 THEN (id * 7919 % 201 - 100)::TINYINT END AS i1, (id * 7919 % 40001 - 20000)::SMALLINT AS i2, CASE WHEN id % 11 <> 3 THEN (id * 7919 % 2000003 - 1000000)::INTEGER END AS i4, (id * 7919 % 2000003 - 1000000) * 4000000000::BIGINT AS i8, CASE WHEN id % 13 <> 5 THEN (id * 7919 % 2000003 - 1000000)::HUGEINT * 10000000000000000000 END AS i16, ((id * 7919 % 100003) * 0.25)::DECIMAL(9, 2) AS d4, CASE WHEN id % 5 <> 2 THEN ((id * 7919 % 100003) * 0.125)::DECIMAL(18, 3) END AS d8, ((id * 7919 % 100003 - 50000) * 0.25)::FLOAT AS f4, CASE WHEN id % 3 <> 1 THEN ((id * 7919 % 100003 - 50000) * 0.25)::DOUBLE END AS f8, to_minutes(id * 7919 % 1003) AS iv, TIMESTAMP '2026-01-01' + to_seconds(id * 7919 % 100003) AS ts, CASE WHEN id % 17 <> 0 THEN DATE '2026-01-01' + (id * 7919 % 1009)::INTEGER END AS dt, TIME '00:00' + to_seconds(id * 7919 % 86399) AS tm, 'text ' || (id * 7919 % 1009) AS tx, id % 3 = 0 AS bo FROM range(20000) t(id);
+
+query
+SELECT few, avg(i1) AS i1, avg(i2) AS i2, avg(i4) AS i4, avg(i8) AS i8, round(avg(i16) / 1e20, 6) AS i16, avg(d4) AS d4, avg(d8) AS d8, avg(f4) AS f4, avg(f8) AS f8 FROM readings GROUP BY few ORDER BY few;
+----
+few	i1	i2	i4	i8	i16	d4	d8	f4	f8
+0	0.40956826137689617	113.79725	-1208.7934543454346	-5659029000000	-93.704117	12513.4916875	6256.74584375	13.4916875	5.678290213723285
+1	0.012831729367162438	42.5975	-1935.4330492163872	-5983077000000	-140.814274	12486.9315	6243.46575	-13.0685	-14.681451612903226
+2	-0.38506417736289383	-38.6025	-2470.0962331591973	-10307131000000	-310.408475	12510.3728125	NULL	10.3728125	16.667604049493814
+3	0.20239136774569846	-119.8025	-1636.9804730473047	-6631173000000	-166.287405	12483.812625	6241.9063125	-16.187375	-17.005343082114734
+4	-0.18290548424737457	-0.9975	-1645.6922442244224	-8955224000000	-213.397562	12501.00375	6250.501875	1.00375	7.28675918979745
+
+query
+SELECT few, avg(iv) AS iv, avg(ts) AS ts, avg(tm) AS tm, avg(i4) FILTER (WHERE bo) AS filtered, avg(DISTINCT i1) AS different, avg(7) AS constant, avg(NULL::INTEGER) AS nothing FROM readings GROUP BY few ORDER BY few;
+----
+few	iv	ts	tm	filtered	different	constant	nothing
+0	08:21:17.55	2026-01-01 13:54:13.96675	12:00:11.93225	-1334.714756801319	0	7	NULL
+1	08:21:06.36	2026-01-01 13:52:27.726	11:59:42.22425	-2278.509900990099	0	7	NULL
+2	08:20:55.17	2026-01-01 13:54:01.49125	11:59:34.116	-2200.1039603960394	0	7	NULL
+3	08:20:43.98	2026-01-01 13:52:15.2505	11:59:47.6075	-2121.69801980198	0	7	NULL
+4	08:21:02.88	2026-01-01 13:53:24.015	11:59:39.49925	-589.1394389438943	0	7	NULL
+
+query
+SELECT few, sum(i1) AS i1, sum(i2) AS i2, sum(i4) AS i4, sum(i8) AS i8, sum(i16) AS i16, sum(d4) AS d4, sum(d8) AS d8, sum(f4) AS f4, sum(f8) AS f8, sum(bo) AS bo, sum(3) AS constant FROM readings GROUP BY few ORDER BY few;
+----
+few	i1	i2	i4	i8	i16	d4	d8	f4	f8	bo	constant
+0	1404	455189	-4395173	-22636116000000000	-34595560000000000000000000	50053966.75	25026983.375	53966.75	15144	1334	12000
+1	44	170390	-7039170	-23932308000000000	-51988630000000000000000000	49947726.00	24973863.000	-52274	-39140.75	1333	12000
+2	-1320	-154410	-8983740	-41228524000000000	-114633850000000000000000000	50041491.25	NULL	41491.25	44452.5	1333	12000
+3	694	-479210	-5952061	-26524692000000000	-61393310000000000000000000	49935250.50	24967625.250	-64749.5	-45353.25	1334	12000
+4	-627	-3990	-5983737	-35820896000000000	-78786380000000000000000000	50004015.00	25002007.500	4015	19426.5	1333	12000
+
+query
+SELECT few, min(i1) AS i1, max(i2) AS i2, min(i4) AS i4, max(i8) AS i8, min(i16) AS i16, max(d4) AS d4, min(d8) AS d8, max(f4) AS f4, min(f8) AS f8, max(iv) AS iv, min(ts) AS ts, max(dt) AS dt, min(tm) AS tm, max(tx) AS tx, min(bo) AS bo FROM readings GROUP BY few ORDER BY few;
+----
+few	i1	i2	i4	i8	i16	d4	d8	f4	f8	iv	ts	dt	tm	tx	bo
+0	-100	19995	-1000000	3997212000000000	-10000000000000000000000000	24996.00	0.000	12496	-12500	16:42:00	2026-01-01 00:00:00	2028-10-05	00:00:00	text 999	f
+1	-100	20000	-999369	3999736000000000	-9993690000000000000000000	24999.25	1.625	12499.25	-12496.75	16:42:00	2026-01-01 00:00:13	2028-10-05	00:00:09	text 999	f
+2	-100	19999	-999649	3998616000000000	-9996490000000000000000000	25000.25	NULL	12500.25	-12495.75	16:42:00	2026-01-01 00:00:17	2028-10-05	00:00:03	text 999	f
+3	-100	19991	-999929	3999452000000000	-9999290000000000000000000	24972.75	3.750	12472.75	-12487.75	16:42:00	2026-01-01 00:00:30	2028-10-05	00:00:12	text 999	f
+4	-100	19996	-999509	3999176000000000	-9995090000000000000000000	24999.75	1.875	12499.75	-12496.25	16:42:00	2026-01-01 00:00:15	2028-10-05	00:00:06	text 999	f
+
+# partitions and sorted groups of 40 rows, some without a value
+
+query
+SELECT md5(string_agg(concat_ws(',', id, a1::DECIMAL(38, 6), a4::DECIMAL(38, 6), a8::DECIMAL(38, 6), f8::DECIMAL(38, 6), s4, m4, x4, m8::DECIMAL(38, 6), x8::DECIMAL(38, 6), md, xd), ';' ORDER BY id)) AS digest, count(a1) AS filled FROM (SELECT id, avg(i1) OVER p AS a1, avg(i4) OVER p AS a4, avg(i8) OVER p AS a8, avg(f8) OVER p AS f8, sum(i4) OVER p AS s4, min(i4) OVER p AS m4, max(i4) OVER p AS x4, min(f8) OVER p AS m8, max(f8) OVER p AS x8, min(dt) OVER p AS md, max(d4) OVER p AS xd FROM readings WINDOW p AS (PARTITION BY part)) q;
+----
+digest	filled
+42ad4d043ab5453d3ca18b21fa33ddb2	20000
+
+query
+SELECT md5(string_agg(concat_ws(',', part, a1::DECIMAL(38, 6), a4::DECIMAL(38, 6), s8, m2, x8::DECIMAL(38, 6)), ';' ORDER BY part)) AS digest, count(*) AS parts FROM (SELECT part, avg(CASE WHEN part % 9 <> 4 THEN i1 END) AS a1, avg(i4) AS a4, sum(i8) AS s8, min(i2) AS m2, max(f8) AS x8 FROM (SELECT * FROM readings ORDER BY part) s GROUP BY part) q;
+----
+digest	parts
+fc451cbab68dd775557f962ea854d0bf	500
+
+# one result for all rows, with a NULL now and then
+
+query
+SELECT sum(i) AS si, avg(i)::DECIMAL(38, 6) AS ai, min(i) AS mi, max(i) AS xi, count(i) AS ci, sum(b) AS sb, sum(f) AS sf, min(f) AS mf, max(f) AS xf, sum(h) AS sh, bit_and(i) AS band, bit_or(i) AS bor, bit_xor(i) AS bxor, product(p) AS pp, var_pop(f)::DECIMAL(38, 4) AS vf FROM (SELECT CASE WHEN id % 500 <> 17 THEN i4 END AS i, CASE WHEN id % 700 <> 63 THEN i8 END AS b, CASE WHEN id % 900 <> 64 THEN f4::DOUBLE END AS f, CASE WHEN id % 300 <> 1 THEN i8::HUGEINT * 1000 END AS h, CASE WHEN id % 400 <> 5 THEN 1 + id % 2 * 0.0001::DOUBLE END AS p FROM readings) q;
+----
+si	ai	mi	xi	ci	sb	sf	mf	xf	sh	band	bor	bxor	pp	vf
+-37251265	-2052.863717	-1000000	999934	18146	-150320372000000000	-19715.5	-12500	12500.25	-134924488000000000000	0	-1	-96751	2.7045897935598258	52080248.1744
+
+query
+SELECT md5(string_agg(concat_ws(',', part, si, mi, xi, ci, sf, band, bor, bxor, vf), ';' ORDER BY part)) AS digest, count(si) AS filled FROM (SELECT part, sum(i) AS si, min(i) AS mi, max(i) AS xi, count(i) AS ci, sum(f)::DECIMAL(38, 4) AS sf, bit_and(i) AS band, bit_or(i) AS bor, bit_xor(i) AS bxor, var_pop(f)::DECIMAL(38, 4) AS vf FROM (SELECT part, CASE WHEN id % 90 <> 17 THEN i4 END AS i, CASE WHEN id % 70 <> 64 THEN f4::DOUBLE END AS f FROM readings) r GROUP BY part) q;
+----
+digest	filled
+fac73b1396eeb9cef9d5d7ad3efe4b35	500
+
+# the same value many times over: joined columns and constants
+
+query
+SELECT few, avg(n.i4) AS i4, avg(n.i8) AS i8, avg(n.f8) AS f8, sum(n.i4) AS s4, sum(n.i8) AS s8, min(n.i4) AS m4, max(n.f8) AS x8, count(n.i4) AS filled FROM readings r JOIN (SELECT id AS k, CASE WHEN id % 4 <> 1 THEN i4 END AS i4, CASE WHEN id % 4 <> 2 THEN i8 END AS i8, f8 FROM readings WHERE id < 100) n ON r.id % 100 = n.k GROUP BY few ORDER BY few;
+----
+few	i4	i8	f8	s4	s8	m4	x8	filled
+0	-635160.3571428572	-2.5217866666666665e+15	-607.1964285714286	-1778449000	-7565360000000000000	-1000000	11485.25	2800
+1	-611359.8461538461	-2.4373173333333335e+15	-358.13461538461536	-1589535600	-7311952000000000000	-952486	9277.25	2600
+2	-627807	-2.352848e+15	137.78846153846155	-1757859600	-7058544000000000000	-984162	11257	2800
+3	-583338.7692307692	-2.479552e+15	-25.25	-1516680800	-7438656000000000000	-936648	12221.25	2600
+4	-563889.3571428572	-2.3950826666666665e+15	-188.28846153846155	-1578890200	-7185248000000000000	-968324	10013.25	2800
+
+query
+SELECT few, avg(n.zero) AS zero, sum(n.zero) AS sum, count(n.zero) AS filled, avg(n.nothing) AS nothing, sum(n.nothing) AS no_sum FROM readings r JOIN (SELECT id AS k, CASE WHEN id % 2 = 0 THEN 0 END AS zero, NULL::INTEGER AS nothing FROM readings WHERE id < 10) n ON r.id % 10 = n.k GROUP BY few ORDER BY few;
+----
+few	zero	sum	filled	nothing	no_sum
+0	0	0	2000	NULL	NULL
+1	0	0	2000	NULL	NULL
+2	0	0	2000	NULL	NULL
+3	0	0	2000	NULL	NULL
+4	0	0	2000	NULL	NULL
+
+# lists of 0 to 90 elements, one of 5,000, NULL lists and NULL elements
+
+statement ok
+CREATE TABLE lists AS SELECT id, CASE WHEN id % 19 <> 7 THEN list_transform(range(CASE WHEN id = 77 THEN 5000 ELSE id * 7 % 91 END), lambda x: CASE WHEN (x + id) % 6 <> 0 OR id % 2 = 0 THEN ((id + 3) * (x + 11) * 7919 % 2003 - 1000)::INTEGER END) END AS v FROM range(3000) t(id);
+
+query
+SELECT md5(string_agg(concat_ws(',', id, list_sum(v), list_avg(v)::DECIMAL(38, 6), list_min(v), list_max(v), list_count(v)), ';' ORDER BY id)) AS digest, count(list_sum(v)) AS sums, count(list_avg(v)) AS averages FROM lists;
+----
+digest	sums	averages
+d3c81fcdba5134874a8e28992bbd8667	2624	2624
+
+query
+SELECT md5(string_agg(concat_ws(',', id, list_sum(b), list_avg(b)::DECIMAL(38, 6), list_min(b), list_max(b), list_sum(f)::DECIMAL(38, 6), list_avg(f)::DECIMAL(38, 6), list_min(f)::DECIMAL(38, 6), list_max(f)::DECIMAL(38, 6), list_sum(h), list_avg(h)::DECIMAL(38, 6), list_max(s)), ';' ORDER BY id)) AS digest FROM (SELECT id, v::BIGINT[] AS b, list_transform(v, lambda x: (x * 0.25)::DOUBLE) AS f, v::HUGEINT[] AS h, v::SMALLINT[] AS s FROM lists) q;
+----
+digest
+7a833be7fd90743958fce6e7e93cc72d
+
+query
+SELECT md5(string_agg(concat_ws(',', id, list_product(p)::DECIMAL(38, 6), list_bit_or(v), list_bit_xor(v), list_first(v), list_last(v), list_any_value(v), list_median(v)::DECIMAL(38, 6), list_mode(v), list_stddev_pop(p)::DECIMAL(38, 6), list_string_agg(v), list_aggregate(v, 'string_agg', '|'), list_approx_count_distinct(v)), ';' ORDER BY id)) AS digest FROM (SELECT id, v, list_transform(v[1:9], lambda x: x % 5 + 7) AS p FROM lists WHERE id <> 77) q;
+----
+digest
+dd4a3eb1b086131b33d2a24341dcd30e
+
+query
+SELECT id, list_sum(v) AS sum, list_avg(v) AS avg, list_min(v) AS min, list_max(v) AS max, list_count(v) AS count FROM lists WHERE id IN (0, 1, 7, 13, 77, 78, 91, 2999) ORDER BY id;
+----
+id	sum	avg	min	max	count
+0	NULL	NULL	NULL	NULL	0
+1	1553	258.8333333333333	-571	917	6
+7	NULL	NULL	NULL	NULL	NULL
+13	NULL	NULL	NULL	NULL	0
+77	2912	0.6989918386941911	-1000	1002	4166
+78	NULL	NULL	NULL	NULL	0
+91	NULL	NULL	NULL	NULL	0
+2999	-904	-17.384615384615383	-982	950	52
+
+# lists that don't follow each other
+
+query
+SELECT md5(string_agg(concat_ws(',', id, list_sum(v), list_avg(v)::DECIMAL(38, 6), list_min(v), list_max(v)), ';' ORDER BY id)) AS digest, count(*) AS rows FROM lists WHERE id * 31 % 7 IN (1, 4);
+----
+digest	rows
+eeafb03e5a35af66398856d277004245	856
+
+query
+SELECT md5(string_agg(concat_ws(',', r.id, list_sum(v), list_avg(v)::DECIMAL(38, 6), list_min(v), list_max(v)), ';' ORDER BY r.id)) AS digest, count(*) AS rows FROM readings r JOIN lists l ON r.id % 50 + 60 = l.id WHERE r.id < 6000;
+----
+digest	rows
+62ca5299cdd839025842e2c84802d623	6000
+
+query
+SELECT list_sum(v) AS sum, list_avg(v) AS avg, list_min(v) AS min, count(*) AS rows FROM (SELECT [1, 2, NULL, 6] AS v, id FROM readings WHERE id < 5000) q GROUP BY ALL;
+----
+sum	avg	min	rows
+9	3	1	5000
+
+query
+SELECT list_sum([]::INTEGER[]) AS empty, list_avg([NULL, NULL]::INTEGER[]) AS no_values, list_max(NULL::INTEGER[]) AS no_list, list_count([NULL, 1]) AS one, list_sum([true, false, true]) AS booleans, list_avg([INTERVAL '1 day', INTERVAL '3 days']) AS days, list_max([[1, 2], [3], [2, 9]]) AS nested, list_min(['b', 'a', NULL]) AS text;
+----
+empty	no_values	no_list	one	booleans	days	nested	text
+NULL	NULL	NULL	1	2	2 days	{3}	a
+
+# equal lists have equal results, whatever lists stand next to them
+
+query
+SELECT count(DISTINCT list_stddev_pop(v)) FILTER (WHERE id % 3 = 0) AS short, count(DISTINCT list_var_samp(v)) FILTER (WHERE id % 3 = 1) AS ten, count(DISTINCT list_sem(v)) FILTER (WHERE id % 3 = 2 AND id % 50 = 2) AS long, count(DISTINCT list_avg(v)) AS averages FROM (SELECT id, CASE id % 3 WHEN 0 THEN [0.1, 0.2, 0.7]::DOUBLE[] WHEN 1 THEN list_transform(range(10), lambda x: x * 0.1::DOUBLE + 0.1) ELSE list_transform(range(CASE WHEN id % 50 = 2 THEN 3000 ELSE id % 47 END), lambda x: x * 0.1::DOUBLE + 0.1) END AS v FROM range(6000) r(id)) q;
+----
+short	ten	long	averages
+1	1	1	48
+
+query
+SELECT md5(string_agg(concat_ws(',', id, list_sum(w), list_min(w), list_max(w), list_count(w), list_bit_and(w), list_last(w)), ';' ORDER BY id)) AS digest, count(list_sum(w)) AS sums FROM (SELECT id, v[2:4] AS w FROM lists) q;
+----
+digest	sums
+d1c69dd814c7ef52ad056359acdc62f4	2624
+
+# small values between two large ones that cancel out are kept, in lists and in groups, also beside NULLs
+
+query
+SELECT count(*) AS lists, count(*) FILTER (WHERE list_aggregate(v, 'fsum') = n) AS sums, count(*) FILTER (WHERE list_aggregate(v, 'favg') = n::DOUBLE / (n + 2)) AS averages FROM (SELECT n, CASE WHEN id % 3 = 0 THEN list_append(v, NULL) ELSE v END AS v FROM (SELECT id, id % 40 AS n, list_concat([1e16::DOUBLE], list_transform(range(id % 40), lambda x: 1::DOUBLE), [-1e16::DOUBLE]) AS v FROM range(5000) r(id)) q) q;
+----
+lists	sums	averages
+5000	5000	5000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE s = 40) AS sums, count(*) FILTER (WHERE a = 40::DOUBLE / 42) AS averages FROM (SELECT id // 43 AS g, fsum(v) AS s, favg(v) AS a FROM (SELECT id, CASE id % 43 WHEN 0 THEN 1e16::DOUBLE WHEN 41 THEN -1e16::DOUBLE WHEN 42 THEN NULL ELSE 1::DOUBLE END AS v FROM range(43000) r(id)) q GROUP BY g) q;
+----
+groups	sums	averages
+1000	1000	1000
+
+query
+SELECT count(DISTINCT list_aggregate(v, 'fsum')) FILTER (WHERE id % 2 = 1) AS sums, count(DISTINCT list_aggregate(v, 'favg')) FILTER (WHERE id % 2 = 1) AS averages FROM (SELECT id, CASE WHEN id % 2 = 1 THEN list_transform(range(37), lambda x: (x * 7919 % 201 - 100) * 0.1::DOUBLE) WHEN id < 3000 AND id % 6 = 0 THEN [NULL, 1.5]::DOUBLE[] ELSE [2.5]::DOUBLE[] END AS v FROM range(6000) r(id)) q;
+----
+sums	averages
+1	1
+
+# variances of runs of every length, against whole numbers
+
+statement ok
+CREATE TABLE spreads AS SELECT n, i, CASE WHEN n % 2 = 0 OR (n + i) % 5 <> 0 THEN (i * 7919 + n) % 1009 - 400 END AS v FROM range(1, 200) a(n), range(200) b(i) WHERE i < n ORDER BY n, i;
+
+query
+SELECT count(*) AS runs, count(*) FILTER (WHERE abs(spread - exact) > 1e-9 * (1 + exact)) AS wrong, count(*) FILTER (WHERE abs(kept - kept_exact) > 1e-9 * (1 + kept_exact)) AS wrong_behind_filter FROM (SELECT n, var_pop(v) AS spread, (count(v) * sum(v::HUGEINT * v) - sum(v)::HUGEINT * sum(v))::DOUBLE / (count(v) * count(v)) AS exact FROM spreads GROUP BY n) a JOIN (SELECT n, var_pop(v) AS kept, (count(v) * sum(v::HUGEINT * v) - sum(v)::HUGEINT * sum(v))::DOUBLE / (count(v) * count(v)) AS kept_exact FROM spreads WHERE i % 3 <> 1 GROUP BY n) b USING (n);
+----
+runs	wrong	wrong_behind_filter
+199	0	0
+
+query
+SELECT count(*) AS rows, count(DISTINCT round(s, 6)) AS spreads, count(*) FILTER (WHERE abs(s * s - v) > 1e-6) AS wrong FROM (SELECT stddev_pop(v) OVER p AS s, var_pop(v) OVER p AS v FROM spreads WINDOW p AS (PARTITION BY n)) q;
+----
+rows	spreads	wrong
+19900	198	0
+
+statement ok
+DROP TABLE spreads;
+
+# runs of 150 rows, up to 96% of them NULL, against the same rows without the NULLs
+
+statement ok
+CREATE TABLE gaps AS SELECT id, id // 150 AS part, id * 7919 % 50 AS k, CASE WHEN id * 104729 % 1009 % 100 >= id // 150 % 7 * 16 THEN id * 7919 % 2000003 - 1000000 END AS v FROM range(63000) t(id);
+
+query
+SELECT count(*) AS parts, count(*) FILTER (WHERE a.r IS DISTINCT FROM b.r) AS wrong, sum(n) AS filled, sum(low) AS low, sum(high) AS high, sum(ones) AS ones, sum(bits) AS bits FROM (SELECT part, count(v) AS n, min(v) AS low, max(v) AS high, count_if(v > 0) AS ones, bit_xor(v) AS bits, concat_ws(',', count(v), min(v), max(v), min(v::HUGEINT), max(v::HUGEINT), min(v::DOUBLE), max(v::DOUBLE), max(v::FLOAT), min((v % 100)::TINYINT), max((v % 30000)::SMALLINT), count_if(v > 0), bit_xor(v), bit_or(v), bit_and(v), bit_and(v::HUGEINT), any_value(v), sum(v)) AS r FROM gaps GROUP BY part) a LEFT JOIN (SELECT part, concat_ws(',', count(v), min(v), max(v), min(v::HUGEINT), max(v::HUGEINT), min(v::DOUBLE), max(v::DOUBLE), max(v::FLOAT), min((v % 100)::TINYINT), max((v % 30000)::SMALLINT), count_if(v > 0), bit_xor(v), bit_or(v), bit_and(v), bit_and(v::HUGEINT), any_value(v), sum(v)) AS r FROM gaps WHERE v IS NOT NULL GROUP BY part) b USING (part);
+----
+parts	wrong	filled	low	high	ones	bits
+420	0	32564	-327451894	327634272	16276	-15309726
+
+query
+SELECT id * 104729 % 1009 % 4 AS mixed, min(t) AS low, max(t) AS high, min(t) FILTER (WHERE v IS NOT NULL AND v % 13 = 5) AS some, count(DISTINCT t) AS texts FROM gaps JOIN (SELECT k, CASE WHEN k % 6 <> 1 THEN 'a name of more than twelve letters ' || k * 37 % 50 END AS t FROM range(50) r(k)) names USING (k) GROUP BY mixed ORDER BY mixed;
+----
+mixed	low	high	some	texts
+0	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+1	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+2	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+3	a name of more than twelve letters 0	a name of more than twelve letters 8	a name of more than twelve letters 0	41
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE first_id % 4 = g AND last_id % 4 = g AND last_id - first_id = 62996) AS right FROM (SELECT id % 4 AS g, first(id ORDER BY id) AS first_id, last(id ORDER BY id) AS last_id FROM gaps GROUP BY g) q;
+----
+groups	right
+4	4
+
+statement ok
+DROP TABLE gaps;
+
+# a list whose sum overflows leaves nothing behind for the next ones
+
+query
+SELECT md5(string_agg(concat_ws(',', id, s), ';' ORDER BY id)) AS digest, count(s) AS sums, sum(s) FILTER (WHERE id < 40) AS some FROM (SELECT id, TRY(list_sum(CASE WHEN id % 10 = 3 THEN [170141183460469231731687303715884105727::HUGEINT, id::HUGEINT] ELSE v::HUGEINT[] END)) AS s FROM lists WHERE id > 0) q;
+----
+digest	sums	some
+8346416bad1b64fc4003a96ac7d67d1b	2361	37263
+
+statement ok
+DROP TABLE lists;
+
+statement ok
+DROP TABLE readings;

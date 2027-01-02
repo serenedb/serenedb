@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE tcp (id BIGINT, body TEXT)
@@ -23,7 +23,7 @@ statement ok
 INSERT INTO tcp VALUES (3, 'c');
 
 statement ok
-SET sdb_faults = 'crash_before_commit';
+SET GLOBAL sdb_faults = 'crash_before_commit';
 
 statement error connection closed
 COMMIT;
@@ -41,7 +41,7 @@ INSERT INTO tcp VALUES (4, 'd');
 
 connection after_before_commit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_before_commit
 statement error connection closed
@@ -88,7 +88,7 @@ INSERT INTO tcp VALUES (8, 'h'), (9, 'i');
 
 connection after_autocommit
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 connection after_autocommit
 statement error connection closed
@@ -111,7 +111,7 @@ DELETE FROM tcp WHERE id = 8;
 
 connection after_txn
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_txn
 statement error connection closed

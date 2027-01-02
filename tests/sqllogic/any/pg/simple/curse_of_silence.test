@@ -1,0 +1,56 @@
+control substitution on
+
+statement ok
+CREATE TABLE casters (hero TEXT, lane INT, spell INT);
+
+statement count 5
+INSERT INTO casters VALUES ('Pudge', 1, 21), ('Chinchopa', 1, NULL), ('Rubick', 1, 42),
+    ('Riki', 2, NULL), ('Silencer', 3, 322);
+
+statement ok
+CREATE TABLE silenced (lane INT, spell INT);
+
+statement count 4
+INSERT INTO silenced VALUES (1, 21), (1, 42), (2, NULL), (3, NULL);
+
+foreach disabled join_order join_order,domain_elimination
+
+onlyif serenedb
+statement ok
+SET disabled_optimizers = '${disabled}';
+
+query
+SELECT c.hero, (
+    SELECT s.spell - c.spell FROM silenced s
+    WHERE s.lane = c.lane AND s.spell <> c.spell
+) AS stolen,
+    EXISTS (SELECT 1 FROM silenced s WHERE s.lane = c.lane AND s.spell <> c.spell) AS different,
+    EXISTS (SELECT 1 FROM silenced s WHERE s.lane = c.lane AND s.spell IS DISTINCT FROM c.spell) AS distinct_spell
+FROM casters c ORDER BY c.hero;
+----
+hero	stolen	different	distinct_spell
+Chinchopa	NULL	f	t
+Pudge	21	t	t
+Riki	NULL	f	f
+Rubick	-21	t	t
+Silencer	NULL	f	t
+
+query
+SELECT c.hero, c.spell = ANY (
+    SELECT s.spell FROM silenced s WHERE s.lane = c.lane AND s.spell IS DISTINCT FROM c.spell
+) AS copied,
+    c.spell <> ALL (SELECT s.spell FROM silenced s WHERE s.lane = c.lane AND s.spell <> c.spell) AS escaped
+FROM casters c ORDER BY c.hero;
+----
+hero	copied	escaped
+Chinchopa	NULL	t
+Pudge	f	t
+Riki	f	t
+Rubick	f	t
+Silencer	NULL	t
+
+endloop
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

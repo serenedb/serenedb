@@ -34,26 +34,15 @@
 namespace irs::analysis::segment {
 
 enum SbProp : uint8_t {
-  kSbOther = 0,
-  kSbCR = 1,
-  kSbLF = 2,
-  kSbExtend = 3,
-  kSbSep = 4,
-  kSbFormat = 5,
-  kSbSp = 6,
-  kSbLower = 7,
-  kSbUpper = 8,
-  kSbOLetter = 9,
-  kSbNumeric = 10,
-  kSbATerm = 11,
-  kSbSContinue = 12,
-  kSbSTerm = 13,
-  kSbClose = 14,
+  kSbOther = 0, kSbCR = 1, kSbLF = 2, kSbExtend = 3,
+  kSbSep = 4, kSbFormat = 5, kSbSp = 6, kSbLower = 7,
+  kSbUpper = 8, kSbOLetter = 9, kSbNumeric = 10, kSbATerm = 11,
+  kSbSContinue = 12, kSbSTerm = 13, kSbClose = 14,
 };
 
 inline constexpr std::array<uint8_t, 18> kSbEndLeads{
-  0x0a, 0x0d, 0x21, 0x2e, 0x3f, 0xc2, 0xd6, 0xd8, 0xdb,
-  0xdc, 0xdf, 0xe0, 0xe1, 0xe2, 0xe3, 0xea, 0xef, 0xf0,
+  0x0a, 0x0d, 0x21, 0x2e, 0x3f, 0xc2, 0xd6, 0xd8, 0xdb, 0xdc, 0xdf, 0xe0,
+  0xe1, 0xe2, 0xe3, 0xea, 0xef, 0xf0,
 };
 
 inline constexpr std::array<uint64_t, 32> kSbEndTwoByte{

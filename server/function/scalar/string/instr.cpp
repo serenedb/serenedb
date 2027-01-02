@@ -16,28 +16,26 @@
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
+namespace {
 
-struct InstrOperator {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& haystack, const TB& needle) {
-    const auto location = FindStrInStr(haystack, needle);
-    return UnsafeNumericCast<TR>(
-      location == DConstants::INVALID_INDEX
-        ? 0U
-        : Utf8CharacterCount(haystack.GetData(), location) + 1U);
-  }
-};
+template<bool IS_ASCII>
+void InstrFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  D_ASSERT(args.ColumnCount() == 2);
+  NeedleFinder finders{args.data[1]};
+  BinaryExecutor::Execute<string_t, string_t, int64_t>(
+    args.data[0], args.data[1], result,
+    [&](const string_t& haystack, const string_t& needle) -> int64_t {
+      const auto location = finders.Find(haystack, needle);
+      if (location == DConstants::INVALID_INDEX) {
+        return 0;
+      }
+      const auto characters =
+        IS_ASCII ? location : Utf8CharacterCount(haystack.GetData(), location);
+      return UnsafeNumericCast<int64_t>(characters + 1);
+    });
+}
 
-struct InstrAsciiOperator {
-  template<typename TA, typename TB, typename TR>
-  static TR Operation(const TA& haystack, const TB& needle) {
-    auto location = FindStrInStr(haystack, needle);
-    return UnsafeNumericCast<TR>(
-      location == DConstants::INVALID_INDEX ? 0U : location + 1U);
-  }
-};
-
-static std::unique_ptr<BaseStatistics> InStrPropagateStats(
+std::unique_ptr<BaseStatistics> InStrPropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& child_stats = input.child_stats;
   auto& expr = input.expr;
@@ -45,18 +43,16 @@ static std::unique_ptr<BaseStatistics> InStrPropagateStats(
   // can only propagate stats if the children have stats
   // for strpos, we only care if the FIRST string has unicode or not
   if (!StringStats::CanContainUnicode(child_stats[0])) {
-    expr.FunctionMutable().SetFunctionCallback(
-      ScalarFunction::BinaryFunction<string_t, string_t, int64_t,
-                                     InstrAsciiOperator>);
+    expr.FunctionMutable().SetFunctionCallback(InstrFunction<true>);
   }
   return nullptr;
 }
 
+}  // namespace
+
 ScalarFunction InstrFun::GetFunction() {
-  auto function = ScalarFunction(
-    {}, LogicalType::BIGINT,
-    ScalarFunction::BinaryFunction<string_t, string_t, int64_t, InstrOperator>,
-    nullptr, InStrPropagateStats);
+  auto function = ScalarFunction({}, LogicalType::BIGINT, InstrFunction<false>,
+                                 nullptr, InStrPropagateStats);
   function.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("search_string", LogicalType::VARCHAR);

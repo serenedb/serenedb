@@ -16,7 +16,7 @@ statement ok
 INSERT INTO tbl VALUES (1), (2);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -43,7 +43,7 @@ INSERT INTO tbl_varchar VALUES
 	('hello I am a prefix, and it is a beautiful sommer evening, and the plants are blossoming - 2');
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -74,7 +74,7 @@ INSERT INTO tbl_varchar VALUES
 	('0123456789-0123456789-0123456789-0123456789');
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

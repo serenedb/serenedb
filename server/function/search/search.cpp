@@ -107,7 +107,7 @@ struct TsDictStub {
  private:
   [[noreturn]] static void Throw() {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("ts_dict_agg() family requires an inverted index scan in the "
               "same sub-query (call it over an inverted-indexed column)."));
   }

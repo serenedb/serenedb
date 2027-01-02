@@ -369,7 +369,7 @@ std::unique_ptr<duckdb::FunctionData> Bind(
   if (!inputs.empty()) {
     if (inputs[0].IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("sdb_docs.", table.name, " argument must not be NULL"));
     }
     bind->args.text = duckdb::StringValue::Get(inputs[0]);

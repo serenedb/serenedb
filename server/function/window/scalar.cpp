@@ -244,6 +244,9 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarWindowFunction(
   }
   // NULLs in the input row do not imply a NULL result
   scalar.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  if (wexpr.CanThrow()) {
+    scalar.SetFallible();
+  }
   auto bind_info = std::make_unique<ScalarWindowBindData>(_context, wexpr);
   return std::make_unique<BoundFunctionExpression>(
     BoundScalarFunction(scalar), std::move(children), std::move(bind_info));

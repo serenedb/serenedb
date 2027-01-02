@@ -379,7 +379,7 @@ SettingsClause PEGTransformerFactory::TransformSetClause(
   const auto& path = *downCast<SetVariableStatement>(*statement).value;
   if (path.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("SET search_path: expected identifier or string literal"));
   }
   change.value =

@@ -323,7 +323,7 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
   const auto resolved = plan.Column(col_ref->Binding());
   if (!resolved || &resolved.scan->Get() != source) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(fn, "() requires an inverted index scan in the same sub-query"));
   }
   auto& scan = *resolved.scan;

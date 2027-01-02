@@ -127,7 +127,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
       if (option.name == "format") {
         if (option.expression || option.children.empty()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG("Unsupported parameter type for FORMAT: expected e.g. "
                     "FORMAT 'csv', 'parquet'"));
         }

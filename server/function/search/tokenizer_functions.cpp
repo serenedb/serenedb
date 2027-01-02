@@ -1111,7 +1111,7 @@ std::unique_ptr<duckdb::Expression> RewriteLambdaCall(
       .LambdaExpr()
       ->GetReturnType();
   if (type != duckdb::LogicalType::BOOLEAN) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG(name, "(): the lambda must return BOOLEAN, got ",
                             type.ToString()));
   }

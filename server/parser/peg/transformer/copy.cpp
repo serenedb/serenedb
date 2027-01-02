@@ -70,7 +70,7 @@ void SetOption(CopyInfo& info, const GenericCopyOption& option) {
   } else if (name == "partition_by" || name == "force_quote" ||
              name == "force_not_null" || name == "force_null") {
     if (option.children.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("\"", name.GetIdentifierName(),
                               "\" expects a column list or * as parameter"));
     }

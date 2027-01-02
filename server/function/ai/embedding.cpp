@@ -311,7 +311,7 @@ std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   const auto options = input.GetArguments().size() - 3;
   auto model = FoldString(input, options);
   if (!model) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG(fn, ": \"model\" must not be NULL"));
   }
   const auto dimensions = FoldArgument(input, options + 2);

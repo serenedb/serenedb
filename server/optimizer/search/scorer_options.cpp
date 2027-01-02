@@ -53,7 +53,7 @@ std::optional<irs::ScorerOptions> ExtractScorer(
   S scorer;
   if (absl::c_any_of(args,
                      [](const duckdb::Value* v) { return v && v->IsNull(); })) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("scorer '", name, "' arguments must not be NULL"));
   }
 

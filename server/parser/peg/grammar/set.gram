@@ -1,5 +1,5 @@
 SetStatement <- 'SET' SetAssignmentOrTimeZone
-SetConstraintsStatement <- 'SET' 'CONSTRAINTS' ConstraintsToSet ConstraintsTime
+SetConstraintsStatement <- 'SET' 'CONSTRAINTS' names:ConstraintsToSet ConstraintsTime
 ConstraintsToSet <- AllConstraints / NamedConstraints
 AllConstraints <- 'ALL'
 NamedConstraints <- List(QualifiedName)

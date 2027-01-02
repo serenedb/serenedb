@@ -124,7 +124,7 @@ class SeenIds {
   size_t AddRows(size_t begin, size_t end, const IdAt& id_at,
                  duckdb::SelectionVector& found) {
     auto* const flags = _flags.get();
-    size_t found_count = 0;
+    duckdb::idx_t found_count = 0;
     for (; begin < end && found_count != _missing; begin += kStep) {
       const auto step_end = std::min(begin + kStep, end);
       if (_fits_word && WordHasAll(begin, step_end, id_at)) {

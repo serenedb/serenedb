@@ -1,0 +1,118 @@
+statement ok
+CREATE TYPE psl_state AS ENUM ('new', 'done');
+
+
+statement ok
+CREATE TABLE psl_t (id INT, s psl_state, l psl_state[]);
+
+
+statement ok
+INSERT INTO psl_t VALUES (1, 'done', '{new,done}');
+
+
+statement ok
+PREPARE psl_read AS SELECT id, s, s::TEXT AS word, l FROM psl_t ORDER BY id;
+
+
+statement ok
+PREPARE psl_find (psl_state) AS SELECT id, s FROM psl_t WHERE s >= $1 ORDER BY id;
+
+
+statement ok
+PREPARE psl_cast (TEXT) AS SELECT $1::psl_state AS s, min(s) AS first, max(s) AS last FROM psl_t;
+
+
+statement ok
+PREPARE psl_add (INT, psl_state) AS INSERT INTO psl_t (id, s) VALUES ($1, $2) RETURNING id, s;
+
+
+query
+EXECUTE psl_read;
+----
+id	s	word	l
+1	done	done	{new,done}
+
+
+query
+EXECUTE psl_find ('new');
+----
+id	s
+1	done
+
+
+statement ok
+ALTER TYPE psl_state ADD VALUE 'gone';
+
+
+statement ok
+ALTER TYPE psl_state ADD VALUE 'open' BEFORE 'done';
+
+
+query
+EXECUTE psl_add (2, 'open');
+----
+id	s
+2	open
+
+
+query
+EXECUTE psl_add (3, 'gone');
+----
+id	s
+3	gone
+
+
+query
+EXECUTE psl_read;
+----
+id	s	word	l
+1	done	done	{new,done}
+2	open	open	NULL
+3	gone	gone	NULL
+
+
+query
+EXECUTE psl_find ('done');
+----
+id	s
+1	done
+3	gone
+
+
+query
+EXECUTE psl_cast ('open');
+----
+s	first	last
+open	open	gone
+
+
+statement ok
+ALTER TYPE psl_state RENAME VALUE 'done' TO 'closed';
+
+
+query
+EXECUTE psl_read;
+----
+id	s	word	l
+1	closed	closed	{new,closed}
+2	open	open	NULL
+3	gone	gone	NULL
+
+
+query
+EXECUTE psl_cast ('closed');
+----
+s	first	last
+closed	open	gone
+
+
+statement ok
+DEALLOCATE ALL;
+
+
+statement ok
+DROP TABLE psl_t;
+
+
+statement ok
+DROP TYPE psl_state;

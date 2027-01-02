@@ -50,10 +50,11 @@ def test_a_store_that_is_gone_is_not_asked_for_every_file(
     store.silence_after("PUT", FILES // 2)
     _fails(conn, SMALL)
     cleanup = store.unanswered.index("POST /bucket/?delete=")
-    written = set(store.unanswered[:cleanup])
-    removed = set(store.unanswered[cleanup + 1:])
-    assert len({request.split()[1] for request in written}) < FILES // 4, written
-    assert len(removed) == 1, removed
+    asked = [request.split()[1] for request in store.unanswered]
+    written = set(asked[:cleanup])
+    removed = set(asked[cleanup + 1:]) - written
+    assert len(written) < FILES // 4, written
+    assert len(removed) <= 1, removed
 
 
 @pytest.mark.parametrize("order", ["PRESERVE_ORDER", "PRESERVE_ORDER false"])

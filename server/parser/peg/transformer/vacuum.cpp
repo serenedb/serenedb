@@ -307,13 +307,6 @@ VacuumTarget PEGTransformerFactory::TransformAnalyzeTarget(
   return target;
 }
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCheckpointStatement(
-  PEGTransformer& transformer, const std::optional<bool>& force,
-  const std::optional<Identifier>& database) {
-  return std::make_unique<CheckpointStatement>(database.value_or(Identifier{}));
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(
   PEGTransformer& transformer,
   const std::optional<std::vector<GenericCopyOption>>& options,

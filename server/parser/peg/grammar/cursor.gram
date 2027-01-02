@@ -1,10 +1,10 @@
-DeclareCursorStatement <- 'DECLARE' ColId CursorOption* 'CURSOR' CursorHold? 'FOR' SelectStatementInternal
+DeclareCursorStatement <- 'DECLARE' name:ColId CursorOption* 'CURSOR' hold:CursorHold? 'FOR' select:SelectStatementInternal
 CursorOption <- CursorBinary / CursorInsensitive / CursorAsensitive / CursorNoScroll / CursorScroll
-CursorBinary <- 'BINARY'
-CursorInsensitive <- 'INSENSITIVE'
-CursorAsensitive <- 'ASENSITIVE'
-CursorNoScroll <- 'NO' 'SCROLL'
-CursorScroll <- 'SCROLL'
+CursorBinary <- binary=true:'BINARY'
+CursorInsensitive <- _:'INSENSITIVE'
+CursorAsensitive <- _:'ASENSITIVE'
+CursorNoScroll <- scroll=Forward:('NO' 'SCROLL')
+CursorScroll <- scroll=Any:'SCROLL'
 CursorHold <- WithHold / WithoutHold
 WithHold <- 'WITH' 'HOLD'
 WithoutHold <- 'WITHOUT' 'HOLD'
@@ -31,5 +31,5 @@ FetchAmount <- FetchAll / FetchCount
 FetchAll <- 'ALL'
 FetchCount <- PlusOrMinus? NumberLiteral
 
-CloseCursorStatement <- 'CLOSE' CloseTarget
+CloseCursorStatement <- 'CLOSE' cursor:CloseTarget
 CloseTarget <- AllNames / ColId

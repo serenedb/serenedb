@@ -20,13 +20,9 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
-#include <utility>
 
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/types/name/quoting.hpp"
 #include "server/parser/statement/statement_of.hpp"
 
 namespace duckdb {
@@ -35,13 +31,7 @@ class CheckpointStatement final
   : public StatementOf<CheckpointStatement,
                        StatementType::CHECKPOINT_STATEMENT> {
  public:
-  explicit CheckpointStatement(Identifier database)
-    : database{std::move(database)} {}
-
-  std::string ToString() const final {
-    return absl::StrCat("CHECKPOINT", database.empty() ? "" : " ",
-                        SQLIdentifier::ToString(database), ";");
-  }
+  std::string ToString() const final;
 
   Identifier database;
 };

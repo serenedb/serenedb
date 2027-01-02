@@ -804,7 +804,10 @@ void CheckMarks(bool from, const CopyFormatOptions& options) {
                                     what, " specification"));
       }
     };
-    check(!delimiter.empty() && marker.contains(delimiter), "COPY delimiter");
+    // the marker and the delimiter behind it must not hold another delimiter
+    check(!delimiter.empty() &&
+            absl::StrCat(marker, delimiter).find(delimiter) < marker.size(),
+          "COPY delimiter");
     check(quote != '\0' && marker.contains(quote), "CSV quote");
     check(comment != '\0' && marker.contains(comment), "COPY comment");
   };

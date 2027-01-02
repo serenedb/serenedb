@@ -96,6 +96,7 @@ std::unique_ptr<irs::GeoCheck::Worker> GeoPredicateCheck::Start(
       .filter = _filter.get(),
       .axes = sdb::optimizer::AxesReadBy(Matches()),
       .row_gather = true,
+      .type = &source.shapes.Type(),
       .source = source.doubtful.filter,
       .doubtful = {&source.doubtful, 1},
       .folds = source.folds,
@@ -107,10 +108,12 @@ bool GeoPredicateCheck::Equals(const irs::GeoCheck& other) const {
     irs::utils::downCast<GeoPredicateCheck>(other).Matches());
 }
 
-DeferredCheck MakeGeoCheck(const irs::GeoFilter& source, irs::field_id column) {
+DeferredCheck MakeGeoCheck(const irs::GeoFilter& source, irs::field_id column,
+                           const duckdb::LogicalType& type) {
   return {
     .source = &source,
     .column = column,
+    .type = type,
     .check =
       irs::utils::downCast<GeoPredicateCheck>(*source.options().check).Filter(),
   };

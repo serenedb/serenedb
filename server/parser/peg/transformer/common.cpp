@@ -44,13 +44,17 @@ std::unique_ptr<ParsedExpression> TypeNamed(
   return type;
 }
 
-std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
-                                        bool with_time_zone) {
-  const auto refuse = [](std::string_view reason) {
+int64_t PrecisionOf(std::string_view type, const Expressions& modifiers) {
+  const auto refuse = [&](std::string_view reason) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("TIMESTAMP ", reason));
+                    ERR_MSG(type, " ", reason));
   };
-  const auto& literal = downCast<ConstantExpression>(modifier).GetLiteral();
+  if (modifiers.size() > 1) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(type, " only supports a single modifier"));
+  }
+  const auto& literal =
+    downCast<ConstantExpression>(*modifiers.front()).GetLiteral();
   int64_t precision = 0;
   if (literal.IsNull()) {
     refuse("precision cannot be NULL");
@@ -64,11 +68,7 @@ std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
   if (precision < 0) {
     refuse("precision should be between 0 and 10 (inclusive)");
   }
-  return with_time_zone   ? "timestamp with time zone"
-         : precision == 0 ? "timestamp_s"
-         : precision <= 3 ? "timestamp_ms"
-         : precision <= 6 ? "timestamp"
-                          : "timestamp_ns";
+  return precision;
 }
 
 }  // namespace
@@ -140,22 +140,21 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTimeType(
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers,
   const std::optional<bool>& time_zone) {
   const bool with_time_zone = time_zone.value_or(false);
-  const bool precise = modifiers && !modifiers->empty();
-  if (type == LogicalTypeId::TIME) {
-    if (precise) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("Type TIME does not allow any modifiers"));
-    }
-    return TypeNamed(with_time_zone ? "time with time zone" : "time");
+  const bool is_time = type == LogicalTypeId::TIME;
+  const auto precision =
+    modifiers && !modifiers->empty()
+      ? PrecisionOf(is_time ? "TIME" : "TIMESTAMP", *modifiers)
+      : 6;
+  if (is_time) {
+    return TypeNamed(with_time_zone   ? "time with time zone"
+                     : precision <= 6 ? "time"
+                                      : "time_ns");
   }
-  if (!precise) {
-    return TypeNamed(with_time_zone ? "timestamp with time zone" : "timestamp");
-  }
-  if (modifiers->size() > 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("TIMESTAMP only supports a single modifier"));
-  }
-  return TypeNamed(TimestampWithPrecision(*modifiers->front(), with_time_zone));
+  return TypeNamed(with_time_zone   ? "timestamp with time zone"
+                   : precision == 0 ? "timestamp_s"
+                   : precision <= 3 ? "timestamp_ms"
+                   : precision <= 6 ? "timestamp"
+                                    : "timestamp_ns");
 }
 
 std::unique_ptr<ParsedExpression>
@@ -285,7 +284,11 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBitType(
 
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformIntervalWithoutSpecifier(
-  PEGTransformer& transformer) {
+  PEGTransformer& transformer,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
+  if (modifiers && !modifiers->empty()) {
+    PrecisionOf("INTERVAL", *modifiers);
+  }
   return TypeNamed("interval");
 }
 
@@ -294,10 +297,22 @@ DatePartSpecifier PEGTransformerFactory::TransformIntervalToIntervalAsType(
   return DatePartSpecifier::INVALID;
 }
 
+DatePartSpecifier PEGTransformerFactory::TransformIntervalToSeconds(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return DatePartSpecifier::SECOND;
+}
+
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformIntervalWithSimpleSpecifier(
   PEGTransformer& transformer, const DatePartSpecifier& unit) {
   return TypeNamed("interval");
+}
+
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformIntervalOfPreciseSeconds(
+  PEGTransformer& transformer, const DatePartSpecifier& seconds,
+  std::vector<std::unique_ptr<ParsedExpression>> modifiers) {
+  return TransformIntervalWithoutSpecifier(transformer, std::move(modifiers));
 }
 
 DatePartSpecifier PEGTransformerFactory::TransformIntervalRange(

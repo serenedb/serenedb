@@ -86,10 +86,10 @@ class ArrowType {
   void SetExtension(const ArrowExtension& extension, std::string_view format);
 
   LogicalType type;
-  ArrowStorage storage = ArrowStorage::PLAIN;
   std::unique_ptr<const GeoArrowStorage> shapes;
   //! Hold the optional type if the array is a dictionary
   std::unique_ptr<ArrowType> dictionary_type;
+  ArrowStorage storage = ArrowStorage::PLAIN;
   //! Is run-end-encoded
   bool run_end_encoded = false;
   //! In case of an error do we throw not implemented?

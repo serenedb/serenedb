@@ -56,7 +56,7 @@ statement ok
 SET threads=2;
 
 statement ok
-set preserve_insertion_order=true;
+set global preserve_insertion_order=true;
 
 # This is 1600000 bytes of DOUBLE data, which is roughly 6.1 blocks
 # Because our memory limit is set at 4MiB (16 blocks) this works

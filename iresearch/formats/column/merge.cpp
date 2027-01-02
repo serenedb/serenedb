@@ -516,15 +516,15 @@ class ColumnMerger::OrderedCursor final : public Cursor {
       _live(merger._sources.size()),
       _last(merger._sources.size()),
       _cursors(merger._sources.size()),
-      _fresh{IngestsLists(_type)},
-      _step{OrderedStep(merger._sources.size())},
       _staging{_type},
       _null_row{duckdb::Value{_type}, duckdb::count_t{1}},
       _out_sel{STANDARD_VECTOR_SIZE},
       _row{begin},
       _run_end{begin},
       _end{end},
-      _chunk_at{begin} {
+      _chunk_at{begin},
+      _fresh{IngestsLists(_type)},
+      _step{OrderedStep(merger._sources.size())} {
     merger._order->LiveRowsBefore(begin, _live);
     merger._order->LiveRowsBefore(end, _last);
   }
@@ -680,8 +680,6 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   std::vector<uint64_t> _last;
   std::vector<std::unique_ptr<OrderedInput>> _cursors;
   std::vector<uint32_t> _active;
-  bool _fresh;
-  uint32_t _step;
   ColumnReader::VectorScratch _staging;
   std::optional<duckdb::Vector> _owned;
   std::optional<duckdb::Vector> _result;
@@ -698,6 +696,8 @@ class ColumnMerger::OrderedCursor final : public Cursor {
   bool _nulls = false;
   bool _run_open = false;
   bool _flushed = false;
+  bool _fresh;
+  uint32_t _step;
 };
 
 class ColumnMerger::PermutedCursor final : public Cursor {

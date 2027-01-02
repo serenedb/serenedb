@@ -46,7 +46,7 @@ double ShareOfOtherConditions(const ScanGlobalState& g,
   double share = 1.0;
   for (const auto& filter : g.col_filters) {
     if (filter.source || filter.is_score || filter.is_dynamic ||
-        filter.optional || !filter.extract_path.empty() ||
+        filter.optional || !filter.extract_path.Empty() ||
         !filter.row_fields.empty()) {
       continue;
     }

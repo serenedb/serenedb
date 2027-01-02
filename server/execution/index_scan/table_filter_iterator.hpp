@@ -110,8 +110,10 @@ struct ColFilterSpec {
   // IS NOT NULL replacement used when the segment's statistics classify the
   // filter TRUE_OR_NULL; owned by the scan state.
   const duckdb::TableFilter* not_null = nullptr;
-  std::span<const std::string_view> extract_path;
-  const duckdb::LogicalType* extract_type = nullptr;
+  const irs::ExtractPath* extract_path = nullptr;
+  // The type the filter reads the column with, or the field at the path. The
+  // type in a segment can hold names of an enum that have changed since.
+  const duckdb::LogicalType* type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
@@ -231,8 +233,8 @@ class ColFilterChain {
     duckdb::FilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
-    std::span<const std::string_view> extract_path;
-    const duckdb::LogicalType* extract_type = nullptr;
+    const irs::ExtractPath* extract_path = nullptr;
+    const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
@@ -247,10 +249,12 @@ class ColFilterChain {
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
+  irs::SharedVariants& Variants() noexcept { return _variants; }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _variants.Clear();
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -440,18 +444,19 @@ class ColFilterChain {
                            duckdb::idx_t survivors);
   detail::PointRead ClassifyPointReads() const noexcept;
 
+  SharedVariants _variants;
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;
   irs::doc_id_t _docs_count = 0;
+  detail::PointRead _point_reads = detail::PointRead::None;
+  bool _picks_rows = false;
   uint64_t _certain_rows = 0;
   ScratchVector<doc_id_t> _waiting;
   duckdb::idx_t _waiting_count = 0;
   duckdb::SelectionVector _doubtful{STANDARD_VECTOR_SIZE};
   duckdb::SelectionVector _checked{STANDARD_VECTOR_SIZE};
-  detail::PointRead _point_reads = detail::PointRead::None;
   duckdb::idx_t _point_density = ColumnReader::kPointDensity;
-  bool _picks_rows = false;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to

@@ -88,14 +88,13 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=2000, rows=572) Projections: 42
           PERFECT_HASH_GROUP_BY (est=2000, rows=572) Groups: #0
-            HASH_GROUP_BY (est=300000, rows=572) Groups: #0
-              HASH_JOIN (est=300000, rows=85800) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
-                TABLE_SCAN (est=300000, rows=300000) Table: rep_many; Projections: v
-                  Index Filter Prepare: Segments: 1 of 1
-                TABLE_SCAN (est=50000, rows=1432) Table: rep_join_runs; Projections: v
-                  Index Filter Prepare: Segments: 1 of 1
+            HASH_JOIN (est=300000, rows=85800) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
+              TABLE_SCAN (est=300000, rows=300000) Table: rep_many; Projections: v
+                Index Filter Prepare: Segments: 1 of 1
+              TABLE_SCAN (est=50000, rows=1432) Table: rep_join_runs; Projections: v
+                Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=2500000, rows=2000) Groups: #0
+        PERFECT_HASH_GROUP_BY (est=5000000, rows=2000) Groups: #0
           PROJECTION (est=5000000, rows=125300) Projections: v
             HASH_JOIN (est=5000000, rows=125300) Join Type: INNER; Conditions: k = k
               TABLE_SCAN (est=300000, rows=125000) Table: rep_many; Projections: k, v
@@ -233,7 +232,7 @@ RESULT_COLLECTOR (rows=0)
               Column Filter:
                 Column {Field: g; Check: g = 3}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=10000000, rows=552) Groups: #0
+        PERFECT_HASH_GROUP_BY (est=20000000, rows=552) Groups: #0
           PROJECTION (est=20000000, rows=150000) Projections: v
             CROSS_PRODUCT (rows=150000)
               PROJECTION (est=50000, rows=50000) Projections: v
@@ -248,7 +247,7 @@ RESULT_COLLECTOR (rows=0)
                   Column Filter: Rows: 2,000; Rows Removed: 1,997
                     Column {Field: w; Check: w < 3}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=10000000, rows=553) Groups: #0
+        PERFECT_HASH_GROUP_BY (est=20000000, rows=553) Groups: #0
           PROJECTION (est=20000000, rows=3759) Projections: (100000 // ((k + CAST(w AS BIGINT)) + 1))
             CROSS_PRODUCT (rows=3759)
               TABLE_SCAN (est=50000, rows=1253) Table: rep_join_runs; Projections: k
@@ -427,7 +426,7 @@ CTE (est=1) CTE Name: shared; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
       IRESEARCH_SCAN (est=3000) Table: rep_few; Projections: k; Column Filter: (k <= 1249)
   CROSS_PRODUCT
     UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-      PERFECT_HASH_GROUP_BY (est=25000) Groups: #0
+      PERFECT_HASH_GROUP_BY (est=50000) Groups: #0
         CTE_SCAN (est=50000) CTE Index: 0
     UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
       CTE_SCAN (est=50000) CTE Index: 0

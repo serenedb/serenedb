@@ -147,6 +147,20 @@ bool IsTextOrList(const LogicalType& type) {
           IsTextOrList(ListType::GetChildType(type)));
 }
 
+LogicalTypeId PreferredType(const LogicalType& type) {
+  return type.IsNumeric()    ? LogicalTypeId::DOUBLE
+         : type.IsTemporal() ? LogicalTypeId::TIMESTAMP_TZ
+                             : LogicalTypeId::INVALID;
+}
+
+bool TakeAlike(std::span<const FunctionSignature* const> signatures,
+               idx_t position) {
+  const auto& type = TypeAt(*signatures.front(), position);
+  return absl::c_all_of(signatures, [&](const FunctionSignature* signature) {
+    return TypeAt(*signature, position) == type;
+  });
+}
+
 const LogicalType* AgreedType(
   std::span<const FunctionSignature* const> signatures, idx_t position) {
   const LogicalType* text = nullptr;
@@ -162,14 +176,33 @@ const LogicalType* AgreedType(
   if (text) {
     return text;
   }
-  const auto& type = TypeAt(*signatures.front(), position);
-  const bool agreed =
-    absl::c_all_of(signatures, [&](const FunctionSignature* signature) {
-      return TypeAt(*signature, position) == type;
-    });
-  return agreed && type.id() != LogicalTypeId::ANY && !type.IsTemplated()
-           ? &type
-           : nullptr;
+  if (TakeAlike(signatures, position)) {
+    const auto& type = TypeAt(*signatures.front(), position);
+    return type.id() != LogicalTypeId::ANY && !type.IsTemplated() ? &type
+                                                                  : nullptr;
+  }
+  const auto preferred = PreferredType(TypeAt(*signatures.front(), position));
+  const LogicalType* chosen = nullptr;
+  for (const auto* signature : signatures) {
+    const auto& type = TypeAt(*signature, position);
+    if (PreferredType(type) != preferred) {
+      return nullptr;
+    }
+    if (type.id() == preferred) {
+      chosen = &type;
+    }
+  }
+  return chosen;
+}
+
+bool KnownTypesDecide(std::span<const FunctionSignature* const> signatures,
+                      std::span<const ArgumentType> arguments) {
+  for (idx_t i = 0; i < arguments.size(); ++i) {
+    if (!arguments[i].type->IsUnknown() && !TakeAlike(signatures, i)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 ArgumentTypes ForgetUntyped(std::span<const ArgumentType> arguments) {
@@ -205,30 +238,38 @@ OverloadIndexes BestForKnown(
 
 optional_idx ChooseByAssumption(
   std::span<const FunctionSignature* const> signatures,
-  std::span<const ArgumentType> arguments) {
+  std::span<const ArgumentType> arguments, Inference inference) {
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
-  auto assumed = AssumeType(arguments, shared);
-  if (shared.IsValid()) {
-    const auto chosen = OnlyCheapest(signatures, assumed);
-    if (chosen.IsValid()) {
+  const auto choose_by_shared = [&] {
+    return shared.IsValid()
+             ? OnlyCheapest(signatures, AssumeType(arguments, shared))
+             : optional_idx{};
+  };
+  const bool shared_first =
+    inference == Inference::Operator ||
+    KnownTypesDecide(signatures, arguments.first(positional));
+  if (shared_first) {
+    if (const auto chosen = choose_by_shared(); chosen.IsValid()) {
       return chosen;
     }
   }
+  ArgumentTypes assumed{arguments.begin(), arguments.end()};
   for (idx_t i = 0; i < positional; ++i) {
     if (!arguments[i].type->IsUnknown()) {
       continue;
     }
     assumed[i].type = AgreedType(signatures, i);
     if (!assumed[i].type) {
-      return {};
+      return shared_first ? optional_idx{} : choose_by_shared();
     }
   }
   return OnlyCheapest(signatures, assumed);
 }
 
 optional_idx InferAndChoose(std::span<const FunctionSignature* const> readable,
-                            std::span<const ArgumentType> arguments) {
+                            std::span<const ArgumentType> arguments,
+                            Inference inference) {
   const auto best = BestForKnown(readable, arguments);
   if (best.size() < 2) {
     return best.empty() ? optional_idx{} : optional_idx{best.front()};
@@ -237,7 +278,7 @@ optional_idx InferAndChoose(std::span<const FunctionSignature* const> readable,
   for (const auto i : best) {
     signatures.push_back(readable[i]);
   }
-  const auto chosen = ChooseByAssumption(signatures, arguments);
+  const auto chosen = ChooseByAssumption(signatures, arguments, inference);
   return chosen.IsValid() ? optional_idx{best[chosen.GetIndex()]} : chosen;
 }
 
@@ -489,9 +530,10 @@ idx_t OverloadCost(const FunctionSignature& signature,
 
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
-                          bool infer_parameters) {
-  const auto chosen =
-    infer_parameters ? InferAndChoose(cheapest, arguments) : optional_idx{};
+                          Inference inference) {
+  const auto chosen = inference == Inference::None
+                        ? optional_idx{}
+                        : InferAndChoose(cheapest, arguments, inference);
   if (!chosen.IsValid()) {
     throw irs::ParameterNotResolved{};
   }

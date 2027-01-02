@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE hooks(hero VARCHAR, lane INT, damage INT);
+
+statement ok
+INSERT INTO hooks VALUES ('Pudge', 1, 322), ('Rubick', 1, 100), ('Riki', 2, NULL), ('Chinchopa', 3, 0);
+
+statement ok
+CREATE TABLE targets(lane INT, hp INT, marked VARCHAR);
+
+statement ok
+INSERT INTO targets VALUES (1, 300, 'Rubick'), (1, 500, 'Pudge'), (2, 1, 'Pudge'), (3, NULL, 'Chinchopa');
+
+query
+SELECT h.hero, t.hp, t.marked
+FROM hooks h LEFT JOIN targets t ON t.lane = h.lane AND (h.damage >= t.hp OR h.hero = t.marked)
+ORDER BY h.hero, t.hp;
+----
+hero	hp	marked
+Chinchopa	NULL	Chinchopa
+Pudge	300	Rubick
+Pudge	500	Pudge
+Riki	NULL	NULL
+Rubick	300	Rubick
+
+query
+SELECT h.hero
+FROM hooks h ANTI JOIN targets t ON t.lane = h.lane AND (h.damage >= t.hp OR h.hero = t.marked)
+ORDER BY h.hero;
+----
+hero
+Riki
+
+query
+SELECT hero FROM hooks
+INTERSECT
+SELECT marked FROM targets WHERE FALSE;
+----
+hero
+
+query
+SELECT marked FROM targets WHERE FALSE
+INTERSECT ALL
+SELECT hero FROM hooks;
+----
+marked
+
+query
+SELECT hero FROM hooks
+EXCEPT
+SELECT marked FROM targets WHERE FALSE
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Riki
+Rubick

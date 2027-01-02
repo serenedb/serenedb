@@ -44,7 +44,7 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: texts; Projections: n; Column Filter: (n <= 1)
 
 
-# A column stays as it is.
+# A column and a field of one stay as they are.
 query
 EXPLAIN (FORMAT compact) SELECT n FROM (SELECT n, n > 1 AS flag FROM texts ORDER BY t LIMIT 3) WHERE flag = true;
 ----
@@ -56,3 +56,22 @@ PROJECTION (est=1) Projections: #0
         TOP_N (est=3) Top: 3; Order By: t ASC
           IRESEARCH_SCAN (est=4) Table: texts; Projections: t, rowid; Column Filter: optional: Dynamic Filter (t < ?)
         IRESEARCH_SCAN (est=3) Index: texts; Projections: n
+
+
+statement ok
+CREATE TABLE flags AS SELECT i, {'flag': i % 3 = 0} AS s FROM range(9) t(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM flags WHERE s.flag = true;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: flags; Projections: i; Column Filter: (s.flag = true)
+
+
+query
+SELECT i FROM flags WHERE s.flag = true ORDER BY i;
+----
+i
+0
+3
+6

@@ -53,5 +53,36 @@ SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('(?:' || repeat('.', 1100
 db error: ERROR: invalid regular expression: regular expression is too complex
 
 
+# a pattern may nest as deeply as it is long
+query
+SELECT 'alternatives' AS shape,
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp(repeat('(c|', 3) || '[0-4].*' || repeat(')', 3))) AS flat,
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp(repeat('(c|', 200000) || '[0-4].*' || repeat(')', 200000))) AS deep
+UNION ALL
+SELECT 'alternatives in front',
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp(repeat('(', 3) || '[0-4].*' || repeat('|c)', 3))),
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp(repeat('(', 200000) || '[0-4].*' || repeat('|c)', 200000)))
+UNION ALL
+SELECT 'sequences',
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('[0-4].*|' || repeat('a(', 3) || 'x' || repeat(')', 3))),
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('[0-4].*|' || repeat('a(', 200000) || 'x' || repeat(')', 200000)))
+UNION ALL
+SELECT 'sequences in front',
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('[0-4].*|' || repeat('(', 3) || 'a' || repeat('b)', 3))),
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('[0-4].*|' || repeat('(', 200000) || 'a' || repeat('b)', 200000)))
+UNION ALL
+SELECT 'equal branches',
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('(?:' || repeat('(?:4|c', 3) || '5' || repeat(')', 3) || '.*a|' || repeat('(?:4|c', 3) || '5' || repeat(')', 3) || '.*b)')),
+       (SELECT count(*) FROM regexp_large WHERE k @@ ts_regexp('(?:' || repeat('(?:4|c', 100000) || '5' || repeat(')', 100000) || '.*a|' || repeat('(?:4|c', 100000) || '5' || repeat(')', 100000) || '.*b)'))
+ORDER BY shape
+----
+shape	flat	deep
+alternatives	321	321
+alternatives in front	321	321
+equal branches	7	7
+sequences	321	321
+sequences in front	321	321
+
+
 statement ok
 DROP TABLE regexp_large

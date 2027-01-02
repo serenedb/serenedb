@@ -179,6 +179,11 @@ class Statement {
     }
   }
 
+  static bool ReturnsRows(const duckdb::PreparedStatementData& plan) {
+    return plan.properties.return_type ==
+           duckdb::StatementReturnType::QUERY_RESULT;
+  }
+
   void MarkDescribed(const duckdb::PreparedStatementData& shape) {
     _described = {.types = shape.types,
                   .names = shape.names,
@@ -198,10 +203,6 @@ class Statement {
   }
 
  private:
-  static bool ReturnsRows(const duckdb::PreparedStatementData& plan) {
-    return plan.properties.return_type ==
-           duckdb::StatementReturnType::QUERY_RESULT;
-  }
   void DropResolution() {
     _resolved.reset();
     _resolved_hints.clear();

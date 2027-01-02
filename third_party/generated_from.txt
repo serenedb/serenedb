@@ -4,8 +4,8 @@ scripts/generate_coordinate_systems.py
 
 scripts/generate_pg_catalog.py
   upstream 724edf9bde9d356724ad384a2e196edc3c9f80f7
-  scripts  fcd89bf287105951
-  files    60ebfadde87b3980
+  scripts  4d6308432dec441c
+  files    0cd5ba377d42adf6
 
 scripts/generate_tpch_text_checkpoints.py
   upstream 5fbd681b59717598

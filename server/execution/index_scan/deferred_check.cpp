@@ -51,6 +51,7 @@ DeferredCheck Split(const irs::Filter& source, irs::field_id column,
   return {
     .source = &source,
     .column = column,
+    .type = type,
     .check = std::make_shared<const duckdb::ExpressionFilter>(std::move(expr))};
 }
 
@@ -70,8 +71,9 @@ std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
           MakeWildcardCheck(source, deferred.column, deferred.type));
         break;
       case irs::DeferredKind::Geo:
-        checks.emplace_back(MakeGeoCheck(
-          irs::utils::downCast<irs::GeoFilter>(source), deferred.column));
+        checks.emplace_back(
+          MakeGeoCheck(irs::utils::downCast<irs::GeoFilter>(source),
+                       deferred.column, deferred.type));
         break;
     }
   }
@@ -90,6 +92,7 @@ void AddDeferredChecks(ScanGlobalState& state,
     cf.axes = optimizer::AxesReadBy(
       *irs::utils::downCast<duckdb::ExpressionFilter>(*check.check).expr);
     cf.source = check.source;
+    cf.type = check.type;
     cf.row_gather = true;
   }
   auto& filters = state.col_filters;

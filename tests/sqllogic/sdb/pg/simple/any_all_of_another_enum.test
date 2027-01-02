@@ -1,0 +1,42 @@
+control substitution on
+
+# Two different enums are compared as texts, so the greatest text decides for < ANY and not the last label.
+
+statement ok
+CREATE TYPE aae_far AS ENUM ('z', 'm', 'a');
+
+statement ok
+CREATE TYPE aae_near AS ENUM ('n', 'b');
+
+statement ok
+CREATE TABLE aae AS SELECT i, (ARRAY['z', 'm', 'a'])[i]::aae_far AS far, (ARRAY['n', 'b', NULL])[i]::aae_near AS near FROM generate_series(1, 3) g(i);
+
+foreach op < <= > >=
+
+query
+SELECT bool_and(every IS NOT DISTINCT FROM by_rows) AS same, count(DISTINCT every) AS answers FROM (
+	SELECT near ${op} ANY (SELECT far FROM aae) AS every, (SELECT bool_or(o.near ${op} i.far) FROM aae i) AS by_rows FROM aae o
+	UNION ALL
+	SELECT near ${op} ANY (SELECT far FROM aae i WHERE i.i <= o.i), (SELECT bool_or(o.near ${op} i.far) FROM aae i WHERE i.i <= o.i) FROM aae o
+	UNION ALL
+	SELECT near ${op} ALL (SELECT far FROM aae), (SELECT bool_and(o.near ${op} i.far) FROM aae i) FROM aae o
+) q;
+----
+same	answers
+t	2
+
+endloop
+
+query
+SELECT i, near < ANY (SELECT far FROM aae) AS less, near::VARCHAR > ALL (SELECT far FROM aae WHERE far <> 'z') AS greater FROM aae ORDER BY i;
+----
+i	less	greater
+1	t	t
+2	t	f
+3	NULL	NULL
+
+statement ok
+DROP TABLE aae;
+
+statement ok
+DROP TYPE aae_far, aae_near;

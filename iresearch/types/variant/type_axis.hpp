@@ -124,6 +124,17 @@ class VariantTypes {
     return types;
   }();
 
+  static constexpr auto FIXED_SIZES = [] {
+    std::array<uint8_t, size_t(VARIANT::ENUM_SIZE) + 1> sizes{};
+    constexpr auto& KEYS = FixedVariantTypes::kKeys;
+    [&]<size_t... I>(std::index_sequence<I...>) {
+      ((sizes[static_cast<uint8_t>(KEYS[I])] =
+          sizeof(FixedVariantTypes::TypeOf<KEYS[I]>)),
+       ...);
+    }(std::make_index_sequence<std::size(KEYS)>{});
+    return sizes;
+  }();
+
   static constexpr auto VARIANT_TYPES = [] {
     std::array<VARIANT, 256> types;
     types.fill(VARIANT::ENUM_SIZE);
@@ -151,6 +162,9 @@ class VariantTypes {
   template<typename... TYPES>
   static constexpr Set SetOf(TYPES... types) {
     return ((Set{1} << static_cast<uint8_t>(types)) | ... | Set{0});
+  }
+  static constexpr idx_t FixedSize(VARIANT type) {
+    return FIXED_SIZES[static_cast<uint8_t>(type)];
   }
   static constexpr Set SetFromSQL(SQL type) {
     if (type == SQL::BOOLEAN) {

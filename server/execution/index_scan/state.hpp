@@ -559,7 +559,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
     std::optional<irs::ScanFilter> split;
-    std::vector<std::string_view> extract_path;
+    irs::ExtractPath extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
@@ -770,7 +770,7 @@ struct FetchLocalState {
   std::unique_ptr<irs::HitBatcher> hit_batcher;
   bool collects_hits = false;
   std::vector<FieldEntry> offsets_entries;
-  std::vector<highlight::HitRange> offsets_doc_scratch;
+  std::vector<irs::offsets::Range> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
   uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::unique_ptr<irs::explain::Explainer> explainer;
@@ -816,8 +816,8 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   uint64_t stop_row = 0;
   bool unit_done = true;
   bool started = false;
-  uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   std::unique_ptr<SmallBatches> small;
 
   void ReleasePlans() final { root = nullptr; }

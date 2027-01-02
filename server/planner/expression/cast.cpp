@@ -11,12 +11,15 @@
 
 #include "server/planner/expression/cast.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/geo.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/builtin/lookup.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/default.hpp"
@@ -55,6 +58,37 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
       function.Function().IsParallelUnsafe();
   }
   return cast;
+}
+
+static std::unique_ptr<Expression> TypeParametersInside(
+  ClientContext& context, std::unique_ptr<Expression> expr,
+  const LogicalType& type) {
+  const bool is_row = StructType::IsStruct(type);
+  if ((!is_row && type.id() != LogicalTypeId::LIST) ||
+      expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return expr;
+  }
+  const std::string_view constructor_name = is_row ? "row" : "list_value";
+  auto& constructor = downCast<BoundFunctionExpression>(*expr);
+  auto& parts = constructor.GetChildrenMutable();
+  if (constructor.Function().GetName() != constructor_name ||
+      (is_row && StructType::GetChildTypes(type).size() != parts.size()) ||
+      absl::c_none_of(parts,
+                      [](const auto& part) {
+                        return BoundParameterExpression::IsUntyped(*part);
+                      }) ||
+      !type.IsComplete()) {
+    return expr;
+  }
+  for (idx_t i = 0; i < parts.size(); ++i) {
+    BoundParameterExpression::TakeType(
+      *parts[i], is_row ? StructType::GetChildType(type, i)
+                        : ListType::GetChildType(type));
+  }
+  auto typed =
+    BindBuiltinScalarFunction(context, constructor_name, std::move(parts));
+  typed->SetQueryLocation(expr->GetQueryLocation());
+  return typed;
 }
 
 static std::unique_ptr<Expression> AddCastToTypeInternal(
@@ -110,6 +144,10 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
   if (!target_type.IsValid()) {
     return expr;
   }
+  if (get_input.context) {
+    expr =
+      TypeParametersInside(*get_input.context, std::move(expr), target_type);
+  }
 
   auto cast_function = cast_functions.GetCastFunction(expr->GetReturnType(),
                                                       target_type, get_input);
@@ -121,7 +159,7 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
 namespace {
 
 void AddSrids(ClientContext& context, const Value& shapes,
-                     const LogicalType& type, SridOfShapes& srid) {
+              const LogicalType& type, SridOfShapes& srid) {
   if (shapes.IsNull()) {
     return;
   }

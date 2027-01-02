@@ -252,8 +252,8 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
   bool is_set;
   bool has_unicode;
   uint32_t max_string_length;
-  uint32_t min_string_length;
   idx_t total_string_length;
+  uint32_t min_string_length;
   bool is_varchar;
   bool is_geometry;
   GeometryModel model;

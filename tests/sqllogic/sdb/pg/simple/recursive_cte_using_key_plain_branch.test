@@ -123,12 +123,14 @@ query
 EXPLAIN (FORMAT compact) WITH RECURSIVE t(k, v) AS (SELECT 1, 1 UNION SELECT 1, 5) SELECT k, v FROM t;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=1) Groups: #0, #1
-  UNION
-    PROJECTION (est=1) Projections: 1, 1
-      DUMMY_SCAN
-    PROJECTION (est=1) Projections: 1, 5
-      DUMMY_SCAN
+PROJECTION (est=1) Projections: CAST(#0 AS INTEGER), CAST(#1 AS INTEGER)
+  PERFECT_HASH_GROUP_BY (est=1) Groups: #0, #1
+    PROJECTION (est=2) Projections: CAST(k AS TINYINT), CAST(v AS TINYINT)
+      UNION
+        PROJECTION (est=1) Projections: 1, 1
+          DUMMY_SCAN
+        PROJECTION (est=1) Projections: 1, 5
+          DUMMY_SCAN
 
 
 query

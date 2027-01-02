@@ -685,6 +685,9 @@ BindResult ExpressionBinder::BindExpression(
         *this, [&] { return BindAggregate(function, func, depth); });
     }
     case Kind::WindowFunction:
+      if (function.IsHypotheticalSet()) {
+        return BindHypotheticalSet(function, depth, expr_ptr);
+      }
       // window function
       return BindWindow(function, func, depth);
     default:
@@ -1062,6 +1065,13 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,
 
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
+  if (!root_expression && StarExpression::IsRow(expr)) {
+    if (auto row = CreateColumnQualifier()->WholeRow(expr)) {
+      return BindExpression(row, depth);
+    }
+    return BindResult(std::make_unique<irs::pg::SqlErrorData>(
+      binder.bind_context.NotFound(QualifiedName{expr.RelationName()})));
+  }
   return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("STAR expression is not supported here"),
                     CURSOR_POS(expr));

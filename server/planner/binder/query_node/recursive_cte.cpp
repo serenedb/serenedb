@@ -424,7 +424,14 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     if (is_plain_union) {
       result.plan = std::make_unique<LogicalSetOperation>(
         setop_index, internal_types.size(), std::move(left_node),
-        std::move(right_node), LogicalOperatorType::LOGICAL_UNION, union_all);
+        std::move(right_node), LogicalOperatorType::LOGICAL_UNION, true);
+      if (!union_all) {
+        BoundDistinctModifier distinct;
+        distinct.distinct_type = DistinctType::DISTINCT;
+        distinct.target_distincts =
+          BindDistinctColumns(setop_index, names.bound, internal_types);
+        result.plan = PlanDistinct(distinct, nullptr, std::move(result.plan));
+      }
       return result;
     }
     auto add_branch = [&](std::unique_ptr<LogicalOperator> node,

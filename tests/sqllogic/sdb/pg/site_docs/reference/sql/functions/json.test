@@ -96,6 +96,7 @@ WHERE id = 3;
 document
 {"id":3,"customer":"Ana","amount":12.39,"ordered_on":"2026-02-02"}
 
+
 # DOCS_TEST: nested_file
 
 # DOCS_TEST_RAW

@@ -108,47 +108,47 @@ statement ok
 SET threads = ${threads}
 
 query
-SELECT count(*), count(DISTINCT u) FROM (SELECT DISTINCT u FROM keys LIMIT 10) q
+SELECT count(*), count(DISTINCT -u) FROM (SELECT DISTINCT u FROM keys LIMIT 10) q
 ----
 10	10
 
 query
-SELECT count(*), count(DISTINCT u) FROM (SELECT DISTINCT u FROM keys LIMIT 100000) q
+SELECT count(*), count(DISTINCT -u) FROM (SELECT DISTINCT u FROM keys LIMIT 100000) q
 ----
 100000	100000
 
 query
-SELECT count(*), count(DISTINCT u) FROM (SELECT DISTINCT u FROM keys LIMIT 250000 OFFSET 7) q
+SELECT count(*), count(DISTINCT -u) FROM (SELECT DISTINCT u FROM keys LIMIT 250000 OFFSET 7) q
 ----
 250000	250000
 
 query
-SELECT count(*), count(DISTINCT n) FROM (SELECT DISTINCT n FROM keys LIMIT 40000) q
+SELECT count(*), count(DISTINCT -n) FROM (SELECT DISTINCT n FROM keys LIMIT 40000) q
 ----
 40000	40000
 
 query
-SELECT count(*), count(DISTINCT n), sum(n) FROM (SELECT DISTINCT n FROM keys LIMIT 60000) q
+SELECT count(*), count(DISTINCT -n), sum(n) FROM (SELECT DISTINCT n FROM keys LIMIT 60000) q
 ----
 50000	50000	1249978749925000
 
 query
-SELECT count(*), count(DISTINCT n), sum(n) FROM (SELECT DISTINCT n FROM keys LIMIT 250000) q
+SELECT count(*), count(DISTINCT -n), sum(n) FROM (SELECT DISTINCT n FROM keys LIMIT 250000) q
 ----
 50000	50000	1249978749925000
 
 query
-SELECT count(*), count(DISTINCT s) FROM (SELECT DISTINCT s FROM keys LIMIT 100) q
+SELECT count(*), count(DISTINCT s || '.') FROM (SELECT DISTINCT s FROM keys LIMIT 100) q
 ----
 100	100
 
 query
-SELECT count(*), count(DISTINCT s) FROM (SELECT DISTINCT s FROM keys LIMIT 5000) q
+SELECT count(*), count(DISTINCT s || '.') FROM (SELECT DISTINCT s FROM keys LIMIT 5000) q
 ----
 3000	3000
 
 query
-SELECT count(*), count(DISTINCT few) FROM (SELECT few FROM keys GROUP BY few LIMIT 100) q
+SELECT count(*), count(DISTINCT -few) FROM (SELECT few FROM keys GROUP BY few LIMIT 100) q
 ----
 8	7
 
@@ -158,32 +158,32 @@ SELECT count(*), count(DISTINCT coalesce(few, -1)) FROM (SELECT few FROM keys GR
 3	3
 
 query
-SELECT count(*), count(DISTINCT runs) FROM (SELECT runs FROM keys GROUP BY runs LIMIT 200) q
+SELECT count(*), count(DISTINCT -runs) FROM (SELECT runs FROM keys GROUP BY runs LIMIT 200) q
 ----
 200	200
 
 query
-SELECT count(*), count(DISTINCT runs), sum(runs) FROM (SELECT runs FROM keys GROUP BY runs LIMIT 700) q
+SELECT count(*), count(DISTINCT -runs), sum(runs) FROM (SELECT runs FROM keys GROUP BY runs LIMIT 700) q
 ----
 600	600	179700
 
 query
-SELECT count(*), count(DISTINCT l) FROM (SELECT DISTINCT l FROM keys LIMIT 50) q
+SELECT count(*), count(DISTINCT hash(l)) FROM (SELECT DISTINCT l FROM keys LIMIT 50) q
 ----
 50	50
 
 query
-SELECT count(*), count(DISTINCT l) FROM (SELECT DISTINCT l FROM keys LIMIT 1000) q
+SELECT count(*), count(DISTINCT hash(l)) FROM (SELECT DISTINCT l FROM keys LIMIT 1000) q
 ----
 400	400
 
 query
-SELECT count(*), count(DISTINCT (few, runs)) FROM (SELECT DISTINCT few, runs FROM keys LIMIT 1000) q
+SELECT count(*), count(DISTINCT hash(few, runs)) FROM (SELECT DISTINCT few, runs FROM keys LIMIT 1000) q
 ----
 1000	1000
 
 query
-SELECT count(*), count(DISTINCT u) FROM (SELECT DISTINCT u FROM (SELECT u FROM keys UNION ALL SELECT -u - 1 FROM keys) q LIMIT 3000) q
+SELECT count(*), count(DISTINCT -u) FROM (SELECT DISTINCT u FROM (SELECT u FROM keys UNION ALL SELECT -u - 1 FROM keys) q LIMIT 3000) q
 ----
 3000	3000
 

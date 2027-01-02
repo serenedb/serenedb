@@ -120,9 +120,8 @@ static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator& op) {
   }
   auto& aggregate = downCast<LogicalAggregate>(*child);
   D_ASSERT(!aggregate.group_limit.limit.IsValid());
-  if (!GroupedAggregateData::CanLimitGroups(
-        aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-        !aggregate.grouping_functions.empty())) {
+  if (!aggregate.GroupsOnce() || !GroupedAggregateData::CanLimitGroups(
+                                   aggregate.groups, aggregate.expressions)) {
     return nullptr;
   }
   return aggregate;
@@ -280,6 +279,7 @@ void TopN::BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
       return;
     }
   }
+  group_limit.is_ordered = true;
   group_limit.filter_column = column;
   group_limit.filter =
     PushGroupFilter(groups, key, BoundComparison(modifiers.order_type),

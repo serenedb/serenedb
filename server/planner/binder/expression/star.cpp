@@ -67,35 +67,6 @@ static std::vector<FunctionArgument>& GetFunctionArgumentsMutable(
   return downCast<FunctionExpression>(expr).GetArgumentsMutable();
 }
 
-namespace {
-
-bool IsQualifiedStar(const ParsedExpression& expr) {
-  if (!StarExpression::IsStar(expr)) {
-    return false;
-  }
-  const auto& star = downCast<StarExpression>(expr);
-  return !star.RelationName().empty() && star.ExcludeList().empty() &&
-         star.ReplaceList().empty() && star.RenameList().empty();
-}
-
-bool IsRowConstructor(const ParsedExpression& expr) {
-  return expr.GetExpressionClass() == ExpressionClass::FUNCTION &&
-         downCast<FunctionExpression>(expr).FunctionName() == "row";
-}
-
-}  // namespace
-
-std::unique_ptr<ParsedExpression> Binder::RowOfStar(
-  const StarExpression& star) {
-  auto column = std::make_unique<ColumnRefExpression>(star.RelationName());
-  column->SetQueryLocation(star.GetQueryLocation());
-  column->node = star.node;
-  if (auto row = ColumnQualifier{*this}.WholeRow(*column)) {
-    return row;
-  }
-  return column;
-}
-
 static void CollectRelations(const ParsedExpression& expr,
                              std::vector<Identifier>& relations) {
   if (expr.GetExpressionClass() == ExpressionClass::STAR) {
@@ -136,6 +107,9 @@ StarExpressionType Binder::FindStarExpression(
         return StarExpressionType::STAR;
       }
 
+      if (!in_columns && StarExpression::IsRow(*expr)) {
+        return StarExpressionType::NONE;
+      }
       if (!in_columns) {
         // '*' can only appear inside COLUMNS or at the root level
         THROW_SQL_ERROR(
@@ -214,14 +188,9 @@ StarExpressionType Binder::FindStarExpression(
   if (CountedRelation(*expr)) {
     count_star = &GetFunctionArguments(*expr)[0].GetExpression();
   }
-  const bool takes_rows = !in_columns && !IsRowConstructor(*expr);
   ParsedExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<ParsedExpression>& child_expr) {
       if (child_expr.get() == count_star.get()) {
-        return;
-      }
-      if (takes_rows && IsQualifiedStar(*child_expr)) {
-        child_expr = RowOfStar(downCast<StarExpression>(*child_expr));
         return;
       }
       auto res = FindStarExpression(child_expr, star, false, in_columns);
@@ -343,7 +312,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
                                                  "like_escape"};
   if (!absl::c_linear_search(kSupported,
                              std::string_view{function.FunctionName()})) {
-    if (IsQualifiedStar(star)) {
+    if (StarExpression::IsRow(star)) {
       return;
     }
     // unsupported op for * expression
@@ -492,7 +461,7 @@ static const ParsedExpression* WhatIsCounted(const ParsedExpression& expr) {
 
 const Identifier* Binder::CountedRelation(const ParsedExpression& expr) {
   const auto* counted = WhatIsCounted(expr);
-  return counted && IsQualifiedStar(*counted)
+  return counted && StarExpression::IsRow(*counted)
            ? &downCast<StarExpression>(*counted).RelationName()
            : nullptr;
 }
@@ -590,7 +559,7 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
     return nullptr;
   }
   std::unique_ptr<ParsedExpression> count_argument;
-  const bool is_star = IsQualifiedStar(*counted);
+  const bool is_star = StarExpression::IsRow(*counted);
   if (is_star) {
     count_argument =
       GetCountStarArgument(*this, downCast<StarExpression>(*counted), reader);

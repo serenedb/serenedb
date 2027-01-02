@@ -121,6 +121,7 @@ target_sources(
         statement/drop.cpp
         statement/grant.cpp
         statement/index.cpp
+        statement/on_commit.cpp
         statement/role.cpp
         statement/sequence.cpp
         statement/table.cpp

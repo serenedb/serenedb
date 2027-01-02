@@ -39,7 +39,7 @@ SELECT count(*) FILTER (WHERE oid < 16384) AS postgres,
 FROM pg_collation;
 ----
 postgres	outside	serenedb
-3	0	t
+6	0	t
 
 
 query

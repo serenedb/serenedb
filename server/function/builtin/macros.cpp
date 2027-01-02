@@ -33,14 +33,9 @@ constexpr BuiltinMacro kMacros[] = {
    "CASE WHEN condition THEN NULL ELSE "
    "error(COALESCE('Assertion: ' || message, 'Assertion failed')) END"},
 
-  {"list_append", {{"l"}, {"e"}}, "list_concat(l, list_value(e))"},
-  {"array_append", {{"arr"}, {"el"}}, "list_append(arr, el)"},
-  {"list_prepend", {{"e"}, {"l"}}, "list_concat(list_value(e), l)"},
-  {"array_prepend", {{"el"}, {"arr"}}, "list_prepend(el, arr)"},
   {"array_pop_back", {{"arr"}}, "arr[:LEN(arr)-1]"},
   {"array_pop_front", {{"arr"}}, "arr[2:]"},
-  {"array_push_back", {{"arr"}, {"e"}}, "list_concat(arr, list_value(e))"},
-  {"array_push_front", {{"arr"}, {"e"}}, "list_concat(list_value(e), arr)"},
+  {"array_push_front", {{"arr"}, {"e"}}, "list_prepend(e, arr)"},
   {"array_to_string_comma_default",
    {{"arr"}, {.name = "sep", .default_value = "','"}},
    "case len(arr::varchar[]) when 0 then '' "
@@ -63,6 +58,19 @@ constexpr BuiltinMacro kMacros[] = {
    "SUM(value * weight) / "
    "SUM(CASE WHEN value IS NOT NULL THEN weight ELSE 0 END)"},
   {"wavg", {{"value"}, {"weight"}}, "weighted_avg(value, weight)"},
+  {"__internal_rank",
+   {{"kept"}, {"before"}},
+   "count(*) FILTER (WHERE kept AND before) + 1"},
+  {"__internal_dense_rank",
+   {{"kept"}, {"before"}, {"key"}},
+   "count(DISTINCT key) FILTER (WHERE kept AND before) + 1"},
+  {"__internal_percent_rank",
+   {{"kept"}, {"before"}},
+   "coalesce(avg(CASE WHEN before THEN 1 ELSE 0 END) FILTER (WHERE kept), 0)"},
+  {"__internal_cume_dist",
+   {{"kept"}, {"before"}},
+   "(count(*) FILTER (WHERE kept AND before) + 1)::DOUBLE / "
+   "(count(*) FILTER (WHERE kept) + 1)"},
   {"variant_group_array", {{"x"}}, "list(x)::VARIANT"},
 
   {"map_contains_entry",

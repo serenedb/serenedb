@@ -1,0 +1,107 @@
+control substitution on
+
+# The distance in ORDER BY takes the scan, so the LIMIT reaches the index. The other distance is computed for the rows that come out.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY apart_words AS split_text() WITH (frequency, position, norm);
+
+
+foreach kind ivf hnsw
+
+statement ok
+CREATE TABLE apart (id INT PRIMARY KEY, body TEXT, v FLOAT[3]);
+
+
+statement ok
+INSERT INTO apart SELECT i, CASE WHEN i % 1000 = 0 THEN 'rare word' ELSE 'word' END, [sin(i), cos(i), sin(i * 0.37)]::FLOAT[3] FROM range(20000) t(i);
+
+
+statement ok
+CREATE INDEX apart_idx ON apart USING inverted (id, body apart_words, v ${kind} (metric = 'cosine')) INCLUDE (id);
+
+
+statement ok
+VACUUM apart;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, v <=> [1, 0, 0]::FLOAT[3] AS d FROM apart_idx ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 5;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: id, d
+  IRESEARCH_SCAN (est=20000) Index: apart_idx; Lookup: search; Score: cosine_distance(v, FLOAT[3]); Top: 5; Projections: id, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v <=> [1, 0, 0]::FLOAT[3] AS d, v <=> [0, 0, 1]::FLOAT[3] AS e FROM apart_idx WHERE id > 100 ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 5;
+----
+QUERY PLAN
+PROJECTION (est=4000) Projections: d, e
+  IRESEARCH_SCAN (est=4000) Index: apart_idx; Lookup: search; Index or Column Filter: (id > 100); Score: cosine_distance(v, FLOAT[3]); Top: 5; Projections: v
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: >100}
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (abs(found.d - (apart.v <=> [1, 0, 0]::FLOAT[3])) < 0.0001) AS right_distances
+FROM (SELECT id, v <=> [1, 0, 0]::FLOAT[3] AS d FROM apart_idx ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 5) found JOIN apart USING (id);
+----
+rows	right_distances
+5	5
+
+
+# Two parameters are two vectors, also with the same value
+
+statement ok
+PREPARE two_vectors AS SELECT id, round((v <=> $1::FLOAT[3])::NUMERIC, 3) AS d FROM apart_idx ORDER BY v <=> $2::FLOAT[3] LIMIT 1;
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE two_vectors('[0,1,0]', '[0,1,0]');
+----
+QUERY PLAN
+EXECUTE
+  PROJECTION (est=1) Projections: id, d
+    IRESEARCH_SCAN (est=20000) Index: apart_idx; Lookup: search; Score: cosine_distance(v, FLOAT[3]); Top: 1; Projections: id, v
+
+
+query
+EXECUTE two_vectors('[0,1,0]', '[0,1,0]');
+----
+id	d
+0	0.000
+
+
+query
+EXECUTE two_vectors('[1,0,0]', '[0,1,0]');
+----
+id	d
+0	1.000
+
+
+# A text score can only come from the scan, so it takes the scan, wherever it stands
+
+query
+SELECT id, BM25(apart_idx.tableoid) > 0 AS scored FROM apart_idx WHERE body @@ 'rare' ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 2;
+----
+id	scored
+0	t
+13000	t
+
+
+query
+SELECT id, v <=> [1, 0, 0]::FLOAT[3] < 2 AS near, BM25(apart_idx.tableoid) > 0 AS scored FROM apart_idx WHERE body @@ 'rare' ORDER BY v <=> [0, 1, 0]::FLOAT[3] LIMIT 2;
+----
+id	near	scored
+0	t	t
+13000	t	t
+
+
+statement ok
+DEALLOCATE two_vectors;
+
+
+statement ok
+DROP TABLE apart;
+
+endloop

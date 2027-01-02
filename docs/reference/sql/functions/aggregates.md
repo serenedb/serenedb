@@ -777,6 +777,21 @@ as the first argument.
 | <code>percentile_disc(fraction) WITHIN GROUP (ORDER BY column [(ASC&#124;DESC)])</code>  | <code>quantile_disc(column, fraction ORDER BY column [(ASC&#124;DESC)])</code>  |
 | <code>percentile_disc(fractions) WITHIN GROUP (ORDER BY column [(ASC&#124;DESC)])</code> | <code>quantile_disc(column, fractions ORDER BY column [(ASC&#124;DESC)])</code> |
 
+## Hypothetical Set Aggregate Functions
+
+These functions tell which place a row would have among the rows of a group, without adding it: `rank(75) WITHIN GROUP (ORDER BY points DESC)` is the place of a player with 75 points. They take one value for each expression of the `ORDER BY`, and a value is a constant or uses only columns of the `GROUP BY`.
+
+| Function                                                   | Result                                                                                             |
+| :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------- |
+| `rank(values) WITHIN GROUP (ORDER BY expressions)`         | One more than the number of rows that sort before the row.                                         |
+| `dense_rank(values) WITHIN GROUP (ORDER BY expressions)`   | One more than the number of different places before the row: rows that tie count once.             |
+| `percent_rank(values) WITHIN GROUP (ORDER BY expressions)` | The share of the rows that sort before the row, from 0 to 1. It is 0 when there are no rows.       |
+| `cume_dist(values) WITHIN GROUP (ORDER BY expressions)`    | The share of the rows that sort before the row or tie with it, when the row itself counts as well. |
+
+<SqlLogicTest id="reference/sql/functions/aggregates/hypothetical_set" />
+
+The functions with these names and an `OVER` clause are [window functions](window.md), which number the rows that exist.
+
 ## Aggregate Aliases
 
 These names are alternative spellings of the aggregates above, kept so that queries

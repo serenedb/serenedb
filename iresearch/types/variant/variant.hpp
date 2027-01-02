@@ -99,51 +99,6 @@ struct VariantDecimalData {
   const_data_ptr_t value_ptr = nullptr;
 };
 
-struct VariantVectorData {
- public:
-  explicit VariantVectorData(Vector& variant)
-    : variant(variant),
-      keys(VariantVector::GetKeys(variant)),
-      blob_data(
-        FlatVector::GetDataMutable<string_t>(VariantVector::GetData(variant))),
-      type_ids_data(FlatVector::GetDataMutable<uint8_t>(
-        VariantVector::GetValuesTypeId(variant))),
-      byte_offset_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetValuesByteOffset(variant))),
-      keys_index_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetChildrenKeysIndex(variant))),
-      values_index_data(FlatVector::GetDataMutable<uint32_t>(
-        VariantVector::GetChildrenValuesIndex(variant))),
-      keys_index_validity(FlatVector::ValidityMutable(
-        VariantVector::GetChildrenKeysIndex(variant))),
-      values_data(FlatVector::GetDataMutable<list_entry_t>(
-        VariantVector::GetValues(variant))),
-      children_data(FlatVector::GetDataMutable<list_entry_t>(
-        VariantVector::GetChildren(variant))),
-      keys_data(FlatVector::GetDataMutable<list_entry_t>(keys)) {}
-
- public:
-  Vector& variant;
-  Vector& keys;
-
-  //! value
-  string_t* blob_data;
-
-  //! values
-  uint8_t* type_ids_data;
-  uint32_t* byte_offset_data;
-
-  //! children
-  uint32_t* keys_index_data;
-  uint32_t* values_index_data;
-  ValidityMask& keys_index_validity;
-
-  //! values | children | keys
-  list_entry_t* values_data;
-  list_entry_t* children_data;
-  list_entry_t* keys_data;
-};
-
 enum class VariantLogicalType : uint8_t {
   VARIANT_NULL = 0,
   BOOL_TRUE = 1,
@@ -222,9 +177,17 @@ struct UnifiedVariantVectorData {
   uint32_t GetValuesIndex(idx_t row, idx_t child_index) const {
     return values_index[children[row].offset + child_index];
   }
+  idx_t GetFirstKey(idx_t row) const { return keys[row].offset; }
+  const string_t& GetKeyOfChild(idx_t first_key, idx_t child) const {
+    return keys_entry[first_key + keys_index[child]];
+  }
+  uint32_t GetValueOfChild(idx_t child) const { return values_index[child]; }
   VariantLogicalType GetTypeId(idx_t row, idx_t value_index) const {
     return static_cast<VariantLogicalType>(
       type_id[values[row].offset + value_index]);
+  }
+  const uint8_t* GetTypeIds(idx_t row, idx_t value_index, idx_t count) const {
+    return type_id.Range(values[row].offset + value_index, count);
   }
   uint32_t GetByteOffset(idx_t row, idx_t value_index) const {
     return byte_offset[values[row].offset + value_index];
@@ -239,6 +202,15 @@ struct UnifiedVariantVectorData {
 
     idx_t At(idx_t index) const { return sel ? sel[index] : index; }
     const T& operator[](idx_t index) const { return values[At(index)]; }
+    const T* Range(idx_t first, idx_t count) const {
+      const auto begin = At(first);
+      for (idx_t i = 1; sel && i < count; i++) {
+        if (sel[first + i] != begin + i) {
+          return nullptr;
+        }
+      }
+      return values + begin;
+    }
 
     const sel_t* sel;
     const T* values;
@@ -259,9 +231,13 @@ struct UnifiedVariantVectorData {
 };
 
 class PlainVariantObject;
+class PlainVariantArray;
 
 class PlainVariantNode {
  public:
+  using Object = PlainVariantObject;
+  using Array = PlainVariantArray;
+
   PlainVariantNode() = default;
   PlainVariantNode(const UnifiedVariantVectorData& variant, idx_t row,
                    uint32_t value_index)
@@ -273,11 +249,24 @@ class PlainVariantNode {
   PlainVariantNode InSameRow(uint32_t index) const {
     return {*variant, row, index};
   }
+  PlainVariantNode In(const UnifiedVariantVectorData& variants) const {
+    return {variants, row, value_index};
+  }
+  const UnifiedVariantVectorData& Variants() const { return *variant; }
+  uint32_t Row() const { return row; }
+  uint32_t ValueIndex() const { return value_index; }
+
+  static constexpr bool IsNull() { return false; }
+  static constexpr bool IsMissing() { return false; }
 
   VariantLogicalType GetTypeId() const {
     return variant->GetTypeId(row, value_index);
   }
-  const_data_ptr_t GetDataPointer() const {
+  template<typename T>
+  T GetData() const {
+    return Load<T>(GetDataPointer());
+  }
+  IRS_FORCE_INLINE const_data_ptr_t GetDataPointer() const {
     return const_data_ptr_cast(variant->GetData(row).GetData()) +
            variant->GetByteOffset(row, value_index);
   }
@@ -332,34 +321,86 @@ class PlainVariantNode {
   }
   PlainVariantObject GetObjectChildren() const;
   idx_t BlobSize() const { return variant->GetData(row).GetSize(); }
+  idx_t ChildrenOfRow() const {
+    return variant->GetChildrenListEntry(row).length;
+  }
 
  private:
-  const UnifiedVariantVectorData* variant = nullptr;
-  uint32_t row = 0;
-  uint32_t value_index = 0;
+  const UnifiedVariantVectorData* variant;
+  uint32_t row;
+  uint32_t value_index;
 };
 
 class PlainVariantObject {
  public:
-  explicit PlainVariantObject(PlainVariantNode object)
+  PlainVariantObject() = default;
+  IRS_FORCE_INLINE explicit PlainVariantObject(PlainVariantNode object)
     : PlainVariantObject(object, object.GetNestedData()) {}
-  PlainVariantObject(PlainVariantNode object, VariantNestedData children)
-    : object(object), children(children) {}
+  IRS_FORCE_INLINE PlainVariantObject(PlainVariantNode object,
+                                      VariantNestedData children)
+    : object(object), count(children.child_count) {
+    if (count != 0) {
+      const auto& variants = object.Variants();
+      first_child = variants.GetChildrenListEntry(object.Row()).offset +
+                    children.children_idx;
+      first_key = variants.GetFirstKey(object.Row());
+    }
+  }
 
  public:
   PlainVariantNode Object() const { return object; }
-  idx_t size() const { return children.child_count; }
+  PlainVariantObject In(const UnifiedVariantVectorData& variants) const {
+    auto result = *this;
+    result.object = object.In(variants);
+    return result;
+  }
+  idx_t size() const { return count; }
   static constexpr bool IsMissing(idx_t) { return false; }
   const string_t& Key(idx_t position) const {
-    return object.GetChildKey(children.children_idx + position);
+    return object.Variants().GetKeyOfChild(first_key, first_child + position);
   }
   PlainVariantNode Value(idx_t position) const {
-    return object.GetChild(children.children_idx + position);
+    return object.InSameRow(
+      object.Variants().GetValueOfChild(first_child + position));
   }
 
  private:
   PlainVariantNode object;
-  VariantNestedData children;
+  idx_t count;
+  idx_t first_child;
+  idx_t first_key;
+};
+
+struct VariantFixedValues {
+  VariantLogicalType type_id;
+  idx_t value_size = 0;
+  const_data_ptr_t data = nullptr;
+};
+
+class PlainVariantArray {
+ public:
+  PlainVariantArray() = default;
+  IRS_FORCE_INLINE explicit PlainVariantArray(PlainVariantNode array)
+    : array(array) {
+    const auto children = array.GetNestedData();
+    count = children.child_count;
+    if (count != 0) {
+      first_child = array.Variants().GetChildrenListEntry(array.Row()).offset +
+                    children.children_idx;
+    }
+  }
+
+ public:
+  idx_t size() const { return count; }
+  PlainVariantNode operator[](idx_t i) const {
+    return array.InSameRow(array.Variants().GetValueOfChild(first_child + i));
+  }
+  VariantFixedValues GetFixedValues() const;
+
+ private:
+  PlainVariantNode array;
+  idx_t count;
+  idx_t first_child;
 };
 
 inline PlainVariantObject PlainVariantNode::GetObjectChildren() const {

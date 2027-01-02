@@ -101,7 +101,9 @@ std::unique_ptr<ValueComparator> GetComparator(const Identifier& fun_name,
                                                const LogicalType& type) {
   if (type == LogicalType::VARCHAR) {
     return GetComparator<StringStats>(fun_name);
-  } else if (type.IsNumeric() || type.IsTemporal()) {
+  } else if (type.id() != LogicalTypeId::INTERVAL &&
+             BaseStatistics::GetStatsType(type) ==
+               StatisticsType::NUMERIC_STATS) {
     return GetComparator<NumericStats>(fun_name);
   }
   return nullptr;
@@ -288,20 +290,6 @@ std::optional<Value> TryGetCountOrSum(
   }
   return count == 0 ? Value(result_type)
                     : Value::HUGEINT(sum).WithType(result_type);
-}
-
-bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
-                                 idx_t group_idx) {
-  if (aggr.grouping_sets.empty()) {
-    return false;
-  }
-  const auto projection_idx = ProjectionIndex(group_idx);
-  for (const auto& grouping_set : aggr.grouping_sets) {
-    if (!grouping_set.contains(projection_idx)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 bool ReturnsInputValue(const BoundAggregateExpression& aggregate) {
@@ -683,6 +671,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalAggregate& aggr, std::unique_ptr<LogicalOperator>& node_ptr) {
   // first propagate statistics in the child node
   node_stats = PropagateStatistics(aggr.children[0]);
+  if (node_stats && node_stats->has_max_cardinality) {
+    aggr.max_input_rows = node_stats->max_cardinality;
+  }
 
   // handle the groups: simply propagate statistics and assign the stats to the
   // group binding
@@ -692,14 +683,14 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
   for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
     auto stats = PropagateExpression(aggr.groups[group_idx]);
-    if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
-      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
     if (is_final) {
       aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
     }
     if (!stats) {
       continue;
+    }
+    if (aggr.LeavesOut(ProjectionIndex(group_idx))) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
     }
     ColumnBinding group_binding(aggr.group_index, ProjectionIndex(group_idx));
     statistics_map[group_binding] = std::move(stats);

@@ -1,0 +1,56 @@
+# Rows inside of rows inside of rows, with fields of other types
+
+statement ok
+CREATE TABLE nrd (id INT, a INT, b INT, t TEXT, f DOUBLE PRECISION, l INT[]);
+
+
+statement ok
+INSERT INTO nrd VALUES (1, 1, 2, 'x', 1.5, ARRAY[1, 2]), (2, 1, NULL, 'x', 'NaN', ARRAY[1, NULL]), (3, 1, 2, NULL, NULL, NULL), (4, NULL, 2, 'x', 'NaN', ARRAY[1, NULL]), (5, 2, NULL, NULL, NULL, NULL);
+
+
+query
+SELECT o.id, (o.a, row(o.b, row(o.t, o.f))) = ANY (SELECT i.a, row(i.b, row(i.t, i.f)) FROM nrd AS i) AS any_eq, (o.a, row(o.b, row(o.t, o.f))) <> ALL (SELECT i.a, row(i.b, row(i.t, i.f)) FROM nrd AS i) AS all_ne, (o.a, row(o.b, row(o.t, o.f))) NOT IN (SELECT i.a, row(i.b, row(i.t, i.f)) FROM nrd AS i WHERE i.id IN (2, 5)) AS not_in FROM nrd AS o ORDER BY o.id;
+----
+id	any_eq	all_ne	not_in
+1	t	f	t
+2	t	f	f
+3	t	f	t
+4	NULL	NULL	t
+5	t	f	f
+
+
+query
+SELECT o.id, (o.a, row(o.l, o.f)) = ALL (SELECT i.a, row(i.l, i.f) FROM nrd AS i WHERE i.id = 2) AS same_as_two, (o.a, row(o.l, o.f)) <> ANY (SELECT i.a, row(i.l, i.f) FROM nrd AS i WHERE i.id IN (2, 4)) AS other, (o.id, row(o.l)) = ANY (SELECT i.id, row(i.l) FROM nrd AS i) AS list FROM nrd AS o ORDER BY o.id;
+----
+id	same_as_two	other	list
+1	f	t	t
+2	t	NULL	t
+3	f	t	t
+4	NULL	NULL	t
+5	f	t	t
+
+
+query
+SELECT o.id, (row(o.a, o.b), row(o.t)) = ANY (SELECT row(i.a, i.b), row(i.t) FROM nrd AS i) AS pairs, (row(o.a, o.b), o.f) = ANY (SELECT row(i.a, i.b), i.f FROM nrd AS i) AS with_number, (row(o.a, NULL::INT), 1) = ANY (SELECT row(i.a, i.b), 1 FROM nrd AS i) AS null_field FROM nrd AS o ORDER BY o.id;
+----
+id	pairs	with_number	null_field
+1	t	t	t
+2	t	t	t
+3	t	NULL	t
+4	t	t	f
+5	t	NULL	t
+
+
+query
+SELECT o.id, (o.a, CASE WHEN o.id > 2 THEN row(o.b, o.t) END) = ANY (SELECT i.a, row(i.b, i.t) FROM nrd AS i) AS missing_left, (o.a, row(o.b, o.t)) = ALL (SELECT i.a, CASE WHEN i.id > 2 THEN row(i.b, i.t) END FROM nrd AS i WHERE i.id IN (1, 3)) AS missing_right FROM nrd AS o ORDER BY o.id;
+----
+id	missing_left	missing_right
+1	NULL	f
+2	NULL	f
+3	t	NULL
+4	NULL	f
+5	t	f
+
+
+statement ok
+DROP TABLE nrd;

@@ -117,10 +117,11 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = _filters.WindowColumn();
 
   const auto bind = [&](Column& c, const irs::ColumnReader& r,
+                        const duckdb::LogicalType& type,
                         irs::ScanColumn output) {
     c.reader = &r;
-    c.out_type = output.Type(r.Type());
-    c.list_like = IsListLike(r.Type());
+    c.out_type = output.Type(type);
+    c.list_like = IsListLike(type);
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
     c.state->column = irs::TakingShredded(output);
     c.state->read_share = read_share;
@@ -134,7 +135,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     SDB_ASSERT(pk);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
-    bind(c, *pk, {});
+    bind(c, *pk, pk->Type(), {});
     if (!_pk_out) {
       _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
@@ -155,7 +156,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       auto& c = _filter_columns.emplace_back();
       c.slot = p.output_slot;
       c.projection = i;
-      bind(c, *r, p.output);
+      bind(c, *r, p.type.IsValid() ? p.type : r->Type(), p.output);
       continue;
     }
     auto& c = _columns.emplace_back();
@@ -164,16 +165,15 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.extract = p.IsExtract();
     if (c.extract) {
       c.reader = r;
-      c.out_type = p.extract_scan_type;
+      c.out_type = p.type;
       c.list_like = IsListLike(c.out_type);
-      c.extract_binding = std::make_unique<ExtractBinding>();
-      c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.extract_scan_type,
-                              context);
+      c.extract_binding = std::make_unique<ExtractBinding>(
+        *r, *_ctx, p.extract_path, p.type, *context, _filters.Variants());
       if (!_rg_col) {
         _rg_col = r;
       }
     } else {
-      bind(c, *r, p.output);
+      bind(c, *r, p.type.IsValid() ? p.type : r->Type(), p.output);
     }
   }
 
@@ -464,6 +464,7 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
       _scratch.resize(_projections.size());
     }
   }
+  _filters.Variants().NextWindow();
   for (auto* columns : {&_columns, &_filter_columns}) {
     for (auto& c : *columns) {
       auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
@@ -483,8 +484,9 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     duckdb::ListVector::SetListSize(out, 0);
   }
   if (c.extract) {
-    const DocRows rows{std::span<const irs::doc_id_t>{&_docs[first], hits}};
-    c.extract_binding->MaterializeRows(rows, out, at, dense);
+    c.extract_binding->Read(
+      {.anchor = anchor, .sel = _sel, .count = hits, .span = span}, out, at,
+      dense);
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
@@ -569,6 +571,7 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
   if (_ready == Pending::Dense) {
     const auto [anchor, span] = BuildSel(0, _batch);
     PrefetchColumns(anchor, span);
+    _filters.Variants().NextWindow();
     for (auto& c : _columns) {
       auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
       MaterializeColumn(c, anchor, span, _batch, 0, out, 0, /*dense=*/true);

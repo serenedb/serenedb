@@ -82,9 +82,16 @@ idx_t CostOfKnown(const FunctionSignature& signature,
                   std::span<const ArgumentType> arguments);
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments);
+//! How a parameter without a type gets the one of its place
+enum class Inference : uint8_t {
+  None,
+  Function,
+  Operator,
+};
+
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
-                          bool infer_parameters);
+                          Inference inference);
 using SignatureAt = absl::FunctionRef<const FunctionSignature&(uint32_t)>;
 
 optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
@@ -143,7 +150,7 @@ std::vector<const SimpleFunction*> FunctionsOf(const FunctionSet<T>& set) {
 template<typename T>
 OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
                                 std::span<const ArgumentType> arguments,
-                                bool infer_parameters = false) {
+                                Inference inference = Inference::None) {
   const bool have_own_overloads = HaveOwnOverloads(arguments);
   OverloadIndexes cheapest;
   auto lowest = kNoMatch;
@@ -169,8 +176,7 @@ OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
   for (const auto i : cheapest) {
     signatures.push_back(&set.functions[i]->GetSignature());
   }
-  return {
-    cheapest[ChooseForParameters(signatures, arguments, infer_parameters)]};
+  return {cheapest[ChooseForParameters(signatures, arguments, inference)]};
 }
 
 template<typename T>
@@ -178,8 +184,8 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             const FunctionSet<T>& set,
                             std::span<const ArgumentType> arguments,
                             std::unique_ptr<irs::pg::SqlErrorData>& error,
-                            bool infer_parameters = false) {
-  const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
+                            Inference inference = Inference::None) {
+  const auto cheapest = ChooseOverloads(set, arguments, inference);
   const auto signature_at = [&](uint32_t version) -> const FunctionSignature& {
     return set.functions[version]->GetSignature();
   };

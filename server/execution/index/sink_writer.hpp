@@ -233,13 +233,13 @@ class SearchSinkInsertBaseImpl {
   Field _field;
   irs::field_id _id = irs::field_limits::invalid();
   irs::DictLayout _layout = irs::DictLayout::String;
+  search::PkColumnKind _pk;
   irs::SegmentSession* _trx;
   std::optional<irs::SegmentWriter::Batch> _document;
 
   irs::containers::FlatHashMap<irs::field_id, irs::ColumnWriter*>
     _column_writers;
   irs::ColumnWriter* _pk_column_writer = nullptr;
-  search::PkColumnKind _pk;
 
   duckdb::ArenaAllocator _json_strings{duckdb::Allocator::DefaultAllocator()};
   irs::JsonLeafReader _json_reader{_json_strings};

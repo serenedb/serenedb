@@ -2135,8 +2135,8 @@ class ListColumnReader final : public ColumnReader {
     return w * 64 + static_cast<uint64_t>(std::countr_zero(word));
   }
 
-  bool ReadRuns(ScanState& s, const duckdb::LogicalType& type,
-                ListDictionary& d, uint64_t base, uint64_t total,
+  bool ReadRuns(ScanState& s, ListDictionary& d,
+                const duckdb::LogicalType& type, uint64_t base, uint64_t total,
                 uint64_t max_elems) const {
     auto dictionary = NewLists(s, type, total);
     auto& lists = dictionary->data;
@@ -2167,9 +2167,10 @@ class ListColumnReader final : public ColumnReader {
     return true;
   }
 
-  void ReferencedLists(ScanState& s, const duckdb::LogicalType& type,
-                       ListDictionary& d, std::span<const uint64_t> codes,
-                       uint64_t lo, uint64_t hi) const {
+  void ReferencedLists(ScanState& s, ListDictionary& d,
+                       const duckdb::LogicalType& type,
+                       std::span<const uint64_t> codes, uint64_t lo,
+                       uint64_t hi) const {
     auto& bits = d.decoded;
     bits.reset(hi - lo + 1);
     for (const auto code : codes) {
@@ -2197,17 +2198,17 @@ class ListColumnReader final : public ColumnReader {
       d.ranks[w] = static_cast<uint32_t>(total);
       total += static_cast<uint64_t>(std::popcount(bits[w]));
     }
-    ReadRuns(s, type, d, lo, total, kAnyElems);
+    ReadRuns(s, d, type, lo, total, kAnyElems);
   }
 
-  void Lists(ScanState& s, const duckdb::LogicalType& type, ListDictionary& d,
+  void Lists(ScanState& s, ListDictionary& d, const duckdb::LogicalType& type,
              uint64_t lo, uint64_t hi, duckdb::idx_t rows) const {
     const uint64_t distinct = _children[1]->RowCount();
     SDB_ASSERT(hi < distinct);
     d.decoded.reset(0);
     const auto read = [&](uint64_t first, uint64_t last, uint64_t max_elems) {
       d.runs.assign(1, {.end = last - first + 1});
-      return ReadRuns(s, type, d, first, last - first + 1, max_elems);
+      return ReadRuns(s, d, type, first, last - first + 1, max_elems);
     };
     uint64_t first = lo;
     uint64_t last = hi;
@@ -2414,9 +2415,9 @@ class ListColumnReader final : public ColumnReader {
     auto& d = state.dictionary;
     if (!Covers(d, codes, lo, hi)) {
       if (Reusable(s) && s.ctx->ReadAhead() && hi - lo < 2 * kReadAheadLists) {
-        Lists(s, result.GetType(), d, lo, hi, scan_count);
+        Lists(s, d, result.GetType(), lo, hi, scan_count);
       } else {
-        ReferencedLists(s, result.GetType(), d, codes, lo, hi);
+        ReferencedLists(s, d, result.GetType(), codes, lo, hi);
       }
     }
     auto& sel = state.sel;

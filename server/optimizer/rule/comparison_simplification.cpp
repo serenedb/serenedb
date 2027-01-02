@@ -15,6 +15,7 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/struct/utils.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -101,8 +102,12 @@ bool IsCondition(const Expression& expr) {
     return false;
   }
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::BOUND_FUNCTION:
-      return !BoundCastExpression::IsCast(expr);
+    case ExpressionClass::BOUND_FUNCTION: {
+      idx_t field;
+      return !BoundCastExpression::IsCast(expr) &&
+             !TryGetStructExtractChildIndex(
+               downCast<BoundFunctionExpression>(expr), field);
+    }
     case ExpressionClass::BOUND_CONJUNCTION:
     case ExpressionClass::BOUND_OPERATOR:
       return true;

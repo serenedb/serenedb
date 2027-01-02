@@ -25,7 +25,6 @@ class WindowSelfJoinOptimizer {
 
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
-  bool WasChanged() const { return changed; }
 
  private:
   bool CanOptimize(const BoundWindowExpression& w_expr,
@@ -34,7 +33,6 @@ class WindowSelfJoinOptimizer {
     std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer& replacer);
 
   Optimizer& optimizer;
-  bool changed = false;
 };
 
 }  // namespace duckdb

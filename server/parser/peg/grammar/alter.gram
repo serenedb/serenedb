@@ -10,6 +10,7 @@ AlterOptions <-
 	AlterSequenceStmt /
 	AlterFunctionStmt /
 	AlterDomainStmt /
+	AlterTypeStmt /
 	AlterJobStmt /
 	AlterSchemaStmt /
 	AlterDatabaseSettingsStmt /
@@ -22,25 +23,25 @@ AlterOptions <-
 	AlterPolicyStmt /
 	AlterRowSecurityStmt
 
-AlterOwnerStmt <- AlterOwnerTarget 'OWNER' 'TO' OwnerRoleSpec
+AlterOwnerStmt <- target:AlterOwnerTarget 'OWNER' 'TO' owner:OwnerRoleSpec
 AlterOwnerTarget <- RoutineTarget / OwnedTarget / OwnedPlaceTarget
 OwnedTarget <- OwnedType IfExists? QualifiedName
 OwnedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 OwnedPlaceTarget <- OwnedPlaceType PlaceName
 OwnedPlaceType <- 'SERVER' / 'DATABASE' / 'TABLESPACE' / 'SUBSCRIPTION'
 
-AlterRenameStmt <- AlterRenameTarget 'RENAME' 'TO' ColIdOrString
+AlterRenameStmt <- target:AlterRenameTarget 'RENAME' 'TO' new_name:ColIdOrString
 AlterRenameTarget <- RoutineTarget / RenamedTarget / RenamedPlaceTarget
 RenamedTarget <- RenamedType IfExists? 'ONLY'? QualifiedName
 RenamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'INDEX' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 RenamedPlaceTarget <- OtherPlaceType PlaceName
 
-AlterSetSchemaStmt <- AlterSetSchemaTarget 'SET' 'SCHEMA' ColId
+AlterSetSchemaStmt <- target:AlterSetSchemaTarget 'SET' 'SCHEMA' schema:ColId
 AlterSetSchemaTarget <- RoutineTarget / MovedTarget
 MovedTarget <- MovedType IfExists? QualifiedName
 MovedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('MACRO' 'TABLE') / 'MACRO' / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'TYPE' / 'DOMAIN'
 
-RoutineTarget <- RoutineKind IfExists? RoutineSignature
+RoutineTarget <- type:RoutineKind if_exists:IfExists? object:RoutineSignature
 RoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
 RoutineSignature <- QualifiedName FuncArgSignature?
 FuncArgSignature <- Parens(List(FuncArg)?)
@@ -153,6 +154,14 @@ AddServerOption <- 'ADD' ColLabel StringLiteral
 SetServerOption <- 'SET' ColLabel StringLiteral
 DropServerOption <- 'DROP' ColLabel
 PlainServerOption <- ColLabel StringLiteral
+
+AlterTypeStmt <- 'TYPE' QualifiedName AlterTypeAction
+AlterTypeAction <- AddEnumValue / RenameEnumValue
+AddEnumValue <- 'ADD' 'VALUE' IfNotExists? StringLiteral EnumNeighbor?
+EnumNeighbor <- EnumBefore / EnumAfter
+EnumBefore <- 'BEFORE' StringLiteral
+EnumAfter <- 'AFTER' StringLiteral
+RenameEnumValue <- 'RENAME' 'VALUE' StringLiteral 'TO' StringLiteral
 
 AlterDomainStmt <- 'DOMAIN' QualifiedName AlterDomainAction
 AlterDomainAction <- DomainSetDefault / DomainDropDefault / DomainSetNotNull / DomainDropNotNull /

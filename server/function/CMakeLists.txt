@@ -76,8 +76,9 @@ target_sources(
         scalar/timestamptz/strptime.cpp
         scalar/timestamptz/time_bucket.cpp
         scalar/timestamptz/time_zone.cpp
-        search/highlight/memory_index.cpp
         search/highlight/options.cpp
+        search/highlight/positional_match.cpp
+        search/highlight/query_matcher.cpp
         search/minhash.cpp
         search/search.cpp
         search/tokenizer_functions.cpp
@@ -311,6 +312,7 @@ sdb_unity_sources(
     scalar/list/list_select.cpp
     scalar/list/list_sort.cpp
     scalar/list/list_transform.cpp
+    scalar/list/list_append.cpp
     scalar/list/list_value.cpp
     scalar/list/list_zip.cpp
     scalar/list/range.cpp

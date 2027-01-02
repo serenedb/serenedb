@@ -30,6 +30,8 @@
 namespace duckdb {
 
 struct ServerOption {
+  std::string ToString() const;
+
   std::string name;
   std::string value;
 };

@@ -1,0 +1,31 @@
+control substitution on
+
+statement ok
+CREATE SECRET meepo_shared_backpack (
+    TYPE s3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', USE_SSL false, URL_STYLE 'path',
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}/meepo/'
+);
+
+loop i 10 22
+
+statement ok
+COPY (SELECT repeat('Meepo ${i}', 8192))
+TO 's3://${MINIO_BUCKET}/${__DATABASE__}/meepo/clone${i}.txt' (FORMAT csv, HEADER false);
+
+endloop
+
+statement ok
+SET threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '256KiB';
+
+query
+SELECT count(*) AS clones, sum(length(content)) AS bytes,
+       bool_and(content = repeat('Meepo ' || regexp_extract(filename, 'clone([0-9]+)', 1), 8192) || chr(10)) AS intact
+FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}/meepo/clone*.txt');
+----
+clones	bytes	intact
+12	786444	t

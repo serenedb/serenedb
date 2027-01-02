@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE wards(lane TEXT PRIMARY KEY, area JSON);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY vision AS encode_geojson(coding := 's2point');
+
+statement ok
+CREATE INDEX sight ON wards USING inverted(lane, area vision);
+
+statement count 2
+INSERT INTO wards VALUES
+    ('Pudge', '{"type":"Polygon","coordinates":[[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]]]}'),
+    ('Riki', '{"type":"Polygon","coordinates":[[[4,-1],[6,-1],[6,1],[4,1],[4,-1]]]}');
+
+statement ok
+VACUUM (FLUSH_TABLE) wards;
+
+query
+SELECT lane FROM sight
+WHERE ST_Intersects(area, '{"type":"Point","coordinates":[0,0]}')
+   OR ST_Intersects(area, '{"coordinates":[0.0,0.0],"type":"Point"}')
+   OR ST_Intersects(area, '{"type":"Point","coordinates":[5,0]}')
+ORDER BY lane;
+----
+lane
+Pudge
+Riki
+
+query
+SELECT lane FROM sight
+WHERE ST_Intersects(area, '{"type":"LineString","coordinates":[[-2,0],[2,0]]}')
+  AND ST_Intersects(area, '{"coordinates":[[-2,0],[2,0]],"type":"LineString"}')
+  AND NOT ST_Intersects(area, '{"type":"LineString","coordinates":[[3,0],[7,0]]}');
+----
+lane
+Pudge
+
+query
+SELECT lane FROM sight
+WHERE ST_Contains(area, '{"type":"Polygon","coordinates":[[[4.5,0],[5.5,0],[5,0.5],[4.5,0]]]}')
+   OR ST_Contains(area, '{"coordinates":[[[4.5,0],[5.5,0],[5,0.5],[4.5,0]]],"type":"Polygon"}');
+----
+lane
+Riki
+
+statement error
+SELECT lane FROM sight
+WHERE ST_Distance_Centroid(coalesce(area, '{"type":"Point","coordinates":[0,0]}'),
+                           '{"type":"Point","coordinates":[5,0]}') < 100;
+----
+db error: ERROR: Geo distance: one argument must be an indexed column reference
+
+
+query
+SELECT lane FROM sight
+WHERE ST_Distance_Centroid('{"type":"Point","coordinates":[5,0]}', area) < 100;
+----
+lane
+Riki

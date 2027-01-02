@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE clone_stats (hero TEXT, kills INTEGER, deaths INTEGER);
+
+statement count 3
+INSERT INTO clone_stats VALUES ('Meepo', 3, 2), ('Pudge', 0, 5), ('Riki', 1, 0);
+
+query
+SELECT hero, kills, deaths FROM (
+    (SELECT kills + 1, deaths + 1, hero FROM clone_stats WHERE hero = 'Meepo'
+     UNION ALL BY NAME
+     SELECT hero, kills + 1, deaths + 1 FROM clone_stats WHERE hero = 'Pudge')
+    UNION ALL
+    SELECT kills, deaths, hero FROM clone_stats WHERE hero = 'Riki'
+    ORDER BY hero
+) replay(kills, deaths, hero)
+ORDER BY hero;
+----
+hero	kills	deaths
+Meepo	4	3
+Pudge	1	6
+Riki	1	0
+
+query
+SELECT hero, kills, deaths FROM (
+    (SELECT kills, deaths, hero FROM clone_stats
+     UNION ALL SELECT kills, deaths, hero FROM clone_stats)
+    EXCEPT ALL
+    (SELECT kills + 0, deaths + 0, hero FROM clone_stats WHERE hero = 'Meepo'
+     UNION ALL BY NAME
+     SELECT hero, kills + 0, deaths + 0 FROM clone_stats WHERE hero <> 'Meepo')
+    ORDER BY hero DESC
+) replay(kills, deaths, hero)
+ORDER BY hero DESC;
+----
+hero	kills	deaths
+Riki	1	0
+Pudge	0	5
+Meepo	3	2
+
+statement ok
+DROP TABLE clone_stats;

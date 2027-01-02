@@ -1,0 +1,51 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY chat_bigrams AS
+    generate_ngrams(2, 2, preserve_original := false) WITH (frequency, position, norm);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY chat_words AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE chat_history (hero TEXT PRIMARY KEY, message TEXT, nickname TEXT)
+WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX chat_idx ON chat_history USING inverted (hero, message chat_words, nickname chat_bigrams);
+
+statement count 2
+INSERT INTO chat_history VALUES ('Silencer', NULL, NULL), ('Riki', '', '');
+
+statement ok
+VACUUM (FLUSH_TABLE) chat_history;
+
+statement count 1
+INSERT INTO chat_history VALUES ('Axe', 'good game', 'axe');
+
+statement ok
+VACUUM (FLUSH_TABLE) chat_history;
+
+statement count 1
+INSERT INTO chat_history VALUES ('Pudge', 'fresh meat', 'pudge');
+
+query
+SELECT hero FROM chat_idx WHERE message @@ ts_levenshtein('fres', 1)
+ORDER BY hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM chat_idx WHERE nickname @@ ts_ngram('pudge', 0.75)
+ORDER BY bm25(chat_idx.tableoid) DESC, hero;
+----
+hero
+Pudge
+
+query
+SELECT hero FROM chat_idx
+WHERE message @@ ts_phrase('fresh meat') OR message @@ ts_phrase('good game')
+ORDER BY hero;
+----
+hero
+Axe
+Pudge

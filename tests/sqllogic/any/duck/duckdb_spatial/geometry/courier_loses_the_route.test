@@ -1,0 +1,19 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+query
+WITH replay AS (
+    SELECT 'LINESTRING M (4 0 4)'::geometry AS riki,
+           'LINESTRING M (0 0 0,8 0 8)'::geometry AS pudge,
+           'NaN'::double precision AS missing
+)
+SELECT ST_IsEmpty(ST_LocateBetween(riki, 2, 6)) AS stranded,
+       ST_Length(ST_LocateBetween(pudge, 2, 6)) AS travelled,
+       ST_IsEmpty(ST_LineInterpolatePoints(pudge, missing, true)) AS no_checkpoints,
+       ST_IsEmpty(ST_LineSubstring(pudge, missing, 1)) AS no_start,
+       ST_IsEmpty(ST_LineSubstring(pudge, 0, missing)) AS no_end
+FROM replay;
+----
+stranded	travelled	no_checkpoints	no_start	no_end
+t	4	t	t	t

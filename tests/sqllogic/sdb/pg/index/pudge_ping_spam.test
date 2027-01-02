@@ -1,0 +1,52 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY toxic AS split_text_csv(' ') WITH (frequency, position, norm, offset);
+
+statement ok
+CREATE TABLE chat(id INT PRIMARY KEY, body TEXT);
+
+statement count 4
+INSERT INTO chat VALUES
+    (1, 'pudge ping hook'),
+    (2, 'pudge ping ping hook hook'),
+    (3, 'ping ping hook hook pudge'),
+    (4, 'pudge ping hook hook ping');
+
+statement ok
+CREATE INDEX chat_idx ON chat USING inverted(body toxic) INCLUDE(id);
+
+query
+SELECT id, bm25(chat_idx.tableoid) > 0 AS scored
+FROM chat_idx
+WHERE body @@ ts_phrase('pudge', [0, 65535], 'ping', [0, 65535], 'hook', [0, 1024], 'hook')
+ORDER BY id;
+----
+id	scored
+2	t
+4	t
+
+query
+SELECT id, hits, ts_offsets(body) AS repeated, ts_highlight(body) AS marked
+FROM (
+    SELECT DISTINCT id, body, ts_offsets(body) AS hits
+    FROM chat_idx WHERE body @@ ts_phrase('hook')
+) AS replay
+ORDER BY id;
+----
+id	hits	repeated	marked
+1	{11,15}	{11,15}	pudge ping <b>hook</b>
+2	{16,20,21,25}	{16,20,21,25}	pudge ping ping <b>hook hook</b>
+3	{10,14,15,19}	{10,14,15,19}	ping ping <b>hook hook</b> pudge
+4	{11,15,16,20}	{11,15,16,20}	pudge ping <b>hook hook</b> ping
+
+query
+SELECT id, hits, ts_offsets(body) AS repeated, ts_highlight(body) AS marked
+FROM (
+    SELECT DISTINCT ON (id % 2) id, body, ts_offsets(body) AS hits
+    FROM chat_idx WHERE body @@ ts_phrase('hook')
+    ORDER BY id % 2, id
+) AS first_ping
+ORDER BY id;
+----
+id	hits	repeated	marked
+1	{11,15}	{11,15}	pudge ping <b>hook</b>
+2	{16,20,21,25}	{16,20,21,25}	pudge ping ping <b>hook hook</b>

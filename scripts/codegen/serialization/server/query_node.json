@@ -203,6 +203,12 @@
         "id": 203,
         "name": "set_info",
         "type": "UpdateSetInfo*"
+      },
+      {
+        "id": 204,
+        "name": "returning_names",
+        "type": "ReturningNames",
+        "default": "ReturningNames()"
       }
     ],
     "children": [
@@ -241,6 +247,12 @@
         "name": "returning_list",
         "type": "std::vector<ParsedExpression*>",
         "named": true
+      },
+      {
+        "id": 204,
+        "name": "returning_names",
+        "type": "ReturningNames",
+        "default": "ReturningNames()"
       }
     ],
     "children": [
@@ -326,6 +338,12 @@
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
       },
       {
+        "id": 211,
+        "name": "returning_names",
+        "type": "ReturningNames",
+        "default": "ReturningNames()"
+      },
+      {
         "id": 210,
         "name": "overriding",
         "type": "InsertOverriding",
@@ -356,6 +374,7 @@
         "serialize_property": "qualified_name.place"
       },
       "returning_list",
+      "returning_names",
       "on_conflict_info",
       "alias",
       "default_values",
@@ -413,8 +432,35 @@
         "name": "returning_list",
         "type": "std::vector<ParsedExpression*>",
         "named": true
+      },
+      {
+        "id": 206,
+        "name": "returning_names",
+        "type": "ReturningNames",
+        "default": "ReturningNames()"
       }
     ]
+  },
+  {
+    "class": "ReturningNames",
+    "includes": [
+      "server/parser/query_node/returning.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "old_row",
+        "type": "Identifier",
+        "default": "Identifier()"
+      },
+      {
+        "id": 101,
+        "name": "new_row",
+        "type": "Identifier",
+        "default": "Identifier()"
+      }
+    ],
+    "pointer_type": "none"
   },
   {
     "class": "CopyQueryNode",

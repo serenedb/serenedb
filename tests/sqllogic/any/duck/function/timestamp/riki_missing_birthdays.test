@@ -1,0 +1,21 @@
+query
+SELECT hero, make_date({'year': y, 'month': m, 'day': d}) AS birthday
+FROM (VALUES ('Riki', NULL, 2, 29), ('Pudge', 2024, NULL, 31),
+             ('Chinchopa', 2024, 2, 29), ('Slark', 2024, 2, NULL)) roster(hero, y, m, d)
+ORDER BY hero;
+----
+hero	birthday
+Chinchopa	2024-02-29
+Pudge	NULL
+Riki	NULL
+Slark	NULL
+
+query
+SELECT hero, TRY(make_date({'year': y, 'month': 2, 'day': 29})) AS birthday
+FROM (VALUES ('Void', 2147483648), ('Riki', 1900), ('Weaver', 2000)) roster(hero, y)
+ORDER BY hero;
+----
+hero	birthday
+Riki	NULL
+Void	NULL
+Weaver	2000-02-29

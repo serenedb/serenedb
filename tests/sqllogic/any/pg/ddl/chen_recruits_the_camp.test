@@ -1,0 +1,37 @@
+control substitution on
+
+statement ok
+CREATE TABLE camp AS SELECT 'Chen'::text AS hero;
+
+statement ok
+CREATE FUNCTION creeps() RETURNS TABLE (creep text, bounty int)
+LANGUAGE sql AS $$ VALUES ('Centaur', 42), ('Harpy', 21) $$;
+
+statement ok
+CREATE VIEW holy_persuasion AS
+SELECT hero, creep, bounty FROM camp CROSS JOIN creeps();
+
+statement ok
+ALTER TABLE camp RENAME TO creeps;
+
+let replay
+SELECT pg_get_viewdef('holy_persuasion'::regclass);
+
+statement ok
+CREATE VIEW recruits AS ${replay}
+
+query
+SELECT * FROM recruits ORDER BY bounty;
+----
+hero	creep	bounty
+Chen	Harpy	21
+Chen	Centaur	42
+
+statement ok
+DROP VIEW recruits, holy_persuasion;
+
+statement ok
+DROP TABLE creeps;
+
+statement ok
+DROP FUNCTION creeps();

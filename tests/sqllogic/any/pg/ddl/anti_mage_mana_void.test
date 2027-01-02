@@ -1,0 +1,56 @@
+control substitution on
+
+statement ok
+CREATE TYPE mana_pool AS (capacity INT, remaining INT);
+
+statement ok
+CREATE TABLE enemies (hero TEXT, hp INT, mana mana_pool);
+
+statement count 4
+INSERT INTO enemies VALUES
+    ('Invoker', 500, ROW(800, 720)::mana_pool),
+    ('Zeus', 500, ROW(700, 539)::mana_pool),
+    ('Lina', 1100, ROW(900, 600)::mana_pool),
+    ('Storm Spirit', 400, ROW(500, 450)::mana_pool);
+
+statement ok
+CREATE FUNCTION mana_void(INT) RETURNS INT LANGUAGE SQL AS 'SELECT $1 * 2';
+
+statement ok
+CREATE VIEW void_targets (hero) AS
+SELECT hero, mana_void((mana).capacity - (mana).remaining) AS damage, 'mana_void'::regproc AS spell
+FROM enemies ORDER BY hp, damage DESC, hero LIMIT 2;
+
+statement ok
+ALTER TABLE enemies RENAME COLUMN hp TO damage;
+
+statement ok
+ALTER TABLE enemies RENAME COLUMN mana TO pool;
+
+statement ok
+ALTER FUNCTION mana_void(INT) RENAME TO void_blast;
+
+let replay
+SELECT pg_get_viewdef('void_targets'::regclass);
+
+statement ok
+CREATE VIEW recast AS ${replay}
+
+query
+SELECT hero, damage, spell = 'void_blast'::regproc AS same_spell FROM recast ORDER BY hero;
+----
+hero	damage	same_spell
+Storm Spirit	100	t
+Zeus	322	t
+
+statement ok
+DROP VIEW recast, void_targets;
+
+statement ok
+DROP FUNCTION void_blast(INT);
+
+statement ok
+DROP TABLE enemies;
+
+statement ok
+DROP TYPE mana_pool;

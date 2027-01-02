@@ -32,6 +32,7 @@ class ClientContext;
 class LogicalColumnDataGet;
 class LogicalRecursiveCTE;
 class LogicalSecureView;
+class LogicalWrite;
 class Optimizer;
 
 struct ReferencedExtractComponent {
@@ -65,12 +66,6 @@ struct ReferencedStructExtract {
   ColumnIndex extract_path;
 };
 
-enum class PushdownExtractSupport : uint8_t {
-  UNCHECKED,
-  DISABLED,
-  ENABLED,
-};
-
 class ReferencedColumn {
  public:
   void AddPath(const ColumnIndex& path);
@@ -81,18 +76,10 @@ class ReferencedColumn {
   std::vector<std::reference_wrapper<BoundColumnRefExpression>> bindings;
   std::vector<ReferencedStructExtract> struct_extracts;
   std::vector<ColumnIndex> child_columns;
-  //! Whether we can create a pushdown extract for the children of this column
-  //! (if any)
-  PushdownExtractSupport supports_pushdown_extract =
-    PushdownExtractSupport::UNCHECKED;
+  //! Whether the operator emits a column for every path instead of this column
+  bool splits_fields = false;
   //! Map from extract path to the binding created for it (if pushdown extract)
   column_index_set unique_paths;
-};
-
-enum class BaseColumnPrunerMode : uint8_t {
-  DEFAULT,
-  //! Any child reference disables PUSHDOWN_EXTRACT for the parent column
-  DISABLE_PUSHDOWN_EXTRACT,
 };
 
 struct MaterializedCTEInfo {
@@ -150,7 +137,6 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
     std::reference_wrapper<ColumnIndex>& path_ref,
     std::vector<ReferencedExtractComponent>& expressions);
 
- private:
   void MergeChildColumns(std::vector<ColumnIndex>& current_child_columns,
                          ColumnIndex& new_child_column);
 
@@ -158,10 +144,6 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
   //! The map of column references
   column_binding_map_t<ReferencedColumn> column_references;
   bool moves_failing_casts = false;
-
- private:
-  //! The current mode of the pruner, enables/disables certain behaviors
-  BaseColumnPrunerMode mode = BaseColumnPrunerMode::DEFAULT;
 };
 
 //! The RemoveUnusedColumns optimizer traverses the logical operator tree and
@@ -226,8 +208,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
       TableIndex, irs::containers::FlatHashSet<ProjectionIndex>>& pruned,
     bool apply_secure_views);
   template<typename T>
-  void ClearUnusedExpressions(std::vector<T>& list, TableIndex table_idx,
-                              bool replace = true);
+  void ClearUnusedExpressions(std::vector<T>& list, TableIndex table_idx);
   void ReferenceVolatile(
     const std::vector<std::unique_ptr<Expression>>& expressions,
     TableIndex table_idx);
@@ -239,6 +220,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void RemoveColumnsFromLogicalGet(LogicalGet& get,
                                    std::unique_ptr<LogicalOperator>& op_ref);
   void VisitSecureView(LogicalSecureView& view);
+  bool PruneReturned(LogicalWrite& write);
   void CheckPushdownExtract(LogicalOperator& op);
   void RewriteExpressions(std::vector<std::unique_ptr<Expression>>& source,
                           TableIndex table_index, idx_t expression_count);
@@ -263,8 +245,9 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void RemoveSide(std::unique_ptr<LogicalOperator>& op_ref, idx_t side);
   void WritePushdownExtractColumns(
     ReferencedColumn& col,
-    absl::FunctionRef<ProjectionIndex(
-      const ColumnIndex& new_index, optional_ptr<const LogicalType> cast_type)>
+    absl::FunctionRef<ProjectionIndex(const ColumnIndex& new_index,
+                                      optional_ptr<const LogicalType> cast_type,
+                                      BoundColumnRefExpression& reference)>
       callback);
   irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>& GetCTEMap();
   optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>

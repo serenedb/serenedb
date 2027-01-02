@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE spam(id INTEGER, msg TEXT);
+
+statement ok
+INSERT INTO spam VALUES
+    (1, 'hook hook hook'), (2, 'book'), (3, 'hook? no hook!'),
+    (4, 'hookhook'), (5, repeat('hook ', 257)), (6, 'hookshot');
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY hook_parts AS
+    generate_ngrams(2, 2, preserve_original := false) WITH (frequency, position, offset);
+
+onlyif serenedb
+statement ok
+CREATE INDEX calls ON spam USING inverted(id, msg hook_parts);
+
+onlyif serenedb
+statement ok
+CREATE VIEW hooks AS
+SELECT id, array_length(ts_offsets(msg), 1) / 2 AS hits
+FROM calls WHERE msg @@ ts_ngram('hook', 1.0);
+
+onlyif postgres
+statement ok
+CREATE VIEW hooks AS
+SELECT id, regexp_count(msg, 'hook') AS hits
+FROM spam WHERE msg LIKE '%hook%';
+
+onlyif serenedb
+statement ok
+CREATE VIEW first_two AS
+SELECT id, array_length(ts_offsets(msg, 2), 1) / 2 AS hits
+FROM calls WHERE msg @@ ts_ngram('hook', 1.0);
+
+onlyif postgres
+statement ok
+CREATE VIEW first_two AS SELECT id, least(hits, 2) AS hits FROM hooks;
+
+query
+SELECT id, hits FROM hooks ORDER BY id;
+----
+id	hits
+1	3
+3	2
+4	2
+5	257
+6	1
+
+query
+SELECT id, hits FROM first_two ORDER BY id;
+----
+id	hits
+1	2
+3	2
+4	2
+5	2
+6	1

@@ -563,3 +563,18 @@ GROUP BY ALL;
 ----
 zero_count	positive_offset	positive_bucket_counts	p50
 1	0	{2,0,2}	1.681793
+
+# DOCS_TEST: hypothetical_set
+# DOCS_TEST_BODY
+
+query
+SELECT league,
+       rank(75) WITHIN GROUP (ORDER BY points DESC) AS place,
+       cume_dist(75) WITHIN GROUP (ORDER BY points DESC) AS top_share
+FROM (VALUES ('north', 90), ('north', 80), ('north', 75), ('south', 70), ('south', 60)) AS players(league, points)
+GROUP BY league
+ORDER BY league;
+----
+league	place	top_share
+north	3	1
+south	1	0.3333333333333333

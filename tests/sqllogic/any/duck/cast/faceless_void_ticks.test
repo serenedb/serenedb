@@ -1,0 +1,29 @@
+statement ok
+CREATE TABLE chrono_hits(hero VARCHAR, impact TIME_NS, damage BIGNUM);
+
+statement count 4
+INSERT INTO chrono_hits VALUES
+    ('Faceless Void', '00:03:22.000000001', 322),
+    ('Pudge', '00:03:22.000000002', 644),
+    ('Chinchopa', '00:03:22.000000002', 322),
+    ('Riki', NULL, NULL);
+
+query
+SELECT impact::VARCHAR AS tick, sum(damage::BIGINT) AS total
+FROM chrono_hits
+WHERE damage::BIGINT >= 322
+GROUP BY 1 ORDER BY 1;
+----
+tick	total
+00:03:22.000000001	322
+00:03:22.000000002	966
+
+query
+SELECT hero, damage::BIGINT AS damage
+FROM chrono_hits
+WHERE impact::VARCHAR = '00:03:22.000000002'
+ORDER BY hero;
+----
+hero	damage
+Chinchopa	322
+Pudge	644

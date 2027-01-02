@@ -1,0 +1,13 @@
+query
+SELECT string_agg(hero, ', ' ORDER BY icu_sort_key(clan || chr(65534) || hero, 'ru')) AS roster
+FROM (VALUES ('Руна', 'Luna'), ('Крюк', 'Pudge'), ('Руна', 'Axe'), ('Крюк', 'Io')) t(clan, hero);
+----
+roster
+Io, Pudge, Axe, Luna
+
+query
+SELECT icu_sort_key('Ri' || chr(8203) || 'ki', 'en_GB') = icu_sort_key('Riki', 'en') AS invisible,
+       icu_sort_key('Pudge', 'zu_ZA') = icu_sort_key('Pudge', 'zu') AS regional;
+----
+invisible	regional
+t	t

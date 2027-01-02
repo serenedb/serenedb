@@ -1,0 +1,74 @@
+statement ok
+CREATE TABLE draft (hero text, picked boolean);
+
+statement count 2
+INSERT INTO draft VALUES ('Pudge', true), ('Rubick', false);
+
+statement ok
+CREATE VIEW picks AS SELECT hero FROM draft WHERE picked;
+
+connection captain
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection captain
+query
+SELECT count(*) AS heroes FROM draft;
+----
+heroes
+2
+
+statement ok
+COMMENT ON VIEW picks IS NULL;
+
+connection captain
+statement ok
+CREATE OR REPLACE VIEW picks AS SELECT hero FROM draft WHERE NOT picked;
+
+connection captain
+statement ok
+ALTER VIEW picks RENAME TO stolen;
+
+connection captain
+statement ok
+COMMIT;
+
+query
+SELECT hero, to_regclass('picks') IS NULL AS renamed FROM stolen;
+----
+hero	renamed
+Rubick	t
+
+connection captain
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection captain
+query
+SELECT count(*) AS picked FROM draft WHERE picked;
+----
+picked
+1
+
+statement ok
+CREATE OR REPLACE VIEW stolen AS SELECT hero FROM draft WHERE picked;
+
+connection captain
+statement ok
+COMMENT ON VIEW stolen IS NULL;
+
+connection captain
+statement ok
+COMMIT;
+
+query
+SELECT hero, obj_description('stolen'::regclass, 'pg_class') IS NULL AS no_note FROM stolen;
+----
+hero	no_note
+Pudge	t
+
+statement ok
+DROP VIEW stolen;
+
+statement ok
+DROP TABLE draft;

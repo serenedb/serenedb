@@ -569,14 +569,14 @@ void ReplaceWithBoundReference(std::unique_ptr<Expression>& root_expr) {
     });
 }
 
-static std::unique_ptr<ExpressionFilter> TryCreateMultiColumnExpressionFilter(
-  LogicalGet& get, const Expression& expr,
-  const std::vector<ColumnBinding>& bindings) {
+std::unique_ptr<ExpressionFilter> FilterCombiner::CreatePruningFilter(
+  const LogicalGet& get, const Expression& expr,
+  const std::span<const ColumnBinding> columns) {
   std::vector<ColumnBinding> distinct_bindings;
-  distinct_bindings.reserve(bindings.size());
+  distinct_bindings.reserve(columns.size());
   // Maps column bindings to dense BoundReference indexes.
   column_binding_map_t<idx_t> binding_indexes;
-  for (const auto& binding : bindings) {
+  for (const auto& binding : columns) {
     const auto insert_result =
       binding_indexes.emplace(binding, distinct_bindings.size());
     if (insert_result.second) {
@@ -642,7 +642,7 @@ FilterPushdownResult FilterCombiner::TryPushdownGenericExpression(
   if (has_multiple_bindings) {
     if (get.function.multi_column_filter_pushdown &&
         ExpressionFilter::CanPropagateExpressionStatistics(expr)) {
-      auto filter = TryCreateMultiColumnExpressionFilter(get, expr, bindings);
+      auto filter = CreatePruningFilter(get, expr, bindings);
       if (filter) {
         get.table_filters.PushMultiColumnFilter(std::move(filter));
         return FilterPushdownResult::PUSHED_DOWN_PARTIALLY;

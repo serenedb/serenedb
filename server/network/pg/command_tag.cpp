@@ -138,6 +138,8 @@ std::string_view DiscardTag(duckdb::DiscardTarget target) {
       return "DISCARD SEQUENCES";
     case duckdb::DiscardTarget::TEMP:
       return "DISCARD TEMP";
+    case duckdb::DiscardTarget::LISTENERS:
+      return "UNLISTEN";
   }
   SDB_UNREACHABLE();
 }
@@ -166,6 +168,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return "ALTER SEQUENCE";
     case Domain:
       return "ALTER DOMAIN";
+    case Enum:
+      return "ALTER TYPE";
     case Job:
       return "ALTER JOB";
     case Schema:

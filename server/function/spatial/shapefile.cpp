@@ -18,6 +18,7 @@
 #include <fast_float/fast_float.h>
 #include <simdutf.h>
 
+#include <atomic>
 #include <bit>
 #include <optional>
 #include <span>
@@ -255,7 +256,7 @@ struct ST_ReadSHP {
     ArenaAllocator arena;
     std::vector<idx_t> column_ids;
     idx_t geometry_column;
-    uint32_t shape_idx = 0;
+    std::atomic<uint32_t> shape_idx = 0;
     bool reads_shapes = false;
     bool reads_attributes = false;
   };
@@ -590,7 +591,7 @@ struct ST_ReadSHP {
     // Reset the buffer allocator
     gstate.arena.Reset();
 
-    const auto first = gstate.shape_idx;
+    const auto first = gstate.shape_idx.load(std::memory_order_relaxed);
     auto count =
       std::min<uint32_t>(STANDARD_VECTOR_SIZE, bind_data.shape_count - first);
     std::span<const shp::Shape> shapes;
@@ -614,7 +615,7 @@ struct ST_ReadSHP {
       }
     }
 
-    gstate.shape_idx += count;
+    gstate.shape_idx.store(first + count, std::memory_order_relaxed);
     output.SetChildCardinality(count);
   }
 
@@ -626,7 +627,8 @@ struct ST_ReadSHP {
                             const GlobalTableFunctionState* global_state) {
     auto& gstate = downCast<ShapefileGlobalState>(*global_state);
     auto& bind_data = downCast<ShapefileBindData>(*bind_data_p);
-    return Percent(gstate.shape_idx, bind_data.shape_count);
+    return Percent(gstate.shape_idx.load(std::memory_order_relaxed),
+                   bind_data.shape_count);
   }
 
   static std::unique_ptr<NodeStatistics> GetCardinality(
@@ -727,7 +729,7 @@ struct Shapefile_Meta {
   }
 
   struct ShapeFileMetaGlobalState final : GlobalTableFunctionState {
-    idx_t current_file_idx = 0;
+    std::atomic<idx_t> current_file_idx = 0;
   };
 
   static std::unique_ptr<GlobalTableFunctionState> InitGlobal(
@@ -761,11 +763,12 @@ struct Shapefile_Meta {
     auto record_count_data =
       FlatVector::GetDataMutable<int32_t>(record_count_vector);
 
-    auto output_count = std::min<idx_t>(
-      STANDARD_VECTOR_SIZE, bind_data.files.size() - state.current_file_idx);
+    const auto first = state.current_file_idx.load(std::memory_order_relaxed);
+    const auto output_count =
+      std::min<idx_t>(STANDARD_VECTOR_SIZE, bind_data.files.size() - first);
 
     for (idx_t out_idx = 0; out_idx < output_count; out_idx++) {
-      auto& file = bind_data.files[state.current_file_idx + out_idx];
+      auto& file = bind_data.files[first + out_idx];
       const shp::ShpReader shapes(fs, file.path);
 
       file_name_data[out_idx] =
@@ -786,7 +789,8 @@ struct Shapefile_Meta {
       record_count_data[out_idx] = static_cast<int32_t>(shapes.Count());
     }
 
-    state.current_file_idx += output_count;
+    state.current_file_idx.store(first + output_count,
+                                 std::memory_order_relaxed);
     FlatVector::SetSize(bounds_vector_children[0], count_t(output_count));
     FlatVector::SetSize(bounds_vector_children[1], count_t(output_count));
     FlatVector::SetSize(bounds_vector_children[2], count_t(output_count));
@@ -799,7 +803,8 @@ struct Shapefile_Meta {
                             const GlobalTableFunctionState* gstate) {
     auto& state = downCast<ShapeFileMetaGlobalState>(*gstate);
     auto& bind_data = downCast<ShapeFileMetaBindData>(*bind_data_p);
-    return Percent(state.current_file_idx, bind_data.files.size());
+    return Percent(state.current_file_idx.load(std::memory_order_relaxed),
+                   bind_data.files.size());
   }
 
   static std::unique_ptr<NodeStatistics> GetCardinality(

@@ -291,7 +291,13 @@ std::string CreateTableInfo::ToString() const {
     absl::StrAppend(&sql, " SORTED BY (",
                     absl::StrJoin(sort, ", ", ToStringFormatter{}), ")");
   }
-  absl::StrAppend(&sql, With(options), Clause("TABLESPACE", tablespace));
+  absl::StrAppend(&sql, With(options));
+  if (on_commit != OnCommit::PreserveRows) {
+    absl::StrAppend(&sql, on_commit == OnCommit::Drop
+                            ? " ON COMMIT DROP"
+                            : " ON COMMIT DELETE ROWS");
+  }
+  absl::StrAppend(&sql, Clause("TABLESPACE", tablespace));
   if (query) {
     absl::StrAppend(&sql, " AS ", query->ToString(),
                     with_data ? "" : " WITH NO DATA");
@@ -351,24 +357,6 @@ std::string ParsedIndexKey::ToString() const {
   }
   absl::StrAppend(&sql, OrderSuffix(order), OrderSuffix(nulls));
   return sql;
-}
-
-std::string CreateIndexInfo::ToString() const {
-  auto sql = absl::StrCat(Head(unique ? "UNIQUE INDEX" : "INDEX"), " ON ",
-                          relation.ToString());
-  if (!method.empty()) {
-    absl::StrAppend(&sql, " USING ", SQLIdentifier::ToString(method));
-  }
-  if (!keys.empty()) {
-    absl::StrAppend(&sql, " (", absl::StrJoin(keys, ", ", ToStringFormatter{}),
-                    ")");
-  }
-  if (!included.empty()) {
-    absl::StrAppend(&sql, " INCLUDE (",
-                    absl::StrJoin(included, ", ", ToStringFormatter{}), ")");
-  }
-  return absl::StrCat(sql, With(options), Clause("TABLESPACE", tablespace),
-                      Clause("WHERE", predicate), ";");
 }
 
 std::string SequenceOptions::ToString(std::string_view before) const {
@@ -454,11 +442,6 @@ std::string CreateTriggerInfo::ToString() const {
                       body->ToString(), ";");
 }
 
-std::string CreateSchemaInfo::ToString() const {
-  return absl::StrCat(Head("SCHEMA"), Clause("AUTHORIZATION", owner),
-                      With(options), ";");
-}
-
 std::string DatabaseOptions::ToString() const {
   std::string sql;
   if (allow_connections) {
@@ -475,41 +458,6 @@ std::string CreateDatabaseInfo::ToString() const {
   return absl::StrCat(Head("DATABASE"), Clause("OWNER", owner),
                       limits.ToString(), With(options),
                       Clause("TABLESPACE =", tablespace), ";");
-}
-
-std::string CreateServerInfo::ToString() const {
-  auto sql = Head("SERVER");
-  if (!type.empty()) {
-    absl::StrAppend(&sql, " TYPE ", SQLString::ToString(type));
-  }
-  if (!version.empty()) {
-    absl::StrAppend(&sql, " VERSION ", SQLString::ToString(version));
-  }
-  absl::StrAppend(&sql, " FOREIGN DATA WRAPPER ",
-                  SQLIdentifier::ToString(wrapper));
-  if (!options.empty()) {
-    absl::StrAppend(
-      &sql, " OPTIONS (",
-      absl::StrJoin(options, ", ",
-                    [](std::string* out, const ServerOption& option) {
-                      absl::StrAppend(out, SQLLabel::ToString(option.name), " ",
-                                      SQLString::ToString(option.value));
-                    }),
-      ")");
-  }
-  return absl::StrCat(sql, ";");
-}
-
-std::string ParsedSchedule::ToString() const {
-  auto sql =
-    absl::StrCat(magic_enum::enum_name(kind), " (", interval->ToString(), ")");
-  if (offset) {
-    absl::StrAppend(&sql, " OFFSET (", offset->ToString(), ")");
-  }
-  if (randomize) {
-    absl::StrAppend(&sql, " RANDOMIZE FOR (", randomize->ToString(), ")");
-  }
-  return absl::StrCat(sql, concurrent ? " CONCURRENT" : "");
 }
 
 std::string CreateJobInfo::ToString() const {
@@ -572,19 +520,6 @@ std::string CreateSecretInfo::ToString() const {
   }
   return absl::StrCat(Head(persistent ? "PERSISTENT SECRET" : "SECRET"), " (",
                       absl::StrJoin(elements, ", "), ");");
-}
-
-std::string CreateSubscriptionInfo::ToString() const {
-  return absl::StrCat(
-    Head("SUBSCRIPTION"), " CONNECTION ", SQLString::ToString(connection),
-    " PUBLICATION ",
-    absl::StrJoin(publications, ", ", SQLIdentifierFormatter{}), With(options),
-    ";");
-}
-
-std::string CreateTablespaceInfo::ToString() const {
-  return absl::StrCat(Head("TABLESPACE"), Clause("OWNER", owner), " LOCATION ",
-                      SQLString::ToString(location), ";");
 }
 
 std::string CreateDictionaryInfo::ToString() const {

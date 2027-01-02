@@ -410,7 +410,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   ClientContext& context;
   //! Temporary memory state for managing this hash table's memory usage
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
-  std::atomic<idx_t> minimum_reservation;
+  idx_t minimum_reservation;
 
   idx_t number_of_threads;
   idx_t partition_threads;
@@ -694,13 +694,6 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   const absl::MutexLock guard{sink.lock};
   const bool grows = may_grow();
   if (grows) {
-    if (external) {
-      const auto partition_multiplier =
-        RadixPartitioning::NumberOfPartitions(radix_bits_p) /
-        RadixPartitioning::NumberOfPartitions(sink_radix_bits);
-      sink.minimum_reservation =
-        sink.minimum_reservation * partition_multiplier;
-    }
     sink_radix_bits = radix_bits_p;
   }
   if (external && (grows || sink_radix_bits != 0)) {
@@ -1723,11 +1716,24 @@ static bool FullTablesAreSmall(ClientContext& context,
   return TABLES_PER_SHARE * full_table <= share;
 }
 
+static void ReportHeldBytes(RadixHTGlobalSinkState& gstate,
+                            RadixHTLocalSinkState& lstate, const idx_t bytes) {
+  gstate.held_bytes.fetch_add(bytes - std::exchange(lstate.held_bytes, bytes),
+                              std::memory_order_relaxed);
+}
+
 static bool MustLeaveMemory(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate) {
   static constexpr idx_t CHECKS_PER_DOUBLING = 8;
-  const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
+  static constexpr idx_t REPORTS_PER_SHARE = 16;
+  const auto& ht = *lstate.ht;
+  const auto bytes = ht.GetPartitionedData().SizeInBytes();
+  const auto held = bytes + ht.Capacity() * sizeof(ht_entry_t) +
+                    ht.GetAggregateAllocator()->AllocationSize();
+  if (held > lstate.held_bytes + gstate.GetThreadLimit() / REPORTS_PER_SHARE) {
+    ReportHeldBytes(gstate, lstate, held);
+  }
   const auto added =
     bytes - std::min(bytes, std::exchange(lstate.last_bytes, bytes));
   if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
@@ -1792,9 +1798,7 @@ static void KeepWithinLimit(ClientContext& context,
     ht.GetAggregateAllocator()->AllocationSize();
   const auto total_size =
     aggregate_allocator_size + TableSize(gstate, ht, rows_to_come);
-  gstate.held_bytes.fetch_add(
-    total_size - std::exchange(lstate.held_bytes, total_size),
-    std::memory_order_relaxed);
+  ReportHeldBytes(gstate, lstate, total_size);
   if (!gstate.IsOverLimit(total_size)) {
     return;
   }
@@ -2006,11 +2010,13 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     !gstate.external && radix_bits_before == ht.GetRadixBits();
 
   if (!has_all_rows && ht.Count() != 0) {
-    // The rows are elsewhere, but we didn't clear the pointer table / reset the
-    // count because this table grows
-    lstate.AbandonTable();
-    if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
-      ht.Resize(lstate.local_sink_capacity);
+    if (gstate.config.GrowsTables() && !gstate.external) {
+      ht.Resize(ht.Capacity());
+    } else {
+      lstate.AbandonTable();
+      if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
+        ht.Resize(lstate.local_sink_capacity);
+      }
     }
   }
   if (grows && ht.Capacity() != lstate.local_sink_capacity) {

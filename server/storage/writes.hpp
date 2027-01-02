@@ -364,6 +364,12 @@ class Writes {
   void Relayout(const std::shared_ptr<Store>& store, LayoutPtr layout);
   void ReplaceRows(const std::shared_ptr<Store>& store);
   void Discard(const Store& store);
+  template<typename Each>
+  void ForEachWritten(Each&& each) const {
+    for (const auto& [oid, _] : _writes) {
+      each(oid);
+    }
+  }
 
   void RewriteOwn(
     duckdb::ClientContext& context, const std::shared_ptr<Store>& store,

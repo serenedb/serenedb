@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE party(hero text, medal double precision);
+
+statement ok
+INSERT INTO party VALUES ('Chen', 3.25), ('Pudge', 3.75), ('Meepo', 4.25), ('Riki', NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT hero, players, rank FROM (
+    SELECT hero, medal, count(*) OVER w AS players,
+           rank() OVER (PARTITION BY floor(medal) ORDER BY medal) AS rank
+    FROM party WINDOW w AS (PARTITION BY floor(medal))
+) ranked
+WHERE 3.5::double precision < medal ORDER BY hero;
+----
+hero	players	rank
+Meepo	1	1
+Pudge	2	2
+
+query
+SELECT hero, players FROM (
+    SELECT hero, medal, count(*) OVER (PARTITION BY floor(medal)) AS players FROM party
+) ranked
+WHERE 3.25::double precision IS DISTINCT FROM medal ORDER BY hero;
+----
+hero	players
+Meepo	1
+Pudge	2
+Riki	1
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DROP TABLE party;

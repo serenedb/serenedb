@@ -1,0 +1,24 @@
+query
+SELECT normalize_tokens('RIKI', locale := 'tr_TR', case := 'lower') AS turkish,
+       normalize_tokens('RIKI', locale := 'tru', case := 'lower') AS turoyo,
+       normalize_tokens('RIKI', locale := 'tum', case := 'lower') AS tumbuka,
+       normalize_tokens('RIKI', locale := 'hi_IN', case := 'lower') AS hindi;
+----
+turkish	turoyo	tumbuka	hindi
+{rıkı}	{riki}	{riki}	{riki}
+
+query
+SELECT normalize_tokens('LÍNA', locale := 'lt_LT', case := 'lower')[1] =
+       'li' || chr(775) || chr(769) || 'na' AS lithuanian_dot,
+       normalize_tokens('LÍNA', locale := 'ltg', case := 'lower') AS latgalian,
+       normalize_tokens('LÍNA', locale := 'li', case := 'lower') AS limburgish;
+----
+lithuanian_dot	latgalian	limburgish
+t	{lína}	{lína}
+
+query
+SELECT normalize_tokens('λίνα', locale := 'el_GR', case := 'upper') AS greek,
+       normalize_tokens('λίνα', locale := 'elx', case := 'upper') AS elamite;
+----
+greek	elamite
+{ΛΙΝΑ}	{ΛΊΝΑ}

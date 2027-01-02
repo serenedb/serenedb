@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE picks(id int PRIMARY KEY, hero text NOT NULL);
+
+statement count 7
+INSERT INTO picks VALUES
+    (1, 'puck'), (2, 'pack'), (3, 'duck'), (4, 'pudge'), (5, 'punk'),
+    (6, 'pu'), (7, 'puck!');
+
+onlyif serenedb
+statement ok
+CREATE INDEX draft ON picks USING inverted(hero) INCLUDE(id);
+
+onlyif serenedb
+statement ok
+CREATE VIEW votes AS
+SELECT id, hero, BM25(draft.tableoid) AS score
+FROM draft
+WHERE hero @@ ts_all([ts_starts_with('pu'), ts_starts_with('p'),
+                      ts_starts_with('puc'), ts_levenshtein('puck', 1)])::score('constant(1)');
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+
+onlyif postgres
+statement ok
+CREATE VIEW votes AS
+SELECT id, hero,
+       (hero LIKE 'p%')::int + (hero LIKE 'pu%')::int + (hero LIKE 'puc%')::int +
+       (levenshtein(hero, 'puck') <= 1)::int AS score
+FROM picks
+WHERE hero LIKE 'p%' AND hero LIKE 'pu%' AND hero LIKE 'puc%'
+  AND levenshtein(hero, 'puck') <= 1;
+
+query
+SELECT hero, score FROM votes ORDER BY id;
+----
+hero	score
+puck	4
+puck!	4
+
+statement ok
+DROP VIEW votes;
+
+statement ok
+DROP TABLE picks;

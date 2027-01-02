@@ -1,0 +1,82 @@
+statement ok
+SET hba = 'host pit pudge 192.0.2.0/24 ldap ldapserver=roshan.example ldapscheme=ldaps ldapprefix="uid="
+host pit rubick 192.0.2.0/24 ldap "ldapurl=ldap://[2001:db8::1]:1389/ou%3Ddire??SuB?%28cn%3Drubick%29"
+hostssl pit invoker 192.0.2.0/24 oauth issuer=https://pit.example scope=watch audience=ti delegate_ident_mapping=0';
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapscheme=tcp';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid ldapscheme value: "tcp"
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapport=65536';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid LDAP port number: "65536"
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapbasedn=pit';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication method "ldap" requires argument "ldapserver" to be set
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapurl=roshan.example';
+----
+db error: ERROR: invalid hba ruleset: line 1: could not parse LDAP URL "roshan.example": Bad parameter to an ldap routine
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapurl=https://roshan.example';
+----
+db error: ERROR: invalid hba ruleset: line 1: unsupported LDAP URL scheme: https
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapurl=ldap://roshan.example:0/pit';
+----
+db error: ERROR: invalid hba ruleset: line 1: could not parse LDAP URL "ldap://roshan.example:0/pit": Bad parameter to an ldap routine
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 ldap ldapurl=ldap://roshan.example/pit?cn?mid';
+----
+db error: ERROR: invalid hba ruleset: line 1: could not parse LDAP URL "ldap://roshan.example/pit?cn?mid": Bad parameter to an ldap routine
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 cert clientname=MMR';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid value for clientname: "MMR"
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 scram-sha-256 clientcert=verify-mid';
+----
+db error: ERROR: invalid hba ruleset: line 1: invalid value for clientcert: "verify-mid"
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 scram-sha-256 ldapserver=roshan.example';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication option "ldapserver" is only valid for authentication methods ldap
+
+
+statement error
+SET hba = 'hostssl pit pudge 192.0.2.0/24 scram-sha-256 audience=ti';
+----
+db error: ERROR: invalid hba ruleset: line 1: authentication option "audience" is only valid for authentication methods oauth
+
+
+query
+SELECT user_name, auth_method, options
+FROM pg_hba_file_rules WHERE line_number IS NOT NULL ORDER BY line_number;
+----
+user_name	auth_method	options
+{pudge}	ldap	{ldapserver=roshan.example,ldapscheme=ldaps,ldapprefix=uid=,ldapscope=2}
+{rubick}	ldap	{ldapserver=2001:db8::1,ldapport=1389,ldapscheme=ldap,ldapbasedn=ou=dire,ldapsearchfilter=(cn=rubick),ldapscope=2}
+{invoker}	oauth	{issuer=https://pit.example,scope=watch,audience=ti}
+
+statement ok
+RESET hba;

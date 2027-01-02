@@ -1,0 +1,24 @@
+statement ok
+CREATE SEQUENCE respawns;
+
+statement ok
+CREATE MACRO labels() AS TABLE
+SELECT 'Riki' AS hero, '{"":322}'::JSON::VARIANT AS tag, nextval('respawns') AS tick;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement error
+SELECT tick, Riki FROM (PIVOT labels() ON hero USING first(tag)) AS draft;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The materialized value cannot be represented in SQL
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT tick, Riki::JSON AS tag FROM (PIVOT labels() ON hero USING first(tag)) AS draft;
+----
+tick	tag
+2	{"":322}

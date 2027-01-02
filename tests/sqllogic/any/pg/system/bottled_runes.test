@@ -1,0 +1,49 @@
+statement ok
+CREATE TYPE power_rune AS ENUM ('Haste', 'Illusion', 'Invisibility');
+
+statement ok
+CREATE TABLE bottle (contents power_rune[]);
+
+statement ok
+CREATE VIEW bottled_runes AS SELECT 'power_rune[]'::regtype AS contents_type;
+
+query
+SELECT typname, typelem::regtype AS element
+FROM pg_type
+WHERE typnamespace = 'public'::regnamespace AND typname > '_' AND typname < 'a'
+ORDER BY typname;
+----
+typname	element
+_bottle	bottle
+_bottled_runes	bottled_runes
+_power_rune	power_rune
+
+statement ok
+ALTER TYPE power_rune RENAME TO river_rune;
+
+statement ok
+CREATE TYPE power_rune AS ENUM ('Bounty', 'Wisdom');
+
+query
+SELECT d.classid::regclass::text AS catalog, d.objsubid, d.refobjid::regtype AS uses, d.deptype
+FROM pg_depend d
+WHERE d.refclassid = 'pg_type'::regclass
+  AND ((d.classid = 'pg_class'::regclass AND d.objid = 'bottle'::regclass)
+    OR (d.classid = 'pg_rewrite'::regclass AND d.objid =
+        (SELECT oid FROM pg_rewrite WHERE ev_class = 'bottled_runes'::regclass)))
+ORDER BY 1;
+----
+catalog	objsubid	uses	deptype
+pg_class	1	river_rune[]	n
+pg_rewrite	0	river_rune[]	n
+
+statement count 1
+INSERT INTO bottle VALUES (ARRAY['Haste', 'Illusion']::river_rune[]);
+
+query
+SELECT contents, contents_type = pg_typeof(contents) AS matches,
+       contents_type = 'power_rune[]'::regtype AS replaced
+FROM bottle CROSS JOIN bottled_runes;
+----
+contents	matches	replaced
+{Haste,Illusion}	t	f

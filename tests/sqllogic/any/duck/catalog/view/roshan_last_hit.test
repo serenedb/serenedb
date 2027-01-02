@@ -1,0 +1,26 @@
+statement ok
+CREATE VIEW roshan_last_hit (winner, bounty) AS
+SELECT 'Pudge' AS hero, 322 AS gold
+UNION ALL
+SELECT 'Rubick' AS thief, 420 AS stolen
+ORDER BY stolen DESC LIMIT 1;
+
+query
+SELECT winner, bounty FROM roshan_last_hit;
+----
+winner	bounty
+Rubick	420
+
+onlyif serenedb
+statement ok
+SET VARIABLE aegis = (SELECT pg_get_viewdef('roshan_last_hit'::regclass));
+
+onlyif serenedb
+query
+SELECT winner, bounty FROM query(getvariable('aegis'));
+----
+winner	bounty
+Rubick	420
+
+statement ok
+DROP VIEW roshan_last_hit;

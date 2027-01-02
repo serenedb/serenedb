@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE timers(slot INT, hero TEXT, delay INTERVAL);
+
+statement ok
+INSERT INTO timers VALUES
+    (1, 'Lanaya', INTERVAL '1 month'), (1, 'Pudge', INTERVAL '30 days'),
+    (2, 'Rubick', INTERVAL '1 month'), (3, 'Riki', NULL);
+
+statement ok
+CREATE TABLE traps(slot INT, cost INT);
+
+statement ok
+INSERT INTO traps VALUES (1, 10), (1, 42), (2, 69), (3, 322);
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'join_order,domain_elimination';
+
+query
+SELECT t.hero, r.slot, r.cost
+FROM timers t JOIN LATERAL (
+    SELECT slot, cost FROM traps
+    WHERE cost >= extract(day FROM t.delay)
+    ORDER BY cost LIMIT 2
+) r ON t.slot = r.slot
+ORDER BY t.hero, r.cost;
+----
+hero	slot	cost
+Lanaya	1	10
+Lanaya	1	42
+Pudge	1	42
+
+query
+SELECT t.hero, r.slot, r.cost
+FROM timers t JOIN LATERAL (
+    SELECT slot, cost FROM traps
+    WHERE cost >= extract(day FROM t.delay)
+    ORDER BY cost DESC LIMIT 3
+) r ON t.slot = r.slot
+ORDER BY t.hero, r.cost;
+----
+hero	slot	cost
+Lanaya	1	42
+Pudge	1	42
+Rubick	2	69
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

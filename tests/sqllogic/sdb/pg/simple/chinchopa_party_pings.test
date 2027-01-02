@@ -1,0 +1,57 @@
+control substitution on
+
+statement count 1
+COPY (SELECT from_base64(
+    '/////xABAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAQAAQADAAIAAAAAAAAAAAAAAAEAAAAAgAAAGwAAAAEAAAAcP///wAAARoU' ||
+    'AAAAHAAAAAQAAAABAAAAFAAAAAUAAABwaW5ncwAAAGT///+c////AAABAhAAAAAgAAAABAAAAAAAAAAEAAAAaXRlbQAAAAAIAAwACAAHAAgA' ||
+    'AAAAAAABEAAAANT///8AAAEMFAAAABwAAAAEAAAAAQAAACQAAAAFAAAAcGFydHkAAADI////EAAUAAgABgAHAAwAAAAQABAAAAAAAAEUEAAA' ||
+    'ABwAAAAEAAAAAAAAAAQAAABpdGVtAAAAAAQABAAEAAAAAAAAAP////84AQAAFAAAAAAAAAAMABYABgAFAAgADAAMAAAAAAMEABgAAACYAAAA' ||
+    'AAAAAAAACgAYAAwABAAIAAoAAAC8AAAAEAAAAAMAAAAAAAAAAAAAAAoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAA' ||
+    'AAAAAAAAAAAAAAAQAAAAAAAAADgAAAAAAAAASAAAAAAAAAAWAAAAAAAAAGAAAAAAAAAAAAAAAAAAAABgAAAAAAAAABgAAAAAAAAAeAAAAAAA' ||
+    'AAAYAAAAAAAAAJAAAAAAAAAAAAAAAAAAAACQAAAAAAAAAAYAAAAAAAAAAAAAAAQAAAADAAAAAAAAAAAAAAAAAAAABgAAAAAAAAAAAAAAAAAA' ||
+    'AAMAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAAAAAAAAAAAAQAAAAIAAAAEAAAABQAAAAAAAAAAAAAAAwAAAAAAAAAIAAAAAAAAAAsAAAAAAAAA' ||
+    'DwAAAAAAAAATAAAAAAAAABYAAAAAAAAAZm9nUHVkZ2VBeGVMaW5hUmlraWZvZwAAAgAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAC' ||
+    'AAAAAAAAAAIAAAAAAAAAQgGkAQEAAAD/////AAAAAA=='
+)) TO '${__TEST_DIR__}/parties.arrows' (FORMAT blob);
+
+query
+SELECT party[1] AS leader, party[2] AS support, pings[1] AS first_ping, pings[2] AS second_ping
+FROM read_arrow('${__TEST_DIR__}/parties.arrows') ORDER BY leader;
+----
+leader	support	first_ping	second_ping
+Axe	Lina	322	420
+Pudge	NULL	1	NULL
+Riki	NULL	420	1
+
+foreach file,offset,patch negative_start,625,ffffffffffffffff missing_name,657,17 before_party,697,ffffffffffffffff negative_count,721,ffffffffffffffff extra_ping,721,02 bad_endian,49,02
+
+statement count 1
+COPY (SELECT overlay(content placing '\x${patch}'::bytea from ${offset}) FROM read_blob('${__TEST_DIR__}/parties.arrows'))
+TO '${__TEST_DIR__}/${file}.arrows' (FORMAT blob);
+
+endloop
+
+foreach file negative_start missing_name
+
+statement error
+SELECT party FROM read_arrow('${__TEST_DIR__}/${file}.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: offsets point outside of their data
+
+
+endloop
+
+foreach file before_party negative_count extra_ping
+
+statement error
+SELECT pings FROM read_arrow('${__TEST_DIR__}/${file}.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a list view points outside of its child
+
+
+endloop
+
+statement error
+SELECT party FROM read_arrow('${__TEST_DIR__}/bad_endian.arrows');
+----
+db error: ERROR: Arrow IPC: a schema's endianness is invalid

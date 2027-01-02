@@ -338,13 +338,9 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
   if (!duration.empty()) {
     url::AppendParameter(body, "DurationSeconds", duration);
   }
-  const auto scheme = endpoint.find("://");
-  const auto host_begin = scheme == std::string::npos ? 0 : scheme + 3;
-  auto host = std::string_view{endpoint}.substr(host_begin);
-  const auto path_begin = host.find('/');
-  auto path = path_begin == std::string_view::npos ? std::string_view{"/"}
-                                                   : host.substr(path_begin);
-  host = host.substr(0, path_begin);
+  const auto parts = url::Split(endpoint);
+  const auto host = parts.authority;
+  const auto path = parts.target.empty() ? "/" : parts.target;
   const std::span<const char> piece{body};
   const auto digits = PayloadHash({&piece, 1});
   const std::string_view hash{digits};
@@ -369,7 +365,7 @@ Credentials AssumeRole(const Credentials& source, std::string_view role_arn,
                          headers.push_back({name, value});
                        });
   auto url = std::string{endpoint};
-  if (path_begin == std::string_view::npos) {
+  if (parts.target.empty()) {
     url += '/';
   }
   auto response = Send(proxy, http::Method::Post, url, headers, body, kTimeout);

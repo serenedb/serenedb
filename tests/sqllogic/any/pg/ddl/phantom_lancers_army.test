@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE lancers (hero text);
+
+statement count 1
+INSERT INTO lancers VALUES ('Phantom Lancer');
+
+statement ok
+CREATE TABLE illusions ();
+
+statement ok
+CREATE VIEW army AS SELECT * FROM lancers CROSS JOIN illusions;
+
+statement ok
+ALTER TABLE illusions ADD COLUMN hero text;
+
+statement count 2
+INSERT INTO illusions VALUES ('Decoy'), ('Mirror Image');
+
+query
+SELECT column_name FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'army';
+----
+column_name
+hero
+
+query
+SELECT hero, count(*) AS copies FROM army GROUP BY hero;
+----
+hero	copies
+Phantom Lancer	2
+
+query
+SELECT pg_get_viewdef('army'::regclass) LIKE '%illusions%' AS keeps_join;
+----
+keeps_join
+t
+
+statement ok
+DROP VIEW army;
+
+statement ok
+DROP TABLE illusions, lancers;

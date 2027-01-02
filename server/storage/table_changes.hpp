@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -58,12 +59,33 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
                        doc + static_cast<irs::doc_id_t>(count));
     return;
   }
+  std::array<irs::doc_id_t, STANDARD_VECTOR_SIZE> sparse;
   for (duckdb::idx_t i = 0; i < count;) {
-    const auto [first, docs, end] = places.WordAt(i);
-    positions.Group(connector::RowPositionIndex(first))
-      .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
-               docs);
-    i = end;
+    const auto index = connector::RowPositionIndex(places[i]);
+    auto& group = positions.Group(index);
+    do {
+      const auto [first, docs, end] = places.WordAt(i);
+      const auto doc = connector::RowPositionDoc(first);
+      if (end != i + 1) {
+        group.AddWord(doc / RowPositions::kWordDocs, docs);
+        i = end;
+        continue;
+      }
+      sparse[0] = doc;
+      size_t size = 1;
+      while (i + size < count && size < sparse.size()) {
+        const auto next = places[i + size];
+        const auto next_doc = connector::RowPositionDoc(next);
+        if (connector::RowPositionIndex(next) != index ||
+            next_doc / RowPositions::kWordDocs <=
+              sparse[size - 1] / RowPositions::kWordDocs) {
+          break;
+        }
+        sparse[size++] = next_doc;
+      }
+      group.AddSorted(std::span{sparse}.first(size));
+      i += size;
+    } while (i < count && connector::RowPositionIndex(places[i]) == index);
   }
 }
 

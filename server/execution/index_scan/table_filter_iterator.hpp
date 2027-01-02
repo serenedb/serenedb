@@ -118,7 +118,7 @@ struct ColFilterSpec {
   const duckdb::BaseStatistics* stats = nullptr;
   const irs::ScanFilter* split = nullptr;
   const Filter* source = nullptr;
-  const std::vector<DoubtfulDocs>* doubtful = nullptr;
+  std::span<const DoubtfulDocs> doubtful;
   detail::SegmentFolds* folds = nullptr;
 };
 
@@ -209,6 +209,8 @@ class ColFilterChain {
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     bool list_like = false;
     bool nested = false;
+    bool shapes = false;
+    bool gathers = false;
     // A row-gather column may end before the segment does: a row past its
     // end holds no value and fails the filter.
     bool row_gather = false;
@@ -235,7 +237,7 @@ class ColFilterChain {
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
     const Filter* source = nullptr;
-    const std::vector<DoubtfulDocs>* found = nullptr;
+    std::span<const DoubtfulDocs> found;
     detail::SegmentFolds* folds = nullptr;
     std::optional<detail::DoubtfulRows> doubtful;
     std::vector<doc_id_t> failed_ahead;
@@ -386,6 +388,7 @@ class ColFilterChain {
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
     std::vector<ColFilterLeaf> leaves;
+    irs::ScanColumn column;
   };
 
   static void CheckZone(Col& f, uint64_t row);

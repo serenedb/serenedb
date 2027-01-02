@@ -230,6 +230,9 @@ class LazyBitset {
 
 inline LazyBitset MakeDocSet(const QueryBuilder* query, doc_id_t docs_count,
                              TableFilter* table = nullptr) {
+  if (table) {
+    table->Rewind();
+  }
   if (!query) {
     return LazyBitset{docs_count, MakeGenericDocsMask(nullptr), table};
   }

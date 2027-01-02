@@ -39,6 +39,7 @@
 #include "server/execution/index_scan/geo_check.hpp"
 #include "server/execution/index_scan/nearest.hpp"
 #include "server/function/search/ts_common.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/optimizer/shape_condition.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -272,7 +273,7 @@ std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
   }
   options.store_field_id = column->info.stored;
   options.check = std::make_shared<const GeoPredicateCheck>(
-    ctx.client_context, column->shape.GetReturnType(), std::move(matches));
+    ctx.client_context, std::move(matches), /*matches_null=*/!finds_near);
   return absl::OkStatus();
 }
 
@@ -301,6 +302,7 @@ std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
   constexpr double kOnPlane = 40;
   constexpr double kOnGlobe = 300;
   const bool on_plane = question.shape.type().id() == LogicalTypeId::GEOMETRY;
+  const auto axes = optimizer::AxesReadBy(*from_shape);
   auto nearest = std::make_shared<NearestSpec>();
   *nearest = {
     .field = column->info.field_id,
@@ -311,6 +313,7 @@ std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
     .unit =
       on_plane ? 1 : question.globe->ShortestPerRadian(*question.use_spheroid),
     .cost = on_plane ? kOnPlane : kOnGlobe,
+    .axes = axes,
     .distance = std::move(from_shape),
     .rows = rows,
     .keeps_ties = keeps_ties,

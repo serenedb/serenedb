@@ -67,7 +67,7 @@ void StartSegment(ScanGlobalState& g, CountLocalState& l) {
   const auto* const doubt = OnlyDoubt(g, l, query);
   if (doubt) {
     l.certain = *doubt->certain;
-    l.seg_cls.active.front().doubtful = nullptr;
+    l.seg_cls.active.front().doubtful = {};
   }
   auto* table = BeginVerify(l.col_verify, g.reader[seg], g, l);
   l.root = irs::count::MakeRoot(

@@ -490,7 +490,8 @@ void SnapTo(DataChunk& args, Vector& result, MakeGrid&& make_grid) {
     [&](const Arguments&... arguments) -> std::optional<Grid> {
     return make_grid(arguments...);
   };
-  if (irs::geo::PointColumn{args.data[0], args.size()}.IsReadable()) {
+  if (irs::geo::PointColumn{irs::geo::GeometryRows{args.data[0]}, args.size()}
+        .IsReadable()) {
     EditShapes<Arguments...>(
       args, result,
       [&](const Arguments&... arguments) -> std::optional<Snapped> {

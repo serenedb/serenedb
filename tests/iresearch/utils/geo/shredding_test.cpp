@@ -312,7 +312,7 @@ TEST(GeometryShreddingTests, AnyTwoShapesShareALayout) {
                              std::nullopt, Wkb(Wkt(type, vertex, 3))};
           const auto parts = Parts(rows, LayoutFor(rows));
           EXPECT_FALSE(parts.HasOthers());
-          irs::geo::Check(parts, rows.size(),
+          irs::geo::Check(parts, 0, rows.size(),
                           irs::geo::LayoutOf(parts.shapes.GetType()));
           ExpectUnshreds(parts, rows);
         }
@@ -380,7 +380,7 @@ TEST(GeometryShreddingTests, RebuiltBlobsAreTheOriginals) {
     }
     const auto layout = random() % 4 == 0 ? kWidest : LayoutFor(rows);
     const auto parts = Parts(rows, layout);
-    irs::geo::Check(parts, rows.size(),
+    irs::geo::Check(parts, 0, rows.size(),
                     irs::geo::LayoutOf(parts.shapes.GetType()));
     ExpectUnshreds(parts, rows);
 
@@ -480,7 +480,7 @@ TEST(GeometryShreddingTests, ShapesMoveIntoAWiderLayout) {
       const auto own = Parts(rows, LayoutFor(rows));
       const auto wide = irs::geo::Shred(own, rows.size(), kWidest);
       EXPECT_EQ(irs::geo::LayoutOf(wide.shapes.GetType()), kWidest);
-      irs::geo::Check(wide, rows.size(),
+      irs::geo::Check(wide, 0, rows.size(),
                       irs::geo::LayoutOf(wide.shapes.GetType()));
       ExpectUnshreds(wide, rows);
     }
@@ -662,9 +662,10 @@ TEST(GeometryShreddingTests, CheckRefusesKindsThatDontFitTheShapes) {
     return GeometryShape{type, vertex}.Code();
   };
   const auto layout = irs::geo::LayoutOf(good.shapes.GetType());
-  EXPECT_NO_THROW(irs::geo::Check(good, 1, layout));
+  EXPECT_NO_THROW(irs::geo::Check(good, 0, 1, layout));
   EXPECT_NO_THROW(irs::geo::Check(
-    with_kind(code(GeometryType::MULTILINESTRING, VertexType::XY)), 1, layout));
+    with_kind(code(GeometryType::MULTILINESTRING, VertexType::XY)), 0, 1,
+    layout));
   for (const uint8_t bad : {
          code(GeometryType::GEOMETRYCOLLECTION, VertexType::XY),
          code(GeometryType::MULTIPOLYGON, VertexType::XY),
@@ -675,7 +676,8 @@ TEST(GeometryShreddingTests, CheckRefusesKindsThatDontFitTheShapes) {
          uint8_t{255},
        }) {
     SCOPED_TRACE(static_cast<int>(bad));
-    EXPECT_THROW(irs::geo::Check(with_kind(bad), 1, layout), irs::SqlException);
+    EXPECT_THROW(irs::geo::Check(with_kind(bad), 0, 1, layout),
+                 irs::SqlException);
   }
 }
 
@@ -724,7 +726,7 @@ TEST(GeometryShreddingTests, AxesThatWereNotReadAreZero) {
     irs::geo::ShreddedRows some{std::move(shapes),
                                 duckdb::Vector::Ref(parts.kinds),
                                 duckdb::Vector::Ref(parts.others)};
-    irs::geo::Check(some, rows.size(), kWidest);
+    irs::geo::Check(some, 0, rows.size(), kWidest);
     Rows expected;
     for (const auto& row : rows) {
       expected.emplace_back(row ? std::optional{Zeroed(*row, axes)}

@@ -58,10 +58,80 @@ std::optional<duckdb::GeometryShape> GeometryRows::OnlyShape() const {
   return duckdb::GeometryShape::Of(_rows->codes[0]);
 }
 
+std::optional<duckdb::Vector> GeometryRows::Shapes::UnwrapPoints(
+  const duckdb::LogicalType& type) const {
+  const auto count = parts.shapes.size();
+  std::optional<uint8_t> kind;
+  for (duckdb::idx_t row = 0; row != count; ++row) {
+    if (!HasShape(row)) {
+      continue;
+    }
+    const auto own = codes[kinds.sel->get_index(row)];
+    if (kind.value_or(own) != own ||
+        duckdb::GeometryShape::Of(own).type != duckdb::GeometryType::POINT) {
+      return std::nullopt;
+    }
+    kind = own;
+  }
+  if (!kind || parts.HasOthers()) {
+    return std::nullopt;
+  }
+  ScratchVector<duckdb::idx_t> places(count);
+  duckdb::ValidityMask valid{count};
+  for (duckdb::idx_t row = 0; row != count; ++row) {
+    const bool has_shape = HasShape(row);
+    places[row] = has_shape ? arrays.Unwrap(PlaceOf(row), 0) : 0;
+    if (!has_shape) {
+      valid.SetInvalid(row);
+    }
+  }
+  const auto vertex = duckdb::GeometryShape::Of(*kind).vertex;
+  auto axes = duckdb::GeometryAxes::None();
+  std::vector<duckdb::Vector> values;
+  values.reserve(kAxes);
+  for (size_t axis = 0; axis != kAxes; ++axis) {
+    const auto* const from = arrays.axes[axis];
+    if (!from || !HasAxis(vertex, axis)) {
+      continue;
+    }
+    axes |= duckdb::GeometryAxes::Of(axis);
+    auto& own = values.emplace_back(duckdb::LogicalType::DOUBLE, count);
+    auto* const to = duckdb::FlatVector::GetDataMutable<double>(own);
+    for (duckdb::idx_t row = 0; row != count; ++row) {
+      to[row] = from[places[row]];
+    }
+    duckdb::FlatVector::SetValidity(own, valid);
+    duckdb::FlatVector::SetSize(own, count);
+  }
+  duckdb::Vector points{type, nullptr};
+  MakeShapes(
+    duckdb::Vector{duckdb::Value::UTINYINT(*kind), duckdb::count_t{count}},
+    StructOfAxes(axes, std::move(values), std::move(valid), count), count,
+    points);
+  return points;
+}
+
+const GeometryRows::Shapes* GeometryRows::OnlyPoints() const {
+  if (!_rows) {
+    return nullptr;
+  }
+  if (_rows->arrays.layout.lists == 0 && _rows->HaveSameAxes()) {
+    return &*_rows;
+  }
+  if (!_looked_for_points) {
+    _looked_for_points = true;
+    if (const auto points = _rows->UnwrapPoints(
+          duckdb::LogicalType{_on_globe ? duckdb::LogicalTypeId::GEOGRAPHY
+                                        : duckdb::LogicalTypeId::GEOMETRY})) {
+      _points.emplace(*points);
+    }
+  }
+  return _points ? &*_points : nullptr;
+}
+
 const ShapeArrays* GeometryRows::Points() const {
-  return _rows && _rows->arrays.layout.lists == 0 && _rows->HaveSameAxes()
-           ? &_rows->arrays
-           : nullptr;
+  const auto* const points = OnlyPoints();
+  return points ? &points->arrays : nullptr;
 }
 
 std::optional<LineColumns> GeometryRows::Lines() const {
@@ -252,15 +322,15 @@ duckdb::Vector GeometryRows::Shapes::KindsWith(duckdb::VertexType axes,
 }
 
 const duckdb::Vector* GeometryRows::PointAxis(size_t axis) const {
-  const auto* points = Points();
-  if (!points || !points->axes[axis]) {
+  const auto* const points = OnlyPoints();
+  if (!points || !points->arrays.axes[axis]) {
     return nullptr;
   }
   size_t entry = 0;
   for (size_t before = 0; before != axis; ++before) {
-    entry += points->axes[before] != nullptr;
+    entry += points->arrays.axes[before] != nullptr;
   }
-  return &duckdb::StructVector::GetEntries(_rows->parts.shapes)[entry];
+  return &duckdb::StructVector::GetEntries(points->parts.shapes)[entry];
 }
 
 uint64_t GeometryRows::CountVertices(duckdb::idx_t count) const {

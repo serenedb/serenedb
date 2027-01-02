@@ -307,10 +307,17 @@ IRS_NO_INLINE duckdb::idx_t CopyDecoded(FetchState<State>& fetch_state,
   }
   const auto* decoded = fetch_state.scan_state.vector_state->decoded_values;
   const auto first = i;
-  do {
-    result[sel.get_index(i)] = decoded[rows[i] % kVectorSize];
-    ++i;
-  } while (i < count && rows[i] / kVectorSize == vector_index);
+  const auto from = rows[i] % kVectorSize;
+  if (const auto run = std::min<duckdb::idx_t>(count - i, kVectorSize - from);
+      !sel.IsSet() && rows[i + run - 1] - rows[i] == run - 1) {
+    std::copy_n(decoded + from, run, result + i);
+    i += run;
+  } else {
+    do {
+      result[sel.get_index(i)] = decoded[rows[i] % kVectorSize];
+      ++i;
+    } while (i < count && rows[i] / kVectorSize == vector_index);
+  }
   fetch_state.opened_rows += static_cast<uint32_t>(i - first);
   return i;
 }

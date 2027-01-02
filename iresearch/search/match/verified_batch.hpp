@@ -31,17 +31,17 @@
 
 namespace irs::detail {
 
+inline constexpr uint32_t kMostVerified = 128;
+
 template<typename Verifier>
 class VerifiedBatch {
  public:
-  static constexpr uint32_t kMaxSize = 128;
-
   template<typename Approx>
   doc_id_t Next(Approx& approx, Verifier& verifier) {
     if (_at + 1 < _count) {
       return _docs[++_at];
     }
-    _size = std::min(_size * 2, kMaxSize);
+    _size = std::min(_size * 2, kMostVerified);
     return Fill(approx.Next(), approx, verifier);
   }
 
@@ -82,11 +82,74 @@ class VerifiedBatch {
     return first;
   }
 
-  std::array<doc_id_t, kMaxSize> _docs{};
-  std::bitset<kMaxSize> _matched;
+  std::array<doc_id_t, kMostVerified> _docs;
+  std::bitset<kMostVerified> _matched;
   uint32_t _count = 0;
   uint32_t _at = 0;
   uint32_t _size = 4;
+};
+
+template<typename Verifier>
+class ProbedBatch {
+ public:
+  template<typename Approx>
+  doc_id_t Probe(Approx& approx, doc_id_t target) {
+    while (_at != _count && _docs[_at] < target) {
+      ++_at;
+    }
+    if (_at != _count) {
+      return _docs[_at];
+    }
+    return target < _next ? _next : approx.Probe(target);
+  }
+
+  template<typename Approx>
+  bool Match(Approx& approx, Verifier& verifier, doc_id_t doc) {
+    if (_at != _count && _docs[_at] == doc) {
+      ++_asked;
+      return _matched[_at];
+    }
+    const bool foreseen = doc == _next && 2 * _asked >= _count;
+    _size = foreseen ? std::min(_size * 2, kMostVerified)
+                     : std::max<uint32_t>(_size / 2, 1);
+    Fill(approx, doc);
+    verifier.Check(std::span<const doc_id_t>{_docs.data(), _count}, _matched);
+    return _matched[0];
+  }
+
+ private:
+  template<typename Approx>
+  void Fill(Approx& approx, doc_id_t first) {
+    constexpr uint32_t kMostProbes = 4;
+    _docs[0] = first;
+    _count = 1;
+    _asked = 1;
+    _at = 0;
+    _next = first + 1;
+    for (auto probes = kMostProbes * _size; probes != 0; --probes) {
+      const auto found = approx.Probe(_next);
+      if (found != _next) {
+        _next = found;
+        if (doc_limits::eof(found)) {
+          return;
+        }
+        continue;
+      }
+      if (_count == _size) {
+        return;
+      }
+      _docs[_count++] = found;
+      ++_next;
+    }
+  }
+
+  std::array<doc_id_t, kMostVerified> _docs;
+  std::bitset<kMostVerified> _matched;
+  doc_id_t _next = doc_limits::kInvalid;
+  uint32_t _count = 0;
+  uint32_t _at = 0;
+  uint32_t _asked = 0;
+  uint32_t _size = 1;
 };
 
 }  // namespace irs::detail

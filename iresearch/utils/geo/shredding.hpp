@@ -20,11 +20,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry_type.hpp"
@@ -81,11 +83,23 @@ std::string NamesOf(duckdb::GeometryAxes axes);
 bool IsLayoutOf(duckdb::GeometryLayout layout, uint8_t shape_code) noexcept;
 
 const duckdb::LogicalType& ShreddedType(const duckdb::LogicalType& type,
+                                        uint8_t lists,
+                                        duckdb::GeometryAxes axes);
+
+const duckdb::LogicalType& ShreddedType(const duckdb::LogicalType& type,
                                         const duckdb::LogicalType& shape_type);
 
 bool IsShapeType(const duckdb::LogicalType& type);
 
 bool IsShredded(const duckdb::LogicalType& type);
+
+inline duckdb::GeometryLayout WidestLayout(
+  duckdb::GeometryLayout left, duckdb::GeometryLayout right) noexcept {
+  return {
+    .lists = std::max(left.lists, right.lists),
+    .vertex = duckdb::VertexType{static_cast<uint8_t>(
+      std::to_underlying(left.vertex) | std::to_underlying(right.vertex))}};
+}
 
 struct ShreddedRows {
   ShreddedRows(duckdb::Vector shapes, duckdb::Vector kinds,
@@ -118,6 +132,26 @@ struct ShapeCensus {
 
   uint32_t codes = 0;
   bool others = false;
+};
+
+void HashShapes(const duckdb::Vector& shapes, duckdb::idx_t count,
+                std::vector<uint64_t>& hashes);
+
+class ShapeBatch {
+ public:
+  ShapeBatch(const duckdb::Vector& shapes, duckdb::idx_t count);
+
+  duckdb::GeometryLayout Layout() const noexcept { return _census.Layout(); }
+  uint64_t Vertices() const noexcept { return _vertices; }
+
+  void AppendTo(duckdb::Vector& data, duckdb::idx_t at, duckdb::idx_t first,
+                duckdb::idx_t count) const;
+
+ private:
+  const duckdb::Vector* _shapes;
+  ShapeCensus _census;
+  uint64_t _vertices = 0;
+  std::array<uint8_t, STANDARD_VECTOR_SIZE> _codes;
 };
 
 uint64_t VerticesIn(const duckdb::string_t& wkb);
@@ -155,7 +189,7 @@ void ChooseShapes(std::span<const duckdb::Vector> choices,
 void Unshred(const ShreddedRows& rows, duckdb::idx_t count,
              duckdb::Vector& blobs, duckdb::idx_t at);
 
-void Check(const ShreddedRows& rows, duckdb::idx_t count,
+void Check(const ShreddedRows& rows, duckdb::idx_t first, duckdb::idx_t end,
            duckdb::GeometryLayout layout);
 
 struct ShapeArrays {

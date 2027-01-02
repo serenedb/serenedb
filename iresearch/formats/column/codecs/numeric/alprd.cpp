@@ -716,12 +716,12 @@ alp::SegmentLayout ReadAlpRdSegmentLayout(duckdb::const_data_ptr_t base,
 }
 
 struct AlpRdVector {
-  duckdb::const_data_ptr_t values = nullptr;
-  duckdb::const_data_ptr_t left = nullptr;
-  duckdb::const_data_ptr_t right = nullptr;
-  duckdb::const_data_ptr_t exceptions = nullptr;
-  duckdb::const_data_ptr_t positions = nullptr;
-  uint16_t exceptions_count = 0;
+  duckdb::const_data_ptr_t values;
+  duckdb::const_data_ptr_t left;
+  duckdb::const_data_ptr_t right;
+  duckdb::const_data_ptr_t exceptions;
+  duckdb::const_data_ptr_t positions;
+  uint16_t exceptions_count;
 };
 
 template<typename T>

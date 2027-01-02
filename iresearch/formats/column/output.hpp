@@ -130,12 +130,14 @@ class ScanColumn {
   constexpr explicit ScanColumn(duckdb::GeometryAxes axes) noexcept
     : _axes{axes} {}
   void SetReadsEntries() noexcept { _reads_entries = true; }
+  void SetTakesShredded() noexcept { _takes_shredded = true; }
 
   ColumnOutput Output() const noexcept { return _output; }
   duckdb::GeometryAxes Axes() const noexcept { return _axes; }
   void AddAxes(duckdb::GeometryAxes axes) noexcept { _axes |= axes; }
   OutputArgs Args() const noexcept { return _args; }
   bool ReadsEntries() const noexcept { return _reads_entries; }
+  bool TakesShredded() const noexcept { return _takes_shredded; }
   uint64_t TextBytes() const noexcept {
     switch (_output) {
       case ColumnOutput::CharLength:
@@ -214,6 +216,12 @@ class ScanColumn {
   ColumnOutput _output = ColumnOutput::Values;
   duckdb::GeometryAxes _axes;
   bool _reads_entries = false;
+  bool _takes_shredded = false;
 };
+
+inline ScanColumn TakingShredded(ScanColumn column) noexcept {
+  column.SetTakesShredded();
+  return column;
+}
 
 }  // namespace irs

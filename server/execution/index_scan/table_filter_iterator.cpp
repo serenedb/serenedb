@@ -102,7 +102,7 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
 void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.dynamic_filter = c.is_dynamic;
   c.scan.st.filter_only = c.output_slots.empty();
-  c.scan.column = c.column;
+  c.scan.column = TakingShredded(c.column);
   c.scan.projected = c.projected;
   if (c.projected) {
     c.scan.ctx->PairScans(c.field);
@@ -299,13 +299,15 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                          states.State(context, *spec.filter))
                          .Evaluator();
       row.chunk = &states.Chunk(context, *spec.filter, spec.row_types);
+      row.column = TakingShredded(ScanColumn{spec.axes});
       irs::containers::ReserveMore(row.readers, spec.row_fields.size());
       irs::containers::ReserveMore(row.scans, spec.row_fields.size());
       for (const auto field : spec.row_fields) {
         const auto* column = segment.Column(field);
         row.readers.push_back(column);
-        row.scans.push_back(column ? column->InitScan(ctx)
-                                   : irs::ColumnReader::ScanState{});
+        auto& scan = row.scans.emplace_back(
+          column ? column->InitScan(ctx) : irs::ColumnReader::ScanState{});
+        scan.column = row.column;
       }
       row.points.resize(row.readers.size());
       row.leaves.reserve(spec.row_leaves.size());
@@ -328,6 +330,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     const bool list_like = type.id() == duckdb::LogicalTypeId::LIST ||
                            type.id() == duckdb::LogicalTypeId::MAP;
     const bool nested = spec.row_gather || extract || type.IsNested();
+    const bool shapes = !extract && duckdb::GeoType::IsGeo(type);
     _cols.push_back(Col{
       .reader = reader,
       .field = spec.field,
@@ -339,6 +342,9 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .null_check = spec.null_check,
       .list_like = list_like,
       .nested = nested,
+      .shapes = shapes,
+      .gathers =
+        nested || (shapes && spec.null_check == irs::NullCheckKind::None),
       .row_gather = spec.row_gather,
       .state = &states.State(context, *spec.filter),
       .scan = reader->InitScan(ctx),
@@ -346,7 +352,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
       .source = spec.source,
-      .found = spec.source ? spec.doubtful : nullptr,
+      .found = spec.source ? spec.doubtful : std::span<const DoubtfulDocs>{},
       .folds = spec.folds,
     });
   }
@@ -403,7 +409,7 @@ void ColFilterChain::FinishBind() {
         *c.column_filter,
         c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
     }
-    if (c.nested &&
+    if (c.gathers &&
         (!c.output_slots.empty() || c.state->can_throw || c.row_gather)) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
@@ -417,8 +423,7 @@ void ColFilterChain::FinishBind() {
   if (_rows.empty() && _cols.size() == 1) {
     const auto& c = _cols.front();
     auto* executor = c.state->executor;
-    if (executor->FiltersMasks() && !c.nested && !c.list_like &&
-        !c.row_gather && !c.extract && c.output_slots.empty() &&
+    if (executor->FiltersMasks() && !c.gathers && c.output_slots.empty() &&
         !c.column.Derived() && c.null_check == NullCheckKind::None) {
       _dense = executor;
     }
@@ -492,7 +497,7 @@ duckdb::idx_t ColFilterChain::ApplyAgain(Col& f, duckdb::idx_t span,
   auto& values = f.output_slots.empty() ? f.scratch->vector
                                         : output->data[f.output_slots.front()];
   f.state->speculative = false;
-  if (!f.nested) {
+  if (!f.gathers) {
     return codecs::FilterRows(sel, values, *f.state, span, survivors);
   }
   if (survivors == span) {
@@ -597,7 +602,7 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
     f.deferred = !f.output_slots.empty();
     return survivors;
   }
-  if (f.nested) {
+  if (f.gathers) {
     if (survivors == span) {
       ListEveryRow(sel, span);
     }
@@ -669,9 +674,10 @@ template<typename CountRows>
 const uint64_t* ColFilterChain::DoubtfulAmong(Col& f, irs::doc_id_t begin,
                                               irs::doc_id_t end,
                                               CountRows&& rows_to_check) {
-  if (const auto* found = std::exchange(f.found, nullptr)) [[unlikely]] {
+  if (const auto found = std::exchange(f.found, {}); !found.empty())
+    [[unlikely]] {
     if (const auto* own = FindIf(
-          *found,
+          found,
           [&](const DoubtfulDocs& docs) { return docs.filter == f.source; });
         own && own->docs) {
       f.doubtful.emplace(*own, _docs_count, f.folds);
@@ -991,7 +997,7 @@ duckdb::idx_t ColFilterChain::FilterRowsAt(
     }
     if (!row.points[j]) {
       row.points[j] = std::make_unique<irs::ColumnReader::PointReader>(
-        *_col_reader, *reader, true);
+        *_col_reader, *reader, true, row.column);
     }
     row.points[j]->FetchRows(docs, vector, 0);
   }
@@ -1027,7 +1033,7 @@ duckdb::idx_t ColFilterChain::PickRows(irs::doc_id_t* docs,
     for (duckdb::idx_t k = 0; kept != n && k != kept; ++k) {
       const auto from = sel.get_index(k);
       docs[k] = docs[from];
-      if (scores != nullptr) {
+      if (scores) {
         scores[k] = scores[from];
       }
     }
@@ -1128,7 +1134,7 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   const auto keep = [&](duckdb::idx_t survivors) {
     if (w != i) {
       std::memmove(docs + w, docs + i, survivors * sizeof(*docs));
-      if (scores != nullptr) {
+      if (scores) {
         std::memmove(scores + w, scores + i, survivors * sizeof(*scores));
       }
     }
@@ -1136,7 +1142,7 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   };
   while (i < n) {
     if (const auto batch = RowsToPick(docs + i, n - i); batch != 0) {
-      keep(PickRows(docs + i, scores != nullptr ? scores + i : nullptr, batch));
+      keep(PickRows(docs + i, scores ? scores + i : nullptr, batch));
       i += batch;
       continue;
     }
@@ -1194,8 +1200,9 @@ detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
 irs::ColumnReader::PointReader& ColFilterChain::PointsOf(Col& f) {
   SDB_ASSERT(_col_reader);
   if (!f.point) {
-    f.point = std::make_unique<irs::ColumnReader::PointReader>(*_col_reader,
-                                                               *f.reader, true);
+    f.point = std::make_unique<irs::ColumnReader::PointReader>(
+      *_col_reader, *f.reader, true,
+      TakingShredded(ScanColumn{f.column.Axes()}));
     f.point_scratch =
       std::make_unique<irs::ColumnReader::VectorScratch>(f.reader->Type());
     f.point_heap = !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
@@ -1226,18 +1233,23 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
     }
     auto& f = _cols[_order[i]];
     auto& point = PointsOf(f);
-    auto* value = &f.point_scratch->vector;
-    if (f.point_heap && ++f.point_heap_fetches == kPointHeapFetches) {
-      f.point_heap_fetches = 0;
-      value = &f.point_scratch->Reset();
-    }
-    const bool valid = point.FetchRow(row, *value, 0);
-    if (f.point_filter) {
-      if (!f.point_filter->FilterValue(duckdb::FlatVector::GetData(*value),
-                                       valid)) {
-        return false;
+    if (f.shapes) {
+      const auto doc = static_cast<doc_id_t>(row);
+      point.FetchRows({&doc, 1}, f.point_scratch->Reset(), 0);
+    } else {
+      auto* value = &f.point_scratch->vector;
+      if (f.point_heap && ++f.point_heap_fetches == kPointHeapFetches) {
+        f.point_heap_fetches = 0;
+        value = &f.point_scratch->Reset();
       }
-      continue;
+      const bool valid = point.FetchRow(row, *value, 0);
+      if (f.point_filter) {
+        if (!f.point_filter->FilterValue(duckdb::FlatVector::GetData(*value),
+                                         valid)) {
+          return false;
+        }
+        continue;
+      }
     }
     if (rejects(f, f.state->can_throw && i < _movable)) {
       return false;
@@ -1527,6 +1539,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
     for (size_t j = 0; j < r.readers.size(); ++j) {
       if (r.readers[j]) {
         r.scans[j] = r.readers[j]->InitScan(ctx);
+        r.scans[j].column = r.column;
       }
     }
   }
@@ -1562,7 +1575,7 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
       continue;
     }
     auto& first = output.data[f.output_slots.front()];
-    if (f.nested) {
+    if (!f.deferred && f.gathers) {
       if (survivors != 0 && survivors != f.gathered_count) {
         first.Slice(PositionsIn(f.gathered, sel, survivors), survivors);
       }

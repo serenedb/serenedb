@@ -122,7 +122,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.out_type = output.Type(r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    c.state->column = output;
+    c.state->column = irs::TakingShredded(output);
     c.state->read_share = read_share;
     if (!_rg_col) {
       _rg_col = &r;

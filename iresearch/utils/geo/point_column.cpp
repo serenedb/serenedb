@@ -51,25 +51,24 @@ struct OnlyPoint {
 
 }  // namespace
 
-PointColumn::PointColumn(const duckdb::Vector& rows, duckdb::idx_t count)
-  : _rows{rows} {
-  if (const auto* points = _rows.Points()) {
+PointColumn::PointColumn(const GeometryRows& rows, duckdb::idx_t count) {
+  if (const auto* points = rows.Points()) {
     _xs = points->axes[0];
     _ys = points->axes[1];
     _sel = points->rows.sel;
     _validity = &points->rows.validity;
-  } else if (rows.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR) {
-    ReadConstant();
+  } else if (rows.IsConstant()) {
+    ReadConstant(rows);
   } else {
-    Decode(count);
+    Decode(rows, count);
   }
 }
 
-void PointColumn::ReadConstant() {
-  if (!_rows.IsValid(0)) {
+void PointColumn::ReadConstant(const GeometryRows& rows) {
+  if (!rows.IsValid(0)) {
     return;
   }
-  const GeometryRow row{_rows, 0};
+  const GeometryRow row{rows, 0};
   if (!row.IsPoint()) {
     return;
   }
@@ -83,12 +82,12 @@ void PointColumn::ReadConstant() {
   _sel = duckdb::ConstantVector::ZeroSelectionVector();
 }
 
-void PointColumn::Decode(duckdb::idx_t count) {
+void PointColumn::Decode(const GeometryRows& rows, duckdb::idx_t count) {
   for (duckdb::idx_t row = 0; row != count; ++row) {
     OnlyPoint found;
-    const bool valid = _rows.IsValid(row);
+    const bool valid = rows.IsValid(row);
     if (valid) {
-      _rows.Read(row, found);
+      rows.Read(row, found);
       if (!found.is_point) {
         _decoded.reset();
         return;

@@ -156,7 +156,6 @@ std::unique_ptr<FunctionData> BindSridOfInput(
 
 std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input);
 
-
 struct GlobeData final : FunctionData {
   explicit GlobeData(const irs::geo::Globe& globe) : globe{globe} {}
 
@@ -294,12 +293,12 @@ struct GlobeState final : FunctionLocalState {
       return false;
     }
     const auto count = args.size();
-    const irs::geo::PointColumn points{args.data[on_left ? 1 : 0], count};
+    const irs::geo::GeometryRows left_rows{args.data[0]};
+    const irs::geo::GeometryRows right_rows{args.data[1]};
+    const irs::geo::PointColumn points{on_left ? right_rows : left_rows, count};
     if (!points.IsReadable()) {
       return false;
     }
-    const irs::geo::GeometryRows left_rows{args.data[0]};
-    const irs::geo::GeometryRows right_rows{args.data[1]};
     const irs::geo::GeometryRow constant{on_left ? left_rows : right_rows, 0};
     const auto& around = Around(constant, globe, farthest, use_spheroid);
     const auto& shape = (on_left ? left : right).Of(constant);

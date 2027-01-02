@@ -233,7 +233,12 @@ class GeometryRows {
     : _rows{rows.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR
               ? std::optional<Shapes>{std::in_place, rows}
               : std::nullopt},
-      _blobs{_rows ? _rows->parts.others : rows} {}
+      _blobs{_rows ? _rows->parts.others : rows},
+      _on_globe{rows.GetType().id() == duckdb::LogicalTypeId::GEOGRAPHY},
+      _is_constant{rows.GetVectorType() ==
+                   duckdb::VectorType::CONSTANT_VECTOR} {}
+
+  bool IsConstant() const noexcept { return _is_constant; }
 
   bool IsValid(duckdb::idx_t row) const {
     return (_rows && _rows->HasShape(row)) || _blobs[row].IsValid();
@@ -311,6 +316,9 @@ class GeometryRows {
     explicit Shapes(const duckdb::Vector& rows);
 
     bool HaveSameAxes() const;
+
+    std::optional<duckdb::Vector> UnwrapPoints(
+      const duckdb::LogicalType& type) const;
 
     std::optional<Spans> SpansOf(duckdb::idx_t count) const;
 
@@ -428,8 +436,14 @@ class GeometryRows {
     const uint8_t* codes;
   };
 
+  const Shapes* OnlyPoints() const;
+
   std::optional<Shapes> _rows;
   duckdb::VectorIterator<duckdb::string_t> _blobs;
+  mutable std::optional<Shapes> _points;
+  mutable bool _looked_for_points = false;
+  bool _on_globe;
+  bool _is_constant;
 };
 
 class RowsByShape {

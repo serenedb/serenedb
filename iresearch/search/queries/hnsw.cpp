@@ -750,7 +750,6 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
                   by_columns ? column_filter : HnswColumnFilter::Fold);
       return;
     }
-    table->Rewind();
     set = detail::MakeDocSet(inner, docs_count, table);
   } else if (run(admit)) {
     return;

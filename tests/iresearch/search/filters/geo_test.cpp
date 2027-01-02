@@ -108,42 +108,63 @@ class Near final : public irs::GeoCheck {
   Near(std::string_view text, double distance)
     : _shape{BlobOf(text)}, _distance{distance} {}
 
-  std::unique_ptr<Worker> Start() const final {
-    return std::make_unique<NearWorker>(*this);
+  std::unique_ptr<Worker> Start(const Source& source) const final {
+    return std::make_unique<NearWorker>(*this, source);
   }
+  bool MatchesNull() const final { return matches_null; }
   bool Equals(const GeoCheck& other) const final {
     const auto& near = static_cast<const Near&>(other);
     return near._shape == _shape && near._distance == _distance;
   }
 
+  bool matches_null = false;
   mutable size_t checked = 0;
   mutable size_t without_shape = 0;
 
  private:
   class NearWorker final : public Worker {
    public:
-    explicit NearWorker(const Near& near) : _near{near} {
+    NearWorker(const Near& near, const Source& source)
+      : _near{near}, _shapes{source.segment.Base().Reader(), source.shapes} {
       _wanted.Read(irs::geo::GeometryRow{duckdb::string_t{near._shape}});
-    }
-
-    void Check(std::span<const irs::bytes_view> shapes, bool* matches) final {
-      for (size_t i = 0; i != shapes.size(); ++i) {
-        ++_near.checked;
-        _near.without_shape += shapes[i].data() == nullptr;
-        matches[i] = false;
-        if (shapes[i].empty()) {
-          continue;
-        }
-        _found.Read(irs::geo::GeometryRow{
-          duckdb::string_t{irs::ViewCast<char>(shapes[i])}});
-        matches[i] =
-          _distances.Within(kGlobe, _wanted, _found,
-                            {kGlobe, _near._distance, /*use_spheroid=*/true});
+      if (source.doubtful.docs) {
+        _doubtful.emplace(source.doubtful,
+                          static_cast<irs::doc_id_t>(source.segment.Docs()),
+                          source.folds);
       }
     }
 
+    size_t Keep(std::span<irs::doc_id_t> docs) final {
+      const auto* doubtful =
+        _doubtful ? _doubtful->IfWorthListing(docs.front(), docs.back() + 1,
+                                              [&] { return docs.size(); })
+                  : nullptr;
+      size_t kept = 0;
+      for (const auto doc : docs) {
+        docs[kept] = doc;
+        kept += (doubtful && !irs::CheckBit(doubtful[doc / 64], doc % 64)) ||
+                Matches(_shapes.FetchDoc(doc));
+      }
+      return kept;
+    }
+
    private:
+    bool Matches(irs::bytes_view shape) {
+      ++_near.checked;
+      if (shape.empty()) {
+        _near.without_shape += shape.data() == nullptr;
+        return false;
+      }
+      _found.Read(
+        irs::geo::GeometryRow{duckdb::string_t{irs::ViewCast<char>(shape)}});
+      return _distances.Within(
+        kGlobe, _wanted, _found,
+        {kGlobe, _near._distance, /*use_spheroid=*/true});
+    }
+
     const Near& _near;
+    irs::ColumnReader::BlobPointReader _shapes;
+    std::optional<irs::detail::DoubtfulRows> _doubtful;
     irs::geo::GlobeShape _wanted;
     irs::geo::GlobeShape _found;
     irs::geo::GlobeDistance _distances;
@@ -563,7 +584,14 @@ TEST_F(GeoFilterTest, ChecksTheStoredShape) {
   filter = Around(kRectangle, 0);
   filter.mutable_options()->store_field_id = kAbsent;
   EXPECT_EQ(std::set<std::string>{}, Find(filter));
-  EXPECT_EQ(CheckOf(filter).without_shape, CheckOf(filter).checked);
+  EXPECT_EQ(0, CheckOf(filter).checked);
+
+  auto takes_null = std::make_shared<Near>(kRectangle, 0);
+  takes_null->matches_null = true;
+  filter.mutable_options()->check = takes_null;
+  EXPECT_EQ((std::set<std::string>{"same", "elsewhere", "nothing", "missing"}),
+            Find(filter));
+  EXPECT_EQ(0, takes_null->checked);
 }
 
 TEST_F(GeoFilterTest, FindsNothingWithoutItsField) {

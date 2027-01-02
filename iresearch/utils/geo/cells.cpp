@@ -1289,7 +1289,7 @@ void StoredCells::ReadOnGlobe(const GeometryRow& row) {
   AddCells();
 }
 
-bool StoredCells::ReadPoints(const duckdb::Vector& rows, duckdb::idx_t count,
+bool StoredCells::ReadPoints(const GeometryRows& rows, duckdb::idx_t count,
                              std::vector<uint64_t>& numbers) const {
   const PointColumn points{rows, count};
   if (!points.IsReadable()) {

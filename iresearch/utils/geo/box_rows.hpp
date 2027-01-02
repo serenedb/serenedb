@@ -81,10 +81,11 @@ struct Range {
 
 template<size_t Axes>
 struct RangesSink {
-  void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
+  void Begin(duckdb::GeometryShape shape, uint32_t parts) noexcept {
     vertex = shape.vertex;
     points = shape.type == duckdb::GeometryType::POINT ||
              shape.type == duckdb::GeometryType::MULTIPOINT;
+    has_empty_part |= parts == 0;
   }
 
   void Part(const Vertices& vertices) noexcept {
@@ -97,11 +98,13 @@ struct RangesSink {
         }
       }
       empty &= count == 0;
+      has_empty_part |= count == 0;
       return;
     }
     auto found = ranges;
     for (duckdb::idx_t at = 0; at != count; ++at) {
       if (vertices.IsEmpty(at)) {
+        has_empty_part = true;
         continue;
       }
       for (size_t axis = 0; axis != Axes; ++axis) {
@@ -121,6 +124,7 @@ struct RangesSink {
   duckdb::VertexType vertex = duckdb::VertexType::XY;
   bool points = false;
   bool empty = true;
+  bool has_empty_part = false;
 };
 
 template<size_t Axes>

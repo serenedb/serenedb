@@ -29,6 +29,7 @@
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
+#include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
 #include "iresearch/types/hugeint.hpp"
@@ -346,8 +347,7 @@ bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
         if (value.IsValid()) {
           const T v = value.GetValue();
           if constexpr (std::is_floating_point_v<T>) {
-            using Bits = std::conditional_t<sizeof(T) == sizeof(uint64_t),
-                                            uint64_t, uint32_t>;
+            using Bits = numeric::Bits<sizeof(T)>;
             if (first &&
                 std::bit_cast<Bits>(v) != std::bit_cast<Bits>(*first)) {
               return false;

@@ -734,7 +734,8 @@ TEST(CellsTest, PointsAreReadTogetherAsOneByOne) {
     StoredCells cells{{}, space};
     for (const size_t count : {texts.size(), size_t{65}, size_t{1}}) {
       std::vector<uint64_t> together;
-      ASSERT_TRUE(cells.ReadPoints(shapes.All(), count, together));
+      ASSERT_TRUE(cells.ReadPoints(irs::geo::GeometryRows{shapes.All()}, count,
+                                   together));
       ASSERT_GE(together.size(), count);
       for (size_t row = 0; row != count; ++row) {
         ASSERT_EQ(NumbersOf(cells, shapes.At(row)), std::set{together[row]})
@@ -744,8 +745,8 @@ TEST(CellsTest, PointsAreReadTogetherAsOneByOne) {
   }
   std::vector<uint64_t> none;
   const Shapes mixed{{"POINT(1 2)", "LINESTRING(0 0, 1 1)"}};
-  EXPECT_FALSE(
-    (StoredCells{{}, Space::Plane}.ReadPoints(mixed.All(), 2, none)));
+  EXPECT_FALSE((StoredCells{{}, Space::Plane}.ReadPoints(
+    irs::geo::GeometryRows{mixed.All()}, 2, none)));
 }
 
 TEST(CellsTest, TheCentroidOfAnAreaIsRuledInCheaply) {

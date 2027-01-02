@@ -450,7 +450,7 @@ void SearchSinkInsertBaseImpl::WriteShapeColumn(const Field& field,
   _document->NextFieldBatch();
   const auto first_doc = _document->DocId();
   const irs::geo::GeometryRows rows{vec};
-  const bool are_points = cells.ReadPoints(vec, count, _numbers);
+  const bool are_points = cells.ReadPoints(rows, count, _numbers);
   bool has_nulls = false;
   InvertField(field, [&](irs::FieldInverter& inverter) {
     return inverter.InvertNumerics<uint64_t>([&](auto&& emit) {

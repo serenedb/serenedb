@@ -304,6 +304,8 @@ void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
     cf.row_leaves = row.leaves;
     cf.field = cf.row_fields.front();
     cf.type = cf.row_types.front();
+    cf.axes = sdb::optimizer::AxesReadBy(
+      *irs::utils::downCast<duckdb::ExpressionFilter>(*row.filter).expr);
   }
 }
 
@@ -321,6 +323,8 @@ void AddDualFilter(ScanGlobalState& state, std::span<const ColumnId> columns,
   cf.row_types.assign(types.begin(), types.end());
   cf.field = cf.row_fields.front();
   cf.type = cf.row_types.front();
+  cf.axes = sdb::optimizer::AxesReadBy(
+    *irs::utils::downCast<duckdb::ExpressionFilter>(filter).expr);
 }
 
 void BuildDualFilters(ScanGlobalState& state,

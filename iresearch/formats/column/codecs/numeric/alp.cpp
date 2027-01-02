@@ -901,15 +901,15 @@ struct AlpVectorState {
 };
 
 struct AlpVector {
-  duckdb::const_data_ptr_t values = nullptr;
-  duckdb::const_data_ptr_t packed = nullptr;
-  duckdb::const_data_ptr_t exceptions = nullptr;
-  duckdb::const_data_ptr_t positions = nullptr;
-  uint64_t frame_of_reference = 0;
-  uint16_t exceptions_count = 0;
-  uint8_t exponent = 0;
-  uint8_t factor = 0;
-  uint8_t bit_width = 0;
+  duckdb::const_data_ptr_t values;
+  duckdb::const_data_ptr_t packed;
+  duckdb::const_data_ptr_t exceptions;
+  duckdb::const_data_ptr_t positions;
+  uint64_t frame_of_reference;
+  uint16_t exceptions_count;
+  uint8_t exponent;
+  uint8_t factor;
+  uint8_t bit_width;
 };
 
 template<typename T>

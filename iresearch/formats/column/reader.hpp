@@ -42,6 +42,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -448,7 +449,9 @@ class ColumnReader {
     bool ValidStored(uint64_t row, duckdb::Vector& scratch);
 
     void FetchPart(const ColumnReader& part, uint64_t first, uint64_t count,
-                   duckdb::Vector& out, duckdb::idx_t at);
+                   duckdb::Vector& out, duckdb::idx_t at) {
+      FetchRange(PartOf(part).blocks, first, count, out, at);
+    }
 
     void FetchPart(const ColumnReader& part, std::span<const doc_id_t> rows,
                    duckdb::Vector& out, duckdb::idx_t at) {
@@ -464,15 +467,31 @@ class ColumnReader {
                                      std::span<const doc_id_t> rows);
 
     struct ListRows {
+      struct List {
+        uint64_t code;
+        uint32_t row;
+      };
+      struct Range {
+        uint64_t begin;
+        uint64_t count;
+      };
+
       std::vector<doc_id_t> asked;
+      std::vector<List> lists;
+      std::vector<Range> ranges;
       std::vector<doc_id_t> ends;
       std::vector<doc_id_t> elems;
-      std::vector<doc_id_t> begins;
     };
 
     ListRows& RowsOf(const ColumnReader& part) { return PartOf(part).rows; }
 
-    duckdb::Vector& Values(const ColumnReader& part);
+    duckdb::Vector& Values(const ColumnReader& part,
+                           const duckdb::LogicalType& type);
+
+    uint32_t UnreadChildren() const noexcept { return _unread_children; }
+    void SetUnreadChildren(uint32_t unread) noexcept {
+      _unread_children = unread;
+    }
 
    protected:
     struct OpenBlock {
@@ -504,6 +523,8 @@ class ColumnReader {
     };
 
     Part& PartOf(const ColumnReader& column);
+    void FetchRange(Blocks& blocks, uint64_t first, uint64_t count,
+                    duckdb::Vector& out, duckdb::idx_t at);
     OpenBlock& Block(Blocks& blocks, uint64_t row);
     void FetchOne(Blocks& blocks, uint64_t row, duckdb::Vector& out,
                   duckdb::idx_t out_offset);
@@ -519,14 +540,15 @@ class ColumnReader {
     const ColumnReader* _reader;
     ScanColumn _column;
     bool _stored;
+    uint32_t _unread_children = 0;
     Blocks _data;
     Blocks _validity;
     std::vector<OpenBlock*> _open;
     uint64_t _open_bytes = 0;
     uint64_t _uses = 0;
-    std::vector<duckdb::idx_t> _local;
+    ScratchVector<duckdb::idx_t> _local;
     std::vector<duckdb::idx_t> _fetched;
-    std::vector<doc_id_t> _rows;
+    ScratchVector<doc_id_t> _rows;
     duckdb::SelectionVector _sel;
     irs::containers::FlatHashMap<const ColumnReader*, std::unique_ptr<Part>>
       _parts;

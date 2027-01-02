@@ -22,59 +22,39 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <utility>
 
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/string/term_view.hpp"
-#include "iresearch/vector/data_chunk.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/selection.hpp"
-#include "server/execution/expression/executor.hpp"
+#include "server/execution/index_scan/col_filter_verify.hpp"
 #include "server/execution/index_scan/deferred_check.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/operator.hpp"
-#include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
 namespace {
 
-class PredicateWorker final : public irs::GeoCheck::Worker {
+class FilteredShapes final : public irs::GeoCheck::Worker {
  public:
-  PredicateWorker(duckdb::ClientContext& context,
-                  const duckdb::LogicalType& stored,
-                  const duckdb::Expression& matches)
-    : _executor{context, matches}, _selected{STANDARD_VECTOR_SIZE} {
-    _shapes.Initialize(context, std::span{&stored, 1});
+  FilteredShapes(duckdb::ClientContext& context,
+                 const irs::SegmentView& segment,
+                 const irs::ColFilterSpec& spec)
+    : _spec{spec} {
+    _filter.Begin(segment, {&_spec, 1}, context, _states);
   }
 
-  void Check(std::span<const irs::bytes_view> shapes, bool* matches) final {
-    SDB_ASSERT(shapes.size() <= STANDARD_VECTOR_SIZE);
-    _shapes.Reset();
-    auto& column = _shapes.data[0];
-    auto* values = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(column);
-    for (size_t i = 0; i != shapes.size(); ++i) {
-      if (shapes[i].data()) {
-        values[i] = duckdb::string_t::Unsafe(irs::ViewCast<char>(shapes[i]));
-      } else {
-        duckdb::FlatVector::SetNull(column, i, true);
-      }
-    }
-    _shapes.SetChildCardinality(shapes.size());
-    const auto count = _executor.SelectExpression(_shapes, _selected);
-    std::fill_n(matches, shapes.size(), false);
-    for (duckdb::idx_t i = 0; i != count; ++i) {
-      matches[_selected.get_index(i)] = true;
-    }
+  size_t Keep(std::span<irs::doc_id_t> docs) final {
+    return _filter.Narrow(docs.data(), nullptr,
+                          static_cast<uint32_t>(docs.size()));
   }
 
  private:
-  duckdb::ExpressionExecutor _executor;
-  duckdb::DataChunk _shapes;
-  duckdb::SelectionVector _selected;
+  irs::ColFilterSpec _spec;
+  irs::ColFilterStateCache _states;
+  ColFilterVerify _filter;
 };
 
 }  // namespace
@@ -100,28 +80,40 @@ std::string DescribeGeoCheck(const duckdb::Expression& matches) {
 }
 
 GeoPredicateCheck::GeoPredicateCheck(
-  duckdb::ClientContext& context, duckdb::LogicalType stored,
-  std::unique_ptr<duckdb::Expression> matches)
+  duckdb::ClientContext& context, std::unique_ptr<duckdb::Expression> matches,
+  bool matches_null)
   : _context{context},
-    _stored{std::move(stored)},
-    _matches{std::move(matches)} {}
+    _filter{
+      std::make_shared<const duckdb::ExpressionFilter>(std::move(matches))},
+    _matches_null{matches_null} {}
 
-std::unique_ptr<irs::GeoCheck::Worker> GeoPredicateCheck::Start() const {
-  return std::make_unique<PredicateWorker>(_context, _stored, *_matches);
+std::unique_ptr<irs::GeoCheck::Worker> GeoPredicateCheck::Start(
+  const Source& source) const {
+  return std::make_unique<FilteredShapes>(
+    _context, source.segment,
+    irs::ColFilterSpec{
+      .field = source.shapes.Id(),
+      .filter = _filter.get(),
+      .axes = sdb::optimizer::AxesReadBy(Matches()),
+      .row_gather = true,
+      .source = source.doubtful.filter,
+      .doubtful = {&source.doubtful, 1},
+      .folds = source.folds,
+    });
 }
 
 bool GeoPredicateCheck::Equals(const irs::GeoCheck& other) const {
-  return _matches->Equals(
-    *irs::utils::downCast<GeoPredicateCheck>(other)._matches);
+  return Matches().Equals(
+    irs::utils::downCast<GeoPredicateCheck>(other).Matches());
 }
 
 DeferredCheck MakeGeoCheck(const irs::GeoFilter& source, irs::field_id column) {
-  const auto& check =
-    irs::utils::downCast<GeoPredicateCheck>(*source.options().check);
-  return {.source = &source,
-          .column = column,
-          .check = std::make_shared<const duckdb::ExpressionFilter>(
-            check.Matches().Copy())};
+  return {
+    .source = &source,
+    .column = column,
+    .check =
+      irs::utils::downCast<GeoPredicateCheck>(*source.options().check).Filter(),
+  };
 }
 
 }  // namespace sdb::connector

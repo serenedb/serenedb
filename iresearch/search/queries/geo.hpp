@@ -21,108 +21,64 @@
 
 #pragma once
 
-#include <absl/container/inlined_vector.h>
+#include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <array>
 #include <memory>
-#include <optional>
 #include <span>
 #include <utility>
 
 #include "iresearch/formats/column/reader.hpp"
-#include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/search/bitset/doubtful.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/search/match/verified_batch.hpp"
 #include "iresearch/search/queries/builder_impl.hpp"
-#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
 
 class GeoVerifier {
  public:
-  GeoVerifier(const ColumnReader* stored, const SegmentReader& reader,
-              const GeoCheck& check, const DoubtfulDocs& doubtful,
-              doc_id_t docs_count, detail::SegmentFolds* folds)
-    : _worker{check.Start()} {
-    if (stored) {
-      _cursor.emplace(reader, *stored);
+  GeoVerifier(const GeoCheck& check, const SegmentView& segment,
+              const ColumnReader* shapes, const DoubtfulDocs& doubtful,
+              detail::SegmentFolds* folds)
+    : _stored_rows{shapes ? shapes->RowCount() : 0},
+      _matches_null{check.MatchesNull()} {
+    if (_stored_rows != 0) {
+      _stored = check.Start({segment, *shapes, doubtful, folds});
     }
-    if (doubtful.docs) {
-      _doubtful.emplace(doubtful, docs_count, folds);
-    }
-  }
-
-  bool Check(doc_id_t doc) {
-    if (const auto* doubtful = DoubtfulAmong({&doc, 1});
-        doubtful && !IsIn(doubtful, doc)) {
-      return true;
-    }
-    const auto shape = _cursor ? _cursor->FetchDoc(doc) : bytes_view{};
-    bool matches = false;
-    _worker->Check({&shape, 1}, &matches);
-    return matches;
   }
 
   void Check(std::span<const doc_id_t> docs, auto& matched) {
-    SDB_ASSERT(docs.size() <= kBatch);
-    const auto* doubtful = DoubtfulAmong(docs);
-    if (!doubtful) {
-      CheckAll(docs, [&](size_t i, bool matches) { matched[i] = matches; });
-      return;
+    std::array<doc_id_t, detail::kMostVerified> passed;
+    SDB_ASSERT(docs.size() <= passed.size());
+    const auto stored = docs.first(static_cast<size_t>(
+      absl::c_partition_point(docs,
+                              [&](doc_id_t doc) {
+                                return static_cast<uint32_t>(doc) <
+                                       _stored_rows;
+                              }) -
+      docs.begin()));
+    absl::c_copy(stored, passed.begin());
+    const auto kept = stored.empty()
+                        ? 0
+                        : _stored->Keep(std::span{passed}.first(stored.size()));
+    for (size_t i = 0, next = 0; i != stored.size(); ++i) {
+      const bool matches = next != kept && passed[next] == docs[i];
+      matched[i] = matches;
+      next += matches;
     }
-    std::array<doc_id_t, kBatch> asked;
-    std::array<uint8_t, kBatch> places;
-    size_t count = 0;
-    for (size_t i = 0; i != docs.size(); ++i) {
-      asked[count] = docs[i];
-      places[count] = static_cast<uint8_t>(i);
-      count += IsIn(doubtful, docs[i]);
-      matched[i] = true;
+    for (auto i = stored.size(); i != docs.size(); ++i) {
+      matched[i] = _matches_null;
     }
-    CheckAll(std::span{asked}.first(count),
-             [&](size_t i, bool matches) { matched[places[i]] = matches; });
   }
 
  private:
-  static constexpr size_t kBatch = 128;
-
-  static bool IsIn(const uint64_t* words, doc_id_t doc) noexcept {
-    constexpr auto kBits = detail::LazyBitset::kBits;
-    return CheckBit(words[doc / kBits], doc % kBits);
-  }
-
-  const uint64_t* DoubtfulAmong(std::span<const doc_id_t> docs) {
-    return _doubtful && !docs.empty()
-             ? _doubtful->IfWorthListing(docs.front(), docs.back() + 1,
-                                         [&] { return docs.size(); })
-             : nullptr;
-  }
-
-  template<typename Take>
-  void CheckAll(std::span<const doc_id_t> docs, Take&& take) {
-    if (docs.empty()) {
-      return;
-    }
-    _shapes.assign(docs.size(), {});
-    if (_cursor) {
-      _cursor->FetchDocs(docs);
-      for (size_t i = 0; i != docs.size(); ++i) {
-        _shapes[i] = _cursor->Fetched(i);
-      }
-    }
-    std::array<bool, kBatch> matches;
-    _worker->Check(_shapes, matches.data());
-    for (size_t i = 0; i != docs.size(); ++i) {
-      take(i, matches[i]);
-    }
-  }
-
-  std::optional<ColumnReader::BlobPointReader> _cursor;
-  std::unique_ptr<GeoCheck::Worker> _worker;
-  absl::InlinedVector<bytes_view, kBatch> _shapes;
-  std::optional<detail::DoubtfulRows> _doubtful;
+  std::unique_ptr<GeoCheck::Worker> _stored;
+  uint64_t _stored_rows;
+  bool _matches_null;
 };
 
 class GeoQuery : public QueryBuilderImpl<GeoQuery> {
@@ -143,27 +99,22 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery> {
   }
 
   struct Recipe {
-    const ColumnReader* stored = nullptr;
-    const SegmentReader* reader = nullptr;
+    const SegmentView* segment = nullptr;
     const GeoCheck* check = nullptr;
     const DoubtfulDocs* doubtful = nullptr;
     detail::SegmentFolds* folds = nullptr;
-    doc_id_t docs_count = 0;
+    field_id shapes = field_limits::invalid();
 
     GeoVerifier Make() const {
-      return {stored, *reader, *check, *doubtful, docs_count, folds};
+      return {*check, *segment, segment->Column(shapes), *doubtful, folds};
     }
   };
 
   const QueryBuilder& Candidates() const noexcept { return *_candidates; }
 
   Recipe MakeRecipe() const {
-    return {_segment.Column(_store_field_id),
-            &_segment.Base().Reader(),
-            _check.get(),
-            &_doubtful,
-            detail::gFoldReach.folds,
-            static_cast<doc_id_t>(_segment.Docs())};
+    return {&_segment, _check.get(), &_doubtful, detail::gFoldReach.folds,
+            _store_field_id};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}

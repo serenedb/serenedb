@@ -25,8 +25,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/search/filters/geo.hpp"
-#include "iresearch/types/logical_type.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 
 namespace sdb::connector {
 
@@ -34,18 +34,24 @@ std::string DescribeGeoCheck(const duckdb::Expression& matches);
 
 class GeoPredicateCheck final : public irs::GeoCheck {
  public:
-  GeoPredicateCheck(duckdb::ClientContext& context, duckdb::LogicalType stored,
-                    std::unique_ptr<duckdb::Expression> matches);
+  GeoPredicateCheck(duckdb::ClientContext& context,
+                    std::unique_ptr<duckdb::Expression> matches,
+                    bool matches_null);
 
-  std::unique_ptr<Worker> Start() const final;
+  std::unique_ptr<Worker> Start(const Source& source) const final;
+  bool MatchesNull() const final { return _matches_null; }
   bool Equals(const irs::GeoCheck& other) const final;
 
-  const duckdb::Expression& Matches() const noexcept { return *_matches; }
+  const duckdb::Expression& Matches() const noexcept { return *_filter->expr; }
+  const std::shared_ptr<const duckdb::ExpressionFilter>& Filter()
+    const noexcept {
+    return _filter;
+  }
 
  private:
   duckdb::ClientContext& _context;
-  duckdb::LogicalType _stored;
-  std::unique_ptr<duckdb::Expression> _matches;
+  std::shared_ptr<const duckdb::ExpressionFilter> _filter;
+  bool _matches_null;
 };
 
 }  // namespace sdb::connector

@@ -523,7 +523,9 @@ struct ExpectedGeoCheck final : irs::GeoCheck {
   explicit ExpectedGeoCheck(std::string description)
     : description{std::move(description)} {}
 
-  std::unique_ptr<Worker> Start() const final { return nullptr; }
+  std::unique_ptr<Worker> Start(const Source&) const final { return nullptr; }
+
+  bool MatchesNull() const final { return false; }
 
   bool Equals(const irs::GeoCheck& other) const final {
     const auto& actual =

@@ -75,6 +75,7 @@ add_library(
     formats/column/columnstore_test.cpp
     formats/column/file_writer_test.cpp
     formats/column/filter/adaptive_filter_test.cpp
+    formats/column/geometry_reader_test.cpp
     formats/column/reader_test.cpp
     formats/column/run_window_test.cpp
     formats/column/sparse_bitmap_test.cpp

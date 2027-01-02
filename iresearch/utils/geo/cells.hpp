@@ -111,7 +111,7 @@ class StoredCells {
 
   std::span<const uint64_t> Read(const GeometryRow& row);
 
-  bool ReadPoints(const duckdb::Vector& rows, duckdb::idx_t count,
+  bool ReadPoints(const GeometryRows& rows, duckdb::idx_t count,
                   std::vector<uint64_t>& numbers) const;
 
  private:

@@ -274,52 +274,45 @@ bool HasVertices(const WriteRows& rows, uint64_t least) {
          });
 }
 
+class ShapeSample {
+ public:
+  void Add(const duckdb::Vector& shapes, duckdb::idx_t count) {
+    _hashes.clear();
+    geo::HashShapes(shapes, count, _hashes);
+    for (const auto hash : _hashes) {
+      _seen.insert({hash});
+    }
+    _shapes += _hashes.size();
+  }
+
+  bool IsEnough() const noexcept { return _shapes >= kEnoughShapes; }
+
+  bool Repeats() const noexcept {
+    return _seen.size() * codecs::text::Values::kMinRepeat <= _shapes;
+  }
+
+ private:
+  static constexpr uint64_t kEnoughShapes = 8 * STANDARD_VECTOR_SIZE;
+
+  containers::FlatHashSet<containers::HashKey, containers::KeptHash> _seen;
+  std::vector<uint64_t> _hashes;
+  uint64_t _shapes = 0;
+};
+
 bool RepeatsShapes(const WriteRows& rows) {
   constexpr size_t kPasses = 8;
-  constexpr uint64_t kEnoughRows = 8 * STANDARD_VECTOR_SIZE;
-  constexpr auto kMinRepeat = codecs::text::Values::kMinRepeat;
-  const auto one_in =
-    std::bit_ceil(math::DivCeil64(rows.count, STANDARD_VECTOR_SIZE));
-  containers::FlatHashSet<containers::HashKey, containers::KeptHash> sample;
-  sample.reserve(STANDARD_VECTOR_SIZE);
-  duckdb::Vector hashes{duckdb::LogicalType::HASH};
-  uint64_t seen = 0;
-  const auto add = [&](duckdb::hash_t hash) {
-    constexpr int kUnusedByTable = 32;
-    if ((hash >> kUnusedByTable & (one_in - 1)) == 0) {
-      sample.insert({hash});
-    }
-  };
+  ShapeSample sample;
   for (size_t pass = 0; pass != kPasses; ++pass) {
-    for (size_t i = pass; i < rows.chunks.size(); i += kPasses) {
-      const auto& chunk = rows.chunks[i];
-      if (HoldsShapes(chunk)) {
-        duckdb::VectorOperations::Hash(chunk.data, hashes, chunk.count);
-        hashes.Flatten();
-        absl::c_for_each(
-          std::span{duckdb::FlatVector::GetData<duckdb::hash_t>(hashes),
-                    chunk.count},
-          add);
-      } else {
-        for (const auto blob : chunk.data.Values<duckdb::string_t>()) {
-          add(absl::StableHash(blob.IsValid() ? blob.GetValueUnsafe().AsView()
-                                              : std::string_view{}));
-        }
-      }
-      seen += chunk.count;
-      if (sample.size() * one_in * kMinRepeat > rows.count) {
-        return false;
-      }
-    }
-    if (seen >= kEnoughRows && sample.size() * one_in * kMinRepeat <= seen) {
-      return true;
+    for (size_t i = pass; i < rows.chunks.size() && !sample.IsEnough();
+         i += kPasses) {
+      sample.Add(rows.chunks[i].data, rows.chunks[i].count);
     }
   }
-  return true;
+  return sample.Repeats();
 }
 
-std::vector<geo::ShreddedRows> ShredChunks(const WriteRows& rows) {
-  geo::ShapeCensus census;
+std::vector<geo::ShreddedRows> ShredChunks(const WriteRows& rows,
+                                           geo::ShapeCensus& census) {
   for (const auto& c : rows.chunks) {
     if (HoldsShapes(c)) {
       census.Add(geo::ShreddedRows{c.data}, c.count);
@@ -328,14 +321,16 @@ std::vector<geo::ShreddedRows> ShredChunks(const WriteRows& rows) {
     }
   }
   std::vector<geo::ShreddedRows> chunks;
-  if (census.codes == 0 || RepeatsShapes(rows)) {
+  if (census.codes == 0) {
     return chunks;
   }
   const auto layout = census.Layout();
   chunks.reserve(rows.chunks.size());
   for (const auto& c : rows.chunks) {
     if (!HoldsShapes(c)) {
-      chunks.push_back(geo::Shred(c.data, c.count, layout));
+      const auto& shapes =
+        chunks.emplace_back(geo::Shred(c.data, c.count, layout));
+      census.others |= shapes.HasOthers();
       continue;
     }
     geo::ShreddedRows shapes{c.data};
@@ -456,7 +451,7 @@ void ColumnWriter::SealNestedValidity(const WriteRows& rows, bool skip_validity,
 
 void ColumnWriter::SealStruct(
   const duckdb::LogicalType& type, const WriteRows& rows, bool skip_validity,
-  ColumnMeta& meta, ColumnWriteState& state,
+  bool skip_field_validity, ColumnMeta& meta, ColumnWriteState& state,
   std::span<const std::unique_ptr<ListIngest>> ingest) {
   const auto& child_types = duckdb::StructType::GetChildTypes(type);
   SealNestedValidity(rows, skip_validity, child_types.size(), meta, state);
@@ -468,7 +463,7 @@ void ColumnWriter::SealStruct(
         RefChunk(duckdb::StructVector::GetEntries(c.data)[i], c.count));
     }
     SealColumn(child_types[i].second, {field_chunks, rows.count},
-               /*skip_validity=*/false, meta.children[i], state.children[i],
+               skip_field_validity, meta.children[i], state.children[i],
                i < ingest.size() && ingest[i] ? ingest.subspan(i, 1)
                                               : decltype(ingest){});
   }
@@ -624,7 +619,8 @@ void ColumnWriter::SealColumn(
   }
   if (duckdb::StructType::IsStruct(type) ||
       type.id() == duckdb::LogicalTypeId::UNION) {
-    SealStruct(type, rows, skip_validity, meta, state, ingest);
+    SealStruct(type, rows, skip_validity, /*skip_field_validity=*/false, meta,
+               state, ingest);
     return;
   }
   if (type.id() == duckdb::LogicalTypeId::ARRAY) {
@@ -694,16 +690,17 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
   if (rows.count == 0 && !rgs.empty()) {
     return;
   }
-  std::vector<geo::ShreddedRows> shapes;
-  if (HasVertices(
-        rows, LeastToShred<duckdb::GeometryMinimumShreddingSizeSetting>())) {
-    shapes = ShredChunks(rows);
-  }
+  state.shape_form =
+    !HasVertices(rows,
+                 LeastToShred<duckdb::GeometryMinimumShreddingSizeSetting>())
+      ? ShapeForm::Undecided
+    : RepeatsShapes(rows) ? ShapeForm::Blobs
+                          : ShapeForm::Numbers;
   geo::ShapeCensus census;
-  for (size_t i = 0; i != shapes.size(); ++i) {
-    census.Add(shapes[i], rows.chunks[i].count);
-  }
-  if (census.codes == 0) {
+  const auto shapes = state.shape_form == ShapeForm::Numbers
+                        ? ShredChunks(rows, census)
+                        : std::vector<geo::ShreddedRows>{};
+  if (shapes.empty()) {
     const auto blobs = BlobChunks(rows, type);
     SealPlain(type, {blobs, rows.count}, skip_validity,
               PlainRows(meta, rows.count), state);
@@ -732,11 +729,18 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
     }
     return WriteRows{chunks, rows.count};
   };
-  const auto shape_type = shapes.front().shapes.GetType();
+  const auto& shape_type = shapes.front().shapes.GetType();
+  const bool skip_nulls = skip_validity && !census.others;
+  auto& own_state = NextState(state.children[0], last_shapes, shape_type);
   rg.shredded = std::make_unique<ColumnMeta>();
-  SealColumn(shape_type, part(&geo::ShreddedRows::shapes),
-             skip_validity && !census.others, *rg.shredded,
-             NextState(state.children[0], last_shapes, shape_type));
+  if (duckdb::StructType::IsStruct(shape_type)) {
+    Claim(*rg.shredded, shape_type);
+    SealStruct(shape_type, part(&geo::ShreddedRows::shapes), skip_nulls,
+               /*skip_field_validity=*/true, *rg.shredded, own_state, {});
+  } else {
+    SealColumn(shape_type, part(&geo::ShreddedRows::shapes), skip_nulls,
+               *rg.shredded, own_state);
+  }
   const auto kind = static_cast<uint8_t>(std::countr_zero(census.codes));
   if (census.Uniform() && geo::IsLayoutOf(geo::LayoutOf(shape_type), kind)) {
     rg.kind = kind;
@@ -980,6 +984,34 @@ void ColumnWriter::AppendStruct(const duckdb::Vector& vec,
         });
 }
 
+void ColumnWriter::AppendShapes(const duckdb::Vector& vec,
+                                duckdb::idx_t count) {
+  const geo::ShapeBatch batch{vec, count};
+  _staged_vertices += batch.Vertices();
+  auto& form = _state.shape_form;
+  if (form == ShapeForm::Undecided &&
+      std::max(_staged_rows + count, _staged_vertices) >=
+        LeastToShred<duckdb::GeometryMinimumShreddingSizeSetting>()) {
+    ShapeSample sample;
+    for (const auto& chunk : Staged()) {
+      sample.Add(chunk.data, chunk.count);
+    }
+    sample.Add(vec, count);
+    form = sample.Repeats() ? ShapeForm::Blobs : ShapeForm::Numbers;
+  }
+  if (form != ShapeForm::Numbers &&
+      vec.GetVectorType() != duckdb::VectorType::SHREDDED_VECTOR) {
+    AppendValues(vec, count);
+    return;
+  }
+  _staged_layout = geo::WidestLayout(_staged_layout, batch.Layout());
+  Stage(geo::ShreddedType(_type, _staged_layout.lists,
+                          duckdb::GeometryAxes::Of(_staged_layout.vertex)),
+        count, [&](WriteChunk& back, duckdb::idx_t off, duckdb::idx_t take) {
+          batch.AppendTo(back.data, back.count, off, take);
+        });
+}
+
 void ColumnWriter::Append(const duckdb::Vector& vec, duckdb::idx_t count) {
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
   if (IngestsList()) {
@@ -990,19 +1022,24 @@ void ColumnWriter::Append(const duckdb::Vector& vec, duckdb::idx_t count) {
     AppendStruct(vec, count);
     return;
   }
-  const bool shapes =
-    vec.GetVectorType() == duckdb::VectorType::SHREDDED_VECTOR &&
-    duckdb::GeoType::IsGeo(_type) && !_deferred &&
-    _options.distinct == DistinctStats::None;
-  const auto& rows = shapes ? duckdb::ShreddedVector::GetData(vec) : vec;
-  Stage(shapes ? rows.GetType() : _staged_type, count,
+  if (duckdb::GeoType::IsGeo(_type) && !_deferred &&
+      _options.distinct == DistinctStats::None) {
+    AppendShapes(vec, count);
+  } else {
+    AppendValues(vec, count);
+  }
+}
+
+void ColumnWriter::AppendValues(const duckdb::Vector& vec,
+                                duckdb::idx_t count) {
+  Stage(_staged_type, count,
         [&](WriteChunk& back, duckdb::idx_t off, duckdb::idx_t take) {
           if (_deferred) {
-            duckdb::VectorOperations::Copy(rows, back.data, off + take,
+            duckdb::VectorOperations::Copy(vec, back.data, off + take,
                                            /*source_offset=*/off,
                                            /*target_offset=*/back.count);
           } else {
-            duckdb::ImmutableStrings::Copy(rows, back.data, off + take,
+            duckdb::ImmutableStrings::Copy(vec, back.data, off + take,
                                            /*source_offset=*/off,
                                            /*target_offset=*/back.count);
           }
@@ -1484,6 +1521,8 @@ void ColumnWriter::SealRowGroup() {
   _staged_chunks = 0;
   _staged_rows = 0;
   _full_chunk_bytes = 0;
+  _staged_vertices = 0;
+  _staged_layout = {};
   OpenRowGroup();
 }
 

@@ -239,7 +239,7 @@ void ScanLocalState::LeaveOutCertain(const ScanGlobalState& g, uint32_t seg) {
   }
   const auto& doubtful = g.segments[seg].doubtful;
   const auto are_certain = [&](irs::ColFilterSpec& spec) {
-    spec.doubtful = &doubtful;
+    spec.doubtful = doubtful;
     return spec.source &&
            absl::c_any_of(doubtful, [&](const irs::DoubtfulDocs& rows) {
              return rows.filter == spec.source && rows.docs &&
@@ -270,7 +270,7 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
   l.column_specs.assign(l.dual_cls.active.begin(), l.dual_cls.active.end());
   l.column_specs.append_range(l.seg_cls.active);
   for (auto& spec : l.column_specs) {
-    spec.doubtful = nullptr;
+    spec.doubtful = {};
   }
   l.column_verify.Begin(seg, l.column_specs, *g.client_context,
                         l.filter_states);

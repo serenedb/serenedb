@@ -66,10 +66,10 @@ struct RelateState final : FunctionLocalState {
 
 class ConstantShape {
  public:
-  ConstantShape(const Vector& shapes, ShapeArgument<RelateShape>& argument) {
+  ConstantShape(const irs::geo::GeometryRows& rows,
+                ShapeArgument<RelateShape>& argument) {
     using enum GeometryType;
-    SDB_ASSERT(!ConstantVector::IsNull(shapes));
-    const irs::geo::GeometryRows rows{shapes};
+    SDB_ASSERT(rows.IsConstant() && rows.IsValid(0));
     const GeometryRow row{rows, 0};
     const auto type = row.Shape().type;
     _is_area = type == POLYGON || type == MULTIPOLYGON;
@@ -90,23 +90,22 @@ class ConstantShape {
 };
 
 template<typename Holds>
-bool HoldPerPoint(Relation relation, const Vector& shapes,
-                  ShapeArgument<RelateShape>& shape, const Vector& points,
-                  idx_t count, Vector& result, Holds&& holds) {
+bool HoldPerPoint(Relation relation, const irs::geo::GeometryRows& rows,
+                  ShapeArgument<RelateShape>& shape,
+                  const irs::geo::GeometryRows& points, idx_t count,
+                  Vector& result, Holds&& holds) {
   const irs::geo::PointPlaces places{relation};
-  if (!places.Decide() ||
-      points.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+  if (!places.Decide() || points.IsConstant()) {
     return false;
   }
   std::optional<ConstantShape> constant;
-  if (shapes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    constant.emplace(shapes, shape);
+  if (rows.IsConstant()) {
+    constant.emplace(rows, shape);
   }
   const PointColumn column{points, count};
   if (!column.IsReadable()) {
     return false;
   }
-  const irs::geo::GeometryRows rows{shapes};
   const auto locate = [&](idx_t row) -> std::optional<Location> {
     const auto point = column.At(row);
     if (constant) {
@@ -137,17 +136,16 @@ bool HoldPerPoint(Relation relation, const Vector& shapes,
 template<Relation R>
 void Hold(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& own = BeginChunk<RelateState>(args, state);
-  const auto& left = args.data[0];
-  const auto& right = args.data[1];
   const auto count = args.size();
-  const irs::geo::GeometryRows left_rows{left};
-  const irs::geo::GeometryRows right_rows{right};
+  const irs::geo::GeometryRows left_rows{args.data[0]};
+  const irs::geo::GeometryRows right_rows{args.data[1]};
   const auto holds = [&](idx_t row) {
     return own.relate.Holds(R, own.left.Of({left_rows, row}),
                             own.right.Of({right_rows, row}));
   };
-  if (HoldPerPoint(R, left, own.left, right, count, result, holds) ||
-      HoldPerPoint(Mirrored(R), right, own.right, left, count, result, holds)) {
+  if (HoldPerPoint(R, left_rows, own.left, right_rows, count, result, holds) ||
+      HoldPerPoint(Mirrored(R), right_rows, own.right, left_rows, count, result,
+                   holds)) {
     return;
   }
   Evaluate<bool, GeometryRow, GeometryRow>(

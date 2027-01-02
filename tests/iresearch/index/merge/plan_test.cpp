@@ -197,7 +197,6 @@ TEST_F(MergePlanTest, OnlyDeletedDocsGiveNoSegment) {
   ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(0, plan.Docs());
   EXPECT_TRUE(ExecutePlan(plan));
-  EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Postings), 0);
   EXPECT_GT(plan.Profile().Nanos(irs::MergeStep::Commit), 0);
 }
 

@@ -34,7 +34,7 @@ namespace irs::geo {
 
 class PointColumn {
  public:
-  PointColumn(const duckdb::Vector& rows, duckdb::idx_t count);
+  PointColumn(const GeometryRows& rows, duckdb::idx_t count);
 
   PointColumn(const PointColumn&) = delete;
   PointColumn& operator=(const PointColumn&) = delete;
@@ -64,10 +64,9 @@ class PointColumn {
     duckdb::ValidityMask validity;
   };
 
-  void ReadConstant();
-  void Decode(duckdb::idx_t count);
+  void ReadConstant(const GeometryRows& rows);
+  void Decode(const GeometryRows& rows, duckdb::idx_t count);
 
-  GeometryRows _rows;
   std::optional<Decoded> _decoded;
   Vertex _constant;
   const double* _xs = nullptr;

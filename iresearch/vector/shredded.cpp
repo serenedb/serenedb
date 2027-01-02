@@ -13,6 +13,10 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <memory>
+#include <string>
+
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -26,8 +30,9 @@
 namespace duckdb {
 namespace {
 
-Vector Unshred(const Vector& data, const LogicalType& type, idx_t count) {
-  Vector result(type, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
+Vector Unshred(const Vector& data, const LogicalType& type, idx_t count,
+               idx_t capacity) {
+  Vector result(type, capacity);
   FlatVector::SetSize(result, count);
   if (type.id() == LogicalTypeId::VARIANT) {
     auto variant = Vector::Ref(data);
@@ -37,6 +42,14 @@ Vector Unshred(const Vector& data, const LogicalType& type, idx_t count) {
     irs::geo::Unshred(irs::geo::ShreddedRows{data}, count, result, 0);
   }
   return result;
+}
+
+std::shared_ptr<VectorBuffer> UnshreddedBuffer(const Vector& data,
+                                               const LogicalType& type,
+                                               idx_t count) {
+  return Unshred(data, type, count,
+                 std::max<idx_t>(count, STANDARD_VECTOR_SIZE))
+    .GetBufferRef();
 }
 
 }  // namespace
@@ -50,7 +63,8 @@ ShreddedVectorBuffer::ShreddedVectorBuffer(Vector& shredded_data_p,
 idx_t ShreddedVectorBuffer::GetAllocationSize() const {
   idx_t size = VectorBuffer::GetAllocationSize();
   size += shredded_data->GetAllocationSize();
-  return size;
+  const absl::MutexLock lock{unshredded_lock};
+  return unshredded ? size + unshredded->GetAllocationSize() : size;
 }
 
 void ShreddedVectorBuffer::VerifyInternal(const LogicalType& type,
@@ -116,7 +130,7 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
   FlatVector::SetSize(shredded_data, count);
   if (GeoType::IsGeo(type)) {
     const irs::geo::ShreddedRows rows{shredded_data};
-    irs::geo::Check(rows, count, irs::geo::LayoutOf(rows.shapes.GetType()));
+    irs::geo::Check(rows, 0, count, irs::geo::LayoutOf(rows.shapes.GetType()));
   }
   return std::make_shared<ShreddedVectorBuffer>(shredded_data, count_t(count));
 }
@@ -124,7 +138,7 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
 Value ShreddedVectorBuffer::GetValue(const LogicalType& type,
                                      idx_t index) const {
   const Vector input(*shredded_data, index, index + 1);
-  return Unshred(input, type, 1).GetValue(0);
+  return Unshred(input, type, 1, 1).GetValue(0);
 }
 
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(
@@ -145,14 +159,14 @@ std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::SliceInternal(
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::FlattenSliceInternal(
   const LogicalType& type, const SelectionVector& sel, idx_t count) const {
   if (sel.IsSet()) {
-    return Unshred(Vector(*shredded_data, sel, count), type, count)
-      .GetBufferRef();
+    return UnshreddedBuffer(Vector(*shredded_data, sel, count), type, count);
   }
   if (count != Size()) {
-    return Unshred(*shredded_data, type, count).GetBufferRef();
+    return UnshreddedBuffer(*shredded_data, type, count);
   }
+  const absl::MutexLock lock{unshredded_lock};
   if (!unshredded) {
-    unshredded = Unshred(*shredded_data, type, count).GetBufferRef();
+    unshredded = UnshreddedBuffer(*shredded_data, type, count);
   }
   return unshredded;
 }

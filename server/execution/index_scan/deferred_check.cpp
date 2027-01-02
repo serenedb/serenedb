@@ -27,6 +27,7 @@
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/state.hpp"
+#include "server/optimizer/read_axes.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -86,6 +87,8 @@ void AddDeferredChecks(ScanGlobalState& state,
     auto& cf = state.col_filters.emplace_back();
     cf.field = check.column;
     cf.filter = check.check.get();
+    cf.axes = optimizer::AxesReadBy(
+      *irs::utils::downCast<duckdb::ExpressionFilter>(*check.check).expr);
     cf.source = check.source;
     cf.row_gather = true;
   }

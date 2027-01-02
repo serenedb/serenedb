@@ -244,9 +244,11 @@ class InRing final : public irs::GeoCheck {
   InRing(std::string shape, double from, double to)
     : _shape{std::move(shape)}, _from{from}, _to{to} {}
 
-  std::unique_ptr<Worker> Start() const final {
-    return std::make_unique<RingWorker>(*this);
+  std::unique_ptr<Worker> Start(const Source& source) const final {
+    return std::make_unique<RingWorker>(*this, source);
   }
+
+  bool MatchesNull() const final { return false; }
 
   bool Equals(const irs::GeoCheck& other) const final {
     const auto* ring = dynamic_cast<const InRing*>(&other);
@@ -257,15 +259,20 @@ class InRing final : public irs::GeoCheck {
  private:
   class RingWorker final : public Worker {
    public:
-    explicit RingWorker(const InRing& ring) : _ring{ring} {
+    RingWorker(const InRing& ring, const Source& source)
+      : _ring{ring}, _shapes{source.segment.Base().Reader(), source.shapes} {
       _center.Read(RowOf(ring._shape));
     }
 
-    void Check(std::span<const irs::bytes_view> shapes, bool* matches) final {
-      for (size_t i = 0; i != shapes.size(); ++i) {
-        matches[i] =
-          !shapes[i].empty() && IsInRing(irs::ViewCast<char>(shapes[i]));
+    size_t Keep(std::span<irs::doc_id_t> docs) final {
+      _shapes.FetchDocs(docs);
+      size_t kept = 0;
+      for (size_t i = 0; i != docs.size(); ++i) {
+        const auto shape = _shapes.Fetched(i);
+        docs[kept] = docs[i];
+        kept += !shape.empty() && IsInRing(irs::ViewCast<char>(shape));
       }
+      return kept;
     }
 
    private:
@@ -279,6 +286,7 @@ class InRing final : public irs::GeoCheck {
     }
 
     const InRing& _ring;
+    irs::ColumnReader::BlobPointReader _shapes;
     irs::geo::GlobeShape _center;
     irs::geo::GlobeShape _found;
     irs::geo::GlobeDistance _distance;

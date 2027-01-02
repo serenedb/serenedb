@@ -28,6 +28,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/search/filters/filter.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -47,6 +48,7 @@ struct NearestSpec {
   irs::geo::CellSearch::ptr cells;
   double unit = 1;
   double cost = 0;
+  duckdb::GeometryAxes axes;
   std::unique_ptr<const duckdb::Expression> distance;
   uint64_t rows = 0;
   bool keeps_ties = false;

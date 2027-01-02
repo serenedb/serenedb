@@ -96,11 +96,13 @@ bool WithPoints(const DataChunk& args, Vector& result, OnColumns&& on_columns) {
     return false;
   }
   const auto count = args.size();
-  const PointColumn left{args.data[0], count};
+  const irs::geo::GeometryRows left_rows{args.data[0]};
+  const PointColumn left{left_rows, count};
   if (!left.IsReadable()) {
     return false;
   }
-  const PointColumn right{args.data[1], count};
+  const irs::geo::GeometryRows right_rows{args.data[1]};
+  const PointColumn right{right_rows, count};
   if (!right.IsReadable()) {
     return false;
   }

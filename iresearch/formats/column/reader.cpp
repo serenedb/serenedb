@@ -59,6 +59,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -1745,84 +1746,94 @@ class ListColumnReader final : public ColumnReader {
                       duckdb::Vector& out, duckdb::idx_t at) const final {
     SDB_ASSERT(_parts.empty());
     const auto& valid = duckdb::FlatVector::Validity(out);
-    auto& [asked, ends_at, elems, begins] = reader.RowsOf(*this);
+    auto& [asked, lists, ranges, ends_at, elems] = reader.RowsOf(*this);
     asked.clear();
+    lists.clear();
     for (size_t i = 0; i != rows.size(); ++i) {
       if (valid.RowIsValid(at + i)) {
         asked.push_back(rows[i]);
+        lists.push_back({.code = 0, .row = static_cast<uint32_t>(at + i)});
       }
     }
     if (asked.empty()) {
       return;
     }
-    const auto codes = reader.FetchNumbers(*this, asked);
-    if (_children[0]->RowCount() >= doc_limits::kMaxDocs ||
-        absl::c_adjacent_find(codes, std::greater_equal<>{}) != codes.end()) {
-      for (size_t i = 0; i != rows.size(); ++i) {
-        if (valid.RowIsValid(at + i)) {
-          FetchValues(reader, static_cast<uint32_t>(rows[i]), 1, out, at + i);
-        }
+    if (_children[0]->RowCount() >= doc_limits::kMaxDocs) {
+      for (size_t i = 0; i != asked.size(); ++i) {
+        FetchValues(reader, static_cast<uint32_t>(asked[i]), 1, out,
+                    lists[i].row);
       }
       return;
     }
-    CheckCodes(codes.back(), 1);
+    const auto codes = reader.FetchNumbers(*this, asked);
+    for (size_t i = 0; i != codes.size(); ++i) {
+      lists[i].code = codes[i];
+    }
+    if (!absl::c_is_sorted(codes)) {
+      ordering::UnstableSort(std::span{lists},
+                             [](const auto& left, const auto& right) {
+                               return left.code < right.code;
+                             });
+    }
+    CheckCodes(lists.back().code, 1);
     const auto follows = [&](size_t i) {
-      return i != 0 && codes[i - 1] + 1 == codes[i];
+      return i != 0 && lists[i - 1].code + 1 == lists[i].code;
+    };
+    const auto repeats = [&](size_t i) {
+      return i != 0 && lists[i - 1].code == lists[i].code;
     };
     ends_at.clear();
-    for (size_t i = 0; i != codes.size(); ++i) {
-      if (codes[i] != 0 && !follows(i)) {
-        ends_at.push_back(static_cast<doc_id_t>(codes[i] - 1));
+    for (size_t i = 0; i != lists.size(); ++i) {
+      if (repeats(i)) {
+        continue;
       }
-      ends_at.push_back(static_cast<doc_id_t>(codes[i]));
+      if (lists[i].code != 0 && !follows(i)) {
+        ends_at.push_back(static_cast<doc_id_t>(lists[i].code - 1));
+      }
+      ends_at.push_back(static_cast<doc_id_t>(lists[i].code));
     }
     const auto ends = reader.FetchNumbers(*_children[1], ends_at);
     const uint64_t base = at != 0 ? duckdb::ListVector::GetListSize(out) : 0;
     auto* const entries =
-      duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(out) + at;
-    begins.clear();
-    size_t list = 0;
+      duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(out);
+    ranges.clear();
     size_t next = 0;
     uint64_t end = 0;
     auto size = base;
-    for (size_t i = 0; i != rows.size(); ++i) {
-      if (!valid.RowIsValid(at + i)) {
-        continue;
+    for (size_t i = 0; i != lists.size(); ++i) {
+      if (!repeats(i)) {
+        if (lists[i].code != 0 && !follows(i)) {
+          end = ends[next++];
+        }
+        const auto begin = std::exchange(end, ends[next++]);
+        const auto count = CountElems({begin, &end}, 1);
+        ranges.push_back({.begin = begin, .count = count});
+        size += count;
       }
-      if (codes[list] != 0 && !follows(list)) {
-        end = ends[next++];
-      }
-      const auto begin = std::exchange(end, ends[next++]);
-      const auto count = CountElems({begin, &end}, 1);
-      entries[i] = {size, count};
-      begins.push_back(static_cast<doc_id_t>(begin));
-      size += count;
-      ++list;
+      const auto count = ranges.back().count;
+      entries[lists[i].row] = {size - count, count};
     }
     duckdb::ListVector::Reserve(out, size);
     auto& values = duckdb::ListVector::GetChildMutable(out);
     elems.clear();
-    const auto fetch_short = [&](uint64_t end) {
+    const auto fetch_short = [&](uint64_t to) {
       if (!elems.empty()) {
-        _children[0]->FetchScattered(reader, elems, values, end - elems.size());
+        _children[0]->FetchScattered(reader, elems, values, to - elems.size());
         elems.clear();
       }
     };
-    list = 0;
-    for (size_t i = 0; i != rows.size(); ++i) {
-      if (!valid.RowIsValid(at + i)) {
-        continue;
+    auto to = base;
+    for (const auto& range : ranges) {
+      if (range.count >= kLongFetch) {
+        fetch_short(to);
+        _children[0]->FetchValues(reader, range.begin, range.count, values, to);
+      } else {
+        for (auto elem = range.begin; elem != range.begin + range.count;
+             ++elem) {
+          elems.push_back(static_cast<doc_id_t>(elem));
+        }
       }
-      const uint64_t begin = static_cast<uint32_t>(begins[list++]);
-      const auto [offset, count] = entries[i];
-      if (count >= kLongFetch) {
-        fetch_short(offset);
-        _children[0]->FetchValues(reader, begin, count, values, offset);
-        continue;
-      }
-      for (auto elem = begin; elem != begin + count; ++elem) {
-        elems.push_back(static_cast<doc_id_t>(elem));
-      }
+      to += range.count;
     }
     fetch_short(size);
     duckdb::ListVector::SetListSize(out, size);
@@ -2621,33 +2632,36 @@ class StructColumnReader final : public ColumnReader {
   void FetchValues(PointReader& reader, uint64_t first, uint64_t count,
                    duckdb::Vector& out, duckdb::idx_t at) const final {
     auto& entries = duckdb::StructVector::GetEntries(out);
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->FetchValues(reader, first, count, entries[fi], at);
-    }
+    ForEachRead(reader.UnreadChildren(), [&](size_t child, size_t entry) {
+      _children[child]->FetchValues(reader, first, count, entries[entry], at);
+    });
   }
 
   void FetchScattered(PointReader& reader, std::span<const doc_id_t> rows,
                       duckdb::Vector& out, duckdb::idx_t at) const final {
     auto& entries = duckdb::StructVector::GetEntries(out);
-    for (size_t fi = 0; fi < _children.size(); ++fi) {
-      _children[fi]->FetchScattered(reader, rows, entries[fi], at);
-    }
+    ForEachRead(reader.UnreadChildren(), [&](size_t child, size_t entry) {
+      _children[child]->FetchScattered(reader, rows, entries[entry], at);
+    });
   }
 
  private:
-  static bool IsRead(const ScanState& s, size_t child) noexcept {
-    return (s.unread_children >> child & 1) == 0;
+  template<typename F>
+  void ForEachRead(uint32_t unread, F&& f) const {
+    size_t entry = 0;
+    for (size_t child = 0; child != _children.size(); ++child) {
+      if (unread == 0 || (unread >> child & 1) == 0) {
+        f(child, entry++);
+      }
+    }
   }
 
   template<typename F>
   void ForEachChild(ScanState& s, F&& f) const {
     SDB_ASSERT(s.child_states.size() == _children.size() + 1);
-    size_t entry = 0;
-    for (size_t fi = 0; fi != _children.size(); ++fi) {
-      if (IsRead(s, fi)) {
-        f(*_children[fi], s.child_states[fi + 1], entry++);
-      }
-    }
+    ForEachRead(s.unread_children, [&](size_t child, size_t entry) {
+      f(*_children[child], s.child_states[child + 1], entry);
+    });
   }
 
   static void MoveTo(const ColumnReader& part, ScanState& s, uint64_t row) {
@@ -2662,13 +2676,12 @@ class StructColumnReader final : public ColumnReader {
         _validity->ColumnReader::GatherCursor(s.child_states[0]) != row) {
       return false;
     }
-    for (size_t fi = 0; fi != _children.size(); ++fi) {
-      if (IsRead(s, fi) &&
-          _children[fi]->GatherCursor(s.child_states[fi + 1]) != row) {
-        return false;
-      }
-    }
-    return true;
+    bool in_step = true;
+    ForEachRead(s.unread_children, [&](size_t child, size_t) {
+      in_step &=
+        _children[child]->GatherCursor(s.child_states[child + 1]) == row;
+    });
+    return in_step;
   }
 };
 

@@ -229,6 +229,7 @@ struct DerivedRows {
 void ApplyRange(const ColumnPatch& patch, const ScanColumn& column,
                 uint64_t first, uint64_t count, duckdb::Vector& out,
                 duckdb::idx_t at) {
+  out.Flatten();
   if (column.Derived()) {
     DerivedRows derived{.column = column, .out = out};
     patch.ForEach(first, first + count,
@@ -831,6 +832,7 @@ void PatchedColumnReader::ApplySelected(const ScanColumn& column,
                                         const duckdb::SelectionVector& sel,
                                         duckdb::idx_t hits, duckdb::Vector& out,
                                         duckdb::idx_t at) const {
+  out.Flatten();
   DerivedRows derived{.column = column, .out = out};
   duckdb::idx_t i = 0;
   ForEachRun(*_patch, anchor + sel.get_index(0),

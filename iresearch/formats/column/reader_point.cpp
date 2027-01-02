@@ -130,11 +130,9 @@ ColumnReader::PointReader::Part& ColumnReader::PointReader::PartOf(
   return *part;
 }
 
-void ColumnReader::PointReader::FetchPart(const ColumnReader& part,
-                                          uint64_t first, uint64_t count,
-                                          duckdb::Vector& out,
-                                          duckdb::idx_t at) {
-  auto& blocks = PartOf(part).blocks;
+void ColumnReader::PointReader::FetchRange(Blocks& blocks, uint64_t first,
+                                           uint64_t count, duckdb::Vector& out,
+                                           duckdb::idx_t at) {
   while (count != 0) {
     auto& block = Block(blocks, first);
     const auto rows = std::min<uint64_t>(
@@ -151,23 +149,27 @@ void ColumnReader::PointReader::FetchPart(const ColumnReader& part,
 
 std::span<uint64_t> ColumnReader::PointReader::FetchNumbers(
   const ColumnReader& part, uint64_t first, uint64_t count) {
+  auto& own = PartOf(part);
   auto& numbers =
-    ResetScratch(PartOf(part).numbers, duckdb::LogicalType::UBIGINT, count);
-  FetchPart(part, first, count, numbers, 0);
+    ResetScratch(own.numbers, duckdb::LogicalType::UBIGINT, count);
+  FetchRange(own.blocks, first, count, numbers, 0);
   return {duckdb::FlatVector::GetDataMutable<uint64_t>(numbers), count};
 }
 
 std::span<uint64_t> ColumnReader::PointReader::FetchNumbers(
   const ColumnReader& part, std::span<const doc_id_t> rows) {
-  auto& numbers = ResetScratch(PartOf(part).numbers,
-                               duckdb::LogicalType::UBIGINT, rows.size());
-  FetchPart(part, rows, numbers, 0);
+  auto& own = PartOf(part);
+  auto& numbers =
+    ResetScratch(own.numbers, duckdb::LogicalType::UBIGINT, rows.size());
+  FetchBlocks(own.blocks, rows, numbers, 0);
   return {duckdb::FlatVector::GetDataMutable<uint64_t>(numbers), rows.size()};
 }
 
-duckdb::Vector& ColumnReader::PointReader::Values(const ColumnReader& part) {
-  return ResetScratch(PartOf(part).values, part.Type());
+duckdb::Vector& ColumnReader::PointReader::Values(
+  const ColumnReader& part, const duckdb::LogicalType& type) {
+  return ResetScratch(PartOf(part).values, type);
 }
+
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,
                                             duckdb::idx_t out_offset) {
   auto& valid = duckdb::FlatVector::ValidityMutable(out);
@@ -191,6 +193,7 @@ void ColumnReader::FetchPoints(PointReader& reader,
                                duckdb::Vector& out,
                                duckdb::idx_t out_offset) const {
   SDB_ASSERT(out_offset + docs.size() <= STANDARD_VECTOR_SIZE);
+  out.Flatten();
   const bool strings =
     out.GetType().InternalType() == duckdb::PhysicalType::VARCHAR;
   for (size_t i = 0; i < docs.size(); ++i) {

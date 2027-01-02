@@ -21,9 +21,13 @@
 #pragma once
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 
 namespace irs::geo {
+
+void AddShapes(const duckdb::LogicalType& type, const ShreddedRows& rows,
+               duckdb::idx_t count, duckdb::GeometryStatsData& stats);
 
 duckdb::BaseStatistics StatisticsOf(const duckdb::LogicalType& type,
                                     const ShreddedRows& rows,

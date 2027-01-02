@@ -79,17 +79,33 @@ class GeometryColumnReader final : public RowGroupColumnReader {
                    duckdb::idx_t span, duckdb::Vector& out) const final;
 
  private:
-  using ReadPart = absl::FunctionRef<void(const ColumnReader&, ScanState&,
+  struct Shapes {
+    duckdb::GeometryLayout layout;
+    bool nan_points = false;
+  };
+
+  using ScanPart = absl::FunctionRef<void(const ColumnReader&, ScanState&,
                                           duckdb::Vector&, duckdb::idx_t)>;
+  using ReadPart = absl::FunctionRef<void(const ColumnReader&, duckdb::Vector&,
+                                          duckdb::idx_t)>;
+  using EmptyVector = absl::FunctionRef<duckdb::Vector&(
+    const ColumnReader&, const duckdb::LogicalType&)>;
 
-  geo::ShreddedRows Rows(size_t rg, duckdb::idx_t rows,
-                         const duckdb::Vector& shapes,
-                         const duckdb::Vector* kinds,
-                         const duckdb::Vector* others) const;
+  duckdb::GeometryAxes AxesToRead(size_t rg,
+                                  const ScanColumn& column) const noexcept;
 
-  void ReadRows(ScanState& s, size_t rg, duckdb::idx_t first,
+  uint32_t UnreadAxes(size_t rg, duckdb::GeometryAxes axes) const noexcept;
+
+  bool AppendShapes(size_t rg, duckdb::GeometryAxes axes, duckdb::idx_t rows,
+                    duckdb::Vector& out, duckdb::idx_t at, ReadPart read) const;
+
+  void AddRows(size_t rg, duckdb::GeometryAxes axes, duckdb::idx_t rows,
+               duckdb::Vector& out, duckdb::idx_t at, bool as_numbers,
+               EmptyVector empty, ReadPart read) const;
+
+  void ScanRows(ScanState& s, size_t rg, duckdb::idx_t first,
                 duckdb::idx_t span, duckdb::idx_t rows, duckdb::Vector& out,
-                duckdb::idx_t at, bool whole, ReadPart read) const;
+                duckdb::idx_t at, bool whole, ScanPart scan) const;
 
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                duckdb::idx_t run, duckdb::Vector& result, duckdb::idx_t out_off,
@@ -97,7 +113,7 @@ class GeometryColumnReader final : public RowGroupColumnReader {
 
   void FetchShapes(PointReader& reader, const BlockWindow& rg,
                    std::span<const doc_id_t> docs, duckdb::Vector& out,
-                   duckdb::idx_t at) const;
+                   duckdb::idx_t at, bool as_numbers) const;
 
   void MoveCursor(ScanState& s, size_t rg) const;
 
@@ -105,8 +121,7 @@ class GeometryColumnReader final : public RowGroupColumnReader {
                      RowGroupScan& scan) const final;
 
   std::span<const RowGroupMeta> _metas;
-  std::vector<duckdb::LogicalType> _shredded_types;
-  std::vector<bool> _nan_points;
+  std::vector<Shapes> _shapes;
   std::vector<uint64_t> _zone_offsets;
   std::vector<const duckdb::BaseStatistics*> _zone_stats;
   uint64_t _corners = 0;

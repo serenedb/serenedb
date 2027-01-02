@@ -38,6 +38,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/merge/memory.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
 #include "iresearch/utils/basic_types.hpp"
@@ -76,8 +77,15 @@ struct ColumnWriterOptions {
   bool operator==(const ColumnWriterOptions&) const = default;
 };
 
+enum class ShapeForm : uint8_t {
+  Undecided,
+  Blobs,
+  Numbers,
+};
+
 struct ColumnWriteState {
   codecs::ColumnTuning tuning;
+  ShapeForm shape_form = ShapeForm::Undecided;
   uint64_t list_running = 0;
   uint64_t list_distinct = 0;
   std::vector<ColumnWriteState> children;
@@ -210,6 +218,8 @@ class ColumnWriter final {
  private:
   template<typename Fill>
   void Stage(const duckdb::LogicalType& type, uint64_t count, Fill&& fill);
+  void AppendValues(const duckdb::Vector& vec, duckdb::idx_t count);
+  void AppendShapes(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendList(const duckdb::Vector& vec, duckdb::idx_t count);
   void AppendStruct(const duckdb::Vector& vec, duckdb::idx_t count);
   WriteChunk& OpenChunk(const duckdb::LogicalType& type);
@@ -265,7 +275,8 @@ class ColumnWriter final {
                           ColumnWriteState& state);
 
   void SealStruct(const duckdb::LogicalType& type, const WriteRows& rows,
-                  bool skip_validity, ColumnMeta& meta, ColumnWriteState& state,
+                  bool skip_validity, bool skip_field_validity,
+                  ColumnMeta& meta, ColumnWriteState& state,
                   std::span<const std::unique_ptr<ListIngest>> ingest);
 
   void SealArray(const duckdb::LogicalType& type, const WriteRows& rows,
@@ -313,6 +324,8 @@ class ColumnWriter final {
   duckdb::idx_t _staged_chunks = 0;
   uint64_t _staged_rows = 0;
   uint64_t _full_chunk_bytes = 0;
+  uint64_t _staged_vertices = 0;
+  duckdb::GeometryLayout _staged_layout;
   uint64_t _row_start = 0;
   uint64_t _rg_rows = 0;
   const ReadContext* _shared_source = nullptr;

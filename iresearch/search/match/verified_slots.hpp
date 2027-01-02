@@ -21,10 +21,10 @@
 #pragma once
 
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/search/match/verified_batch.hpp"
-#include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::detail {
@@ -44,13 +44,13 @@ class VerifiedSlots {
 
   doc_id_t Next(doc_id_t) { return _batch.Next(_approx, _verifier); }
 
-  doc_id_t Probe(doc_id_t target) { return _approx.Probe(target); }
+  doc_id_t Probe(doc_id_t target) { return _batch.Probe(_approx, target); }
 
   bool Match(doc_id_t doc) {
     if constexpr (Lead) {
       return _batch.Match(doc);
     } else {
-      return _verifier.Check(doc);
+      return _batch.Match(_approx, _verifier, doc);
     }
   }
 
@@ -59,7 +59,8 @@ class VerifiedSlots {
 
   Approx _approx;
   Verifier _verifier;
-  [[no_unique_address]] utils::Need<Lead, VerifiedBatch<Verifier>> _batch;
+  std::conditional_t<Lead, VerifiedBatch<Verifier>, ProbedBatch<Verifier>>
+    _batch;
 };
 
 }  // namespace irs::detail

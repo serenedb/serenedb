@@ -38,8 +38,7 @@ struct RowGroupScan {
   std::unique_ptr<ColumnReader::ScanState> nulls;
   std::unique_ptr<ColumnReader::ScanState> leaf;
   const ColumnReader* leaf_reader = nullptr;
-  duckdb::LogicalType shape_type;
-  duckdb::LogicalType shredded_type;
+  duckdb::GeometryAxes axes;
 };
 
 struct RowGroupScanState {

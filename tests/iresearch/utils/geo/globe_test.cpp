@@ -393,22 +393,38 @@ TEST(GeographyTests, ZonesCoverTheirRows) {
   constexpr double kWidestBulge = 0.0013;
   const auto type = duckdb::LogicalType::GEOGRAPHY();
   Globe globe{5};
-  for (int i = 0; i != 3000; ++i) {
+  for (int i = 0; i != 6000; ++i) {
     const auto shape = std::array{GeometryType::POINT, GeometryType::LINESTRING,
                                   GeometryType::POLYGON}[globe.Pick(3)];
     const auto center = globe.Anywhere();
     const auto spread = globe.Size();
     const auto size = globe.Size() / 50;
+    const bool is_scattered = globe.Pick(2) == 0;
+    const bool has_large = globe.Pick(4) == 0;
+    const bool has_empty = globe.Pick(4) == 0;
     std::vector<std::string> rows;
+    std::vector<std::string_view> filled;
+    rows.reserve(kRows);
     for (size_t row = 0; row != kRows; ++row) {
-      Line line{globe.Near(center, spread)};
+      if (has_empty && globe.Pick(16) == 0) {
+        constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
+        rows.push_back(shape == GeometryType::POINT
+                         ? Wkb(shape, Line{{kNan, kNan}})
+                         : Wkb(shape, std::span<const Line>{}));
+        if (shape == GeometryType::LINESTRING) {
+          Append(rows.back(), uint32_t{0});
+        }
+        continue;
+      }
+      Line line{globe.Near(is_scattered ? globe.Anywhere() : center, spread)};
+      const auto reach = has_large && globe.Pick(8) == 0 ? globe.Size() : size;
       while (shape != GeometryType::POINT && line.size() != 5) {
-        line.push_back(globe.Near(line.front(), size));
+        line.push_back(globe.Near(line.front(), reach));
       }
       if (shape == GeometryType::POLYGON) {
         line.back() = line.front();
       }
-      rows.push_back(Wkb(shape, line));
+      filled.push_back(rows.emplace_back(Wkb(shape, line)));
     }
     const auto blobs = Blobs(type, rows);
     irs::geo::ShapeCensus census;
@@ -417,8 +433,16 @@ TEST(GeographyTests, ZonesCoverTheirRows) {
       type, irs::geo::Shred(blobs, kRows, census.Layout()), kRows);
     const auto& zone = duckdb::GeometryStats::GetExtent(stats);
     SCOPED_TRACE(Show(zone));
-    auto exact = GeometryExtent::Empty();
+    auto one_by_one = duckdb::GeometryStats::CreateEmpty(type);
     for (const auto& row : rows) {
+      duckdb::GeometryStats::Update(one_by_one, duckdb::string_t{row});
+    }
+    ASSERT_EQ(duckdb::GeometryStats::GetFlags(one_by_one).flags,
+              duckdb::GeometryStats::GetFlags(stats).flags);
+    ASSERT_EQ(duckdb::GeometryStats::GetTypes(one_by_one).ToString(true),
+              duckdb::GeometryStats::GetTypes(stats).ToString(true));
+    auto exact = GeometryExtent::Empty();
+    for (const auto row : filled) {
       const auto box = BoxOf(row);
       ASSERT_TRUE(CoversBox(zone, box)) << Show(box);
       exact.Merge(box, GeometryModel::SPHERE);

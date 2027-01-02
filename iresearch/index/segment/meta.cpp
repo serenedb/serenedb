@@ -109,11 +109,11 @@ void CheckColumnRanges(const ColumnMeta& meta, uint64_t data_size) {
       ThrowCorruptedMeta(".col reader: a row group of column id ", meta.id,
                          " has no data");
     }
-    if (rg.unshredded) {
-      CheckColumnRanges(*rg.unshredded, data_size);
-    }
-    if (rg.shredded) {
-      CheckColumnRanges(*rg.shredded, data_size);
+    for (const auto* part :
+         {rg.unshredded.get(), rg.shredded.get(), rg.kinds.get()}) {
+      if (part) {
+        CheckColumnRanges(*part, data_size);
+      }
     }
   }
 }

@@ -31,8 +31,10 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/formats/term_reader.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/geo/cells.hpp"
@@ -45,11 +47,19 @@ class GeoCheck {
   class Worker {
    public:
     virtual ~Worker() = default;
-    virtual void Check(std::span<const bytes_view> shapes, bool* matches) = 0;
+    virtual size_t Keep(std::span<doc_id_t> docs) = 0;
+  };
+
+  struct Source {
+    const SegmentView& segment;
+    const ColumnReader& shapes;
+    const DoubtfulDocs& doubtful;
+    detail::SegmentFolds* folds;
   };
 
   virtual ~GeoCheck() = default;
-  virtual std::unique_ptr<Worker> Start() const = 0;
+  virtual std::unique_ptr<Worker> Start(const Source& source) const = 0;
+  virtual bool MatchesNull() const = 0;
   virtual bool Equals(const GeoCheck& other) const = 0;
 };
 

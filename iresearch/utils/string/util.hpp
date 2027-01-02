@@ -82,10 +82,10 @@ class StringUtil {
   //! e.g. "(a >= 1)" -> "a >= 1".
   static std::string StripOuterParens(std::string text);
 
-  static std::string TryParseFormattedBytes(const std::string& arg,
+  static std::string TryParseFormattedBytes(std::string_view arg,
                                             idx_t& result);
 
-  static idx_t ParseFormattedBytes(const std::string& arg);
+  static idx_t ParseFormattedBytes(std::string_view arg);
 
   //! Convert a string to Title Case
   static std::string Title(std::string_view str);

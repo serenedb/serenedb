@@ -30,6 +30,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/session.hpp"
@@ -196,6 +197,31 @@ class Dependencies final {
   static constexpr duckdb::idx_t kReferencedAt = 3;
   static constexpr duckdb::idx_t kTypeAt = 6;
 
+  struct SideColumns {
+    const int64_t* classes;
+    const int64_t* objects;
+    const int32_t* attributes;
+
+    Side At(const catalog::CatalogView& view, duckdb::idx_t row) const {
+      const auto oid = static_cast<Oid>(objects[row]);
+      return {
+        .object = classes[row] == kPgAttrdefTable
+                    ? view.HoldingColumn(oid).get()
+                    : view.Holding(oid).get(),
+        .part = oid,
+        .attnum = attributes[row],
+      };
+    }
+  };
+
+  SideColumns Columns(duckdb::idx_t first) const {
+    return {
+      duckdb::FlatVector::GetData<int64_t>(_chunk.data[first]),
+      duckdb::FlatVector::GetData<int64_t>(_chunk.data[first + 1]),
+      duckdb::FlatVector::GetData<int32_t>(_chunk.data[first + 2]),
+    };
+  }
+
   bool Read(duckdb::ClientContext& context) {
     _row = 0;
     while (true) {
@@ -212,6 +238,10 @@ class Dependencies final {
       };
       _scan.function.function(context, input, _chunk);
       if (_chunk.size() != 0) {
+        _dependent = Columns(kDependentAt);
+        _referenced = Columns(kReferencedAt);
+        _types =
+          duckdb::FlatVector::GetData<duckdb::string_t>(_chunk.data[kTypeAt]);
         return true;
       }
       _state.reset();
@@ -239,30 +269,14 @@ class Dependencies final {
     }
   }
 
-  Side SideAt(duckdb::idx_t first, duckdb::idx_t row) {
-    const auto number = [&](duckdb::idx_t column) {
-      return duckdb::FlatVector::GetData<int64_t>(
-        _chunk.data[first + column])[row];
-    };
-    const auto oid = static_cast<Oid>(number(1));
-    return {
-      .object = number(0) == kPgAttrdefTable
-                  ? _listed.view->HoldingColumn(oid).get()
-                  : _listed.view->Holding(oid).get(),
-      .part = oid,
-      .attnum =
-        duckdb::FlatVector::GetData<int32_t>(_chunk.data[first + 2])[row],
-    };
-  }
-
   bool Load(duckdb::idx_t row) {
-    _listed.dependent = SideAt(kDependentAt, row);
-    _listed.referenced = SideAt(kReferencedAt, row);
-    _listed.type =
-      duckdb::FlatVector::GetData<duckdb::string_t>(_chunk.data[kTypeAt])[row]
-        .AsView()
-        .front();
-    return _listed.dependent.object != _listed.referenced.object;
+    _listed.dependent = _dependent.At(*_listed.view, row);
+    _listed.referenced = _referenced.At(*_listed.view, row);
+    if (_listed.dependent.object == _listed.referenced.object) {
+      return false;
+    }
+    _listed.type = _types[row].AsView().front();
+    return true;
   }
 
   Session _session;
@@ -273,6 +287,9 @@ class Dependencies final {
   connector::RelationScan _scan;
   std::unique_ptr<duckdb::GlobalTableFunctionState> _state;
   duckdb::DataChunk _chunk;
+  SideColumns _dependent{};
+  SideColumns _referenced{};
+  const duckdb::string_t* _types = nullptr;
   duckdb::idx_t _row = 0;
   ListedDependency _listed;
 };

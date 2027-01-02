@@ -11,7 +11,11 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
+#include <limits>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -32,25 +36,26 @@ namespace duckdb {
 
 static void ListZipFunction(DataChunk& args, ExpressionState& state,
                             Vector& result) {
-  idx_t count = args.size();
+  const auto count = args.size();
   std::vector<std::optional<VectorIterator<list_entry_t>>> input_lists;
+  input_lists.reserve(args.ColumnCount());
   std::optional<VectorIterator<bool>> truncate_flag;
   for (idx_t i = 0; i < args.ColumnCount(); i++) {
     if (i + 1 == args.ColumnCount() &&
         args.data[i].GetType().id() == LogicalTypeId::BOOLEAN) {
       truncate_flag = args.data[i].Values<bool>();
-    } else if (args.data[i].GetType().id() == LogicalTypeId::LIST) {
+    } else if (args.data[i].GetType().id() == LogicalTypeId::LIST &&
+               ListVector::GetListSize(args.data[i]) != 0) {
       input_lists.emplace_back(args.data[i].Values<list_entry_t>());
     } else {
-      // SQLNULL -- no list iterator possible; treated as always-null input
       input_lists.emplace_back(std::nullopt);
     }
   }
-  idx_t args_size = input_lists.size();
+  const auto args_size = input_lists.size();
 
-  // Handling output row for each input row
+  FlatVector::SetSize(result, count);
+  auto* entries = FlatVector::GetDataMutable<list_entry_t>(result);
   idx_t result_size = 0;
-  std::vector<idx_t> lengths;
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
     bool truncate_to_shortest = false;
     if (truncate_flag) {
@@ -61,24 +66,20 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
       }
     }
 
-    // Calculation of the outgoing list size
     idx_t len = truncate_to_shortest ? std::numeric_limits<idx_t>::max() : 0;
-    for (idx_t i = 0; i < args_size; i++) {
+    for (const auto& input : input_lists) {
       idx_t curr_size = 0;
-      if (input_lists[i] && ListVector::GetListSize(args.data[i]) > 0) {
-        auto list_entry = (*input_lists[i])[row_idx];
+      if (input) {
+        const auto list_entry = (*input)[row_idx];
         if (list_entry.IsValid()) {
           curr_size = list_entry.GetValue().length;
         }
       }
 
-      if (truncate_to_shortest) {
-        len = len > curr_size ? curr_size : len;
-      } else {
-        len = len < curr_size ? curr_size : len;
-      }
+      len = truncate_to_shortest ? std::min(len, curr_size)
+                                 : std::max(len, curr_size);
     }
-    lengths.push_back(len);
+    entries[row_idx] = {result_size, len};
     result_size += len;
   }
 
@@ -88,15 +89,15 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
   auto& struct_entries = StructVector::GetEntries(result_struct);
   std::vector<SelectionVector> selections;
   std::vector<ValidityMask> masks;
+  selections.reserve(args_size);
+  masks.reserve(args_size);
   for (idx_t i = 0; i < args_size; i++) {
     selections.emplace_back(result_size);
     masks.emplace_back(result_size);
   }
 
-  idx_t offset = 0;
-  auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-    idx_t len = lengths[row_idx];
+    const auto [offset, len] = entries[row_idx];
     for (idx_t i = 0; i < args_size; i++) {
       idx_t curr_off = 0;
       idx_t curr_len = 0;
@@ -123,15 +124,9 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
         }
       }
     }
-    list_entry_t entry;
-    entry.length = len;
-    entry.offset = offset;
-    result_data.WriteValue(entry);
-    offset += len;
   }
   for (idx_t child_idx = 0; child_idx < args_size; child_idx++) {
-    if (args.data[child_idx].GetType() == LogicalType::SQLNULL ||
-        ListVector::GetListSize(args.data[child_idx]) == 0) {
+    if (!input_lists[child_idx]) {
       struct_entries[child_idx].SetVectorType(VectorType::CONSTANT_VECTOR);
       ConstantVector::SetNull(struct_entries[child_idx], true);
     } else {

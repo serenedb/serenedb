@@ -73,8 +73,7 @@ struct LocalUngroupedAggregateState {
 
   //! The local aggregate state
   std::unique_ptr<UngroupedAggregateState> state;
-  //! Reusable flat state-pointer vector for generic update callbacks
-  Vector repeated_state_vector;
+  Vector state_pointer{LogicalType::POINTER, 1};
 
  public:
   void Sink(DataChunk& payload_chunk, idx_t payload_idx, idx_t aggr_idx,

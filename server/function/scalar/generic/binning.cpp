@@ -11,6 +11,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "iresearch/types/date.hpp"
@@ -121,12 +122,13 @@ T MakeNumberNice(T input, T step, NiceRounding rounding) {
 struct EquiWidthBinsInteger {
   static constexpr LogicalTypeId LOGICAL_TYPE = LogicalTypeId::BIGINT;
 
-  static std::vector<PrimitiveType<int64_t>> Operation(const Expression& expr,
-                                                       int64_t input_min,
-                                                       int64_t input_max,
-                                                       idx_t bin_count,
-                                                       bool nice_rounding) {
-    std::vector<PrimitiveType<int64_t>> result;
+  template<typename T = int64_t>
+  static std::vector<PrimitiveType<T>> Operation(const Expression& expr,
+                                                 int64_t input_min,
+                                                 int64_t input_max,
+                                                 idx_t bin_count,
+                                                 bool nice_rounding) {
+    std::vector<PrimitiveType<T>> result;
     // to prevent integer truncation from affecting the bin boundaries we
     // calculate them with numbers multiplied by 1000 we then divide to get the
     // actual boundaries
@@ -153,6 +155,16 @@ struct EquiWidthBinsInteger {
       // approximate
       bin_count *= 2;
     }
+    if (step < FACTOR) {
+      const auto first = Hugeint::Cast<int64_t>(max / FACTOR);
+      const auto last = input_min < 0 ? input_min + 1 : input_min;
+      const auto count = std::min<int64_t>(bin_count, first - last + 1);
+      result.reserve(count);
+      for (int64_t i = 0; i < count; ++i) {
+        result.emplace_back(T{first - i});
+      }
+      return result;
+    }
     for (hugeint_t bin_boundary = max; bin_boundary > min;
          bin_boundary -= step) {
       const hugeint_t target_boundary = bin_boundary / FACTOR;
@@ -162,13 +174,13 @@ struct EquiWidthBinsInteger {
           // we can never generate input_min
           break;
         }
-        if (real_boundary == result.back().val) {
+        if (T{real_boundary} == result.back().val) {
           // we cannot generate the same value multiple times in a row - skip
           // this step
           continue;
         }
       }
-      result.emplace_back(real_boundary);
+      result.emplace_back(T{real_boundary});
     }
     return result;
   }
@@ -327,16 +339,8 @@ struct EquiWidthBinsTimestamp {
     }
 
     if (!nice_rounding) {
-      // if we are not doing nice rounding it is pretty simple - just
-      // interpolate between the timestamp values
-      auto interpolated_values = EquiWidthBinsInteger::Operation(
+      return EquiWidthBinsInteger::Operation<timestamp_t>(
         expr, input_min.value, input_max.value, bin_count, false);
-
-      std::vector<PrimitiveType<timestamp_t>> result;
-      for (auto& val : interpolated_values) {
-        result.emplace_back(timestamp_t(val.val));
-      }
-      return result;
     }
     int64_t min_days, min_time;
     int64_t max_days, max_time;

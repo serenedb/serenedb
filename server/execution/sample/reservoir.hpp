@@ -218,10 +218,7 @@ class ReservoirSample : public BlockingSample {
   std::unique_ptr<DataChunk> CreateNewSampleChunk(
     std::span<const LogicalType> types) const;
 
-  // Get a vector where each index is a random int in the range 0, size.
-  // This is used to shuffle selection vector indexes
-  std::vector<uint32_t> GetRandomizedVector(uint32_t range,
-                                            uint32_t size) const;
+  SelectionVector RandomSelection(uint32_t range, uint32_t size) const;
 
   idx_t sample_count;
   Allocator& allocator;

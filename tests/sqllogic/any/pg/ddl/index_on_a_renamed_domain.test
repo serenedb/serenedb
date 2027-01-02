@@ -32,6 +32,16 @@ db error: ERROR: value for domain iord_number violates check constraint "iord_po
 
 
 statement ok
+CREATE UNIQUE INDEX iord_id ON iord_t (id);
+
+
+statement error
+INSERT INTO iord_t VALUES (4, 4, 'e') ON CONFLICT (id, (COALESCE(t, 'x'))) DO NOTHING;
+----
+<REGEX>:(?s).*(no unique or exclusion constraint matching|not referenced by a UNIQUE).*
+
+
+statement ok
 DROP TABLE iord_t;
 
 

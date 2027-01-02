@@ -112,12 +112,15 @@ KeyExpressionsPtr ExpressionsOf(const catalog::Object& table,
 bool Names(duckdb::ClientContext& context, const ConflictTarget& target,
            const catalog::Object& table, const catalog::Object& index) {
   const auto& definition = index.As<catalog::IndexDefinition>();
-  const auto& columns = definition.form->unique->columns;
-  if (!NamesColumns(target, columns)) {
+  const auto& form = *definition.form;
+  if (!NamesColumns(target, form.unique->columns)) {
     return false;
   }
-  return (target.expressions.empty() && !definition.predicate) ||
-         NamesExpressions(target, ExpressionsOf(table, index)->Bound(context));
+  if (!definition.predicate &&
+      absl::c_none_of(form.keys, &FormKey::IsComputed)) {
+    return target.expressions.empty();
+  }
+  return NamesExpressions(target, ExpressionsOf(table, index)->Bound(context));
 }
 
 }  // namespace

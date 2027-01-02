@@ -216,6 +216,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
     const absl::ReaderMutexLock guard(&source_state_lock);
     return static_cast<bool>(source_state);
   }
+  std::shared_ptr<GlobalSourceState> GetSourceState();
 
   //! Returns whether any of the operators in the pipeline care about preserving
   //! order
@@ -330,7 +331,6 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   bool LaunchScanTasks(std::shared_ptr<Event>& event, idx_t max_threads);
   void ResetSinkAndOperators();
   void ResetBatchIndexes();
-  std::shared_ptr<GlobalSourceState> GetSourceState();
   void SetSourceState(std::shared_ptr<GlobalSourceState> state);
   void FinishSourceAndPreventBlocking(ClientContext& context);
   void PreventSourceBlocking();

@@ -62,8 +62,9 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*), avg(i4), min(i4), sum(i4 + 1), sum(i4 + 2), max(i4), count(i4), sum(i4), sum(i4) FROM sto
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: "count_star(), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#8 AS DOUBLE)), min(i4), \\"+\\"(#3, \\"*\\"(CAST(#9 AS HUGEINT), CAST(1 AS HUGEINT))), \\"+\\"(#4, \\"*\\"(CAST(#10 AS HUGEINT), CAST(2 AS HUGEINT))), max(i4), count(i4), sum(i4), sum(i4)"
-  COLUMN_DATA_SCAN (est=1)
+PROJECTION (est=1) Projections: "count_star(), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), min(i4), \\"+\\"(#4, \\"*\\"(#5, CAST(1 AS HUGEINT))), \\"+\\"(#6, \\"*\\"(#5, CAST(2 AS HUGEINT))), max(i4), count(i4), sum(i4), sum(i4)"
+  PROJECTION (est=1) Projections: count_star(), #1, #8, min(i4), #3, CAST(#9 AS HUGEINT), #4, max(i4), count(i4), sum(i4)
+    COLUMN_DATA_SCAN (est=1)
 
 query
 SELECT count(*), avg(i4), min(i4), sum(i4 + 1), sum(i4 + 2), max(i4), count(i4), sum(i4), sum(i4) FROM sto

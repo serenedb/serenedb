@@ -378,6 +378,21 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
   return true;
 }
 
+bool TakesSameTypes(const FunctionSignature& signature,
+                    std::span<const ArgumentType> arguments) {
+  if (arguments.size() > signature.GetPositionalParameterCount() &&
+      !signature.GetArgs()) {
+    return false;
+  }
+  for (idx_t i = 0; i < arguments.size(); ++i) {
+    if (!arguments[i].name.empty() ||
+        arguments[i].type->id() != TypeAt(signature, i).id()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments) {
   const auto& parameters = signature.GetParameters();

@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/expression_get.hpp"
 
+#include <algorithm>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -43,9 +45,11 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalExpressionGet& op) {
   auto& cast_chunk_scan = downCast<PhysicalColumnDataScan>(chunk_scan);
 
   DataChunk chunk;
-  chunk.Initialize(allocator, op.types);
+  chunk.Initialize(
+    allocator, op.types,
+    std::min<idx_t>(cast_expr_scan.expressions.size(), STANDARD_VECTOR_SIZE));
   DataChunk temp_chunk;
-  temp_chunk.Initialize(allocator, op.types);
+  temp_chunk.Initialize(allocator, op.types, 1);
 
   ColumnDataAppendState append_state;
   cast_chunk_scan.collection->InitializeAppend(append_state);

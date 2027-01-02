@@ -110,3 +110,15 @@ ORDER BY
     l_linestatus;
 ----
 logical_opt	<!REGEX>:.*avg\([^)]*\).*
+
+# the sums and averages of two columns share one count for each column
+statement ok
+RESET explain_output;
+
+statement ok
+CREATE TABLE two_columns AS SELECT CASE WHEN range % 2 = 0 THEN range END::INTEGER AS a, CASE WHEN range % 3 = 0 THEN range END::INTEGER AS b FROM range(12);
+
+query
+SELECT sum(a + 1), sum(a + 2), sum(b + 1), sum(3 + b), sum(a + 4), sum(a), avg(a), avg(b), avg(a) FROM two_columns WHERE a IS NOT NULL OR b > 0
+----
+36	42	22	30	54	30	5.0	4.5	5.0

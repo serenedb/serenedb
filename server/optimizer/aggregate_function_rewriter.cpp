@@ -384,6 +384,14 @@ class AggregateFunctionRewriterInternal {
       rewrite_info.return_type = expr->GetReturnType();
       auto count_arg = rule.Rewrite(optimizer, expr, bindings,
                                     rewrite_info.additional_expressions);
+      if (count_arg && !rewrites.empty() &&
+          count_arg->Equals(
+            *downCast<BoundAggregateExpression>(*aggr.expressions.back())
+               .GetChildren()[0])) {
+        rewrite_info.count_idx = aggr.expressions.size() - 1;
+        rewrites.emplace(i, std::move(rewrite_info));
+        continue;
+      }
 
       // Add COUNT([x]) to the aggregate list - the count set holds both the
       // unary count and count_star

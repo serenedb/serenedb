@@ -11,7 +11,6 @@
 
 #include "server/execution/collection/tuple_data_allocator.hpp"
 
-#include <absl/base/optimization.h>
 #include <absl/cleanup/cleanup.h>
 
 #include "iresearch/io/buffer/block_handle.hpp"
@@ -680,7 +679,7 @@ void TupleDataAllocator::CreateBlock(
   const idx_t needed, optional_ptr<TupleDataOpenBlock> open_block) {
   const auto block_size = buffer_manager.GetBlockSize();
   const auto part = AlignValueFloor<idx_t, ABSL_CACHELINE_SIZE>(
-    block_size / TupleDataOpenBlocks::PARTS);
+    (block_size - FIRST_ROW) / TupleDataOpenBlocks::PARTS);
   const auto block_index = NumericCast<uint32_t>(blocks.size());
   BufferHandle buffer_handle;
   if (open_block && blocks.size() < TupleDataOpenBlocks::PARTS &&
@@ -688,7 +687,7 @@ void TupleDataAllocator::CreateBlock(
     if (open_block->room < part) {
       buffer_handle = AllocateBlock(block_size);
       open_block->handle = buffer_handle.GetBlockHandle();
-      open_block->room = block_size;
+      open_block->room = block_size - FIRST_ROW;
     } else {
       buffer_handle = buffer_manager.Pin(context, open_block->handle);
     }
@@ -697,9 +696,9 @@ void TupleDataAllocator::CreateBlock(
     blocks.emplace_back(open_block->handle, begin, begin + part).is_shared =
       true;
   } else {
-    const auto size = std::max(block_size, needed);
+    const auto size = std::max(block_size, FIRST_ROW + needed);
     buffer_handle = AllocateBlock(size);
-    blocks.emplace_back(buffer_handle.GetBlockHandle(), 0, size);
+    blocks.emplace_back(buffer_handle.GetBlockHandle(), FIRST_ROW, size);
   }
   pinned_handles.resize(blocks.size());
   handles.emplace(block_index, std::move(buffer_handle));

@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <span>
 
+#include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -68,6 +71,9 @@ struct TupleDataBlock {
 
 class TupleDataAllocator {
  public:
+  static constexpr idx_t FIRST_ROW =
+    ABSL_CACHELINE_SIZE - Storage::DEFAULT_BLOCK_HEADER_SIZE;
+
   TupleDataAllocator(BufferManager& buffer_manager,
                      std::shared_ptr<TupleDataLayout> layout_ptr_p,
                      MemoryTag tag_p,

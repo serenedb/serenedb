@@ -59,6 +59,15 @@ view	names	NULL	table	items	id	NORMAL
 
 
 query
+SELECT count(*) AS links, count(*) FILTER (WHERE object_oid = referenced_object_oid) AS self_links
+FROM sdb_dependencies()
+WHERE database_name = current_database() AND schema_name = 'dep_src';
+----
+links	self_links
+11	0
+
+
+query
 SELECT database_name = current_database() AS here, database_oid = (SELECT oid FROM pg_database WHERE datname = current_database()) AS database_matches,
   schema_oid = 'dep_src'::regnamespace AS schema_matches, object_oid = 'dep_src.names'::regclass AS object_matches,
   referenced_schema_name, referenced_schema_oid = schema_oid AS same_schema, referenced_object_oid = 'dep_src.items'::regclass AS referenced_matches

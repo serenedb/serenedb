@@ -109,9 +109,9 @@ bool WithPoints(const DataChunk& args, Vector& result, OnColumns&& on_columns) {
   return true;
 }
 
-template<typename Result, typename OnSquared, typename OnNothing>
+template<typename Result, typename OnSquared, typename OnGap>
 bool EvaluatePoints(const DataChunk& args, Vector& result,
-                    OnSquared&& on_squared, OnNothing&& on_nothing) {
+                    OnSquared&& on_squared, OnGap&& on_gap) {
   return WithPoints<Result>(
     args, result,
     [&](const PointColumn& left, const PointColumn& right, Result* out,
@@ -121,11 +121,14 @@ bool EvaluatePoints(const DataChunk& args, Vector& result,
           valid.SetInvalid(row);
           continue;
         }
-        const auto squared = irs::geo::SquaredGap(left.At(row), right.At(row));
-        if (!(squared < std::numeric_limits<double>::infinity())) [[unlikely]] {
-          on_nothing(out, valid, row);
-        } else {
+        const auto from = left.At(row);
+        const auto to = right.At(row);
+        const auto squared = irs::geo::SquaredGap(from, to);
+        if (squared > irs::geo::kLeastSquared &&
+            squared < irs::geo::kMostSquared) [[likely]] {
           out[row] = on_squared(squared);
+        } else {
+          on_gap(out, valid, row, irs::geo::GapBetween(from, to));
         }
       }
     });
@@ -185,8 +188,11 @@ std::optional<double> DistanceOf(const Nearest& nearest) {
 void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
   if (EvaluatePoints<double>(
         args, result, [](double squared) { return std::sqrt(squared); },
-        [](double*, ValidityMask& valid, idx_t row) {
-          valid.SetInvalid(row);
+        [](double* out, ValidityMask& valid, idx_t row, double gap) {
+          out[row] = gap;
+          if (!std::isfinite(gap)) {
+            valid.SetInvalid(row);
+          }
         })) {
     return;
   }
@@ -210,10 +216,12 @@ void PlaneWithin(DataChunk& args, ExpressionState& state, Vector& result) {
     if (limit < 0) {
       ThrowNegativeDistance();
     }
+    const auto within = irs::geo::SquareWithin(limit);
     if (EvaluatePoints<bool>(
-          args, result,
-          [&](double squared) { return std::sqrt(squared) <= limit; },
-          [](bool* out, ValidityMask&, idx_t row) { out[row] = false; })) {
+          args, result, [&](double squared) { return squared <= within; },
+          [&](bool* out, ValidityMask&, idx_t row, double gap) {
+            out[row] = std::isfinite(gap) && gap <= limit;
+          })) {
       return;
     }
   }
@@ -237,7 +245,7 @@ void PlaneFarthest(DataChunk& args, ExpressionState& state, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row) {
       const auto& left = own.left.Of(left_row);
       const auto& right = own.right.Of(right_row);
-      return DistanceOf(irs::geo::PlaneDistance::Farthest(left, right));
+      return DistanceOf(own.distance.Farthest(left, right));
     });
 }
 
@@ -263,9 +271,8 @@ void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
         const GeometryRow& right_row) -> std::optional<string_t> {
       const auto& left = own.left.Of(left_row);
       const auto& right = own.right.Of(right_row);
-      const auto nearest = Farthest
-                             ? irs::geo::PlaneDistance::Farthest(left, right)
-                             : own.distance.Between(left, right);
+      const auto nearest = Farthest ? own.distance.Farthest(left, right)
+                                    : own.distance.Between(left, right);
       if (nearest.IsNothing()) {
         return std::nullopt;
       }

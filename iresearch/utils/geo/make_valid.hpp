@@ -62,7 +62,7 @@ class MakeValid {
 
   ShapeWriter& _writer;
   Validity _validity;
-  PlaneShapeZ _shape;
+  MendedShape _shape;
   RepairMethod _method = RepairMethod::Linework;
   bool _keeps_collapsed = false;
   PlaneResult _result;

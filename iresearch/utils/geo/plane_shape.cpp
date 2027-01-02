@@ -146,6 +146,30 @@ void PlaneShape::Begin(duckdb::GeometryShape shape, uint32_t parts) {
   }
 }
 
+void PlaneShape::Resize(uint32_t vertices) {
+  _xs.resize(vertices);
+  _ys.resize(vertices);
+  if (_has_z) {
+    _zs.resize(vertices);
+  }
+}
+
+void PlaneShape::Scale(double factor) noexcept {
+  const auto scale = [&](Box& box) {
+    box = {{factor * box.low.x, factor * box.low.y},
+           {factor * box.high.x, factor * box.high.y}};
+  };
+  for (auto* const column : {&_xs, &_ys}) {
+    for (auto& number : *column) {
+      number *= factor;
+    }
+  }
+  scale(_bounds);
+  for (auto& run : _runs) {
+    scale(run.box);
+  }
+}
+
 void PlaneShape::DropRepeated(uint32_t first) {
   const auto* __restrict xs = _xs.data() + first;
   const auto* __restrict ys = _ys.data() + first;
@@ -168,11 +192,72 @@ void PlaneShape::DropRepeated(uint32_t first) {
       }
     }
   }
-  _xs.resize(size_t{kept} + 1);
-  _ys.resize(size_t{kept} + 1);
-  if (_has_z) {
-    _zs.resize(size_t{kept} + 1);
+  Resize(kept + 1);
+}
+
+bool PlaneShape::AddRun(Role role, uint32_t first) {
+  if (role != Role::Point) {
+    DropRepeated(first);
+    const auto last = VertexCount() - 1;
+    if (last == first || (role != Role::Line && At(first) != At(last))) {
+      _xs.push_back(_xs[first]);
+      _ys.push_back(_ys[first]);
+      if (_has_z) {
+        _zs.push_back(_zs[first]);
+      }
+    }
   }
+  const auto size = VertexCount() - first;
+  const auto xs =
+    codecs::numeric::FloatBoundsOf<double>(_xs.data() + first, size);
+  const auto ys =
+    codecs::numeric::FloatBoundsOf<double>(_ys.data() + first, size);
+  const Box box{{xs.lo, ys.lo}, {xs.hi, ys.hi}};
+  if (xs.nan || ys.nan || (role != Role::Point && !box.IsFinite()))
+    [[unlikely]] {
+    return false;
+  }
+  _bounds.Add(box);
+  _has_areas |= role == Role::Shell;
+  _has_lines |= role == Role::Line;
+  _has_points |= role == Role::Point;
+  _runs.push_back({.box = box,
+                   .first = first,
+                   .size = size,
+                   .element = _elements,
+                   .polygonal = _polygonals,
+                   .role = role});
+  return true;
+}
+
+void PlaneShape::AddKnown(Role role, uint32_t first) {
+  _has_nan = true;
+  const std::vector<double> xs(_xs.begin() + first, _xs.end());
+  const std::vector<double> ys(_ys.begin() + first, _ys.end());
+  const std::vector<double> zs(_zs.begin() + (_has_z ? first : 0), _zs.end());
+  Resize(first);
+  const auto finish = [&] {
+    if (VertexCount() != first) {
+      AddRun(role, first);
+      first = VertexCount();
+    }
+  };
+  for (size_t at = 0; at != xs.size(); ++at) {
+    const bool is_known = role == Role::Point
+                            ? !std::isnan(xs[at]) && !std::isnan(ys[at])
+                            : std::isfinite(xs[at]) && std::isfinite(ys[at]);
+    if (is_known) {
+      _xs.push_back(xs[at]);
+      _ys.push_back(ys[at]);
+      if (_has_z) {
+        _zs.push_back(zs[at]);
+      }
+    } else if (role == Role::Line && !_spans_gaps) {
+      finish();
+    }
+  }
+  _skipped |= role == Role::Shell && VertexCount() == first;
+  finish();
 }
 
 void PlaneShape::Part(const Vertices& vertices) {
@@ -224,49 +309,14 @@ void PlaneShape::Part(const Vertices& vertices) {
         _ys[first + at] = vertices.Y(at);
       }
     }
-    DropRepeated(first);
-    const auto last = VertexCount() - 1;
-    if (last == first || (role != Role::Line && At(first) != At(last))) {
-      _xs.push_back(_xs[first]);
-      _ys.push_back(_ys[first]);
-      if (_has_z) {
-        _zs.push_back(_zs[first]);
-      }
-    }
   }
-  const auto size = VertexCount() - first;
-  if (size == 0) {
+  if (VertexCount() == first) {
     return;
   }
-  const auto bounds = [&](ScratchVector<double>& column) {
-    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-    const auto numbers = std::span{column}.subspan(first);
-    const auto found =
-      codecs::numeric::FloatBoundsOf<double>(numbers.data(), size);
-    if (role == Role::Point ||
-        (found.hi != kInfinity && found.lo != -kInfinity)) [[likely]] {
-      return found;
-    }
-    absl::c_replace_if(
-      numbers, [](double number) { return std::isinf(number); },
-      std::numeric_limits<double>::quiet_NaN());
-    return codecs::numeric::FloatBoundsOf<double>(numbers.data(), size);
-  };
-  const auto xs = bounds(_xs);
-  const auto ys = bounds(_ys);
-  const Box box{{xs.lo, ys.lo}, {xs.hi, ys.hi}};
-  _has_nan |= xs.nan || ys.nan;
-  _bounds.Add(box);
-  _has_areas |= role == Role::Shell;
-  _has_lines |= role == Role::Line;
-  _has_points |= role == Role::Point;
   _elements += role != Role::Hole;
-  _runs.push_back({.box = box,
-                   .first = first,
-                   .size = size,
-                   .element = _elements,
-                   .polygonal = _polygonals,
-                   .role = role});
+  if (!AddRun(role, first)) [[unlikely]] {
+    AddKnown(role, first);
+  }
 }
 
 const EdgeTree& PlaneShape::Tree() const {

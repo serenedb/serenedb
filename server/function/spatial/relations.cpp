@@ -67,12 +67,8 @@ class ConstantShape {
     const GeometryRow row{rows, 0};
     const auto type = row.Shape().type;
     _is_area = type == POLYGON || type == MULTIPOLYGON;
-    if (const auto& shape = argument.Of(row); !shape.Shape().HasNaN()) {
-      _shape = &shape;
-    }
+    _shape = &argument.Of(row);
   }
-
-  explicit operator bool() const noexcept { return _shape != nullptr; }
 
   std::optional<Location> Locate(const Point& point) const {
     if (_is_area) {
@@ -83,8 +79,8 @@ class ConstantShape {
   }
 
  private:
-  const RelateShape* _shape = nullptr;
-  bool _is_area = false;
+  const RelateShape* _shape;
+  bool _is_area;
 };
 
 template<typename Holds>
@@ -97,9 +93,8 @@ bool HoldPerPoint(Relation relation, const Vector& shapes,
     return false;
   }
   std::optional<ConstantShape> constant;
-  if (shapes.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      !constant.emplace(shapes, shape)) {
-    return false;
+  if (shapes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    constant.emplace(shapes, shape);
   }
   const PointColumn column{points, count};
   if (!column.IsReadable()) {

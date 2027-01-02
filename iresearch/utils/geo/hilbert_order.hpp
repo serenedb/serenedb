@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <vector>
 
@@ -57,6 +58,24 @@ void OrderAlongHilbertCurve(uint32_t count, const Box& bounds,
   for (const auto place : places) {
     order.push_back(static_cast<uint32_t>(place));
   }
+}
+
+template<typename BoxType>
+std::vector<uint32_t> OrderAlongHilbertCurve(std::span<const BoxType> boxes) {
+  auto bounds = BoxType::Nothing();
+  for (const auto& box : boxes) {
+    bounds.Add(box);
+  }
+  std::vector<uint32_t> order;
+  OrderAlongHilbertCurve(
+    static_cast<uint32_t>(boxes.size()),
+    {{bounds.low.x, bounds.low.y}, {bounds.high.x, bounds.high.y}},
+    [&](uint32_t at) {
+      const auto& [low, high] = boxes[at];
+      return Point{std::midpoint(low.x, high.x), std::midpoint(low.y, high.y)};
+    },
+    order);
+  return order;
 }
 
 }  // namespace irs::geo

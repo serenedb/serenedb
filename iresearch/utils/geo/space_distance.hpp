@@ -27,7 +27,10 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/geo/area_locator.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/nearest_leaves.hpp"
 #include "iresearch/utils/geo/space_box.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
@@ -62,23 +65,19 @@ enum class SpaceAxes : uint8_t {
 
 class SpaceShape {
  public:
-  struct Leaf {
-    SpaceBox box;
-    uint32_t first;
-    uint32_t edges;
-    bool connected;
-  };
+  using EdgesInSpace = EdgeTreeOf<SpaceBox>;
 
-  struct Ring {
+  struct Run {
     uint32_t first;
     uint32_t size;
+    Role role;
   };
 
   struct Face {
     SpaceBox box;
     SpacePoint origin;
     SpacePoint normal;
-    uint32_t first_ring;
+    uint32_t first_run;
     uint32_t rings;
   };
 
@@ -88,7 +87,10 @@ class SpaceShape {
   void Part(const Vertices& vertices);
   void End() noexcept {}
 
-  bool IsEmpty() const noexcept { return _xs.empty(); }
+  bool IsEmpty() const noexcept { return _runs.empty(); }
+  uint32_t VertexCount() const noexcept {
+    return static_cast<uint32_t>(_xs.size());
+  }
 
   SpacePoint At(uint32_t vertex) const noexcept {
     return {_xs[vertex], _ys[vertex], _zs[vertex]};
@@ -96,23 +98,25 @@ class SpaceShape {
   TimedPoint TimedAt(uint32_t vertex) const noexcept {
     return {At(vertex), _ms[vertex]};
   }
-  std::span<const Leaf> Leaves() const noexcept { return _leaves; }
+  std::span<const Run> Runs() const noexcept { return _runs; }
   std::span<const Face> Faces() const noexcept { return _faces; }
+  const EdgesInSpace& Tree() const;
 
   bool IsOver(const Face& face, const SpacePoint& point) const noexcept;
 
  private:
-  void AddLeaves(uint32_t first, uint32_t size, bool connected);
-  void AddFace(uint32_t first_ring);
+  void AddRun(Role role, uint32_t first);
+  void AddFace();
 
   ScratchVector<double> _xs;
   ScratchVector<double> _ys;
   ScratchVector<double> _zs;
   ScratchVector<double> _ms;
-  std::vector<Leaf> _leaves;
-  std::vector<Ring> _rings;
+  std::vector<Run> _runs;
   std::vector<Face> _faces;
-  duckdb::GeometryType _type = duckdb::GeometryType::POINT;
+  mutable EdgesInSpace _tree;
+  mutable bool _has_tree = false;
+  Role _role = Role::Point;
   SpaceAxes _axes = SpaceAxes::Z;
   uint32_t _rings_left = 0;
   uint32_t _first_ring = 0;
@@ -128,10 +132,14 @@ struct SpaceNearest {
 
 class SpaceDistance {
  public:
-  static SpaceNearest Between(const SpaceShape& left, const SpaceShape& right,
-                              double enough = 0);
-  static SpaceNearest Farthest(const SpaceShape& left, const SpaceShape& right);
-  static double BetweenTimed(const SpaceShape& left, const SpaceShape& right);
+  SpaceNearest Between(const SpaceShape& left, const SpaceShape& right,
+                       double enough = 0);
+  SpaceNearest Farthest(const SpaceShape& left, const SpaceShape& right);
+  double BetweenTimed(const SpaceShape& left, const SpaceShape& right);
+
+ private:
+  std::vector<LeafPair> _pairs;
+  std::vector<EdgeTreeParts::Node> _open;
 };
 
 }  // namespace irs::geo

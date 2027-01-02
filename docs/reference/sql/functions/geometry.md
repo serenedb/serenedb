@@ -32,7 +32,7 @@ A constant keeps the SRID it starts with, as in `ST_Transform('SRID=4326;POINT(1
 
 -   A `NULL` argument gives `NULL`. Aggregates skip `NULL`s.
 -   An empty geometry has no place: it intersects nothing, and its distance to anything is `NULL`.
--   Neither has a vertex whose X or Y is `nan`, nor a line towards an infinite one. Comparisons and distances leave such vertices out, and a length or an area with one is `nan`. Functions that make a new geometry from the vertices of another one, such as `ST_Union` and `ST_Buffer`, raise an error. A `GEOGRAPHY` can't have such a vertex.
+-   Neither has a vertex whose X or Y is `nan`, nor a line towards an infinite one. Comparisons and distances leave such vertices out: a line has a gap there, and a ring closes without them. A length or an area with one is `nan`. Functions that make a new geometry from the vertices of another one, such as `ST_Union` and `ST_Buffer`, raise an error. A `GEOGRAPHY` can't have such a vertex.
 -   A geometry that [`ST_IsValid`](#st_isvalid-function) rejects gives a result without an error where that is possible, but it need not be a meaningful one.
 
 #### Z and M {#z-and-m}

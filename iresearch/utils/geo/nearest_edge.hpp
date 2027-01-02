@@ -60,7 +60,6 @@ class NearestEdge {
       return nearest;
     }
     const auto box = Box::Of(point, point);
-    const bool is_finite = shape.IsFinite();
     _open.clear();
     _open.push_back(
       {tree.BoxOf(tree.Root()).SquaredDistance(box), tree.Root()});
@@ -87,12 +86,8 @@ class NearestEdge {
       const auto& leaf = tree.LeafOf(node);
       const auto next = leaf.connected ? 1U : 0U;
       for (auto edge = leaf.first; edge != leaf.first + leaf.edges; ++edge) {
-        auto from = shape.At(edge);
-        auto to = shape.At(edge + next);
-        if (!is_finite) [[unlikely]] {
-          from = from.IsFinite() ? from : to;
-          to = to.IsFinite() ? to : from;
-        }
+        const auto from = shape.At(edge);
+        const auto to = shape.At(edge + next);
         if (const auto gap = gap_of(from, to); gap < nearest.squared) {
           nearest = {.squared = gap, .from = from, .to = to};
         }

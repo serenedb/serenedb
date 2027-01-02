@@ -20,10 +20,8 @@
 
 #include "iresearch/utils/geo/edge_tree.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <cmath>
-#include <numeric>
+#include <algorithm>
+#include <span>
 
 #include "iresearch/utils/geo/hilbert_order.hpp"
 
@@ -42,20 +40,7 @@ void EdgeTree::Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
 
 void EdgeTree::Finish() {
   FinishBy([](std::span<const Box> boxes) {
-    auto bounds = Box::Nothing();
-    for (const auto& box : boxes) {
-      bounds.Add(box);
-    }
-    std::vector<uint32_t> order;
-    OrderAlongHilbertCurve(
-      static_cast<uint32_t>(boxes.size()), bounds,
-      [&](uint32_t at) {
-        const auto& [low, high] = boxes[at];
-        return Point{std::midpoint(low.x, high.x),
-                     std::midpoint(low.y, high.y)};
-      },
-      order);
-    return order;
+    return OrderAlongHilbertCurve(boxes);
   });
 }
 

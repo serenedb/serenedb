@@ -25,8 +25,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <tuple>
 #include <utility>
 
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
@@ -34,6 +37,13 @@ namespace irs::geo {
 namespace {
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
+
+constexpr double kLeastCoordinate = 1 / kLargestCoordinate;
+
+bool HasUsualSize(double magnitude) noexcept {
+  return magnitude == 0 || !std::isfinite(magnitude) ||
+         (magnitude >= kLeastCoordinate && magnitude <= kLargestCoordinate);
+}
 
 struct Foot {
   double distance;
@@ -48,16 +58,15 @@ Foot FootOf(const Point& point, const Point& from, const Point& to) noexcept {
   const auto along = px * dx + py * dy;
   const auto length = dx * dx + dy * dy;
   if (!(along > 0 && along < length)) {
-    const auto& end = along >= length || std::isnan(px + py) ? to : from;
-    const auto ex = point.x - end.x;
-    const auto ey = point.y - end.y;
-    return {std::sqrt(ex * ex + ey * ey), end};
+    const auto& end = along >= length ? to : from;
+    return {std::sqrt(SquaredGap(point, end)), end};
   }
   if (Side(from, to, point) == 0) {
     return {0, point};
   }
+  const auto across = px * dy - py * dx;
   const auto part = along / length;
-  return {std::abs(px * dy - py * dx) / std::sqrt(length),
+  return {std::sqrt(across * across / length),
           {from.x + part * dx, from.y + part * dy}};
 }
 
@@ -97,22 +106,13 @@ Candidate NearestVertex(const PlaneShape& vertices,
   if (is_near == 0) {
     return nearest;
   }
-  std::array<double, EdgeTree::kFanout> from_xs;
-  std::array<double, EdgeTree::kFanout> from_ys;
   std::array<double, EdgeTree::kFanout> dxs;
   std::array<double, EdgeTree::kFanout> dys;
   std::array<double, EdgeTree::kFanout> lengths;
   for (uint32_t edge = 0; edge != count; ++edge) {
-    const auto dx = xs[edge + next] - xs[edge];
-    const auto dy = ys[edge + next] - ys[edge];
-    const auto length = dx * dx + dy * dy;
-    const bool has_ends = !std::isnan(length);
-    const auto from = std::isnan(xs[edge] + ys[edge]) ? edge + next : edge;
-    from_xs[edge] = xs[from];
-    from_ys[edge] = ys[from];
-    dxs[edge] = has_ends ? dx : 0;
-    dys[edge] = has_ends ? dy : 0;
-    lengths[edge] = has_ends ? length : 0;
+    dxs[edge] = xs[edge + next] - xs[edge];
+    dys[edge] = ys[edge + next] - ys[edge];
+    lengths[edge] = dxs[edge] * dxs[edge] + dys[edge] * dys[edge];
   }
   for (uint32_t at = 0; at != vertex_count; ++at) {
     if (!(bounds[at] < nearest.squared)) {
@@ -122,8 +122,8 @@ Candidate NearestVertex(const PlaneShape& vertices,
     const auto y = vertex_ys[at];
     std::array<double, EdgeTree::kFanout> squared;
     for (uint32_t edge = 0; edge != count; ++edge) {
-      const auto px = x - from_xs[edge];
-      const auto py = y - from_ys[edge];
+      const auto px = x - xs[edge];
+      const auto py = y - ys[edge];
       const auto along = px * dxs[edge] + py * dys[edge];
       const auto across = px * dys[edge] - py * dxs[edge];
       const auto qx = px - dxs[edge];
@@ -193,7 +193,33 @@ double SquaredLimit(double farthest) noexcept {
     return kInfinity;
   }
   const auto wide = farthest * (1 + 1e-12);
-  return wide * wide;
+  return std::max(wide * wide, std::numeric_limits<double>::min());
+}
+
+template<typename Measure>
+Nearest InUsualSize(const PlaneShape& left, const PlaneShape& right,
+                    Measure&& measure) {
+  const auto magnitude =
+    std::max(left.Bounds().Magnitude(), right.Bounds().Magnitude());
+  if (HasUsualSize(magnitude)) [[likely]] {
+    return measure(left, right, 1.0);
+  }
+  constexpr int kMost = std::numeric_limits<double>::max_exponent - 1;
+  const auto factor = std::ldexp(1.0, std::min(-std::ilogb(magnitude), kMost));
+  const auto scaled = [&](const PlaneShape& shape) {
+    PlaneShape copy;
+    const auto* const part = &shape;
+    copy.Append({&part, 1}, Serial);
+    copy.Scale(factor);
+    return copy;
+  };
+  auto nearest = measure(scaled(left), scaled(right), factor);
+  const auto restored = [&](const Point& at) {
+    return Point{at.x / factor, at.y / factor};
+  };
+  return {.distance = nearest.distance / factor,
+          .left = restored(nearest.left),
+          .right = restored(nearest.right)};
 }
 
 class Closest {
@@ -205,6 +231,10 @@ class Closest {
       _nearest{nearest},
       _enough{enough},
       _limit{SquaredLimit(farthest)} {}
+
+  static double Bound(const Box& left, const Box& right) noexcept {
+    return left.SquaredDistance(right);
+  }
 
   double Limit() const noexcept { return _limit; }
 
@@ -255,18 +285,93 @@ class Closest {
   double _limit;
 };
 
+class MostApart {
+ public:
+  MostApart(const PlaneShape& left, const PlaneShape& right) noexcept
+    : _left{left}, _right{right} {}
+
+  static double Bound(const Box& left, const Box& right) noexcept {
+    return -left.SquaredReach(right);
+  }
+
+  double Limit() const noexcept { return std::nextafter(-_squared, kInfinity); }
+
+  static bool MayCross() noexcept { return false; }
+
+  bool Look(const EdgeTree::Leaf& left, const EdgeTree::Leaf& right,
+            bool) noexcept {
+    const auto end = [](const EdgeTree::Leaf& leaf) {
+      return leaf.first + leaf.edges + (leaf.connected ? 1 : 0);
+    };
+    Look(left.first, end(left), right.first, end(right));
+    return false;
+  }
+
+  void Look(uint32_t left, uint32_t left_end, uint32_t right,
+            uint32_t right_end) noexcept {
+    const auto* __restrict xs = _right.Xs();
+    const auto* __restrict ys = _right.Ys();
+    for (; left != left_end; ++left) {
+      const auto [x, y] = _left.At(left);
+      const auto squared = [&](uint32_t at) {
+        return (x - xs[at]) * (x - xs[at]) + (y - ys[at]) * (y - ys[at]);
+      };
+      auto most = -1.0;
+      for (auto at = right; at != right_end; ++at) {
+        most = std::max(most, squared(at));
+      }
+      if (most < 0 || most < _squared) {
+        continue;
+      }
+      auto at = right;
+      while (at + 1 != right_end && !(squared(at) >= most)) {
+        ++at;
+      }
+      if (most > _squared || std::tie(left, at) < std::tie(_from, _to)) {
+        _squared = most;
+        _from = left;
+        _to = at;
+      }
+    }
+  }
+
+  Nearest Found() const noexcept {
+    if (_squared < 0) {
+      return {};
+    }
+    const auto from = _left.At(_from);
+    const auto to = _right.At(_to);
+    return {.distance = std::hypot(from.x - to.x, from.y - to.y),
+            .left = from,
+            .right = to};
+  }
+
+ private:
+  const PlaneShape& _left;
+  const PlaneShape& _right;
+  double _squared = -1;
+  uint32_t _from = 0;
+  uint32_t _to = 0;
+};
+
 }  // namespace
 
 Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
                                double enough, double farthest) {
-  Nearest nearest;
-  if (left.IsEmpty() || right.IsEmpty() || FindInside(left, right, nearest) ||
-      FindInside(right, left, nearest)) {
-    return nearest;
+  if (left.IsEmpty() || right.IsEmpty()) {
+    return {};
   }
-  Closest closest{left, right, enough, farthest, nearest};
-  VisitNearestLeaves(left, right, _pairs, closest);
-  return nearest;
+  return InUsualSize(
+    left, right,
+    [&](const PlaneShape& own, const PlaneShape& other, double factor) {
+      Nearest nearest;
+      if (FindInside(own, other, nearest) || FindInside(other, own, nearest)) {
+        return nearest;
+      }
+      Closest closest{own, other, enough * factor, farthest * factor, nearest};
+      VisitLeafPairs(own, other, _pairs, closest);
+      return nearest;
+    });
 }
 
 DistanceToPoint::DistanceToPoint(const Point& point, double enough,
@@ -333,8 +438,9 @@ void DistanceToPoint::AddPoints(const Vertices& points) noexcept {
   for (duckdb::idx_t at = 0; at != points.size(); ++at) {
     if (!points.IsEmpty(at)) {
       const Point point{points.X(at), points.Y(at)};
-      _is_plain &= point.IsFinite();
-      Add(point, point, SquaredGap(point, _point));
+      const auto squared = SquaredGap(point, _point);
+      _is_plain &= squared < kMostSquared;
+      Add(point, point, squared);
     }
   }
 }
@@ -347,7 +453,8 @@ void DistanceToPoint::AddPath(const Vertices& path, bool is_ring) noexcept {
     return Point{path.X(vertex), path.Y(vertex)};
   };
   if (last == 0 || (is_ring && at(0) != at(last))) {
-    _is_plain &= at(0).IsFinite() && at(last).IsFinite();
+    _is_plain &= SquaredGap(_point, at(0)) < kMostSquared &&
+                 SquaredGap(_point, at(last)) < kMostSquared;
     Add(at(last), at(0), SquaredGap(_point, at(last), at(0)));
   }
   struct Corners {
@@ -387,7 +494,7 @@ void DistanceToPoint::AddPath(const Vertices& path, bool is_ring) noexcept {
     const auto qy = y - next_ys;
     const auto from_start = px * px + py * py;
     const auto from_end = qx * qx + qy * qy;
-    _is_plain &= simd::AllLanes(from_start + from_end < kInfinity);
+    _is_plain &= simd::AllLanes(from_start + from_end < kMostSquared);
     const auto is_nearer = (from_start < _limit) | (from_end < _limit);
     if (simd::AnyLane(is_nearer)) {
       for (size_t lane = 0; lane != kLanes; ++lane) {
@@ -421,6 +528,7 @@ void DistanceToPoint::ReadPrepared(const PlaneShape& shape,
     _is_met = true;
     return;
   }
+  _is_plain &= shape.Bounds().Magnitude() <= kLargestCoordinate;
   const auto [squared, from, to] = edges.Find(shape, _point, _limit, _enough);
   Add(from, to, squared);
 }
@@ -430,16 +538,20 @@ std::optional<double> DistanceToPoint::Found() noexcept {
   if (!_is_plain) {
     return std::nullopt;
   }
-  if (_is_met || _limit == 0) {
+  if (_is_met) {
     return 0;
   }
   if (!(_limit < _farthest)) {
     return kInfinity;
   }
+  if (_point == _from || _point == _to) {
+    return 0;
+  }
   constexpr double kUnsure = 1e-14;
-  const auto unsure = kUnsure * (Box::Of(_from, _to).Magnitude() +
-                                 std::abs(_point.x) + std::abs(_point.y));
-  if (_limit < unsure * unsure) {
+  const auto size = Box::Of(_from, _to).Magnitude() + std::abs(_point.x) +
+                    std::abs(_point.y);
+  const auto unsure = kUnsure * size;
+  if (_limit < unsure * unsure || size < kLeastCoordinate) {
     return std::nullopt;
   }
   return FootOf(_point, _from, _to).distance;
@@ -447,21 +559,22 @@ std::optional<double> DistanceToPoint::Found() noexcept {
 
 Nearest PlaneDistance::Farthest(const PlaneShape& left,
                                 const PlaneShape& right) {
-  Nearest farthest;
-  auto squared = -1.0;
-  for (uint32_t i = 0; i != left.VertexCount(); ++i) {
-    const auto a = left.At(i);
-    for (uint32_t j = 0; j != right.VertexCount(); ++j) {
-      const auto b = right.At(j);
-      const auto dx = a.x - b.x;
-      const auto dy = a.y - b.y;
-      if (const auto length = dx * dx + dy * dy; length > squared) {
-        squared = length;
-        farthest = {.distance = std::hypot(dx, dy), .left = a, .right = b};
-      }
-    }
+  if (left.IsEmpty() || right.IsEmpty()) {
+    return {};
   }
-  return farthest;
+  return InUsualSize(
+    left, right, [&](const PlaneShape& own, const PlaneShape& other, double) {
+      constexpr uint64_t kPairsPerVertex = 8;
+      const uint64_t vertices = own.VertexCount();
+      const uint64_t others = other.VertexCount();
+      MostApart apart{own, other};
+      if (vertices * others <= kPairsPerVertex * (vertices + others)) {
+        apart.Look(0, own.VertexCount(), 0, other.VertexCount());
+      } else {
+        VisitLeafPairs(own, other, _pairs, apart);
+      }
+      return apart.Found();
+    });
 }
 
 void ThrowNegativeDistance() {

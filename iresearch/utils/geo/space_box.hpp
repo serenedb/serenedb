@@ -68,8 +68,10 @@ struct SpaceBox {
   }
 
   void Add(const SpaceBox& box) noexcept {
-    Add(box.low);
-    Add(box.high);
+    low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y),
+           std::min(low.z, box.low.z)};
+    high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y),
+            std::max(high.z, box.high.z)};
   }
 
   SpaceBox Grown(double margin) const noexcept {

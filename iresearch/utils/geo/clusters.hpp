@@ -67,6 +67,7 @@ class NearShapes {
   Box _bounds = Box::Nothing();
   bool _only_points = true;
   double _distance = 0;
+  double _squared = 0;
   ScratchVector<uint8_t> _is_dense;
   ScratchVector<uint32_t> _owner;
   ScratchVector<int32_t> _numbers;

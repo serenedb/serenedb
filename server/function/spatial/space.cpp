@@ -114,13 +114,13 @@ struct SpaceState final : FunctionLocalState {
     if (left_has_z && right_has_z) {
       const auto& own = left.Space(left_row, SpaceAxes::Z);
       const auto& other = right.Space(right_row, SpaceAxes::Z);
-      const auto found = farthest ? SpaceDistance::Farthest(own, other)
-                                  : SpaceDistance::Between(own, other, enough);
+      const auto found = farthest ? in_space.Farthest(own, other)
+                                  : in_space.Between(own, other, enough);
       return found.IsNothing() ? std::nullopt : std::optional{found};
     }
     const auto& own = left.Flat(left_row);
     const auto& other = right.Flat(right_row);
-    const auto found = farthest ? PlaneDistance::Farthest(own, other)
+    const auto found = farthest ? distance.Farthest(own, other)
                                 : distance.Between(own, other);
     if (found.IsNothing()) {
       return std::nullopt;
@@ -154,7 +154,7 @@ struct SpaceState final : FunctionLocalState {
     const auto& own = left.Of(left_row).Space(left_row, axes);
     const auto& other = right.Of(right_row).Space(right_row, axes);
     if (axes != SpaceAxes::ZAndM) {
-      return unless_nothing(SpaceDistance::Between(own, other).distance);
+      return unless_nothing(in_space.Between(own, other).distance);
     }
     if (!own.Faces().empty() || !other.Faces().empty()) {
       THROW_SQL_ERROR(
@@ -162,7 +162,7 @@ struct SpaceState final : FunctionLocalState {
         ERR_MSG("<<->> takes a polygon with Z or with M, but not with both"),
         ERR_HINT("ST_Force3DZ and ST_Force3DM leave only one of them."));
     }
-    return unless_nothing(SpaceDistance::BetweenTimed(own, other));
+    return unless_nothing(in_space.BetweenTimed(own, other));
   }
 
   VertexType Axes() const noexcept {
@@ -172,6 +172,7 @@ struct SpaceState final : FunctionLocalState {
   ShapeArgument<SpaceArgument> left;
   ShapeArgument<SpaceArgument> right;
   PlaneDistance distance;
+  SpaceDistance in_space;
   bool has_z = false;
 };
 

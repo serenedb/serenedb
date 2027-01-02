@@ -137,18 +137,19 @@ bool PointClusters::Find(std::span<const Box> places, const Box& bounds,
 }
 
 bool PointClusters::ChooseCells(const Box& bounds, double distance) {
-  constexpr double kInside = (1 - 1e-6) / std::numbers::sqrt2;
-  constexpr double kMostCells = uint64_t{1} << 50;
+  constexpr double kLeastSlack = 1e-6;
+  constexpr double kMostSlack = 1e-2;
+  constexpr double kRounding = 8 * std::numeric_limits<double>::epsilon();
   _origin = bounds.low;
-  _squared = distance * distance;
-  _per_unit = 1 / (distance * kInside);
+  _squared = SquareWithin(distance);
   _are_exact = distance == 0;
-  const auto cells =
-    std::max(bounds.high.x - bounds.low.x, bounds.high.y - bounds.low.y) *
-    _per_unit;
-  _fit_word =
-    !_are_exact && cells < double{std::numeric_limits<uint32_t>::max()};
-  return _are_exact || cells < kMostCells;
+  const auto width =
+    std::max(bounds.high.x - bounds.low.x, bounds.high.y - bounds.low.y);
+  const auto slack = kLeastSlack + kRounding * (width / distance);
+  _per_unit = std::numbers::sqrt2 / (distance * (1 - slack));
+  _fit_word = !_are_exact &&
+              width * _per_unit < double{std::numeric_limits<uint32_t>::max()};
+  return _are_exact || slack < kMostSlack;
 }
 
 PointClusters::Cell PointClusters::CellOf(const Point& at) const noexcept {

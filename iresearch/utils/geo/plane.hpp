@@ -50,35 +50,71 @@ struct Point {
   double y;
 };
 
+inline constexpr double kMostSquared = kLargestCoordinate * kLargestCoordinate;
+inline constexpr double kLeastSquared = 1 / kMostSquared;
+
 inline double PartAlong(const Point& from, const Point& to,
                         const Point& point) noexcept {
-  const auto dx = to.x - from.x;
-  const auto dy = to.y - from.y;
-  const auto length = dx * dx + dy * dy;
+  auto dx = to.x - from.x;
+  auto dy = to.y - from.y;
+  auto length = dx * dx + dy * dy;
+  if (!(length > kLeastSquared && length < kMostSquared)) [[unlikely]] {
+    const auto most = std::max(std::abs(dx), std::abs(dy));
+    if (!(most > 0)) {
+      return 0;
+    }
+    dx /= most;
+    dy /= most;
+    length = (dx * dx + dy * dy) * most;
+  }
   const auto along = (point.x - from.x) * dx + (point.y - from.y) * dy;
-  return length > 0 ? std::clamp(along / length, 0.0, 1.0) : 0;
+  return std::clamp(along / length, 0.0, 1.0);
 }
 
-inline double GapToEdge(const Point& point, const Point& from,
-                        const Point& to) noexcept {
-  const auto dx = to.x - from.x;
-  const auto dy = to.y - from.y;
-  const auto length = dx * dx + dy * dy;
-  const auto part = PartAlong(from, to, point);
-  if (part <= 0 || part >= 1) {
-    const auto& end = part <= 0 ? from : to;
-    return std::sqrt((point.x - end.x) * (point.x - end.x) +
-                     (point.y - end.y) * (point.y - end.y));
+inline double SquareWithin(double distance) noexcept {
+  constexpr auto kMost = std::numeric_limits<double>::max();
+  auto square = std::min(distance * distance, kMost);
+  while (std::sqrt(square) > distance) {
+    square = std::nextafter(square, 0.0);
   }
-  const auto across =
-    ((from.y - point.y) * dx - (from.x - point.x) * dy) / length;
-  return std::abs(across) * std::sqrt(length);
+  while (square < kMost) {
+    const auto next = std::nextafter(square, kMost);
+    if (std::sqrt(next) > distance) {
+      break;
+    }
+    square = next;
+  }
+  return square;
 }
 
 inline double SquaredGap(const Point& left, const Point& right) noexcept {
   const auto dx = left.x - right.x;
   const auto dy = left.y - right.y;
   return dx * dx + dy * dy;
+}
+
+inline double GapBetween(const Point& left, const Point& right) noexcept {
+  const auto squared = SquaredGap(left, right);
+  return squared > kLeastSquared && squared < kMostSquared
+           ? std::sqrt(squared)
+           : std::hypot(left.x - right.x, left.y - right.y);
+}
+
+inline double GapToEdge(const Point& point, const Point& from,
+                        const Point& to) noexcept {
+  const auto part = PartAlong(from, to, point);
+  if (part <= 0 || part >= 1) {
+    return GapBetween(point, part <= 0 ? from : to);
+  }
+  const auto dx = to.x - from.x;
+  const auto dy = to.y - from.y;
+  const auto length = dx * dx + dy * dy;
+  if (!(length > kLeastSquared && length < kMostSquared)) [[unlikely]] {
+    return GapBetween(point, {from.x + part * dx, from.y + part * dy});
+  }
+  const auto across =
+    ((from.y - point.y) * dx - (from.x - point.x) * dy) / length;
+  return std::abs(across) * std::sqrt(length);
 }
 
 inline double SquaredGap(const Point& point, const Point& from,
@@ -159,6 +195,12 @@ struct Box {
   constexpr double SquaredDistance(const Box& box) const noexcept {
     const auto dx = std::max({0.0, box.low.x - high.x, low.x - box.high.x});
     const auto dy = std::max({0.0, box.low.y - high.y, low.y - box.high.y});
+    return dx * dx + dy * dy;
+  }
+
+  constexpr double SquaredReach(const Box& box) const noexcept {
+    const auto dx = std::max(high.x - box.low.x, box.high.x - low.x);
+    const auto dy = std::max(high.y - box.low.y, box.high.y - low.y);
     return dx * dx + dy * dy;
   }
 

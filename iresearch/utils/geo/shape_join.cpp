@@ -289,8 +289,7 @@ class RelationChecker final : public CheckerOf<OnPlane, RelateShape> {
   }
 
   static bool IsArea(const RelateShape& shape) noexcept {
-    return shape.Has(2) && !shape.Has(1) && !shape.Has(0) &&
-           !shape.Shape().HasNaN();
+    return shape.Has(2) && !shape.Has(1) && !shape.Has(0);
   }
 
   PointPlaces _point_in_row;
@@ -315,9 +314,9 @@ class DistanceChecker final : public CheckerOf<OnPlane, PlaneShape> {
     if (_entries.are_points && probed.points.IsReadable()) {
       const auto* const points = _entries.places.Data();
       return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
-        const auto squared =
-          SquaredGap(probed.points.At(pair.row), points[pair.entry]);
-        return squared < kInfinity && std::sqrt(squared) <= limit_of(pair);
+        const auto gap =
+          GapBetween(probed.points.At(pair.row), points[pair.entry]);
+        return gap < kInfinity && gap <= limit_of(pair);
       });
     }
     const auto holds = [&](const ShapePair& pair, double limit) {

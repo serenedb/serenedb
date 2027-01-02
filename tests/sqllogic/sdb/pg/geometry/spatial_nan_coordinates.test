@@ -126,7 +126,7 @@ SELECT count(*) AS found, count(*) FILTER (WHERE side <> previous) AS jumps_betw
 FROM (SELECT side, lag(side) OVER () AS previous FROM (SELECT c.id % 2 AS side FROM areas a JOIN clusters c ON ST_Contains(a.geom, c.geom)) joined) streamed;
 ----
 found	jumps_between_clusters
-5000	1
+5001	2
 
 statement ok
 RESET threads;
@@ -319,7 +319,7 @@ query
 SELECT ST_Intersects('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS line, ST_Touches('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS touches, ST_Intersects('POINT(inf 1)'::GEOMETRY, 'POINT(inf 1)'::GEOMETRY) AS points;
 ----
 line	touches	points
-f	f	t
+t	t	t
 
 
 # Functions that make new shapes of a shape need its numbers.

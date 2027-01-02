@@ -80,6 +80,7 @@ class PlaneShape {
     return {_xs[vertex], _ys[vertex]};
   }
   const double* Zs() const noexcept { return _has_z ? _zs.data() : nullptr; }
+  void Scale(double factor) noexcept;
   double ZAt(uint32_t vertex) const noexcept {
     return _has_z ? _zs[vertex] : std::numeric_limits<double>::quiet_NaN();
   }
@@ -115,6 +116,7 @@ class PlaneShape {
 
  protected:
   bool _keeps_z = false;
+  bool _spans_gaps = false;
 
  private:
   enum class Turn : uint8_t {
@@ -124,6 +126,9 @@ class PlaneShape {
   };
 
   void DropRepeated(uint32_t first);
+  void Resize(uint32_t vertices);
+  bool AddRun(Role role, uint32_t first);
+  void AddKnown(Role role, uint32_t first);
 
   std::vector<Run> _runs;
   ScratchVector<double> _xs;
@@ -169,6 +174,14 @@ struct RingsWithInside {
 class PlaneShapeZ : public PlaneShape {
  public:
   PlaneShapeZ() noexcept { _keeps_z = true; }
+};
+
+class MendedShape : public PlaneShape {
+ public:
+  MendedShape() noexcept {
+    _keeps_z = true;
+    _spans_gaps = true;
+  }
 };
 
 }  // namespace irs::geo

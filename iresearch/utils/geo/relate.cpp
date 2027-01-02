@@ -359,8 +359,6 @@ class Verdict {
 
   void Finish() noexcept { Decide(Evaluate()); }
 
-  void DecideUnknown() noexcept { Decide(_relation == Relation::Disjoint); }
-
   void Decide(bool value) noexcept {
     if (!_value) {
       _value = value;
@@ -501,10 +499,6 @@ class Evaluation {
   void Decide() {
     const auto& left = Of(true);
     const auto& right = Of(false);
-    if (left.Shape().HasNaN() || right.Shape().HasNaN()) {
-      _verdict.DecideUnknown();
-      return;
-    }
     const auto& box = left.Shape().Bounds();
     const auto& other = right.Shape().Bounds();
     if ((_verdict.RequiresCover(true) &&

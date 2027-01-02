@@ -50,7 +50,7 @@ bool AnyLeaf(const Shape& shape, OnLeaf&& on_leaf) {
 }
 
 template<typename Shape, typename Closest>
-void VisitNearestLeaves(const Shape& left, const Shape& right,
+void VisitLeafPairs(const Shape& left, const Shape& right,
                         std::vector<LeafPair>& pairs, Closest& closest) {
   using Leaf = EdgeTreeParts::Leaf;
   using Node = EdgeTreeParts::Node;
@@ -71,8 +71,8 @@ void VisitNearestLeaves(const Shape& left, const Shape& right,
   };
   const auto push = [&](const Node& left_node, const Node& right_node) {
     const auto bound =
-      left_tree.BoxOf(left_node).SquaredDistance(right_tree.BoxOf(right_node));
-    if (bound < closest.Limit() || bound == 0) {
+      closest.Bound(left_tree.BoxOf(left_node), right_tree.BoxOf(right_node));
+    if (bound < closest.Limit()) {
       pairs.push_back({bound, left_node, right_node});
       absl::c_push_heap(pairs, farther);
     }

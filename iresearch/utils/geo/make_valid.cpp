@@ -22,15 +22,9 @@
 namespace irs::geo {
 namespace {
 
-bool IsFinite(const Point& point) noexcept {
-  return std::isfinite(point.x) && std::isfinite(point.y);
-}
-
-void AddFinite(const PlaneShape& shape, const Run& run, LineSet& lines) {
+void AddRun(const PlaneShape& shape, const Run& run, LineSet& lines) {
   for (auto at = run.first; at != run.first + run.size; ++at) {
-    if (const auto point = shape.At(at); IsFinite(point)) {
-      lines.AddUnlessRepeated(point, shape.ZAt(at));
-    }
+    lines.AddUnlessRepeated(shape.At(at), shape.ZAt(at));
   }
 }
 
@@ -38,7 +32,7 @@ void AddFinite(const PlaneShape& shape, const Run& run, LineSet& lines) {
 
 void MakeValid::AddPoints() {
   for (uint32_t at = 0; at != _shape.VertexCount(); ++at) {
-    if (const auto point = _shape.At(at); IsFinite(point)) {
+    if (const auto point = _shape.At(at); point.IsFinite()) {
       _result.Points().Add(point, _shape.ZAt(at));
     }
   }
@@ -47,7 +41,7 @@ void MakeValid::AddPoints() {
 void MakeValid::AddLines() {
   auto& lines = _result.Lines();
   for (const auto& run : _shape.Runs()) {
-    AddFinite(_shape, run, lines);
+    AddRun(_shape, run, lines);
     if (lines.OpenSize() == 1 &&
         (_method == RepairMethod::Linework || _keeps_collapsed)) {
       const auto at = lines.VertexCount() - 1;
@@ -116,7 +110,7 @@ void MakeValid::AddAreasOfLines() {
   auto bounds = Box::Nothing();
   for (const auto& run : _shape.Runs()) {
     const auto first = rings.VertexCount();
-    AddFinite(_shape, run, rings);
+    AddRun(_shape, run, rings);
     if (rings.OpenSize() == 1) {
       _result.Points().Add(rings.At(first), rings.ZAt(first));
     }
@@ -148,7 +142,7 @@ void MakeValid::AddAreasOfRings() {
     ring.Begin({duckdb::GeometryType::POLYGON, _result.Axes()}, 1);
     LineSet line;
     line.Clear(_shape.HasZ());
-    AddFinite(_shape, run, line);
+    AddRun(_shape, run, line);
     if (line.OpenSize() != 0) {
       ring.Part(PlaneResult::VerticesOf(line, 0, line.VertexCount()));
     }
@@ -167,7 +161,7 @@ void MakeValid::AddAreasOfRings() {
       if (_keeps_collapsed) {
         LineSet line;
         line.Clear(_shape.HasZ());
-        AddFinite(_shape, rings[0], line);
+        AddRun(_shape, rings[0], line);
         const auto size = line.OpenSize();
         if (size != 0) {
           parts.Begin({size == 1 ? duckdb::GeometryType::POINT

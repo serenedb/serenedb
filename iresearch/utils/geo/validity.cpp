@@ -40,7 +40,8 @@ class Elements {
   void Part(const Vertices& vertices) { _shape.Part(vertices); }
 
   void End() {
-    if (_open != 0 && --_open == 0 && !_done && !_shape.IsEmpty()) {
+    if (_open != 0 && --_open == 0 && !_done &&
+        (!_shape.IsEmpty() || _shape.HasNaN())) {
       _done = !_on_element(std::as_const(_shape));
     }
   }
@@ -144,15 +145,10 @@ class NotFiniteFinder {
 }  // namespace
 
 std::optional<FlawAt> Validity::CheckVertices(const PlaneShape& shape) const {
-  const bool is_finite = shape.IsFinite();
+  if (!shape.IsFinite()) {
+    return FlawAt{Flaw::NotFinite, {}};
+  }
   for (const auto& run : shape.Runs()) {
-    if (!is_finite) {
-      for (auto at = run.first; at != run.first + run.size; ++at) {
-        if (const auto point = shape.At(at); !point.IsFinite()) {
-          return FlawAt{Flaw::NotFinite, point};
-        }
-      }
-    }
     const bool is_short =
       run.IsRing()
         ? run.size < 4

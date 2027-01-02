@@ -69,11 +69,12 @@ double SineToArc(const S2Point& point, const S2Point& from,
   return height * height / across.Norm2();
 }
 
-void FindNearestCorner(const GlobeShape& vertices,
+bool FindNearestCorner(const GlobeShape& vertices,
                        const EdgeTreeParts::Leaf& vertex_leaf,
                        const GlobeShape& edges,
                        const EdgeTreeParts::Leaf& edge_leaf,
                        Candidate& nearest) noexcept {
+  bool is_found = false;
   const auto count = edge_leaf.edges;
   const auto corners = count + (edge_leaf.connected ? 1 : 0);
   const auto* corner = edges.Points().data() + edge_leaf.first;
@@ -96,6 +97,7 @@ void FindNearestCorner(const GlobeShape& vertices,
                    .vertex = vertex,
                    .corner = edge_leaf.first + end,
                    .in_edge = false};
+        is_found = true;
       }
     }
     if (!edge_leaf.connected) {
@@ -119,9 +121,11 @@ void FindNearestCorner(const GlobeShape& vertices,
                    .vertex = vertex,
                    .corner = edge_leaf.first + edge,
                    .in_edge = true};
+        is_found = true;
       }
     }
   }
+  return is_found;
 }
 
 class Closest {
@@ -133,6 +137,10 @@ class Closest {
     : _left{left},
       _right{right},
       _nearest{.gap = limit, .sine = SineOf(limit)} {}
+
+  static double Bound(const SpaceBox& left, const SpaceBox& right) noexcept {
+    return left.SquaredDistance(right);
+  }
 
   double Limit() const noexcept { return _nearest.gap; }
 
@@ -146,19 +154,14 @@ class Closest {
         FindCrossing(left, right)) {
       return true;
     }
-    const auto limit = _nearest.gap;
-    FindNearestCorner(_left, left, _right, right, _nearest);
-    if (_nearest.gap < limit) {
+    if (FindNearestCorner(_left, left, _right, right, _nearest)) {
       _is_found = true;
       _vertex_is_left = true;
     }
-    if (left.connected) {
-      const auto own_limit = _nearest.gap;
-      FindNearestCorner(_right, right, _left, left, _nearest);
-      if (_nearest.gap < own_limit) {
-        _is_found = true;
-        _vertex_is_left = false;
-      }
+    if (left.connected &&
+        FindNearestCorner(_right, right, _left, left, _nearest)) {
+      _is_found = true;
+      _vertex_is_left = false;
     }
     return _nearest.gap == 0;
   }
@@ -365,7 +368,7 @@ double GlobeDistance::GapBetween(const GlobeShape& left,
     return 0;
   }
   Closest closest{left, right, std::nextafter(limit, kInfinity)};
-  VisitNearestLeaves(left, right, _pairs, closest);
+  VisitLeafPairs(left, right, _pairs, closest);
   return closest.Gap().value_or(kInfinity);
 }
 
@@ -382,7 +385,7 @@ std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,
     return GlobeNearest{*inside, *inside};
   }
   Closest closest{left, right, limit.length2()};
-  VisitNearestLeaves(left, right, _pairs, closest);
+  VisitLeafPairs(left, right, _pairs, closest);
   return closest.Ends();
 }
 

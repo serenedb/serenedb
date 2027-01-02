@@ -60,7 +60,7 @@ class PlaneDistance {
     return Between(left, right, distance, distance).distance <= distance;
   }
 
-  static Nearest Farthest(const PlaneShape& left, const PlaneShape& right);
+  Nearest Farthest(const PlaneShape& left, const PlaneShape& right);
 
  private:
   std::vector<LeafPair> _pairs;

@@ -64,7 +64,7 @@ void NearShapes::Add(const GeometryRow& row) {
       return Box{at, at};
     }
     _shape.Read(row);
-    return _shape.HasNaN() ? Box::Nothing() : _shape.Bounds();
+    return _shape.Bounds();
   }();
   if (!box.IsFinite()) {
     AddNowhere(/*is_shape=*/true);
@@ -90,7 +90,7 @@ class NearShapes::Probe {
     if (_shapes._blobs[row].GetSize() == 0 &&
         _shapes._blobs[other].GetSize() == 0) {
       return SquaredGap(_shapes._boxes[row].low, _shapes._boxes[other].low) <=
-             _shapes._distance * _shapes._distance;
+             _shapes._squared;
     }
     if (_loaded != row) {
       Load(row, _shape);
@@ -103,7 +103,7 @@ class NearShapes::Probe {
   template<typename OnNear>
   void ForEachCandidate(uint32_t row, OnNear&& on_near) {
     const auto& own = _shapes._boxes[row];
-    const auto squared = _shapes._distance * _shapes._distance;
+    const auto squared = _shapes._squared;
     bool goes_on = true;
     _shapes._tree.ForEachLeaf(
       _open,
@@ -213,6 +213,7 @@ std::span<const int32_t> NearShapes::Cluster(duckdb::ClientContext& context,
   };
   const auto needed = static_cast<size_t>(std::max<int64_t>(fewest, 1));
   _distance = distance;
+  _squared = SquareWithin(distance);
   _owner.resize(count);
   if (!_only_points || !_points.Find(_boxes, _bounds, distance, needed,
                                      parallel, _owner.data())) {

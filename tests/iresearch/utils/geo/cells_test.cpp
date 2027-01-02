@@ -1045,7 +1045,7 @@ TEST(CellsTest, WhatLiesInsideMatches) {
       check(on_plane,
             *CellSearch::OnPlane(wanted, Extent::Farthest, distance + 2), 0,
             [&](const GeometryRow& row) {
-              return irs::geo::PlaneDistance::Farthest(
+              return irs::geo::PlaneDistance{}.Farthest(
                        irs::geo::PlaneShape{row}, own)
                        .distance <= distance + 2;
             });

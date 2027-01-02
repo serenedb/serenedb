@@ -306,9 +306,10 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     SDB_ASSERT(column, "classification resolves filters on absent columns");
     const auto& path = spec.extract_path ? *spec.extract_path : _whole;
     const auto* reader = FilteredColumn(*column, spec);
+    const bool reads_shared =
+      path.shared != SharedPart::None && spec.null_check == NullCheckKind::None;
     std::unique_ptr<ExtractBinding> extract;
-    if (!reader || path.shared != SharedPart::None ||
-        column->Type().id() == duckdb::LogicalTypeId::VARIANT) {
+    if (!reader || reads_shared || HasTypedFields(*column)) {
       extract = std::make_unique<ExtractBinding>(*column, ctx, path, *spec.type,
                                                  context, _shared);
       reader = column;

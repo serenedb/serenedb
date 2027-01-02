@@ -72,9 +72,9 @@ struct ColumnstoreProjection {
   ScanColumn output;
 
   bool IsExtract() const noexcept { return !extract_path.Empty(); }
-  bool NeedsBinding(const ColumnReader& column) const noexcept {
+  bool NeedsBinding(const ColumnReader& column) const {
     return IsExtract() || extract_path.shared != SharedPart::None ||
-           column.Type().id() == duckdb::LogicalTypeId::VARIANT;
+           HasTypedFields(column);
   }
 };
 

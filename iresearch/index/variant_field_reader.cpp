@@ -39,6 +39,8 @@ namespace {
 
 constexpr auto kTyped = duckdb::VariantStats::TYPED_VALUE_INDEX;
 constexpr auto kLeftover = duckdb::VariantStats::UNTYPED_VALUE_INDEX;
+constexpr size_t kUnshredded = 1;
+constexpr size_t kShredded = 2;
 
 bool IsWrapped(const ColumnReader& node) {
   return node.Type().id() == duckdb::LogicalTypeId::STRUCT;
@@ -79,6 +81,16 @@ bool HasLeftovers(const ColumnReader& node) {
 
 }  // namespace
 
+bool HasTypedFields(const ColumnReader& column) {
+  bool has_typed = false;
+  if (column.Type().id() == duckdb::LogicalTypeId::VARIANT) {
+    column.VisitSubColumns([&](const ColumnReader::SubColumn& sub) {
+      has_typed |= sub.index == kShredded;
+    });
+  }
+  return has_typed;
+}
+
 VariantFieldReader::VariantFieldReader(
   const ColumnReader& column, ReadContext& ctx,
   std::span<const std::string_view> keys, duckdb::StorageIndex field,
@@ -103,7 +115,7 @@ VariantFieldReader::VariantFieldReader(
     if (sub.index == 0) {
       return;
     }
-    if (sub.index == 1) {
+    if (sub.index == kUnshredded) {
       if (!_row_groups.empty()) {
         _row_groups.back().end = sub.first_row;
       }

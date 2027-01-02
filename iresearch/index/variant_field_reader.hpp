@@ -41,6 +41,8 @@
 
 namespace irs {
 
+bool HasTypedFields(const ColumnReader& column);
+
 struct FieldBounds {
   BlockWindow window;
   std::unique_ptr<duckdb::BaseStatistics> stats;

@@ -41,6 +41,7 @@
 #include "server/parser/statement/prepare.hpp"
 #include "server/parser/statement/set.hpp"
 #include "server/parser/statement/visit_query.hpp"
+#include "server/parser/syntax_error.hpp"
 #include "server/parser/tableref/expression_list.hpp"
 #include "server/parser/token_iterator.hpp"
 #include "server/parser/unbound_type.hpp"
@@ -235,21 +236,6 @@ static void VerifyStatementDepth(SQLStatement& statement,
   }
 }
 
-[[noreturn]] static void ThrowSyntaxError(const TokenIterator& token_iterator,
-                                          idx_t max_token_index) {
-  auto error_token_idx = std::min(max_token_index, token_iterator.Size() - 1);
-  // Walk back past the EOI sentinel so the error message names a real token.
-  if (error_token_idx > 0 && token_iterator.GetToken(error_token_idx).type ==
-                               TokenType::END_OF_INPUT) {
-    error_token_idx--;
-  }
-  auto& error_token = token_iterator.GetToken(error_token_idx);
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
-    ERR_MSG("syntax error at or near \"", error_token.text, "\""),
-    CURSOR_POS(QueryLocation(error_token.offset, error_token.text.size())));
-}
-
 std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
   TokenIterator& token_iterator, std::string_view query,
   idx_t& next_statement_offset) try {
@@ -260,7 +246,9 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(
       MatchStatement(CompiledGrammar::Base().GetMatchProgram(), token_iterator,
                      parse_results, max_token_index);
     if (!match_result) {
-      ThrowSyntaxError(token_iterator, max_token_index);
+      const auto start = token_iterator.Position();
+      ThrowSyntaxError(token_iterator.Tokens().subspan(start),
+                       max_token_index - start);
     }
     const auto statement_offset =
       Tokenizer::SkipWhitespace(query, next_statement_offset);

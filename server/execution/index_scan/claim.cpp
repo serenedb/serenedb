@@ -482,12 +482,13 @@ auto KeysOfRuns(ScanGlobalState& g) {
 }
 
 template<typename Check>
-bool AllSampledBlocks(const ScanGlobalState& g, Check&& check) {
+bool AllSampledBlocks(const ScanGlobalState& g, irs::field_id field,
+                      Check&& check) {
   constexpr size_t kBlocksAsked = 8;
   for (size_t i = 0; i != kBlocksAsked; ++i) {
     const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
     const auto* const file = g.reader[seg].Base().Reader().File();
-    const auto* const column = OrderColumn(g, seg);
+    const auto* const column = g.reader[seg].Column(field);
     if (!file || !column || column->DataBlocks().empty()) {
       continue;
     }
@@ -502,15 +503,34 @@ bool AllSampledBlocks(const ScanGlobalState& g, Check&& check) {
   return true;
 }
 
+bool StartsInMemory(const ScanGlobalState& g) {
+  const auto in_memory = [&](irs::field_id field) {
+    return AllSampledBlocks(g, field, [](const auto&) { return true; });
+  };
+  bool has_filter = false;
+  for (const auto& filter : g.col_filters) {
+    if (filter.is_dynamic || filter.is_score || filter.optional) {
+      continue;
+    }
+    if (in_memory(filter.field)) {
+      return true;
+    }
+    has_filter = true;
+  }
+  return !has_filter && in_memory(g.Bind().scan_order->column);
+}
+
 constexpr uint32_t kThreadsToFindBound = 16;
 
 bool FindsBoundFirst(const ScanGlobalState& g,
                      std::span<const duckdb::RowGroupOrderKey> keys) {
-  return g.shape == ScanShape::ColScan && !g.remote && g.order_dynamic_filter &&
-         g.workers > kThreadsToFindBound &&
-         absl::c_count(keys, *absl::c_min_element(keys)) <=
-           kThreadsToFindBound &&
-         !AllSampledBlocks(g, [](const auto&) { return true; });
+  if (g.shape != ScanShape::ColScan || g.remote || !g.order_dynamic_filter ||
+      g.workers <= kThreadsToFindBound) {
+    return false;
+  }
+  const auto with_least_key =
+    static_cast<size_t>(absl::c_count(keys, *absl::c_min_element(keys)));
+  return 2 * with_least_key < keys.size() && !StartsInMemory(g);
 }
 
 void OrderUnits(ScanGlobalState& g,
@@ -630,7 +650,7 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   }
   uint64_t rows = 0;
   uint64_t bytes = 0;
-  if (!AllSampledBlocks(g, [&](const auto& block) {
+  if (!AllSampledBlocks(g, g.Bind().scan_order->column, [&](const auto& block) {
         const auto codec = block.codec->type;
         rows += block.tuple_count;
         bytes += block.byte_size;

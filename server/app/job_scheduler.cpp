@@ -338,14 +338,12 @@ void JobState::Changed() {
   }
 }
 
-bool JobState::IsCurrent(uint64_t timer) const {
-  absl::MutexLock lock{_mutex};
-  return !_ended && _timer == timer;
-}
-
 void JobState::Fire(uint64_t timer) {
-  if (!IsCurrent(timer)) {
-    return;
+  SDB_IF_FAILURE("pause_job_before_run") {
+    absl::MutexLock lock{_mutex};
+    if (_ended || _timer != timer) {
+      return;
+    }
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_job_before_run");
   Work work;

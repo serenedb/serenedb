@@ -93,7 +93,6 @@ class JobState final : public catalog::Running,
   Work WorkOf(const catalog::CatalogVersion& version,
               const catalog::Object& job) const;
   bool Ended() const ABSL_LOCKS_EXCLUDED(_mutex);
-  bool IsCurrent(uint64_t timer) const ABSL_LOCKS_EXCLUDED(_mutex);
   void Arm() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   irs::pg::SqlErrorData Run(Work work, duckdb::ClientContext* caller,
                             uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);

@@ -1016,6 +1016,7 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
                         const ht_entry_t entry) IRS_FORCE_INLINE {
     ht_offsets[row] = slot;
     if (entry.IsOccupied()) {
+      __builtin_prefetch(entry.GetPointer());
       compare_vector.set_index(found.to_compare++, row);
       return;
     }
@@ -1073,28 +1074,6 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
   });
   return found;
 }
-
-namespace {
-
-void PrefetchTexts(const DataChunk& groups) {
-  for (const auto& column : groups.data) {
-    if (column.GetType().InternalType() != PhysicalType::VARCHAR ||
-        column.GetVectorType() != VectorType::DICTIONARY_VECTOR ||
-        !DictionaryVector::CanCacheHashes(column)) {
-      continue;
-    }
-    const auto* const texts =
-      FlatVector::GetData<string_t>(DictionaryVector::Child(column));
-    const auto& sel = DictionaryVector::SelVector(column);
-    for (idx_t i = 0; i < groups.size(); ++i) {
-      const auto& text = texts[sel.get_index(i)];
-      __builtin_prefetch(text.IsInlined() ? text.GetPrefix()
-                                          : text.GetPointer());
-    }
-  }
-}
-
-}  // namespace
 
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   DataChunk& groups, Vector& group_hashes_v, Vector& addresses_v,
@@ -1163,8 +1142,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
     FlatVector::SetSize(addresses_v, chunk_size);
     return chunk_size;
   }
-
-  PrefetchTexts(groups);
 
   const auto ht_offsets =
     FlatVector::GetDataMutable<uint64_t>(state.ht_offsets);

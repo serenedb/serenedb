@@ -504,15 +504,7 @@ std::string FormatCount(idx_t count, char thousand_separator) {
     return result;
   }
   std::string formatted;
-  idx_t digits_until_separator = result.size() % 3 == 0 ? 3 : result.size() % 3;
-  for (const char c : result) {
-    if (digits_until_separator == 0) {
-      formatted += thousand_separator;
-      digits_until_separator = 3;
-    }
-    formatted += c;
-    digits_until_separator--;
-  }
+  StringUtil::AppendDigitGroups(formatted, result, thousand_separator);
   return formatted;
 }
 

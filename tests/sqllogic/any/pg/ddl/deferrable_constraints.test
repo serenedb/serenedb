@@ -554,6 +554,63 @@ UPDATE dfc_note SET id = id + 10;
 statement error (23503)
 INSERT INTO dfc_note VALUES (3, 98);
 
+# As many rows without a book stay as there were. The CHECK makes an UPDATE write whole rows
+statement ok
+ALTER TABLE dfc_note ADD CHECK (id > 0);
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE dfc_note SET id = id + 10 WHERE book = 99;
+
+statement ok
+INSERT INTO dfc_note VALUES (3, 99);
+
+statement error (23503)
+COMMIT;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO dfc_note VALUES (3, 99);
+
+statement ok
+UPDATE dfc_note SET id = id + 10 WHERE id = 12;
+
+statement error (23503)
+SET CONSTRAINTS ALL IMMEDIATE;
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE dfc_note SET id = id + 10 WHERE book = 99;
+
+statement ok
+INSERT INTO dfc_note VALUES (3, 99), (4, 97);
+
+statement ok
+INSERT INTO dfc_book VALUES (97);
+
+statement ok
+DELETE FROM dfc_note WHERE id = 3;
+
+statement ok
+COMMIT;
+
+query
+SELECT * FROM dfc_note ORDER BY id;
+----
+id	book
+4	97
+11	1
+22	99
+
 statement ok
 DELETE FROM dfc_note WHERE book = 99;
 

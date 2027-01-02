@@ -34,7 +34,7 @@ SELECT * FROM my_seq(0,6);
 6
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -64,7 +64,7 @@ SELECT * from my_range(2);
 
 # check the WAL
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -55,6 +55,10 @@ struct FunctionAttributes {
 
   std::optional<sdb::catalog::FunctionDefinition::Volatility> volatility;
   std::optional<bool> strict;
+  std::optional<bool> cost;
+  std::optional<bool> rows;
+  std::optional<bool> parallel;
+  std::optional<bool> leakproof;
   std::optional<bool> security_definer;
   bool current_search_path = false;
   bool reset_search_path = false;

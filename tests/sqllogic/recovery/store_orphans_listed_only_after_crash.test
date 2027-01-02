@@ -74,7 +74,7 @@ COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/notes.csv' (FORMAT csv);
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed
@@ -106,7 +106,7 @@ n	hit
 
 connection after_clean
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_clean

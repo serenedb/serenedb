@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -66,9 +65,7 @@ static std::unique_ptr<FunctionData> StructValuesBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   const auto arg_type = arguments[0]->GetReturnType();
-  if (arg_type == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(arg_type);
   if (!StructType::IsStruct(arg_type)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

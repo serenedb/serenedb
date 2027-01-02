@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+CREATE TABLE sightings(tick INT PRIMARY KEY, spot FLOAT[8]);
+
+statement ok
+SET threads = 1;
+
+statement count 65537
+INSERT INTO sightings
+SELECT i, CASE WHEN x IS NOT NULL THEN [x, 1, 0, 0, 0, 0, 0, 0]::FLOAT[8] END
+FROM range(65537) t(i) LEFT JOIN (VALUES
+    (0, 0), (1023, 1), (1024, 2), (32767, 4), (32768, 8), (65535, 16), (65536, 32)
+) runes(tick, x) ON tick = i;
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) sightings;
+
+statement ok
+SET threads = 4;
+
+onlyif serenedb
+statement ok
+SET sdb_ann_rescore_width = 32;
+
+foreach code tq rabitq bq osq
+
+onlyif serenedb
+statement ok
+CREATE INDEX wards_${code} ON sightings USING inverted(tick, spot hnsw(metric = 'l2', quant = '${code}'));
+
+onlyif duckdb
+statement ok
+CREATE VIEW wards_${code} AS SELECT * FROM sightings;
+
+query
+SELECT tick AS pudge FROM wards_${code} WHERE spot IS NOT NULL
+ORDER BY spot <-> [7, 1, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
+----
+pudge
+32768
+32767
+1024
+
+onlyif serenedb
+statement ok
+SET sdb_hnsw_filter_mode = 'scan';
+
+query
+SELECT tick AS chinchopa FROM wards_${code} WHERE tick >= 32768 AND spot IS NOT NULL
+ORDER BY spot <-> [30, 1, 0, 0, 0, 0, 0, 0]::FLOAT[8] LIMIT 3;
+----
+chinchopa
+65536
+65535
+32768
+
+onlyif serenedb
+statement ok
+RESET sdb_hnsw_filter_mode;
+
+endloop

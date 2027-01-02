@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE rune_spawns (id INTEGER, t TIME_NS);
+
+statement ok
+INSERT INTO rune_spawns VALUES (1, TIME_NS '00:00:00.000999999'), (2, TIME_NS '12:34:56.789999999'),
+                               (3, TIME_NS '23:59:59.999999999'), (4, TIME_NS '24:00:00'), (5, NULL);
+
+query
+SELECT id, epoch_ms(t) AS millis, epoch_us(t) AS micros, epoch_ns(t) AS nanos
+FROM rune_spawns ORDER BY id;
+----
+id	millis	micros	nanos
+1	0	999	999999
+2	45296789	45296789999	45296789999999
+3	86399999	86399999999	86399999999999
+4	86400000	86400000000	86400000000000
+5	NULL	NULL	NULL
+
+query
+SELECT min(epoch_ms(t)) AS first, max(epoch_ms(t)) AS last, count(*) FILTER (WHERE epoch_ms(t) > 45296789) AS late
+FROM rune_spawns;
+----
+first	last	late
+0	86400000	2
+
+query
+SELECT epoch_ms(TIME_NS '01:02:03.004005006') AS millis;
+----
+millis
+3723004
+
+query
+SELECT id FROM rune_spawns WHERE epoch_ms(t) = 45296789 OR epoch_ms(t) < 1 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM rune_spawns WHERE epoch_ms(t) = 86399999;
+----
+id
+3

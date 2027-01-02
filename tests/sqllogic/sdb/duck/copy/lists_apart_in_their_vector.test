@@ -1,0 +1,111 @@
+control substitution on
+
+# description: COPY writes lists whose elements lie apart in their vector: a join left rows out or repeated them, and NULL and empty lists stand between. Every format gives them back.
+
+statement ok
+CREATE TABLE every_row AS
+SELECT
+  i,
+  CASE WHEN i % 11 = 0 THEN NULL WHEN i % 7 = 0 THEN []::BIGINT[] ELSE [i, NULL, -i * 1000] END AS numbers,
+  CASE WHEN i % 5 = 0 THEN []::VARCHAR[] ELSE ['a' || i, NULL, '', 'b, "c" {' || i || '}', repeat('long ', (i % 9)::INTEGER)] END AS texts,
+  [i * 0.5, NULL]::DOUBLE[] AS doubles,
+  [[i, i + 1], [NULL, -i]] AS lists,
+  CASE WHEN i % 13 = 0 THEN NULL ELSE [{'a': i, 'b': 'x' || i}, NULL, {'a': NULL, 'b': 'y, (z)'}] END AS records,
+  CASE WHEN i % 3 = 0 THEN NULL ELSE {'k': i, 'v': [i, i + 1]} END AS record
+FROM range(20000) t(i);
+
+statement ok
+CREATE VIEW rows_left_out AS SELECT * FROM every_row WHERE i IN (SELECT j * 3 FROM range(6000) s(j));
+
+statement ok
+CREATE VIEW rows_repeated AS SELECT e.* FROM every_row e JOIN (VALUES (0), (0), (2)) k(m) ON e.i % 4 = k.m;
+
+statement ok
+CREATE VIEW few_rows_kept AS SELECT * FROM every_row WHERE i % 10 = 1;
+
+query
+SELECT (SELECT count(*) FROM rows_left_out) AS left_out, (SELECT count(*) FROM rows_repeated) AS repeated, (SELECT count(*) FROM few_rows_kept) AS kept;
+----
+left_out	repeated	kept
+6000	15000	2000
+
+foreach source every_row rows_left_out rows_repeated few_rows_kept
+
+foreach format csv text binary json avro
+
+statement ok
+CREATE TABLE back AS SELECT * FROM every_row WHERE false;
+
+statement ok
+COPY (SELECT * FROM ${source}) TO '${__TEST_DIR__}/${source}.${format}' (FORMAT ${format});
+
+statement ok
+COPY back FROM '${__TEST_DIR__}/${source}.${format}' (FORMAT ${format});
+
+query
+SELECT
+  (SELECT count(*) FROM back) = (SELECT count(*) FROM ${source}) AS as_many,
+  (SELECT count(*) FROM (FROM ${source} EXCEPT ALL FROM back)) AS lost,
+  (SELECT count(*) FROM (FROM back EXCEPT ALL FROM ${source})) AS added;
+----
+as_many	lost	added
+t	0	0
+
+statement ok
+DROP TABLE back;
+
+endloop
+
+endloop
+
+# The JSON functions take only the elements of the rows that are left, too.
+statement ok
+CREATE TABLE as_json AS
+SELECT i, to_json(e)::VARCHAR AS whole, json_object('r', records, 'l', lists)::VARCHAR AS object, json_array(texts, record, numbers)::VARCHAR AS elements
+FROM every_row e;
+
+query
+SELECT count(*) AS kept,
+       count(*) FILTER (WHERE a.whole = f.whole) AS whole,
+       count(*) FILTER (WHERE a.object = f.object) AS object,
+       count(*) FILTER (WHERE a.elements = f.elements) AS elements
+FROM as_json a
+JOIN (SELECT i, to_json(k)::VARCHAR AS whole, json_object('r', records, 'l', lists)::VARCHAR AS object, json_array(texts, record, numbers)::VARCHAR AS elements FROM few_rows_kept k) f USING (i);
+----
+kept	whole	object	elements
+2000	2000	2000	2000
+
+# The text of a few rows: one list left out between two others, the same list twice, a NULL and an empty one.
+statement ok
+CREATE TABLE few AS SELECT * FROM (VALUES
+  (1, [1, NULL]::INTEGER[], ['a', 'b c']),
+  (2, [2, 3, 4], [NULL, 'left out']),
+  (3, []::INTEGER[], ['']),
+  (4, NULL, NULL),
+  (5, [5], ['d'])) t(i, n, s);
+
+statement ok
+COPY (SELECT f.* FROM few f JOIN (VALUES (1), (1), (3), (4), (5)) k(i) ON f.i = k.i) TO '${__TEST_DIR__}/few.text' (FORMAT text, DELIMITER '|', NULL 'none');
+
+statement ok
+COPY (SELECT f.* FROM few f JOIN (VALUES (1), (1), (3), (4), (5)) k(i) ON f.i = k.i) TO '${__TEST_DIR__}/few.json' (FORMAT json);
+
+query rowsort
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line FROM read_text('${__TEST_DIR__}/few.text');
+----
+line
+1|{1,NULL}|{a,"b c"}
+1|{1,NULL}|{a,"b c"}
+3|{}|{""}
+4|none|none
+5|{5}|{d}
+
+query rowsort
+SELECT unnest(string_split(rtrim(content, chr(10)), chr(10))) AS line FROM read_text('${__TEST_DIR__}/few.json');
+----
+line
+{"i":1,"n":[1,null],"s":["a","b c"]}
+{"i":1,"n":[1,null],"s":["a","b c"]}
+{"i":3,"n":[],"s":[""]}
+{"i":4,"n":null,"s":null}
+{"i":5,"n":[5],"s":["d"]}

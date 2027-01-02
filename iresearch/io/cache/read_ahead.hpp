@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "iresearch/io/cache/caching_file_system.hpp"
+#include "iresearch/io/cache/read_ahead_window.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -51,8 +52,9 @@ class ReadAhead {
   static constexpr idx_t MAX_BATCH_BYTES = idx_t(1) << 27;
   static constexpr idx_t CHUNK_BYTES = idx_t(1) << 22;
 
-  explicit ReadAhead(const ReadAheadFile& file_p)
-    : file(file_p), stop(file_p.size) {}
+  explicit ReadAhead(const ReadAheadFile& file_p) : file(file_p) {
+    window.Arm(0, file.size, FIRST_BATCH_BYTES);
+  }
   ~ReadAhead();
   ReadAhead(const ReadAhead&) = delete;
   ReadAhead& operator=(const ReadAhead&) = delete;
@@ -78,9 +80,8 @@ class ReadAhead {
   void Advance(idx_t position, idx_t wanted_end);
 
   const ReadAheadFile& file;
-  idx_t next_batch_size = FIRST_BATCH_BYTES;
+  ReadAheadWindow<> window;
   idx_t launched_batches = 0;
-  idx_t stop;
   Batch current;
   Batch next;
 };

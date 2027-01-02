@@ -498,6 +498,34 @@ TEST(simd_test, count_true_counts_lanes_of_every_width) {
   check(float{});
 }
 
+template<typename V>
+void CheckDenseMoveMask(std::mt19937_64& gen) {
+  constexpr size_t kN = simd::kLanes<V>;
+  constexpr uint64_t kAll = ~uint64_t{0} >> (64 - kN);
+  const auto check = [&](uint64_t hits) {
+    V v{};
+    for (size_t i = 0; i != kN; ++i) {
+      v[i] = static_cast<uint8_t>(hits >> i & 1);
+    }
+    ASSERT_EQ(hits, simd::DenseMoveMask(v != 0)) << "of " << kN << " lanes";
+  };
+  check(0);
+  check(kAll);
+  for (size_t i = 0; i != kN; ++i) {
+    check(uint64_t{1} << i);
+    check(kAll ^ uint64_t{1} << i);
+  }
+  for (int rep = 0; rep != 1000; ++rep) {
+    check(gen() & kAll);
+  }
+}
+
+TEST(simd_test, dense_move_mask_has_the_bit_of_every_lane) {
+  std::mt19937_64 gen{17};
+  CheckDenseMoveMask<simd::U8x32>(gen);
+  CheckDenseMoveMask<simd::U8x64>(gen);
+}
+
 TEST(simd_test, gather_reads_every_index) {
   std::vector<uint32_t> table(1024);
   for (uint32_t i = 0; i != table.size(); ++i) {

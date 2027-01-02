@@ -264,7 +264,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   : 0},
     _id{id},
     _segments{segments} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+  _touched = std::make_unique<std::atomic<uint8_t>[]>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);

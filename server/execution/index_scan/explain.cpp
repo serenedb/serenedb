@@ -169,7 +169,7 @@ auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
   return [&bind_data](ColumnId col_id,
                       irs::DictRef dict) -> duckdb::LogicalType {
     if (const auto* key = KeyOfField(bind_data, col_id)) {
-      return bind_data.ColumnTypeById(key->columns.front());
+      return key->TypeOfColumn(bind_data.ColumnTypeById(key->columns.front()));
     }
     const auto& config = *bind_data.relation.config;
     const auto lookup = config.LookupField(col_id);

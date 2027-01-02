@@ -74,7 +74,7 @@ struct FoundFunctions {
 struct UnfoldedRoutine {
   const sdb::catalog::Object* function = nullptr;
   optional_ptr<BodyScope> scope;
-  bool probed = false;
+  std::unique_ptr<Expression> placeholder;
   std::vector<std::unique_ptr<Expression>> shared_arguments;
 };
 

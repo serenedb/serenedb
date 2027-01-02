@@ -39,6 +39,7 @@
 
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/network/http/method.hpp"
 
 namespace duckdb {
@@ -61,6 +62,7 @@ struct Header {
 std::string BasicCredentials(std::string_view user, std::string_view password);
 std::string RedactUrl(std::string_view url);
 bool SecureUrl(std::string_view url);
+bool IsRefusal(const pg::SqlErrorData& error) noexcept;
 
 struct Stats {
   std::atomic<uint64_t> requests[kMethods] = {};
@@ -125,6 +127,7 @@ struct Options {
 struct Request {
   Method method = Method::Get;
   bool once = false;
+  bool settles = false;
   std::string_view url;
   std::span<const Header> headers;
   std::span<const std::span<const char>> body;

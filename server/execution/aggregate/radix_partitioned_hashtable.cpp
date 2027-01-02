@@ -1852,6 +1852,16 @@ static void KeepWithinLimit(ClientContext& context,
   AbandonHTData(context, ht, abandoned_data);
 }
 
+std::shared_ptr<GlobalSourceState> SourceStateOf(Pipeline& pipeline);
+
+template <auto GET>
+struct OpenPipeline {
+  friend std::shared_ptr<GlobalSourceState> SourceStateOf(Pipeline& pipeline) {
+    return (pipeline.*GET)();
+  }
+};
+template struct OpenPipeline<&Pipeline::GetSourceState>;
+
 static bool CountStoredRows(RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate,
                             const idx_t least_rows) {
@@ -1905,12 +1915,14 @@ static bool GroupsFitOneTable(const RadixHTGlobalSinkState& gstate,
 static bool ManyRowsToCome(ExecutionContext& context,
                            const RadixHTGlobalSinkState& gstate,
                            const RadixHTLocalSinkState& lstate) {
-  if (!gstate.asks_source || !context.source_state || gstate.Pruning() ||
+  const auto source_state =
+    context.pipeline ? SourceStateOf(*context.pipeline) : nullptr;
+  if (!gstate.asks_source || !source_state || gstate.Pruning() ||
       EndsBeforeSource(*context.pipeline)) {
     return false;
   }
   const auto read = context.pipeline->GetSource()->GetProgress(
-    context.client, *context.source_state);
+    context.client, *source_state);
   if (!read.IsValid() || read.done == 0) {
     return false;
   }

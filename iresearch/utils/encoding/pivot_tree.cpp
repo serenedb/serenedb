@@ -64,13 +64,6 @@ IRS_FORCE_INLINE uint8_t* KeepBytes(const simd::U8x32& from, uint32_t mask,
   return to;
 }
 
-IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
-                                        size_t bit) noexcept {
-  const auto* at = in + bit / 8;
-  const unsigned shift = bit % 8;
-  return ReadAs<uint64_t>(at) >> shift | uint64_t{at[8]} << 1 << (63 - shift);
-}
-
 class OnesBefore {
  public:
   explicit OnesBefore(const byte_type* from) noexcept : _from{from} {
@@ -188,19 +181,6 @@ struct Sides {
   size_t right_moves;
 };
 
-inline constexpr auto kMerges = [] {
-  std::array<uint64_t, 256> merges{};
-  for (size_t mask = 0; mask != merges.size(); ++mask) {
-    uint64_t left = 0;
-    uint64_t right = 8;
-    for (unsigned i = 0; i != 8; ++i) {
-      const uint64_t from = (mask >> i & 1) != 0 ? right++ : left++;
-      merges[mask] |= from << 8 * i;
-    }
-  }
-  return merges;
-}();
-
 #if defined(__BMI2__)
 inline constexpr size_t kPlaneBytes =
   bitpack::kBlockValues / 8 + 2 * sizeof(uint64_t);
@@ -265,6 +245,26 @@ void SymbolsOf(const byte_type* room, const PivotLabels& labels, size_t count,
   }
 }
 #else
+IRS_FORCE_INLINE inline uint64_t BitsAt(const byte_type* in,
+                                        size_t bit) noexcept {
+  const auto* at = in + bit / 8;
+  const unsigned shift = bit % 8;
+  return ReadAs<uint64_t>(at) >> shift | uint64_t{at[8]} << 1 << (63 - shift);
+}
+
+inline constexpr auto kMerges = [] {
+  std::array<uint64_t, 256> merges{};
+  for (size_t mask = 0; mask != merges.size(); ++mask) {
+    uint64_t left = 0;
+    uint64_t right = 8;
+    for (unsigned i = 0; i != 8; ++i) {
+      const uint64_t from = (mask >> i & 1) != 0 ? right++ : left++;
+      merges[mask] |= from << 8 * i;
+    }
+  }
+  return merges;
+}();
+
 void MergePlain(const byte_type* in, size_t bit, size_t count,
                 const Sides& from, uint8_t* out) noexcept {
   constexpr size_t kGroups = BitSteps::kBits / 8;

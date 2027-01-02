@@ -415,16 +415,21 @@ void PrefetchColumns(
   }
   l.EnsureHitBatcher(g);
   const auto& batcher = *l.hit_batcher;
+  std::vector<irs::StoredField> fields;
   std::vector<duckdb::FileRange> extents;
   for (size_t u = 0; u < units.size();) {
     const auto seg = units[u].seg;
     const auto& columns = g.reader[seg].Base().Reader();
+    batcher.FindFields(columns, fields);
     extents.clear();
     for (; u < units.size() && units[u].seg == seg; ++u) {
       const auto& unit = units[u];
-      batcher.CollectBlocks(
-        columns, static_cast<uint32_t>(hits[unit.first].doc),
-        static_cast<uint32_t>(hits[unit.first + unit.count - 1].doc), extents);
+      const auto first = static_cast<uint32_t>(hits[unit.first].doc);
+      const auto last =
+        static_cast<uint32_t>(hits[unit.first + unit.count - 1].doc);
+      for (const auto& field : fields) {
+        field.CollectBlocks(first, last, extents);
+      }
     }
     if (!extents.empty()) {
       columns.File()->Prefetch(extents);

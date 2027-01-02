@@ -620,7 +620,7 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
   auto result = std::unique_ptr<BaseStatistics>(
     new BaseStatistics(BaseStatistics::CreateUnknown(base_variant.GetType())));
   result->CopyBase(base_variant);
-  result->stats_union = base_variant.stats_union;
+  GetDataUnsafe(*result).shredding_state = VariantStatsShreddingState::SHREDDED;
   result->child_stats[0].Copy(base_variant.child_stats[0]);
   result->child_stats[1] =
     BaseStatistics::CreateUnknown(extracted_field.GetType());

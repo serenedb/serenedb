@@ -987,11 +987,10 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
 }
 
 bool RowGroupDead(RowGroupCheck& check, uint64_t begin, uint64_t end) {
-  for (auto row = begin; row < end; row = check.window.end) {
-    check.window = check.reader->Locate(row, check.window);
-    if (!irs::ZoneDead(check.filter->CheckStatistics(
-          check.reader->DataBlocks()[check.window.block].statistics,
-          *check.state))) {
+  for (auto row = begin; row < end; row = check.bounds.window.end) {
+    check.field.Locate(row, *check.type, check.bounds);
+    if (!irs::ZoneDead(
+          irs::Verdict(*check.filter, *check.state, check.bounds))) {
       return false;
     }
   }
@@ -1049,15 +1048,19 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
     if (!column) {
       continue;
     }
-    const auto* reader = irs::FilteredColumn(*column, spec);
-    if (!reader || reader->Type().IsNested()) {
+    auto field = spec.extract_path
+                   ? irs::StoredField{*column, *spec.extract_path}
+                   : irs::StoredField{*column};
+    const auto& leaf = field.Leaf().Type();
+    if (leaf.IsNested() && !field.HasRowGroups()) {
       continue;
     }
     checks.columns.push_back({
-      .reader = reader,
+      .field = std::move(field),
+      .type = spec.extract_path ? spec.type : &leaf,
       .filter = &irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter),
       .state = &states.State(context, *spec.filter),
-      .window = {},
+      .bounds = {},
     });
   }
   BuildMultiColumnChecks(g, col_reader, states, checks.multi);

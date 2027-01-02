@@ -37,6 +37,7 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/stored_field.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/plan/table_filter.hpp"
@@ -203,8 +204,8 @@ class ColFilterChain {
     duckdb::FilterPropagateResult verdict =
       duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     // Per-block zonemap verdict, computed once per block: windows ascend, so
-    // the cache is re-filled exactly when the anchor leaves `checked`.
-    irs::BlockWindow checked{};
+    // the cache is re-filled exactly when the anchor leaves `bounds`.
+    irs::BlockBounds bounds;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -220,7 +221,6 @@ class ColFilterChain {
     const irs::ExtractPath* extract_path = nullptr;
     const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
-    std::unique_ptr<duckdb::BaseStatistics> field_stats;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };
@@ -405,7 +405,11 @@ struct ColFilterClassification {
   std::vector<ColFilterSpec> active;
 };
 
-const ColumnReader* FilteredColumn(const ColumnReader& column,
-                                   const ColFilterSpec& spec);
+inline duckdb::FilterPropagateResult Verdict(
+  const duckdb::ExpressionFilter& filter, duckdb::TableFilterState& state,
+  const BlockBounds& bounds) {
+  return bounds.stats ? filter.CheckStatistics(*bounds.stats, state)
+                      : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
+}
 
 }  // namespace irs

@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         column_extract.cpp
         column_tree.cpp
+        stored_field.cpp
         variant_field_reader.cpp
         compaction_policy.cpp
         docs_mask/chunks.cpp

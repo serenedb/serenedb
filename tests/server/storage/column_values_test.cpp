@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <latch>
 #include <limits>
 #include <numeric>
@@ -65,9 +66,12 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/index/stored_field.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
 #include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -2833,6 +2837,105 @@ TEST_F(ColumnValuesTest,
     EXPECT_EQ(out.GetValue(k).ToString(), std::to_string(rows[k] * 3))
       << "row " << rows[k];
   }
+}
+
+TEST_F(ColumnValuesTest, AVariantFieldNamesItsOwnBlocksAndBounds) {
+  constexpr irs::field_id kId = 50;
+  constexpr uint32_t kRowGroup = 4 * STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kTail = 100;
+  constexpr uint64_t kRows = 2 * kRowGroup + kTail;
+  SetShreddingSize(kTail + 1);
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  std::vector<duckdb::Value> ignored;
+  WriteVariantViaSql(
+    dir, "fields", kId,
+    absl::StrCat("SELECT {'a': i, 'in': {'t': md5(i::VARCHAR)}, 'm': CASE WHEN "
+                 "i % 100 = 3 THEN 'x'::VARIANT ELSE i::VARIANT END}::VARIANT "
+                 "FROM range(",
+                 kRows, ") t(i)"),
+    kRowGroup, ignored);
+  irs::SegmentReader r = tests::OpenColReader(dir, "fields");
+  const auto* col = r.Column(kId);
+  ASSERT_NE(col, nullptr);
+  ASSERT_TRUE(irs::HasTypedFields(*col));
+
+  const auto offsets = [](const irs::StoredField& field, uint64_t first,
+                          uint64_t last) {
+    std::vector<duckdb::FileRange> ranges;
+    EXPECT_GT(field.CollectBlocks(first, last, ranges), last);
+    std::set<uint64_t> result;
+    for (const auto& range : ranges) {
+      result.insert(range.offset);
+    }
+    return result;
+  };
+  const irs::ExtractPath whole;
+  const irs::ExtractPath a{.variant_keys = {"a"}};
+  const irs::ExtractPath t{.variant_keys = {"in", "t"}};
+  const irs::ExtractPath in{.variant_keys = {"in"}};
+  const irs::ExtractPath m{.variant_keys = {"m"}};
+  const irs::ExtractPath none{.variant_keys = {"none"}};
+  constexpr uint64_t kTyped = 2 * kRowGroup;
+  const auto all = offsets({*col, whole}, 0, kTyped - 1);
+  const auto of_a = offsets({*col, a}, 0, kTyped - 1);
+  const auto of_t = offsets({*col, t}, 0, kTyped - 1);
+  const auto of_m = offsets({*col, m}, 0, kTyped - 1);
+  EXPECT_FALSE(of_a.empty());
+  EXPECT_FALSE(of_t.empty());
+  EXPECT_LE(of_a.size() + of_t.size() + of_m.size(), all.size());
+  for (const auto* field : {&of_a, &of_t, &of_m}) {
+    EXPECT_TRUE(absl::c_includes(all, *field));
+  }
+  std::vector<uint64_t> both;
+  absl::c_set_intersection(of_a, of_t, std::back_inserter(both));
+  EXPECT_TRUE(both.empty());
+  EXPECT_TRUE(absl::c_includes(offsets({*col, in}, 0, kTyped - 1), of_t));
+  EXPECT_GT(of_m.size(), of_a.size());
+  EXPECT_TRUE(offsets({*col, none}, 0, kTyped - 1).empty());
+  EXPECT_EQ(offsets({*col, none}, kTyped, kRows - 1),
+            offsets({*col, whole}, kTyped, kRows - 1));
+
+  for (const auto* path : {&whole, &a, &t, &in, &m, &none}) {
+    const irs::StoredField field{*col, *path};
+    std::set<uint64_t> walked;
+    for (uint64_t row = 0; row < kRows;) {
+      std::vector<duckdb::FileRange> ranges;
+      const auto next = field.CollectBlocks(row, row, ranges);
+      ASSERT_GT(next, row);
+      for (const auto& range : ranges) {
+        walked.insert(range.offset);
+      }
+      row = next;
+    }
+    EXPECT_EQ(walked, offsets(field, 0, kRows - 1));
+  }
+
+  const auto bounds_of = [&](const irs::ExtractPath& path, uint64_t row,
+                             const duckdb::LogicalType& type) {
+    irs::BlockBounds bounds;
+    irs::StoredField{*col, path}.Locate(row, type, bounds);
+    EXPECT_TRUE(bounds.Hold(row));
+    EXPECT_LE(bounds.window.end, kRows);
+    return bounds;
+  };
+  for (const uint64_t row : {uint64_t{0}, uint64_t{kRowGroup}, kTyped - 1}) {
+    SCOPED_TRACE(absl::StrCat("row ", row));
+    const auto bounds = bounds_of(a, row, duckdb::LogicalType::BIGINT);
+    ASSERT_TRUE(bounds.stats);
+    EXPECT_EQ(duckdb::NumericStats::Min(*bounds.stats).ToString(),
+              absl::StrCat(bounds.window.begin));
+    EXPECT_EQ(duckdb::NumericStats::Max(*bounds.stats).ToString(),
+              absl::StrCat(bounds.window.end - 1));
+    const auto variant = bounds_of(a, row, duckdb::LogicalType::VARIANT());
+    ASSERT_TRUE(variant.stats);
+    EXPECT_TRUE(duckdb::VariantStats::IsShredded(*variant.stats));
+    EXPECT_EQ(variant.window.end, bounds.window.end);
+    EXPECT_TRUE(bounds_of(in, row, duckdb::LogicalType::VARIANT()).stats);
+    EXPECT_FALSE(bounds_of(m, row, duckdb::LogicalType::BIGINT).stats);
+    EXPECT_FALSE(bounds_of(none, row, duckdb::LogicalType::BIGINT).stats);
+    EXPECT_FALSE(bounds_of(whole, row, duckdb::LogicalType::VARIANT()).stats);
+  }
+  EXPECT_FALSE(bounds_of(a, kRows - 1, duckdb::LogicalType::BIGINT).stats);
 }
 
 }  // namespace

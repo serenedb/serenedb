@@ -98,22 +98,11 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
 }
 
 void Locate(ColFilterChain::Col& c, uint64_t row) {
-  if (!c.extract) {
-    c.checked = c.reader->Locate(row, c.checked);
-    return;
+  if (c.extract) {
+    c.extract->Field().Locate(row, *c.type, c.bounds);
+  } else {
+    c.bounds.Locate(*c.reader, row);
   }
-  auto bounds = c.extract->BoundsAt(row);
-  c.checked = bounds.window;
-  c.field_stats = std::move(bounds.stats);
-}
-
-duckdb::FilterPropagateResult Verdict(const ColFilterChain::Col& c) {
-  if (!c.extract) {
-    return c.expr->CheckStatistics(
-      c.reader->DataBlocks()[c.checked.block].statistics, *c.state);
-  }
-  return c.field_stats ? c.expr->CheckStatistics(*c.field_stats, *c.state)
-                       : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
 void ConfigureScan(ColFilterChain::Col& c) {
@@ -126,8 +115,6 @@ void ConfigureScan(ColFilterChain::Col& c) {
   }
 }
 
-}  // namespace
-
 const ColumnReader* FilteredColumn(const ColumnReader& column,
                                    const ColFilterSpec& spec) {
   if (!spec.extract_path) {
@@ -135,6 +122,8 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   }
   return DirectExtractLeaf(column, *spec.extract_path, *spec.type);
 }
+
+}  // namespace
 
 void ColFilterLeaf::Prepare() {
   _query = _filter->PrepareSegment(*_segment, {});
@@ -508,12 +497,11 @@ duckdb::idx_t ColFilterChain::DenseMask(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row));
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
-    if (row >= f.checked.end || row < f.checked.begin) {
-      f.checked = f.reader->Locate(row, f.checked);
-      const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
-      f.verdict = f.expr->CheckStatistics(stats, *f.state);
+    if (!f.bounds.Hold(row)) {
+      f.bounds.Locate(*f.reader, row);
+      f.verdict = Verdict(*f.expr, *f.state, f.bounds);
     }
-    const auto z = row + n <= f.checked.end
+    const auto z = row + n <= f.bounds.window.end
                      ? f.verdict
                      : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
     duckdb::idx_t kept = 0;
@@ -553,13 +541,12 @@ duckdb::idx_t ColFilterChain::Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
   // re-evaluates them per window on every scan path, and a dynamic bound
   // only tightens -- every dynamic filter is advisory (prune-only), so a
   // one-window-stale verdict merely under-prunes, never drops a live row.
-  if ((f.extract || !f.nested) &&
-      (anchor >= f.checked.end || anchor < f.checked.begin)) {
+  if ((f.extract || !f.nested) && !f.bounds.Hold(anchor)) {
     Locate(f, anchor);
-    f.verdict = Verdict(f);
+    f.verdict = Verdict(*f.expr, *f.state, f.bounds);
   }
   // A window crossing the block boundary cannot use the block's verdict.
-  const auto z = anchor + span <= f.checked.end
+  const auto z = anchor + span <= f.bounds.window.end
                    ? f.verdict
                    : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
   if (ZoneDead(z)) {
@@ -1009,15 +996,15 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     if ((f.nested && !f.extract) || row >= f.reader->RowCount()) {
       continue;
     }
-    const bool stale = row >= f.checked.end || row < f.checked.begin;
+    const bool stale = !f.bounds.Hold(row);
     if (f.is_dynamic || stale) {
       if (stale) {
         Locate(f, row);
       }
-      f.verdict = Verdict(f);
+      f.verdict = Verdict(*f.expr, *f.state, f.bounds);
     }
     if (ZoneDead(f.verdict)) {
-      dead_end = std::max<uint64_t>(dead_end, f.checked.end);
+      dead_end = std::max<uint64_t>(dead_end, f.bounds.window.end);
     }
   }
   return dead_end;

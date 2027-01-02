@@ -164,19 +164,19 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _filters.FinishBind();
 }
 
-void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
-                               uint64_t first, uint64_t last,
-                               std::vector<duckdb::FileRange>& out) const {
-  const auto collect = [&](irs::field_id id) {
-    if (const auto* column = columns.Column(id)) {
-      column->CollectBlocks(first, last, out);
-    }
-  };
+void HitBatcher::FindFields(const irs::SegmentReader& columns,
+                            std::vector<StoredField>& fields) const {
+  fields.clear();
+  fields.reserve(_projections.size() + 1);
   if (_pk_field_id != irs::field_limits::invalid()) {
-    collect(_pk_field_id);
+    if (const auto* column = columns.Column(_pk_field_id)) {
+      fields.emplace_back(*column);
+    }
   }
   for (const auto& p : _projections) {
-    collect(p.column_id);
+    if (const auto* column = columns.Column(p.column_id)) {
+      fields.emplace_back(*column, p.extract_path);
+    }
   }
 }
 
@@ -350,9 +350,12 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
   }
   _extents.clear();
   auto end = std::numeric_limits<uint64_t>::max();
+  const auto last = anchor + span - 1;
   for (const auto& c : _columns) {
     end = std::min(
-      end, c.reader->CollectBlocks(anchor, anchor + span - 1, _extents));
+      end, c.extract
+             ? c.extract_binding->Field().CollectBlocks(anchor, last, _extents)
+             : c.reader->CollectBlocks(anchor, last, _extents));
   }
   file->Prefetch(_extents);
   _prefetched_begin = anchor;

@@ -20,17 +20,18 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
-#include <string_view>
 #include <variant>
-#include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_tree.hpp"
 #include "iresearch/index/selected_rows.hpp"
 #include "iresearch/index/shared_columns.hpp"
+#include "iresearch/index/stored_field.hpp"
 #include "iresearch/index/variant_field_reader.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -44,22 +45,6 @@ struct DocRows {
 
   size_t size() const noexcept { return docs.size(); }
   uint32_t operator[](size_t i) const noexcept { return docs[i]; }
-};
-
-struct ExtractPath {
-  std::vector<size_t> struct_fields;
-  duckdb::LogicalType field_type = duckdb::LogicalType::INVALID;
-  std::vector<std::string_view> variant_keys;
-  SharedPart shared = SharedPart::None;
-
-  bool Empty() const noexcept {
-    return struct_fields.empty() && variant_keys.empty();
-  }
-  bool Holds(const ExtractPath& field) const noexcept;
-  bool SamePlace(const ExtractPath& other) const noexcept {
-    return struct_fields == other.struct_fields &&
-           variant_keys == other.variant_keys;
-  }
 };
 
 struct ColumnstoreProjection {
@@ -78,14 +63,6 @@ struct ColumnstoreProjection {
   }
 };
 
-const irs::ColumnReader* DirectExtractLeaf(
-  const irs::ColumnReader& column, const ExtractPath& path,
-  const duckdb::LogicalType& scan_type);
-
-std::unique_ptr<duckdb::BaseStatistics> FieldStatistics(
-  const duckdb::BaseStatistics& column, const ExtractPath& path,
-  const duckdb::LogicalType& type);
-
 class ExtractBinding {
  public:
   ExtractBinding(const irs::ColumnReader& column, irs::ReadContext& ctx,
@@ -98,10 +75,10 @@ class ExtractBinding {
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
   void Rewind();
-  FieldBounds BoundsAt(uint64_t row) const;
+  const StoredField& Field() const noexcept { return _field; }
 
  private:
-  const irs::ColumnReader& _leaf;
+  const StoredField _field;
   const ExtractPath& _path;
   const duckdb::LogicalType _scan_type;
   duckdb::ClientContext& _context;

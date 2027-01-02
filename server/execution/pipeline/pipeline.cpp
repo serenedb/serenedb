@@ -270,6 +270,7 @@ OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
                      : OperatorPartitionInfo::NoPartitionInfo();
   result.order_dependent =
     !(sink && SupportsParallelism()) && IsOrderDependent();
+  result.may_stop_early = CanStopSourceEarly();
   return result;
 }
 
@@ -361,7 +362,7 @@ PipelineExternalInputCost Pipeline::GetExternalInputCost() const {
 
 bool Pipeline::CanStopSourceEarly() const {
   // Used by CTE fanout selection to keep streaming only when the consumer may
-  // finish early.
+  // finish early, and by scans to read ahead only what they need then.
   if (sink && sink->GetSourceConsumption() ==
                 PipelineSourceConsumption::MAY_STOP_EARLY) {
     return true;

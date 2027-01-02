@@ -427,7 +427,8 @@ TEST(CellsTest, NothingOnTheGlobeIsMissed) {
                                  const GeometryRow& right_row) {
           left.Read(left_row);
           right.Read(right_row);
-          return distances.Within(globe, left, right, within, use_spheroid);
+          return distances.Within(globe, left, right,
+                                  {globe, within, use_spheroid});
         };
         expect(
           Space::Globe, Extent::Shape,
@@ -1068,8 +1069,8 @@ TEST(CellsTest, WhatLiesInsideMatches) {
         const SearchReach on_surface{globe, metres, use_spheroid};
         const auto is_near = [&](const GeometryRow& row) {
           left.Read(row);
-          return globe_distances.Within(globe, left, right, metres,
-                                        use_spheroid);
+          return globe_distances.Within(globe, left, right,
+                                        {globe, metres, use_spheroid});
         };
         check(on_globe, *CellSearch::OnGlobe(wanted, Extent::Shape, on_surface),
               least_part, is_near);
@@ -1402,10 +1403,8 @@ TEST(CellsTest, TheNearestCellsComeFirst) {
           *CellSearch::OnGlobe(shape, Extent::Shape, {kEarth, 0}),
           [&](size_t row) {
             left.Read(shapes.At(row));
-            const auto nearest =
-              on_globe.Between(left, right, S1ChordAngle::Infinity());
-            return globe.Distance(nearest->left, nearest->right,
-                                  /*use_spheroid=*/false);
+            return on_globe.Between(globe, left, right, /*use_spheroid=*/false)
+              ->meters;
           });
   }
 }
@@ -1486,8 +1485,8 @@ TEST(CellsTest, WideShapesWithShortEdgesHaveCells) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row) {
       left.Read(left_row);
       right.Read(right_row);
-      return distances.Within(globe, left, right, kDistance,
-                              /*use_spheroid=*/true);
+      return distances.Within(globe, left, right,
+                              {globe, kDistance, /*use_spheroid=*/true});
     });
   EXPECT_EQ(near.missed, 0) << near.first_missed;
   EXPECT_GT(near.matches, 0);

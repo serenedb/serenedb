@@ -33,6 +33,7 @@
 #include <limits>
 #include <numbers>
 
+#include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/globe_covers.hpp"
 
 namespace irs::geo {
@@ -54,95 +55,122 @@ double GapOf(double sine) noexcept {
                    : 2 + 2 * std::sqrt(sine - 1);
 }
 
-struct Candidate {
-  double gap;
+struct Foot {
+  Foot(const S2Point& point, const S2Point& from, const S2Point& to) noexcept {
+    const auto across = (from + to).CrossProd(to - from);
+    const auto height = (point - from).DotProd(across);
+    const auto squared = across.Norm2();
+    sine = height * height / squared;
+    z = (point.z() - height / squared * across.z()) /
+        std::sqrt(std::max(1 - sine, std::numeric_limits<double>::min()));
+  }
+
   double sine;
-  uint32_t vertex;
-  uint32_t corner;
-  bool in_edge;
+  double z;
 };
 
-double SineToArc(const S2Point& point, const S2Point& from,
-                 const S2Point& to) noexcept {
-  const auto across = (from + to).CrossProd(to - from);
-  const auto height = (point - from).DotProd(across);
-  return height * height / across.Norm2();
-}
-
-bool FindNearestCorner(const GlobeShape& vertices,
-                       const EdgeTreeParts::Leaf& vertex_leaf,
-                       const GlobeShape& edges,
-                       const EdgeTreeParts::Leaf& edge_leaf,
-                       Candidate& nearest) noexcept {
-  bool is_found = false;
-  const auto count = edge_leaf.edges;
-  const auto corners = count + (edge_leaf.connected ? 1 : 0);
-  const auto* corner = edges.Points().data() + edge_leaf.first;
-  std::array<double, EdgeTreeParts::kFanout> lengths;
-  for (uint32_t edge = 0; edge + 1 < corners; ++edge) {
-    lengths[edge] = (corner[edge + 1] - corner[edge]).Norm2();
-  }
-  const auto vertex_count = vertex_leaf.edges + (vertex_leaf.connected ? 1 : 0);
-  for (uint32_t at = 0; at != vertex_count; ++at) {
-    const auto vertex = vertex_leaf.first + at;
-    const auto point = vertices.At(vertex);
-    std::array<double, EdgeTreeParts::kFanout + 1> gaps;
-    for (uint32_t end = 0; end != corners; ++end) {
-      gaps[end] = (point - corner[end]).Norm2();
-    }
-    for (uint32_t end = 0; end != corners; ++end) {
-      if (gaps[end] < nearest.gap) {
-        nearest = {.gap = gaps[end],
-                   .sine = SineOf(gaps[end]),
-                   .vertex = vertex,
-                   .corner = edge_leaf.first + end,
-                   .in_edge = false};
-        is_found = true;
-      }
-    }
-    if (!edge_leaf.connected) {
-      continue;
-    }
-    uint32_t inside = 0;
-    for (uint32_t edge = 0; edge != count; ++edge) {
-      const auto from = gaps[edge];
-      const auto to = gaps[edge + 1];
-      const auto length = lengths[edge];
-      const auto ahead = 2 * (from + length - to) - from * length;
-      const auto back = 2 * (to + length - from) - to * length;
-      inside |= uint32_t{std::min(ahead, back) > 0} << edge;
-    }
-    for (; inside != 0; inside &= inside - 1) {
-      const auto edge = static_cast<uint32_t>(std::countr_zero(inside));
-      if (const auto sine = SineToArc(point, corner[edge], corner[edge + 1]);
-          sine < nearest.sine) {
-        nearest = {.gap = GapOf(sine),
-                   .sine = sine,
-                   .vertex = vertex,
-                   .corner = edge_leaf.first + edge,
-                   .in_edge = true};
-        is_found = true;
-      }
-    }
-  }
-  return is_found;
-}
-
-class Closest {
+class LeastOnSphere {
  public:
-  using Leaf = EdgeTreeParts::Leaf;
-
-  Closest(const GlobeShape& left, const GlobeShape& right,
-          double limit) noexcept
-    : _left{left},
-      _right{right},
-      _nearest{.gap = limit, .sine = SineOf(limit)} {}
+  explicit LeastOnSphere(double limit) noexcept : _limit{limit} {}
 
   static double Bound(const SpaceBox& left, const SpaceBox& right) noexcept {
     return left.SquaredDistance(right);
   }
+  double Limit() const noexcept { return _limit; }
+  double WidestGap() const noexcept { return _limit; }
 
-  double Limit() const noexcept { return _nearest.gap; }
+  bool Take(GlobePair pair, double, double,
+            std::vector<GlobePair>& kept) noexcept {
+    _limit = pair.gap;
+    kept.assign(1, pair);
+    return _limit == 0;
+  }
+
+ private:
+  double _limit;
+};
+
+class LeastOnSpheroid {
+ public:
+  explicit LeastOnSpheroid(const SpheroidGap& gap) noexcept : _gap{gap} {}
+
+  double Bound(const SpaceBox& left, const SpaceBox& right) const noexcept {
+    return _gap.Bound(left, right);
+  }
+  double Limit() const noexcept { return _limit; }
+  double WidestGap() const noexcept { return _widest; }
+
+  bool Take(GlobePair pair, double from_z, double to_z,
+            std::vector<GlobePair>& kept) {
+    const auto [gap, doubt] =
+      _gap.Of(pair.gap, _gap.SlopesAt(pair.gap), from_z, to_z);
+    pair.least = gap - doubt;
+    if (pair.least > _limit) {
+      return false;
+    }
+    if (const auto most = gap + doubt; most < _limit) {
+      _limit = most;
+      _widest = _gap.WidestOf(most);
+      if (kept.size() >= _most_kept) {
+        constexpr size_t kFew = 32;
+        std::erase_if(kept, [&](const GlobePair& other) {
+          return other.least > _limit;
+        });
+        _most_kept = std::max(kFew, 2 * kept.size());
+      }
+    }
+    kept.push_back(pair);
+    return pair.gap == 0;
+  }
+
+ private:
+  SpheroidGap _gap;
+  double _limit = kInfinity;
+  double _widest = kInfinity;
+  size_t _most_kept = 0;
+};
+
+class AnyWithin {
+ public:
+  explicit AnyWithin(const GlobeReach& reach) noexcept
+    : _reach{reach}, _limit{std::nextafter(reach.possible_gap, kInfinity)} {}
+
+  static double Bound(const SpaceBox& left, const SpaceBox& right) noexcept {
+    return left.SquaredDistance(right);
+  }
+  double Limit() const noexcept { return _limit; }
+  double WidestGap() const noexcept { return _limit; }
+
+  bool Take(const GlobePair& pair, double from_z, double to_z,
+            std::vector<GlobePair>& kept) {
+    const auto holds = _reach.Holds(pair.gap, from_z, to_z);
+    if (!holds) {
+      kept.push_back(pair);
+    }
+    return holds.value_or(false);
+  }
+
+ private:
+  const GlobeReach& _reach;
+  double _limit;
+};
+
+template<typename Wanted>
+class Closest {
+ public:
+  using Leaf = EdgeTreeParts::Leaf;
+
+  Closest(const GlobeShape& left, const GlobeShape& right, Wanted wanted,
+          std::vector<GlobePair>& kept) noexcept
+    : _left{left}, _right{right}, _wanted{wanted}, _kept{kept} {
+    _kept.clear();
+    SetLimits();
+  }
+
+  double Bound(const SpaceBox& left, const SpaceBox& right) const noexcept {
+    return _wanted.Bound(left, right);
+  }
+  double Limit() const noexcept { return _wanted.Limit(); }
 
   bool MayCross() const noexcept {
     return !_left.IsPoint() && !_right.IsPoint() &&
@@ -150,39 +178,18 @@ class Closest {
   }
 
   bool Look(const Leaf& left, const Leaf& right, bool may_cross) {
-    if (may_cross && left.connected && right.connected &&
-        FindCrossing(left, right)) {
-      return true;
-    }
-    if (FindNearestCorner(_left, left, _right, right, _nearest)) {
-      _is_found = true;
-      _vertex_is_left = true;
-    }
-    if (left.connected &&
-        FindNearestCorner(_right, right, _left, left, _nearest)) {
-      _is_found = true;
-      _vertex_is_left = false;
-    }
-    return _nearest.gap == 0;
+    _is_enough =
+      (may_cross && left.connected && right.connected &&
+       FindCrossing(left, right)) ||
+      LookFrom(_left, left, _right, right, /*corner_is_left=*/true) ||
+      (left.connected &&
+       LookFrom(_right, right, _left, left, /*corner_is_left=*/false));
+    return _is_enough;
   }
 
-  std::optional<double> Gap() const noexcept {
-    return _is_found ? std::optional{_nearest.gap} : std::nullopt;
-  }
-
-  std::optional<GlobeNearest> Ends() const noexcept {
-    if (!_is_found) {
-      return std::nullopt;
-    }
-    if (_crossing) {
-      return GlobeNearest{*_crossing, *_crossing};
-    }
-    const auto& vertices = _vertex_is_left ? _left : _right;
-    const auto& edges = _vertex_is_left ? _right : _left;
-    const auto vertex = vertices.DegreesAt(_nearest.vertex);
-    const auto foot = FootOf(vertices.At(_nearest.vertex), edges);
-    return _vertex_is_left ? GlobeNearest{vertex, foot}
-                           : GlobeNearest{foot, vertex};
+  bool IsEnough() const noexcept { return _is_enough; }
+  const std::optional<GlobeCrossing>& Crossing() const noexcept {
+    return _crossing;
   }
 
  private:
@@ -195,19 +202,81 @@ class Closest {
     return bounds;
   }
 
+  void SetLimits() noexcept {
+    _widest_gap = _wanted.WidestGap();
+    _widest_sine = SineOf(_widest_gap);
+  }
+
+  bool Take(const GlobePair& pair, double from_z, double to_z) {
+    const bool is_enough = _wanted.Take(pair, from_z, to_z, _kept);
+    SetLimits();
+    return is_enough;
+  }
+
+  bool LookFrom(const GlobeShape& corners, const Leaf& corner_leaf,
+                const GlobeShape& edges, const Leaf& edge_leaf,
+                bool corner_is_left) {
+    const auto count = edge_leaf.edges;
+    const auto ends = count + (edge_leaf.connected ? 1 : 0);
+    const auto* const end = edges.Points().data() + edge_leaf.first;
+    std::array<double, EdgeTreeParts::kFanout> lengths;
+    for (uint32_t edge = 0; edge + 1 < ends; ++edge) {
+      lengths[edge] = (end[edge + 1] - end[edge]).Norm2();
+    }
+    const auto last = corner_leaf.first + corner_leaf.edges +
+                      (corner_leaf.connected ? 1 : 0);
+    for (auto corner = corner_leaf.first; corner != last; ++corner) {
+      const auto& point = corners.At(corner);
+      GlobePair pair{.corner = corner, .corner_is_left = corner_is_left};
+      std::array<double, EdgeTreeParts::kFanout + 1> gaps;
+      for (uint32_t at = 0; at != ends; ++at) {
+        gaps[at] = (point - end[at]).Norm2();
+      }
+      for (uint32_t at = 0; at != ends; ++at) {
+        if (gaps[at] < _widest_gap) {
+          pair.gap = gaps[at];
+          pair.edge = edge_leaf.first + at;
+          if (Take(pair, point.z(), end[at].z())) {
+            return true;
+          }
+        }
+      }
+      if (!edge_leaf.connected) {
+        continue;
+      }
+      uint32_t inside = 0;
+      for (uint32_t edge = 0; edge != count; ++edge) {
+        const auto from = gaps[edge];
+        const auto to = gaps[edge + 1];
+        const auto length = lengths[edge];
+        const auto ahead = 2 * (from + length - to) - from * length;
+        const auto back = 2 * (to + length - from) - to * length;
+        inside |= uint32_t{std::min(ahead, back) > 0} << edge;
+      }
+      pair.in_edge = true;
+      for (; inside != 0; inside &= inside - 1) {
+        const auto edge = static_cast<uint32_t>(std::countr_zero(inside));
+        const Foot foot{point, end[edge], end[edge + 1]};
+        if (foot.sine < _widest_sine) {
+          pair.gap = GapOf(foot.sine);
+          pair.edge = edge_leaf.first + edge;
+          if (Take(pair, point.z(), foot.z)) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   bool FindCrossing(const Leaf& left, const Leaf& right) {
     for (auto edge = left.first; edge != left.first + left.edges; ++edge) {
-      const auto& from = _left.At(edge);
-      const auto& to = _left.At(edge + 1);
-      S2EdgeCrosser crosser{&from, &to, &_right.At(right.first)};
+      S2EdgeCrosser crosser{&_left.At(edge), &_left.At(edge + 1),
+                            &_right.At(right.first)};
       for (auto other = right.first; other != right.first + right.edges;
            ++other) {
-        const auto& end = _right.At(other + 1);
-        if (crosser.CrossingSign(&end) > 0) {
-          _crossing =
-            DegreesOf(S2::GetIntersection(from, to, _right.At(other), end));
-          _nearest.gap = 0;
-          _is_found = true;
+        if (crosser.CrossingSign(&_right.At(other + 1)) > 0) {
+          _crossing = {.left = edge, .right = other};
           return true;
         }
       }
@@ -215,19 +284,14 @@ class Closest {
     return false;
   }
 
-  Point FootOf(const S2Point& point, const GlobeShape& edges) const noexcept {
-    const auto corner = _nearest.corner;
-    return _nearest.in_edge ? DegreesOf(S2::Project(point, edges.At(corner),
-                                                    edges.At(corner + 1)))
-                            : edges.DegreesAt(corner);
-  }
-
   const GlobeShape& _left;
   const GlobeShape& _right;
-  Candidate _nearest;
-  std::optional<Point> _crossing;
-  bool _vertex_is_left = false;
-  bool _is_found = false;
+  Wanted _wanted;
+  std::vector<GlobePair>& _kept;
+  double _widest_gap;
+  double _widest_sine;
+  std::optional<GlobeCrossing> _crossing;
+  bool _is_enough = false;
 };
 
 std::optional<Point> FindInside(const GlobeShape& areas,
@@ -253,6 +317,50 @@ std::optional<Point> FindInside(const GlobeShape& areas,
 }
 
 }  // namespace
+
+SpheroidGap::SpheroidGap(double flattening) noexcept
+  : _flattening{flattening} {
+  constexpr double kOfSeries = 2e-6;
+  constexpr double kRounding = 1e-9;
+  const auto second = Square(flattening);
+  const auto polar2 = Square(1 - flattening);
+  _excess = 2.2 * second;
+  _doubt =
+    second * (4.4 + 2.6 * second / polar2) + kOfSeries * flattening + kRounding;
+  _widest = 1 / Square(polar2);
+}
+
+SpheroidGap::Slopes SpheroidGap::SlopesAt(double gap) const noexcept {
+  constexpr double kLeast = 1e-20;
+  constexpr std::array kAngleBySine = {
+    1.570795579,  -0.999903565, 0.78329788,  -0.648626993,
+    0.509054596,  -0.323932017, 0.135951283, -0.026637151,
+  };
+  const auto up = gap / 4;
+  const auto cos = std::sqrt(std::max(1 - up, kLeast));
+  const auto angle_by_sine = Polynomial(cos, kAngleBySine);
+  return {
+    .across = _flattening * cos * (3 * cos + angle_by_sine),
+    .along = _flattening * up * (3 - angle_by_sine / cos),
+  };
+}
+
+double SpheroidGap::Bound(const SpaceBox& left,
+                          const SpaceBox& right) const noexcept {
+  constexpr double kFar = 3;
+  const auto gap = left.SquaredDistance(right);
+  if (gap > kFar) {
+    return gap / _widest;
+  }
+  const auto apart =
+    std::max(left.high.z - right.low.z, right.high.z - left.low.z);
+  const auto both = std::max(
+    {left.low.z + right.low.z, -(left.high.z + right.high.z), 0.0});
+  const auto [across, along] = SlopesAt(gap);
+  return std::max(gap + gap * _excess - gap * _doubt -
+                    (across * apart * apart - along * both * both),
+                  0.0);
+}
 
 double Globe::Distance(const Point& from, const Point& to,
                        bool use_spheroid) const noexcept {
@@ -367,35 +475,93 @@ double GlobeDistance::GapBetween(const GlobeShape& left,
   if (FindInside(left, right) || FindInside(right, left)) {
     return 0;
   }
-  Closest closest{left, right, std::nextafter(limit, kInfinity)};
+  Closest closest{left, right,
+                  LeastOnSphere{std::nextafter(limit, kInfinity)}, _near};
   VisitLeafPairs(left, right, _pairs, closest);
-  return closest.Gap().value_or(kInfinity);
+  if (closest.Crossing()) {
+    return 0;
+  }
+  return _near.empty() ? kInfinity : _near.front().gap;
 }
 
-std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,
+GlobeNearest GlobeDistance::NearestOfKept(const Globe& globe,
+                                          const GlobeShape& left,
+                                          const GlobeShape& right,
+                                          bool use_spheroid) const {
+  constexpr size_t kAtOnce = 64;
+  std::array<Point, kAtOnce> from;
+  std::array<Point, kAtOnce> to;
+  std::array<double, kAtOnce> meters;
+  GlobeNearest nearest{.left = {}, .right = {}, .meters = kInfinity};
+  for (std::span near{_near}; !near.empty();) {
+    const auto count = std::min(near.size(), kAtOnce);
+    for (size_t at = 0; at != count; ++at) {
+      const auto& pair = near[at];
+      const auto& corners = pair.corner_is_left ? left : right;
+      const auto& edges = pair.corner_is_left ? right : left;
+      const auto corner = corners.DegreesAt(pair.corner);
+      const auto foot =
+        pair.in_edge
+          ? DegreesOf(S2::Project(corners.At(pair.corner), edges.At(pair.edge),
+                                  edges.At(pair.edge + 1)))
+          : edges.DegreesAt(pair.edge);
+      from[at] = pair.corner_is_left ? corner : foot;
+      to[at] = pair.corner_is_left ? foot : corner;
+    }
+    globe.Distances({from.data(), count}, {to.data(), count}, use_spheroid,
+                    meters.data());
+    for (size_t at = 0; at != count; ++at) {
+      if (meters[at] < nearest.meters) {
+        nearest = {from[at], to[at], meters[at]};
+      }
+    }
+    near = near.subspan(count);
+  }
+  return nearest;
+}
+
+std::optional<GlobeNearest> GlobeDistance::Between(const Globe& globe,
+                                                   const GlobeShape& left,
                                                    const GlobeShape& right,
-                                                   S1ChordAngle limit) {
+                                                   bool use_spheroid) {
+  const auto touch = [](const Point& degrees) {
+    return GlobeNearest{degrees, degrees, 0};
+  };
   if (left.IsEmpty() || right.IsEmpty()) {
     return std::nullopt;
   }
   if (const auto inside = FindInside(left, right)) {
-    return GlobeNearest{*inside, *inside};
+    return touch(*inside);
   }
   if (const auto inside = FindInside(right, left)) {
-    return GlobeNearest{*inside, *inside};
+    return touch(*inside);
   }
-  Closest closest{left, right, limit.length2()};
-  VisitLeafPairs(left, right, _pairs, closest);
-  return closest.Ends();
+  const auto find = [&](auto wanted) {
+    Closest closest{left, right, wanted, _near};
+    VisitLeafPairs(left, right, _pairs, closest);
+    if (const auto& crossing = closest.Crossing()) {
+      return touch(DegreesOf(S2::GetIntersection(
+        left.At(crossing->left), left.At(crossing->left + 1),
+        right.At(crossing->right), right.At(crossing->right + 1))));
+    }
+    return NearestOfKept(globe, left, right, use_spheroid);
+  };
+  const auto flattening = globe.OfSpheroid().Flattening();
+  return use_spheroid && flattening != 0
+           ? find(LeastOnSpheroid{SpheroidGap{flattening}})
+           : find(LeastOnSphere{kInfinity});
 }
 
 GlobeReach::GlobeReach(const Globe& globe, double distance, bool use_spheroid,
                        const R1Interval& latitudes) noexcept
-  : certain{
+  : distance{distance},
+    certain{
       std::max(0.0, distance / globe.LongestPerRadian(use_spheroid, latitudes) -
                       kDrawingSlack)},
     possible{distance / globe.ShortestPerRadian(use_spheroid, latitudes) +
-             kDrawingSlack} {
+             kDrawingSlack},
+    on_spheroid{use_spheroid ? globe.OfSpheroid().Flattening() : 0},
+    use_spheroid{use_spheroid} {
   constexpr double kRounding = 1e-15;
   const auto gap = [](double angle, double rounding) {
     if (angle >= std::numbers::pi) {
@@ -407,27 +573,16 @@ GlobeReach::GlobeReach(const Globe& globe, double distance, bool use_spheroid,
   certain_gap = gap(certain, -kRounding);
   possible_gap = gap(possible, kRounding);
   constexpr double kNearest = 1e-8;
-  constexpr double kFarthest = 1.5;
-  constexpr double kMostFlattening = 0.01;
+  constexpr double kFarthest = 2.5;
   const auto& spheroid = globe.OfSpheroid();
-  const auto flattening = use_spheroid ? spheroid.Flattening() : 0;
   const auto angle = distance / (use_spheroid ? spheroid.EquatorialRadius()
                                               : globe.OfSphere().Radius());
-  if (!(kNearest < angle && angle < kFarthest) ||
-      flattening > kMostFlattening) {
+  if (!(kNearest < angle && angle < kFarthest)) {
     return;
   }
-  constexpr double kSecondOrder = 8;
-  const auto chord = 2 * std::sin(angle / 2);
-  const auto sine = std::sin(angle);
-  flat_gap = chord * chord;
-  slope = 2 * sine;
-  bend = std::cos(angle);
-  per_across = flattening / 2 * (3 * sine + angle) / flat_gap;
-  per_along = flattening / 4 * (3 * sine - angle) / (1 + bend);
-  slack = 2.1 * chord *
-          (kSecondOrder * flattening * flattening * angle + kDrawingSlack +
-           kRounding);
+  own_gap = Square(2 * std::sin(angle / 2));
+  slopes = on_spheroid.SlopesAt(own_gap);
+  slack = 0;
 }
 
 std::optional<bool> GlobeDistance::IsNear(const SeenPoint& seen,
@@ -558,25 +713,23 @@ bool GlobeDistance::Covers(const Globe& globe, const GlobeShape& cover,
 }
 
 bool GlobeDistance::Within(const Globe& globe, const GlobeShape& left,
-                           const GlobeShape& right, double distance,
-                           bool use_spheroid) {
-  if (!(distance >= 0) || left.IsEmpty() || right.IsEmpty()) {
+                           const GlobeShape& right, const GlobeReach& reach) {
+  if (!(reach.distance >= 0) || left.IsEmpty() || right.IsEmpty()) {
     return false;
   }
-  const GlobeReach reach{globe, distance, use_spheroid};
   if (const auto decided = AreNear(left, right, reach)) {
     return *decided;
   }
-  const auto nearest =
-    Between(left, right, globe.ReachOf(distance, use_spheroid));
-  if (!nearest) {
-    return false;
+  if (FindInside(left, right) || FindInside(right, left)) {
+    return true;
   }
-  const auto decided =
-    reach.Holds(PointAt(nearest->left), PointAt(nearest->right));
-  return decided ? *decided
-                 : Globe::Rounded(globe.Distance(nearest->left, nearest->right,
-                                                 use_spheroid)) <= distance;
+  Closest closest{left, right, AnyWithin{reach}, _near};
+  VisitLeafPairs(left, right, _pairs, closest);
+  return closest.IsEnough() ||
+         (!_near.empty() &&
+          Globe::Rounded(
+            NearestOfKept(globe, left, right, reach.use_spheroid).meters) <=
+            reach.distance);
 }
 
 }  // namespace irs::geo

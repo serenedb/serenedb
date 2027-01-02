@@ -44,6 +44,7 @@ struct GlobeCap {
 class GlobeWindow {
  public:
   static constexpr double kReach = 85 * kRadian;
+  static constexpr double kLeastUp = 0.08715574274765817;
 
   explicit GlobeWindow(const S2Point& center) noexcept : _frame{center} {}
 

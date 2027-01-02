@@ -157,8 +157,7 @@ bool GlobeWindow::MixesDimensions(std::span<const Run> runs) noexcept {
 }
 
 bool GlobeWindow::Sees(const S2Point& point) const noexcept {
-  static const double kLeast = std::cos(kReach);
-  return _frame.Up(point) >= kLeast;
+  return _frame.Up(point) >= kLeastUp;
 }
 
 Point GlobeWindow::DegreesAt(const Point& place) const {
@@ -208,7 +207,6 @@ void GlobeWindow::DrawPoints(const GlobeShape& shape, const Run& run) {
 }
 
 void GlobeWindow::Walk(const GlobeShape& shape, const Run& run) {
-  static const double kLeast = std::cos(kReach);
   _steps.clear();
   const auto add_inside = [&](const S2Point& point, double height) {
     _steps.push_back({_frame.PlaceOf(point), height, 0, true});
@@ -241,8 +239,8 @@ void GlobeWindow::Walk(const GlobeShape& shape, const Run& run) {
       const auto from = shape.HeightAt(at);
       return from + (shape.HeightAt(at + 1) - from) * arc.PartOf(angle);
     };
-    const auto rising = is_seen ? std::nullopt : arc.Rising(kLeast);
-    const auto falling = sees_next ? std::nullopt : arc.Falling(kLeast);
+    const auto rising = is_seen ? std::nullopt : arc.Rising(kLeastUp);
+    const auto falling = sees_next ? std::nullopt : arc.Falling(kLeastUp);
     const bool crosses =
       (is_seen || rising) && (sees_next || falling) && (rising || falling);
     if (!crosses) {

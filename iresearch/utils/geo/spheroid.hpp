@@ -112,6 +112,10 @@ class Spheroid {
   }
 
  private:
+  static constexpr size_t kAtOnce = 64;
+
+  struct Places;
+
   struct Ends {
     Turn first;
     double first_stretch;
@@ -153,9 +157,9 @@ class Spheroid {
 
   Estimate Estimated(const Turn& from, const Turn& to,
                      double turn) const noexcept;
-  template<typename From>
-  void Fill(const From& from, std::span<const Point> to,
-            double* lengths) const noexcept;
+  template<typename FromAt, typename ToAt>
+  void Measure(size_t count, const FromAt& from_at, const ToAt& to_at,
+               double* lengths) const noexcept;
   void C4(double expansion, Series& series) const noexcept;
   double ReducedLength(const Ends& ends, const Arc& arc) const noexcept;
   Guess Start(const Ends& ends) const noexcept;

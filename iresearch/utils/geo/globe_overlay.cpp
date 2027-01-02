@@ -107,10 +107,9 @@ duckdb::string_t GlobeOverlay::Intersect(const GeometryRow& left,
   if (_left_drawing.IsEmpty() || _right_drawing.IsEmpty()) {
     return empty();
   }
-  _overlay.SetWindow(&window);
-  const auto [result, dimension, order] = _overlay.ComputeSides(
-    OverlayKind::Intersection, _left_drawing, _right_drawing, -1);
-  _overlay.SetWindow(nullptr);
+  const auto [result, dimension, order] =
+    _overlay.ComputeSides(OverlayKind::Intersection, _left_drawing,
+                          _right_drawing, /*grid_size=*/-1, &window);
   if (result.IsEmpty()) {
     return empty();
   }

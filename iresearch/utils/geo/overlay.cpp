@@ -13,6 +13,7 @@
 #include "iresearch/utils/geo/overlay.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <cmath>
 
@@ -1166,7 +1167,10 @@ duckdb::string_t Overlay::Compute(OverlayKind kind, const OverlaySide& left,
 }
 
 Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, ShapeLayers& left,
-                                       ShapeLayers& right, double grid_size) {
+                                       ShapeLayers& right, double grid_size,
+                                       const GlobeWindow* window) {
+  _window = window;
+  const absl::Cleanup forget = [&] { _window = nullptr; };
   const bool is_symmetric =
     kind == OverlayKind::Union || kind == OverlayKind::SymmetricDifference;
   left.CheckCoordinates(_function);

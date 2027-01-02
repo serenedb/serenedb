@@ -271,8 +271,8 @@ class InRing final : public irs::GeoCheck {
     bool IsInRing(std::string_view shape) {
       _found.Read(RowOf(shape));
       const auto within = [&](double distance) {
-        return _distance.Within(kEarth, _center, _found, distance,
-                                /*use_spheroid=*/true);
+        return _distance.Within(kEarth, _center, _found,
+                                {kEarth, distance, /*use_spheroid=*/true});
       };
       return within(_ring._to) && (_ring._from == 0 || !within(_ring._from));
     }

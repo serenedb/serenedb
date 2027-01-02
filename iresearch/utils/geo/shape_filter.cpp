@@ -20,6 +20,8 @@
 
 #include "iresearch/utils/geo/shape_filter.hpp"
 
+#include "iresearch/utils/system/stack_depth.hpp"
+
 namespace irs::geo {
 
 void ShapeFilter::Write(ShapeWriter& writer,
@@ -30,6 +32,7 @@ void ShapeFilter::Write(ShapeWriter& writer,
   size_t run = 0;
   duckdb::idx_t first = 0;
   const auto write = [&](auto&& self) -> void {
+    duckdb::StackDepth::Check();
     const auto& own = _nodes[node++];
     const duckdb::GeometryShape shape{own.shape.type,
                                       axes.value_or(own.shape.vertex)};

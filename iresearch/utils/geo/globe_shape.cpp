@@ -44,64 +44,6 @@
 namespace irs::geo {
 namespace {
 
-constexpr size_t kAnglesAtOnce = 64;
-
-struct Angles {
-  std::array<double, kAnglesAtOnce> degrees;
-  std::array<double, kAnglesAtOnce> sines;
-  std::array<double, kAnglesAtOnce> cosines;
-};
-
-void FindSines(Angles& angles, size_t count) noexcept {
-  constexpr double kNoise = 1e-17;
-  const auto settled = [](double value) {
-    return std::abs(value) < kNoise ? 0 : value + 0.0;
-  };
-  const auto* __restrict degrees = angles.degrees.data();
-  auto* __restrict sines = angles.sines.data();
-  auto* __restrict cosines = angles.cosines.data();
-  for (size_t at = 0; at != count; ++at) {
-    const auto quarters = std::rint(degrees[at] / 90);
-    const auto angle = (degrees[at] - quarters * 90) * kRadian;
-    const auto square = angle * angle;
-    const auto sine_series =
-      square *
-      (-1.0 / 6 +
-       square *
-         (1.0 / 120 +
-          square *
-            (-1.0 / 5040 +
-             square *
-               (1.0 / 362880 +
-                square * (-1.0 / 39916800 +
-                          square * (1.0 / 6227020800 +
-                                    square * (-1.0 / 1307674368000)))))));
-    const auto sine = angle + angle * sine_series;
-    const auto cosine_series =
-      square * square *
-      (1.0 / 24 +
-       square *
-         (-1.0 / 720 +
-          square *
-            (1.0 / 40320 +
-             square *
-               (-1.0 / 3628800 +
-                square * (1.0 / 479001600 +
-                          square * (-1.0 / 87178291200 +
-                                    square * (1.0 / 20922789888000)))))));
-    const auto half = square / 2;
-    const auto rest = 1 - half;
-    const auto cosine = rest + ((1 - rest - half) + cosine_series);
-    const auto halves = std::floor(quarters / 2);
-    const bool is_odd = quarters != 2 * halves;
-    const bool is_turned = halves != 2 * std::floor(halves / 2);
-    const auto sine_size = is_odd ? cosine : sine;
-    const auto cosine_size = is_odd ? -sine : cosine;
-    sines[at] = settled(is_turned ? -sine_size : sine_size);
-    cosines[at] = settled(is_turned ? -cosine_size : cosine_size);
-  }
-}
-
 bool AreSame(const Point& left, const Point& right) noexcept {
   constexpr double kHalfCircle = 180;
   return left.y == right.y &&
@@ -196,16 +138,14 @@ bool GlobeDrawing::Draw(const GlobeShape& shape, const GlobeFrame& frame) {
 }
 
 void PointsAt(std::span<const Point> degrees, S2Point* points) {
-  Angles longitudes;
-  Angles latitudes;
+  constexpr size_t kAtOnce = 64;
+  std::array<Point, kAtOnce> turned;
   while (!degrees.empty()) {
-    const auto count = std::min(degrees.size(), kAnglesAtOnce);
+    const auto count = std::min(degrees.size(), kAtOnce);
     double farthest = 0;
     bool is_finite = true;
     for (size_t at = 0; at != count; ++at) {
       const auto [x, y] = degrees[at];
-      longitudes.degrees[at] = x;
-      latitudes.degrees[at] = y;
       farthest = std::max(farthest, std::max(std::abs(x), std::abs(y)));
       is_finite &=
         std::abs(x) + std::abs(y) < std::numeric_limits<double>::infinity();
@@ -213,19 +153,20 @@ void PointsAt(std::span<const Point> degrees, S2Point* points) {
     if (!is_finite) [[unlikely]] {
       ThrowOffGlobe();
     }
+    const auto* own = degrees.data();
     if (farthest > kFullCircle) [[unlikely]] {
-      for (auto* angles : {&longitudes, &latitudes}) {
-        for (auto& angle : std::span{angles->degrees}.first(count)) {
-          angle = std::remainder(angle, kFullCircle);
-        }
+      for (size_t at = 0; at != count; ++at) {
+        turned[at] = {std::remainder(own[at].x, kFullCircle),
+                      std::remainder(own[at].y, kFullCircle)};
       }
+      own = turned.data();
     }
-    FindSines(longitudes, count);
-    FindSines(latitudes, count);
     for (size_t at = 0; at != count; ++at) {
-      points[at] = S2Point{latitudes.cosines[at] * longitudes.cosines[at],
-                           latitudes.cosines[at] * longitudes.sines[at],
-                           latitudes.sines[at]};
+      const auto longitude = Turn::OfDegrees(own[at].x);
+      const auto latitude = Turn::OfDegrees(own[at].y);
+      points[at] =
+        S2Point{latitude.cos * longitude.cos, latitude.cos * longitude.sin,
+                latitude.sin};
     }
     degrees = degrees.subspan(count);
     points += count;

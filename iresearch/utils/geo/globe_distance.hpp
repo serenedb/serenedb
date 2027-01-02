@@ -35,6 +35,7 @@
 #include "iresearch/utils/geo/nearest_leaves.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/relate.hpp"
+#include "iresearch/utils/geo/space_box.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
 
@@ -85,6 +86,8 @@ class Globe {
 class GlobeMeter {
  public:
   explicit GlobeMeter(const Globe& globe) noexcept : _globe{globe} {}
+
+  const Globe& OfGlobe() const noexcept { return _globe; }
 
   double Distance(const Point& from, const Point& to,
                   bool use_spheroid) noexcept {
@@ -145,6 +148,48 @@ class GlobeSurroundings {
 struct GlobeNearest {
   Point left;
   Point right;
+  double meters;
+};
+
+class SpheroidGap {
+ public:
+  struct Slopes {
+    double Change(double from_z, double to_z) const noexcept {
+      const auto apart = from_z - to_z;
+      const auto both = from_z + to_z;
+      return across * apart * apart - along * both * both;
+    }
+
+    double across = 0;
+    double along = 0;
+  };
+
+  struct Estimate {
+    double gap;
+    double doubt;
+  };
+
+  explicit SpheroidGap(double flattening) noexcept;
+
+  Slopes SlopesAt(double gap) const noexcept;
+
+  Estimate Of(double gap, const Slopes& slopes, double from_z,
+              double to_z) const noexcept {
+    constexpr double kOfPlaces = 2e-20;
+    return {
+      .gap = gap + gap * _excess - slopes.Change(from_z, to_z),
+      .doubt = gap * _doubt + kOfPlaces,
+    };
+  }
+
+  double Bound(const SpaceBox& left, const SpaceBox& right) const noexcept;
+  double WidestOf(double gap) const noexcept { return gap * _widest; }
+
+ private:
+  double _flattening;
+  double _excess;
+  double _doubt;
+  double _widest;
 };
 
 struct GlobeReach {
@@ -153,46 +198,60 @@ struct GlobeReach {
 
   std::optional<bool> Holds(const S2Point& from,
                             const S2Point& to) const noexcept {
-    const auto gap = (from - to).Norm2();
+    return Holds((from - to).Norm2(), from.z(), to.z());
+  }
+
+  std::optional<bool> Holds(double gap, double from_z,
+                            double to_z) const noexcept {
     if (gap > possible_gap) {
       return false;
     }
     if (gap <= certain_gap) {
       return true;
     }
-    const auto across = from.z() - to.z();
-    const auto along = from.z() + to.z();
-    const auto change =
-      per_across * across * across - per_along * along * along;
-    const auto own_gap = flat_gap + change * (slope + bend * change);
-    if (std::abs(gap - own_gap) <= slack) {
-      return std::nullopt;
-    }
-    return gap < own_gap;
+    const auto [there, doubt] = on_spheroid.Of(gap, slopes, from_z, to_z);
+    return std::abs(there - own_gap) <= doubt + slack
+             ? std::nullopt
+             : std::optional{there < own_gap};
   }
 
+  double distance;
   double certain;
   double possible;
   double certain_gap;
   double possible_gap;
-  double flat_gap = 0;
-  double slope = 0;
-  double bend = 0;
-  double per_across = 0;
-  double per_along = 0;
+  double own_gap = 0;
   double slack = std::numeric_limits<double>::infinity();
+  SpheroidGap on_spheroid;
+  SpheroidGap::Slopes slopes;
+  bool use_spheroid;
+};
+
+struct GlobePair {
+  double gap = 0;
+  double least = 0;
+  uint32_t corner;
+  uint32_t edge = 0;
+  bool corner_is_left;
+  bool in_edge = false;
+};
+
+struct GlobeCrossing {
+  uint32_t left;
+  uint32_t right;
 };
 
 class GlobeDistance {
  public:
-  std::optional<GlobeNearest> Between(const GlobeShape& left,
+  std::optional<GlobeNearest> Between(const Globe& globe,
+                                      const GlobeShape& left,
                                       const GlobeShape& right,
-                                      S1ChordAngle limit);
+                                      bool use_spheroid);
   double GapBetween(const GlobeShape& left, const GlobeShape& right,
                     double limit);
 
   bool Within(const Globe& globe, const GlobeShape& left,
-              const GlobeShape& right, double distance, bool use_spheroid);
+              const GlobeShape& right, const GlobeReach& reach);
 
   bool Covers(const Globe& globe, const GlobeShape& cover,
               const GlobeShape& covered);
@@ -221,8 +280,11 @@ class GlobeDistance {
                                 const GlobeReach& reach);
   std::optional<SeenTogether> See(const GlobeShape& left,
                                   const GlobeShape& right);
+  GlobeNearest NearestOfKept(const Globe& globe, const GlobeShape& left,
+                             const GlobeShape& right, bool use_spheroid) const;
 
   std::vector<LeafPair> _pairs;
+  std::vector<GlobePair> _near;
   GlobeDrawing _drawing;
   PlaneDistance _in_plane;
   NearestEdge _nearest_edge;

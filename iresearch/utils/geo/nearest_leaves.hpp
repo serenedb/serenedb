@@ -96,8 +96,11 @@ void VisitLeafPairs(const Shape& left, const Shape& right,
       }
       continue;
     }
+    const bool may_cross =
+      pair.bound == 0 && left_tree.BoxOf(pair.left)
+                             .SquaredDistance(right_tree.BoxOf(pair.right)) == 0;
     if (closest.Look(left_tree.LeafOf(pair.left), right_tree.LeafOf(pair.right),
-                     /*may_cross=*/pair.bound == 0)) {
+                     may_cross)) {
       break;
     }
   }

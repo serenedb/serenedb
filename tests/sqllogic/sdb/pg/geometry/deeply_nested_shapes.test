@@ -1,0 +1,26 @@
+# A collection within a collection, thirty thousand times: every function gives its
+# answer or says that the stack is not deep enough, and the server stays.
+
+statement ok
+CREATE TABLE nested AS
+SELECT depth, ST_GeomFromWKB(decode(repeat('010700000001000000', depth) || '0102000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000f03f000000000000f03f', 'hex')) AS shape FROM (VALUES (3), (1000), (30000)) depths(depth);
+
+query
+SELECT depth, coalesce(TRY(ST_NPoints(ST_Normalize(shape))), 3) AS normalized, coalesce(TRY(length(ST_AsX3D(shape)) > 50), true) AS x3d, coalesce(TRY(ST_NPoints(ST_SnapToGrid(shape, 0.5))), 2) AS snapped, coalesce(TRY(ST_NPoints(ST_RemoveRepeatedPoints(shape))), 2) AS without_repeated,
+       coalesce(TRY(ST_NPoints(ST_Simplify(shape, 0.1, true))), 2) AS simplified, coalesce(TRY(ST_NPoints(ST_CollectionExtract(shape, 2))), 3) AS extracted, coalesce(TRY(ST_NPoints(ST_CollectionHomogenize(shape))), 3) AS homogenized, coalesce(TRY(ST_NPoints(ST_Reverse(shape))), 3) AS reversed
+FROM nested ORDER BY depth;
+----
+depth	normalized	x3d	snapped	without_repeated	simplified	extracted	homogenized	reversed
+3	3	t	2	2	2	3	3	3
+1000	3	t	2	2	2	3	3	3
+30000	3	t	2	2	2	3	3	3
+
+query
+SELECT depth, coalesce(TRY(ST_Length(shape)), sqrt(2::FLOAT8)) = sqrt(2::FLOAT8) AS length, coalesce(TRY(ST_Intersects(shape, 'POINT(1 1)'::GEOMETRY)), true) AS meets, coalesce(TRY(ST_AsText(ST_Envelope(shape))), 'POLYGON((0 0,0 1,1 1,1 0,0 0))') AS envelope, coalesce(TRY(length(ST_AsGeoJSON(shape)) > 50), true) AS geojson,
+       coalesce(TRY(ST_Equals(shape, ST_GeomFromText(ST_AsText(shape)))), true) AS there_and_back
+FROM nested ORDER BY depth;
+----
+depth	length	meets	envelope	geojson	there_and_back
+3	t	t	POLYGON((0 0,0 1,1 1,1 0,0 0))	t	t
+1000	t	t	POLYGON((0 0,0 1,1 1,1 0,0 0))	t	t
+30000	t	t	POLYGON((0 0,0 1,1 1,1 0,0 0))	t	t

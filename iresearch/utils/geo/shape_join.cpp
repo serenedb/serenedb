@@ -359,9 +359,9 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
   explicit GlobeChecker(const Entries<OnGlobe, GlobeShape>& entries)
     : CheckerOf{entries},
       _globe{*entries.rule.globe},
-      _limit{entries.rule.relation ? Globe::kTouching : entries.rule.distance},
-      _use_spheroid{!entries.rule.relation && entries.rule.use_spheroid},
-      _reach{_globe, _limit, _use_spheroid} {}
+      _reach{_globe,
+             entries.rule.relation ? Globe::kTouching : entries.rule.distance,
+             !entries.rule.relation && entries.rule.use_spheroid} {}
 
   size_t Keep(const ShapeJoin::Probed& probed, std::span<ShapePair> pairs,
               bool one_per_row) final {
@@ -372,7 +372,7 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
       const auto& row = ShapeOfRow(probed, pair.row);
       const auto& entry = ShapeOfEntry(pair.entry);
       if (!relation || *relation == Intersects) {
-        return _distance.Within(_globe, row, entry, _limit, _use_spheroid);
+        return _distance.Within(_globe, row, entry, _reach);
       }
       return *relation == Covers ? _distance.Covers(_globe, row, entry)
                                  : _distance.Covers(_globe, entry, row);
@@ -382,9 +382,9 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
       _entries.are_points ? _entries.places.Data() : nullptr;
     return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
       if (!one_limit) {
-        SetLimit(DistanceOf(probed, pair));
+        _reach = {_globe, DistanceOf(probed, pair), _reach.use_spheroid};
       }
-      if (!(_limit >= 0)) {
+      if (!(_reach.distance >= 0)) {
         return false;
       }
       const auto decided = [&] -> std::optional<bool> {
@@ -406,15 +406,8 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
   }
 
  private:
-  void SetLimit(double limit) {
-    _limit = limit;
-    _reach = {_globe, limit, _use_spheroid};
-  }
-
   Globe _globe;
   GlobeDistance _distance;
-  double _limit;
-  bool _use_spheroid;
   GlobeReach _reach;
 };
 

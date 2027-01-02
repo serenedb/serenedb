@@ -1865,6 +1865,7 @@ Calling one of these reports that the function does not exist.
 -   **WKB** has nothing after its end, where PostGIS ignores what follows, and a number in WKT may have a `+`.
 -   **Empty points** give `NULL` in `ST_Azimuth` and `ST_MakeBox2D`, an error in PostGIS. `ST_MakePolygon` leaves out a hole that is `NULL`.
 -   **`ST_DWithin(a, b, ST_Distance(a, b))`** is true for every two shapes. Rounding makes it false in PostGIS for many pairs of a `GEOGRAPHY`.
+-   **`ST_Distance`, `ST_ClosestPoint` and `ST_ShortestLine` of a `GEOGRAPHY`** find the places with the shortest distance on the spheroid. PostGIS measures between the places that are nearest on a sphere, which can be up to 0.7% farther apart.
 -   **A line without length** has every fraction of it at its place, also for `ST_LineInterpolatePoints`. A fraction that is not a number is an error.
 -   **`ST_TileEnvelope`** is right for the last tiles of zoom level 31 too.
 -   **`ST_Buffer` of a closed line that crosses itself** covers everything within the radius. PostGIS leaves parts of it out.

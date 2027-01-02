@@ -225,6 +225,19 @@ State& BeginChunk(const DataChunk& args, ExpressionState& state) {
   return own;
 }
 
+template<typename Value, typename Make>
+auto OncePerValue(Make make) {
+  using Made = std::invoke_result_t<Make&, const Value&>;
+  return [make = std::move(make), last = std::optional<Value>{},
+          made = std::optional<Made>{}](const Value& value) mutable -> Made& {
+    if (value != last) {
+      made.emplace(make(value));
+      last = value;
+    }
+    return *made;
+  };
+}
+
 struct GlobeState final : FunctionLocalState {
   bool MayMeet(const irs::geo::Globe& globe,
                const irs::geo::GeometryRow& left_row,
@@ -236,8 +249,8 @@ struct GlobeState final : FunctionLocalState {
                  const irs::geo::GeometryRow& right_row, double limit,
                  bool use_spheroid) {
     return MayMeet(globe, left_row, right_row, limit, use_spheroid) &&
-           distance.Within(globe, left.Of(left_row), right.Of(right_row), limit,
-                           use_spheroid);
+           distance.Within(globe, left.Of(left_row), right.Of(right_row),
+                           {globe, limit, use_spheroid});
   }
 
   enum class Undecided : uint8_t {

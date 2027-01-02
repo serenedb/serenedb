@@ -137,8 +137,9 @@ class Near final : public irs::GeoCheck {
         }
         _found.Read(irs::geo::GeometryRow{
           duckdb::string_t{irs::ViewCast<char>(shapes[i])}});
-        matches[i] = _distances.Within(kGlobe, _wanted, _found, _near._distance,
-                                       /*use_spheroid=*/true);
+        matches[i] =
+          _distances.Within(kGlobe, _wanted, _found,
+                            {kGlobe, _near._distance, /*use_spheroid=*/true});
       }
     }
 

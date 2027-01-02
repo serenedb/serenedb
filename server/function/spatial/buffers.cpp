@@ -164,24 +164,6 @@ struct Style {
   BufferStyle buffer;
 };
 
-class StyleArgument {
- public:
-  explicit StyleArgument(const char* function, bool has_ends = true)
-    : _style{{}, function, has_ends} {}
-
-  const Style& Of(const string_t& options) {
-    if (options != _known) {
-      _style = Style{options.AsView(), _style.function, _style.has_ends};
-      _known = options;
-    }
-    return _style;
-  }
-
- private:
-  string_t _known{std::string_view{}};
-  Style _style;
-};
-
 void CheckDistance(double distance, const char* function) {
   if (!std::isfinite(distance)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -305,11 +287,13 @@ class GlobeBuffers {
 template<typename Own>
 void BufferStyled(DataChunk& args, ExpressionState& state, Vector& result) {
   Own buffers{state, result};
-  StyleArgument styles{Buffers::kName};
+  auto style_of = OncePerValue<string_t>([](const string_t& options) {
+    return Style{options.AsView(), Buffers::kName};
+  });
   Evaluate<string_t, GeometryRow, double, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double distance, const string_t& options) {
-      return buffers.Compute(row, distance, styles.Of(options));
+      return buffers.Compute(row, distance, style_of(options));
     });
 }
 
@@ -360,14 +344,16 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
   constexpr const char* kName = "ST_OffsetCurve";
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::OffsetLine offset;
-  StyleArgument styles{kName, /*has_ends=*/false};
+  auto style_of = OncePerValue<string_t>([](const string_t& options) {
+    return Style{options.AsView(), kName, /*has_ends=*/false};
+  });
   PlaneResult curves;
   LineSink sink;
   Evaluate<string_t, GeometryRow, double, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double distance, const string_t& options) {
       CheckDistance(distance, kName);
-      const auto& style = styles.Of(options);
+      const auto& style = style_of(options);
       sink.lines.clear();
       row.Read(sink);
       curves.Clear(/*has_z=*/false);

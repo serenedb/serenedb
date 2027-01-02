@@ -209,9 +209,7 @@ class Overlay {
                            const OverlaySide& right, double grid_size,
                            ShapeWriter& writer);
   Outcome ComputeSides(OverlayKind kind, ShapeLayers& left, ShapeLayers& right,
-                       double grid_size);
-
-  void SetWindow(const GlobeWindow* window) noexcept { _window = window; }
+                       double grid_size, const GlobeWindow* window = nullptr);
 
   duckdb::string_t Unite(const ShapeLayers& shapes, double grid_size,
                          ShapeWriter& writer, Parallel parallel = Serial);

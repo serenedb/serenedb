@@ -55,6 +55,8 @@ using tests::geo::Uniform;
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
+const irs::geo::Globe kEarth{irs::geo::Spheroid::Wgs84()};
+
 double GapByS2(const GlobeShape& left, const GlobeShape& right) {
   S2ClosestEdgeQuery query{&right.Index()};
   query.mutable_options()->set_include_interiors(true);
@@ -89,7 +91,8 @@ std::string Star(Random& random, const Point& middle, double size,
 TEST(GlobeDistanceTests, PairsCloseToTheLimitAreMeasured) {
   constexpr size_t kPairs = 20'000;
   Random random{71};
-  for (const double flattening : {1 / 298.257223563, 1 / 169.9, 0.0}) {
+  for (const double flattening :
+       {1 / 298.257223563, 1 / 169.9, 1 / 10.2, 0.4, 0.0}) {
     const irs::geo::Globe globe{irs::geo::Spheroid{6378137, flattening}};
     for (const bool use_spheroid : {false, true}) {
       for (const double limit : {0.5, 300.0, 50'000.0, 2e6, 9e6}) {
@@ -129,7 +132,9 @@ TEST(GlobeDistanceTests, PairsCloseToTheLimitAreMeasured) {
             ASSERT_GT(distance, limit);
           }
         }
-        EXPECT_GT(decided, kPairs * 9 / 10) << limit;
+        if (!use_spheroid || flattening < 0.01) {
+          EXPECT_GT(decided, kPairs * 9 / 10) << limit;
+        }
       }
     }
   }
@@ -167,20 +172,144 @@ TEST(GlobeDistanceTests, NearestEdgesAreThoseOfS2) {
         ASSERT_NEAR(gap, expected, noise)
           << shapes.Text(at) << " " << shapes.Text(other);
         const auto nearest =
-          distances.Between(left, right, S1ChordAngle::Infinity());
+          distances.Between(kEarth, left, right, /*use_spheroid=*/false);
         ASSERT_TRUE(nearest);
         ASSERT_NEAR(GapOf(*nearest), expected, noise)
           << shapes.Text(at) << " " << shapes.Text(other);
         if (expected > 1e-20) {
           ++apart;
-          EXPECT_FALSE(distances.Between(
-            left, right, S1ChordAngle::FromLength2(expected * (1 - 1e-6))));
-          EXPECT_TRUE(distances.Between(
-            left, right, S1ChordAngle::FromLength2(expected * (1 + 1e-6))));
+          EXPECT_EQ(distances.GapBetween(left, right, expected * (1 - 1e-6)),
+                    kInfinity);
+          EXPECT_NEAR(distances.GapBetween(left, right, expected * (1 + 1e-6)),
+                      expected, noise);
         }
       }
     }
     EXPECT_GT(apart, 0);
+  }
+}
+
+double NearestByHand(const irs::geo::Globe& globe, const GlobeShape& left,
+                     const GlobeShape& right) {
+  auto nearest = kInfinity;
+  const auto look = [&](const GlobeShape& corners, const GlobeShape& edges) {
+    for (uint32_t corner = 0; corner != corners.VertexCount(); ++corner) {
+      const auto from = corners.DegreesAt(corner);
+      const auto measure = [&](const Point& to) {
+        nearest = std::min(nearest, globe.Distance(from, to, true));
+      };
+      for (const auto& run : edges.Runs()) {
+        for (auto at = run.first; at != run.first + run.size; ++at) {
+          measure(edges.DegreesAt(at));
+          if (run.role != irs::geo::Role::Point &&
+              at + 1 != run.first + run.size) {
+            measure(irs::geo::DegreesOf(S2::Project(
+              corners.At(corner), edges.At(at), edges.At(at + 1))));
+          }
+        }
+      }
+    }
+  };
+  look(left, right);
+  look(right, left);
+  return nearest;
+}
+
+TEST(GlobeDistanceTests, NearestPlacesAreThoseOnTheSpheroid) {
+  Random random{17};
+  GlobeDistance distances;
+  for (const double flattening : {1 / 298.257223563, 1 / 10.2, 1e-7}) {
+    const irs::geo::Globe globe{irs::geo::Spheroid{6378137, flattening}};
+    size_t elsewhere = 0;
+    for (const double apart : {1e-6, 0.01, 1.0, 30.0, 100.0, 178.0}) {
+      for (const int corners : {1, 5, 60}) {
+        for (int i = 0; i != 40; ++i) {
+          const Point middle{Uniform(random, -180, 180),
+                             Uniform(random, -80, 80)};
+          auto other = irs::geo::DegreesOf(S2::GetPointOnLine(
+            irs::geo::PointAt(middle),
+            irs::geo::PointAt(
+              {Uniform(random, -180, 180), Uniform(random, -90, 90)}),
+            S1Angle::Degrees(apart)));
+          other.y = std::clamp(other.y, -84.0, 84.0);
+          const auto size = std::min(apart / 3, 5.0);
+          const auto shape = [&](const Point& own) {
+            return corners == 1
+                     ? absl::StrCat("POINT(", Coordinates({own}), ")")
+                     : Star(random, own, size, corners);
+          };
+          const Shapes shapes{{shape(middle), shape(other)}};
+          GlobeShape left;
+          GlobeShape right;
+          left.Read(shapes.At(0));
+          right.Read(shapes.At(1));
+          const auto nearest = distances.Between(globe, left, right, true);
+          ASSERT_TRUE(nearest);
+          if (left.Contains(right.At(0)) || right.Contains(left.At(0))) {
+            continue;
+          }
+          const auto expected = NearestByHand(globe, left, right);
+          ASSERT_NEAR(nearest->meters, expected, 1e-8 + 1e-12 * expected)
+            << flattening << " " << shapes.Text(0) << " " << shapes.Text(1);
+          const auto on_sphere = distances.Between(globe, left, right, false);
+          elsewhere +=
+            globe.Distance(on_sphere->left, on_sphere->right, true) >
+            expected + 1e-3;
+          for (const auto& [distance, is_within] :
+               {std::pair{expected * (1 - 1e-9) - 1e-7, false},
+                std::pair{expected * (1 + 1e-9) + 1e-7, true}}) {
+            ASSERT_EQ(distances.Within(globe, left, right,
+                                       {globe, distance, true}),
+                      is_within)
+              << flattening << " " << absl::StrFormat("%.17g", distance) << " "
+              << shapes.Text(0) << " " << shapes.Text(1);
+          }
+        }
+      }
+    }
+    EXPECT_EQ(elsewhere != 0, flattening > 1e-3);
+  }
+}
+
+TEST(GlobeDistanceTests, TheEstimateOnASpheroidIsCloseEnough) {
+  Random random{18};
+  for (const double flattening :
+       {1e-9, 1e-3, 1 / 298.257223563, 1 / 10.2, 1 / 3.0, 0.5, 0.8}) {
+    const irs::geo::Spheroid spheroid{1, flattening};
+    const irs::geo::SpheroidGap gaps{flattening};
+    for (int i = 0; i != 20'000; ++i) {
+      const auto place = [&] {
+        return irs::geo::DegreesOf(
+          S2Point{Uniform(random, -1, 1), Uniform(random, -1, 1),
+                  Uniform(random, -1, 1)}
+            .Normalize());
+      };
+      const auto from = place();
+      const auto apart = std::exp(Uniform(random, std::log(1e-8), 1.14));
+      const auto to = irs::geo::DegreesOf(
+        S2::GetPointOnLine(irs::geo::PointAt(from), irs::geo::PointAt(place()),
+                           S1Angle::Radians(apart)));
+      const auto left = irs::geo::PointAt(from);
+      const auto right = irs::geo::PointAt(to);
+      const auto length = spheroid.Distance(spheroid.At(from.x, from.y),
+                                            spheroid.At(to.x, to.y));
+      const auto chord = 2 * std::sin(length / 2);
+      const auto own = (left - right).Norm2();
+      const auto [gap, doubt] =
+        gaps.Of(own, gaps.SlopesAt(own), left.z(), right.z());
+      ASSERT_NEAR(gap, chord * chord, doubt) << flattening << " " << apart;
+      ASSERT_LE(own, gaps.WidestOf(gap + doubt) + 1e-15);
+      const auto around = [&](const S2Point& point) {
+        auto box = irs::geo::SpaceBox::Nothing();
+        for (const double side : {-1.0, 1.0}) {
+          const auto reach = side * Uniform(random, 0, apart);
+          box.Add(irs::geo::SpacePoint{point.x() + reach, point.y() + reach,
+                                       point.z() + reach});
+        }
+        return box;
+      };
+      ASSERT_LE(gaps.Bound(around(left), around(right)), gap + doubt + 1e-15);
+    }
   }
 }
 
@@ -200,8 +329,9 @@ TEST(GlobeDistanceTests, LinesThatCrossMeetWhereTheyCross) {
     right.Read(shapes.At(second));
     EXPECT_EQ(distances.GapBetween(left, right, kInfinity), 0);
     const auto nearest =
-      distances.Between(left, right, S1ChordAngle::Infinity());
+      distances.Between(kEarth, left, right, /*use_spheroid=*/true);
     ASSERT_TRUE(nearest);
+    EXPECT_EQ(nearest->meters, 0);
     EXPECT_EQ(nearest->left, nearest->right);
     EXPECT_NEAR(std::abs(nearest->left.x), longitude, 1e-9);
     EXPECT_NEAR(nearest->left.y, latitude, 1e-5);

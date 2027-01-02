@@ -177,12 +177,12 @@ void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
 void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
   auto& own = BeginChunk<GlobeState>(args, state);
+  const irs::geo::GlobeReach touching{globe, Globe::kTouching,
+                                      /*use_spheroid=*/false};
   EvaluateNear(args, result, own, globe, /*points_decide=*/true,
                [&](const GeometryRow& left, const GeometryRow& right) {
                  return own.distance.Within(globe, own.left.Of(left),
-                                            own.right.Of(right),
-                                            Globe::kTouching,
-                                            /*use_spheroid=*/false);
+                                            own.right.Of(right), touching);
                });
 }
 

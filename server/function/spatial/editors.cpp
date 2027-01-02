@@ -36,8 +36,10 @@
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/point_column.hpp"
+#include "iresearch/utils/geo/shape_filter.hpp"
 #include "iresearch/utils/geo/snapping.hpp"
-#include "iresearch/utils/geo/spheroid.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/edit.hpp"
@@ -48,13 +50,14 @@ namespace duckdb {
 namespace {
 
 using irs::geo::Columns;
+using irs::geo::EmptyMembers;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryTree;
 using irs::geo::kAxes;
 using irs::geo::Member;
+using irs::geo::ShapeFilter;
 using irs::geo::ShapeWriter;
-using irs::geo::Spheroid;
 using irs::geo::Vertex;
 using irs::geo::Vertices;
 using enum GeometryType;
@@ -387,113 +390,7 @@ void ShiftLongitude(DataChunk& args, ExpressionState&, Vector& result) {
                [&](ShapeWriter&) { return Shifted{.columns = columns}; });
 }
 
-template<typename Thin>
-class Thinner {
- public:
-  explicit Thinner(Thin& thin) noexcept : _thin{thin} {}
-
-  void Write(const GeometryTree& tree, ShapeWriter& writer) {
-    WriteNode(tree, tree.Root(), writer);
-  }
-
- private:
-  static size_t MinimumOf(GeometryType type) noexcept {
-    switch (type) {
-      case LINESTRING:
-      case MULTILINESTRING:
-        return 2;
-      case POLYGON:
-        return 4;
-      default:
-        return 1;
-    }
-  }
-
-  bool IsKept(const GeometryTree& tree, const GeometryTree::Node& node) {
-    const auto runs = tree.RunsOf(node);
-    if (node.Type() == GEOMETRYCOLLECTION || node.Type() == MULTIPOLYGON) {
-      bool kept = false;
-      bool is_empty = true;
-      tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
-        kept = kept || IsKept(tree, child);
-        is_empty = false;
-      });
-      return is_empty ? !Thin::kDropsEmpty : kept;
-    }
-    const bool is_empty = absl::c_all_of(runs, [&](const Vertices& run) {
-      return run.size() == 0 || (node.Type() == POINT && run.IsEmpty(0));
-    });
-    if (is_empty) {
-      return !Thin::kDropsEmpty;
-    }
-    if (node.Type() == POLYGON) {
-      return Size(node, runs[0]) >= 4;
-    }
-    return absl::c_any_of(runs, [&](const Vertices& run) {
-      return Size(node, run) >= MinimumOf(node.Type());
-    });
-  }
-
-  idx_t Size(const GeometryTree::Node& node, const Vertices& run) {
-    _columns.Clear();
-    _thin(node.Type(), run, _columns);
-    return _columns.size();
-  }
-
-  void WriteNode(const GeometryTree& tree, const GeometryTree::Node& node,
-                 ShapeWriter& writer) {
-    const auto runs = tree.RunsOf(node);
-    const auto minimum = MinimumOf(node.Type());
-    if (node.Type() == GEOMETRYCOLLECTION || node.Type() == MULTIPOLYGON) {
-      uint32_t kept = 0;
-      tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
-        kept += IsKept(tree, child);
-      });
-      writer.Begin(node.shape, kept);
-      tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
-        if (IsKept(tree, child)) {
-          WriteNode(tree, child, writer);
-        }
-      });
-      writer.End();
-      return;
-    }
-    if (node.Type() == POLYGON || node.Type() == MULTILINESTRING) {
-      const bool dropped = node.Type() == POLYGON && !IsKept(tree, node);
-      uint32_t kept = 0;
-      for (const auto& run : runs) {
-        kept += !dropped && Size(node, run) >= minimum;
-      }
-      writer.Begin(node.shape, kept);
-      for (const auto& run : runs) {
-        if (!dropped && Size(node, run) >= minimum) {
-          writer.Part(_columns.View());
-        }
-      }
-      writer.End();
-      return;
-    }
-    _columns.Clear();
-    for (const auto& run : runs) {
-      _thin(node.Type(), run, _columns);
-    }
-    if (node.Type() == LINESTRING && _columns.size() < minimum) {
-      _columns.Clear();
-    }
-    writer.Begin(node.shape, node.Type() == MULTIPOINT
-                               ? static_cast<uint32_t>(_columns.size())
-                               : 1);
-    writer.Part(_columns.View());
-    writer.End();
-  }
-
-  Thin& _thin;
-  Columns _columns;
-};
-
 struct Grid {
-  static constexpr bool kDropsEmpty = true;
-
   double Snap(size_t axis, double value) const noexcept {
     return size[axis] > 0
              ? std::rint((value - origin[axis]) / size[axis]) * size[axis] +
@@ -522,18 +419,52 @@ struct Grid {
   std::array<double, kAxes> size{};
 };
 
-template<typename... Arguments, typename MakeGrid>
-void SnapTo(DataChunk& args, Vector& result, MakeGrid&& make_grid) {
-  GeometryTree tree;
+struct Snapped : VertexEditing {
+  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
+                              const irs::geo::Vertices& vertices) {
+    columns.Clear();
+    columns.Add(vertices);
+    for (size_t axis = 0; axis != kAxes; ++axis) {
+      auto* const values = columns.Axis(axis);
+      for (idx_t at = 0; grid.size[axis] > 0 && at != vertices.size(); ++at) {
+        values[at] = grid.Snap(axis, values[at]);
+      }
+    }
+    return columns.View();
+  }
+
+  Grid grid;
+  Columns& columns;
+};
+
+template<typename... Arguments, typename MakeThin>
+void ThinShapes(DataChunk& args, Vector& result, EmptyMembers empty_members,
+                MakeThin&& make_thin) {
+  ShapeFilter filter;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Evaluate<string_t, GeometryRow, Arguments...>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, const Arguments&... arguments) {
-      tree.Read(row);
-      auto grid = make_grid(arguments...);
-      Thinner{grid}.Write(tree, writer);
+      auto&& thin = make_thin(arguments...);
+      filter.Read(row, empty_members,
+                  [&](GeometryType type, uint32_t, const Vertices& vertices,
+                      Columns& kept) { thin(type, vertices, kept); });
+      filter.Write(writer);
       return writer.Finish();
     });
+}
+
+template<typename... Arguments, typename MakeGrid>
+void SnapTo(DataChunk& args, Vector& result, MakeGrid&& make_grid) {
+  if (irs::geo::PointColumn{args.data[0], args.size()}.IsReadable()) {
+    Columns columns;
+    EditShapes<Arguments...>(
+      args, result, [&](ShapeWriter&, const Arguments&... arguments) {
+        return Snapped{.grid = make_grid(arguments...), .columns = columns};
+      });
+    return;
+  }
+  ThinShapes<Arguments...>(args, result, EmptyMembers::Drop, make_grid);
 }
 
 void SnapToGrid(DataChunk& args, ExpressionState&, Vector& result) {
@@ -567,9 +498,10 @@ void SnapToPointGrid(DataChunk& args, ExpressionState&, Vector& result) {
 
 class Repeated {
  public:
-  static constexpr bool kDropsEmpty = false;
-
-  explicit Repeated(double tolerance) noexcept : _tolerance{tolerance} {}
+  Repeated& Within(double tolerance) noexcept {
+    _tolerance = tolerance;
+    return *this;
+  }
 
   void operator()(GeometryType type, const Vertices& vertices, Columns& out) {
     if (type == MULTIPOINT) {
@@ -604,19 +536,35 @@ class Repeated {
   }
 
  private:
+  struct Place {
+    double value;
+    uint32_t at;
+    uint32_t before;
+  };
+
+  void Order(const Vertices& vertices, size_t axis) {
+    for (uint32_t place = 0; place != _order.size(); ++place) {
+      _order[place].value = vertices.At(axis, _order[place].at);
+      _order[place].before = place;
+    }
+    irs::ordering::UnstableSort(
+      std::span{_order}, [](const Place& left, const Place& right) {
+        const auto order = std::weak_order(left.value, right.value);
+        return order != 0 ? order < 0 : left.before < right.before;
+      });
+  }
+
   void DropPoints(const Vertices& vertices, Columns& out) {
     _order.clear();
-    for (idx_t at = 0; at != vertices.size(); ++at) {
+    for (uint32_t at = 0; at != vertices.size(); ++at) {
       if (!vertices.IsEmpty(at)) {
-        _order.push_back(at);
+        _order.push_back({.value = 0, .at = at, .before = 0});
       }
     }
-    absl::c_stable_sort(_order, [&](idx_t left, idx_t right) {
-      return std::weak_order(vertices.Y(left), vertices.Y(right)) < 0;
-    });
+    Order(vertices, 1);
     _known.Clear(_tolerance);
-    std::erase_if(_order, [&](idx_t at) {
-      const irs::geo::Point point{vertices.X(at), vertices.Y(at)};
+    std::erase_if(_order, [&](const Place& place) {
+      const irs::geo::Point point{vertices.X(place.at), vertices.Y(place.at)};
       if (!point.IsFinite()) {
         return false;
       }
@@ -630,22 +578,22 @@ class Repeated {
       out.Add(vertices);
       return;
     }
-    absl::c_stable_sort(_order, [&](idx_t left, idx_t right) {
-      return std::weak_order(vertices.X(left), vertices.X(right)) < 0;
-    });
-    for (const auto at : _order) {
-      out.Add(vertices, at);
+    Order(vertices, 0);
+    for (const auto& place : _order) {
+      out.Add(vertices, place.at);
     }
   }
 
-  double _tolerance;
+  double _tolerance = 0;
   irs::geo::SnapIndex _known;
-  std::vector<idx_t> _order;
+  std::vector<Place> _order;
 };
 
 void RemoveRepeatedPoints(DataChunk& args, ExpressionState&, Vector& result) {
-  SnapTo<double>(args, result,
-                 [](double tolerance) { return Repeated{tolerance}; });
+  Repeated repeated;
+  ThinShapes<double>(
+    args, result, EmptyMembers::Keep,
+    [&](double tolerance) -> Repeated& { return repeated.Within(tolerance); });
 }
 
 struct PlaneSegment {
@@ -654,6 +602,7 @@ struct PlaneSegment {
   PlaneSegment(const Values& from, const Values& to) noexcept
     : length{std::hypot(to[0] - from[0], to[1] - from[1])} {}
 
+  static double UnitOf(const ExpressionState&) noexcept { return 1; }
   static double PiecesOf(double pieces) noexcept { return pieces; }
   void Place(double, Values&) const noexcept {}
 
@@ -666,8 +615,11 @@ struct GlobeSegment {
   GlobeSegment(const Values& from, const Values& to) noexcept
     : start{irs::geo::PointAt({from[0], from[1]})},
       end{irs::geo::PointAt({to[0], to[1]})},
-      length{start.Angle(end) * Spheroid::Wgs84().MeanRadius()} {}
+      length{start.Angle(end)} {}
 
+  static double UnitOf(const ExpressionState& state) {
+    return GlobeData::Get(state).OfSphere().Radius();
+  }
   static double PiecesOf(double pieces) noexcept {
     return static_cast<double>(std::bit_ceil(static_cast<uint64_t>(pieces)));
   }
@@ -734,7 +686,8 @@ struct Segmented : Editing {
 };
 
 template<typename Segment>
-void Segmentize(DataChunk& args, ExpressionState&, Vector& result) {
+void Segmentize(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto unit = Segment::UnitOf(state);
   Columns columns;
   EditShapes<double>(args, result, [&](ShapeWriter&, double longest) {
     if (!(longest > 0)) {
@@ -742,7 +695,7 @@ void Segmentize(DataChunk& args, ExpressionState&, Vector& result) {
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ST_Segmentize: the maximum length must be positive"));
     }
-    return Segmented<Segment>{.longest = longest, .columns = columns};
+    return Segmented<Segment>{.longest = longest / unit, .columns = columns};
   });
 }
 
@@ -984,29 +937,24 @@ void Extract(const GeometryTree& tree, GeometryType wanted,
     return;
   }
   const GeometryType type{static_cast<uint8_t>(std::to_underlying(wanted) + 3)};
-  const auto for_each = [&](auto&& self, const GeometryTree::Node& node,
-                            auto&& on_member) -> void {
-    if (node.Type() == GEOMETRYCOLLECTION) {
-      tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
-        self(self, child, on_member);
-      });
-    } else if (SimpleOf(node.Type()) == wanted) {
-      tree.ForEachMember(node, [&](const Member& member) {
-        const bool empty =
-          member.node ? tree.IsEmpty(*member.node)
-                      : member.vertices.size() == 0 ||
-                          (wanted == POINT && member.vertices.IsEmpty(0));
-        if (!empty) {
-          on_member(member);
-        }
-      });
-    }
+  const auto for_each = [&](auto&& on_member) {
+    ForEachLeaf(tree, root, [&](const Member& member) {
+      if (member.shape.type != wanted) {
+        return;
+      }
+      const bool is_empty =
+        member.node ? tree.IsEmpty(*member.node)
+                    : member.vertices.size() == 0 ||
+                        (wanted == POINT && member.vertices.IsEmpty(0));
+      if (!is_empty) {
+        on_member(member);
+      }
+    });
   };
   uint32_t members = 0;
-  for_each(for_each, root, [&](const Member&) { ++members; });
+  for_each([&](const Member&) { ++members; });
   writer.Begin({type, root.shape.vertex}, members);
-  for_each(for_each, root,
-           [&](const Member& member) { Write(tree, member, writer); });
+  for_each([&](const Member& member) { Write(tree, member, writer); });
   writer.End();
 }
 
@@ -1199,8 +1147,7 @@ ScalarFunctionSet StSegmentizeFun::GetFunctions() {
   set.AddFunction(MakeGeoFunction(
     std::array<GeoParameter, 2>{{{"geog", LogicalType::GEOGRAPHY()},
                                  {"max_length", LogicalType::DOUBLE}}},
-    LogicalType::GEOGRAPHY(), Segmentize<GlobeSegment>,
-    GeoTypes::PropagateCRS));
+    LogicalType::GEOGRAPHY(), Segmentize<GlobeSegment>, GlobeData::Bind));
   return set;
 }
 

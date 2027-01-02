@@ -28,10 +28,12 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception.hpp"
@@ -95,12 +97,55 @@ class CatalogDirectoryTest : public ::testing::Test {
     std::ofstream{path, std::ios::binary | std::ios::trunc} << content;
   }
 
+  static std::string ReadFile(const std::filesystem::path& path) {
+    std::ifstream file{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{file}, {}};
+  }
+
   std::string Path(const std::filesystem::path& relative) const {
     return (_root / relative).string();
   }
 
   std::filesystem::path _root;
 };
+
+TEST(DirectoryOwnerTest, ALineSaysWhatADirectoryIsFor) {
+  using Use = DirectoryOwner::Use;
+  const auto server = UniqueId::New();
+  const auto wal = UniqueId::New();
+  for (const auto& [owner, line] :
+       std::vector<std::pair<DirectoryOwner, std::string>>{
+         {{.use = Use::Server, .server = server},
+          absl::StrCat("server ", server.Hex())},
+         {{.use = Use::Server, .server = server, .wal = wal},
+          absl::StrCat("server ", server.Hex(), " ", wal.Hex())},
+         {{.use = Use::Wal, .server = server, .wal = wal},
+          absl::StrCat("wal ", server.Hex(), " ", wal.Hex())},
+         {{.use = Use::Temporary, .server = server},
+          absl::StrCat("temporary ", server.Hex())},
+         {{.use = Use::Tablespace, .server = server, .tablespace = 16'402},
+          absl::StrCat("tablespace ", server.Hex(), " 16402")},
+       }) {
+    EXPECT_EQ(owner.ToString(), line);
+    EXPECT_EQ(DirectoryOwner::Parse(line), owner);
+    EXPECT_EQ(DirectoryOwner::Parse(absl::StrCat(line, "\n")), owner);
+  }
+}
+
+TEST(DirectoryOwnerTest, AnythingElseIsDamaged) {
+  const auto server = UniqueId::New();
+  const auto hex = server.Hex();
+  for (const auto& content : std::vector<std::string>{
+         "", "server", "server ", absl::StrCat("server  ", hex),
+         absl::StrCat("SERVER ", hex), absl::StrCat("elsewhere ", hex),
+         absl::StrCat("server ", hex.substr(1)), absl::StrCat("wal ", hex),
+         absl::StrCat("wal ", hex, " ", hex, " ", hex),
+         absl::StrCat("tablespace ", hex),
+         absl::StrCat("tablespace ", hex, " x"),
+         absl::StrCat("tablespace ", hex, " -1"), server.Bytes()}) {
+    EXPECT_FALSE(DirectoryOwner::Parse(content)) << content;
+  }
+}
 
 TEST_F(CatalogDirectoryTest, StoresSitInTheStoreDirectoryOfATablespace) {
   EXPECT_EQ(StoreDirOf(Path("ts")), Path("ts/segments"));
@@ -175,7 +220,12 @@ TEST_F(CatalogDirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
   const auto tablespace = NextTablespace();
   const auto location = Claimed(tablespace, path);
   const auto owner = _root / "owned" / kOwnerFile;
-  EXPECT_EQ(std::filesystem::file_size(owner), kLocationOwnerBytes);
+  EXPECT_EQ(DirectoryOwner::Parse(ReadFile(owner)),
+            (DirectoryOwner{
+              .use = DirectoryOwner::Use::Tablespace,
+              .server = backup::PositionSource::Instance().ServerId(),
+              .tablespace = tablespace,
+            }));
   location->Claim();
 
   backup::PositionSource::Instance().Adopt({}, UniqueId::New(),

@@ -1,0 +1,28 @@
+statement ok
+CREATE TYPE illusion AS (hero text, damage integer);
+
+query
+SELECT (NULL::illusion).*;
+----
+hero	damage
+NULL	NULL
+
+query
+SELECT hero, damage FROM (
+    SELECT (unnest(ARRAY[('Phantom Lancer', 322)::illusion, NULL::illusion, ('Rubick', 0)::illusion])).*
+) AS images
+ORDER BY hero NULLS LAST;
+----
+hero	damage
+Phantom Lancer	322
+Rubick	0
+NULL	NULL
+
+query
+SELECT ((SELECT x FROM (VALUES (('Chinchopa', 42)::illusion)) AS images(x))).*;
+----
+hero	damage
+Chinchopa	42
+
+statement ok
+DROP TYPE illusion;

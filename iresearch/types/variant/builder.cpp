@@ -76,7 +76,7 @@ void VariantBuilder::GrowChildren(idx_t n) {
 
 void VariantBuilder::GrowKeys(idx_t n) {
   key_slots.resize(
-    std::max(2 * key_slots.size(), key_total + row.key_count + n));
+    std::max<idx_t>(2 * key_slots.size(), key_total + row.key_count + n));
   key_room = key_slots.size() - key_total;
   row.key_slots = key_slots.data() + key_total;
 }

@@ -264,7 +264,7 @@ SELECT
     a = b AS same_text,
     json_normalize(a) = json_normalize(b) AS same_document
 FROM (VALUES
-    ('{"user": "ana", "amount": 45}'::JSON, '{"amount":45,"user":"ana"}'::JSON)
+    ('{"user": "ana", "amount": 1.20}'::JSON, '{"amount":1.2,"user":"ana"}'::JSON)
 ) AS documents(a, b);
 ----
 same_text	same_document

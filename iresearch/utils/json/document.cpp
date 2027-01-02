@@ -59,6 +59,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace duckdb {
 
@@ -314,6 +315,16 @@ struct JSONTreeParserState {
   uint64_t stamp = 0;
   std::vector<JSONWalkFrame> walk;
   std::vector<idx_t> trailing;
+
+  optional_ptr<ArenaAllocator> NumberArena(JSONReadFlags flags, bool append) {
+    if (!HasFlag(flags, JSONReadFlags::NORMALIZE_NUMBERS)) {
+      return nullptr;
+    }
+    if (!append) {
+      strings.Reset();
+    }
+    return &strings;
+  }
 };
 
 bool ParseJSONInfOrNan(std::string_view token, double& result) {
@@ -355,18 +366,120 @@ static JSONNode MakeJSONNode(JSONValueType type) {
   return node;
 }
 
+static char* WriteLargeExponent(char* out, std::string_view digits,
+                                bool negative, int64_t shift) {
+  if (negative) {
+    *out++ = '-';
+    shift = -shift;
+  }
+  auto* end = out + digits.size() + 1;
+  auto* cursor = end;
+  while (!digits.empty()) {
+    shift += digits.back() - '0';
+    digits.remove_suffix(1);
+    const auto digit = (shift % 10 + 10) % 10;
+    *--cursor = static_cast<char>('0' + digit);
+    shift = (shift - digit) / 10;
+  }
+  if (shift) {
+    *--cursor = '1';
+  } else if (*cursor == '0') {
+    ++cursor;
+  }
+  memmove(out, cursor, end - cursor);
+  return out + (end - cursor);
+}
+
+static std::string_view NormalizeJSONNumber(std::string_view text,
+                                            ArenaAllocator& arena) {
+  const auto separator = text.find_first_of(".eE");
+  if (separator == std::string_view::npos) {
+    return text == "-0" ? text.substr(1) : text;
+  }
+  auto mantissa = text;
+  const auto negative = absl::ConsumePrefix(&mantissa, "-");
+  std::string_view exponent;
+  if (const auto e = mantissa.find_first_of("eE");
+      e != std::string_view::npos) {
+    exponent = mantissa.substr(e + 1);
+    mantissa = mantissa.substr(0, e);
+  }
+  const auto first = mantissa.find_first_not_of("0.");
+  if (first == std::string_view::npos) {
+    return negative ? "-0.0" : "0.0";
+  }
+  const auto last = mantissa.find_last_not_of("0.");
+  const auto dot = std::min(mantissa.find('.'), mantissa.size());
+  int64_t shift =
+    static_cast<int64_t>(dot) - static_cast<int64_t>(first) - (first < dot);
+  constexpr auto fixed = [](int64_t e) { return e >= -6 && e <= 20; };
+  if (exponent.empty() && fixed(shift)) {
+    return text.substr(0, negative + std::max(last + 1, dot + 2));
+  }
+  const auto exponent_negative = absl::ConsumePrefix(&exponent, "-");
+  absl::ConsumePrefix(&exponent, "+");
+  exponent.remove_prefix(
+    std::min(exponent.find_first_not_of('0'), exponent.size()));
+  const bool large = exponent.size() > std::numeric_limits<int64_t>::digits10;
+  if (!large && !exponent.empty()) {
+    int64_t magnitude;
+    [[maybe_unused]] const auto parsed = TextParse::Integer<TextForm::Json>(
+      exponent.data(), exponent.size(), exponent.data() + exponent.size(),
+      magnitude);
+    SDB_ASSERT(parsed.Ok());
+    shift += exponent_negative ? -magnitude : magnitude;
+  }
+  const bool scientific = large || !fixed(shift);
+  auto point = scientific ? 1 : shift + 1;
+  auto* start = char_ptr_cast(arena.Allocate(text.size() + NumberText::SLACK));
+  auto* out = start;
+  if (negative) {
+    *out++ = '-';
+  }
+  if (point <= 0) {
+    *out++ = '0';
+    *out++ = '.';
+    memset(out, '0', -point);
+    out -= point;
+    point = -1;
+  }
+  for (const auto digit : mantissa.substr(first, last - first + 1)) {
+    if (digit != '.') {
+      if (point-- == 0) {
+        *out++ = '.';
+      }
+      *out++ = digit;
+    }
+  }
+  if (scientific) {
+    *out++ = 'e';
+    out = large ? WriteLargeExponent(out, exponent, exponent_negative, shift)
+                : NumberText::WriteSigned(shift, out);
+  } else if (point >= 0) {
+    memset(out, '0', point);
+    out += point;
+    *out++ = '.';
+    *out++ = '0';
+  }
+  return {start, out};
+}
+
 struct JSONBuildContext {
   JSONReadFlags flags;
   bool borrowed = false;
   JSONNodes& nodes;
   std::vector<JSONBuildFrame>& frames;
   optional_ptr<ArenaAllocator> keep;
+  optional_ptr<ArenaAllocator> numbers;
   const char* input;
   const char* input_end;
   const char* original = nullptr;
 
   simdjson_inline JSONNode MakeString(JSONValueType type,
                                       std::string_view text) {
+    if (type == JSONValueType::RAW && numbers) {
+      text = NormalizeJSONNumber(text, *numbers);
+    }
     auto node = MakeJSONNode(type);
     node.size = NumericCast<uint32_t>(text.size());
     const bool in_input = text.data() >= input && text.data() < input_end;
@@ -1340,6 +1453,7 @@ static optional_idx ParseCleanJSON(JSONTreeParserState& st, JSONReadFlags flags,
     .nodes = st.nodes,
     .frames = st.frames,
     .keep = append ? &st.strings : nullptr,
+    .numbers = st.NumberArena(flags, append),
     .input = data,
     .input_end = data + len,
     .original = original,
@@ -1520,6 +1634,7 @@ const JSONNode* JSONTreeParser::ParseValue(VALUE& value, const char* input,
     .borrowed = true,
     .nodes = st.nodes,
     .frames = st.frames,
+    .numbers = st.NumberArena(flags, false),
     .input = input,
     .input_end = input_end,
   };

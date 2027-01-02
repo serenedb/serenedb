@@ -83,6 +83,14 @@ struct JSONFunctionLocalState : public FunctionLocalState {
   ArenaAllocator& Results(Vector& strings);
   const JSONPathTree& RowTree(const string_t& path, bool integral);
   const JSONPathTree& RootTree();
+  static JSONFunctionLocalState& ResetForComparison(ExpressionState& state) {
+    auto& local = ResetAndGet(state);
+    const auto flags = local.parser.Flags() | JSONReadFlags::NUMBER_AS_RAW |
+                       JSONReadFlags::NORMALIZE_NUMBERS;
+    local.parser.SetFlags(flags);
+    local.second_parser.SetFlags(flags);
+    return local;
+  }
   template<JSONPathOutput OUTPUT>
   JSONPathMatches<typename JSONPathValue<OUTPUT>::T>& Matches() {
     return std::get<JSONPathMatches<typename JSONPathValue<OUTPUT>::T>>(

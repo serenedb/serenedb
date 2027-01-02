@@ -93,7 +93,7 @@ static bool JSONContains(const JSONNode& haystack, const JSONNode& needle) {
 static void JSONContainsFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
   D_ASSERT(args.data.size() == 2);
-  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
+  auto& lstate = JSONFunctionLocalState::ResetForComparison(state);
 
   const auto& haystacks = args.data[0];
   const auto& needles = args.data[1];

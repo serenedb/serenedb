@@ -92,7 +92,9 @@ Values can nest to any depth. An empty string is not valid JSON. A byte order ma
 
 <SqlLogicTest id="reference/sql/types/json/compare" />
 
-An integer and a decimal, such as `1` and `1.0`, differ after `json_normalize` too. `GROUP BY`, `DISTINCT` and `ORDER BY` also use the text, so group by `json_normalize(doc)` to bring equal documents together.
+`json_normalize` keeps every significant digit. The decimals `1.20`, `1.2` and `12e-1` become the same number, while `0.10000000000000001` stays distinct from `0.1`. An integer and a decimal, such as `1` and `1.0`, also stay distinct.
+
+`GROUP BY`, `DISTINCT` and `ORDER BY` use the text, so group by `json_normalize(doc)` to bring equal documents together.
 
 ## Duplicate keys in a JSON object {#duplicate-keys}
 

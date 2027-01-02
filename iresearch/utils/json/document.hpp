@@ -51,6 +51,7 @@ enum class JSONReadFlags : uint32_t {
   VALIDATE_PATHS = 1 << 5,
   VALIDATED = 1 << 6,
   INF_AND_NAN_AS_RAW = 1 << 7,
+  NORMALIZE_NUMBERS = 1 << 8,
 };
 
 constexpr JSONReadFlags operator|(JSONReadFlags a, JSONReadFlags b) {

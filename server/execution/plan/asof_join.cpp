@@ -31,7 +31,6 @@
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/function/window/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
-#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -40,20 +39,9 @@
 
 namespace duckdb {
 
-//! Create a combined predicate expression from non-comparison conditions
-static std::unique_ptr<Expression> CreatePredicateFromConditions(
-  std::span<const JoinCondition> conditions) {
-  std::vector<std::unique_ptr<Expression>> predicates;
-  for (const auto& cond : conditions) {
-    if (!cond.IsComparison()) {
-      predicates.push_back(cond.GetJoinExpression().Copy());
-    }
-  }
-  if (predicates.empty()) {
-    return nullptr;
-  }
-  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
-                                            std::move(predicates));
+static bool IsAsOfAscending(ExpressionType comparison) {
+  return comparison == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
+         comparison == ExpressionType::COMPARE_GREATERTHAN;
 }
 
 static bool HasOnlyReferenceChildren(const Expression& aggregate) {
@@ -66,25 +54,11 @@ static bool HasOnlyReferenceChildren(const Expression& aggregate) {
 
 optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   LogicalComparisonJoin& op, PhysicalOperator& probe, PhysicalOperator& build,
-  const idx_t join_cardinality) {
-  // Plan a inverse nested loop join, then aggregate the values to choose the
-  // optimal match for each probe row. Use a row number primary key to handle
-  // duplicate probe values. aggregate the fields to produce at most one match
-  // per probe row, then project the columns back into the correct order and
-  // drop the primary key.
-  //
-  //    ∏ * \ pk
-  //    |
-  //    Γ pk;first(P),arg_xxx_null(B,inequality)
-  //    |
-  //    ∏ *,inequality
-  //    |
-  //       ⨝ swapped
-  //     /   \.
-  //    B     W pk:row_number
-  //          |
-  //          P
-
+  const idx_t asof_idx, const idx_t join_cardinality) {
+  if ((op.join_type != JoinType::INNER && op.join_type != JoinType::LEFT) ||
+      !PhysicalNestedLoopJoin::IsSupported(op.conditions, op.join_type)) {
+    return nullptr;
+  }
   LogicalComparisonJoin join_op(InverseJoinType(op.join_type));
 
   // Use the types of the planned children: planning a child can change the
@@ -92,132 +66,41 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   // column to it)
   const auto& probe_types = probe.GetTypes();
   const auto& build_types = build.GetTypes();
+  auto& asof = op.conditions[asof_idx];
+  const auto& order = asof.GetRHS();
+  const auto arg_min_max =
+    IsAsOfAscending(asof.GetComparisonType()) ? "arg_max_null" : "arg_min_null";
+  const bool project_order =
+    order.GetExpressionClass() != ExpressionClass::BOUND_REF;
+  const auto order_idx = project_order
+                           ? build_types.size()
+                           : downCast<BoundReferenceExpression>(order).Index();
 
-  join_op.types = build_types;
+  join_op.types.reserve(build_types.size() + project_order +
+                        probe_types.size() + 1);
+  join_op.types.append_range(build_types);
+  if (project_order) {
+    join_op.types.emplace_back(order.GetReturnType());
+  }
+  const auto build_width = join_op.types.size();
   join_op.types.append_range(probe_types);
 
   // Project pk
   LogicalType pk_type = LogicalType::BIGINT;
   join_op.types.emplace_back(pk_type);
 
-  // Fill in the projection maps to simplify the code below
-  // Since NLJ doesn't support projection, but ASOF does,
-  // we have to track this carefully...
-  join_op.left_projection_map = op.right_projection_map;
-  if (join_op.left_projection_map.empty()) {
-    join_op.left_projection_map =
-      irs::Indexes<ProjectionIndex>(build_types.size());
-  }
-
-  join_op.right_projection_map = op.left_projection_map;
-  if (join_op.right_projection_map.empty()) {
-    join_op.right_projection_map =
-      irs::Indexes<ProjectionIndex>(probe_types.size());
-  }
-
-  // Remap predicate column references.
-  auto predicate = CreatePredicateFromConditions(op.conditions);
-  if (predicate) {
-    const auto lhs_width = probe_types.size();
-    const auto rhs_width = build_types.size();
-
-    ExpressionIterator::EnumerateExpression(predicate, [&](Expression& child) {
-      if (child.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-        auto& ref = downCast<BoundReferenceExpression>(child);
-        if (ref.Index() < lhs_width) {
-          ref.IndexMutable() = ref.Index() + rhs_width;
-        } else {
-          ref.IndexMutable() = ref.Index() - lhs_width;
-        }
-      }
-    });
-
-    join_op.conditions.emplace_back(std::move(predicate));
-  }
-
-  auto asof_idx = op.conditions.size();
-  Identifier arg_min_max;
-  for (idx_t i = 0; i < op.conditions.size(); ++i) {
-    const auto& cond = op.conditions[i];
-    if (!cond.IsComparison()) {
-      continue;
-    }
-    auto left_expr = cond.GetRHS().Copy();
-    auto right_expr = cond.GetLHS().Copy();
-    if (!left_expr || !right_expr) {
-      return nullptr;
-    }
-    auto comparison = FlipComparisonExpression(cond.GetComparisonType());
-    JoinCondition nested_cond(std::move(left_expr), std::move(right_expr),
-                              comparison);
-    join_op.conditions.emplace_back(std::move(nested_cond));
-    switch (cond.GetComparisonType()) {
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHAN:
-        D_ASSERT(asof_idx == op.conditions.size());
-        asof_idx = i;
-        arg_min_max = "arg_max_null";
-        break;
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      case ExpressionType::COMPARE_LESSTHAN:
-        D_ASSERT(asof_idx == op.conditions.size());
-        asof_idx = i;
-        arg_min_max = "arg_min_null";
-        break;
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_DISTINCT_FROM:
-      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-        break;
-      default:
-        // Unsupported NLJ comparison
-        return nullptr;
-    }
-  }
-
-  // NLJ does not support some join types
-  switch (join_op.join_type) {
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::MARK:
-    case JoinType::INNER:
-    case JoinType::RIGHT:
-      // Unfortunately, this does not check all the join types...
-      if (!PhysicalNestedLoopJoin::IsSupported(op.conditions, op.join_type)) {
-        return nullptr;
-      }
-      break;
-    case JoinType::OUTER:
-    case JoinType::LEFT:
-      // RIGHT ASOF JOINs produce the entire build table and would require
-      // grouping on all build rows, which defeats the purpose of this
-      // optimisation.
-    default:
-      return nullptr;
-  }
-
-  // PhysicalHashAggregate requires that the arguments to aggregate functions be
-  // bound references, so we Project the (shared) ordering argument on the end
-  // of the join results.
-  std::vector<std::unique_ptr<Expression>> comp_list;
-  for (const auto& col_type : join_op.types) {
-    const auto col_idx = comp_list.size();
-    comp_list.emplace_back(
-      std::make_unique<BoundReferenceExpression>(col_type, col_idx));
-  }
-  std::vector<LogicalType> comp_types = join_op.types;
-  auto comp_expr = op.conditions[asof_idx].GetRHS().Copy();
-  comp_types.emplace_back(comp_expr->GetReturnType());
-  comp_list.emplace_back(std::move(comp_expr));
-
   // Bind the aggregates first so we can abort safely if we can't find one.
-  std::vector<LogicalType> aggr_types(1, pk_type);
+  std::vector<LogicalType> aggr_types;
+  aggr_types.reserve(op.types.size() + 1);
+  aggr_types.emplace_back(pk_type);
 
   // Wrap all the projected non-pk probe fields in `first` aggregates;
   std::vector<std::unique_ptr<Expression>> aggregates;
-  for (const auto& right_proj : join_op.right_projection_map) {
-    const auto col_idx = build_types.size() + right_proj;
-    const auto col_type = join_op.types[col_idx];
+  aggregates.reserve(op.types.size());
+  for (const auto col :
+       PhysicalJoin::FillProjectionMap(probe, op.left_projection_map)) {
+    const auto col_idx = build_width + col;
+    const auto& col_type = join_op.types[col_idx];
     aggr_types.emplace_back(col_type);
 
     std::vector<std::unique_ptr<Expression>> aggr_children;
@@ -239,28 +122,22 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   // Wrap all the projected build fields in `arg_max/min` aggregates using the
   // inequality ordering; We are doing all this first in case we can't find a
   // matching function.
-  for (const auto& left_proj : join_op.left_projection_map) {
-    auto col_idx = left_proj;
-    const auto col_type = join_op.types[col_idx];
+  for (const auto col_idx :
+       PhysicalJoin::FillProjectionMap(build, op.right_projection_map)) {
+    const auto& col_type = join_op.types[col_idx];
     aggr_types.emplace_back(col_type);
 
-    std::vector<std::unique_ptr<Expression>> aggr_children;
-    auto col_ref =
-      std::make_unique<BoundReferenceExpression>(col_type, col_idx);
-    aggr_children.push_back(std::move(col_ref));
-    auto comp_expr = std::make_unique<BoundReferenceExpression>(
-      comp_types.back(), comp_types.size() - 1);
-    aggr_children.push_back(std::move(comp_expr));
-    std::vector<LogicalType> child_types;
-    for (const auto& child : aggr_children) {
-      child_types.emplace_back(child->GetReturnType());
-    }
-
-    const auto arg_min_max_function =
-      TryGetBuiltinAggregateFunction(context, arg_min_max, child_types);
+    const auto arg_min_max_function = TryGetBuiltinAggregateFunction(
+      context, arg_min_max, {col_type, order.GetReturnType()});
     if (!arg_min_max_function) {
       return nullptr;
     }
+    std::vector<std::unique_ptr<Expression>> aggr_children;
+    aggr_children.reserve(2);
+    aggr_children.emplace_back(
+      std::make_unique<BoundReferenceExpression>(col_type, col_idx));
+    aggr_children.emplace_back(std::make_unique<BoundReferenceExpression>(
+      order.GetReturnType(), order_idx));
     auto aggr_expr =
       arg_min_max_function->Bind(context, std::move(aggr_children));
     D_ASSERT(col_type == aggr_expr->GetReturnType());
@@ -290,14 +167,42 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
     window_types, std::move(window_select), join_cardinality);
   window.children.emplace_back(probe);
 
+  auto* input = &build;
+  if (project_order) {
+    std::vector<std::unique_ptr<Expression>> columns;
+    columns.reserve(build_width);
+    for (const auto& type : build_types) {
+      columns.emplace_back(
+        std::make_unique<BoundReferenceExpression>(type, columns.size()));
+    }
+    columns.emplace_back(std::move(asof.RightReference()));
+    asof.RightReference() = std::make_unique<BoundReferenceExpression>(
+      join_op.types[order_idx], order_idx);
+    input = &Make<PhysicalProjection>(
+      std::vector<LogicalType>(join_op.types.begin(),
+                               join_op.types.begin() + build_width),
+      std::move(columns), build.estimated_cardinality);
+    input->children.emplace_back(build);
+  }
+  for (auto& cond : op.conditions) {
+    if (cond.IsComparison()) {
+      cond.Swap();
+      continue;
+    }
+    ExpressionIterator::EnumerateExpression(
+      cond.JoinExpressionReference(), [&](Expression& child) {
+        if (child.GetExpressionClass() == ExpressionClass::BOUND_REF) {
+          auto& ref = downCast<BoundReferenceExpression>(child);
+          const auto idx = ref.Index();
+          ref.IndexMutable() = idx < probe_types.size()
+                                 ? idx + build_width
+                                 : idx - probe_types.size();
+        }
+      });
+  }
   auto& join = Make<PhysicalNestedLoopJoin>(
-    join_op, build, window, std::move(join_op.conditions), join_op.join_type,
+    join_op, *input, window, std::move(op.conditions), join_op.join_type,
     join_cardinality);
-
-  // Plan a projection of the compare column
-  auto& comp_proj = Make<PhysicalProjection>(
-    std::move(comp_types), std::move(comp_list), join_cardinality);
-  comp_proj.children.emplace_back(join);
 
   // Plan an aggregation on the output of the join, grouping by key;
   // TODO: Can we make it perfect?
@@ -311,12 +216,13 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   auto& aggr =
     Make<PhysicalHashAggregate>(context, aggr_types, std::move(aggregates),
                                 std::move(groups), join_cardinality);
-  aggr.children.emplace_back(comp_proj);
+  aggr.children.emplace_back(join);
 
   // Project away primary/grouping key
   // The aggregates were generated in the output order of the original ASOF,
   // so we just have to shift away the pk
   std::vector<std::unique_ptr<Expression>> project_list;
+  project_list.reserve(op.types.size());
   for (column_t i = 1; i < aggr.GetTypes().size(); ++i) {
     auto col_ref =
       std::make_unique<BoundReferenceExpression>(aggr.GetTypes()[i], i);
@@ -389,12 +295,13 @@ PhysicalOperator& PhysicalPlanGenerator::PlanAsOfJoin(
   const bool has_predicate = op.HasArbitraryConditions();
   const bool force_asof_join = SDB_FAILURE_ARMED("asof_iejoin");
   if (!force_asof_join || has_predicate) {
-    ValidateAsOfConditions(op);
+    const auto asof_idx = ValidateAsOfConditions(op);
     const idx_t asof_join_threshold =
       Settings::Get<AsofLoopJoinThresholdSetting>(context);
     if (has_predicate || (op.children[0]->has_estimated_cardinality &&
                           lhs_cardinality < asof_join_threshold)) {
-      auto result = PlanAsOfLoopJoin(op, left, right, join_cardinality);
+      auto result =
+        PlanAsOfLoopJoin(op, left, right, asof_idx, join_cardinality);
       if (result) {
         return *result;
       }
@@ -445,9 +352,7 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   const auto& asof_comp = op.conditions[asof_idx];
   const auto& asof_column = asof_comp.GetRHS();
   const auto comparison = asof_comp.GetComparisonType();
-  const bool ascending =
-    comparison == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
-    comparison == ExpressionType::COMPARE_GREATERTHAN;
+  const bool ascending = IsAsOfAscending(comparison);
   const auto row = RowFun::GetFunction();
   const auto endpoint = [&](const Expression& key) {
     std::vector<std::unique_ptr<Expression>> fields;

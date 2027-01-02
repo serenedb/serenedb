@@ -16,6 +16,19 @@ statement ok
 SET GLOBAL sdb_faults = 'asof_iejoin';
 
 query
+SELECT p.t, e.d
+FROM (VALUES (2), (9), (11), (12)) p(t)
+ASOF LEFT JOIN (VALUES (2), (4)) e(d)
+  ON p.t >= 24 / COALESCE(e.d, 0) AND p.t + e.d <> 15
+ORDER BY p.t;
+----
+t	d
+2	NULL
+9	4
+11	NULL
+12	2
+
+query
 SELECT p.id AS probe_id, e.id AS event_id
 FROM points p ASOF LEFT JOIN points e ON p.v >= e.v AND p.k = e.k
 ORDER BY p.id;

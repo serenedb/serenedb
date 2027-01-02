@@ -287,9 +287,7 @@ The `ASOF` join requires one inequality condition (`>=`, `>`, `<=` or `<`) on th
 
 An inner or left `ASOF` join also accepts conditions of any other form, such as `<>` or an `OR`: each left row is paired with the nearest right row that satisfies them. A right or full `ASOF` join refuses such conditions, and so does a join whose key conditions compare `STRUCT`, list or array values.
 
-`ASOF` joins each left side row with at most one right side row.
-It can be specified as an `OUTER` join to find unpaired rows
-(e.g., trades without prices or prices which have no trades.)
+`ASOF` pairs each left row with at most one right row. Use an outer join to find unpaired rows such as trades without prices or prices without trades. In an `ASOF LEFT JOIN`, the ordering expression on the right applies only to rows in the right input. A left row without a match gets `NULL` in each right column.
 
 Attach prices or NULLs to stock trades:
 

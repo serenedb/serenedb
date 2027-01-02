@@ -8,12 +8,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 from inline_grammar import KEYWORDS, PEGTokenType, keyword_rule, parse_peg_grammar
 from grammar_types import (
     load_grammar_types,
-    load_grammar_types_yaml,
     load_matcher_rule_overrides,
     load_rule_name_list,
     load_shared_transforms,
 )
-from node_rules import NodeRules, load_nodes
+from node_rules import NodeRules
 from transformer_plan import (
     ChoiceNode,
     LiteralNode,
@@ -122,7 +121,7 @@ def cpp_constant(cpp_type, constant):
 
 class TransformGenerator:
     def __init__(
-        self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies, shared_transforms, nodes
+        self, rules, keyword_rules, rule_types, excluded_rules, matcher_overrides, bodies, shared_transforms, headers
     ):
         self.rules = rules
         self.keyword_rules = keyword_rules
@@ -133,7 +132,7 @@ class TransformGenerator:
         self.shared_transforms = shared_transforms
         self.asts = self.parse_rules(lambda token: token.type != PEGTokenType.NAME)
         self.syntax_only_rules = self.collect_syntax_only_rules()
-        self.node_rules = NodeRules(self, self.parse_rules(), nodes)
+        self.node_rules = NodeRules(self, self.parse_rules(), headers)
         self.forwarding_choice_rules = set()
         self.functions = []
         self.transforms = {}
@@ -431,7 +430,7 @@ def main():
         matcher_overrides,
         load_hand_written_bodies(sorted((peg_dir / "transformer").glob("*.cpp"))),
         load_shared_transforms(grammar_types_file),
-        load_nodes(load_grammar_types_yaml(grammar_types_file), headers),
+        headers,
     )
     generator.generate()
     collapsible_rules = load_rule_name_list(grammar_types_file, "collapsible_rules", generator.transforms)

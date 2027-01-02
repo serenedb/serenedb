@@ -413,13 +413,6 @@ std::string AlterEnumInfo::ToString() const {
                        action));
 }
 
-std::string AlterJobInfo::ToString() const {
-  if (schedule) {
-    return Alter(target, absl::StrCat("SET SCHEDULE ", schedule->ToString()));
-  }
-  return Alter(target, suspended ? "SUSPEND" : "RESUME");
-}
-
 std::string AlterSchemaInfo::ToString() const {
   return Alter(target, set.empty()
                          ? absl::StrCat("RESET (", Quoted(reset), ")")
@@ -428,59 +421,6 @@ std::string AlterSchemaInfo::ToString() const {
 
 std::string AlterDatabaseInfo::ToString() const {
   return Alter(target, absl::StripPrefix(options.ToString(), " "));
-}
-
-std::string AlterServerInfo::ToString() const {
-  return Alter(
-    target, absl::StrCat(
-              "OPTIONS (",
-              absl::StrJoin(options, ", ",
-                            [](std::string* out, const Option& option) {
-                              absl::StrAppend(
-                                out,
-                                option.action == Action::Add   ? "ADD "
-                                : option.action == Action::Set ? "SET "
-                                                               : "DROP ",
-                                SQLLabel::ToString(option.name));
-                              if (option.action != Action::Drop) {
-                                absl::StrAppend(
-                                  out, " ", SQLString::ToString(option.value));
-                              }
-                            }),
-              ")"));
-}
-
-std::string AlterSubscriptionInfo::ToString() const {
-  const auto list = [&] {
-    return absl::StrJoin(publications, ", ", SQLIdentifierFormatter{});
-  };
-  const auto with = [&] {
-    return options.empty()
-             ? std::string{}
-             : absl::StrCat(" WITH (", duckdb::ToString(options), ")");
-  };
-  return Alter(target, [&] -> std::string {
-    switch (action) {
-      case Action::Enable:
-        return "ENABLE";
-      case Action::Disable:
-        return "DISABLE";
-      case Action::SetConnection:
-        return absl::StrCat("CONNECTION ", SQLString::ToString(connection));
-      case Action::SetPublication:
-        return absl::StrCat("SET PUBLICATION ", list(), with());
-      case Action::AddPublication:
-        return absl::StrCat("ADD PUBLICATION ", list(), with());
-      case Action::DropPublication:
-        return absl::StrCat("DROP PUBLICATION ", list(), with());
-      case Action::RefreshPublication:
-        return absl::StrCat("REFRESH PUBLICATION", with());
-      case Action::Skip:
-        return absl::StrCat("SKIP (", duckdb::ToString(options), ")");
-      case Action::SetOptions:
-        return absl::StrCat("SET (", duckdb::ToString(options), ")");
-    }
-  }());
 }
 
 }  // namespace duckdb

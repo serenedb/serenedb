@@ -37,18 +37,22 @@ class Node:
     header: str
 
 
-def load_nodes(data, headers):
-    """The nodes of grammar_types.yml, each with the header that defines it."""
+def find_nodes(asts, headers):
+    """
+    The rules that are called like a class of the syntax tree and have named parts, or are a choice between rules that have
+    them. A rule that leads to another node isn't one itself: it only says what stands before that node.
+    """
     defined = {}
     for path, text in headers.items():
         for name in re.findall(r"^(?:class|struct) (\w+)\b[^;{]*\{", text, re.MULTILINE):
             defined.setdefault(name, path)
-    nodes = []
-    for name, rules in data.get("nodes", {}).items():
-        if name not in defined:
-            raise UnsupportedRule(f"no header of server/parser defines the node {name}")
-        nodes.append(Node(name, rules if isinstance(rules, list) else [rules], defined[name]))
-    return nodes
+    nodes = {}
+    for name, ast in asts.items():
+        is_choice = isinstance(ast, ChoiceNode) and all(isinstance(rule, ReferenceNode) for rule in ast.alternatives)
+        rules = [rule.name for rule in ast.alternatives] if is_choice else [name]
+        if name in defined and all(has_members(asts.get(rule)) for rule in rules):
+            nodes[name] = Node(name, rules, defined[name])
+    return [node for node in nodes.values() if not any(rule in nodes for rule in rules_below(asts, node.name)[1:])]
 
 
 def indent(lines):
@@ -80,12 +84,33 @@ def parts_of(ast):
     return ast.children if isinstance(ast, SequenceNode) else [ast]
 
 
+def has_members(ast):
+    return any(isinstance(part, NamedNode) for part in parts_of(ast))
+
+
+def next_rules(ast):
+    if isinstance(ast, ReferenceNode):
+        return [ast.name]
+    if isinstance(ast, (SequenceNode, ChoiceNode)):
+        parts = ast.children if isinstance(ast, SequenceNode) else ast.alternatives
+        return [name for part in parts for name in next_rules(part)]
+    return []
+
+
+def rules_below(asts, rule):
+    """The rule and those that it leads to through parts without a name."""
+    found = [rule]
+    for name in found:
+        found += dict.fromkeys(below for below in next_rules(asts.get(name)) if below not in found)
+    return found
+
+
 class NodeRules:
-    def __init__(self, generator, asts, nodes):
+    def __init__(self, generator, asts, headers):
         self.generator = generator
         self.asts = asts
-        self.nodes = nodes
-        self.node_of_rule = {rule: node.name for node in nodes for rule in node.rules}
+        self.nodes = find_nodes(asts, headers)
+        self.node_of_rule = {rule: node.name for node in self.nodes for rule in node.rules}
         self.seen = {}
 
     def is_noise(self, ast):
@@ -121,7 +146,7 @@ class NodeRules:
     # -- rule to node --------------------------------------------------------
 
     def fills(self, rule):
-        return any(isinstance(part, NamedNode) for part in parts_of(self.asts[rule]))
+        return has_members(self.asts[rule])
 
     def fill(self, rule):
         """The body of a transform that puts the named parts of the rule into its node."""
@@ -132,6 +157,7 @@ class NodeRules:
             create = f"{cpp_type} result;"
         elif rule not in self.node_of_rule:
             create = f"auto result = {cpp_type.replace('unique_ptr', 'make_unique')}();"
+        own_type = f"std::unique_ptr<{self.node_of_rule.get(rule)}>"
         lines = []
         for index, part in enumerate(parts_of(self.asts[rule])):
             parsed = f"list_pr.GetChild({index})"
@@ -139,8 +165,8 @@ class NodeRules:
                 continue
             if isinstance(part, NamedNode):
                 lines += self.fill_member(f"result{'->' if is_pointer else '.'}{part.member}", part, parsed)
-            elif isinstance(part, ReferenceNode) and self.type_of(part.name) == cpp_type:
-                create = f"auto result = transformer.Transform<{cpp_type}>({parsed});"
+            elif isinstance(part, ReferenceNode) and self.type_of(part.name) in (cpp_type, own_type):
+                create = f"auto result = transformer.Transform<{self.type_of(part.name)}>({parsed});"
             elif not self.is_noise(part) and not (isinstance(part, OptionalNode) and self.is_noise(part.child)):
                 raise UnsupportedRule(f"part {index + 1} has a value, but no name, and there is no function")
         parts = ["auto &list_pr = downCast<ListParseResult>(parse_result);"]
@@ -201,31 +227,32 @@ class NodeRules:
         for path in paths:
             if path[-1] == rule:
                 return path[1:]
-            for name in self.next_rules(self.asts.get(path[-1])):
+            for name in next_rules(self.asts.get(path[-1])):
                 if name not in known:
                     known.add(name)
                     paths.append([*path, name])
         raise UnsupportedRule(f"no statement leads to {rule}")
 
-    def next_rules(self, ast):
-        if isinstance(ast, ReferenceNode):
-            return [ast.name]
-        if isinstance(ast, (SequenceNode, ChoiceNode)):
-            parts = ast.children if isinstance(ast, SequenceNode) else ast.alternatives
-            return [name for part in parts for name in self.next_rules(part)]
-        return []
-
     def print_first(self, alternatives):
         """The first alternative that the members fit."""
-        code = []
-        for index, (ast, path) in enumerate(alternatives):
-            is_last = index + 1 == len(alternatives)
-            conditions = [] if is_last else self.conditions(ast, path)
+        code, known = [], []
+        for index, (conditions, (ast, path)) in enumerate(zip(self.deciding(alternatives), alternatives)):
+            if any(before <= set(conditions) for before in known):
+                raise UnsupportedRule(f"alternative {index + 1} is never written, one before it always fits")
+            known.append(set(conditions))
             printed = self.print_ast(ast, path)
-            if not conditions:
+            if index + 1 == len(alternatives):
                 return code + (["} else {", *indent(printed), "}"] if code else printed)
+            if not conditions:
+                raise UnsupportedRule(f"alternative {index + 1} always fits, those after it are never written")
             code += [f"{'} else ' if code else ''}if ({' && '.join(conditions)}) {{", *indent(printed)]
         raise UnsupportedRule("nothing in it has a name")
+
+    def deciding(self, alternatives):
+        """The conditions of each alternative. A value that may be empty decides only where no constant does."""
+        every = [self.conditions(ast, path) for ast, path in alternatives]
+        constant = [[each for each in conditions if not each.startswith("IsGiven(")] for conditions in every]
+        return constant if all(constant[:-1]) else every
 
     def conditions(self, ast, path=()):
         """What the members say if this is written."""

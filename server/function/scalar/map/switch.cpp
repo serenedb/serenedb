@@ -9,8 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <optional>
-
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -110,11 +108,11 @@ std::unique_ptr<Expression> SwitchBindExpression(
     return std::make_unique<BoundConstantExpression>(Value(return_type));
   }
   auto result = std::make_unique<BoundCaseExpression>(return_type);
-  std::optional<OnceComputed> key;
+  std::unique_ptr<Expression> base_expr = nullptr;
   std::unique_ptr<Expression> default_expr = nullptr;
 
   if (map_index == 1) {
-    key.emplace(Identifier{"key"}, std::move(input.children[0]));
+    base_expr = std::move(input.children[0]);
   }
 
   if (input.children.size() > map_index + 1) {
@@ -151,19 +149,7 @@ std::unique_ptr<Expression> SwitchBindExpression(
   result->CaseChecksMutable().reserve(keys_unpacked.size());
   for (idx_t i = 0; i < keys_unpacked.size(); i++) {
     BoundCaseCheck case_check;
-    if (key) {
-      auto tested = key->Read();
-      auto max_type =
-        LogicalType::MaxLogicalType(input.context, tested->GetReturnType(),
-                                    keys_unpacked[i]->GetReturnType());
-      case_check.when_expr = BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_EQUAL, std::move(tested),
-        BoundCastExpression::AddCastToType(
-          input.context, std::move(keys_unpacked[i]), max_type));
-    } else {
-      case_check.when_expr = BoundCastExpression::AddCastToType(
-        input.context, std::move(keys_unpacked[i]), LogicalType::BOOLEAN);
-    }
+    case_check.when_expr = std::move(keys_unpacked[i]);
     case_check.then_expr = BoundCastExpression::AddCastToType(
       input.context, std::move(values_unpacked[i]), return_type);
     result->CaseChecksMutable().push_back(std::move(case_check));
@@ -174,10 +160,25 @@ std::unique_ptr<Expression> SwitchBindExpression(
   }
   result->ElseMutable() = BoundCastExpression::AddCastToType(
     input.context, std::move(default_expr), return_type);
-  if (key) {
-    return std::move(*key).In(input.context, std::move(result));
+  if (!base_expr) {
+    for (auto& check : result->CaseChecksMutable()) {
+      check.when_expr = BoundCastExpression::AddCastToType(
+        input.context, std::move(check.when_expr), LogicalType::BOOLEAN);
+    }
+    return std::move(result);
   }
-  return std::move(result);
+  return ComputeOnce(
+    input.context, std::move(base_expr), [&](const Expression& key) {
+      for (auto& check : result->CaseChecksMutable()) {
+        auto max_type = LogicalType::MaxLogicalType(
+          input.context, key.GetReturnType(), check.when_expr->GetReturnType());
+        check.when_expr = BoundComparisonExpression::Create(
+          ExpressionType::COMPARE_EQUAL, key.Copy(),
+          BoundCastExpression::AddCastToType(
+            input.context, std::move(check.when_expr), max_type));
+      }
+      return std::move(result);
+    });
 }
 
 }  // namespace

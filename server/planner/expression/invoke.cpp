@@ -35,7 +35,7 @@
 namespace duckdb {
 namespace {
 
-constexpr idx_t kOfValue = DConstants::INVALID_INDEX;
+constexpr idx_t kParameter = DConstants::INVALID_INDEX;
 
 void Capture(std::unique_ptr<Expression>& expr,
              std::vector<std::unique_ptr<Expression>>& captures) {
@@ -45,7 +45,7 @@ void Capture(std::unique_ptr<Expression>& expr,
     case ExpressionClass::BOUND_REF:
       if (auto& index =
             downCast<BoundReferenceExpression>(*expr).IndexMutable();
-          index == kOfValue) {
+          index == kParameter) {
         index = 0;
         return;
       }
@@ -87,31 +87,21 @@ std::unique_ptr<Expression> BindInvoke(
   return result;
 }
 
-OnceComputed::OnceComputed(Identifier name, std::unique_ptr<Expression> value)
-  : _name{std::move(name)},
-    _value{std::move(value)},
-    _is_shared{_value->IsVolatile() || _value->HasSubquery()} {}
-
-std::unique_ptr<Expression> OnceComputed::Read() const {
-  if (!_is_shared) {
-    return _value->Copy();
+std::unique_ptr<Expression> ComputeOnce(
+  ClientContext& context, std::unique_ptr<Expression> value,
+  absl::FunctionRef<std::unique_ptr<Expression>(const Expression& value)>
+    make_body) {
+  if (!value->IsVolatile() && !value->HasSubquery()) {
+    return make_body(*value);
   }
-  return std::make_unique<BoundReferenceExpression>(
-    _name, _value->GetReturnType(), kOfValue);
-}
-
-std::unique_ptr<Expression> OnceComputed::In(
-  ClientContext& context, std::unique_ptr<Expression> body) && {
-  if (!_is_shared) {
-    return body;
-  }
+  const BoundReferenceExpression parameter{Identifier{"value"},
+                                           value->GetReturnType(), kParameter};
+  auto body = make_body(parameter);
   std::vector<std::unique_ptr<Expression>> captures;
   Capture(body, captures);
-  std::vector<Identifier> names;
-  names.push_back(std::move(_name));
   std::vector<std::unique_ptr<Expression>> parameters;
-  parameters.push_back(std::move(_value));
-  return BindInvoke(context, std::move(body), std::move(names),
+  parameters.push_back(std::move(value));
+  return BindInvoke(context, std::move(body), {parameter.GetAlias()},
                     std::move(parameters), std::move(captures));
 }
 

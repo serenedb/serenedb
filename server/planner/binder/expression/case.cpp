@@ -11,8 +11,6 @@
 
 #include "server/parser/expression/case.hpp"
 
-#include <optional>
-
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
@@ -27,25 +25,15 @@ namespace duckdb {
 BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
   // first try to bind the children of the case expression
   std::unique_ptr<irs::pg::SqlErrorData> error;
-  std::optional<OnceComputed> operand;
+  std::unique_ptr<Expression> operand;
   if (expr.Operand()) {
-    if (auto bound = BindChild(expr.OperandMutable(), depth, error)) {
-      operand.emplace(Identifier{"operand"}, std::move(bound));
-    }
+    operand = BindChild(expr.OperandMutable(), depth, error);
   }
   std::vector<BoundCaseCheck> checks;
   checks.reserve(expr.CaseChecksMutable().size());
   for (auto& check : expr.CaseChecksMutable()) {
-    auto tested = operand ? operand->Read() : nullptr;
     auto when_expr = BindChild(check.when_expr, depth, error);
     auto then_expr = BindChild(check.then_expr, depth, error);
-    if (tested && when_expr) {
-      [[maybe_unused]] const auto prepared = PrepareComparison(
-        ExpressionType::COMPARE_EQUAL, tested, when_expr, error);
-      D_ASSERT(prepared);
-      when_expr = BoundComparisonExpression::Create(
-        ExpressionType::COMPARE_EQUAL, std::move(tested), std::move(when_expr));
-    }
     checks.emplace_back(std::move(when_expr), std::move(then_expr));
   }
   auto else_expr = BindChild(expr.ElseMutable(), depth, error);
@@ -71,17 +59,31 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
 
   // bind all the individual components of the CASE statement
   for (auto& check : checks) {
-    CastToResolvedType(binder, check.when_expr, LogicalType::BOOLEAN);
+    if (!operand) {
+      CastToResolvedType(binder, check.when_expr, LogicalType::BOOLEAN);
+    }
     CastToResolvedType(binder, check.then_expr, return_type);
   }
   CastToResolvedType(binder, else_expr, return_type);
   auto result = std::make_unique<BoundCaseExpression>(std::move(return_type));
   result->CaseChecksMutable() = std::move(checks);
   result->ElseMutable() = std::move(else_expr);
-  if (operand) {
-    return BindResult(std::move(*operand).In(context, std::move(result)));
+  if (!operand) {
+    return BindResult(std::move(result));
   }
-  return BindResult(std::move(result));
+  return BindResult(
+    ComputeOnce(context, std::move(operand), [&](const Expression& value) {
+      for (auto& check : result->CaseChecksMutable()) {
+        auto tested = value.Copy();
+        [[maybe_unused]] const auto prepared = PrepareComparison(
+          ExpressionType::COMPARE_EQUAL, tested, check.when_expr, error);
+        D_ASSERT(prepared);
+        check.when_expr = BoundComparisonExpression::Create(
+          ExpressionType::COMPARE_EQUAL, std::move(tested),
+          std::move(check.when_expr));
+      }
+      return std::move(result);
+    }));
 }
 
 }  // namespace duckdb

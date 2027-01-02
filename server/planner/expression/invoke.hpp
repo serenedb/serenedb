@@ -20,39 +20,26 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <memory>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
-class ClientContext;
-
-//! Calls `invoke` with a body that counts the parameters from the last one, and
-//! the captures after them
 std::unique_ptr<Expression> BindInvoke(
   ClientContext& context, std::shared_ptr<Expression> body,
   std::vector<Identifier> names,
   std::vector<std::unique_ptr<Expression>> parameters,
   std::vector<std::unique_ptr<Expression>> captures);
 
-//! A value that an expression computes once, however often it reads it
-class OnceComputed {
- public:
-  OnceComputed(Identifier name, std::unique_ptr<Expression> value);
-
-  std::unique_ptr<Expression> Read() const;
-  //! The body with the value it reads
-  std::unique_ptr<Expression> In(ClientContext& context,
-                                 std::unique_ptr<Expression> body) &&;
-
- private:
-  Identifier _name;
-  std::unique_ptr<Expression> _value;
-  // A copy would compute it again, or can't be made
-  bool _is_shared;
-};
+std::unique_ptr<Expression> ComputeOnce(
+  ClientContext& context, std::unique_ptr<Expression> value,
+  absl::FunctionRef<std::unique_ptr<Expression>(const Expression& value)>
+    make_body);
 
 }  // namespace duckdb

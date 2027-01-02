@@ -75,7 +75,7 @@ class LoneTexts {
 
   std::vector<Text> _texts;
   std::vector<Part> _parts;
-  std::vector<FoundPiece> _pieces;
+  ScratchVector<FoundPiece> _pieces;
   ScratchVector<char> _flat;
 };
 

@@ -470,19 +470,12 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
 
   //! Append state
-  struct FetchedTexts {
-    std::string id;
-    idx_t rows = 0;
-    bool done = false;
-  };
-
   struct AggregateHTAppendState : public AggregateHTProbeState {
     explicit AggregateHTAppendState(ArenaAllocator& allocator)
       : new_groups(STANDARD_VECTOR_SIZE), row_state(allocator) {}
 
     SelectionVector new_groups;
     AggregateDictionaryState dict_state;
-    std::vector<FetchedTexts> fetched_texts;
 
     GroupRuns runs;
 
@@ -501,7 +494,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Initializes the PartitionedTupleData
   void InitializePartitionedData();
   void AppendGroups(const SelectionVector& sel, idx_t count);
-  void FetchTexts(const DataChunk& groups);
   void InsertRow(data_ptr_t row_location);
   void GrowFor(idx_t row_count);
   struct RowKeys {

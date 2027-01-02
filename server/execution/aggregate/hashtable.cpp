@@ -627,7 +627,6 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   auto& new_dictionary_pointers = dict_state.new_dictionary_pointers;
   idx_t new_group_count = 0;
   if (unique_count > 0) {
-    FetchTexts(groups);
     auto& unique_values = dict_state.unique_values;
     if (unique_values.ColumnCount() == 0) {
       unique_values.InitializeEmpty(groups);
@@ -1077,33 +1076,6 @@ static FoundEntries FindSlots(ht_entry_t* const entries, const hash_t bitmask,
   return found;
 }
 
-void GroupedAggregateHashTable::FetchTexts(const DataChunk& groups) {
-  constexpr idx_t kEntriesPerRow = 16;
-  auto& fetched = state.fetched_texts;
-  fetched.resize(groups.ColumnCount());
-  for (idx_t i = 0; i != groups.ColumnCount(); ++i) {
-    if (!DictionaryVector::CanCacheHashes(groups.data[i])) {
-      continue;
-    }
-    const auto dictionary = DictionaryVector::View(groups.data[i]);
-    auto& last = fetched[i];
-    if (last.id != dictionary.id) {
-      last = {.id = std::string{dictionary.id}};
-    }
-    last.rows += groups.size();
-    if (last.done || last.rows * kEntriesPerRow < dictionary.size) {
-      continue;
-    }
-    last.done = true;
-    const auto* const texts = FlatVector::GetData<string_t>(*dictionary.values);
-    for (idx_t entry = 0; entry != dictionary.size; ++entry) {
-      const auto& text = texts[entry];
-      __builtin_prefetch(
-        text.IsInlined() ? text.GetPrefix() : text.GetPointer(), 0, 2);
-    }
-  }
-}
-
 idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   DataChunk& groups, Vector& group_hashes_v, Vector& addresses_v,
   SelectionVector& new_groups_out, const data_ptr_t* adopt_rows) {
@@ -1114,8 +1086,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   D_ASSERT(state.ht_offsets.GetVectorType() == VectorType::FLAT_VECTOR);
   D_ASSERT(state.ht_offsets.GetType() == LogicalType::UBIGINT);
   D_ASSERT(addresses_v.GetType() == LogicalType::POINTER);
-
-  FetchTexts(groups);
 
   // Need to fit the entire vector, and resize at threshold
   const auto chunk_size = groups.size();

@@ -95,9 +95,7 @@ class CodeWalk {
     while (bytes != 0) {
       const auto left = From(piece);
       const auto done = SkipPieces<false>(_sizes, left, bytes);
-      for (const uint16_t code : left.first(done.pieces)) {
-        take(code);
-      }
+      take(left.first(done.pieces));
       piece += done.pieces;
       bytes -= std::min(bytes, done.bytes);
     }
@@ -230,10 +228,15 @@ void LoneTexts::Find(const PieceTable& table, const PieceRows* rows,
         const auto& [piece, skipped, bytes, back] = _parts[part];
         const size_t first =
           back ? walk.Back(piece, skipped) : walk.Forward(piece, skipped);
-        walk.Take(first, bytes, [&](size_t code) IRS_FORCE_INLINE {
-          const auto* const from = bytes_of(code);
-          __builtin_prefetch(from);
-          _pieces.push_back({from, sizes[code]});
+        walk.Take(first, bytes, [&](std::span<const uint16_t> some) {
+          const size_t known = _pieces.size();
+          _pieces.resize(known + some.size());
+          auto* to = _pieces.data() + known;
+          for (const size_t code : some) {
+            const auto* const from = bytes_of(code);
+            __builtin_prefetch(from);
+            *to++ = {from, sizes[code]};
+          }
         });
       }
       text.pieces_end = static_cast<uint32_t>(_pieces.size());

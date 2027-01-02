@@ -2248,10 +2248,14 @@ class RunAtNumbers final : public Numbers<U> {
   }
 
   size_t KnownRuns(size_t block, uint64_t* starts, U* values) final {
+    const size_t size = RowsOf(block, this->Size());
     const size_t first = _before[block];
-    const size_t more = _before[block + 1] - first;
+    size_t more = _before[block + 1] - first;
     uint16_t rows[kBlockRows];
-    ReadStarts(block, first, more, RowsOf(block, this->Size()), rows);
+    ReadStarts(block, first, more, size, rows);
+    while (more != 0 && rows[more - 1] == size) {
+      --more;
+    }
     FlipRows(rows, more, 0, starts);
     return ReadRuns(_values, first, more, starts, values);
   }

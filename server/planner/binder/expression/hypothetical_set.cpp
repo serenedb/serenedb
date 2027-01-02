@@ -116,16 +116,21 @@ BindResult ExpressionBinder::BindHypotheticalSet(
     keys.push_back(key.Copy());
   }
 
+  if (name == "cume_dist") {
+    before = Either(std::move(before), std::move(ties));
+  }
+
   auto& filter = function.FilterMutable();
   std::vector<Parsed> places;
   places.push_back(filter
                      ? std::move(filter)
                      : ConstantExpression::FromValue(Value::BOOLEAN(true)));
   places.push_back(std::move(before));
-  places.push_back(std::move(ties));
-  places.push_back(keys.size() == 1 ? std::move(keys.front())
-                                    : FunctionExpression::Builtin(
-                                        Identifier{"row"}, std::move(keys)));
+  if (name == "dense_rank") {
+    places.push_back(keys.size() == 1 ? std::move(keys.front())
+                                      : FunctionExpression::Builtin(
+                                          Identifier{"row"}, std::move(keys)));
+  }
   auto place = FunctionExpression::Builtin(
     Identifier{absl::StrCat("__internal_", name)}, std::move(places),
     sdb::catalog::Kind::Function);

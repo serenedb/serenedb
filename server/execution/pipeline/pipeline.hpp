@@ -220,6 +220,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   //! Returns whether any of the operators in the pipeline care about preserving
   //! order
   bool IsOrderDependent() const;
+  bool TakesRowsInOrder() const;
   //! Marks this pipeline as fed externally instead of by scheduled source tasks
   void SetExternalInput(
     std::span<const std::reference_wrapper<Pipeline>> producer_pipelines);

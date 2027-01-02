@@ -79,6 +79,7 @@ class PhysicalColumnDataScan : public PhysicalOperator {
   bool ParallelSource() const override { return true; }
 
   OrderPreservationType source_order = OrderPreservationType::INSERTION_ORDER;
+  idx_t most_rows_in_order = 0;
 
  public:
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;

@@ -1264,18 +1264,9 @@ void FlattenDependentJoins::AddCorrelatedFirstAggregates(
   LogicalAggregate& aggr, const std::vector<ColumnBinding>& state) const {
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
     auto& col = correlated_columns[i];
-    auto colref =
-      std::make_unique<BoundColumnRefExpression>(col.name, col.type, state[i]);
-    std::vector<std::unique_ptr<Expression>> aggr_children;
-    aggr_children.push_back(std::move(colref));
-
-    auto first_aggregate =
-      GetBuiltinAggregateFunction(binder.context, FirstFun::Name, {col.type});
-    FunctionBinder function_binder(binder.context);
-    auto first_fun = function_binder.BindAggregateFunction(
-      first_aggregate, std::move(aggr_children), nullptr,
-      AggregateType::NON_DISTINCT);
-    aggr.expressions.push_back(std::move(first_fun));
+    aggr.expressions.push_back(FunctionBinder{binder.context}.BindFirst(
+      std::make_unique<BoundColumnRefExpression>(col.name, col.type,
+                                                 state[i])));
   }
 }
 

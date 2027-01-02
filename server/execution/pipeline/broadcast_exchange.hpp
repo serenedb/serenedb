@@ -170,6 +170,7 @@ class PipelineBroadcastExchange {
     std::span<const std::shared_ptr<Pipeline>> pipelines);
   idx_t RegisterConsumer();
   bool CanRegisterDirectConsumer(Pipeline& pipeline) const;
+  bool FeedsRowsInOrder() const;
   void SelectDirectConsumer(Pipeline& pipeline, idx_t consumer_idx);
   std::vector<std::reference_wrapper<Pipeline>> GetProducerPipelines() const;
   void SelectBufferedConsumer(idx_t consumer_idx,

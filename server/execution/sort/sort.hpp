@@ -104,10 +104,9 @@ class Sort {
   const irs::RowFormat& Format() const { return format; }
   const std::vector<column_t>& OutputColumns() const { return rows.Output(); }
   const std::optional<SortTop>& Top() const { return top; }
-
- private:
   idx_t MostRowsInOrder() const;
 
+ private:
   std::vector<std::unique_ptr<Expression>> order_expressions;
   const irs::KeyedRows rows;
   const irs::RowFormat format;

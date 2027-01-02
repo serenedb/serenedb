@@ -78,6 +78,30 @@ SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same FROM sort
 same
 t
 
+query
+SELECT count(*) AS groups, bool_and(q.ids = t.ids AND q.head = t.head AND q.kinds = t.kinds) AS same
+FROM (SELECT few, string_agg(id::VARCHAR, ',') AS ids, first(id) AS head, count(DISTINCT k) AS kinds FROM (SELECT * FROM visits ORDER BY k, id) q GROUP BY few) q
+JOIN (SELECT few, string_agg(id::VARCHAR, ',' ORDER BY k, id) AS ids, first(id ORDER BY k, id) AS head, count(DISTINCT k) AS kinds FROM visits GROUP BY few) t ON q.few = t.few
+----
+groups	same
+7	t
+
+# DuckDB loses the order when several readers share the rows and the aggregate has no groups.
+skipif duckdb
+query
+SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same, count(DISTINCT few) AS kinds FROM (SELECT * FROM visits ORDER BY k, id) q
+----
+same	kinds
+t	7
+
+skipif duckdb
+query
+WITH sorted AS MATERIALIZED (SELECT id FROM visits ORDER BY k, id)
+SELECT (SELECT list(id) FROM sorted) = (SELECT list(id ORDER BY k, id) FROM visits) AS same, (SELECT count(*) FROM sorted) AS rows
+----
+same	rows
+t	60000
+
 statement ok
 SET threads = 1
 
@@ -145,3 +169,27 @@ SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same FROM sort
 ----
 same
 t
+
+query
+SELECT count(*) AS groups, bool_and(q.ids = t.ids AND q.head = t.head AND q.kinds = t.kinds) AS same
+FROM (SELECT few, string_agg(id::VARCHAR, ',') AS ids, first(id) AS head, count(DISTINCT k) AS kinds FROM (SELECT * FROM visits ORDER BY k, id) q GROUP BY few) q
+JOIN (SELECT few, string_agg(id::VARCHAR, ',' ORDER BY k, id) AS ids, first(id ORDER BY k, id) AS head, count(DISTINCT k) AS kinds FROM visits GROUP BY few) t ON q.few = t.few
+----
+groups	same
+7	t
+
+# DuckDB loses the order when several readers share the rows and the aggregate has no groups.
+skipif duckdb
+query
+SELECT list(id) = (SELECT list(id ORDER BY k, id) FROM visits) AS same, count(DISTINCT few) AS kinds FROM (SELECT * FROM visits ORDER BY k, id) q
+----
+same	kinds
+t	7
+
+skipif duckdb
+query
+WITH sorted AS MATERIALIZED (SELECT id FROM visits ORDER BY k, id)
+SELECT (SELECT list(id) FROM sorted) = (SELECT list(id ORDER BY k, id) FROM visits) AS same, (SELECT count(*) FROM sorted) AS rows
+----
+same	rows
+t	60000

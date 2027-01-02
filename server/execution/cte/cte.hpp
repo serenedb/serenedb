@@ -151,6 +151,7 @@ class PhysicalCTE : public PhysicalOperator {
 
  public:
   void DropOrder();
+  idx_t MostRowsInOrder() const;
   void BuildPipelines(Pipeline& current, MetaPipeline& meta_pipeline) override;
   void ClearStates() override;
   bool CanRegisterDirectConsumer(Pipeline& pipeline) const;

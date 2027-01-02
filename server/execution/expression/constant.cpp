@@ -9,18 +9,72 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/planner/expression/constant.hpp"
+#include "iresearch/vector/constant.hpp"
 
-#include "iresearch/vector/operations/operations.hpp"
+#include <absl/algorithm/container.h>
+
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/array.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
+namespace {
+
+class ConstantState : public ExpressionState {
+ public:
+  ConstantState(const Expression& expr, ExpressionExecutorState& root,
+                const Value& value)
+    : ExpressionState{expr, root} {
+    if (!HasPlainElements(value)) {
+      return;
+    }
+    Vector constant{value, count_t(1ULL)};
+    _elements.emplace(
+      std::move(value.type().InternalType() == PhysicalType::LIST
+                  ? ListVector::GetChildMutable(constant)
+                  : ArrayVector::GetChildMutable(constant)));
+  }
+
+  void Execute(const Value& value, count_t count, Vector& result) const {
+    if (_elements) {
+      ConstantVector::ReferenceElements(result, *_elements, count);
+    } else {
+      result.Reference(value, count);
+    }
+  }
+
+ private:
+  static bool HasPlainElements(const Value& value) {
+    const auto type = value.type().InternalType();
+    if (value.IsNull() ||
+        (type != PhysicalType::LIST && type != PhysicalType::ARRAY)) {
+      return false;
+    }
+    return absl::c_none_of(ListOrArrayChildren(value), [](const Value& child) {
+      return child.IsNull() || child.type().IsNested();
+    });
+  }
+
+  std::optional<Vector> _elements;
+};
+
+Value ValueOf(const BoundParameterExpression& expr) {
+  const auto& parameter = expr.ParameterData();
+  return parameter ? parameter->GetValue() : Value();
+}
+
+}  // namespace
 
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundConstantExpression& expr, ExpressionExecutorState& root) {
-  auto result = std::make_unique<ExpressionState>(expr, root);
-  result->Finalize();
-  return result;
+  return std::make_unique<ConstantState>(expr, root, expr.GetValue());
 }
 
 void ExpressionExecutor::Execute(const BoundConstantExpression& expr,
@@ -28,7 +82,24 @@ void ExpressionExecutor::Execute(const BoundConstantExpression& expr,
                                  const SelectionVector* sel, idx_t count,
                                  Vector& result) {
   D_ASSERT(expr.GetValue().type() == expr.GetReturnType());
-  result.Reference(expr.GetValue(), count_t(count));
+  downCast<ConstantState>(*state).Execute(expr.GetValue(), count_t(count),
+                                          result);
+}
+
+std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
+  const BoundParameterExpression& expr, ExpressionExecutorState& root) {
+  return std::make_unique<ConstantState>(expr, root, ValueOf(expr));
+}
+
+void ExpressionExecutor::Execute(const BoundParameterExpression& expr,
+                                 ExpressionState* state,
+                                 const SelectionVector* sel, idx_t count,
+                                 Vector& result) {
+  D_ASSERT(expr.ParameterData());
+  D_ASSERT(expr.ParameterData()->return_type == expr.GetReturnType());
+  D_ASSERT(expr.ParameterData()->GetValue().type() == expr.GetReturnType());
+  downCast<ConstantState>(*state).Execute(expr.ParameterData()->GetValue(),
+                                          count_t(count), result);
 }
 
 }  // namespace duckdb

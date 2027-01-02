@@ -762,6 +762,13 @@ bool PipelineBroadcastExchange::CanRegisterDirectConsumer(
   return true;
 }
 
+bool PipelineBroadcastExchange::FeedsRowsInOrder() const {
+  absl::MutexLock guard(lock);
+  return absl::c_any_of(direct_pipelines, [](const Pipeline& pipeline) {
+    return pipeline.TakesRowsInOrder();
+  });
+}
+
 void PipelineBroadcastExchange::SelectDirectConsumer(Pipeline& pipeline,
                                                      idx_t consumer_idx) {
   absl::MutexLock guard(lock);

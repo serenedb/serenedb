@@ -14,6 +14,7 @@
 #include <span>
 
 #include "server/execution/expression/executor.hpp"
+#include "server/execution/partition_info.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -53,6 +54,8 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
   static std::vector<AggregateObject> CreateAggregateObjects(
     std::span<BoundAggregateExpression* const> bindings);
   static bool AnyDependsOnOrder(
+    std::span<const std::unique_ptr<Expression>> aggregates);
+  static OperatorPartitionInfo RequiredPartitionInfo(
     std::span<const std::unique_ptr<Expression>> aggregates);
   static std::vector<column_t> BindPayload(
     std::span<const std::unique_ptr<Expression>> aggregates);

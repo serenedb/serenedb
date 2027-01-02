@@ -479,14 +479,15 @@ void CompressedMaterialization::CompressAggregate(
     if (!CompressIntoChildProjection(*op, binding, *compress_expr)) {
       children[0] = std::move(compress_expr->expression);
     }
-    auto alias = expression->GetAlias();
-    auto& filter =
-      downCast<BoundAggregateExpression>(*expression).GetFilterMutable();
+    auto& carrier = downCast<BoundAggregateExpression>(*expression);
     const auto function = GetBuiltinAggregateFunction(
       context, FirstFun::Name, {children[0]->GetReturnType()});
-    expression = FunctionBinder(context).BindAggregateFunction(
-      function, std::move(children), std::move(filter));
-    expression->SetAlias(std::move(alias));
+    auto compressed = FunctionBinder(context).BindAggregateFunction(
+      function, std::move(children), std::move(carrier.GetFilterMutable()));
+    compressed->FunctionMutable().SetNeedsOrder(
+      carrier.Function().NeedsOrder());
+    compressed->SetAlias(expression->GetAlias());
+    expression = std::move(compressed);
   }
   if (!info.binding_map.empty()) {
     CreateDecompressProjection(op, info);

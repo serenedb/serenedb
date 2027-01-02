@@ -11,14 +11,17 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <functional>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -134,69 +137,226 @@ struct ScalarExecutor {
   template<typename ADAPTER>
   static constexpr bool TAKES_BATCHES = requires { &ADAPTER::Batch; };
 
-  template<typename INPUT_TYPE>
-  IRS_NO_INLINE static bool GatherBatch(const INPUT_TYPE* input_data,
-                                        const SelectionVector& sel,
-                                        const ValidityMask& validity,
-                                        idx_t begin, idx_t end,
-                                        INPUT_TYPE* values) {
-    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
-    if (validity.CountValid(begin, end) <= FEW_VALUES) {
+  template<typename ADAPTER>
+  static constexpr bool HAS_UNCOVERED_VALUES = requires { &ADAPTER::Covers; };
+
+  enum class BatchSource : uint8_t {
+    FLAT,
+    CONSTANT,
+    SELECTED,
+  };
+
+  template<typename INPUT_TYPE, BatchSource SOURCE>
+  struct BatchRows {
+    const INPUT_TYPE& operator[](idx_t row) const {
+      if constexpr (SOURCE == BatchSource::CONSTANT) {
+        return *data;
+      } else if constexpr (SOURCE == BatchSource::FLAT) {
+        return data[row];
+      } else {
+        return data[selection ? selection[row] : row];
+      }
+    }
+
+    const INPUT_TYPE* data;
+    const sel_t* selection;
+  };
+
+  template<typename INPUT_TYPE, BatchSource SOURCE>
+  class BatchInput {
+   public:
+    BatchInput(const INPUT_TYPE* data, const sel_t* selection)
+      : rows{data, selection} {
+      if constexpr (SOURCE == BatchSource::CONSTANT) {
+        values.fill(*data);
+      }
+    }
+
+    BatchRows<INPUT_TYPE, SOURCE> Rows() const { return rows; }
+    const INPUT_TYPE* Loaded() const { return loaded; }
+
+    void Load(const ValidityMask& validity, idx_t begin, idx_t end,
+              optional_idx first_valid) {
+      if constexpr (SOURCE != BatchSource::CONSTANT) {
+        if (!first_valid.IsValid() && !rows.selection) {
+          loaded = rows.data + begin;
+          return;
+        }
+        Gather(validity, begin, end, first_valid);
+      }
+      loaded = values.data();
+    }
+
+    const INPUT_TYPE* Keep(const std::array<uint8_t, BATCH_SIZE>& uncovered,
+                           idx_t size, idx_t row) {
+      const auto filler = loaded[row];
+      for (idx_t i = 0; i < size; i++) {
+        values[i] = uncovered[i] ? filler : loaded[i];
+      }
+      return values.data();
+    }
+
+   private:
+    IRS_NO_INLINE void Gather(const ValidityMask& validity, idx_t begin,
+                              idx_t end, optional_idx first_valid) {
+      for (auto row = begin; row < end; row++) {
+        values[row - begin] = rows[row];
+      }
+      if (!first_valid.IsValid()) {
+        return;
+      }
+      const auto filler = rows[first_valid.GetIndex()];
+      for (auto word = begin; word < end;
+           word += ValidityMask::BITS_PER_VALUE) {
+        const auto entry =
+          validity.GetValidityEntry(word / ValidityMask::BITS_PER_VALUE);
+        const auto size =
+          std::min<idx_t>(ValidityMask::BITS_PER_VALUE, end - word);
+        for (idx_t i = 0; i < size; i++) {
+          auto& value = values[word - begin + i];
+          value = ValidityMask::RowIsValid(entry, i) ? value : filler;
+        }
+      }
+    }
+
+    const BatchRows<INPUT_TYPE, SOURCE> rows;
+    const INPUT_TYPE* loaded = nullptr;
+    std::array<INPUT_TYPE, BATCH_SIZE> values;
+  };
+
+  static idx_t FirstValidRow(const ValidityMask& validity, idx_t row) {
+    while (!validity.RowIsValid(row)) {
+      row++;
+    }
+    return row;
+  }
+
+  template<typename RESULT_TYPE, typename ADAPTER, typename... ROWS>
+  IRS_NO_INLINE static void ExecuteRows(RESULT_TYPE* result_data, idx_t begin,
+                                        idx_t end,
+                                        ValidityMask& result_validity,
+                                        ADAPTER& adapter, const ROWS... rows) {
+    result_validity.ForEachValidRow(
+      begin, end, [&](idx_t row) IRS_FORCE_INLINE {
+        result_data[row] =
+          adapter.Operation(result_validity, row, rows[row]...);
+      });
+  }
+
+  static constexpr bool AreFew(idx_t uncovered, idx_t rows) {
+    return uncovered * 4 <= rows;
+  }
+
+  enum class Coverage : uint8_t {
+    ALL,
+    MOST,
+    FEW,
+  };
+
+  template<typename ADAPTER, typename... ROWS>
+  IRS_NO_INLINE static Coverage SampleCoverage(const ValidityMask& validity,
+                                               idx_t count, ADAPTER& adapter,
+                                               const ROWS... rows) {
+    idx_t uncovered = 0;
+    if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
+      static constexpr idx_t SAMPLED_ROWS = 32;
+      idx_t sampled = 0;
+      for (idx_t row = 0; row < std::min(count, SAMPLED_ROWS); row++) {
+        if (validity.RowIsValid(row)) {
+          sampled++;
+          uncovered += !adapter.Covers(rows[row]...);
+        }
+      }
+      if (!AreFew(uncovered, sampled)) {
+        return Coverage::FEW;
+      }
+    }
+    return uncovered == 0 ? Coverage::ALL : Coverage::MOST;
+  }
+
+  template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
+  IRS_NO_INLINE static bool ExecuteCoveredRows(
+    RESULT_TYPE* result_data, idx_t begin, idx_t end, bool was_refused,
+    ValidityMask& result_validity, ADAPTER& adapter, INPUTS&... inputs) {
+    static constexpr idx_t WORD = ValidityMask::BITS_PER_VALUE;
+    const auto size = end - begin;
+    std::array<uint8_t, BATCH_SIZE> uncovered;
+    uint8_t any_uncovered = 0;
+    for (idx_t i = 0; i < size; i++) {
+      uncovered[i] = !adapter.Covers(inputs.Loaded()[i]...);
+      any_uncovered |= uncovered[i];
+    }
+    if (!any_uncovered) {
+      return !was_refused &&
+             adapter.Batch(inputs.Loaded()..., size, result_data + begin);
+    }
+    std::fill(uncovered.begin() + size, uncovered.end(), 0);
+    std::array<validity_t, BATCH_SIZE / WORD> left{};
+    idx_t left_rows = 0;
+    for (idx_t first = 0; first < size; first += WORD) {
+      const auto flags = irs::simd::Load<irs::simd::U8x64>(&uncovered[first]);
+      const auto rows =
+        irs::simd::MoveMask(flags != uint8_t{0}) &
+        result_validity.GetValidityEntry((begin + first) / WORD);
+      left[first / WORD] = rows;
+      left_rows += std::popcount(rows);
+    }
+    const auto filler = static_cast<idx_t>(
+      std::find(uncovered.begin(), uncovered.begin() + size, 0) -
+      uncovered.begin());
+    if (left_rows == 0 || filler == size ||
+        !AreFew(left_rows, result_validity.CountValid(begin, end)) ||
+        !adapter.Batch(inputs.Keep(uncovered, size, filler)..., size,
+                       result_data + begin)) {
       return false;
     }
-    auto first = begin;
-    while (!validity.RowIsValid(first)) {
-      first++;
-    }
-    const auto filler = input_data[sel.get_index(first)];
-    for (auto row = begin; row < end; row++) {
-      values[row - begin] = input_data[sel.get_index(row)];
-    }
-    for (auto word = begin; word < end; word += ValidityMask::BITS_PER_VALUE) {
-      const auto entry =
-        validity.GetValidityEntry(word / ValidityMask::BITS_PER_VALUE);
-      const auto size =
-        std::min<idx_t>(ValidityMask::BITS_PER_VALUE, end - word);
-      for (idx_t i = 0; i < size; i++) {
-        auto& value = values[word - begin + i];
-        value = ValidityMask::RowIsValid(entry, i) ? value : filler;
+    for (idx_t word = 0; word < left.size(); word++) {
+      for (auto rest = left[word]; rest != 0; rest &= rest - 1) {
+        const auto row = begin + word * WORD + std::countr_zero(rest);
+        result_data[row] =
+          adapter.Operation(result_validity, row, inputs.Rows()[row]...);
       }
     }
     return true;
   }
 
-  template<typename RESULT_TYPE, typename INPUT_TYPE, typename ADAPTER>
-  static void ExecuteBatches(const INPUT_TYPE* input_data,
-                             const SelectionVector& sel,
-                             RESULT_TYPE* result_data, idx_t count,
-                             ValidityMask& result_validity, ADAPTER& adapter) {
+  template<typename RESULT_TYPE, typename ADAPTER, typename... INPUTS>
+  IRS_NO_INLINE static void ExecuteBatches(RESULT_TYPE* result_data,
+                                           idx_t count, Coverage sampled,
+                                           ValidityMask& result_validity,
+                                           ADAPTER& adapter,
+                                           INPUTS&&... inputs) {
     static_assert(BATCH_SIZE % ValidityMask::BITS_PER_VALUE == 0);
     static constexpr idx_t MAX_REFUSALS = 2;
-    std::array<INPUT_TYPE, BATCH_SIZE> gathered;
+    static constexpr idx_t FEW_VALUES = BATCH_SIZE / 16;
     idx_t refusals = 0;
+    bool looks_first = sampled == Coverage::MOST;
     for (idx_t begin = 0; begin < count; begin += BATCH_SIZE) {
       const auto end = std::min<idx_t>(begin + BATCH_SIZE, count);
-      if (refusals < MAX_REFUSALS) {
-        auto values = input_data + begin;
-        if (sel.IsSet() || !result_validity.CheckAllValid(end, begin)) {
-          values = GatherBatch(input_data, sel, result_validity, begin, end,
-                               gathered.data())
-                     ? gathered.data()
-                     : nullptr;
+      const bool all_valid = result_validity.CheckAllValid(end, begin);
+      if (refusals < MAX_REFUSALS &&
+          (all_valid || result_validity.CountValid(begin, end) > FEW_VALUES)) {
+        const auto first_valid =
+          all_valid ? optional_idx() : FirstValidRow(result_validity, begin);
+        (inputs.Load(result_validity, begin, end, first_valid), ...);
+        if (!looks_first && adapter.Batch(inputs.Loaded()..., end - begin,
+                                          result_data + begin)) {
+          refusals = 0;
+          continue;
         }
-        if (values) {
-          if (adapter.Batch(values, end - begin, result_data + begin)) {
-            refusals = 0;
+        if constexpr (HAS_UNCOVERED_VALUES<ADAPTER>) {
+          if (ExecuteCoveredRows(result_data, begin, end, !looks_first,
+                                 result_validity, adapter, inputs...)) {
+            looks_first = true;
             continue;
           }
+          refusals = MAX_REFUSALS;
+        } else {
           refusals++;
         }
       }
-      result_validity.ForEachValidRow(
-        begin, end, [&](idx_t row) IRS_FORCE_INLINE {
-          result_data[row] = adapter.Operation(result_validity, row,
-                                               input_data[sel.get_index(row)]);
-        });
+      ExecuteRows(result_data, begin, end, result_validity, adapter,
+                  inputs.Rows()...);
     }
   }
 
@@ -258,11 +418,20 @@ struct ScalarExecutor {
 #endif
 
     if constexpr (TAKES_BATCHES<ADAPTER>) {
-      static_assert(sizeof...(ARGS) == 1);
-      ExecuteBatches(std::get<0>(input_data),
-                     *FlatVector::IncrementalSelectionVector(), result_data,
-                     count, result_validity, adapter);
-    } else {
+      static constexpr std::array SOURCES{(CONSTANT_MASK & (uint64_t(1) << Is))
+                                            ? BatchSource::CONSTANT
+                                            : BatchSource::FLAT...};
+      const auto sampled = SampleCoverage(
+        result_validity, count, adapter,
+        BatchRows<ARGS, SOURCES[Is]>{std::get<Is>(input_data), nullptr}...);
+      if (sampled != Coverage::FEW) {
+        ExecuteBatches(
+          result_data, count, sampled, result_validity, adapter,
+          BatchInput<ARGS, SOURCES[Is]>(std::get<Is>(input_data), nullptr)...);
+        return;
+      }
+    }
+    if constexpr (!TAKES_BATCHES<ADAPTER> || HAS_UNCOVERED_VALUES<ADAPTER>) {
       const auto execute_row = [&](idx_t row) __attribute__((always_inline)) {
         result_data[row] = adapter.Operation(
           result_validity, row,
@@ -424,13 +593,30 @@ struct ScalarExecutor {
       ADAPTER::ADDS_NULLS);
 
     if constexpr (TAKES_BATCHES<ADAPTER>) {
-      static_assert(N == 1);
       if (inputs_can_have_null) {
         result_validity.CopySel(formats[0].validity, *formats[0].sel, 0, 0,
                                 count);
+        for (const auto& format : std::span{formats}.subspan(1)) {
+          if (format.validity.CanHaveNull()) {
+            ValidityMask valid(count);
+            valid.CopySel(format.validity, *format.sel, 0, 0, count);
+            result_validity.IntersectWith(valid, count);
+          }
+        }
       }
-      ExecuteBatches(std::get<0>(input_data), *formats[0].sel, result_data,
-                     count, result_validity, adapter);
+      const auto sampled =
+        SampleCoverage(result_validity, count, adapter,
+                       BatchRows<ARGS, BatchSource::SELECTED>{
+                         std::get<Is>(input_data), formats[Is].sel->data()}...);
+      if (sampled == Coverage::FEW) {
+        ExecuteRows(result_data, 0, count, result_validity, adapter,
+                    BatchRows<ARGS, BatchSource::SELECTED>{
+                      std::get<Is>(input_data), formats[Is].sel->data()}...);
+        return;
+      }
+      ExecuteBatches(result_data, count, sampled, result_validity, adapter,
+                     BatchInput<ARGS, BatchSource::SELECTED>(
+                       std::get<Is>(input_data), formats[Is].sel->data())...);
     } else if constexpr (SPECIALIZE_GENERIC_SELECTIONS && N == 2) {
       irs::Resolve(
         inputs_can_have_null, [&]<bool CAN_HAVE_NULL> IRS_FORCE_INLINE {

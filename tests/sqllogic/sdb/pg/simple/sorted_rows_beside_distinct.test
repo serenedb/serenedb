@@ -1,0 +1,257 @@
+# Aggregates that depend on the order of a sorted subquery get it, also beside DISTINCT and mode(). The first row takes long to compute, so every other thread is ahead of it.
+
+statement ok
+CREATE TABLE srd AS SELECT i, i % 5 AS k, i % 7 AS x, i * 0.5::DOUBLE PRECISION AS d FROM range(100000) t(i);
+
+statement ok
+CREATE MACRO late(i) AS CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END;
+
+query
+SELECT first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
+----
+first	last	kinds
+0	59999	7
+
+query
+SELECT first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd ORDER BY i) s;
+----
+first	last	kinds
+0	99999	7
+
+query
+SELECT k, first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY k ORDER BY k;
+----
+k	first	last	kinds
+0	0	59995	7
+1	1	59996	7
+2	2	59997	7
+3	3	59998	7
+4	4	59999	7
+
+query
+SELECT k, first(late(i)) AS first, last(i) AS last, mode(k) AS most FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY k ORDER BY k;
+----
+k	first	last	most
+0	0	59995	0
+1	1	59996	1
+2	2	59997	2
+3	3	59998	3
+4	4	59999	4
+
+query
+WITH top AS MATERIALIZED (SELECT i // 2 AS i, count(*) AS c FROM srd GROUP BY 1 ORDER BY 1 LIMIT 30000)
+SELECT (SELECT first(late(i)) FROM top) AS first, (SELECT last(i) FROM top) AS last, (SELECT sum(c) FROM top) AS rows;
+----
+first	last	rows
+0	29999	60000
+
+query
+WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i LIMIT 60000), low AS MATERIALIZED (SELECT * FROM sorted WHERE x < 5)
+SELECT array_agg(late(low.i)) = (SELECT array_agg(i ORDER BY i) FROM low) AS in_order, count(*) AS rows, (SELECT count(*) FROM sorted) AS sorted FROM low JOIN (VALUES (0), (1), (2), (3), (4)) v(k) ON v.k = low.k;
+----
+in_order	rows	sorted
+t	42858	60000
+
+query
+WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i)
+SELECT first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM sorted WHERE d < 49000;
+----
+first	last	kinds
+0	97999	7
+
+query
+WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i), even AS MATERIALIZED (SELECT * FROM sorted WHERE i % 2 = 0)
+SELECT k, first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM even GROUP BY k ORDER BY k;
+----
+k	first	last	kinds
+0	0	99990	7
+1	6	99996	7
+2	2	99992	7
+3	8	99998	7
+4	4	99994	7
+
+query
+WITH RECURSIVE rounds(n, first, kinds) AS (
+    SELECT 0, -1::BIGINT, 0::BIGINT
+    UNION ALL
+    SELECT n + 1, f, c FROM rounds, LATERAL (SELECT first(late(i)) AS f, count(DISTINCT x) AS c FROM (SELECT * FROM srd WHERE i >= n - n ORDER BY i LIMIT 60000) s) t WHERE n < 2)
+SELECT * FROM rounds ORDER BY n;
+----
+n	first	kinds
+0	-1	0
+1	0	7
+2	0	7
+
+statement ok
+PREPARE sorted_rows AS SELECT first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd WHERE i >= $1 ORDER BY i LIMIT $2) s;
+
+query
+EXECUTE sorted_rows(0, 60000);
+----
+first	last	kinds
+0	59999	7
+
+query
+EXECUTE sorted_rows(0, 50000);
+----
+first	last	kinds
+0	49999	7
+
+# Every other aggregate whose result consists of its rows gets them in their order from a CTE as well.
+
+query
+WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i LIMIT 60000)
+SELECT any_value(late(i)) = 0 AS any_value, string_agg(late(i)::TEXT, ',') = string_agg(i::TEXT, ',' ORDER BY i) AS texts,
+       json_agg(late(i))::TEXT = '[' || string_agg(i::TEXT, ', ' ORDER BY i) || ']' AS json, xmlagg(('<a>' || late(i) || '</a>')::XML)::TEXT = string_agg('<a>' || i || '</a>', '' ORDER BY i) AS xml,
+       (lttb(late(i)::DOUBLE PRECISION, d, 5))[1]::TEXT AS begin, (SELECT count(*) FROM sorted) AS rows
+FROM sorted;
+----
+any_value	texts	json	xml	begin	rows
+t	t	t	t	{'x': 0, 'y': 0}	60000
+
+# A sum of doubles depends on the order only by rounding. It gets the rows of a sort from one thread and keeps all threads everywhere else, over a CTE and over a window. 1e16 + 1 is 1e16, so the sum is 1e16 if one thread adds the rows one after another, and more if other threads have added up the ones first.
+
+statement ok
+CREATE TABLE srd_ones AS SELECT i, i % 7 AS x, (CASE WHEN i = 0 THEN 1e16 WHEN i % 2048 = 0 THEN 1 ELSE 0 END)::DOUBLE PRECISION AS v FROM range(100000) t(i);
+
+query
+SELECT sum(v + late(i) * 0) = 1e16 AS one_thread FROM (SELECT * FROM srd_ones ORDER BY i LIMIT 60000) s;
+----
+one_thread
+t
+
+query ok retry 40 backoff 250ms
+SELECT sum(v + late(i) * 0) > 1e16 AS all_threads, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd_ones ORDER BY i LIMIT 60000) s;
+----
+all_threads	kinds
+t	7
+
+query ok retry 40 backoff 250ms
+SELECT i // 100000 AS k, sum(v + late(i) * 0) > 1e16 AS all_threads, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd_ones ORDER BY i LIMIT 60000) s GROUP BY k;
+----
+k	all_threads	kinds
+0	t	7
+
+query ok retry 40 backoff 250ms
+WITH sorted AS MATERIALIZED (SELECT * FROM srd_ones ORDER BY i LIMIT 60000)
+SELECT (SELECT sum(v + late(i) * 0) FROM sorted) > 1e16 AS all_threads, (SELECT count(*) FROM sorted) AS rows;
+----
+all_threads	rows
+t	60000
+
+# The planner puts a first into a scalar subquery, beside the sum of a correlated one, and for a column that the primary key in the GROUP BY determines. None of them needs the order.
+
+query ok retry 40 backoff 250ms
+WITH sorted AS MATERIALIZED (SELECT * FROM srd_ones ORDER BY i LIMIT 60000)
+SELECT (SELECT sum(v + late(i) * 0) FROM sorted) > 1e16 AS all_threads, (SELECT i FROM sorted WHERE i = 5) AS five;
+----
+all_threads	five
+t	5
+
+query ok retry 40 backoff 250ms
+WITH sorted AS MATERIALIZED (SELECT *, 0 AS zero FROM srd_ones ORDER BY i LIMIT 60000)
+SELECT bool_and((SELECT sum(v + late(i) * 0) FROM sorted WHERE zero = o.key[1]) > 1e16) AS all_threads, (SELECT count(*) FROM sorted) AS rows FROM (VALUES ([0, 1]), ([0, 2])) o(key);
+----
+all_threads	rows
+t	60000
+
+statement ok
+CREATE TABLE srd_kinds (kind BIGINT PRIMARY KEY, name TEXT, weight INT);
+
+statement ok
+INSERT INTO srd_kinds SELECT i, 'kind ' || i, 1000 + i FROM range(7) t(i);
+
+query ok retry 40 backoff 250ms
+WITH sorted AS MATERIALIZED (SELECT *, i // 100000 AS kind FROM srd_ones ORDER BY i LIMIT 60000)
+SELECT name, weight, sum(v + late(i) * 0) > 1e16 AS all_threads, (SELECT count(*) FROM sorted) AS rows FROM sorted JOIN srd_kinds USING (kind) GROUP BY srd_kinds.kind;
+----
+name	weight	all_threads	rows
+kind 0	1000	t	60000
+
+query ok retry 40 backoff 250ms
+SELECT sum(v + late(i) * 0) > 1e16 AS all_threads, max(s) AS most FROM (SELECT i, v, sum(i) OVER (ORDER BY i ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS s FROM srd_ones) w;
+----
+all_threads	most
+t	399990
+
+# Rows are stored for a reader only where a LIMIT promises their order and the reader needs it.
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN (ANALYZE) SELECT array_agg(i), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: HYBRID_FANOUT.*Direct Consumers: 1.*Materialized Consumers: 1.*
+
+query
+EXPLAIN (ANALYZE) SELECT k, array_agg(i), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY k;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: HYBRID_FANOUT.*Direct Consumers: 1.*Materialized Consumers: 1.*
+
+query
+EXPLAIN (ANALYZE) SELECT k, sum(d), avg(d), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY k;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i LIMIT 60000) SELECT (SELECT d FROM sorted WHERE i = 5), (SELECT count(*) FROM sorted);
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+# Of texts that a collation calls equal any may stand for the others, in a DISTINCT and in a GROUP BY.
+
+query
+EXPLAIN (ANALYZE) SELECT string_agg(DISTINCT (k || 'a') COLLATE nocase, ','), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) SELECT (k || 'a') COLLATE nocase AS name, count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY name;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) SELECT k, array_agg(i ORDER BY i), array_agg(i ORDER BY d DESC), first(i ORDER BY i), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s GROUP BY k;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) SELECT array_agg(i), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i) s;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) SELECT array_agg(i), sum(d), count(DISTINCT x) FROM srd;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+EXPLAIN (ANALYZE) SELECT k, array_agg(i), sum(d), count(DISTINCT x) FROM srd GROUP BY k;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+statement ok
+SET threads = 1;
+
+query
+EXPLAIN (ANALYZE) SELECT array_agg(i), count(DISTINCT x) FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Execution Mode: STREAMING_FANOUT.*Direct Consumers: 2.*
+
+query
+SELECT first(i) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM (SELECT * FROM srd ORDER BY i LIMIT 60000) s;
+----
+first	last	kinds
+0	59999	7

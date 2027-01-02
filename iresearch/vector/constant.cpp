@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <memory>
+#include <utility>
 
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -27,7 +29,15 @@ namespace duckdb {
 std::shared_ptr<VectorBuffer> CreateConstantBuffer(const Value& value,
                                                    count_t count) {
   auto& type = value.type();
-  auto result = VectorBuffer::Create(type, capacity_t(1ULL));
+  std::shared_ptr<VectorBuffer> result;
+  if (type.InternalType() == PhysicalType::LIST) {
+    const idx_t length =
+      value.IsNull() ? 0 : ListValue::GetChildren(value).size();
+    result = std::make_shared<VectorListBuffer>(
+      capacity_t(1ULL), type, capacity_t(std::max<idx_t>(length, 1)));
+  } else {
+    result = VectorBuffer::Create(type, capacity_t(1ULL));
+  }
   result->SetValue(type, 0, value);
   result->SetVectorType(VectorType::CONSTANT_VECTOR);
   result->SetVectorSize(count);
@@ -38,6 +48,26 @@ void ConstantVector::Reference(Vector& vector, const Value& value,
                                count_t count) {
   D_ASSERT(vector.GetType() == value.type());
   vector.SetBuffer(CreateConstantBuffer(value, count));
+}
+
+void ConstantVector::ReferenceElements(Vector& vector, const Vector& elements,
+                                       count_t count) {
+  const idx_t length = elements.size();
+  auto child = std::make_unique<Vector>(elements, 0, length);
+  std::shared_ptr<VectorBuffer> buffer;
+  if (vector.GetType().InternalType() == PhysicalType::ARRAY) {
+    buffer = std::make_shared<VectorArrayBuffer>(std::move(child), length,
+                                                 capacity_t(1ULL));
+  } else {
+    auto list = std::make_shared<VectorListBuffer>(
+      Allocator::DefaultAllocator(), capacity_t(1ULL), std::move(child));
+    list->SetChildSize(length);
+    *reinterpret_cast<list_entry_t*>(list->GetData()) = {0, length};
+    buffer = std::move(list);
+  }
+  buffer->SetVectorType(VectorType::CONSTANT_VECTOR);
+  buffer->SetVectorSize(count);
+  vector.SetBuffer(std::move(buffer));
 }
 
 static bool IsReusable(VectorBufferType type) {

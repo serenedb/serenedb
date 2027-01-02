@@ -425,6 +425,7 @@ void RegisterAggregateFunctions(duckdb::BuiltinFunctions& loader) {
     AddChatOptions(signature);
     AddOption(signature, "max_context_chars", duckdb::LogicalType::BIGINT);
     fn.SetInitLocalStateFinalizeCallback(AggInitLocal);
+    fn.SetNeedsOrder(true);
     loader.AddFunction(fn);
   }
 }

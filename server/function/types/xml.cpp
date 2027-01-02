@@ -915,10 +915,12 @@ void RegisterFunctions(Functions& functions) {
   Add(functions, "xpath_exists",
       xpath({varchar, xml, spaces}, duckdb::LogicalType::BOOLEAN,
             XpathFunction<true, true>));
-  Add(functions, "xmlagg",
-      duckdb::AggregateFunction::UnaryAggregate<XmlAggState, duckdb::string_t,
-                                                duckdb::string_t, XmlAgg>(xml,
-                                                                          xml));
+  auto xmlagg =
+    duckdb::AggregateFunction::UnaryAggregate<XmlAggState, duckdb::string_t,
+                                              duckdb::string_t, XmlAgg>(xml,
+                                                                        xml);
+  xmlagg.SetNeedsOrder(true);
+  Add(functions, "xmlagg", std::move(xmlagg));
 }
 
 }  // namespace

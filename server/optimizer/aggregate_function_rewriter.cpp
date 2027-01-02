@@ -22,6 +22,7 @@
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/optimizer/expression_pattern.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/parser/expression_map.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -308,6 +309,7 @@ std::unique_ptr<Expression> ListRewriteRule::Rewrite(
   additional_expressions.emplace_back(std::move(nulls));
 
   order_bys.reset();
+  aggr.FunctionMutable().SetNeedsOrder(false);
 
   return nullptr;
 }
@@ -369,6 +371,7 @@ class AggregateFunctionRewriterInternal {
     const idx_t aggr_count = aggr.expressions.size();
 
     irs::containers::FlatHashMap<idx_t, RewriteInfo> rewrites;
+    expression_map_t<idx_t> counts;
     for (idx_t i = 0; i < aggr_count; ++i) {
       auto& expr = aggr.expressions[i];
       std::vector<std::reference_wrapper<Expression>> bindings;
@@ -383,6 +386,16 @@ class AggregateFunctionRewriterInternal {
       rewrite_info.return_type = expr->GetReturnType();
       auto count_arg = rule.Rewrite(optimizer, expr, bindings,
                                     rewrite_info.additional_expressions);
+      rewrite_info.count_idx = aggr.expressions.size();
+      if (count_arg) {
+        const auto [known, added] =
+          counts.try_emplace(ExpressionKey{*count_arg}, rewrite_info.count_idx);
+        if (!added) {
+          rewrite_info.count_idx = known->second;
+          rewrites.emplace(i, std::move(rewrite_info));
+          continue;
+        }
+      }
 
       // Add COUNT([x]) to the aggregate list - the count set holds both the
       // unary count and count_star
@@ -399,7 +412,6 @@ class AggregateFunctionRewriterInternal {
         std::move(count_fun), std::move(count_args), nullptr,
         AggregateType::NON_DISTINCT);
 
-      rewrite_info.count_idx = aggr.expressions.size();
       rewrites.emplace(i, std::move(rewrite_info));
       aggr.expressions.push_back(std::move(count_aggr));
     }

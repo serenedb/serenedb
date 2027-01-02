@@ -405,6 +405,7 @@ std::unique_ptr<FunctionData> BindFirst(BindAggregateFunctionInput& input) {
   function.ReplaceImplementation(
     GetFirstFunction<LAST, SKIP_NULLS>(input_type));
   function.SetName(std::move(name));
+  function.SetNeedsOrder(true);
   function.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   function.SetDirectRewriteCallback(RewriteOrderedFirst<LAST, SKIP_NULLS>);

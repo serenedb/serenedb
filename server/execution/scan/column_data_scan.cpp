@@ -97,20 +97,25 @@ class PhysicalColumnDataGlobalScanState : public GlobalSourceState {
   PhysicalColumnDataGlobalScanState(ClientContext& context,
                                     const ColumnDataCollection& collection,
                                     const std::vector<column_t>& column_ids,
-                                    const OperatorPartitionInfo& partition_info)
+                                    const OperatorPartitionInfo& partition_info,
+                                    idx_t most_rows_in_order)
     : batch_size(GetColumnDataScanBatchSize(context, collection.Count(),
                                             partition_info)),
-      max_threads(ColumnDataScanBatchCount(collection.Count(), batch_size)) {
+      max_threads(ColumnDataScanBatchCount(collection.Count(), batch_size)),
+      max_threads_in_order(
+        collection.Count() <= most_rows_in_order ? 1 : max_threads) {
     collection.InitializeScan(global_scan_state, column_ids);
   }
 
   idx_t MaxThreads() override { return max_threads; }
+  idx_t MaxThreadsInOrder() override { return max_threads_in_order; }
 
  public:
   ColumnDataParallelScanState global_scan_state;
 
   const idx_t batch_size;
   const idx_t max_threads;
+  const idx_t max_threads_in_order;
   idx_t next_batch_index = 0;
 };
 
@@ -177,7 +182,7 @@ std::unique_ptr<GlobalSourceState> PhysicalColumnDataScan::GetGlobalSourceState(
     return std::make_unique<GlobalSourceState>();
   }
   return std::make_unique<PhysicalColumnDataGlobalScanState>(
-    context, *collection, column_ids, partition_info);
+    context, *collection, column_ids, partition_info, most_rows_in_order);
 }
 
 std::unique_ptr<LocalSourceState> PhysicalColumnDataScan::GetLocalSourceState(
@@ -255,14 +260,17 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
   auto& state = meta_pipeline.GetState();
   switch (type) {
     case PhysicalOperatorType::CTE_SCAN: {
+      auto entry = state.cte_dependencies.find(*this);
+      D_ASSERT(entry != state.cte_dependencies.end());
+      // this chunk scan introduces a dependency to the current pipeline
+      // namely a dependency on the CTE pipeline to finish
+      auto cte_dependency = entry->second.get().shared_from_this();
+      auto cte_sink = state.GetPipelineSink(*cte_dependency);
+      D_ASSERT(cte_sink);
+      D_ASSERT(cte_sink->type == PhysicalOperatorType::CTE);
+      auto& cte = downCast<PhysicalCTE>(*cte_sink);
+      most_rows_in_order = cte.MostRowsInOrder();
       if (cte_source) {
-        auto entry = state.cte_dependencies.find(*this);
-        D_ASSERT(entry != state.cte_dependencies.end());
-        auto cte_dependency = entry->second.get().shared_from_this();
-        auto cte_sink = state.GetPipelineSink(*cte_dependency);
-        D_ASSERT(cte_sink);
-        D_ASSERT(cte_sink->type == PhysicalOperatorType::CTE);
-        auto& cte = downCast<PhysicalCTE>(*cte_sink);
         auto& source = downCast<PhysicalCTEConsumerSource>(*cte_source);
         // Prefer direct fanout. Buffered exchange is only used when it can
         // avoid full materialization or when the consumer can stop early;
@@ -309,14 +317,6 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
         state.SetPipelineSource(current, *this);
         return;
       }
-      auto entry = state.cte_dependencies.find(*this);
-      D_ASSERT(entry != state.cte_dependencies.end());
-      // this chunk scan introduces a dependency to the current pipeline
-      // namely a dependency on the CTE pipeline to finish
-      auto cte_dependency = entry->second.get().shared_from_this();
-      [[maybe_unused]] auto cte_sink = state.GetPipelineSink(*cte_dependency);
-      D_ASSERT(cte_sink);
-      D_ASSERT(cte_sink->type == PhysicalOperatorType::CTE);
       current.AddDependency(cte_dependency);
       state.SetPipelineSource(current, *this);
       return;

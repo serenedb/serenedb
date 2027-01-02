@@ -1,0 +1,65 @@
+# array_agg takes the rows of a sorted CTE in their order. The first row takes long to compute, so every other thread is ahead of it.
+
+statement ok
+CREATE TABLE srk AS SELECT i FROM generate_series(0, 99999) AS t(i);
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk ORDER BY i LIMIT 60000)
+SELECT (SELECT array_agg(CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END) FROM sorted) = (SELECT array_agg(i ORDER BY i) FROM srk WHERE i < 60000) AS in_order, (SELECT count(*) FROM sorted) AS rows;
+----
+in_order	rows
+t	60000
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk ORDER BY i DESC), odd AS MATERIALIZED (SELECT i FROM sorted WHERE i % 2 = 1)
+SELECT (SELECT (array_agg(CASE WHEN i = 99999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] FROM odd) AS first_three, (SELECT count(*) FROM odd) AS odd, (SELECT count(*) FROM sorted) AS rows;
+----
+first_three	odd	rows
+{99999,99997,99995}	50000	100000
+
+query
+WITH sorted AS MATERIALIZED (WITH even AS MATERIALIZED (SELECT i FROM srk WHERE i % 2 = 0) SELECT a.i FROM even a JOIN even b ON a.i = b.i ORDER BY a.i LIMIT 40000)
+SELECT (SELECT array_agg(CASE WHEN i = 0 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END) FROM sorted) = (SELECT array_agg(i ORDER BY i) FROM srk WHERE i % 2 = 0 AND i < 80000) AS in_order, (SELECT count(*) FROM sorted) AS rows;
+----
+in_order	rows
+t	40000
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk ORDER BY i DESC), odd AS MATERIALIZED (SELECT i FROM sorted WHERE i % 2 = 1)
+SELECT i % 3 AS k, (array_agg(CASE WHEN i = 99999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] AS first_three, count(*) AS rows FROM odd GROUP BY i % 3 ORDER BY k;
+----
+k	first_three	rows
+0	{99999,99993,99987}	16667
+1	{99997,99991,99985}	16667
+2	{99995,99989,99983}	16666
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk ORDER BY i DESC), odd AS MATERIALIZED (SELECT i FROM sorted WHERE i % 2 = 1)
+SELECT (SELECT (array_agg(CASE WHEN i = 99999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] FROM odd) AS first_three, (SELECT count(*) FROM odd) AS odd;
+----
+first_three	odd
+{99999,99997,99995}	50000
+
+statement ok
+CREATE TABLE srk_many AS SELECT i FROM generate_series(0, 299999) AS t(i);
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk_many ORDER BY i DESC)
+SELECT (array_agg(CASE WHEN i = 299999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] AS first_three, count(*) AS rows FROM sorted;
+----
+first_three	rows
+{299999,299998,299997}	300000
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk_many ORDER BY i DESC), odd AS MATERIALIZED (SELECT i FROM sorted WHERE i % 2 = 1)
+SELECT (array_agg(CASE WHEN i = 299999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] AS first_three, count(*) AS rows FROM odd;
+----
+first_three	rows
+{299999,299997,299995}	150000
+
+query
+WITH sorted AS MATERIALIZED (SELECT i FROM srk_many ORDER BY i DESC), odd AS MATERIALIZED (SELECT i FROM sorted WHERE i % 2 = 1)
+SELECT (SELECT (array_agg(CASE WHEN i = 299999 AND md5(repeat('x', 20000000 + i)) = '' THEN -1 ELSE i END))[1:3] FROM odd) AS first_three, (SELECT count(*) FROM sorted) AS rows;
+----
+first_three	rows
+{299999,299997,299995}	300000

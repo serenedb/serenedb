@@ -119,6 +119,10 @@ class PhysicalHashAggregate : public PhysicalOperator {
     return PipelineExternalInputSupport::SUPPORTED;
   }
 
+  OperatorPartitionInfo RequiredPartitionInfo() const override {
+    return AggregateObject::RequiredPartitionInfo(
+      grouped_aggregate_data.aggregates);
+  }
   bool SinkOrderDependent() const override { return false; }
   bool ResultDependsOnOrder() const override {
     return AggregateObject::AnyDependsOnOrder(

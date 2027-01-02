@@ -161,7 +161,6 @@ sdb_unity_sources(
     expression/function.cpp
     expression/lambda.cpp
     expression/operator.cpp
-    expression/parameter.cpp
     expression/reference.cpp
     expression/state.cpp
 )

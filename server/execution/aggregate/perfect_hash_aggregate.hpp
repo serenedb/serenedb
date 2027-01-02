@@ -101,6 +101,9 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
     return PipelineExternalInputSupport::SUPPORTED;
   }
 
+  OperatorPartitionInfo RequiredPartitionInfo() const override {
+    return AggregateObject::RequiredPartitionInfo(aggregates);
+  }
   bool SinkOrderDependent() const override { return false; }
   bool ResultDependsOnOrder() const override {
     return AggregateObject::AnyDependsOnOrder(aggregates);

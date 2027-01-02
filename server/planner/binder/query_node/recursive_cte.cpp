@@ -476,13 +476,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       if (ExpressionBinder::PushCollation(context, key_targets[group_idx],
                                           group_type,
                                           CollationType::EQUALITY_COLLATIONS)) {
-        std::vector<std::unique_ptr<Expression>> first_children;
-        first_children.push_back(std::move(uncollated_group));
-        FunctionBinder function_binder(*this);
-        auto first_fun =
-          GetBuiltinAggregateFunction(context, FirstFun::Name, {group_type});
-        auto first = function_binder.BindAggregateFunction(
-          std::move(first_fun), std::move(first_children));
+        auto first =
+          FunctionBinder{*this}.BindFirst(std::move(uncollated_group));
         first->SetAlias("__collated_group");
         collated_group_bindings[column_index] =
           ProjectionIndex(payload_aggregates.size());

@@ -59,6 +59,16 @@ bool AggregateObject::AnyDependsOnOrder(
     });
 }
 
+OperatorPartitionInfo AggregateObject::RequiredPartitionInfo(
+  std::span<const std::unique_ptr<Expression>> aggregates) {
+  const auto needs_order =
+    absl::c_any_of(aggregates, [](const std::unique_ptr<Expression>& expr) {
+      return downCast<BoundAggregateExpression>(*expr).Function().NeedsOrder();
+    });
+  return needs_order ? OperatorPartitionInfo::InOrder()
+                     : OperatorPartitionInfo::NoPartitionInfo();
+}
+
 std::vector<column_t> AggregateObject::BindPayload(
   std::span<const std::unique_ptr<Expression>> aggregates) {
   std::vector<column_t> columns;

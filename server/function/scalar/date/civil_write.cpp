@@ -41,6 +41,14 @@ void MakeInlined(Segment& segment, uint32_t size) {
   }
 }
 
+size_t FillUp(Moments& times, size_t rows) {
+  const auto rounded = duckdb::AlignValue<size_t, kRowStep>(rows);
+  std::fill(times.micros.begin() + rows, times.micros.begin() + rounded,
+            times.micros.front());
+  std::fill(times.nanos.begin() + rows, times.nanos.begin() + rounded, 0);
+  return rounded;
+}
+
 }  // namespace
 
 Segment& WritePlanner::OpenSegment() {
@@ -120,16 +128,15 @@ size_t RowWriter::TakeIrregular(const WritePlan& plan, std::span<int64_t> walls,
   return count;
 }
 
-void RowWriter::WriteRegular(const WritePlan& plan, Column<int64_t>& walls,
-                             size_t rows, duckdb::string_t* out) {
-  const auto rounded = duckdb::AlignValue<size_t, kRowStep>(rows);
-  std::fill(walls.begin() + rows, walls.begin() + rounded, walls[0]);
-  _words.Fill(walls.data(), rounded, plan.words);
+void RowWriter::WriteRegular(const WritePlan& plan, Moments& times, size_t rows,
+                             duckdb::string_t* out) {
+  const auto rounded = FillUp(times, rows);
+  _words.Fill(times, rounded, plan.words);
   WordColumns digits;
   absl::c_transform(plan.digit_words, digits.begin(),
                     [&](Word word) { return _words[word]; });
-  const bool wide = plan.digit_word_count > 2;
-  const bool inlined = plan.size <= duckdb::string_t::INLINE_LENGTH;
+  const bool wide = plan.IsWide();
+  const bool inlined = plan.IsInlined();
   if (plan.tables.empty()) {
     const size_t row_bytes = inlined ? 0 : plan.size;
     const size_t bytes = inlined ? 0 : rounded * row_bytes + kSegmentBytes;
@@ -162,6 +169,58 @@ void RowWriter::WriteRegular(const WritePlan& plan, Column<int64_t>& walls,
   const char* begin = text;
   for (size_t i = 0; i < rows; ++i) {
     out[i] = duckdb::string_t{begin, sizes[i]};
+    begin += sizes[i];
+  }
+}
+
+void RowWriter::WriteEach(std::span<const WritePlan* const> plans,
+                          const RowList& rows, duckdb::string_t* out) {
+  if (plans.empty()) {
+    return;
+  }
+  WordSet words = 0;
+  size_t fixed_bytes = kSegmentBytes;
+  size_t named_bytes = kSegmentBytes;
+  for (const auto* const plan : plans) {
+    words |= plan->words;
+    (plan->tables.empty() ? fixed_bytes : named_bytes) += plan->size;
+  }
+  _words.Fill(moments, FillUp(moments, plans.size()), words);
+  const auto digits_of = [&](const WritePlan& plan, size_t row) {
+    const auto digits = [&](size_t vector) {
+      return DigitsOfRow(_words[plan.digit_words[2 * vector]][row],
+                         _words[plan.digit_words[2 * vector + 1]][row]);
+    };
+    return std::array{digits(0), plan.IsWide() ? digits(1) : simd::U8x16{}};
+  };
+  auto* const fixed = reinterpret_cast<char*>(_heap.Allocate(fixed_bytes));
+  auto* fixed_end = fixed;
+  RowList named;
+  size_t named_count = 0;
+  for (size_t i = 0; i < plans.size(); ++i) {
+    const auto& plan = *plans[i];
+    if (!plan.tables.empty()) {
+      named[named_count++] = static_cast<uint16_t>(i);
+      continue;
+    }
+    fixed_end = WriteFixedRow(digits_of(plan, i), plan.IsWide(), plan.segments,
+                              plan.size, fixed_end, out[rows[i]]);
+  }
+  _heap.ShrinkHead(static_cast<size_t>(fixed + fixed_bytes - fixed_end));
+  auto* const text = reinterpret_cast<char*>(_heap.Allocate(named_bytes));
+  auto* end = text;
+  std::array<uint32_t, kMaxRows> sizes;
+  for (size_t i = 0; i < named_count; ++i) {
+    const auto& plan = *plans[named[i]];
+    auto* const next = WriteNamedRow(digits_of(plan, named[i]), plan.IsWide(),
+                                     _words, named[i], plan.segments, end);
+    sizes[i] = static_cast<uint32_t>(next - end);
+    end = next;
+  }
+  _heap.ShrinkHead(static_cast<size_t>(text + named_bytes - end));
+  const char* begin = text;
+  for (size_t i = 0; i < named_count; ++i) {
+    out[rows[named[i]]] = duckdb::string_t{begin, sizes[i]};
     begin += sizes[i];
   }
 }

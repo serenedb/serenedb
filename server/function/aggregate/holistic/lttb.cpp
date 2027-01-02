@@ -445,6 +445,7 @@ AggregateFunction GetLTTBFunction(const LogicalType& x_type,
   fun.SetSerializeCallback(LTTBSerialize);
   fun.SetDeserializeCallback(LTTBDeserialize);
   fun.SetStructStateExport(LTTBStateLayout);
+  fun.SetNeedsOrder(true);
   return fun;
 }
 

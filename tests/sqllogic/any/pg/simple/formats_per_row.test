@@ -1,0 +1,123 @@
+control substitution on
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE moments AS SELECT i, CASE WHEN i % 7 > 0 THEN timestamp '2024-01-31 00:00:00' + i * interval '97 minutes 13 seconds' END AS t FROM generate_series(1, 5000) AS g(i);
+
+
+foreach formats 1 3 250 700 5000
+
+query
+SELECT
+  count(*) AS n,
+  count(*) FILTER (WHERE to_char(t, 'YYYY-MM-DD HH24:MI:SS "no ' || i % ${formats} || '"') IS DISTINCT FROM to_char(t, 'YYYY-MM-DD HH24:MI:SS') || ' no ' || i % ${formats}) AS wrong_timestamps,
+  count(*) FILTER (WHERE to_char(t::timestamptz, 'FMDay, DD TZH:TZM "no ' || i % ${formats} || '"') IS DISTINCT FROM to_char(t::timestamptz, 'FMDay, DD TZH:TZM') || ' no ' || i % ${formats}) AS wrong_with_zone,
+  count(*) FILTER (WHERE to_char(t - timestamp '2024-01-31', 'HH24:MI "no ' || i % ${formats} || '"') IS DISTINCT FROM to_char(t - timestamp '2024-01-31', 'HH24:MI') || ' no ' || i % ${formats}) AS wrong_intervals,
+  count(*) FILTER (WHERE to_char(date '2024-01-31' + i, 'FMDay, DDD "no ' || i % ${formats} || '"') <> to_char(date '2024-01-31' + i, 'FMDay, DDD') || ' no ' || i % ${formats}) AS wrong_dates,
+  count(*) FILTER (WHERE to_char(i, 'FM999999 "no ' || i % ${formats} || '"') <> i || ' no ' || i % ${formats}) AS wrong_numbers
+FROM moments;
+----
+n	wrong_timestamps	wrong_with_zone	wrong_intervals	wrong_dates	wrong_numbers
+5000	0	0	0	0	0
+
+
+query
+SELECT count(text) AS n, count(*) FILTER (WHERE text <> to_char(t, 'FMMonth YYYY-MM-DD HH24:MI') || ' no ' || i % ${formats}) AS wrong
+FROM (SELECT i, t, to_char(t, 'FMMonth YYYY-MM-DD HH24:MI "no ' || i % ${formats} || '"') AS text FROM moments WHERE t IS NOT NULL AND i % 3 > 0) AS v;
+----
+n	wrong
+2858	0
+
+
+query
+SELECT
+  count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD HH24:MI') || ' no ' || i % ${formats}, 'YYYY-MM-DD HH24:MI "no ' || i % ${formats} || '"') IS DISTINCT FROM to_timestamp(to_char(t, 'YYYY-MM-DD HH24:MI'), 'YYYY-MM-DD HH24:MI')) AS wrong_timestamps,
+  count(*) FILTER (WHERE to_date(to_char(t, 'YYYY-MM-DD') || ' no ' || i % ${formats}, 'YYYY-MM-DD "no ' || i % ${formats} || '"') IS DISTINCT FROM t::date) AS wrong_dates,
+  count(*) FILTER (WHERE to_number(i::text, repeat('9', 4 + i % ${formats} % 30)) <> i) AS wrong_numbers
+FROM moments;
+----
+wrong_timestamps	wrong_dates	wrong_numbers
+0	0	0
+
+endloop
+
+
+query
+SELECT i, to_char(t, f) AS text FROM (VALUES
+  (1, timestamp '2024-02-29 13:14:15', 'YYYY'),
+  (2, timestamp '2024-02-29 13:14:15', ''),
+  (3, timestamp '2024-02-29 13:14:15', NULL),
+  (4, NULL, 'YYYY'),
+  (5, timestamp 'infinity', 'YYYY'),
+  (6, timestamp '2024-02-29 13:14:15', 'FMMonth DDth, HH12 AM'),
+  (7, timestamp '2024-02-29 13:14:15', 'FMMonth DDth, HH12 AM'),
+  (8, timestamp '12024-02-29 13:14:15', 'YYYY'),
+  (9, timestamp '0044-03-15 12:00:00 BC', 'YYYY BC'),
+  (10, timestamp '0044-03-15 12:00:00 BC', 'YYYY BC'),
+  (11, timestamp '2024-02-29 13:14:15', 'YYYY HH24 US DDD IW')) AS v(i, t, f)
+ORDER BY i;
+----
+i	text
+1	2024
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	February 29th, 01 PM
+7	February 29th, 01 PM
+8	12024
+9	0044 BC
+10	0044 BC
+11	2024 13 000000 060 09
+
+
+query
+SELECT length(f) AS format_length, length(to_char(timestamp '2024-02-29 13:14:15', f)) AS text_length FROM (VALUES ('""'), ('')) AS v(f) ORDER BY format_length;
+----
+format_length	text_length
+0	NULL
+2	0
+
+
+query
+SELECT length(to_char(timestamp '2024-02-29 13:14:15', '""')) AS only_quotes, to_char(timestamp '2024-02-29 13:14:15', '') AS no_format;
+----
+only_quotes	no_format
+0	NULL
+
+
+statement ok
+CREATE TABLE runs AS SELECT i,
+  CASE WHEN i BETWEEN 600 AND 1300 OR i > 2000 AND i % 10 = 0 THEN NULL WHEN i % 97 = 0 THEN 'infinity' WHEN i % 101 = 0 THEN '12024-02-29 13:14:15+00' ELSE timestamptz '2024-02-20 00:00:00+00' + i * interval '97 minutes 13 seconds' END AS t,
+  CASE WHEN i <= 3000 THEN 'YYYY-MM-DD HH24:MI TZH' WHEN i <= 3700 THEN NULL WHEN i <= 4400 THEN 'FMDay DDth' WHEN i <= 4700 THEN '' ELSE 'SSSS' END AS f
+FROM generate_series(1, 5000) AS g(i);
+
+
+query
+SELECT
+  count(*) AS n,
+  count(text) AS texts,
+  count(*) FILTER (WHERE text IS DISTINCT FROM CASE WHEN i <= 3000 THEN to_char(t, 'YYYY-MM-DD HH24:MI TZH') WHEN i BETWEEN 3701 AND 4400 THEN to_char(t, 'FMDay DDth') WHEN i > 4700 THEN to_char(t, 'SSSS') END) AS wrong
+FROM (SELECT i, t, to_char(t, f) AS text FROM runs) AS v;
+----
+n	texts	wrong
+5000	3069	0
+
+
+query
+SELECT right(to_char(t, f), 3) AS zone, count(*) AS n, min(i) AS first, max(i) AS last FROM runs WHERE i <= 600 AND isfinite(t) GROUP BY zone ORDER BY zone;
+----
+zone	n	first	last
+-04	307	286	599
+-05	286	1	505
+
+
+statement ok
+DROP TABLE moments;
+
+
+statement ok
+DROP TABLE runs;

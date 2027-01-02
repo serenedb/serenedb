@@ -1,0 +1,32 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'hebrew';
+
+query
+WITH time_lapse AS (
+    SELECT hero, make_timestamptz(season, 5, 30, 0, 0, 0) AS saved,
+           make_timestamptz(season, 6, 30, 0, 0, 0) AS cast_at
+    FROM (VALUES ('Pudge', -3), ('Weaver', 5785)) t(hero, season)
+)
+SELECT hero, month(cast_at) AS cast_month, day(cast_at) AS cast_day,
+       date_diff('month', cast_at, saved) AS boundaries,
+       date_sub('month', cast_at, saved) AS whole_months
+FROM time_lapse ORDER BY hero;
+----
+hero	cast_month	cast_day	boundaries	whole_months
+Pudge	6	30	-1	-1
+Weaver	8	1	-2	-1
+
+statement error
+SELECT make_timestamptz(2147483628, 249, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

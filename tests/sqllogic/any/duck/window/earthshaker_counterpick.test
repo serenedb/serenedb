@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE draft(slot INT PRIMARY KEY, hero TEXT, priority INT);
+
+statement ok
+INSERT INTO draft VALUES
+    (1, 'Meepo', 10), (2, 'Pudge', 69), (3, 'Earthshaker', 322),
+    (4, 'Riki', 14), (5, 'Rubick', 42);
+
+query
+WITH counters AS (
+    SELECT picks.*, enemy.priority FROM (
+        SELECT slot, hero, first_value(hero ORDER BY priority DESC, slot) OVER (
+            ORDER BY slot ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING
+        ) AS counter
+        FROM draft
+    ) picks LEFT JOIN draft enemy ON enemy.hero = picks.counter
+)
+SELECT a.hero, a.counter, a.priority, b.counter AS reply
+FROM counters a JOIN counters b ON b.hero = a.counter
+ORDER BY a.slot LIMIT 3;
+----
+hero	counter	priority	reply
+Meepo	Earthshaker	322	Rubick
+Pudge	Earthshaker	322	Rubick
+Earthshaker	Rubick	42	NULL

@@ -1,0 +1,25 @@
+query
+SELECT hero
+FROM (VALUES ('Axe', 'अक्ष'), ('Axe illusion', 'अक़्ष'), ('Ember Spirit', 'अग्नि')) roster(hero, tag)
+ORDER BY tag COLLATE mr;
+----
+hero
+Axe illusion
+Ember Spirit
+Axe
+
+query
+SELECT icu_sort_key('ل' || chr(65145) || 'ونا', 'ar') = icu_sort_key('لُونا', 'ar') AS same_vowel,
+       icu_sort_key('لُونا', 'ar') = icu_sort_key('لونا', 'ar') AS omitted_vowel;
+----
+same_vowel	omitted_vowel
+t	f
+
+query
+SELECT string_agg(hero, ', ' ORDER BY icu_sort_key(tag, 'zh')) AS pinyin,
+       string_agg(hero, ', ' ORDER BY icu_sort_key(tag, 'zh_tw')) AS strokes
+FROM (VALUES ('Luna', '月之骑士'), ('Axe', '斧王'), ('Roshan', '肉山'),
+             ('[F]', chr(64976) || 'F'), ('[4 strokes]', chr(64976) || chr(10244))) roster(hero, tag);
+----
+pinyin	strokes
+[F], Axe, Roshan, Luna, [4 strokes]	[4 strokes], Luna, Roshan, Axe, [F]

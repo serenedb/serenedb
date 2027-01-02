@@ -975,13 +975,14 @@ class SystemScan {
   const SystemTable& _table;
   const catalog::RunScope* _scope;
   const catalog::RoleAccess& _role;
-  catalog::Oid _place;
   std::deque<catalog::CatalogView> _views;
   std::deque<SystemArea> _areas;
   SystemArea* _area = nullptr;
   std::optional<catalog::Lookup> _reader;
+  catalog::Oid _place;
   bool _has_other_sessions = false;
   bool _all_columns = false;
+  bool _full = false;
   const catalog::Object* _columns_of = nullptr;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};
@@ -990,7 +991,6 @@ class SystemScan {
   std::vector<SystemVector> _vectors;
   duckdb::idx_t _row = 0;
   size_t _skip = 0;
-  bool _full = false;
   uint64_t _needed = 0;
   uint64_t _filtered = 0;
   uint64_t _rejecting = 0;

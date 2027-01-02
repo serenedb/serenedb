@@ -1,0 +1,70 @@
+control substitution on
+
+statement count 4096
+COPY (SELECT i + 322 AS hooks, i >= 2048 AS comeback FROM range(4096) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/hooks.parquet'
+(FORMAT parquet, PARQUET_VERSION v2, DICTIONARY_SIZE_LIMIT 1, COMPRESSION uncompressed);
+
+query
+SELECT encodings FROM parquet_metadata('${__TEST_DIR__}/hooks.parquet') WHERE path_in_schema = 'hooks';
+----
+encodings
+DELTA_BINARY_PACKED
+
+query
+SELECT count(hooks) AS matches, sum(hooks) AS landed
+FROM read_parquet('${__TEST_DIR__}/hooks.parquet');
+----
+matches	landed
+4096	9705472
+
+statement ok
+CREATE TEMP TABLE replay AS
+SELECT hex(content) AS tape, strpos(hex(content), '8020840502') AS count_pos
+FROM read_blob('${__TEST_DIR__}/hooks.parquet');
+
+statement count 1
+COPY (SELECT unhex(left(tape, count_pos - 1) || 'FF0F' || substr(tape, count_pos + 4))
+      FROM replay)
+TO '${__TEST_DIR__}/missing_hook.parquet' (FORMAT blob);
+
+statement error
+SELECT sum(hooks) FROM read_parquet('${__TEST_DIR__}/missing_hook.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): DBP decode did not find enough values\n$
+
+
+statement error
+SELECT sum(hooks) FROM read_parquet('${__TEST_DIR__}/missing_hook.parquet') WHERE comeback;
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): DBP decode did not find enough values\n$
+
+
+statement count 1
+COPY (SELECT unhex(left(tape, count_pos - 3) || '03' || substr(tape, count_pos))
+      FROM replay)
+TO '${__TEST_DIR__}/uneven_blocks.parquet' (FORMAT blob);
+
+statement error
+SELECT sum(hooks) FROM read_parquet('${__TEST_DIR__}/uneven_blocks.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Input Error): Parquet file has invalid block sizes for DELTA_BINARY_PACKED\n$
+
+
+statement count 1
+COPY (SELECT unhex(left(tape, count_pos + 9) || '41' || substr(tape, count_pos + 12))
+      FROM replay)
+TO '${__TEST_DIR__}/wide_hooks.parquet' (FORMAT blob);
+
+onlyif serenedb
+statement error
+SELECT sum(hooks) FROM read_parquet('${__TEST_DIR__}/wide_hooks.parquet');
+----
+db error: ERROR: The width (65) of the bitpacked data exceeds the supported max width (64), the file might be corrupted.
+
+
+onlyif duckdb
+statement error
+SELECT sum(hooks) FROM read_parquet('${__TEST_DIR__}/wide_hooks.parquet');
+----
+Invalid Input Error: The width (65) of the bitpacked data exceeds the supported max width (65), the file might be corrupted.

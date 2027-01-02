@@ -73,25 +73,6 @@ std::string Rights(const ParsedGrant& grant) {
 
 }  // namespace
 
-std::string AlterTarget::ToString() const {
-  return absl::StrCat(magic_enum::enum_name(type),
-                      if_exists ? " IF EXISTS" : "", " ", object.ToString());
-}
-
-std::string RenameInfo::ToString() const {
-  return Alter(target,
-               absl::StrCat("RENAME TO ", SQLIdentifier::ToString(new_name)));
-}
-
-std::string SetSchemaInfo::ToString() const {
-  return Alter(target,
-               absl::StrCat("SET SCHEMA ", SQLIdentifier::ToString(schema)));
-}
-
-std::string SetOwnerInfo::ToString() const {
-  return Alter(target, absl::StrCat("OWNER TO ", owner.ToString()));
-}
-
 std::string CommentInfo::ToString() const {
   const auto of = target.object.ToString();
   const auto on = [&] {
@@ -327,15 +308,6 @@ std::string MembershipInfo::ToString() const {
     revoke && cascade ? " CASCADE" : "", ";");
 }
 
-std::string AlterOwnedInfo::ToString() const {
-  if (new_owner) {
-    return absl::StrCat("REASSIGN OWNED BY ", RoleSpec::ToString(roles), " TO ",
-                        new_owner->ToString(), ";");
-  }
-  return absl::StrCat("DROP OWNED BY ", RoleSpec::ToString(roles),
-                      cascade ? " CASCADE" : "", ";");
-}
-
 std::string ParsedGrant::ToString(std::string_view on,
                                   const RoleSpec& granted_by) const {
   return absl::StrCat(
@@ -413,6 +385,32 @@ std::string AlterDomainInfo::ToString() const {
         },
       },
       action));
+}
+
+std::string AlterEnumInfo::ToString() const {
+  return Alter(
+    target, std::visit(absl::Overload{
+                         [](const AddValue& add) {
+                           auto text = absl::StrCat(
+                             "ADD VALUE ",
+                             add.if_not_exists ? "IF NOT EXISTS " : "",
+                             SQLString::ToString(add.value));
+                           if (add.neighbor) {
+                             absl::StrAppend(
+                               &text,
+                               add.neighbor->place == Place::Before ? " BEFORE "
+                                                                    : " AFTER ",
+                               SQLString::ToString(add.neighbor->value));
+                           }
+                           return text;
+                         },
+                         [](const RenameValue& rename) {
+                           return absl::StrCat(
+                             "RENAME VALUE ", SQLString::ToString(rename.value),
+                             " TO ", SQLString::ToString(rename.new_value));
+                         },
+                       },
+                       action));
 }
 
 std::string AlterJobInfo::ToString() const {

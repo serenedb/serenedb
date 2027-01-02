@@ -1,0 +1,28 @@
+statement ok
+BEGIN;
+
+statement ok
+DECLARE prophecy NO SCROLL CURSOR WITH HOLD FOR
+SELECT proname, obj_description(oid) AS lore
+FROM pg_proc
+WHERE pronamespace = 'pg_catalog'::regnamespace
+  AND starts_with(proname, 'int4in') AND proname <= 'int4in';
+
+statement ok
+COMMIT;
+
+query
+SELECT name, is_holdable, is_scrollable, creation_time IS NOT NULL AS dated
+FROM pg_cursors WHERE name = 'prophecy';
+----
+name	is_holdable	is_scrollable	dated
+prophecy	t	f	t
+
+query
+FETCH ALL FROM prophecy;
+----
+proname	lore
+int4in	I/O
+
+statement ok
+CLOSE prophecy;

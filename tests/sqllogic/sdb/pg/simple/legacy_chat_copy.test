@@ -40,7 +40,7 @@ Riki	mid, maybe
 statement error
 COPY chat TO '${__TEST_DIR__}/freeze.csv' WITH CSV FREEZE;
 ----
-db error: ERROR: freeze requires a Boolean value
+db error: ERROR: COPY FREEZE cannot be used with COPY TO
 
 
 statement error

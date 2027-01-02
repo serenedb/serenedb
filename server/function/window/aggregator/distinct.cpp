@@ -75,7 +75,8 @@ class WindowDistinctSortTree : public MergeSortTree<idx_t, idx_t> {
   }
 
  private:
-  void BuildRuns(idx_t level_nr, idx_t begin, idx_t end, idx_t run_length,
+  void BuildRuns(ClientContext& context, idx_t level_nr, idx_t begin, idx_t end,
+                 idx_t run_length,
                  WindowDistinctAggregatorLocalState& ldastate);
 
   WindowDistinctAggregatorGlobalState& gdastate;
@@ -136,7 +137,7 @@ class WindowDistinctAggregatorLocalState : public WindowAggregatorLocalState {
 
  protected:
   //! Flush the accumulated intermediate states into the result states
-  void FlushStates();
+  void FlushStates(ClientContext& client);
 
   //! The aggregator we are working with
   const WindowDistinctAggregatorGlobalState& gdstate;
@@ -256,7 +257,7 @@ void WindowDistinctSortTree::Build(
         [](const ZippedTuple& link) { return std::get<0>(link); });
     }
     if (level_nr < state_levels) {
-      BuildRuns(level_nr, begin, end, run_length, ldastate);
+      BuildRuns(context, level_nr, begin, end, run_length, ldastate);
     }
   });
   steps->Run(tree.size(), 1, [&](idx_t) {
@@ -269,8 +270,9 @@ void WindowDistinctSortTree::Build(
 }
 
 void WindowDistinctSortTree::BuildRuns(
-  const idx_t level_nr, const idx_t begin, const idx_t end,
-  const idx_t run_length, WindowDistinctAggregatorLocalState& ldastate) {
+  ClientContext& context, const idx_t level_nr, const idx_t begin,
+  const idx_t end, const idx_t run_length,
+  WindowDistinctAggregatorLocalState& ldastate) {
   auto& aggr = gdastate.aggr;
   auto& cursor = *ldastate.cursor;
   auto& levels_flat_native = gdastate.levels_flat_native;
@@ -295,6 +297,7 @@ void WindowDistinctSortTree::BuildRuns(
   idx_t nupdate = 0;
   idx_t ncombine = 0;
   const auto flush = [&] {
+    context.InterruptCheck();
     // Push the updates first so they propagate
     if (nupdate) {
       leaves.Reference(cursor.chunk);
@@ -367,10 +370,11 @@ void WindowDistinctSortTree::BuildRuns(
   flush();
 }
 
-void WindowDistinctAggregatorLocalState::FlushStates() {
+void WindowDistinctAggregatorLocalState::FlushStates(ClientContext& client) {
   if (!flush_count) {
     return;
   }
+  client.InterruptCheck();
 
   const auto& aggr = gdstate.aggr;
   AggregateInputData aggr_input_data(aggr, statef.allocator);
@@ -412,14 +416,14 @@ void WindowDistinctAggregatorLocalState::Evaluate(
             pdata[flush_count] = agg_state;
             ldata[flush_count++] = running_agg;
             if (flush_count >= STANDARD_VECTOR_SIZE) {
-              FlushStates();
+              FlushStates(context.client);
             }
           }
         });
     });
 
   // Flush the final states
-  FlushStates();
+  FlushStates(context.client);
 
   // Finalise the result aggregates and write to the result
   statef.Finalize(result);

@@ -1,0 +1,19 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+onlyif duckdb
+statement ok
+CREATE MACRO md_blocks_to_md(blocks) AS duck_blocks_to_md(blocks);
+
+query
+SELECT rtrim(md_to_text(md_blocks_to_md([{
+    kind: 'block', element_type: 'paragraph', content: '', level: 1,
+    encoding: 'text', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 0
+}, {
+    kind: 'inline', element_type: 'text', content: '[Pudge]: https://replays.example/hook_', level: 2,
+    encoding: 'text', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 1
+}])), chr(10)) AS chat;
+----
+chat
+[Pudge]: https://replays.example/hook_

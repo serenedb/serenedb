@@ -120,9 +120,9 @@ struct ListSegmentFunctions {
 
   //! Build a LIST result vector from a set of linked lists - one per row,
   //! written at rows [offset, offset + count). Rows with an empty linked list
-  //! (total_capacity == 0) are set to NULL.
+  //! (total_capacity == 0) are set to NULL, or to an empty list.
   void BuildLists(std::span<const LinkedList> linked_lists, Vector& result,
-                  idx_t offset) const;
+                  idx_t offset, bool empty_is_null = true) const;
 };
 
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,

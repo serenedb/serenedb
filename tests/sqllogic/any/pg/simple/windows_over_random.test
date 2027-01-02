@@ -1,0 +1,108 @@
+# A window ordered or partitioned by a volatile function reads one value of it for each row
+
+statement ok
+CREATE TABLE wor AS SELECT i AS id, i % 3 AS g FROM generate_series(1, 30) AS s(i);
+
+
+query
+SELECT count(*) AS n, count(DISTINCT rn) AS numbers, min(rn) AS first, max(rn) AS last FROM (SELECT row_number() OVER (ORDER BY random()) AS rn FROM wor) AS t;
+----
+n	numbers	first	last
+30	30	1	30
+
+
+query
+SELECT g, count(*) AS n FROM (SELECT g, row_number() OVER (PARTITION BY g ORDER BY random()) AS rn FROM wor) AS t WHERE rn <= 4 GROUP BY g ORDER BY g;
+----
+g	n
+0	4
+1	4
+2	4
+
+
+query
+SELECT n, count(*) AS size FROM (SELECT ntile(3) OVER (ORDER BY random()) AS n FROM wor) AS t GROUP BY n ORDER BY n;
+----
+n	size
+1	10
+2	10
+3	10
+
+
+query
+SELECT count(DISTINCT rn) AS numbers, bool_and(rn = again) AS same_order, bool_and(rn = ranked) AS same_window FROM (SELECT row_number() OVER w AS rn, row_number() OVER (ORDER BY random()) AS again, rank() OVER w AS ranked FROM wor WINDOW w AS (ORDER BY random())) AS t;
+----
+numbers	same_order	same_window
+30	t	t
+
+
+query
+SELECT bool_and(size = counted) AS whole_partitions, round(sum(1.0 / size)) <= 2 AS at_most_two FROM (SELECT count(*) OVER (PARTITION BY random() < 0.5) AS size, count(id) OVER (PARTITION BY random() < 0.5) AS counted FROM wor) AS t;
+----
+whole_partitions	at_most_two
+t	t
+
+
+query
+SELECT id, lag(id) OVER (ORDER BY id, random()) AS before, sum(g) OVER (PARTITION BY g ORDER BY id) AS total, g FROM wor ORDER BY id LIMIT 4;
+----
+id	before	total	g
+1	NULL	1	1
+2	1	2	2
+3	2	0	0
+4	3	2	1
+
+
+query
+SELECT min(self) AS least_self, max(self) AS most_self, bool_and(behind = rn) AS counts_up, bool_and(around = 30) AS all_around
+FROM (SELECT count(*) OVER (ORDER BY random() RANGE BETWEEN 0 PRECEDING AND 0 FOLLOWING) AS self,
+  count(*) OVER (ORDER BY random() RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS behind,
+  count(*) OVER (ORDER BY random() RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS around,
+  row_number() OVER (ORDER BY random()) AS rn FROM wor) AS t;
+----
+least_self	most_self	counts_up	all_around
+1	1	t	t
+
+
+query
+SELECT bool_and(a = b) AS same, min(a) >= 1 AS has_itself
+FROM (SELECT count(*) OVER (ORDER BY (random() * 10)::int RANGE BETWEEN 2::bigint PRECEDING AND 2::bigint FOLLOWING) AS a,
+  count(*) OVER (ORDER BY (random() * 10)::int RANGE BETWEEN 2 PRECEDING AND 2 FOLLOWING) AS b FROM wor) AS t;
+----
+same	has_itself
+t	t
+
+
+query
+SELECT bool_and(n >= 1) AS has_itself, bool_and(n = counted) AS same
+FROM (SELECT count(*) OVER (ORDER BY timestamp '2026-01-01' + random() * interval '1 day' RANGE BETWEEN interval '1 hour' PRECEDING AND interval '1 hour' FOLLOWING) AS n,
+  count(id) OVER (ORDER BY timestamp '2026-01-01' + random() * interval '1 day' RANGE BETWEEN interval '1 hour' PRECEDING AND interval '1 hour' FOLLOWING) AS counted FROM wor) AS t;
+----
+has_itself	same
+t	t
+
+
+statement ok
+CREATE SEQUENCE wor_seq;
+
+
+query
+SELECT count(*) AS n FROM (SELECT row_number() OVER (ORDER BY nextval('wor_seq')) AS rn, rank() OVER (ORDER BY nextval('wor_seq')) AS ranked FROM wor) AS t WHERE rn = ranked;
+----
+n
+30
+
+
+query
+SELECT nextval('wor_seq') AS after_one_each;
+----
+after_one_each
+31
+
+
+statement ok
+DROP SEQUENCE wor_seq;
+
+
+statement ok
+DROP TABLE wor;

@@ -1,0 +1,11 @@
+query
+SELECT count(*) AS pits, count(bounty) AS prizes, max(bounty) AS gold
+FROM (
+    SELECT i % 200000 AS pit, max(i) FILTER (WHERE i = 400000) AS bounty
+    FROM generate_series(1, 400000) AS kills(i)
+    GROUP BY i % 200000
+    ORDER BY bounty DESC NULLS LAST LIMIT 5
+) AS stolen;
+----
+pits	prizes	gold
+5	1	400000

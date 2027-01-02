@@ -1,0 +1,17 @@
+query
+SELECT split_text(message) AS words,
+       split_text_icu(message, 'ja') AS japanese,
+       split_text(message, break := 'all') =
+           ARRAY['Пудж_4', ':', ' ', '7.38', E'\r\n', '🇯🇵', '🇷🇺', ' ', 'ﾊﾟｯｼﾞ', ' ', '日', '本', '語'] AS boundaries
+FROM (VALUES (E'Пудж_4: 7.38\r\n🇯🇵🇷🇺 ﾊﾟｯｼﾞ 日本語')) AS chat(message);
+----
+words	japanese	boundaries
+{Пудж_4,7.38,ﾊﾟｯｼﾞ,日,本,語}	{Пудж_4,7.38,ﾊﾟｯｼﾞ,日本語}	t
+
+query
+SELECT split_text_icu(message, 'de@ss=standard', break := 'sentence') AS draft,
+       split_text_icu(left(message, 23), 'de@ss=standard', break := 'sentence') AS preview
+FROM (VALUES ('Wer kontert Pudge? Z. B. Rubick!')) AS chat(message);
+----
+draft	preview
+{"Wer kontert Pudge?","Z. B. Rubick!"}	{"Wer kontert Pudge?","Z. B"}

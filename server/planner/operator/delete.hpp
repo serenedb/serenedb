@@ -44,6 +44,7 @@ class LogicalDelete final : public LogicalWrite {
 
  protected:
   void ResolveTypes() final;
+  bool DropInputs(const std::vector<bool>& is_returned) final;
 };
 
 }  // namespace duckdb

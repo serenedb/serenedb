@@ -1,0 +1,21 @@
+query
+WITH lanes(lane, loadouts) AS (
+    VALUES ('bot', [NULL, {'gold': 950, 'hero': 'Lina', 'items': ['Boots']},
+                          {'gold': 500, 'hero': 'Lion', 'items': []},
+                          {'gold': 750, 'hero': 'Crystal Maiden', 'items': ['Magic Wand', NULL]}]),
+           ('mid', [NULL, {'gold': 800, 'hero': 'Puck', 'items': ['Bottle']}]),
+           ('top', [NULL])
+), picks AS (
+    SELECT lane, finalize(to_aggregate_state(
+        loadouts[2:], 'median', ['STRUCT(gold INTEGER, hero VARCHAR, items VARCHAR[])']
+    )) AS pick
+    FROM lanes
+)
+SELECT lane, pick.hero AS hero, pick.gold AS gold, len(pick.items) AS slots,
+       pick.items[1] AS first_item, pick.items[2] AS second_item
+FROM picks ORDER BY lane;
+----
+lane	hero	gold	slots	first_item	second_item
+bot	Crystal Maiden	750	2	Magic Wand	NULL
+mid	Puck	800	1	Bottle	NULL
+top	NULL	NULL	NULL	NULL	NULL

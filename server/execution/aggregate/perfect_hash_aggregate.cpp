@@ -38,24 +38,16 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(
   std::vector<LogicalType> types_p,
   std::vector<std::unique_ptr<Expression>> aggregates_p,
   std::vector<std::unique_ptr<Expression>> groups_p,
-  std::span<const std::unique_ptr<BaseStatistics>> group_stats,
-  std::vector<idx_t> required_bits_p, GroupLimit group_limit_p,
+  std::vector<PerfectHashKey> keys_p, GroupLimit group_limit_p,
   idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::PERFECT_HASH_GROUP_BY,
                      std::move(types_p), estimated_cardinality),
     groups(std::move(groups_p)),
     aggregates(std::move(aggregates_p)),
     group_limit(std::move(group_limit_p)),
-    required_bits(std::move(required_bits_p)) {
+    keys(std::move(keys_p)) {
   group_limit.limit = optional_idx();
-  D_ASSERT(groups.size() == group_stats.size());
-  group_minima.reserve(group_stats.size());
-  for (auto& stats : group_stats) {
-    D_ASSERT(stats);
-    auto& nstats = *stats;
-    D_ASSERT(NumericStats::HasMin(nstats));
-    group_minima.push_back(NumericStats::Min(nstats));
-  }
+  D_ASSERT(groups.size() == keys.size());
   for (auto& expr : groups) {
     group_types.push_back(expr->GetReturnType());
   }
@@ -86,8 +78,7 @@ std::unique_ptr<PerfectAggregateHashTable>
 PhysicalPerfectHashAggregate::CreateHT(Allocator& allocator,
                                        ClientContext& context) const {
   return std::make_unique<PerfectAggregateHashTable>(
-    context, allocator, group_types, payload_types, aggregate_objects,
-    group_minima, required_bits);
+    context, allocator, payload_types, aggregate_objects, keys);
 }
 
 void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit) {
@@ -141,20 +132,19 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
   explicit PerfectHashAggregateGlobalState(
     const PhysicalPerfectHashAggregate& op) {
     const auto& group_limit = op.group_limit;
-    const auto slots = idx_t(1)
-                       << absl::c_accumulate(op.required_bits, idx_t(0));
+    const std::span keys{op.keys};
+    const auto slots = idx_t(1) << PerfectHashBudget::Bits(keys);
     if (op.StopsAtLimit()) {
       most_groups = group_limit.limit.GetIndex();
       is_found = std::make_unique<std::atomic<bool>[]>(slots);
     } else if (group_limit.limit.IsValid()) {
       const auto column = group_limit.columns[0];
-      const auto bits = std::span(op.required_bits).subspan(column);
       limit.emplace(slots, group_limit.limit.GetIndex(),
-                    irs::SlotLimit::Key{
-                      .shift = absl::c_accumulate(bits.subspan(1), idx_t(0)),
-                      .bits = bits.front(),
-                      .least = op.group_minima[column],
-                      .order = group_limit.order[0]},
+                    irs::SlotLimit::Key{.shift = PerfectHashBudget::Bits(
+                                          keys.subspan(column + 1)),
+                                        .bits = keys[column].bits,
+                                        .least = keys[column].least,
+                                        .order = group_limit.order[0]},
                     group_limit.filter);
     }
   }

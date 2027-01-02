@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(E'Ranked highlights\nhero,call\nPudge,"Get over here, Chen!"\nChen,"No, you come here!"\n'))
+TO '${__TEST_DIR__}/intro.csv' (FORMAT blob);
+
+query
+SELECT hero, "call" AS shout
+FROM read_csv('${__TEST_DIR__}/intro.csv', skip := 1, header := true)
+ORDER BY hero;
+----
+hero	shout
+Chen	No, you come here!
+Pudge	Get over here, Chen!
+
+statement ok
+COPY (SELECT encode(E'Ranked highlights\n\nPudge,"Blink, then hook"\nChen,"Save the courier"\n'))
+TO '${__TEST_DIR__}/intermission.csv' (FORMAT blob);
+
+query
+SELECT column0 AS hero, column1 AS shout
+FROM read_csv('${__TEST_DIR__}/intermission.csv', skip := 1, header := false)
+ORDER BY hero;
+----
+hero	shout
+Chen	Save the courier
+Pudge	Blink, then hook
+
+query
+SELECT column0 AS hero, column1 AS shout
+FROM read_csv('${__TEST_DIR__}/intermission.csv', skip := 1, header := false, null_padding := true)
+ORDER BY hero;
+----
+hero	shout
+Chen	Save the courier
+Pudge	Blink, then hook

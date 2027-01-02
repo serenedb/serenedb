@@ -1,0 +1,22 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(chr(160) || E',~Last Hits~,Denies\nDrow,112,NA\nLina,68,4\n'))
+TO '${__TEST_DIR__}/creeps.csv' (FORMAT blob);
+
+query
+SELECT columns[1].name AS hero_label, columns[2].name AS hits_label, columns[3].type AS denies_type
+FROM sniff_csv('${__TEST_DIR__}/creeps.csv', nullstr = 'NA');
+----
+hero_label	hits_label	denies_type
+(empty)	~Last Hits~	BIGINT
+
+query
+SELECT _ AS hero, last_hits, denies
+FROM read_csv('${__TEST_DIR__}/creeps.csv', normalize_names = true, sample_size = 2048,
+              strict_mode = false, escape = '\', nullstr = 'NA')
+ORDER BY hero;
+----
+hero	last_hits	denies
+Drow	112	NULL
+Lina	68	4

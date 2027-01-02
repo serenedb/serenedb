@@ -54,6 +54,7 @@ ParsedGrammar SmallGrammar(std::string_view rules) {
                                            "ColumnNameKeyword <- 'KW4'\n"
                                            "TypeNameKeyword <- 'KW5'\n"
                                            "BareLabelKeyword <- 'KW6'\n"
+                                           "TableOperatorKeyword <- 'KW8'\n"
                                            "Identifier <- 'KW7'\n",
                                            rules)
                                 .c_str());

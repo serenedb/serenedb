@@ -1,0 +1,28 @@
+statement ok
+SET threads = 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_progress';
+
+query
+SELECT count(tick) AS ticks, count(j.id) AS stolen
+FROM json_each('{"Rubick":["hook"]}', '$.Rubick') AS j
+POSITIONAL JOIN range(4097) AS replay(tick);
+----
+ticks	stolen
+4097	1
+
+query
+SELECT count(tick) AS ticks, count(j.id) AS nodes, count(j.atom) AS hooks,
+       sum(j.atom::INTEGER) AS streak, max(abs(tick - j.atom::INTEGER - 1)) AS drift
+FROM json_tree(to_json({'Pudge': range(4097), 'Rubick': [322]}), '$.Pudge') AS j
+POSITIONAL JOIN range(8193) AS replay(tick);
+----
+ticks	nodes	hooks	streak	drift
+8193	4098	4097	8390656	0
+
+statement ok
+RESET GLOBAL sdb_faults;

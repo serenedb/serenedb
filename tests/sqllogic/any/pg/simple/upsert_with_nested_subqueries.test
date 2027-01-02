@@ -1,0 +1,220 @@
+# Subqueries of ON CONFLICT DO UPDATE in every shape: nested, lateral, with CTEs, set operations, windows and limits
+
+statement ok
+CREATE TABLE ucs (a INT PRIMARY KEY, b TEXT, n INT, m INT DEFAULT 7);
+
+
+statement ok
+INSERT INTO ucs VALUES (1, 'a', 1, 10), (2, 'b', NULL, 20), (3, NULL, 3, 30);
+
+
+statement ok
+CREATE TABLE ucs_log (id INT, a INT, v INT, note TEXT);
+
+
+statement ok
+INSERT INTO ucs_log VALUES (1, 1, 5, 'x'), (2, 1, 7, 'y'), (3, 2, NULL, 'z'), (4, 3, 2, NULL), (5, NULL, 9, 'w');
+
+
+# A subquery inside a subquery reads both rows
+
+query
+INSERT INTO ucs VALUES (1, 'p', 4), (2, 'q', 5), (4, 'r', 6) ON CONFLICT (a) DO UPDATE SET n = (SELECT count(*) + ucs.a FROM ucs_log AS l WHERE l.a = excluded.a AND EXISTS (SELECT 1 FROM ucs_log AS k WHERE k.v > l.v + excluded.n - 4 AND k.id <> ucs.a)) RETURNING a, b, n, m;
+----
+a	b	n	m
+1	a	3	10
+2	b	2	20
+4	r	6	7
+
+
+# LATERAL
+
+query
+INSERT INTO ucs VALUES (1, 'p', 4), (3, 'q', 5) ON CONFLICT (a) DO UPDATE SET b = (SELECT string_agg(l.id || ':' || x.v, ',' ORDER BY l.id, x.v) FROM ucs_log AS l, LATERAL (SELECT k.v + excluded.n AS v FROM ucs_log AS k WHERE k.id >= l.id AND k.a = ucs.a) AS x WHERE l.a = excluded.a) RETURNING a, b, n, m;
+----
+a	b	n	m
+1	1:9,1:11,2:11	3	10
+3	4:7	3	30
+
+
+query
+INSERT INTO ucs VALUES (2, 'p', 4), (3, 'q', 5) ON CONFLICT (a) DO UPDATE SET n = (SELECT sum(coalesce(x.v, 100)) FROM ucs_log AS l LEFT JOIN LATERAL (SELECT k.v FROM ucs_log AS k WHERE k.v < l.id + excluded.n ORDER BY k.v LIMIT ucs.a) AS x ON l.id > excluded.a) RETURNING a, n;
+----
+a	n
+2	221
+3	328
+
+
+# CTEs inside of the subquery, and the one of the statement
+
+query
+INSERT INTO ucs VALUES (1, 'p', 4), (2, 'q', 5) ON CONFLICT (a) DO UPDATE SET n = (WITH l AS MATERIALIZED (SELECT v FROM ucs_log WHERE a = excluded.a), k AS NOT MATERIALIZED (SELECT v + ucs.a AS v FROM l) SELECT sum(l.v * k.v) FROM l, k), b = (WITH RECURSIVE down(x) AS (SELECT excluded.n UNION ALL SELECT x - ucs.a FROM down WHERE x > 0) SELECT string_agg(x::text, ' ' ORDER BY x DESC) FROM down) RETURNING a, b, n;
+----
+a	b	n
+1	4 3 2 1 0	168
+2	5 3 1 -1	NULL
+
+
+query
+WITH l AS (SELECT a, count(*) AS n, max(note) AS note FROM ucs_log WHERE a IS NOT NULL GROUP BY a) INSERT INTO ucs (a, b) SELECT a, note FROM l ORDER BY a ON CONFLICT (a) DO UPDATE SET n = (SELECT l.n FROM l WHERE l.a = excluded.a), b = coalesce(excluded.b, (SELECT min(note) FROM l WHERE l.a < ucs.a)) RETURNING a, b, n;
+----
+a	b	n
+1	y	2
+2	z	1
+3	y	1
+
+
+query
+WITH gone AS (DELETE FROM ucs_log WHERE id = 5 RETURNING v) INSERT INTO ucs (a, n) SELECT 3, v FROM gone ON CONFLICT (a) DO UPDATE SET n = excluded.n + (SELECT max(v) FROM gone), m = (SELECT count(*) FROM ucs_log) RETURNING a, n, m;
+----
+a	n	m
+3	18	5
+
+
+query
+WITH put AS (INSERT INTO ucs VALUES (1, 'w', 0) ON CONFLICT (a) DO UPDATE SET b = (SELECT note FROM ucs_log WHERE id = excluded.a + 1) RETURNING a, b) SELECT put.a, put.b, (SELECT count(*) FROM ucs_log AS l WHERE l.a = put.a) AS logs FROM put;
+----
+a	b	logs
+1	y	2
+
+
+# Set operations
+
+query
+INSERT INTO ucs VALUES (1, 'p', 7), (2, 'q', 5) ON CONFLICT (a) DO UPDATE SET n = (SELECT count(*) FROM (SELECT v FROM ucs_log WHERE a = excluded.a UNION ALL SELECT ucs.a UNION SELECT excluded.n) AS u), m = (SELECT max(v) FROM ((SELECT v FROM ucs_log) EXCEPT (SELECT excluded.n)) AS u), b = (SELECT string_agg(note, '' ORDER BY note) FROM ((SELECT note FROM ucs_log WHERE a = ucs.a) INTERSECT (SELECT note FROM ucs_log WHERE v IS DISTINCT FROM excluded.n)) AS u) RETURNING a, b, n, m;
+----
+a	b	n	m
+1	x	3	5
+2	z	3	7
+
+
+# Windows, groups, DISTINCT and limits
+
+query
+INSERT INTO ucs VALUES (1, 'p', 1), (2, 'q', 5) ON CONFLICT (a) DO UPDATE SET n = (SELECT sum(r) FROM (SELECT rank() OVER (PARTITION BY a ORDER BY v + excluded.n) AS r FROM ucs_log WHERE id >= ucs.a) AS w), m = (SELECT max(c) FROM (SELECT count(*) + excluded.a AS c FROM ucs_log GROUP BY ROLLUP (a) HAVING count(*) >= ucs.a) AS g), b = (SELECT note FROM ucs_log ORDER BY note DESC NULLS LAST LIMIT 1 OFFSET excluded.a) RETURNING a, b, n, m;
+----
+a	b	n	m
+1	y	5	5
+2	x	3	6
+
+
+# Several columns at once
+
+query
+INSERT INTO ucs VALUES (1, 'p', 1), (2, 'q', 5), (5, 's', 9) ON CONFLICT (a) DO UPDATE SET (b, n, m) = (SELECT excluded.b || ucs.b, count(l.id), sum(l.v) FROM ucs_log AS l WHERE l.a = ucs.a) RETURNING a, b, n, m;
+----
+a	b	n	m
+1	py	2	12
+2	qx	1	NULL
+5	s	9	7
+
+
+query
+INSERT INTO ucs VALUES (1, 'p', 1), (2, 'q', 5) ON CONFLICT (a) DO UPDATE SET (b, n) = (SELECT note, v FROM ucs_log WHERE id > 100) RETURNING a, b, n, m;
+----
+a	b	n	m
+1	NULL	NULL	12
+2	NULL	NULL	NULL
+
+
+# The condition
+
+query
+INSERT INTO ucs VALUES (1, 'p', 1), (2, 'q', 5), (3, 'r', 0) ON CONFLICT (a) DO UPDATE SET n = excluded.n WHERE ucs.a NOT IN (SELECT l.a FROM ucs_log AS l WHERE l.v > excluded.n + 1 AND l.a IS NOT NULL) RETURNING a, n;
+----
+a	n
+2	5
+
+
+query
+INSERT INTO ucs VALUES (1, 'p', 1), (2, 'q', 5), (3, 'r', 0) ON CONFLICT (a) DO UPDATE SET n = -1 WHERE excluded.n >= ALL (SELECT v FROM ucs_log WHERE a = ucs.a) AND (excluded.a, 1) IN (SELECT a, 1 FROM ucs_log) OR ucs.a = (SELECT max(x) FROM generate_series(1, 3) AS g(x)) RETURNING a, n;
+----
+a	n
+3	-1
+
+
+statement ok
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET n = (SELECT 1 / (excluded.n - 1)) WHERE (SELECT false);
+
+
+# An alias, a constraint, RETURNING with a subquery of its own
+
+query
+INSERT INTO ucs AS t VALUES (1, 'p', 1), (6, 'u', 6) ON CONFLICT ON CONSTRAINT ucs_pkey DO UPDATE SET b = (SELECT t.b || excluded.b || note FROM ucs_log WHERE id = t.a) RETURNING t.a, t.b, (SELECT count(*) FROM ucs_log AS l WHERE l.a = t.a) AS logs;
+----
+a	b	logs
+1	NULL	2
+6	u	0
+
+
+# The table itself is read as it was before the statement
+
+query
+INSERT INTO ucs SELECT x, 'n', x FROM generate_series(1, 7) AS g(x) ON CONFLICT (a) DO UPDATE SET n = (SELECT count(*) FROM ucs AS o), m = (SELECT max(o.a) FROM ucs AS o WHERE o.a <= excluded.a) RETURNING a, n, m;
+----
+a	n	m
+1	6	1
+2	6	2
+3	6	3
+4	6	4
+5	6	5
+6	6	6
+7	7	7
+
+
+query
+SELECT a, b, n, m FROM ucs ORDER BY a;
+----
+a	b	n	m
+1	NULL	6	1
+2	NULL	6	2
+3	y	6	3
+4	r	6	4
+5	s	6	5
+6	u	6	6
+7	n	7	7
+
+
+# Errors
+
+statement error (42601)
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET (b, n) = (SELECT 'x', 1, 2);
+
+
+statement error (42601)
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET n = (SELECT v, a FROM ucs_log WHERE id = 1);
+
+
+statement error (42803)
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET n = (SELECT max(excluded.n));
+
+
+statement error (21000)
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET n = (SELECT v FROM ucs_log WHERE a = 1);
+
+
+statement error (23505)
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET a = (SELECT 2);
+
+
+statement error (42703)
+INSERT INTO ucs VALUES (1, 'p', 1) ON CONFLICT (a) DO UPDATE SET n = (SELECT missing FROM ucs_log);
+
+
+statement error (42P01)
+INSERT INTO ucs VALUES (1, 'p', (SELECT excluded.a)) ON CONFLICT (a) DO NOTHING;
+
+
+query
+SELECT count(*) AS rows, sum(a) AS keys FROM ucs;
+----
+rows	keys
+7	28
+
+
+statement ok
+DROP TABLE ucs;
+
+
+statement ok
+DROP TABLE ucs_log;

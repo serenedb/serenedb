@@ -1,0 +1,24 @@
+control substitution on
+
+statement ok
+SET GLOBAL temp_directory = '${__TEST_DIR__}/stash';
+
+system ok
+mkdir -p '$__TEST_DIR__/stash/smoke.block' && cd '$__TEST_DIR__/stash' && \
+    printf 'Pudge' > hook.block && printf 'Riki' > fog.txt && ln -s invisible shadow.block
+
+query
+SELECT parse_filename(path) AS item, size FROM sdb_temporary_files() ORDER BY item;
+----
+item	size
+hook.block	5
+
+system ok
+printf 'Riki' > '$__TEST_DIR__/stash/invisible'
+
+query
+SELECT parse_filename(path) AS item, size FROM sdb_temporary_files() ORDER BY item;
+----
+item	size
+hook.block	5
+shadow.block	4

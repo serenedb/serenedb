@@ -1,0 +1,23 @@
+statement ok
+CREATE TABLE masked_draft(hero TEXT, visible INTEGER, rating DOUBLE PRECISION);
+
+statement count 3
+INSERT INTO masked_draft(hero) VALUES ('Riki'), ('Pudge'), ('Chinchopa');
+
+query
+SELECT substring(hero, 1, visible) AS tag, floor(rating) AS bracket, count(*) AS players
+FROM masked_draft GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2 NULLS LAST;
+----
+tag	bracket	players
+NULL	NULL	3
+
+statement count 1
+UPDATE masked_draft SET visible = 2, rating = 7.5 WHERE hero = 'Riki';
+
+query
+SELECT substring(hero, 1, visible) AS tag, floor(rating) AS bracket, count(*) AS players
+FROM masked_draft GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2 NULLS LAST;
+----
+tag	bracket	players
+Ri	7	1
+NULL	NULL	2

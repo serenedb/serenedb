@@ -1,3 +1,5 @@
+control substitution on
+
 statement ok
 CREATE TABLE offsets_mixed (id INTEGER PRIMARY KEY, a VARCHAR, b VARCHAR);
 
@@ -19,7 +21,24 @@ statement ok
 INSERT INTO offsets_mixed VALUES
     (1, 'red fox', 'quick brown fox jumps'),
     (2, 'fox den', 'a fox and a fox'),
-    (3, 'no match', 'nothing here');
+    (3, 'no match', 'nothing here'),
+    (4, NULL, 'nothing here');
+
+query
+SELECT id, ts_offsets(a) AS ao FROM offsets_mixed_idx WHERE a IS NULL;
+----
+id	ao
+4	{}
+
+query
+SELECT id, ts_offsets(a) AS ao, ts_highlight(a) AS ah
+FROM offsets_mixed_idx
+WHERE b @@ 'fox'
+ORDER BY id;
+----
+id	ao	ah
+1	{}	red fox
+2	{}	fox den
 
 query
 SELECT id, ts_offsets(a) AS ao, ts_offsets(b) AS bo
@@ -89,6 +108,55 @@ ORDER BY id;
 id	ah
 1	red <b>fox</b>
 2	<b>fox</b> den
+
+statement ok
+INSERT INTO offsets_mixed VALUES (5, 'a x x b', 'a x x b');
+
+query
+SELECT id, ts_offsets(a) AS ao, ts_offsets(b) AS bo
+FROM offsets_mixed_idx
+WHERE a @@ ts_phrase('a', [0, 1], 'x', [0, 1], 'b') AND b @@ ts_phrase('a', [0, 1], 'x', [0, 1], 'b');
+----
+id	ao	bo
+5	{0,7}	{0,7}
+
+foreach stored true false
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY offsets_mixed_grams AS generate_ngrams(2, 2, preserve_original := false) WITH (frequency, position, offset = ${stored});
+
+statement ok
+CREATE TABLE offsets_mixed_grams_of (id INTEGER PRIMARY KEY, t VARCHAR);
+
+statement ok
+CREATE INDEX ON offsets_mixed_grams_of USING inverted(t offsets_mixed_grams);
+
+statement ok
+INSERT INTO offsets_mixed_grams_of VALUES (1, 'fox fox'), (2, 'a fox and a fox'), (3, 'box');
+
+query
+SELECT id, ts_offsets(t) AS grams, ts_highlight(t) AS snippet
+FROM offsets_mixed_grams_of_t_idx WHERE t @@ ts_ngram('fox', 1.0) ORDER BY id;
+----
+id	grams	snippet
+1	{0,3,4,7}	<b>fox fox</b>
+2	{2,5,12,15}	a <b>fox</b> and a <b>fox</b>
+
+query
+SELECT id, ts_offsets(t, 1) AS first
+FROM offsets_mixed_grams_of_t_idx WHERE t @@ ts_ngram('fox', 1.0) ORDER BY id;
+----
+id	first
+1	{0,3}
+2	{2,5}
+
+statement ok
+DROP TABLE offsets_mixed_grams_of;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY offsets_mixed_grams;
+
+endloop
 
 statement ok
 DROP TABLE offsets_mixed CASCADE;

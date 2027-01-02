@@ -79,12 +79,19 @@ CREATE TEMPORARY TABLE pg_temp.integersx(i INTEGER)
 statement ok
 DROP TABLE pg_temp.integersx
 
-# unsupported
-statement error
+statement ok
 CREATE TEMPORARY TABLE integers2(i INTEGER) ON COMMIT DELETE ROWS
-----
-<REGEX>:.*Only ON COMMIT.*
 
+statement ok
+INSERT INTO integers2 VALUES (42)
+
+query
+SELECT count(*) FROM integers2
+----
+0
+
+statement ok
+DROP TABLE integers2
 
 # temp table already exists
 statement error

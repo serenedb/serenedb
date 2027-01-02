@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE shop(id int PRIMARY KEY, shelf text, hero text, request text);
+
+statement count 7
+INSERT INTO shop VALUES
+    (1, 'b', 'Puck', 'one book'), (2, 'c', 'Pudge', 'one hook'),
+    (3, 'd', 'Puck', 'one boot'), (4, 'e', 'Puck', 'one book'),
+    (5, 'c', 'Rubick', 'one book'), (6, 'c', 'Puck', 'more wards'),
+    (7, 'a', 'Pudge', 'more hooks');
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY shop_words AS split_text() WITH (frequency, position);
+
+onlyif serenedb
+statement ok
+CREATE INDEX orders ON shop USING inverted(shelf, hero, request shop_words) INCLUDE(id);
+
+onlyif serenedb
+statement ok
+CREATE VIEW purchases AS
+SELECT id, hero FROM orders
+WHERE shelf @@ (ts_ge('b') && ts_lt('e'))
+  AND hero @@ ts_starts_with('Pu')
+  AND request @@ ts_levenshtein('book', 1);
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+
+onlyif postgres
+statement ok
+CREATE VIEW purchases AS
+SELECT id, hero FROM shop
+WHERE shelf >= 'b' AND shelf < 'e' AND hero LIKE 'Pu%'
+  AND EXISTS (
+      SELECT 1 FROM unnest(string_to_array(request, ' ')) AS items(item)
+      WHERE levenshtein(item, 'book') <= 1
+  );
+
+query
+SELECT id, hero FROM purchases ORDER BY id;
+----
+id	hero
+1	Puck
+2	Pudge
+3	Puck
+
+statement ok
+DROP VIEW purchases;
+
+statement ok
+DROP TABLE shop;
+
+onlyif serenedb
+statement ok
+DROP TEXT SEARCH DICTIONARY shop_words;

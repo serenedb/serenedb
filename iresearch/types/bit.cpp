@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/string_type.hpp"
@@ -92,7 +93,7 @@ void Bit::Finalize(bitstring_t& str) {
   Bit::Verify(str);
 }
 
-void Bit::SetEmptyBitString(bitstring_t& target, string_t& input) {
+void Bit::SetEmptyBitString(bitstring_t& target, const string_t& input) {
   char* res_buf = target.GetDataWriteable();
   const char* buf = input.GetData();
   memset(res_buf, 0, input.GetSize());
@@ -394,20 +395,16 @@ void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
   Finalize(result);
 }
 
-void Bit::RightShift(const bitstring_t& bit_string, idx_t shift,
-                     bitstring_t& result) {
-  const auto length = BitLength(bit_string);
-  D_ASSERT(shift < length);
-  SetEmptyBitString(result, length);
-  CopyBits(bit_string, 0, length - shift, result, shift);
-}
-
-void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
-                    bitstring_t& result) {
-  const auto length = BitLength(bit_string);
-  D_ASSERT(shift < length);
-  SetEmptyBitString(result, length);
-  CopyBits(bit_string, shift, length - shift, result, 0);
+void Bit::Shift(const bitstring_t& bits, int64_t places_left,
+                bitstring_t& result) {
+  SetEmptyBitString(result, bits);
+  const auto length = BitLength(bits);
+  const auto places = static_cast<idx_t>(std::abs(places_left));
+  if (places < length) {
+    const bool is_left = places_left > 0;
+    CopyBits(bits, is_left ? places : 0, length - places, result,
+             is_left ? 0 : places);
+  }
 }
 
 void Bit::ThrowDifferentSizes(std::string_view verb) {

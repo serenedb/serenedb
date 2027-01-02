@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE draft_order (slot INTEGER, captain TEXT);
+
+statement count 4
+INSERT INTO draft_order VALUES (1, 'Puppey'), (2, 'KuroKy'), (3, 'Ceb'), (322, 'Solo');
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT captain FROM draft_order ORDER BY slot
+LIMIT (CASE WHEN 322 IN (SELECT slot FROM draft_order) THEN 2 ELSE 1 END)
+OFFSET (SELECT min(slot) FROM draft_order);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: SQL LIMIT requires an independent, single-row scalar input
+
+
+query
+SELECT captain FROM draft_order ORDER BY slot
+LIMIT (CASE WHEN 322 IN (SELECT slot FROM draft_order) THEN 2 ELSE 1 END)
+OFFSET (SELECT min(slot) FROM draft_order);
+----
+captain
+KuroKy
+Ceb
+
+statement ok
+DROP TABLE draft_order;

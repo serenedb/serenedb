@@ -1,0 +1,11 @@
+query
+SELECT hero, decimal_division(gold::DECIMAL(4,2), clones::DECIMAL(24,6), 2) AS share
+FROM (VALUES ('Meepo', 9.99, 2), ('Pudge', 3.21, 2), ('Riki', NULL, 4), ('Rubick', -3.23, 2))
+     AS team(hero, gold, clones)
+ORDER BY hero;
+----
+hero	share
+Meepo	5.00
+Pudge	1.60
+Riki	NULL
+Rubick	-1.62

@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE multicasts (spell TEXT, hits INTEGER);
+
+statement count 3
+INSERT INTO multicasts VALUES ('Fireblast', 2), ('Ignite', 3), ('Bloodlust', 4);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT count(DISTINCT spell) AS picks, count(DISTINCT procs) AS rolls
+FROM (
+    SELECT * FROM (
+        SELECT spell, union_extract(union_value(multicast := hits), 'multicast') AS procs FROM multicasts
+    ) odds USING SAMPLE 2 ROWS (reservoir, 322)
+) draw WHERE procs > 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT count(DISTINCT spell) AS picks, count(DISTINCT procs) AS rolls
+FROM (
+    SELECT * FROM (
+        SELECT spell, union_extract(union_value(multicast := hits), 'multicast') AS procs FROM multicasts
+    ) odds USING SAMPLE 2 ROWS (reservoir, 322)
+) draw WHERE procs > 1;
+----
+picks	rolls
+2	2
+
+statement ok
+DROP TABLE multicasts;

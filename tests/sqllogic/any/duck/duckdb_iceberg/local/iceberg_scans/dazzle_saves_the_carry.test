@@ -1,0 +1,22 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, {kills: kills, saves: saves} AS stats
+    FROM (VALUES ('Dazzle', 1, 7), ('Phantom Assassin', 9, 0), ('Riki', 5, NULL)) AS radiant(hero, kills, saves)
+) TO '${__TEST_DIR__}/radiant' (FORMAT iceberg);
+
+query
+SELECT hero, stats.kills AS kills FROM iceberg_scan('${__TEST_DIR__}/radiant')
+ORDER BY stats.kills DESC LIMIT 2;
+----
+hero	kills
+Phantom Assassin	9
+Riki	5
+
+query
+SELECT hero, stats.saves AS saves FROM iceberg_scan('${__TEST_DIR__}/radiant')
+ORDER BY stats.saves DESC NULLS LAST LIMIT 1;
+----
+hero	saves
+Dazzle	7

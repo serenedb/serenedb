@@ -122,9 +122,6 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
                                       const duckdb::LogicalIndex& col_idx) {
   const auto& bind = irs::utils::downCast<ScanBindData>(bind_data_p);
-  if (!bind.relation.IsIndex()) {
-    return false;
-  }
   const auto bind_col = col_idx.index;
   if (bind_col >= bind.columns.ids.size()) {
     return false;
@@ -133,6 +130,9 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
   if (type_id != duckdb::LogicalTypeId::VARIANT &&
       type_id != duckdb::LogicalTypeId::STRUCT) {
     return false;
+  }
+  if (!bind.relation.IsIndex()) {
+    return true;
   }
   const auto* info =
     bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);

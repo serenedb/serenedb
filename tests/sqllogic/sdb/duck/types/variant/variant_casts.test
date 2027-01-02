@@ -36,7 +36,7 @@ select [1, 2, 3, 4]::VARIANT
 ----
 [1,2,3,4]
 
-# Casts from deeply nested VARIANTs enforce the traversal limit.
+# Casts from deeply nested VARIANTs enforce the traversal limit, only their text has none.
 foreach wrapper [v] {'x':v}
 
 query
@@ -45,7 +45,17 @@ WITH RECURSIVE t(d, v) AS (
     UNION ALL
     SELECT d + 1, ${wrapper}::VARIANT FROM t WHERE d < 127
 )
-SELECT v::VARCHAR IS NOT NULL FROM t WHERE d = 127;
+SELECT v::VARCHAR IS NOT NULL, v::JSON IS NOT NULL FROM t WHERE d = 127;
+----
+t	t
+
+query
+WITH RECURSIVE t(d, v) AS (
+    SELECT 0, 1::VARIANT
+    UNION ALL
+    SELECT d + 1, ${wrapper}::VARIANT FROM t WHERE d < 128
+)
+SELECT v::VARCHAR IS NOT NULL FROM t WHERE d = 128;
 ----
 t
 
@@ -55,7 +65,7 @@ WITH RECURSIVE t(d, v) AS (
     UNION ALL
     SELECT d + 1, ${wrapper}::VARIANT FROM t WHERE d < 128
 )
-SELECT v::VARCHAR FROM t WHERE d = 128;
+SELECT v::JSON FROM t WHERE d = 128;
 ----
 <REGEX>:.*VARIANT exceeds maximum recursion depth of 128.*
 

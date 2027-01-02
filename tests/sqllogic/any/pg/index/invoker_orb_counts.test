@@ -1,0 +1,79 @@
+statement ok
+CREATE TABLE spellbook(spell TEXT PRIMARY KEY, orbs TEXT NOT NULL);
+
+statement count 10
+INSERT INTO spellbook VALUES
+    ('Cold Snap', 'quas quas quas'), ('Ghost Walk', 'quas quas wex'),
+    ('Ice Wall', 'quas quas exort'), ('Tornado', 'quas wex wex'),
+    ('Deafening Blast', 'quas wex exort'), ('Forge Spirit', 'quas exort exort'),
+    ('EMP', 'wex wex wex'), ('Alacrity', 'wex wex exort'),
+    ('Chaos Meteor', 'wex exort exort'), ('Sun Strike', 'exort exort exort');
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY orb_names AS split_text() WITH (frequency, position, norm);
+
+onlyif serenedb
+statement ok
+CREATE INDEX recipes ON spellbook USING inverted(orbs orb_names) INCLUDE (spell);
+
+onlyif serenedb
+statement ok
+CREATE VIEW most_used_orb AS
+SELECT spell, raw_tf(recipes.tableoid)::INT AS copies FROM recipes
+WHERE (orbs @@ 'quas' OR orbs @@ 'wex' OR orbs @@ 'exort')::merge('max');
+
+onlyif postgres
+statement ok
+CREATE VIEW most_used_orb AS
+SELECT spell, greatest(regexp_count(orbs, 'quas'), regexp_count(orbs, 'wex'),
+                       regexp_count(orbs, 'exort')) AS copies FROM spellbook;
+
+query
+SELECT copies, count(*) AS spells, min(spell) AS first_spell
+FROM most_used_orb GROUP BY copies ORDER BY copies;
+----
+copies	spells	first_spell
+1	1	Deafening Blast
+2	6	Alacrity
+3	3	Cold Snap
+
+onlyif serenedb
+statement ok
+CREATE VIEW quas_wex AS
+SELECT spell, raw_tf(recipes.tableoid)::INT AS points FROM recipes
+WHERE orbs @@ 'quas' AND (orbs @@ 'wex')::score('constant(1)');
+
+onlyif postgres
+statement ok
+CREATE VIEW quas_wex AS
+SELECT spell, regexp_count(orbs, 'quas') + 1 AS points FROM spellbook
+WHERE orbs LIKE '%quas%' AND orbs LIKE '%wex%';
+
+query
+SELECT spell, points FROM quas_wex ORDER BY points DESC, spell;
+----
+spell	points
+Ghost Walk	3
+Deafening Blast	2
+Tornado	2
+
+onlyif serenedb
+statement error
+SELECT bm25(recipes.tableoid, 1.2, (SELECT 0.75)) FROM recipes WHERE orbs @@ 'quas';
+----
+db error: ERROR: bm25() arguments must be constants
+
+
+onlyif serenedb
+statement error
+SELECT lm_dirichlet(recipes.tableoid, 1e40) FROM recipes WHERE orbs @@ 'wex';
+----
+db error: ERROR: lm_dirichlet mu must be a non-negative finite value, got inf
+
+
+onlyif serenedb
+statement error
+SELECT indri_dirichlet(recipes.tableoid, 1e40) FROM recipes WHERE orbs @@ 'exort';
+----
+db error: ERROR: indri_dirichlet mu must be a non-negative finite value, got inf

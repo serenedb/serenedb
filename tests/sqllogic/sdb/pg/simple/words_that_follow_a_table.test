@@ -1,0 +1,166 @@
+# The words that need no quotes as names keep their meaning in the statements that use them
+
+statement ok
+CREATE TABLE semi (x INT, y INT);
+
+
+statement ok
+INSERT INTO semi VALUES (1, 10), (2, 20), (4, 40);
+
+
+statement ok
+CREATE TABLE anti (x INT, y INT);
+
+
+statement ok
+INSERT INTO anti VALUES (1, 100), (3, 300);
+
+
+query
+SELECT x FROM semi SEMI JOIN anti ON semi.x = anti.x;
+----
+x
+1
+
+
+query
+SELECT x FROM semi ANTI JOIN anti ON semi.x = anti.x ORDER BY x;
+----
+x
+2
+4
+
+
+query
+SELECT semi.x, anti.y FROM semi ASOF JOIN anti ON semi.x >= anti.x ORDER BY semi.x;
+----
+x	y
+1	100
+2	100
+4	300
+
+
+query
+SELECT count(*) AS n, count(anti.x) AS matched FROM semi POSITIONAL JOIN anti;
+----
+n	matched
+3	2
+
+
+query
+SELECT x FROM semi QUALIFY row_number() OVER (ORDER BY x DESC) = 1;
+----
+x
+4
+
+
+query
+SELECT qualify FROM (SELECT x AS qualify FROM semi) QUALIFY max(qualify) OVER () = qualify;
+----
+qualify
+4
+
+
+query
+SELECT * FROM (SELECT 'a' AS pivot, y FROM semi) PIVOT (sum(y) AS total FOR pivot IN ('a'));
+----
+a_total
+70
+
+
+query
+SELECT unpivot, v FROM (SELECT 1 AS a, 2 AS b) UNPIVOT (v FOR unpivot IN (a, b)) ORDER BY unpivot;
+----
+unpivot	v
+a	1
+b	2
+
+
+query
+SELECT first, n FROM semi MATCH_RECOGNIZE (ORDER BY x MEASURES first(x) AS first, count(*) AS n ONE ROW PER MATCH PATTERN (up+) DEFINE up AS y < 40) AS match_recognize;
+----
+first	n
+1	2
+
+
+query
+SELECT glob GLOB 'a*' AS starts, glob NOT LIKE 'b%' AS other, 'b' GLOB glob AS equal FROM (SELECT 'abc' AS glob);
+----
+starts	other	equal
+t	t	f
+
+
+query
+SELECT list_transform([1, 2], lambda x: x + lambda) AS added, lambda, [lambda, lambda] AS pair, {'lambda': lambda}.lambda AS field FROM (SELECT 10 AS lambda);
+----
+added	lambda	pair	field
+{11,12}	10	{10,10}	10
+
+
+query
+SELECT (show) AS column_show, (describe) AS column_describe, show IN (show) AS found, (SELECT count(*) > 1 FROM (SHOW TABLES)) AS tables FROM (SELECT 1 AS show, 2 AS describe);
+----
+column_show	column_describe	found	tables
+1	2	t	t
+
+
+query
+SELECT column_name, column_type FROM (DESCRIBE semi);
+----
+column_name	column_type
+x	INTEGER
+y	INTEGER
+
+
+query
+SELECT column_name, count FROM (SUMMARIZE semi) ORDER BY column_name;
+----
+column_name	count
+x	3
+y	3
+
+
+query
+SELECT a.by, count(*) AS n FROM (SELECT x % 2 AS by FROM semi) AS a GROUP BY by ORDER BY by;
+----
+by	n
+0	2
+1	1
+
+
+statement error (42601)
+SELECT x FROM semi pivot;
+
+
+statement error (42601)
+SELECT x FROM semi qualify;
+
+
+query
+SELECT pivot.x FROM semi AS pivot ORDER BY pivot.x LIMIT 1;
+----
+x
+1
+
+
+statement ok
+CREATE VIEW positional AS SELECT asof.x AS asof FROM semi AS asof;
+
+
+query
+SELECT pg_get_viewdef('positional'::regclass) LIKE '%asof%' AS shown, (SELECT sum(asof) FROM positional) AS total;
+----
+shown	total
+t	7
+
+
+statement ok
+DROP VIEW positional;
+
+
+statement ok
+DROP TABLE semi;
+
+
+statement ok
+DROP TABLE anti;

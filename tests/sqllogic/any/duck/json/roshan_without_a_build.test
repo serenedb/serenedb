@@ -1,0 +1,15 @@
+query
+SELECT lower(json_deserialize_sql(json_serialize_sql(
+    'SELECT NULL::"struct" AS roshan, NULL::"union" AS teammates'
+))) AS draft;
+----
+draft
+select cast(null as struct) as roshan, cast(null as union) as teammates
+
+query
+SELECT lower(json_deserialize_sql(json_serialize_sql(
+    'SELECT #1 AS hero, #2 AS gold FROM draft'
+))) AS picks;
+----
+picks
+select #1 as hero, #2 as gold from draft

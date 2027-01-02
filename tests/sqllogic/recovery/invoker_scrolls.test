@@ -1,0 +1,51 @@
+statement ok
+SET GLOBAL block_allocator_memory = '96MiB';
+
+statement ok
+SET threads = 1;
+
+statement ok
+BEGIN;
+
+statement ok
+DECLARE spellbook SCROLL CURSOR WITH HOLD FOR
+SELECT i, CASE WHEN i = 4095 THEN 'Sun Strike' ELSE repeat('Quas', 4608) || i END AS spell
+FROM range(4096) t(i) ORDER BY i;
+
+statement ok
+COMMIT;
+
+query
+FETCH LAST FROM spellbook;
+----
+i	spell
+4095	Sun Strike
+
+connection watcher
+query
+SELECT sum(memory_usage_bytes) > 67108864 AS kept FROM sdb_memory() WHERE tag = 'COLUMN_DATA';
+----
+kept
+t
+
+statement ok
+SET GLOBAL allocator_bulk_deallocation_flush_threshold = '128KiB';
+
+statement ok
+CLOSE spellbook;
+
+connection watcher
+query
+SELECT coalesce(sum(memory_usage_bytes), 0) < 1048576 AS released FROM sdb_memory() WHERE tag = 'COLUMN_DATA';
+----
+released
+t
+
+query
+WITH scrolls AS MATERIALIZED (
+    SELECT i, repeat('Exort', 4) || i AS rune FROM range(131072) t(i) ORDER BY i DESC
+)
+SELECT count(*) AS total, count(*) FILTER (WHERE substr(rune, 21)::INT = i) AS intact FROM scrolls;
+----
+total	intact
+131072	131072

@@ -37,10 +37,8 @@ bool GroupedAggregateData::KeepsValues() const {
 
 bool GroupedAggregateData::CanLimitGroups(
   std::span<const std::unique_ptr<Expression>> groups,
-  std::span<const std::unique_ptr<Expression>> aggregates,
-  std::span<const GroupingSet> grouping_sets, bool has_grouping_functions) {
-  if (groups.empty() || grouping_sets.size() > 1 || has_grouping_functions ||
-      (!grouping_sets.empty() && grouping_sets[0].size() != groups.size())) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
+  if (groups.empty()) {
     return false;
   }
   for (auto& aggregate : aggregates) {
@@ -96,18 +94,18 @@ bool GroupedAggregateData::TopCutsGroups(ClientContext& context,
          CutsPartOfGroups(context, limit, groups, 1);
 }
 
-void GroupedAggregateData::InitializeGroupby(
-  std::vector<std::unique_ptr<Expression>> groups,
+GroupedAggregateData::GroupedAggregateData(
+  std::vector<std::unique_ptr<Expression>> groups_p,
   std::vector<std::unique_ptr<Expression>> expressions,
-  std::vector<std::vector<ProjectionIndex>> grouping_functions) {
-  InitializeGroupbyGroups(std::move(groups));
+  GroupLimit group_limit_p)
+  : groups(std::move(groups_p)),
+    aggregates(std::move(expressions)),
+    group_limit(std::move(group_limit_p)) {
+  for (const auto& group : groups) {
+    group_types.push_back(group->GetReturnType());
+  }
   std::vector<LogicalType> payload_types_filters;
-
-  SetGroupingFunctions(grouping_functions);
-
-  for (auto& expr : expressions) {
-    D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
-    D_ASSERT(expr->IsAggregate());
+  for (const auto& expr : aggregates) {
     auto& aggr = downCast<BoundAggregateExpression>(*expr);
     bindings.push_back(&aggr);
 
@@ -126,26 +124,8 @@ void GroupedAggregateData::InitializeGroupby(
                 SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
                 " is missing a combine method"));
     }
-    aggregates.push_back(std::move(expr));
   }
   payload_types.append_range(payload_types_filters);
-}
-
-void GroupedAggregateData::InitializeGroupbyGroups(
-  std::vector<std::unique_ptr<Expression>> groups) {
-  // Add all the expressions of the group by clause
-  for (auto& expr : groups) {
-    group_types.push_back(expr->GetReturnType());
-  }
-  this->groups = std::move(groups);
-}
-
-void GroupedAggregateData::SetGroupingFunctions(
-  std::span<std::vector<ProjectionIndex>> functions) {
-  grouping_functions.reserve(functions.size());
-  for (auto& function : functions) {
-    grouping_functions.push_back(std::move(function));
-  }
 }
 
 }  // namespace duckdb

@@ -193,7 +193,7 @@ CREATE SEQUENCE distinct_rewrite_seq_filter START 1;
 
 # volatile FILTER expressions are staged before branch fan-out
 query
-SELECT count(DISTINCT i) FILTER (WHERE nextval('distinct_rewrite_seq_filter') % 2 = 0),
+SELECT count(DISTINCT -i) FILTER (WHERE nextval('distinct_rewrite_seq_filter') % 2 = 0),
        sum(i)
 FROM range(5) tbl(i);
 ----

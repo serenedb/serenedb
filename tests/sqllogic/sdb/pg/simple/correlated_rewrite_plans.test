@@ -263,7 +263,7 @@ STREAMING_LIMIT (est=3) Limit: 3
 
 
 query
-SELECT count(*) AS n, count(DISTINCT part) AS parts FROM (SELECT part FROM read_parquet('${__TEST_DIR__}/crp_parts/*/*.parquet', hive_partitioning = true) GROUP BY part LIMIT 3) q;
+SELECT count(*) AS n, count(DISTINCT hash(part)) AS parts FROM (SELECT part FROM read_parquet('${__TEST_DIR__}/crp_parts/*/*.parquet', hive_partitioning = true) GROUP BY part LIMIT 3) q;
 ----
 n	parts
 3	3

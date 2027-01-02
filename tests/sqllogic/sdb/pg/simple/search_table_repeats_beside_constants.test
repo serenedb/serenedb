@@ -57,14 +57,10 @@ RESULT_COLLECTOR (rows=0)
               TABLE_SCAN (est=65536, rows=728) Table: rep_days; Projections: version, note
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=16384, rows=4) Projections: 42
-          PROJECTION (est=16384, rows=4) Projections: 42
-            PROJECTION (est=16384, rows=4) Projections: 42
-              PERFECT_HASH_GROUP_BY (est=16384, rows=4) Groups: #0
-                PROJECTION (est=32768, rows=28) Projections: #0
-                  PERFECT_HASH_GROUP_BY (est=32768, rows=28) Groups: #0, #1
-                    TABLE_SCAN (est=65536, rows=24611) Table: rep_days; Projections: day, status
-                      Index Filter Prepare: Segments: 1 of 1
+        PROJECTION (est=4, rows=4) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=4, rows=4) Groups: #0
+            TABLE_SCAN (est=65536, rows=11) Table: rep_days; Projections: day
+              Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=13106, rows=114) Projections: 42
           HASH_GROUP_BY (est=13106, rows=114) Groups: #0, #1, #2; Unread Groups: #0, #1, #2

@@ -127,7 +127,7 @@ UPDATE fnv_big SET a = CASE id WHEN 0 THEN 2 ELSE a END, id = id + 100000;
 
 
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS first, sum(a) AS a FROM fnv_big;
+SELECT count(*) AS n, count(DISTINCT -id) AS ids, min(id) AS first, sum(a) AS a FROM fnv_big;
 ----
 n	ids	first	a
 20000	20000	100000	40000

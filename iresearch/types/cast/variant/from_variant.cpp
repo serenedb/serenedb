@@ -21,6 +21,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/variant/json_writer.hpp"
+#include "iresearch/types/cast/variant/text_writer.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
@@ -413,6 +414,17 @@ class FromVariantCast {
 
   void ConvertOthers(Vector& result, const VariantValues& source,
                      std::vector<uint32_t>& others, ValidityMask& converted) {
+    if (others.empty()) {
+      return;
+    }
+    if (result.GetType().id() == LogicalTypeId::VARCHAR) {
+      VariantTextWriter writer(client);
+      for (const auto i : others) {
+        writer.Add(i, VariantNode(GetNode(source, i)));
+      }
+      writer.Write(result);
+      return;
+    }
     std::vector<uint32_t> group;
     while (!others.empty()) {
       const auto first = GetNode(source, others.front());
@@ -655,12 +667,23 @@ static bool CastFromVARIANT(Vector& variant_vec, Vector& result, idx_t count,
   }
   // fallback to conversion
   D_ASSERT(variant_vec.GetType().id() == LogicalTypeId::VARIANT);
-  RecursiveUnifiedVectorFormat variant_format;
-  Vector::RecursiveToUnifiedFormat(variant_vec, variant_format);
   optional_ptr<ClientContext> client;
   if (parameters.cast_data) {
     client = downCast<ToVariantCastData>(*parameters.cast_data).client;
   }
+  if (variant_vec.GetVectorType() == VectorType::SHREDDED_VECTOR &&
+      result.GetType().id() == LogicalTypeId::VARCHAR &&
+      !result.GetType().IsJSONType()) {
+    const VariantIterator variants(variant_vec);
+    VariantTextWriter writer(client);
+    for (idx_t row = 0; row < count; row++) {
+      writer.Add(row, variants.Root(row));
+    }
+    writer.Write(result);
+    return true;
+  }
+  RecursiveUnifiedVectorFormat variant_format;
+  Vector::RecursiveToUnifiedFormat(variant_vec, variant_format);
   const bool success =
     FromVariantCast(variant_format, result.GetType(), client, parameters)
       .Run(result, count);

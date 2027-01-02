@@ -539,17 +539,18 @@ bool LateMaterialization::TryLateMaterialization(
     }
   }
   auto& get = downCast<LogicalGet>(child.get());
+  auto filters = get.GetFilterExpressions();
+  for (auto& filter : filters) {
+    VisitExpression(&filter);
+    filters_rows = true;
+  }
   column_binding_set_t required_columns;
   for (const auto& [binding, column] : column_references) {
     if (column.child_columns.empty() ||
-        !get.ReadsFieldsOf(get.GetColumnIndex(binding))) {
+        get.GetFieldReads(get.GetColumnIndex(binding)) <
+          FieldReads::UNLESS_WHOLE_IS_RETURNED) {
       required_columns.insert(binding);
     }
-  }
-  for (auto& filter_entry : get.table_filters) {
-    required_columns.insert(
-      ColumnBinding(get.table_index, filter_entry.GetIndex()));
-    filters_rows = true;
   }
   TableFunctionLookupInfo lookup_info;
   auto supports_lookup = SupportsLookup(get, lookup_info);

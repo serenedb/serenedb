@@ -119,24 +119,28 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 
 }  // namespace
 
-bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
-                                      const duckdb::LogicalIndex& col_idx) {
+duckdb::FieldReads IResearchFieldReads(const duckdb::FunctionData& bind_data_p,
+                                       const duckdb::LogicalIndex& col_idx) {
   const auto& bind = irs::utils::downCast<ScanBindData>(bind_data_p);
   const auto bind_col = col_idx.index;
   if (bind_col >= bind.columns.ids.size()) {
-    return false;
+    return duckdb::FieldReads::NEVER;
   }
-  const auto type_id = bind.columns.types[bind_col].id();
-  if (type_id != duckdb::LogicalTypeId::VARIANT &&
-      type_id != duckdb::LogicalTypeId::STRUCT) {
-    return false;
+  if (bind.relation.IsIndex()) {
+    const auto* info =
+      bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);
+    if (!info || !info->store_values) {
+      return duckdb::FieldReads::NEVER;
+    }
   }
-  if (!bind.relation.IsIndex()) {
-    return true;
+  switch (bind.columns.types[bind_col].id()) {
+    case duckdb::LogicalTypeId::VARIANT:
+      return duckdb::FieldReads::ALWAYS;
+    case duckdb::LogicalTypeId::STRUCT:
+      return duckdb::FieldReads::UNLESS_WHOLE_IS_RETURNED;
+    default:
+      return duckdb::FieldReads::NEVER;
   }
-  const auto* info =
-    bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);
-  return info && info->store_values;
 }
 
 duckdb::TableFilterPushdown IResearchSupportsPushdownFilter(

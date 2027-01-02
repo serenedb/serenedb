@@ -241,11 +241,31 @@ column_t LogicalGet::GetAnyColumn() const {
   return 0;
 }
 
-bool LogicalGet::ReadsFieldsOf(const ColumnIndex& column) const {
-  return !column.IsPushdownExtract() && function.supports_pushdown_extract &&
-         !function.statistics &&
-         function.supports_pushdown_extract(
-           *bind_data, LogicalIndex(column.GetPrimaryIndex()));
+FieldReads LogicalGet::GetFieldReads(const ColumnIndex& column) const {
+  return !column.IsPushdownExtract() && function.field_reads &&
+             !function.statistics
+           ? function.field_reads(*bind_data,
+                                  LogicalIndex(column.GetPrimaryIndex()))
+           : FieldReads::NEVER;
+}
+
+std::vector<std::unique_ptr<Expression>> LogicalGet::GetFilterExpressions()
+  const {
+  std::vector<std::unique_ptr<Expression>> filters;
+  for (const auto& entry : table_filters) {
+    const auto index = entry.GetIndex();
+    auto column = std::make_unique<BoundColumnRefExpression>(
+      GetColumnType(column_ids[index]), ColumnBinding(table_index, index));
+    auto filter = ExpressionFilter::GetExpressionFilter(
+                    entry.Filter(), "LogicalGet::GetFilterExpressions")
+                    .ToExpression(*column);
+    if (filter->IsScalar()) {
+      filters.push_back(std::move(column));
+    } else {
+      filters.push_back(std::move(filter));
+    }
+  }
+  return filters;
 }
 
 void LogicalGet::ResolveTypes() {

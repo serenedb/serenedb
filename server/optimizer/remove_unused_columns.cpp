@@ -1732,6 +1732,27 @@ class ExpressionReferences final : public BaseColumnPruner {
   using BaseColumnPruner::column_references;
 };
 
+//! Takes the references to fields out of a column that is also read as a whole
+static ReferencedColumn TakeFields(ReferencedColumn& column) {
+  ReferencedColumn fields;
+  fields.bindings = column.bindings;
+  fields.struct_extracts = std::move(column.struct_extracts);
+  std::vector<bool> is_whole(column.bindings.size(), true);
+  for (const auto& extract : fields.struct_extracts) {
+    is_whole[extract.bindings_idx] = false;
+    fields.child_columns.push_back(extract.extract_path);
+    fields.AddPath(extract.extract_path);
+  }
+  idx_t kept = 0;
+  for (idx_t i = 0; i < is_whole.size(); i++) {
+    if (is_whole[i]) {
+      column.bindings[kept++] = column.bindings[i];
+    }
+  }
+  column.bindings.erase(column.bindings.begin() + kept, column.bindings.end());
+  return fields;
+}
+
 void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   LogicalGet& get, std::unique_ptr<LogicalOperator>& op_ref) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
@@ -1772,17 +1793,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         {.column = std::move(above.mapped()), .reader = Reader::ABOVE});
     }
   }
-  std::vector<std::unique_ptr<Expression>> filters;
-  for (const auto& entry : get.table_filters) {
-    auto column = refer_to(entry.GetIndex());
-    auto filter = ExpressionFilter::GetExpressionFilter(
-                    entry.Filter(), "RemoveUnusedColumns::VisitGet")
-                    .ToExpression(*column);
-    if (filter->IsScalar()) {
-      filter = std::move(column);
-    }
-    filters.push_back(std::move(filter));
-  }
+  auto filters = get.GetFilterExpressions();
   LogicalFilter::SplitPredicates(filters);
   for (auto& filter : filters) {
     add_uses(filter, Reader::FILTER);
@@ -1817,16 +1828,40 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     const auto reads_whole = [](const Use& use) {
       return use.column.child_columns.empty();
     };
-    const bool reads_fields =
-      !absl::c_all_of(column_uses, reads_whole) && get.ReadsFieldsOf(column_id);
+    const auto field_reads =
+      absl::c_all_of(
+        column_uses,
+        [](const Use& use) { return use.column.struct_extracts.empty(); })
+        ? FieldReads::NEVER
+        : get.GetFieldReads(column_id);
     const bool is_output_whole = !column_uses.empty() &&
                                  column_uses.front().reader == Reader::ABOVE &&
                                  reads_whole(column_uses.front());
+    const bool reads_fields = [&] {
+      switch (field_reads) {
+        case FieldReads::NEVER:
+          return false;
+        case FieldReads::UNLESS_WHOLE_IS_READ:
+          return absl::c_none_of(column_uses, reads_whole);
+        case FieldReads::UNLESS_WHOLE_IS_RETURNED:
+          return !is_output_whole;
+        case FieldReads::ALWAYS:
+          return true;
+      }
+      std::unreachable();
+    }();
+    if (is_output_whole && field_reads == FieldReads::ALWAYS &&
+        !column_uses.front().column.struct_extracts.empty()) {
+      auto fields = TakeFields(column_uses.front().column);
+      column_uses.push_back(
+        {.column = std::move(fields), .reader = Reader::ABOVE});
+    }
     const auto by_field = std::stable_partition(
       column_uses.begin(), column_uses.end(), [&](const Use& use) {
         return !reads_fields || reads_whole(use) ||
                (is_output_whole && (use.reader == Reader::PRUNING ||
-                                    use.column.unique_paths.size() > 1));
+                                    (use.reader == Reader::FILTER &&
+                                     use.column.unique_paths.size() > 1)));
       });
 
     if (by_field != column_uses.begin()) {

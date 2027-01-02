@@ -273,8 +273,16 @@ using table_function_supports_pushdown_type_t =
   bool (*)(const FunctionData& bind_data, idx_t col_idx);
 using table_function_supports_pushdown_filter_t = TableFilterPushdown (*)(
   FunctionData& bind_data, idx_t col_idx, TableFilter& filter);
-using table_function_supports_pushdown_extract_t =
-  bool (*)(const FunctionData& bind_data, const LogicalIndex& col_idx);
+//! When a scan reads the fields of a column alone instead of taking them from
+//! the whole column
+enum class FieldReads : uint8_t {
+  NEVER,
+  UNLESS_WHOLE_IS_READ,
+  UNLESS_WHOLE_IS_RETURNED,
+  ALWAYS,
+};
+using table_function_field_reads_t =
+  FieldReads (*)(const FunctionData& bind_data, const LogicalIndex& col_idx);
 using table_function_progress_t =
   double (*)(ClientContext& context, const FunctionData* bind_data,
              const GlobalTableFunctionState* global_state);
@@ -373,8 +381,7 @@ class BaseTableFunction {
   table_function_get_multi_file_reader_t get_multi_file_reader = nullptr;
   table_function_supports_pushdown_type_t supports_pushdown_type = nullptr;
   table_function_supports_pushdown_filter_t supports_pushdown_filter = nullptr;
-  table_function_supports_pushdown_extract_t supports_pushdown_extract =
-    nullptr;
+  table_function_field_reads_t field_reads = nullptr;
   std::optional<FunctionStability> stability;
   table_function_get_partition_info_t get_partition_info = nullptr;
   table_function_get_partition_stats_t get_partition_stats = nullptr;

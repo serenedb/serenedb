@@ -20,6 +20,7 @@
 
 #include "server/execution/join/spatial_join.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <algorithm>
@@ -155,7 +156,9 @@ class SpatialJoinLocalSinkState final : public LocalSinkState {
     : keys{context, op.conditions.right},
       rows{BufferManager::GetBufferManager(context), op.layout,
            MemoryTag::EXTENSION},
-      collector{global.shapes->StartCollecting(BufferAllocator::Get(context))} {
+      collector{global.shapes->StartCollecting(BufferAllocator::Get(context))},
+      no_shape{Value::GEO("", op.layout->GetTypes()[0]),
+               count_t(STANDARD_VECTOR_SIZE)} {
     rows.InitializeAppend(append,
                           TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
     stored.InitializeEmpty(op.layout->GetTypes());
@@ -166,6 +169,7 @@ class SpatialJoinLocalSinkState final : public LocalSinkState {
   TupleDataAppendState append;
   std::unique_ptr<ShapeJoin::Collector> collector;
   DataChunk stored;
+  Vector no_shape;
   SelectionVector found{STANDARD_VECTOR_SIZE};
   std::array<data_ptr_t, STANDARD_VECTOR_SIZE> found_rows;
 };
@@ -549,6 +553,14 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan& physical_plan,
   cheap = filter_of(conditions.cheap);
   costly = filter_of(conditions.costly);
   counted = filter_of(conditions.counted);
+  keeps_shapes =
+    absl::c_contains(right_output, idx_t{0}) ||
+    absl::c_any_of(std::array{&cheap, &costly, &counted},
+                   [](const PairFilter* filter) {
+                     return absl::c_any_of(filter->columns, [](const auto& column) {
+                       return !column.of_left && column.column == 0;
+                     });
+                   });
 
   if (PropagatesBuildSide(join_type)) {
     stored.emplace_back(LogicalType::BOOLEAN);
@@ -594,7 +606,12 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext&, DataChunk& chunk,
   }
   size_t next = 0;
   auto& stored = state.stored;
-  stored.data[next++].Reference(state.keys.Shapes());
+  const bool with_shapes = keeps_shapes || !state.collector->KnowsShapes();
+  if (with_shapes) {
+    stored.data[next++].Reference(state.keys.Shapes());
+  } else {
+    stored.data[next++].Slice(state.no_shape, 0, chunk.size());
+  }
   for (const auto column : stored_columns) {
     stored.data[next++].Reference(chunk.data[column]);
   }
@@ -609,14 +626,14 @@ SinkResultType PhysicalSpatialJoin::Sink(ExecutionContext&, DataChunk& chunk,
       state.found.set_index(at, found[at]);
     }
     state.rows.Append(state.append, stored, state.found, found.size());
-    state.collector->Add(rows);
+    state.collector->Add(rows, with_shapes);
     return SinkResultType::NEED_MORE_INPUT;
   }
   state.rows.Append(state.append, stored);
   for (size_t at = 0; at != found.size(); ++at) {
     state.found_rows[at] = rows[found[at]];
   }
-  state.collector->Add(state.found_rows.data());
+  state.collector->Add(state.found_rows.data(), with_shapes);
   return SinkResultType::NEED_MORE_INPUT;
 }
 

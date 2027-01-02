@@ -87,7 +87,7 @@ class AreaGroups {
   const PlaneShape* _areas = nullptr;
   std::span<const AreaItem> _items;
   ScratchVector<FloatBox<2>> _boxes;
-  ScratchVector<BoxPlace<2>> _places;
+  ScratchVector<BoxPlace> _places;
   std::vector<AreaItem> _ordered;
   std::vector<std::unique_ptr<const Index>> _indexes;
   containers::DisjointSets _groups;

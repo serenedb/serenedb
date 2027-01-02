@@ -178,7 +178,7 @@ void PointClusters::FillCells(std::span<const Box> places, Parallel parallel) {
     ordering::ParallelRadixSort(
       std::span{_places},
       ordering::OneWord{[](const Place& place) { return place.key; }},
-      parallel);
+      duckdb::Allocator::DefaultAllocator(), parallel);
   } else {
     ordering::UnstableSort(
       std::span{_places}, [&](const Place& left, const Place& right) {

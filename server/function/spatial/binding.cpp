@@ -91,7 +91,11 @@ ScalarFunction MakeGeoFunction(GeometryAxes reads,
                                std::vector<GeoParameter> parameters,
                                LogicalType result, scalar_function_t execute,
                                const GeoTraits& traits) {
-  ScalarFunction function({}, std::move(result), execute, traits.bind);
+  constexpr bind_scalar_function_t kKeepsSystem = GeoTypes::PropagateCRS;
+  const auto bind = traits.pairs && traits.bind == kKeepsSystem
+                      ? PairData::Bind
+                      : traits.bind;
+  ScalarFunction function({}, std::move(result), execute, bind);
   AddParameters(function.GetSignature(), std::move(parameters));
   function.SetReadAxes(reads);
   function.SetErrorMode(traits.never_fails
@@ -229,10 +233,22 @@ std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input) {
   return BindSridOfInput(input, Geometry::SridOf);
 }
 
+std::unique_ptr<FunctionData> PairData::Bind(BindScalarFunctionInput& input) {
+  GeoTypes::PropagateCRS(input);
+  return std::make_unique<PairData>();
+}
+
 std::unique_ptr<FunctionData> GlobeData::Bind(BindScalarFunctionInput& input) {
   GeoTypes::PropagateCRS(input);
   return std::make_unique<GlobeData>(
     irs::geo::Globe{SpheroidOf(input.GetArguments()[0]->GetReturnType())});
+}
+
+SharedShapes* SharedShapesOf(const BoundFunctionExpression& pairs) {
+  const auto& data = pairs.BindInfo();
+  return data && pairs.Function().GetPairRule()
+           ? downCast<PairData>(*data).shapes.get()
+           : nullptr;
 }
 
 const irs::geo::Globe& GlobeData::Get(const ExpressionState& state) {

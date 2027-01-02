@@ -660,8 +660,8 @@ TEST(CellsTest, ShapesWithoutCells) {
   StoredCells on_globe{{}, Space::Globe};
   EXPECT_EQ(NumbersOf(on_globe, half_around.At(0)), marked(Mark::Anywhere));
   for (const auto search : {CellSearch::OnGlobe, CellSearch::OnMapOfGlobe}) {
-    EXPECT_FALSE(search(half_around.At(0), Extent::Shape, reach));
-    EXPECT_TRUE(search(half_around.At(0), Extent::Centroid, reach));
+    EXPECT_FALSE(search(half_around.At(0), Extent::Shape, reach, nullptr));
+    EXPECT_TRUE(search(half_around.At(0), Extent::Centroid, reach, nullptr));
   }
 }
 

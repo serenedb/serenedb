@@ -30,6 +30,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -44,6 +45,7 @@
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
+#include "server/function/spatial/shared_shapes.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
@@ -156,11 +158,23 @@ std::unique_ptr<FunctionData> BindSridOfInput(
 
 std::unique_ptr<FunctionData> BindSridOfInput(BindScalarFunctionInput& input);
 
-struct GlobeData final : FunctionData {
+struct PairData : FunctionData {
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<PairData>(*this);
+  }
+
+  bool Equals(const FunctionData&) const override { return true; }
+
+  static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
+
+  std::shared_ptr<SharedShapes> shapes = std::make_shared<SharedShapes>();
+};
+
+struct GlobeData final : PairData {
   explicit GlobeData(const irs::geo::Globe& globe) : globe{globe} {}
 
   std::unique_ptr<FunctionData> Copy() const final {
-    return std::make_unique<GlobeData>(globe);
+    return std::make_unique<GlobeData>(*this);
   }
 
   bool Equals(const FunctionData& other) const final {
@@ -174,14 +188,26 @@ struct GlobeData final : FunctionData {
   irs::geo::Globe globe;
 };
 
+SharedShapes* SharedShapesOf(const BoundFunctionExpression& pairs);
+
 template<typename Shape>
 class ShapeArgument {
+  static constexpr bool kCanShare =
+    requires(const Shape& shape) { shape.PrepareToShare(); };
+  using Prepared = std::conditional_t<kCanShare, const Shape, Shape>;
+
  public:
+  void KeepLiteral(SharedShapes* shapes) {
+    _is_literal = true;
+    _shapes = shapes;
+  }
+
   void Begin(const Vector& rows) {
     _constant = rows.GetVectorType() == VectorType::CONSTANT_VECTOR;
     _row.reset();
     _seen.reset();
-    if (!_constant || ConstantVector::IsNull(rows)) {
+    if (!_constant || ConstantVector::IsNull(rows) ||
+        (_is_literal && _changes != 0)) {
       return;
     }
     const auto blob = ConstantVector::GetData<string_t>(rows)->AsView();
@@ -210,7 +236,7 @@ class ShapeArgument {
   }
   uint64_t Changes() const noexcept { return _changes; }
 
-  Shape& Of(const irs::geo::GeometryRow& row) {
+  Shape& Own(const irs::geo::GeometryRow& row) {
     if (_constant ? _read : _row && row.IsSame(*_row)) {
       if constexpr (requires { _shape.PrepareToReuse(); }) {
         _shape.PrepareToReuse();
@@ -223,8 +249,25 @@ class ShapeArgument {
     return _shape;
   }
 
+  Prepared& Of(const irs::geo::GeometryRow& row) {
+    if constexpr (kCanShare) {
+      if (_constant && _shapes) {
+        if (!_read) {
+          _shared = _shapes->Get<Shape>(string_t{_blob});
+        }
+        if (_shared) {
+          _read = true;
+          return *_shared;
+        }
+      }
+    }
+    return Own(row);
+  }
+
  private:
   Shape _shape;
+  std::shared_ptr<const Shape> _shared;
+  SharedShapes* _shapes = nullptr;
   std::string _blob;
   std::optional<irs::geo::GeometryRow> _row;
   std::optional<irs::geo::GeometryRow> _seen;
@@ -232,13 +275,40 @@ class ShapeArgument {
   uint64_t _changes = 0;
   bool _constant = false;
   bool _read = false;
+  bool _is_literal = false;
 };
 
 template<typename State>
-std::unique_ptr<FunctionLocalState> InitGeoState(ExpressionState&,
-                                                 const BoundFunctionExpression&,
-                                                 FunctionData*) {
-  return std::make_unique<State>();
+std::unique_ptr<State> MakePairState(const BoundFunctionExpression& expr,
+                                     SharedShapes* shapes) {
+  auto state = std::make_unique<State>();
+  const auto is_literal = [&](size_t side) {
+    return expr.GetChildren()[side]->GetExpressionClass() ==
+           ExpressionClass::BOUND_CONSTANT;
+  };
+  if (is_literal(0)) {
+    state->left.KeepLiteral(shapes);
+  }
+  if (is_literal(1)) {
+    state->right.KeepLiteral(shapes);
+  }
+  return state;
+}
+
+template<typename State>
+std::unique_ptr<FunctionLocalState> InitGeoState(
+  ExpressionState&, const BoundFunctionExpression& expr, FunctionData*) {
+  if constexpr (requires(State& state) { state.left.Changes(); }) {
+    return MakePairState<State>(expr, nullptr);
+  } else {
+    return std::make_unique<State>();
+  }
+}
+
+template<typename State>
+std::unique_ptr<FunctionLocalState> InitPairState(
+  ExpressionState&, const BoundFunctionExpression& expr, FunctionData* data) {
+  return MakePairState<State>(expr, downCast<PairData>(*data).shapes.get());
 }
 
 template<typename State>

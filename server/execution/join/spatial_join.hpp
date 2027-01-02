@@ -90,6 +90,7 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
   std::vector<idx_t> left_output;
   std::vector<idx_t> right_output;
   idx_t found_offset = 0;
+  bool keeps_shapes = false;
 
  protected:
   OperatorResultType ExecuteInternal(ExecutionContext& context,

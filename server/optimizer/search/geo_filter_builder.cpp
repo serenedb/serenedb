@@ -39,6 +39,7 @@
 #include "server/execution/index_scan/geo_check.hpp"
 #include "server/execution/index_scan/nearest.hpp"
 #include "server/function/search/ts_common.hpp"
+#include "server/function/spatial/binding.hpp"
 #include "server/optimizer/read_axes.hpp"
 #include "server/optimizer/shape_condition.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -140,6 +141,8 @@ double NumberOf(const FilterContext& ctx, const Expression& expr) {
 
 struct Question {
   duckdb::Value shape;
+  duckdb::SharedShapes* shapes = nullptr;
+  bool is_related = false;
   Extent extent = Extent::Shape;
   double farthest = 0;
   std::optional<Globe> globe;
@@ -152,6 +155,8 @@ Question QuestionOf(const FilterContext& ctx, const ShapeCondition& condition,
   const auto& extent = condition.rule.extent;
   return {
     .shape = ConstantOf(ctx, asked).value_or(duckdb::Value{}),
+    .shapes = duckdb::SharedShapesOf(*condition.call),
+    .is_related = condition.rule.relation || condition.rule.pattern != 0,
     .extent = column_is_first ? extent : irs::geo::Mirrored(extent),
     .farthest = condition.farthest      ? NumberOf(ctx, *condition.farthest)
                 : condition.IsOnGlobe() ? Globe::kTouching
@@ -167,16 +172,34 @@ CellSearch::ptr CellsNear(const ShapeColumn& column, const Question& question) {
       !question.globe) {
     return nullptr;
   }
-  const auto& blob = duckdb::StringValue::Get(question.shape);
-  const GeometryRow row{duckdb::string_t{blob}};
+  const duckdb::string_t blob{duckdb::StringValue::Get(question.shape)};
+  const GeometryRow row{blob};
+  auto* const shapes =
+    question.extent == Extent::Shape ? question.shapes : nullptr;
   if (question.shape.type().id() == LogicalTypeId::GEOMETRY) {
-    return CellSearch::OnPlane(row, question.extent, question.farthest);
+    const auto prepared = [&] -> std::shared_ptr<const irs::geo::PlaneShape> {
+      if (!shapes) {
+        return nullptr;
+      }
+      if (!question.is_related) {
+        return shapes->Get<irs::geo::PlaneShape>(blob);
+      }
+      const auto related = shapes->Get<irs::geo::RelateShape>(blob);
+      return related ? std::shared_ptr<const irs::geo::PlaneShape>{related,
+                                                                   &related
+                                                                      ->Shape()}
+                     : nullptr;
+    }();
+    return CellSearch::OnPlane(row, question.extent, question.farthest,
+                               prepared);
   }
   const SearchReach reach{*question.globe, question.farthest,
                           *question.use_spheroid};
+  const auto prepared =
+    shapes ? shapes->Get<irs::geo::GlobeShape>(blob) : nullptr;
   return column.IsOnPlane()
-           ? CellSearch::OnMapOfGlobe(row, question.extent, reach)
-           : CellSearch::OnGlobe(row, question.extent, reach);
+           ? CellSearch::OnMapOfGlobe(row, question.extent, reach, prepared)
+           : CellSearch::OnGlobe(row, question.extent, reach, prepared);
 }
 
 std::unique_ptr<Expression> WantedRows(const Expression& expr,

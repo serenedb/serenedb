@@ -78,12 +78,15 @@ void AreaGroups::OrderAlongCurve(const double* xs, const double* ys,
   ForEachRange(parallel, count, kItemsPerTask, [&](size_t begin, size_t end) {
     for (auto at = begin; at != end; ++at) {
       _boxes[at] = RoundedOut(items[at].box);
-      _places[at].box = &_boxes[at];
+      _places[at].block = 0;
+      _places[at].at = static_cast<uint32_t>(at);
     }
   });
-  OrderByPlace(std::span{_places}, parallel);
-  const auto item_of = [&](const BoxPlace<2>& place) -> const AreaItem& {
-    return items[place.box - _boxes.data()];
+  const std::array<const FloatBox<2>*, 1> boxes{_boxes.data()};
+  OrderByPlace(std::span{_places}, BoxBlocks<2>{boxes},
+               duckdb::Allocator::DefaultAllocator(), parallel);
+  const auto item_of = [&](const BoxPlace& place) -> const AreaItem& {
+    return items[place.at];
   };
   for (size_t first = 0; first != count;) {
     auto end = first + 1;
@@ -93,7 +96,7 @@ void AreaGroups::OrderAlongCurve(const double* xs, const double* ys,
     if (end - first > 1) {
       ordering::UnstableSort(
         std::span{_places}.subspan(first, end - first),
-        [&](const BoxPlace<2>& left, const BoxPlace<2>& right) {
+        [&](const BoxPlace& left, const BoxPlace& right) {
           return ComesBefore(xs, ys, item_of(left), item_of(right));
         });
     }

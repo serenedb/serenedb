@@ -60,6 +60,12 @@ size_t TasksFor(size_t places) noexcept {
   return (places - 1) / kPlacesPerTask + 1;
 }
 
+template<size_t Axes>
+const FloatBox<Axes>& BoxAt(BoxBlocks<Axes> boxes,
+                            const BoxPlace& place) noexcept {
+  return boxes[place.block][place.at];
+}
+
 template<typename T, typename OnPart>
 void ForEachPart(std::span<T> places, Parallel parallel, OnPart&& on_part) {
   ForEachRange(
@@ -72,12 +78,13 @@ class PlaneCurve {
  public:
   static constexpr bool kFitsPlaces = true;
 
-  PlaneCurve(std::span<const BoxPlace<2>> places, Parallel parallel) {
+  PlaneCurve(std::span<const BoxPlace> places, BoxBlocks<2> boxes,
+             Parallel parallel) {
     std::vector<Box> parts(TasksFor(places.size()), Box::Nothing());
     ForEachPart(places, parallel, [&](size_t task, auto part) {
       auto bounds = Box::Nothing();
       for (const auto& place : part) {
-        if (const auto center = CenterOf(*place.box)) {
+        if (const auto center = CenterOf(BoxAt(boxes, place))) {
           bounds.Add(Point{(*center)[0], (*center)[1]});
         }
       }
@@ -115,7 +122,7 @@ class GlobeCurve {
  public:
   static constexpr bool kFitsPlaces = false;
 
-  GlobeCurve(std::span<const BoxPlace<3>>, Parallel) {}
+  GlobeCurve(std::span<const BoxPlace>, BoxBlocks<3>, Parallel) {}
 
   static uint64_t CodeOf(const FloatBox<3>& box) noexcept {
     const auto center = CenterOf(box);
@@ -129,17 +136,17 @@ class GlobeCurve {
 };
 
 template<typename Curve, size_t Axes>
-void Order(std::span<BoxPlace<Axes>> places, Parallel parallel) {
-  using Place = BoxPlace<Axes>;
-  const Curve curve{places, parallel};
+void Order(std::span<BoxPlace> places, BoxBlocks<Axes> boxes,
+           duckdb::Allocator& allocator, Parallel parallel) {
+  const Curve curve{places, boxes, parallel};
   ForEachPart(places, parallel, [&](size_t, auto part) {
     for (auto& place : part) {
-      place.code = curve.CodeOf(*place.box);
+      place.code = curve.CodeOf(BoxAt(boxes, place));
     }
   });
   ordering::ParallelRadixSort(
-    places, ordering::OneWord{[](const Place& place) { return place.code; }},
-    parallel);
+    places, ordering::OneWord{[](const BoxPlace& place) { return place.code; }},
+    allocator, parallel);
   if constexpr (!Curve::kFitsPlaces) {
     return;
   }
@@ -153,28 +160,30 @@ void Order(std::span<BoxPlace<Axes>> places, Parallel parallel) {
     }
     const auto begin = absl::c_lower_bound(
       rest, code,
-      [](const Place& place, uint64_t of) { return place.code < of; });
+      [](const BoxPlace& place, uint64_t of) { return place.code < of; });
     const auto end = absl::c_upper_bound(
       rest, code,
-      [](uint64_t of, const Place& place) { return of < place.code; });
+      [](uint64_t of, const BoxPlace& place) { return of < place.code; });
     const std::span crowd{begin, end};
     if (crowd.size() == places.size()) {
       return;
     }
     rest = {end, rest.end()};
     at = 0;
-    Order<Curve>(crowd, parallel);
+    Order<Curve>(crowd, boxes, allocator, parallel);
   }
 }
 
 }  // namespace
 
-void OrderByPlace(std::span<BoxPlace<2>> places, Parallel parallel) {
-  Order<PlaneCurve>(places, parallel);
+void OrderByPlace(std::span<BoxPlace> places, BoxBlocks<2> boxes,
+                  duckdb::Allocator& allocator, Parallel parallel) {
+  Order<PlaneCurve>(places, boxes, allocator, parallel);
 }
 
-void OrderByPlace(std::span<BoxPlace<3>> places, Parallel parallel) {
-  Order<GlobeCurve>(places, parallel);
+void OrderByPlace(std::span<BoxPlace> places, BoxBlocks<3> boxes,
+                  duckdb::Allocator& allocator, Parallel parallel) {
+  Order<GlobeCurve>(places, boxes, allocator, parallel);
 }
 
 }  // namespace irs::geo

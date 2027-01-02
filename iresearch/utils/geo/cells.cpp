@@ -368,7 +368,7 @@ std::vector<S2CellId> CellsAround(const Boxes& bounds) {
 class PlaneSearch final : public CellSearch {
  public:
   PlaneSearch(const Asked& asked, const Box& bounds,
-              std::unique_ptr<const PlaneShape> shape, double distance)
+              std::shared_ptr<const PlaneShape> shape, double distance)
     : CellSearch{asked, {Mark::Anywhere}},
       _bounds{bounds},
       _shape{std::move(shape)},
@@ -387,7 +387,7 @@ class PlaneSearch final : public CellSearch {
 
  private:
   Boxes _bounds;
-  std::unique_ptr<const PlaneShape> _shape;
+  std::shared_ptr<const PlaneShape> _shape;
   double _distance;
 };
 
@@ -462,13 +462,17 @@ struct GlobePlace {
     return std::make_unique<S2ShapeIndexBufferedRegion>(&shape->Index(), reach);
   }
 
-  std::unique_ptr<const GlobeShape> shape;
+  std::shared_ptr<const GlobeShape> shape;
   std::optional<S2Point> point;
 };
 
-GlobePlace PlaceOf(const GeometryRow& row, Extent extent) {
-  auto shape = std::make_unique<GlobeShape>();
-  shape->Read(row);
+GlobePlace PlaceOf(const GeometryRow& row, Extent extent,
+                   std::shared_ptr<const GlobeShape> shape) {
+  if (!shape) {
+    auto own = std::make_shared<GlobeShape>();
+    own->Read(row);
+    shape = std::move(own);
+  }
   std::optional<S2Point> point;
   if (extent == Extent::Centroid) {
     point = PointAt(*CentroidOnGlobe(*shape));
@@ -1525,8 +1529,9 @@ CellSearch::ptr CellSearch::Begin(std::unique_ptr<CellSearch> search,
   return search;
 }
 
-CellSearch::ptr CellSearch::OnPlane(const GeometryRow& row, Extent extent,
-                                    double distance) {
+CellSearch::ptr CellSearch::OnPlane(
+  const GeometryRow& row, Extent extent, double distance,
+  std::shared_ptr<const PlaneShape> prepared) {
   const auto box = BoxToFind(RangesOf<2>(row));
   if (!box) {
     return nullptr;
@@ -1542,9 +1547,9 @@ CellSearch::ptr CellSearch::OnPlane(const GeometryRow& row, Extent extent,
     return Begin(std::move(search), cells);
   }
   auto reached = Reaching(*box, extent);
-  std::unique_ptr<PlaneShape> shape;
-  if (extent == Extent::Shape) {
-    shape = std::make_unique<PlaneShape>(row);
+  auto shape = extent == Extent::Shape ? std::move(prepared) : nullptr;
+  if (extent == Extent::Shape && !shape) {
+    shape = std::make_shared<const PlaneShape>(row);
     shape->PrepareToShare();
   } else if (extent == Extent::Vertex) {
     const auto vertex = PlaneShape{row}.At(0);
@@ -1556,13 +1561,14 @@ CellSearch::ptr CellSearch::OnPlane(const GeometryRow& row, Extent extent,
   return Begin(std::move(search), cells);
 }
 
-CellSearch::ptr CellSearch::OnMapOfGlobe(const GeometryRow& row, Extent extent,
-                                         const SearchReach& wanted) {
+CellSearch::ptr CellSearch::OnMapOfGlobe(
+  const GeometryRow& row, Extent extent, const SearchReach& wanted,
+  std::shared_ptr<const GlobeShape> prepared) {
   const auto box = BoxToFind(RangesOf<2>(row));
   if (!box) {
     return nullptr;
   }
-  auto place = PlaceOf(row, extent);
+  auto place = PlaceOf(row, extent, std::move(prepared));
   if (place.IsEverywhere()) {
     return nullptr;
   }
@@ -1600,13 +1606,14 @@ CellSearch::ptr CellSearch::OnMapOfGlobe(const GeometryRow& row, Extent extent,
   return Begin(std::move(search), cells);
 }
 
-CellSearch::ptr CellSearch::OnGlobe(const GeometryRow& row, Extent extent,
-                                    const SearchReach& wanted) {
+CellSearch::ptr CellSearch::OnGlobe(
+  const GeometryRow& row, Extent extent, const SearchReach& wanted,
+  std::shared_ptr<const GlobeShape> prepared) {
   const auto box = BoxToFind(RangesOf<2>(row));
   if (!box) {
     return nullptr;
   }
-  auto place = PlaceOf(row, extent);
+  auto place = PlaceOf(row, extent, std::move(prepared));
   if (place.IsEverywhere()) {
     return nullptr;
   }

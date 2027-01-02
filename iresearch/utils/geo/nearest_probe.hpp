@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -31,13 +32,12 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/utils/geo/box_order.hpp"
 #include "iresearch/utils/geo/globe_distance.hpp"
-#include "iresearch/utils/geo/hilbert.hpp"
 #include "iresearch/utils/geo/join_entries.hpp"
 #include "iresearch/utils/geo/nearest_walk.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/shape_join.hpp"
-#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo::join {
 
@@ -90,17 +90,18 @@ class NearestProbe final : public ShapeJoin::Probe,
     _given = 0;
     _pairs.clear();
     _round.clear();
+    _order.clear();
     for (const auto row : _boxes.Rows()) {
-      const auto& box = _boxes.Boxes()[row];
-      _round.push_back(
-        {.row = row,
-         .code = HilbertCode(HilbertCell(box.low[0]), HilbertCell(box.low[1])),
-         .entries = _wanted});
+      _order.push_back({.code = 0, .block = 0, .at = row});
     }
-    ordering::UnstableSort(std::span{_round},
-                           [](const Asked& left, const Asked& right) {
-                             return left.code < right.code;
-                           });
+    if (!_order.empty()) {
+      const std::array boxes{_boxes.Boxes()};
+      OrderByPlace(std::span{_order}, BoxBlocks<Space::kAxes>{boxes},
+                   duckdb::Allocator::DefaultAllocator(), Serial);
+    }
+    for (const auto& place : _order) {
+      _round.push_back({.row = place.at, .entries = _wanted});
+    }
     _at = 0;
     _last = {};
     return probed;
@@ -132,7 +133,6 @@ class NearestProbe final : public ShapeJoin::Probe,
 
   struct Asked {
     uint32_t row;
-    uint32_t code;
     size_t entries;
     double above = -1;
     uint32_t passed = 0;
@@ -200,7 +200,7 @@ class NearestProbe final : public ShapeJoin::Probe,
 
   double GapTo(const Asked& asked, uint32_t entry, double limit) {
     if (_places && _entries.are_points) {
-      return Ruler::Gap(_places[asked.row], _entries.places.Data()[entry]);
+      return Ruler::Gap(_places[asked.row], _entries.Places()[entry]);
     }
     return _ruler.Gap(this->ShapeOfRow(*_probed, asked.row),
                       this->ShapeOfEntry(entry), limit);
@@ -278,6 +278,7 @@ class NearestProbe final : public ShapeJoin::Probe,
   std::optional<ShapeJoin::Probed> _probed;
   ShapeBoxes<Space> _boxes;
   const Place* _places = nullptr;
+  std::vector<BoxPlace> _order;
   std::vector<Asked> _round;
   size_t _at = 0;
   std::vector<uint32_t> _confirmed;

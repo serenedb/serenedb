@@ -262,11 +262,14 @@ class CellSearch {
   using ptr = std::shared_ptr<const CellSearch>;
   using Mark = StoredCells::Mark;
 
-  static ptr OnPlane(const GeometryRow& shape, Extent extent, double distance);
+  static ptr OnPlane(const GeometryRow& shape, Extent extent, double distance,
+                     std::shared_ptr<const PlaneShape> prepared = nullptr);
   static ptr OnGlobe(const GeometryRow& shape, Extent extent,
-                     const SearchReach& reach);
+                     const SearchReach& reach,
+                     std::shared_ptr<const GlobeShape> prepared = nullptr);
   static ptr OnMapOfGlobe(const GeometryRow& shape, Extent extent,
-                          const SearchReach& reach);
+                          const SearchReach& reach,
+                          std::shared_ptr<const GlobeShape> prepared = nullptr);
 
   virtual ~CellSearch() = default;
 

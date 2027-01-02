@@ -11,14 +11,27 @@
 
 #include "server/planner/expression/constant.hpp"
 
-#include "iresearch/vector/operations/operations.hpp"
+#include <memory>
+#include <optional>
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/execution/expression/executor.hpp"
 
 namespace duckdb {
+namespace {
+
+struct ConstantState final : ExpressionState {
+  using ExpressionState::ExpressionState;
+
+  std::optional<Vector> value;
+};
+
+}  // namespace
 
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundConstantExpression& expr, ExpressionExecutorState& root) {
-  auto result = std::make_unique<ExpressionState>(expr, root);
+  auto result = std::make_unique<ConstantState>(expr, root);
   result->Finalize();
   return result;
 }
@@ -28,7 +41,11 @@ void ExpressionExecutor::Execute(const BoundConstantExpression& expr,
                                  const SelectionVector* sel, idx_t count,
                                  Vector& result) {
   D_ASSERT(expr.GetValue().type() == expr.GetReturnType());
-  result.Reference(expr.GetValue(), count_t(count));
+  auto& value = downCast<ConstantState>(*state).value;
+  if (!value) {
+    value.emplace(expr.GetValue(), count_t(count));
+  }
+  result.Slice(*value, 0, count);
 }
 
 }  // namespace duckdb

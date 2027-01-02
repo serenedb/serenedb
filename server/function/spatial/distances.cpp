@@ -508,7 +508,8 @@ ScalarFunction OfPlane(LogicalType result, scalar_function_t execute,
                        const PairRule* pairs, bool never_fails = false) {
   return MakeGeoFunction(kPlaneAxes, {Geom("geom1"), Geom("geom2")},
                          std::move(result), execute,
-                         {.state = InitGeoState<PlaneState>,
+                         {.bind = PairData::Bind,
+                          .state = InitPairState<PlaneState>,
                           .pairs = pairs,
                           .never_fails = never_fails});
 }
@@ -521,7 +522,7 @@ ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
   return MakeGeoFunction(kPlaneAxes, std::move(parameters), std::move(result),
                          execute,
                          {.bind = GlobeData::Bind,
-                          .state = InitGeoState<GlobeState>,
+                          .state = InitPairState<GlobeState>,
                           .pairs = pairs,
                           .never_fails = never_fails});
 }
@@ -534,7 +535,7 @@ std::unique_ptr<FunctionData> BindPlaneWithin(BindScalarFunctionInput& input) {
       input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
     }
   }
-  return GeoTypes::PropagateCRS(input);
+  return PairData::Bind(input);
 }
 
 template<Ends E>
@@ -629,7 +630,7 @@ ScalarFunctionSet StDwithinFun::GetFunctions() {
                     {Geom("geom1"), Geom("geom2"), Number("tolerance")},
                     LogicalType::BOOLEAN, PlaneWithin,
                     {.bind = BindPlaneWithin,
-                     .state = InitGeoState<PlaneState>,
+                     .state = InitPairState<PlaneState>,
                      .pairs = &kWithin}),
     OfGlobe(LogicalType::BOOLEAN, GlobeWithin,
             {Number("tolerance"), UseSpheroid()}, &kWithinOnGlobe,

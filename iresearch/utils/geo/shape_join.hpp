@@ -64,7 +64,8 @@ class ShapeJoin {
     virtual std::span<const uint32_t> Read(const duckdb::Vector& shapes,
                                            duckdb::idx_t count,
                                            const double* distances) = 0;
-    virtual void Add(const Row* rows_read) = 0;
+    virtual bool KnowsShapes() const noexcept = 0;
+    virtual void Add(const Row* rows_read, bool with_shapes) = 0;
   };
 
   struct Probed {

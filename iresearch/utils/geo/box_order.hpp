@@ -25,17 +25,23 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/geo/float_box.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 namespace irs::geo {
 
-template<size_t Axes>
 struct BoxPlace {
   uint64_t code;
-  const FloatBox<Axes>* box;
+  uint32_t block;
+  uint32_t at;
 };
 
-void OrderByPlace(std::span<BoxPlace<2>> places, Parallel parallel);
+template<size_t Axes>
+using BoxBlocks = std::span<const FloatBox<Axes>* const>;
 
-void OrderByPlace(std::span<BoxPlace<3>> places, Parallel parallel);
+void OrderByPlace(std::span<BoxPlace> places, BoxBlocks<2> boxes,
+                  duckdb::Allocator& allocator, Parallel parallel);
+
+void OrderByPlace(std::span<BoxPlace> places, BoxBlocks<3> boxes,
+                  duckdb::Allocator& allocator, Parallel parallel);
 
 }  // namespace irs::geo

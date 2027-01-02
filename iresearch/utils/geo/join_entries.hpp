@@ -32,6 +32,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/geo/box_rows.hpp"
@@ -42,6 +43,7 @@
 #include "iresearch/utils/geo/shape_join.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::geo::join {
 
@@ -68,8 +70,6 @@ class OnPlane {
     constexpr double kRounding = 1 + 1e-12;
     return gap * kRounding;
   }
-
-  static const Place& PlaceOf(const Point& point) noexcept { return point; }
 
   static FloatBox<2> BoxOf(const Place& place) noexcept {
     return Rounded({place.x, place.x, std::isnan(place.x)},
@@ -115,8 +115,6 @@ class OnGlobe {
   double Widened(double gap) const {
     return _globe.WidestGap(gap, _use_spheroid);
   }
-
-  static Place PlaceOf(const Point& degrees) { return PointAt(degrees); }
 
   static FloatBox<3> BoxOf(const Place& place) noexcept {
     return BoxInSpace(place);
@@ -168,24 +166,22 @@ class ShapeBoxes {
       _boxes[row] = grows_by > 0 ? box.Grown(grows_by) : box;
       _rows[_count++] = static_cast<uint32_t>(row);
     };
-    const auto& points = probed.points;
-    _has_places = points.IsReadable();
-    for (duckdb::idx_t row = 0; _has_places && row != count; ++row) {
-      if (!points.IsValid(row)) {
+    _has_points = probed.points.IsReadable();
+    if (_has_points) {
+      ReadPoints(probed.points, count);
+    }
+    for (duckdb::idx_t row = 0; _has_points && row != count; ++row) {
+      if (!probed.points.IsValid(row)) {
         if (kept.nulls) {
           add(row, Box::Nowhere());
         }
-        continue;
-      }
-      const auto point = points.At(row);
-      if (!PointColumn::IsEmpty(point)) {
-        _places[row] = space.PlaceOf(point);
-        add(row, space.BoxOf(_places[row]));
+      } else if (!PointColumn::IsEmpty(_points[row])) {
+        add(row, space.BoxOf(Places()[row]));
       } else if (keeps_empty) {
         add(row, box_of_empty);
       }
     }
-    for (duckdb::idx_t row = 0; !_has_places && row != count; ++row) {
+    for (duckdb::idx_t row = 0; !_has_points && row != count; ++row) {
       if (!probed.shapes.IsValid(row)) {
         if (kept.nulls) {
           add(row, Box::Nowhere());
@@ -204,16 +200,65 @@ class ShapeBoxes {
     return std::span{_rows}.first(_count);
   }
   const Box* Boxes() const noexcept { return _boxes.data(); }
+  const Point* Points() const noexcept {
+    return _has_points ? _points.data() : nullptr;
+  }
   const Place* Places() const noexcept {
-    return _has_places ? _places.data() : nullptr;
+    if constexpr (kHasOwnPlaces) {
+      return _has_points ? _places.data() : nullptr;
+    } else {
+      return Points();
+    }
   }
 
  private:
+  static constexpr bool kHasOwnPlaces = !std::is_same_v<Place, Point>;
+
+  void ReadPoints(const PointColumn& points, duckdb::idx_t count) {
+    if constexpr (!kHasOwnPlaces) {
+      for (duckdb::idx_t row = 0; row != count; ++row) {
+        if (points.IsValid(row)) {
+          _points[row] = points.At(row);
+        }
+      }
+    } else {
+      constexpr size_t kAtOnce = 64;
+      std::array<Point, kAtOnce> degrees;
+      std::array<Place, kAtOnce> places;
+      std::array<uint32_t, kAtOnce> rows;
+      size_t found = 0;
+      const auto locate = [&] {
+        PointsAt(std::span{degrees}.first(found), places.data());
+        for (size_t at = 0; at != found; ++at) {
+          _places[rows[at]] = places[at];
+        }
+        found = 0;
+      };
+      for (duckdb::idx_t row = 0; row != count; ++row) {
+        if (!points.IsValid(row)) {
+          continue;
+        }
+        _points[row] = points.At(row);
+        if (!PointColumn::IsEmpty(_points[row])) {
+          degrees[found] = _points[row];
+          rows[found++] = static_cast<uint32_t>(row);
+          if (found == kAtOnce) {
+            locate();
+          }
+        }
+      }
+      locate();
+    }
+  }
+
   std::array<Box, STANDARD_VECTOR_SIZE> _boxes;
-  std::array<Place, STANDARD_VECTOR_SIZE> _places;
+  std::array<Point, STANDARD_VECTOR_SIZE> _points;
+  [[no_unique_address]] utils::Need<kHasOwnPlaces,
+                                    std::array<Place, STANDARD_VECTOR_SIZE>>
+    _places;
   std::array<uint32_t, STANDARD_VECTOR_SIZE> _rows;
   size_t _count = 0;
-  bool _has_places = false;
+  bool _has_points = false;
 };
 
 template<typename T>
@@ -233,11 +278,21 @@ class Column {
 };
 
 template<typename Space>
-struct Entry {
-  FloatBox<Space::kAxes> box;
-  ShapeJoin::Row row;
-  double distance;
-  typename Space::Place place;
+struct EntryBlock {
+  EntryBlock(duckdb::Allocator& allocator, size_t capacity, bool has_distances)
+    : boxes{allocator, capacity},
+      rows{allocator, capacity},
+      distances{has_distances ? Column<double>{allocator, capacity}
+                              : Column<double>{}},
+      capacity{capacity} {}
+
+  Column<FloatBox<Space::kAxes>> boxes;
+  Column<ShapeJoin::Row> rows;
+  Column<double> distances;
+  Column<Point> points;
+  Column<typename Space::Place> places;
+  size_t size = 0;
+  size_t capacity;
 };
 
 template<typename Shape>
@@ -245,10 +300,13 @@ class PreparedShapes {
  public:
   static constexpr size_t kLeastBytes = 1024;
 
-  PreparedShapes(uint32_t entries, duckdb::SharedBudget& budget)
-    : _shapes{std::make_unique<std::atomic<const Shape*>[]>(entries)},
-      _uses{std::make_unique<std::atomic<uint8_t>[]>(entries)},
-      _budget{budget} {}
+  PreparedShapes(uint32_t entries, duckdb::Allocator& allocator)
+    : _shapes{allocator, entries},
+      _uses{allocator, entries},
+      _budget{*allocator.Budget()} {
+    std::uninitialized_value_construct_n(_shapes.Data(), entries);
+    std::uninitialized_value_construct_n(_uses.Data(), entries);
+  }
 
   PreparedShapes(const PreparedShapes&) = delete;
   PreparedShapes& operator=(const PreparedShapes&) = delete;
@@ -256,21 +314,25 @@ class PreparedShapes {
   ~PreparedShapes() { _budget.Free(_charged.load(std::memory_order_relaxed)); }
 
   const Shape* Peek(uint32_t entry) const noexcept {
-    return _shapes[entry].load(std::memory_order_acquire);
+    return _shapes.Data()[entry].load(std::memory_order_acquire);
   }
 
   const Shape* Find(uint32_t entry, const string_t& blob, uint8_t few_uses) {
-    auto& uses = _uses[entry];
-    if (const auto used = uses.load(std::memory_order_relaxed);
-        used < few_uses) {
+    auto& uses = _uses.Data()[entry];
+    const auto used = uses.load(std::memory_order_relaxed);
+    if (used < few_uses) {
       uses.store(static_cast<uint8_t>(used + 1), std::memory_order_relaxed);
       return nullptr;
     }
-    return _is_full.load(std::memory_order_relaxed) ? nullptr
-                                                    : Prepare(entry, blob);
+    return used == kTooLarge || _is_full.load(std::memory_order_relaxed)
+             ? nullptr
+             : Prepare(entry, blob);
   }
 
  private:
+  static constexpr size_t kBytesPerByte = 6;
+  static constexpr uint8_t kTooLarge = std::numeric_limits<uint8_t>::max();
+
   struct alignas(ABSL_CACHELINE_SIZE) Stripe {
     absl::Mutex mutex;
     std::vector<std::unique_ptr<const Shape>> shapes ABSL_GUARDED_BY(mutex);
@@ -279,12 +341,15 @@ class PreparedShapes {
   const Shape* Prepare(uint32_t entry, const string_t& blob) {
     auto& stripe = _stripes[entry % _stripes.size()];
     absl::MutexLock preparing{stripe.mutex};
-    auto& slot = _shapes[entry];
+    auto& slot = _shapes.Data()[entry];
     if (const auto* const shape = slot.load(std::memory_order_relaxed)) {
       return shape;
     }
     if (!HasRoomFor(blob.GetSize())) {
-      _is_full.store(true, std::memory_order_relaxed);
+      _uses.Data()[entry].store(kTooLarge, std::memory_order_relaxed);
+      if (!FitsBudget(kBytesPerByte * kLeastBytes)) {
+        _is_full.store(true, std::memory_order_relaxed);
+      }
       return nullptr;
     }
     auto shape = std::make_unique<Shape>();
@@ -296,21 +361,23 @@ class PreparedShapes {
     return shared;
   }
 
-  bool HasRoomFor(size_t blob_bytes) noexcept {
-    constexpr size_t kBytesPerByte = 6;
+  bool FitsBudget(size_t bytes) const noexcept {
     constexpr size_t kPartOfMemory = 4;
+    return _charged.load(std::memory_order_relaxed) + bytes <=
+           _budget.Limit() / kPartOfMemory;
+  }
+
+  bool HasRoomFor(size_t blob_bytes) noexcept {
     const auto bytes = kBytesPerByte * blob_bytes;
-    if (_charged.load(std::memory_order_relaxed) + bytes >
-          _budget.Limit() / kPartOfMemory ||
-        _budget.TryCharge(bytes)) {
+    if (!FitsBudget(bytes) || _budget.TryCharge(bytes)) {
       return false;
     }
     _charged.fetch_add(bytes, std::memory_order_relaxed);
     return true;
   }
 
-  std::unique_ptr<std::atomic<const Shape*>[]> _shapes;
-  std::unique_ptr<std::atomic<uint8_t>[]> _uses;
+  Column<std::atomic<const Shape*>> _shapes;
+  Column<std::atomic<uint8_t>> _uses;
   duckdb::SharedBudget& _budget;
   std::atomic<size_t> _charged = 0;
   std::atomic<bool> _is_full = false;
@@ -319,8 +386,18 @@ class PreparedShapes {
 
 template<typename Space, typename Shape>
 struct Entries {
-  string_t BlobOf(uint32_t entry) const noexcept {
+  using Place = typename Space::Place;
+
+  string_t StoredBlob(uint32_t entry) const noexcept {
     return duckdb::Load<string_t>(rows.Data()[entry] + shape_offset);
+  }
+
+  const Place* Places() const noexcept {
+    if constexpr (std::is_same_v<Place, Point>) {
+      return points.Data();
+    } else {
+      return places.Data();
+    }
   }
 
   ShapeRule rule;
@@ -330,7 +407,8 @@ struct Entries {
   std::unique_ptr<PreparedShapes<Shape>> prepared;
   Column<ShapeJoin::Row> rows;
   Column<double> distances;
-  Column<typename Space::Place> places;
+  Column<Point> points;
+  Column<Place> places;
   std::vector<uint32_t> without_place;
   uint32_t count = 0;
   bool have_distances = false;
@@ -359,10 +437,29 @@ class ShapeReader {
     if (const auto* const shape = _entries.prepared->Peek(entry)) {
       return shape;
     }
-    const auto blob = _entries.BlobOf(entry);
+    const auto blob = _entries.StoredBlob(entry);
     return blob.GetSize() >= PreparedShapes<Shape>::kLeastBytes
              ? _entries.prepared->Find(entry, blob, few_uses)
              : nullptr;
+  }
+
+  string_t BlobOf(uint32_t entry) {
+    const auto blob = _entries.StoredBlob(entry);
+    if (blob.GetSize() != 0) {
+      return blob;
+    }
+    constexpr duckdb::GeometryShape kPoint{duckdb::GeometryType::POINT,
+                                           duckdb::VertexType::XY};
+    const auto& point = _entries.points.Data()[entry];
+    auto* const out = duckdb::data_ptr_cast(_point.data());
+    duckdb::Store<uint8_t>(1, out);
+    duckdb::Store<uint32_t>(
+      duckdb::WKBTypeCode::Encode(kPoint.type, kPoint.vertex),
+      out + sizeof(uint8_t));
+    duckdb::Store<double>(point.x, out + duckdb::WKBTypeCode::HEADER_SIZE);
+    duckdb::Store<double>(
+      point.y, out + duckdb::WKBTypeCode::HEADER_SIZE + sizeof(double));
+    return {_point.data(), static_cast<uint32_t>(_point.size())};
   }
 
   const Shape& ShapeOfEntry(uint32_t entry) {
@@ -371,7 +468,7 @@ class ShapeReader {
       return *shape;
     }
     if (_entry != entry) {
-      _shape_of_entry.Read(GeometryRow{_entries.BlobOf(entry)});
+      _shape_of_entry.Read(GeometryRow{BlobOf(entry)});
       _entry = entry;
     }
     return _shape_of_entry;
@@ -383,6 +480,8 @@ class ShapeReader {
  private:
   Shape _shape_of_row;
   Shape _shape_of_entry;
+  std::array<char, duckdb::WKBTypeCode::HEADER_SIZE + 2 * sizeof(double)>
+    _point;
   uint64_t _batch = 0;
   uint32_t _row = 0;
   uint32_t _entry = std::numeric_limits<uint32_t>::max();

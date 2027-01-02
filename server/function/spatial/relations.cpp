@@ -233,8 +233,8 @@ void RelateMatrixByRule(DataChunk& args, ExpressionState& state,
                    "lines end there (1), always (2), when several lines end "
                    "there (3), or when only one does (4)."));
       }
-      auto& first = own.left.Of(left);
-      auto& second = own.right.Of(right);
+      auto& first = own.left.Own(left);
+      auto& second = own.right.Own(right);
       first.SetBoundary(*rule);
       second.SetBoundary(*rule);
       return heap.AddString(own.relate.MatrixOf(first, second).ToString());
@@ -279,7 +279,8 @@ template<Relation R>
 ScalarFunction OfRelation() {
   return MakeGeoFunction(kPlaneAxes, {Geom("geom1"), Geom("geom2")},
                          LogicalType::BOOLEAN, Hold<R>,
-                         {.state = InitGeoState<RelateState>,
+                         {.bind = PairData::Bind,
+                          .state = InitPairState<RelateState>,
                           .pairs = &kRuleOf<R>,
                           .never_fails = true});
 }
@@ -289,7 +290,7 @@ ScalarFunction OfGeographies(scalar_function_t execute) {
   return MakeGeoFunction(kPlaneAxes, {Geog("geog1"), Geog("geog2")},
                          LogicalType::BOOLEAN, execute,
                          {.bind = GlobeData::Bind,
-                          .state = InitGeoState<GlobeState>,
+                          .state = InitPairState<GlobeState>,
                           .pairs = &kRuleOf<R>,
                           .never_fails = true});
 }
@@ -299,7 +300,9 @@ ScalarFunction OfRelate(std::vector<GeoParameter> parameters,
                         const PairRule* pairs = nullptr) {
   return MakeGeoFunction(kPlaneAxes, std::move(parameters), std::move(result),
                          execute,
-                         {.state = InitGeoState<RelateState>, .pairs = pairs});
+                         {.bind = PairData::Bind,
+                          .state = InitPairState<RelateState>,
+                          .pairs = pairs});
 }
 
 constexpr PairRule kOfPattern{.pattern = 2};

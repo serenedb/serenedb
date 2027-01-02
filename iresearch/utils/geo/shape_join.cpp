@@ -45,7 +45,7 @@ namespace {
 
 using join::Column;
 using join::Entries;
-using join::Entry;
+using join::EntryBlock;
 using join::KeptRows;
 using join::OnGlobe;
 using join::OnPlane;
@@ -58,11 +58,7 @@ constexpr auto kInfinity = std::numeric_limits<double>::infinity();
 template<typename Space>
 class CollectorOf final : public ShapeJoin::Collector {
  public:
-  struct Block {
-    Column<Entry<Space>> entries;
-    size_t size;
-    size_t capacity;
-  };
+  using Block = EntryBlock<Space>;
 
   CollectorOf(const Space& space, duckdb::Allocator& allocator, double reach,
               size_t shape_offset, KeptRows kept)
@@ -81,45 +77,72 @@ class CollectorOf final : public ShapeJoin::Collector {
     return _found.Rows();
   }
 
-  void Add(const ShapeJoin::Row* rows_read) final {
-    const auto* const distances = _distances;
-    const auto* const boxes = _found.Boxes();
-    const auto* const places = _found.Places();
-    _only_points &= places != nullptr;
-    _has_distances |= distances != nullptr;
+  bool KnowsShapes() const noexcept final { return _found.Points() != nullptr; }
+
+  void Add(const ShapeJoin::Row* rows_read, bool with_shapes) final {
+    const auto* const points = _found.Points();
+    SDB_ASSERT(with_shapes || points);
+    _only_points &= points != nullptr;
+    _all_with_shapes &= with_shapes;
+    _has_distances |= _distances != nullptr;
     const auto found = _found.Rows();
     for (size_t at = 0; at != found.size();) {
       auto& block = Room(found.size() - at);
-      auto* entry = block.entries.Data() + block.size;
       const auto size =
         std::min(found.size() - at, block.capacity - block.size);
-      for (const auto row : found.subspan(at, size)) {
-        entry->box = boxes[row];
-        entry->row = *rows_read;
-        if (distances) {
-          entry->distance = distances[row];
+      const auto rows = found.subspan(at, size);
+      const auto add = [&](auto& column, const auto& values) {
+        auto* to = column.Data() + block.size;
+        for (const auto row : rows) {
+          *to++ = values[row];
         }
-        if (places) {
-          entry->place = places[row];
-        } else {
-          _largest = std::max(
-            _largest, duckdb::Load<duckdb::string_t>(*rows_read + _shape_offset)
-                        .GetSize());
+      };
+      add(block.boxes, _found.Boxes());
+      std::copy_n(rows_read + at, size, block.rows.Data() + block.size);
+      if (_distances) {
+        add(block.distances, _distances);
+      }
+      if constexpr (kHasOwnPlaces) {
+        if (points) {
+          MakeIfMissing(block.places, block.capacity);
+          add(block.places, _found.Places());
         }
-        ++rows_read;
-        ++entry;
+      }
+      if (points && (!kHasOwnPlaces || !with_shapes)) {
+        MakeIfMissing(block.points, block.capacity);
+        add(block.points, points);
       }
       block.size += size;
       at += size;
+    }
+    for (size_t at = 0; !points && at != found.size(); ++at) {
+      _largest = std::max(
+        _largest, duckdb::Load<duckdb::string_t>(rows_read[at] + _shape_offset)
+                    .GetSize());
+    }
+    for (const auto row : found) {
+      _has_boundless |= !_found.Boxes()[row].IsFinite();
     }
   }
 
   std::span<const Block> Blocks() const noexcept { return _blocks; }
   bool HasOnlyPoints() const noexcept { return _only_points; }
+  bool AllWithShapes() const noexcept { return _all_with_shapes; }
   bool HasDistances() const noexcept { return _has_distances; }
+  bool HasBoundless() const noexcept { return _has_boundless; }
   size_t LargestShape() const noexcept { return _largest; }
 
  private:
+  static constexpr bool kHasOwnPlaces =
+    !std::is_same_v<typename Space::Place, Point>;
+
+  template<typename T>
+  void MakeIfMissing(Column<T>& column, size_t capacity) {
+    if (!column.Data()) {
+      column = {_allocator, capacity};
+    }
+  }
+
   Block& Room(size_t entries) {
     constexpr size_t kMostEntries = size_t{1} << 16;
     if (_blocks.empty() || _blocks.back().size == _blocks.back().capacity) {
@@ -128,7 +151,7 @@ class CollectorOf final : public ShapeJoin::Collector {
           ? entries
           : std::max(entries,
                      std::min(2 * _blocks.back().capacity, kMostEntries));
-      _blocks.push_back({{_allocator, capacity}, 0, capacity});
+      _blocks.emplace_back(_allocator, capacity, _distances != nullptr);
     }
     return _blocks.back();
   }
@@ -142,7 +165,9 @@ class CollectorOf final : public ShapeJoin::Collector {
   size_t _largest = 0;
   KeptRows _kept;
   bool _only_points = true;
+  bool _all_with_shapes = true;
   bool _has_distances = false;
+  bool _has_boundless = false;
   ShapeBoxes<Space> _found;
 };
 
@@ -212,7 +237,7 @@ class CheckerOf : public ShapeJoin::Checker,
       }
     }
     if (pairs.size() > kShapesAhead && !prepared(pairs[kShapesAhead])) {
-      const auto blob = _entries.BlobOf(pairs[kShapesAhead].entry);
+      const auto blob = _entries.StoredBlob(pairs[kShapesAhead].entry);
       const auto bytes = std::min<size_t>(blob.GetSize(), kMostBytes);
       for (size_t at = 0; at < bytes; at += ABSL_CACHELINE_SIZE) {
         __builtin_prefetch(blob.GetData() + at);
@@ -236,7 +261,7 @@ class RelationChecker final : public CheckerOf<OnPlane, RelateShape> {
                            ShapeOfEntry(pair.entry));
     };
     const auto* const points =
-      _entries.are_points ? _entries.places.Data() : nullptr;
+      _entries.are_points ? _entries.Places() : nullptr;
     if (!probed.points.IsReadable()) {
       if (!points || !_point_in_row.Decide()) {
         return KeepIf(pairs, one_per_row, holds);
@@ -277,14 +302,15 @@ class RelationChecker final : public CheckerOf<OnPlane, RelateShape> {
   }
 
  private:
-  std::optional<Location> Locate(uint32_t entry, const Point& point) const {
+  std::optional<Location> Locate(uint32_t entry, const Point& point) {
     constexpr uint8_t kFewUses = 16;
     if (const auto* const area = PreparedEntry(entry, kFewUses)) {
       return IsArea(*area) ? std::optional{area->Shape().Locate(point)}
                            : std::nullopt;
     }
     PointInArea area{point, _entries.tree->Bounds().IsFinite()};
-    BlobStream{_entries.BlobOf(entry), area}.Read();
+    const auto blob = BlobOf(entry);
+    BlobStream{blob, area}.Read();
     return area.Found();
   }
 
@@ -312,7 +338,7 @@ class DistanceChecker final : public CheckerOf<OnPlane, PlaneShape> {
       return limit;
     };
     if (_entries.are_points && probed.points.IsReadable()) {
-      const auto* const points = _entries.places.Data();
+      const auto* const points = _entries.Places();
       return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
         const auto gap =
           GapBetween(probed.points.At(pair.row), points[pair.entry]);
@@ -344,7 +370,7 @@ class DistanceChecker final : public CheckerOf<OnPlane, PlaneShape> {
     if (const auto* const shape = PreparedEntry(entry, kFewUses)) {
       found.ReadPrepared(*shape, _edges);
     } else {
-      GeometryRow{_entries.BlobOf(entry)}.Read(found);
+      GeometryRow{BlobOf(entry)}.Read(found);
     }
     const auto distance = found.Found();
     return distance ? std::optional{*distance <= limit} : std::nullopt;
@@ -379,7 +405,7 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
     };
     const auto* const rows = probed.on_globe;
     const auto* const entries =
-      _entries.are_points ? _entries.places.Data() : nullptr;
+      _entries.are_points ? _entries.Places() : nullptr;
     return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
       if (!one_limit) {
         _reach = {_globe, DistanceOf(probed, pair), _reach.use_spheroid};
@@ -473,20 +499,25 @@ class JoinOf final : public ShapeJoin {
 
   void Finish(std::span<const std::unique_ptr<Collector>> collectors,
               duckdb::Allocator& allocator, Parallel parallel) final {
-    using Block = typename CollectorOf<Space>::Block;
-    std::vector<const Block*> blocks;
+    std::vector<const EntryBlock<Space>*> blocks;
+    std::vector<const FloatBox<Space::kAxes>*> boxes;
     std::vector<size_t> starts;
     size_t count = 0;
     size_t largest = 0;
+    bool all_with_shapes = true;
+    bool has_boundless = false;
     _entries.are_points = true;
     for (const auto& collector : collectors) {
       const auto& own = utils::downCast<CollectorOf<Space>>(*collector);
       for (const auto& block : own.Blocks()) {
         blocks.push_back(&block);
+        boxes.push_back(block.boxes.Data());
         starts.push_back(count);
         count += block.size;
       }
       largest = std::max(largest, own.LargestShape());
+      all_with_shapes &= own.AllWithShapes();
+      has_boundless |= own.HasBoundless();
       _entries.are_points &= own.HasOnlyPoints();
       _entries.have_distances |= own.HasDistances();
     }
@@ -499,36 +530,43 @@ class JoinOf final : public ShapeJoin {
         ERR_MSG("The smaller side of a spatial join has ", count,
                 " shapes, the most is ", std::numeric_limits<uint32_t>::max()));
     }
-    Column<BoxPlace<Space::kAxes>> order{allocator, count};
+    Column<BoxPlace> order{allocator, count};
     const std::span places{order.Data(), count};
-    parallel(blocks.size(), [&](size_t at) {
-      const auto* const own = blocks[at]->entries.Data();
-      for (size_t entry = 0; entry != blocks[at]->size; ++entry) {
-        places[starts[at] + entry].box = &own[entry].box;
+    parallel(blocks.size(), [&](size_t block) {
+      for (size_t at = 0; at != blocks[block]->size; ++at) {
+        auto& place = places[starts[block] + at];
+        place.block = static_cast<uint32_t>(block);
+        place.at = static_cast<uint32_t>(at);
       }
     });
-    OrderByPlace(places, parallel);
+    OrderByPlace(places, BoxBlocks<Space::kAxes>{boxes}, allocator, parallel);
+    constexpr bool kHasOwnPlaces =
+      !std::is_same_v<typename Space::Place, Point>;
     _entries.count = static_cast<uint32_t>(count);
     _entries.rows = {allocator, count};
-    if (_entries.are_points) {
+    if (!all_with_shapes || (!kHasOwnPlaces && _entries.are_points)) {
+      _entries.points = {allocator, count};
+    }
+    if (kHasOwnPlaces && _entries.are_points) {
       _entries.places = {allocator, count};
     }
     if (_entries.have_distances) {
       _entries.distances = {allocator, count};
     }
-    const auto take = [&, rows = _entries.rows.Data(),
-                       points = _entries.places.Data(),
-                       distances = _entries.distances.Data()](uint32_t at) {
-      const auto& entry =
-        *reinterpret_cast<const Entry<Space>*>(places[at].box);
-      rows[at] = entry.row;
-      if (points) {
-        points[at] = entry.place;
-      }
-      if (distances) {
-        distances[at] = entry.distance;
-      }
-      return entry.box;
+    const auto take = [&, blocks = blocks.data(), places = places.data(),
+                       rows = _entries.rows.Data()](uint32_t entry) {
+      const auto [_, block, at] = places[entry];
+      const auto& from = *blocks[block];
+      rows[entry] = from.rows.Data()[at];
+      const auto take_own = [&](auto& to, const auto& own) {
+        if (to.Data() && own.Data()) {
+          to.Data()[entry] = own.Data()[at];
+        }
+      };
+      take_own(_entries.points, from.points);
+      take_own(_entries.places, from.places);
+      take_own(_entries.distances, from.distances);
+      return from.boxes.Data()[at];
     };
     _entries.tree.emplace(_entries.count, take, allocator, parallel);
     const bool finds_nearest = _entries.rule.nearest != 0;
@@ -536,11 +574,20 @@ class JoinOf final : public ShapeJoin {
         largest >= PreparedShapes<Shape>::kLeastBytes) {
       SDB_ASSERT(allocator.Budget());
       _entries.prepared = std::make_unique<PreparedShapes<Shape>>(
-        _entries.count, *allocator.Budget());
+        _entries.count, allocator);
     }
-    for (uint32_t entry = 0; finds_nearest && entry != count; ++entry) {
-      if (!_entries.tree->BoxOf(entry).IsFinite()) {
-        _entries.without_place.push_back(entry);
+    if (finds_nearest && has_boundless) {
+      constexpr size_t kAtOnce = size_t{1} << 16;
+      std::vector<std::vector<uint32_t>> found((count - 1) / kAtOnce + 1);
+      ForEachRange(parallel, count, kAtOnce, [&](size_t begin, size_t end) {
+        for (auto entry = begin; entry != end; ++entry) {
+          if (!_entries.tree->BoxOf(static_cast<uint32_t>(entry)).IsFinite()) {
+            found[begin / kAtOnce].push_back(static_cast<uint32_t>(entry));
+          }
+        }
+      });
+      for (const auto& part : found) {
+        _entries.without_place.append_range(part);
       }
     }
   }

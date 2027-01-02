@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -32,8 +30,11 @@
 #include <vector>
 
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::ordering {
 
@@ -44,12 +45,12 @@ class WordSplitters {
   template<typename T, typename WordOf>
   WordSplitters(std::span<const T> items, size_t buckets, WordOf word_of) {
     constexpr size_t kSamplesPerBucket = 32;
-    std::vector<uint64_t> sample(buckets * kSamplesPerBucket);
+    ScratchVector<uint64_t> sample(buckets * kSamplesPerBucket);
     const auto step = items.size() / sample.size();
     for (size_t at = 0; at != sample.size(); ++at) {
       sample[at] = word_of(items[at * step + step / 2]);
     }
-    absl::c_sort(sample);
+    UnstableSort(std::span{sample});
     _first_words.fill(~uint64_t{0});
     for (size_t bucket = 1; bucket != buckets; ++bucket) {
       _first_words[bucket - 1] = sample[bucket * kSamplesPerBucket];
@@ -70,7 +71,7 @@ class WordSplitters {
 
 template<typename T, typename WordOf>
 void ParallelRadixSort(std::span<T> items, OneWord<WordOf> keys,
-                       Parallel parallel) {
+                       duckdb::Allocator& allocator, Parallel parallel) {
   constexpr size_t kItemsPerTask = size_t{1} << 16;
   constexpr size_t kItemsPerBucket = size_t{1} << 14;
   const size_t n = items.size();
@@ -83,8 +84,9 @@ void ParallelRadixSort(std::span<T> items, OneWord<WordOf> keys,
   const WordSplitters splitters{std::span<const T>{items}, buckets,
                                 keys.word_of};
   const size_t tasks = (n + kItemsPerTask - 1) / kItemsPerTask;
-  const auto spare = std::make_unique_for_overwrite<T[]>(n);
-  const auto homes = std::make_unique_for_overwrite<uint8_t[]>(n);
+  auto memory = allocator.Allocate(n * (sizeof(T) + sizeof(uint8_t)));
+  auto* const spare = reinterpret_cast<T*>(memory.get());
+  auto* const homes = memory.get() + n * sizeof(T);
   std::vector<std::array<size_t, WordSplitters::kMostBuckets>> places(tasks);
   parallel(tasks, [&](size_t task) {
     auto& counts = places[task];
@@ -119,7 +121,7 @@ void ParallelRadixSort(std::span<T> items, OneWord<WordOf> keys,
     }
     auto* const wanted = items.data() + begin;
     const T* const sorted =
-      RadixSort(spare.get() + begin, std::span{wanted, size}, size, keys);
+      RadixSort(spare + begin, std::span{wanted, size}, size, keys);
     if (sorted != wanted) {
       std::copy_n(sorted, size, wanted);
     }

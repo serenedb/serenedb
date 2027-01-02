@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -86,22 +87,35 @@ bool Meet(const FloatBox<Axes>& left, const FloatBox<Axes>& right) {
 }
 
 template<size_t Axes>
-std::vector<BoxPlace<Axes>> PlacesOf(std::span<const FloatBox<Axes>> boxes) {
-  std::vector<BoxPlace<Axes>> places;
-  for (const auto& box : boxes) {
-    places.push_back({.code = 0, .box = &box});
+std::vector<const FloatBox<Axes>*> InOrder(
+  const std::vector<FloatBox<Axes>>& boxes,
+  irs::Parallel parallel = irs::Serial) {
+  const auto in_first = static_cast<uint32_t>(boxes.size() / 3);
+  const std::array<const FloatBox<Axes>*, 2> blocks{boxes.data(),
+                                                    boxes.data() + in_first};
+  std::vector<BoxPlace> places;
+  for (uint32_t at = 0; at != boxes.size(); ++at) {
+    const bool is_first = at < in_first;
+    places.push_back({.code = 0,
+                      .block = is_first ? 0U : 1U,
+                      .at = is_first ? at : at - in_first});
   }
-  return places;
+  OrderByPlace(std::span{places}, irs::geo::BoxBlocks<Axes>{blocks},
+               duckdb::Allocator::DefaultAllocator(), parallel);
+  std::vector<const FloatBox<Axes>*> ordered;
+  for (const auto& place : places) {
+    ordered.push_back(blocks[place.block] + place.at);
+  }
+  return ordered;
 }
 
 template<size_t Axes>
 void ExpectAllPairs(const std::vector<FloatBox<Axes>>& entries,
                     const std::vector<FloatBox<Axes>>& asked,
                     size_t pairs_at_once) {
-  auto places = PlacesOf<Axes>(entries);
-  OrderByPlace(std::span{places}, irs::Serial);
+  const auto places = InOrder(entries);
   const BoxTree<Axes> tree{static_cast<uint32_t>(entries.size()),
-                           [&](uint32_t at) { return *places[at].box; },
+                           [&](uint32_t at) { return *places[at]; },
                            duckdb::Allocator::DefaultAllocator(), irs::Serial};
   std::vector<uint32_t> rows(asked.size());
   absl::c_iota(rows, 0);
@@ -116,7 +130,7 @@ void ExpectAllPairs(const std::vector<FloatBox<Axes>>& entries,
       EXPECT_LE(last_row, pair.row);
       last_row = pair.row;
       found[pair.row].push_back(
-        static_cast<size_t>(places[pair.entry].box - entries.data()));
+        static_cast<size_t>(places[pair.entry] - entries.data()));
     }
   }
   for (size_t row = 0; row != asked.size(); ++row) {
@@ -183,13 +197,13 @@ TEST(GeoBoxTree, LeavesOutSkippedRows) {
   EXPECT_EQ(entries.size(), found[2]);
 }
 
-double WidthOfLeaves(std::span<const BoxPlace<2>> places) {
+double WidthOfLeaves(std::span<const FloatBox<2>* const> places) {
   double width = 0;
   for (size_t at = 0; at < places.size(); at += BoxTree<2>::kFanout) {
     auto leaf = FloatBox<2>::Nothing();
-    for (const auto& place : places.subspan(
+    for (const auto* box : places.subspan(
            at, std::min<size_t>(places.size() - at, BoxTree<2>::kFanout))) {
-      leaf.Add(*place.box);
+      leaf.Add(*box);
     }
     width += leaf.high[0] - leaf.low[0] + leaf.high[1] - leaf.low[1];
   }
@@ -210,10 +224,9 @@ double SquaredGap(const FloatBox<Axes>& left, const FloatBox<Axes>& right) {
 template<size_t Axes>
 void ExpectNearest(const std::vector<FloatBox<Axes>>& entries,
                    const FloatBox<Axes>& asked, const NearestAsk& ask) {
-  auto places = PlacesOf<Axes>(entries);
-  OrderByPlace(std::span{places}, irs::Serial);
+  const auto places = InOrder(entries);
   const BoxTree<Axes> tree{static_cast<uint32_t>(entries.size()),
-                           [&](uint32_t at) { return *places[at].box; },
+                           [&](uint32_t at) { return *places[at]; },
                            duckdb::Allocator::DefaultAllocator(), irs::Serial};
   std::vector<double> gaps;
   for (const auto& entry : entries) {
@@ -231,12 +244,12 @@ void ExpectNearest(const std::vector<FloatBox<Axes>>& entries,
   walk.Find(
     tree, asked, ask,
     [&](uint32_t entry, double) {
-      return SquaredGap(*places[entry].box, asked);
+      return SquaredGap(*places[entry], asked);
     },
     [](double gap) { return gap; });
   std::vector<double> found;
   for (const auto& [gap, entry] : walk.Found()) {
-    EXPECT_EQ(gap, SquaredGap(*places[entry].box, asked));
+    EXPECT_EQ(gap, SquaredGap(*places[entry], asked));
     found.push_back(gap);
   }
   absl::c_sort(found);
@@ -286,8 +299,7 @@ TEST(GeoNearestWalk, FindsAllThatAreEquallyFar) {
 TEST(GeoBoxOrder, StaysTightBesideFarShapes) {
   std::mt19937_64 random{11};
   const auto near = RandomBoxes<2>(random, 20000, 1, 0);
-  auto places = PlacesOf<2>(near);
-  OrderByPlace(std::span{places}, irs::Serial);
+  auto places = InOrder(near);
   const auto width = WidthOfLeaves(places);
   EXPECT_LT(width, 20000 / 16 * 0.2);
 
@@ -297,18 +309,12 @@ TEST(GeoBoxOrder, StaysTightBesideFarShapes) {
     with_far.push_back({{far, -far}, {far, -far}});
   }
   with_far.push_back(FloatBox<2>::Everything());
-  places = PlacesOf<2>(with_far);
-  OrderByPlace(std::span{places}, irs::Serial);
-  const irs::containers::FlatHashSet<const FloatBox<2>*> all{[&] {
-    irs::containers::FlatHashSet<const FloatBox<2>*> boxes;
-    for (const auto& place : places) {
-      boxes.insert(place.box);
-    }
-    return boxes;
-  }()};
+  places = InOrder(with_far);
+  const irs::containers::FlatHashSet<const FloatBox<2>*> all{places.begin(),
+                                                             places.end()};
   EXPECT_EQ(with_far.size(), all.size());
-  std::erase_if(places, [](const BoxPlace<2>& place) {
-    return !(std::abs(place.box->low[0]) <= 1);
+  std::erase_if(places, [](const FloatBox<2>* box) {
+    return !(std::abs(box->low[0]) <= 1);
   });
   EXPECT_LT(WidthOfLeaves(places), 1.2 * width);
 }
@@ -318,20 +324,16 @@ TEST(GeoBoxOrder, PutsManyShapesInOrderByTasks) {
   auto boxes = RandomBoxes<2>(random, 300000, 100, 0);
   std::fill_n(boxes.begin() + 1000, 50000, boxes[0]);
   std::fill_n(boxes.begin() + 100000, 3000, FloatBox<2>::Nowhere());
-  auto places = PlacesOf<2>(boxes);
   size_t most_tasks = 0;
-  OrderByPlace(std::span{places},
-               [&](size_t count, absl::FunctionRef<void(size_t)> body) {
-                 most_tasks = std::max(most_tasks, count);
-                 for (size_t task = count; task-- != 0;) {
-                   body(task);
-                 }
-               });
+  const auto places =
+    InOrder(boxes, [&](size_t count, absl::FunctionRef<void(size_t)> body) {
+      most_tasks = std::max(most_tasks, count);
+      for (size_t task = count; task-- != 0;) {
+        body(task);
+      }
+    });
   EXPECT_LT(1, most_tasks);
-  std::vector<const FloatBox<2>*> seen;
-  for (const auto& place : places) {
-    seen.push_back(place.box);
-  }
+  auto seen = places;
   absl::c_sort(seen);
   EXPECT_EQ(seen.end(), absl::c_adjacent_find(seen));
   EXPECT_LT(WidthOfLeaves(std::span{places}.first(290000)), 300000 / 16 * 5.0);

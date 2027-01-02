@@ -40,7 +40,7 @@ bool Counts(char way) noexcept {
 }
 
 int64_t BatchWithin(idx_t limit) noexcept {
-  static const bool is_big = Counts('b');
+  static const bool is_big = Counts('b') || Counts('c');
   constexpr int64_t kMost = int64_t{1} << 20;
   return is_big ? std::clamp<int64_t>(
                     static_cast<int64_t>(
@@ -71,7 +71,9 @@ idx_t SharedCounter::SlotIndex() noexcept {
 }
 
 void SharedCounter::Add(int64_t delta, idx_t slot) noexcept {
-  AddWithin(*this, delta, slot, BatchWithin(idx_t{1} << 40));
+  static const auto batch =
+    Counts('b') ? BatchWithin(idx_t{1} << 40) : kBatch;
+  AddWithin(*this, delta, slot, batch);
 }
 
 idx_t SharedCounter::Get(bool flush) const noexcept {

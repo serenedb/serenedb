@@ -35,6 +35,7 @@
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -603,8 +604,9 @@ std::shared_ptr<const QuantizerStats> MakeStatsWithMetric(VectorMetric metric,
 
 std::unique_ptr<QuantizerWriter> MakePanoramaWriter(uint32_t d,
                                                     VectorMetric metric);
-std::shared_ptr<const QuantizerStats> MakePanoramaStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> blob);
+std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
+                                                        uint32_t d,
+                                                        duckdb::FilePin&& blob);
 
 std::unique_ptr<QuantizerWriter> MakeScalarWriter(uint32_t d,
                                                   VectorQuantization quant);

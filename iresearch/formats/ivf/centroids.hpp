@@ -25,10 +25,12 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/vector_distance.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
@@ -107,6 +109,8 @@ class CentroidsTree {
   CentroidsTree& operator=(const CentroidsTree&) = delete;
 
   const CentroidsNode& Root() const;
+  std::shared_ptr<const QuantizerStats> Stats(duckdb::InputFileReader& in,
+                                              VectorQuantization quant) const;
 
   void Search(std::span<const float> query, duckdb::InputFileReader& in,
               uint32_t nprobe, std::vector<uint32_t>& out_ids,
@@ -119,13 +123,13 @@ class CentroidsTree {
   size_t Dim() const noexcept { return _meta.d; }
   bool Empty() const noexcept { return _meta.d == 0; }
   size_t Levels() const noexcept { return size_t{_meta.level} + 1; }
-  uint64_t QuantStatsOffset() const noexcept { return _meta.stats; }
 
  private:
   IvfMeta _meta;
   field_id _field;
   const duckdb::InputFile& _file;
   Lazy<CentroidsNode> _root;
+  Lazy<std::shared_ptr<const QuantizerStats>> _stats;
 };
 
 struct AssignedCentroids {

@@ -385,16 +385,17 @@ struct ApproxTopKInput {
     if constexpr (HAS_KEY || kEncoded) {
       const auto capacity = std::max<idx_t>(count, 1);
       auto& sort_keys = key_state.emplace(LogicalType::BLOB, capacity);
+      bool preserve = kEncoded;
       if constexpr (HAS_KEY) {
         CreateSortKeyHelpers::CreateSortKey(key_vector, count, {}, sort_keys);
+      } else {
+        preserve = !CreateSortKeyHelpers::CreateCheckedSortKey(
+          value_vector, count, {}, sort_keys);
       }
-      if constexpr (kEncoded) {
-        if (HAS_KEY || !CreateSortKeyHelpers::CreateCheckedSortKey(
-                         value_vector, count, {}, sort_keys)) {
-          auto& payload = value_state.emplace(LogicalType::BLOB, capacity);
-          OrderedValue::EncodePayload(value_vector, count, payload);
-          payloads = FlatVector::GetData<string_t>(payload);
-        }
+      if (preserve) {
+        auto& payload = value_state.emplace(LogicalType::BLOB, capacity);
+        OrderedValue::EncodePayload(value_vector, count, payload);
+        payloads = FlatVector::GetData<string_t>(payload);
       }
       keys = FlatVector::GetData<string_t>(sort_keys);
     }

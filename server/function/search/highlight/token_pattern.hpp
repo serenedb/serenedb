@@ -23,50 +23,50 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <limits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/hash/scatter.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/function/search/highlight/token_positions.hpp"
 
 namespace sdb::connector::highlight {
 
 class TokenPattern {
  public:
-  TokenPattern(irs::TermPredicate::ptr predicate, TokenPositions* part)
-    : _predicate{std::move(predicate)}, _part{part}, _recent(kRecent) {}
+  TokenPattern(irs::TermPredicate::ptr predicate, TokenPositions* part,
+               bool is_slow) noexcept
+    : _predicate{std::move(predicate)}, _part{part}, _is_slow{is_slow} {}
 
   TokenPositions* Part() const noexcept { return _part; }
 
-  bool Accepts(const duckdb::string_t& term) {
-    if (!term.IsInlined()) {
+  IRS_FORCE_INLINE bool Accepts(const duckdb::string_t& term) {
+    if (!_is_slow || !term.IsInlined()) {
       return _predicate->Accepts(term.AsBytesView());
     }
-    static constexpr auto kShift = irs::ScatterShift(kRecent);
-    const auto words = std::bit_cast<Words>(term);
-    auto& recent = _recent[irs::ScatteredSlot(words[0] ^ words[1], kShift)];
-    if (recent.term != words) {
-      recent = {words, _predicate->Accepts(term.AsBytesView())};
-    }
-    return recent.is_accepted;
+    const auto known = _known.find(std::bit_cast<Words>(term));
+    return known != _known.end() ? known->second : Learn(term);
   }
 
  private:
   using Words = std::array<uint64_t, 2>;
 
-  struct Recent {
-    Words term{std::numeric_limits<uint64_t>::max()};
-    bool is_accepted = false;
-  };
+  static constexpr size_t kMostKnown = size_t{1} << 14;
 
-  static constexpr size_t kRecent = 2048;
+  IRS_NO_INLINE bool Learn(const duckdb::string_t& term) {
+    if (_known.size() == kMostKnown) {
+      _known.clear();
+    }
+    const bool accepts = _predicate->Accepts(term.AsBytesView());
+    _known.emplace(std::bit_cast<Words>(term), accepts);
+    return accepts;
+  }
 
   irs::TermPredicate::ptr _predicate;
   TokenPositions* _part;
-  std::vector<Recent> _recent;
+  irs::containers::FlatHashMap<Words, bool> _known;
+  bool _is_slow;
 };
 
 }  // namespace sdb::connector::highlight

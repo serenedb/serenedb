@@ -79,9 +79,9 @@ struct ClickHouseOwn final : SqlOwn {
   std::vector<std::optional<ClickHouseType>> types;
   std::string split_key;
   uint32_t row_id = 0;
+  bool lags = false;
   std::string row_id_select;
   SqlVirtualColumn row_id_column;
-  bool lags = false;
 };
 
 std::string ClickHouseTypeCheck(const ClickHouseOwn& own,

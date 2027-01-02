@@ -306,12 +306,12 @@ class FullScanner::Distinct {
   size_t _active = 0;
   bool _has_runs = false;
   bool _has_deleted = false;
+  bool _runs_pay = false;
   uint64_t _blocks_begin = 0;
   uint64_t _blocks_end = 0;
   irs::RunWindow _window;
   uint64_t _resume_at = 0;
   WindowPause _pause;
-  bool _runs_pay = false;
 };
 
 FullScanner::~FullScanner() = default;

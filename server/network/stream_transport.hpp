@@ -222,8 +222,8 @@ class StreamTransport : public TransportBase {
   auto CancelGuard() {
     return absl::Cleanup{[this] {
       _cancel_token->End();
-      if (_cancel && _cancel_key) {
-        _cancel->Unregister(_cancel_key);
+      if (_cancel && _cancel_key.pid != 0) {
+        _cancel->Unregister(_cancel_key.pid);
       }
     }};
   }
@@ -612,7 +612,7 @@ class StreamTransport : public TransportBase {
   CancelRegistry* _cancel = nullptr;
   yaclib::WaitGroup<>* _sessions = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
-  uint64_t _cancel_key = 0;
+  CancelKey _cancel_key;
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }

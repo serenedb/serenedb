@@ -104,6 +104,10 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 // KiB).
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
+// From this minor version of protocol 3 on, a cancel key may be longer
+inline constexpr uint32_t kLongKeyMinor = 2;
+inline constexpr size_t kMaxCancelSecret = 256;
+
 inline constexpr char kTlsHandshakeRecord = 0x16;
 
 inline constexpr size_t kCopyReadBlock = 64 << 10;
@@ -522,7 +526,7 @@ void PgWireSession::SetupConnection() {
     return true;
   });
   SDB_PARK_ONCE_ON_FAILURE("pause_login_before_register");
-  login.login.process = ProcessOf(_cancel_key);
+  login.login.process = _cancel_key.Process();
   _conn.emplace(SessionIdentity{.login = login.login,
                                 .system_user = _system_user,
                                 .claims = _claims,
@@ -608,20 +612,15 @@ void PgWireSession::SendStartupBurst() {
   }
   _reported_settings_version = Session().SettingsNumber();
 
-  // BackendKeyData carries this session's cancel key (pid = high 32 bits,
-  // secret = low 32; both 4 bytes for the 3.0 protocol). A CancelRequest echoes
-  // them back so CancelRegistry can find and interrupt this connection.
-  {
-    message::Writer writer{this->_send};
-    auto* backend_key = writer.Alloc(13);
-    backend_key[0] = PQ_MSG_BACKEND_KEY_DATA;
-    absl::big_endian::Store32(backend_key + 1, 12);
-    absl::big_endian::Store32(backend_key + 5,
-                              static_cast<uint32_t>(_cancel_key >> 32));
-    absl::big_endian::Store32(backend_key + 9,
-                              static_cast<uint32_t>(_cancel_key & 0xffffffffu));
-    writer.Commit(false);
+  // A CancelRequest echoes the key back, so CancelRegistry can find and
+  // interrupt this connection.
+  const auto secret = std::span{_cancel_key.secret}.first(
+    _protocol_minor >= kLongKeyMinor ? CancelKey::kLongSecret
+                                     : CancelKey::kShortSecret);
+  if (_cancel) {
+    _cancel->Reveal(_cancel_key.pid, secret.size());
   }
+  WriteBackendKeyData(this->_send, _cancel_key.pid, secret);
   DrainNotices();
   WriteReadyForQuery(this->_send, 'I');
 }
@@ -2769,7 +2768,7 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
                       ERR_MSG("too many connections"));
     }
 
-    if (_cancel && _cancel_key == 0) {
+    if (_cancel && _cancel_key.pid == 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("could not generate random cancel key"));
     }
@@ -2860,14 +2859,14 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
       continue;
     }
     if (code == static_cast<uint32_t>(CANCEL_REQUEST_CODE)) {
-      // CancelRequest payload: code(4) + backend pid(4) + secret(4). Look the
-      // (pid,secret) up in the shared registry and interrupt the target's
-      // running query cross-thread. No reply -- just close (per protocol).
+      // No reply -- just close (per protocol).
       irs::pg::WireReader request{frame.payload};
       request.Take(irs::pg::kInt32);
-      const auto key = request.Read<uint64_t>();
-      if (_cancel && request.Ok()) {
-        _cancel->Cancel(key);
+      const auto pid = request.Read<uint32_t>();
+      if (request.Ok()) {
+        Cancel(pid, request.Rest());
+      } else {
+        SDB_INFO(GENERAL, "invalid length of cancel request packet");
       }
       co_return StartupOutcome::Close;
     }
@@ -2885,6 +2884,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("unsupported frontend protocol ", startup.major,
                               ".", startup.minor, ": server supports ",
+                              PG_PROTOCOL_MAJOR(PG_PROTOCOL_EARLIEST), ".0 to ",
                               kLatestMajor, ".", kLatestMinor));
     }
     if (!startup.terminated) {
@@ -2892,14 +2892,39 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
                       ERR_MSG("invalid startup packet layout: expected "
                               "terminator as last byte"));
     }
+    _protocol_minor = std::min(startup.minor, kLatestMinor);
     // A newer minor version or unrecognized _pq_ options are negotiated down to
     // what we support rather than dropping the connection.
     if (startup.minor > kLatestMinor || !startup.unrecognized_pq.empty()) {
-      WriteNegotiateProtocolVersion(this->_send,
-                                    static_cast<int32_t>(PG_PROTOCOL_LATEST),
-                                    startup.unrecognized_pq);
+      WriteNegotiateProtocolVersion(
+        this->_send,
+        static_cast<int32_t>(PG_PROTOCOL(kLatestMajor, _protocol_minor)),
+        startup.unrecognized_pq);
     }
     co_return StartupOutcome::Proceed;
+  }
+}
+
+void PgWireSession::Cancel(uint32_t pid, std::string_view secret) {
+  if (secret.empty() || secret.size() > kMaxCancelSecret) {
+    SDB_INFO(GENERAL, "invalid length of cancel key in cancel request packet");
+    return;
+  }
+  if (!_cancel) {
+    return;
+  }
+  switch (_cancel->Cancel(
+    pid, {reinterpret_cast<const uint8_t*>(secret.data()), secret.size()})) {
+    case CancelOutcome::Sent:
+      return;
+    case CancelOutcome::WrongKey:
+      SDB_INFO(GENERAL, "wrong key in cancel request for process ",
+               static_cast<int32_t>(pid));
+      return;
+    case CancelOutcome::NoProcess:
+      SDB_INFO(GENERAL, "PID ", static_cast<int32_t>(pid),
+               " in cancel request did not match any process");
+      return;
   }
 }
 

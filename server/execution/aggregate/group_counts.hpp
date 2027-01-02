@@ -67,7 +67,7 @@ class KeyReader {
 
 class KeyRuns {
  public:
-  size_t Find(duckdb::DataChunk& keys, size_t rows_to_come);
+  size_t Find(duckdb::DataChunk& keys);
   size_t Write(uint64_t* out) const;
 
  private:

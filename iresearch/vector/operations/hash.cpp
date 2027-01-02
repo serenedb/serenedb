@@ -1356,8 +1356,10 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
   if (vector_type == VectorType::DICTIONARY_VECTOR) {
     column.sel = DictionaryVector::SelVector(vector).data();
     if (DictionaryVector::CanCacheHashes(vector)) {
-      column.data =
-        FlatVector::GetData(*DictionaryVector::GetCachedHashes(vector));
+      const auto used =
+        column.sel ? UsedValues(column, rows, room) : std::span<const sel_t>{};
+      column.data = reinterpret_cast<const_data_ptr_t>(
+        DictionaryVector::GetCachedHashes(vector, used));
       return SetHashes(column, &NumberWords<hash_t>);
     }
     values = &DictionaryVector::Child(vector);

@@ -90,6 +90,24 @@ rows	same	most_frequent
 
 endloop
 
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/few_texts_${threads}.json';
+
+statement ok
+SELECT url, count(*) FROM pages WHERE i % 20 = 1 GROUP BY url ORDER BY count(*) DESC LIMIT 10;
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT regexp_extract(content, '"Top Groups": *"([^"]+)"', 1) AS top_groups FROM read_text('${__TEST_DIR__}/few_texts_${threads}.json');
+----
+top_groups
+counted first
+
 statement error
 SELECT number::INTEGER + 1 AS k, count(*) FROM events GROUP BY k ORDER BY count(*) DESC LIMIT 20;
 ----

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <limits>
+#include <span>
 #include <string_view>
 
 #include "iresearch/utils/error/errcodes.hpp"
@@ -36,10 +37,12 @@ class DictionaryEntry {
   //! Set only via CreateReusableGlobalDictionary.
   bool global_dictionary = false;
   bool sorted = false;
+  idx_t row_count = 0;
   //! For caching the hashes of a child buffer (mutable: cache is logically
   //! const)
   mutable absl::Mutex cached_hashes_lock;
   mutable std::unique_ptr<Vector> cached_hashes;
+  mutable bool has_all_hashes = false;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -210,9 +213,8 @@ struct DictionaryVector {
     return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
-  static const Vector* GetCachedHashes(
-    const Vector& input,
-    idx_t most_to_hash = std::numeric_limits<idx_t>::max());
+  static const hash_t* GetCachedHashes(const Vector& input,
+                                       std::span<const sel_t> used);
 };
 
 }  // namespace duckdb

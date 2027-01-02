@@ -1,0 +1,38 @@
+control substitution on
+
+show-column-names false
+
+# description: GROUP BY, DISTINCT and a join over the texts of a dictionary: a WHERE that keeps few of them, few first and more later in the same block, many first and few later, and all of them give what the same texts without a dictionary give
+
+statement ok
+CREATE TEMPORARY TABLE plain AS SELECT i, i % 7 AS site, 'https://example.com/some/longer/path/' || (i * 7919 % 50000) AS url FROM range(200000) t(i);
+
+statement ok
+CREATE TABLE pages AS SELECT * FROM plain;
+
+statement ok
+CHECKPOINT;
+
+foreach kept i%20=3 (i%20=3)OR(i%10000>7000) (i%20=3)OR(i%10000<3000) true
+
+query
+SELECT count(*) FROM (SELECT url, site, count(*) AS n, sum(i) AS s FROM pages WHERE ${kept} GROUP BY url, site EXCEPT SELECT url, site, count(*) AS n, sum(i) AS s FROM plain WHERE ${kept} GROUP BY url, site)
+----
+0
+
+query
+SELECT count(*) FROM (SELECT url, count(*) AS n, sum(i) AS s FROM plain WHERE ${kept} GROUP BY url EXCEPT SELECT url, count(*) AS n, sum(i) AS s FROM pages WHERE ${kept} GROUP BY url)
+----
+0
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT url, site FROM pages WHERE ${kept})) - (SELECT count(*) FROM (SELECT DISTINCT url, site FROM plain WHERE ${kept}))
+----
+0
+
+query
+SELECT count(*) - (SELECT count(*) FROM plain WHERE ${kept}), sum(i) - (SELECT sum(i) FROM plain WHERE ${kept}) FROM pages JOIN (SELECT DISTINCT url FROM plain) urls USING (url) WHERE ${kept}
+----
+0	0
+
+endloop

@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/dictionary.hpp"
 
+#include <algorithm>
+
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -190,24 +192,44 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-const Vector* DictionaryVector::GetCachedHashes(const Vector& input,
-                                                idx_t most_to_hash) {
+static void HashNewValues(const Vector& values, Vector& hashes,
+                          std::span<const sel_t> used) {
+  const auto* const known = FlatVector::GetData<hash_t>(hashes);
+  SelectionVector new_values(used.size());
+  idx_t count = 0;
+  for (const auto value : used) {
+    new_values.set_index(count, value);
+    count += known[value] == 0;
+  }
+  if (count != 0) {
+    VectorOperations::Hash(values, hashes, new_values, count);
+  }
+}
+
+const hash_t* DictionaryVector::GetCachedHashes(const Vector& input,
+                                                std::span<const sel_t> used) {
   D_ASSERT(CanCacheHashes(input));
 
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
   absl::MutexLock guard(entry.cached_hashes_lock);
-
-  if (!entry.cached_hashes) {
-    // Uninitialized: hash the dictionary
+  auto& hashes = entry.cached_hashes;
+  if (!hashes) {
     const auto dictionary_size = DictionarySize(input).GetIndex();
-    if (dictionary_size > most_to_hash) {
-      return nullptr;
+    hashes = std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
+    entry.has_all_hashes =
+      used.empty() || entry.row_count == 0 ||
+      used.size() * entry.row_count >= dictionary_size * STANDARD_VECTOR_SIZE;
+    if (entry.has_all_hashes) {
+      VectorOperations::Hash(entry.data, *hashes);
+    } else {
+      std::fill_n(FlatVector::GetDataMutable<hash_t>(*hashes), dictionary_size,
+                  hash_t{0});
     }
-    entry.cached_hashes =
-      std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
-    VectorOperations::Hash(entry.data, *entry.cached_hashes);
   }
-  return entry.cached_hashes.get();
+  if (!entry.has_all_hashes) {
+    HashNewValues(entry.data, *hashes, used);
+  }
+  return FlatVector::GetData<hash_t>(*hashes);
 }
 
 bool DictionaryBuffer::TrySerialize(Serializer& serializer,

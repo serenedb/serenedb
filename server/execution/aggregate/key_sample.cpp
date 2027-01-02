@@ -75,9 +75,10 @@ void KeySampler::Add(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
   }
   KeyReader reader{_context, _keys};
   auto& keys = reader.Read(rows);
+  keys.Flatten();
   KeyRuns runs;
   const size_t known = seen.key_runs.size();
-  seen.key_runs.resize(known + runs.Find(keys, rows.size()));
+  seen.key_runs.resize(known + runs.Find(keys));
   const size_t found = known + runs.Write(seen.key_runs.data() + known);
   seen.key_runs.resize(std::min(found, _runs_per_look));
   for (size_t i = known; i < seen.key_runs.size(); ++i) {

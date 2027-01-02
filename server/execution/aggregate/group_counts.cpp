@@ -71,14 +71,8 @@ duckdb::DataChunk& KeyReader::Read(duckdb::DataChunk& rows) {
   return _values;
 }
 
-size_t KeyRuns::Find(duckdb::DataChunk& keys, size_t rows_to_come) {
+size_t KeyRuns::Find(duckdb::DataChunk& keys) {
   _rows = keys.size();
-  for (auto& column : keys.data) {
-    if (duckdb::DictionaryVector::CanCacheHashes(column) &&
-        !duckdb::DictionaryVector::GetCachedHashes(column, rows_to_come)) {
-      column.Flatten();
-    }
-  }
   _runs.Reduce(keys, 1, true).Hash(_hashes);
   SDB_IF_FAILURE("group_hashes_collide") {
     _hashes.Flatten();
@@ -141,11 +135,8 @@ HashRunBlock& HashRunWriter::BlockFor(size_t words) {
 
 void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
                           const duckdb::SelectionVector* sel) {
-  static constexpr size_t kWindowsPerDictionary =
-    duckdb::DEFAULT_ROW_GROUP_SIZE / STANDARD_VECTOR_SIZE;
   const size_t count = rows.size();
-  const size_t most_runs =
-    _runs.Find(_keys.Read(rows), count * kWindowsPerDictionary);
+  const size_t most_runs = _runs.Find(_keys.Read(rows));
   auto& block = BlockFor(most_runs + (sel ? kWindowWords : 0));
   auto* const words = reinterpret_cast<uint64_t*>(_pin.GetDataMutable());
   const auto* const out = words + block.runs;

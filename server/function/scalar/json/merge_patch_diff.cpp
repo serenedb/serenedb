@@ -136,7 +136,7 @@ static void MergePatchDiffFunction(DataChunk& args, ExpressionState& state,
 ScalarFunctionSet JSONFunctions::GetMergePatchDiffFunction() {
   ScalarFunction fun("json_merge_patch_diff", {}, LogicalType::JSON(),
                      MergePatchDiffFunction, nullptr, nullptr,
-                     JSONFunctionLocalState::Init);
+                     JSONFunctionLocalState::InitForComparison);
   fun.GetSignature()
     .AddParameter("old", LogicalType::JSON())
     .AddParameter("new", LogicalType::JSON());

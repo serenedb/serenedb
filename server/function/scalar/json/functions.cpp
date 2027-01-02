@@ -220,6 +220,14 @@ std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(
                Allocator::DefaultAllocator());
 }
 
+std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitForComparison(
+  ExpressionState& state, const BoundFunctionExpression&, FunctionData*) {
+  auto& context = state.GetContext();
+  return std::make_unique<JSONFunctionLocalState>(
+    BufferAllocator::Get(context),
+    ClientReadFlags(context) | JSONReadFlags::NORMALIZE_NUMBERS);
+}
+
 JSONFunctionLocalState& JSONFunctionLocalState::ResetAndGet(
   ExpressionState& state) {
   auto& lstate = downCast<JSONFunctionLocalState>(

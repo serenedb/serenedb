@@ -118,6 +118,33 @@ TEST(JsonDocumentTest, MoveParserDocumentAndWriter) {
   EXPECT_EQ(assigned_writer.ToString(), R"({"k":"v"})");
 }
 
+TEST(JsonDocumentTest, NormalizedNumbersSurviveAppendsAndNestedReads) {
+  duckdb::JSONTreeParser parser{duckdb::JSONReadFlags::NORMALIZE_NUMBERS};
+  duckdb::JSONParseError error;
+  char input[] = R"([90071992547409930e-1,123456789012345.60,"x\u0079",""])";
+  constexpr std::string_view kSecond = "[120e-2,1.00e-500]";
+  const auto first = parser.ParseAppend(input, sizeof(input) - 1, error);
+  ASSERT_TRUE(first.IsValid());
+  memset(input, ' ', sizeof(input));
+  const auto second = parser.ParseAppend(kSecond.data(), kSecond.size(), error);
+  ASSERT_TRUE(second.IsValid());
+  EXPECT_EQ(parser.Node(first.GetIndex())->ToString(),
+            R"([9007199254740993.0,123456789012345.6,"xy",""])");
+  EXPECT_EQ(parser.Node(second.GetIndex())->ToString(), "[1.2,1e-500]");
+
+  const simdjson::padded_string text{
+    std::string_view{R"({"data":[10e-9,1.200]})"}};
+  simdjson::ondemand::parser reader;
+  simdjson::ondemand::document document;
+  ASSERT_EQ(reader.iterate(text).get(document), simdjson::SUCCESS);
+  simdjson::ondemand::value data;
+  ASSERT_EQ(document["data"].get(data), simdjson::SUCCESS);
+  const auto* node =
+    parser.ParseValue(data, text.data(), text.data() + text.size());
+  ASSERT_NE(node, nullptr);
+  EXPECT_EQ(node->ToString(), "[1e-8,1.2]");
+}
+
 TEST(JsonDocumentTest, RawSlicesReferToOriginalTextAfterRetry) {
   duckdb::JSONTreeParser parser{duckdb::JSON_TYPE_READ_FLAGS};
   constexpr std::string_view kText = R"({"a": [1,  2,], "b": 3,})";

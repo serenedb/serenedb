@@ -51,6 +51,7 @@ enum class JSONReadFlags : uint32_t {
   VALIDATE_PATHS = 1 << 5,
   VALIDATED = 1 << 6,
   INF_AND_NAN_AS_RAW = 1 << 7,
+  NORMALIZE_NUMBERS = 1 << 8,
 };
 
 constexpr JSONReadFlags operator|(JSONReadFlags a, JSONReadFlags b) {
@@ -422,7 +423,11 @@ class JSONTreeParser {
   const JSONNode* Node(idx_t index) const;
   idx_t NodeCount() const;
   JSONReadFlags Flags() const { return flags; }
-  void SetFlags(JSONReadFlags flags_p) { flags = flags_p; }
+  void SetFlags(JSONReadFlags flags_p) {
+    flags = HasFlag(flags_p, JSONReadFlags::NORMALIZE_NUMBERS)
+              ? flags_p | JSONReadFlags::NUMBER_AS_RAW
+              : flags_p;
+  }
   void SetUtf8Replacement(std::string_view replacement);
 
  private:

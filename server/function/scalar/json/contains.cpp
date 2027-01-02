@@ -130,7 +130,7 @@ static void GetContainsFunctionInternal(ScalarFunctionSet& set,
                                         const LogicalType& lhs,
                                         const LogicalType& rhs) {
   ScalarFunction fun({}, LogicalType::BOOLEAN, JSONContainsFunction, nullptr,
-                     nullptr, JSONFunctionLocalState::Init);
+                     nullptr, JSONFunctionLocalState::InitForComparison);
   fun.GetSignature().AddParameter("haystack", lhs).AddParameter("needle", rhs);
   set.AddFunction(fun);
 }

@@ -76,6 +76,8 @@ struct JSONFunctionLocalState : public FunctionLocalState {
   }
   static std::unique_ptr<FunctionLocalState> InitCastLocalState(
     CastLocalStateParameters& parameters);
+  static std::unique_ptr<FunctionLocalState> InitForComparison(
+    ExpressionState& state, const BoundFunctionExpression&, FunctionData*);
   static JSONFunctionLocalState& ResetAndGet(ExpressionState& state);
 
  public:

@@ -115,7 +115,7 @@ ScalarFunctionSet JSONFunctions::GetNormalizeFunction() {
   ScalarFunctionSet set("json_normalize");
 
   ScalarFunction func({}, LogicalType::JSON(), NormalizeFunction, nullptr,
-                      nullptr, JSONFunctionLocalState::Init);
+                      nullptr, JSONFunctionLocalState::InitForComparison);
 
   func.GetSignature().AddParameter("json", LogicalType::JSON());
 

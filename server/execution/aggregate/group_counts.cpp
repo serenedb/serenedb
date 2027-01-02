@@ -144,8 +144,8 @@ void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
   static constexpr size_t kWindowsPerDictionary =
     duckdb::DEFAULT_ROW_GROUP_SIZE / STANDARD_VECTOR_SIZE;
   const size_t count = rows.size();
-  const size_t most_runs = _runs.Find(
-    _keys.Read(rows), count * kWindowsPerDictionary * kTextsPerRow);
+  const size_t most_runs =
+    _runs.Find(_keys.Read(rows), count * kWindowsPerDictionary * kTextsPerRow);
   auto& block = BlockFor(most_runs + (sel ? kWindowWords : 0));
   auto* const words = reinterpret_cast<uint64_t*>(_pin.GetDataMutable());
   const auto* const out = words + block.runs;

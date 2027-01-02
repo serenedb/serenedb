@@ -163,9 +163,9 @@ KeySample KeySampler::Summarize(size_t limit) const {
     .passing =
       static_cast<double>(passed_rows) / static_cast<double>(read_rows),
     .least_passing = least_passing,
-    .most_passing = std::min(1.0, most_passing *
-                                    static_cast<double>(_looks.size()) /
-                                    static_cast<double>(places)),
+    .most_passing =
+      std::min(1.0, most_passing * static_cast<double>(_looks.size()) /
+                      static_cast<double>(places)),
   };
   for (const Key* const key : frequent) {
     sample.rows_of_winners += key->rows;

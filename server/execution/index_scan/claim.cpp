@@ -777,7 +777,7 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   DeclareLooks(g, places, filters.empty() ? keys : filters);
   for (size_t from = 0, to = 2; from < looks;
        from = std::exchange(to, 2 * to)) {
-    DeclareLooks(g, places.subspan(from, to - from), keys);
+    DeclareLooks(g, places.subspan(from, from == 0 ? to : looks - from), keys);
     for (size_t look = from; look < to; ++look) {
       LookAt(g, context, places[look], look);
     }

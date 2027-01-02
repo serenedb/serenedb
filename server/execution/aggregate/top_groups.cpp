@@ -195,8 +195,7 @@ void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
   _most_read_per_look =
     std::clamp<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE,
                        kMostWindows * STANDARD_VECTOR_SIZE);
-  _sampler =
-    std::make_unique<KeySampler>(context, _keys, looks, kRunsPerLook);
+  _sampler = std::make_unique<KeySampler>(context, _keys, looks, kRunsPerLook);
 }
 
 bool TopGroups::Weigh() {

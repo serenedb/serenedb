@@ -1,6 +1,6 @@
 scripts/generate_coordinate_systems.py
-  scripts  bde80e293059a063
-  files    15ac56667b841b88
+  scripts  29621c98e6eccc06
+  files    5cbd90c344d85b3f
 
 scripts/generate_pg_catalog.py
   upstream 724edf9bde9d356724ad384a2e196edc3c9f80f7

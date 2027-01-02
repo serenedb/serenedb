@@ -175,10 +175,10 @@ CREATE TABLE systems AS SELECT auth_name || ':' || auth_code AS id, kind, proj, 
 
 
 query
-SELECT count(*) AS systems, count(id) = count(wkt1) AND count(id) = count(wkt2) AND count(id) = count(json) AND count(id) - count(proj) = 0 AS all_read, count(*) FILTER (WHERE ST_Distance(id, wkt2) > 0.001) < 60 AS few_share_wkt2, count(*) FILTER (WHERE ST_Distance(id, json) > 0.001) < 60 AS few_share_json, count(*) FILTER (WHERE ST_Distance(id, wkt1) > 0.001) < 90 AS few_share_wkt1, max(ST_Distance(id, wkt2)) < 100 AS near_by_wkt2, max(ST_Distance(id, json)) < 100 AS near_by_json FROM (SELECT TRY(ST_Transform(p, id)) AS id, TRY(ST_Transform(p, proj)) AS proj, TRY(ST_Transform(p, wkt1)) AS wkt1, TRY(ST_Transform(p, wkt2)) AS wkt2, TRY(ST_Transform(p, projjson)) AS json FROM systems) moved;
+SELECT count(*) AS systems, count(id) = count(wkt1) AND count(id) = count(wkt2) AND count(id) = count(json) AS all_read, count(*) FILTER (WHERE id IS NOT NULL AND proj IS NULL) AS in_grads, count(*) FILTER (WHERE ST_Distance(id, wkt2) > 0.001) < 5 AS few_share_wkt2, count(*) FILTER (WHERE ST_Distance(id, json) > 0.001) < 5 AS few_share_json, count(*) FILTER (WHERE ST_Distance(id, wkt1) > 0.001) < 40 AS few_share_wkt1, max(ST_Distance(id, wkt2)) < 100 AS near_by_wkt2, max(ST_Distance(id, json)) < 100 AS near_by_json FROM (SELECT TRY(ST_Transform(p, id)) AS id, TRY(ST_Transform(p, proj)) AS proj, TRY(ST_Transform(p, wkt1)) AS wkt1, TRY(ST_Transform(p, wkt2)) AS wkt2, TRY(ST_Transform(p, projjson)) AS json FROM systems) moved;
 ----
-systems	all_read	few_share_wkt2	few_share_json	few_share_wkt1	near_by_wkt2	near_by_json
-10397	t	t	t	t	f	f
+systems	all_read	in_grads	few_share_wkt2	few_share_json	few_share_wkt1	near_by_wkt2	near_by_json
+10397	t	15	t	t	t	f	f
 
 
 statement ok
@@ -337,23 +337,23 @@ statement error \+zone takes a number from 1 to 60
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=utm +zone=0 +datum=WGS84');
 
 
-statement error \+proj=geos needs a height \+h
+statement error this projection needs a height above 0
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=geos +lon_0=0 +datum=WGS84');
 
 
-statement error \+proj=geos needs a height \+h
+statement error this projection needs a height above 0
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=geos +h=0 +lon_0=0 +datum=WGS84');
 
 
-statement error \+lat_1 and \+lat_2 can't lie opposite of each other
+statement error the parallels of a cone can't lie opposite of each other
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcc +lat_1=30 +lat_2=-30 +datum=WGS84');
 
 
-statement error \+proj=lcca needs a parallel other than the equator
+statement error this projection needs a parallel other than the equator
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcca +lat_0=0 +lon_0=9 +datum=WGS84');
 
 
-statement error \+proj=omerc can't start at a pole
+statement error an oblique Mercator projection can't start at a pole
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=omerc +lat_0=90 +lonc=9 +alpha=30 +datum=WGS84');
 
 
@@ -405,3 +405,60 @@ WITH systems AS NOT MATERIALIZED (SELECT * FROM sdb_coordinate_systems()) SELECT
 one	other
 EPSG:4269	EPSG:3857
 OGC:CRS83	EPSG:3857
+
+
+# What makes no map is refused when the definition is read.
+statement error the scale factor of a projection can't be 0
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +k=0');
+
+
+statement error a latitude of a projection lies between -90 and 90 degrees
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=stere +lat_0=91');
+
+
+statement error a cylinder can't have its true scale at a pole
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +lat_ts=90');
+
+
+statement error needs two points of different latitudes
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=omerc +lat_1=20 +lat_2=20 +lon_2=30');
+
+
+statement error the two points of a projection have to differ
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=tpeqd +lat_1=20 +lat_2=20 +lon_1=30 +lon_2=390');
+
+
+statement error a conformal cone can't touch the globe at a pole
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcc +lat_1=90');
+
+
+statement error a radius of 6.378137e\+06 and a flattening of 1.2 make no ellipsoid
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +f=1.2');
+
+
+statement error the parallels of a cone can't lie opposite of each other
+SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, 'PROJCS["x",GEOGCS["y",DATUM["z",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Albers_Conic_Equal_Area"],PARAMETER["standard_parallel_1",30],PARAMETER["standard_parallel_2",-30],UNIT["metre",1]]');
+
+
+# A system of ESRI whose line starts on the equator. PostGIS refuses it.
+query
+SELECT ST_AsText(ST_Transform('SRID=4326;POINT(0 0)'::geometry, 53025), 2) AS first, ST_AsText(ST_Transform('SRID=4326;POINT(60 60)'::geometry, 53025), 2) AS second, ST_AsText(ST_SnapToGrid(ST_Transform(ST_Transform('SRID=4326;POINT(30 40)'::geometry, 53025), 4326), 1e-9), 9) AS there_and_back;
+----
+first	second	there_and_back
+POINT(-2982449.93 -4147772.41)	POINT(1920103.01 2670338.31)	POINT(30 40)
+
+
+# No PROJ string can say that a system counts in grads.
+query
+SELECT srid, proj4text FROM spatial_ref_sys WHERE srid IN (4807, 4326, 4901) ORDER BY srid;
+----
+srid	proj4text
+4326	+proj=longlat +datum=WGS84 +no_defs
+4807	NULL
+4901	NULL
+
+
+# The datums of ESRI's systems are moved as EPSG's of the same name. PostGIS leaves the coordinates as they are.
+query
+SELECT srid, round(ST_Distance(ST_Transform(place, 4326)::GEOGRAPHY, place_there::GEOGRAPHY)::NUMERIC) AS moved_by, ST_AsText(ST_Transform(place, 4326), 5) = ST_AsText(ST_Transform(ST_SetSRID(place, epsg), 4326), 5) AS as_by_epsg FROM (SELECT srid, epsg, ST_SetSRID(ST_Point(x, y), srid) AS place, ST_SetSRID(ST_Point(x, y), 4326) AS place_there FROM (VALUES (37259, 4735, 162.9, 5.3), (37235, 4626, 55.5, -21.1), (104104, 4611, 114.1, 22.3)) v(srid, epsg, x, y)) s ORDER BY srid;
+----

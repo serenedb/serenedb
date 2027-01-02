@@ -208,6 +208,9 @@ bool CoordinateReferenceSystem::TryParseWKT2(
   if (!result.has_code) {
     result.identifier = named->TextAt(0);
   }
+  if (named == &*root) {
+    result.srid = ParseReference(result.identifier).srid;
+  }
   result.definition = absl::StripAsciiWhitespace(text);
   return true;
 }
@@ -287,6 +290,9 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(
   }
 
   result.type = CoordinateReferenceSystemType::PROJJSON;
+  if (target_val == &root) {
+    result.srid = ParseReference(result.identifier).srid;
+  }
 
   // Print the PROJJSON back to a string to normalize it
   // TODO: We should actually normalize the PROJJSON here (e.g. sort fields) to
@@ -332,7 +338,19 @@ void CoordinateReferenceSystem::ParseDefinition(
     result.type = CoordinateReferenceSystemType::SRID;
     result.definition = definition;
   }
-  result.srid = ParseReference(result.GetIdentifier()).srid;
+  if (!result.IsComplete()) {
+    result.srid = ParseReference(result.GetIdentifier()).srid;
+    return;
+  }
+  if (!irs::geo::CoordinateSystem::Find(result.srid)) {
+    return;
+  }
+  if (auto written = irs::geo::ReadCoordinateSystem(result.definition);
+      written && written->contradicts_identifier) {
+    result.identifier = std::move(written->name);
+    result.srid = 0;
+    result.has_code = false;
+  }
 }
 
 void CoordinateReferenceSystem::Serialize(Serializer& serializer) const {

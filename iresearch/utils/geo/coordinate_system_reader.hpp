@@ -37,6 +37,7 @@ struct WrittenSystem {
   std::optional<uint16_t> datum_row;
   bool is_projected = false;
   bool is_north_first = false;
+  bool contradicts_identifier = false;
 };
 
 std::expected<WrittenSystem, std::string> ReadCoordinateSystem(

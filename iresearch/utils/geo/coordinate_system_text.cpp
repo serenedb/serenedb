@@ -36,8 +36,6 @@ constexpr uint16_t kDegreeUnit = 9102;
 constexpr uint16_t kWrittenDegree = 9122;
 constexpr uint32_t kLastOfEpsg = 32767;
 
-std::string Number(double value) { return absl::StrFormat("%.15g", value); }
-
 std::string Accuracy(const tables::DatumRow& datum) {
   return datum.accuracy == std::floor(datum.accuracy)
            ? absl::StrFormat("%.1f", datum.accuracy)
@@ -91,7 +89,7 @@ class WktText {
     Separate();
     _text += word;
   }
-  void Value(double value) { Word(Number(value)); }
+  void Value(double value) { Word(WriteNumber(value)); }
 
   std::string Take() { return std::move(_text); }
 
@@ -107,10 +105,11 @@ class WktText {
   bool _is_first = true;
 };
 
-std::span<const tables::AxisRow> AxesOf(uint8_t axes) noexcept {
-  const auto& row = tables::kAxisSets[axes];
-  return {tables::kAxes + row.first, row.count};
-}
+enum class Role : uint8_t {
+  Root,
+  Base,
+  Part,
+};
 
 std::string MorphedName(std::string_view name) {
   if (name == "World Geodetic System 1984 ensemble") {
@@ -181,7 +180,7 @@ class Wkt1Writer {
     const auto& datum = tables::kDatums[row.datum];
     const auto& ellipsoid = tables::kEllipsoids[datum.ellipsoid];
     const auto& meridian = tables::kMeridians[datum.meridian];
-    const auto axes = AxesOf(row.axes);
+    const auto axes = tables::AxesOf(row.axes);
     const bool is_geocentric = axes[0].direction == AxisDirection::GeocentricX;
     _text.Open(is_geocentric ? "GEOCCS" : "GEOGCS");
     _text.Quoted(tables::Text(row.name));
@@ -288,9 +287,9 @@ class Wkt1Writer {
     const auto& conversion = parts.Conversion();
     const auto& method = tables::kMethods[conversion.method];
     const auto* known = ProjectionMethod::Find(method.code);
-    const auto axes = AxesOf(row.axes);
+    const auto axes = tables::AxesOf(row.axes);
     const auto unit = Unit::Of(axes[0].unit);
-    const auto geodetic_unit = Unit::Of(AxesOf(parts.Geodetic().axes)[0].unit);
+    const auto geodetic_unit = Unit::Of(tables::AxesOf(parts.Geodetic().axes)[0].unit);
     const auto angle_unit = Unit::Of(conversion.angle_unit);
     const auto length_unit = Unit::Of(conversion.length_unit);
     constexpr uint16_t kMercator = 9804;
@@ -306,17 +305,13 @@ class Wkt1Writer {
         ? std::string{known->wkt1}
         : absl::StrReplaceAll(tables::Text(method.name), {{" ", "_"}}));
     _text.Close();
-    for (uint8_t at = 0; at != method.parameters; ++at) {
-      const auto& parameter =
-        tables::kParameters[tables::kMethodParameters[method.first_parameter +
-                                                      at]];
-      auto value = tables::kValues[conversion.first_value + at];
+    const auto write = [&](const tables::ParameterRow& parameter,
+                           double value) {
       constexpr uint16_t kLatitude = 8801;
       constexpr uint16_t kLongitude = 8802;
-      if (std::isnan(value) ||
-          ((method.code == kMercator || method.code == kWebMercator) &&
-           parameter.code == kLatitude)) {
-        continue;
+      if ((method.code == kMercator || method.code == kWebMercator) &&
+          parameter.code == kLatitude) {
+        return;
       }
       switch (ProjectionParameters::KindOf(parameter.code)) {
         case ProjectionParameters::Kind::Angle:
@@ -338,7 +333,8 @@ class Wkt1Writer {
       if (method.code == kWebMercator && parameter.code == kLongitude) {
         Parameter("scale_factor", 1);
       }
-    }
+    };
+    tables::ForEachValue(conversion, write);
     WriteUnit(unit);
     if (axes[0].direction == AxisDirection::East &&
         axes[1].direction == AxisDirection::North) {
@@ -356,7 +352,7 @@ class Wkt1Writer {
   }
 
   void Vertical(const tables::VerticalRow& row) {
-    const auto& axis = AxesOf(row.axes)[0];
+    const auto& axis = tables::AxesOf(row.axes)[0];
     _text.Open("VERT_CS");
     _text.Quoted(tables::Text(row.name));
     _text.Open("VERT_DATUM");
@@ -477,18 +473,12 @@ class Wkt2Writer {
     _text.Close();
   }
 
-  enum class Role : uint8_t {
-    Root,
-    Base,
-    Part,
-  };
-
   void Geodetic(const tables::GeodeticRow& row, Role role) {
     const bool is_base = role == Role::Base;
     const auto& datum = tables::kDatums[row.datum];
     const auto& meridian = tables::kMeridians[datum.meridian];
     const bool is_geocentric =
-      AxesOf(row.axes)[0].direction == AxisDirection::GeocentricX;
+      tables::AxesOf(row.axes)[0].direction == AxisDirection::GeocentricX;
     _text.Open(is_base ? "BASEGEOGCRS" : is_geocentric ? "GEODCRS" : "GEOGCRS");
     _text.Quoted(OgcName(tables::Text(row.name), _ogc));
     WriteDatum(datum);
@@ -533,7 +523,7 @@ class Wkt2Writer {
   }
 
   void Axes(std::string_view kind, uint8_t axes) {
-    const auto rows = AxesOf(axes);
+    const auto rows = tables::AxesOf(axes);
     _text.Open("CS");
     _text.Word(kind);
     _text.Value(static_cast<double>(rows.size()));
@@ -578,14 +568,8 @@ class Wkt2Writer {
       Id("EPSG", method.code);
     }
     _text.Close();
-    for (uint8_t at = 0; at != method.parameters; ++at) {
-      const auto value = tables::kValues[conversion.first_value + at];
-      if (std::isnan(value)) {
-        continue;
-      }
-      const auto& parameter =
-        tables::kParameters[tables::kMethodParameters[method.first_parameter +
-                                                      at]];
+    const auto write = [&](const tables::ParameterRow& parameter,
+                           double value) {
       _text.Open("PARAMETER");
       _text.Quoted(tables::Text(parameter.name));
       _text.Value(value);
@@ -604,7 +588,8 @@ class Wkt2Writer {
         Id("EPSG", parameter.code);
       }
       _text.Close();
-    }
+    };
+    tables::ForEachValue(conversion, write);
     _text.Close();
     Axes("Cartesian", row.axes);
     if (is_root) {
@@ -671,7 +656,7 @@ class ProjJsonWriter {
 
   void Value(std::string_view key, double value) {
     Key(key);
-    _json.AppendRaw(Number(value));
+    _json.AppendRaw(WriteNumber(value));
   }
 
   void Schema() {
@@ -769,7 +754,7 @@ class ProjJsonWriter {
     Text("subtype", kind);
     Key("axis");
     _json.StartArray();
-    const auto rows = AxesOf(axes);
+    const auto rows = tables::AxesOf(axes);
     for (size_t at = 0; at != rows.size(); ++at) {
       const auto& axis = rows[_ogc.empty() ? at : rows.size() - 1 - at];
       if (at != 0) {
@@ -794,15 +779,9 @@ class ProjJsonWriter {
     _json.EndObject();
   }
 
-  enum class Role : uint8_t {
-    Root,
-    Base,
-    Part,
-  };
-
   void Geodetic(const tables::GeodeticRow& row, Role role) {
     const bool is_geocentric =
-      AxesOf(row.axes)[0].direction == AxisDirection::GeocentricX;
+      tables::AxesOf(row.axes)[0].direction == AxisDirection::GeocentricX;
     _json.StartObject();
     if (role == Role::Root) {
       Schema();
@@ -851,14 +830,8 @@ class ProjJsonWriter {
     Key("parameters");
     _json.StartArray();
     bool is_first = true;
-    for (uint8_t at = 0; at != method.parameters; ++at) {
-      const auto value = tables::kValues[conversion.first_value + at];
-      if (std::isnan(value)) {
-        continue;
-      }
-      const auto& parameter =
-        tables::kParameters[tables::kMethodParameters[method.first_parameter +
-                                                      at]];
+    const auto write = [&](const tables::ParameterRow& parameter,
+                           double value) {
       if (!is_first) {
         _json.Comma();
       }
@@ -881,7 +854,8 @@ class ProjJsonWriter {
         Id("EPSG", parameter.code);
       }
       _json.EndObject();
-    }
+    };
+    tables::ForEachValue(conversion, write);
     _json.EndArray();
     _json.EndObject();
     Axes("Cartesian", row.axes);
@@ -937,7 +911,8 @@ std::string CoordinateSystem::Text(Format format) const {
       return ProjJsonWriter{}.Write(parts, compound);
     case Format::Proj: {
       const auto spec = Spec();
-      return spec ? WriteProjString(*spec) : std::string{};
+      return spec && spec->angle_unit == 1 ? WriteProjString(*spec)
+                                           : std::string{};
     }
   }
 }

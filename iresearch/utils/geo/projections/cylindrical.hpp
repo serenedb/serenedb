@@ -184,7 +184,9 @@ class ObliqueMercator {
     } else {
       const auto h = Power(spec.first_parallel * kRadian);
       const auto l = Power(spec.second_parallel * kRadian);
-      const auto grown = _e / h;
+      constexpr double kEquatorDegrees = 1e-8;
+      const bool by_second = std::abs(spec.first_parallel) < kEquatorDegrees;
+      const auto grown = _e / (by_second ? l : h);
       const auto p = (l - h) / (l + h);
       const auto j = (_e * _e - l * h) / (_e * _e + l * h);
       const auto first = spec.first_longitude * kRadian;
@@ -195,9 +197,10 @@ class ObliqueMercator {
         first - apart / 2 - std::atan(j * std::tan(_b * apart / 2) / p) / _b;
       _shift =
         std::remainder(centre - spec.longitude * kRadian, 2 * std::numbers::pi);
+      const auto known = by_second ? spec.second_longitude * kRadian : first;
       skew = std::atan(
         2 *
-        std::sin(_b * std::remainder(first - centre, 2 * std::numbers::pi)) /
+        std::sin(_b * std::remainder(known - centre, 2 * std::numbers::pi)) /
         (grown - 1 / grown));
       azimuth = Arcsine(d * std::sin(skew));
       rectified = azimuth;

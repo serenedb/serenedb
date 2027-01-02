@@ -307,6 +307,45 @@ struct NamedValue {
   std::optional<double> factor;
 };
 
+bool IsClose(double left, double right, double most) noexcept {
+  return std::abs(left - right) <= most;
+}
+
+bool IsSame(const ProjectionSpec& left, const ProjectionSpec& right) noexcept {
+  constexpr double kDegrees = 1e-8;
+  constexpr double kMetres = 1e-2;
+  constexpr double kRatio = 1e-9;
+  const auto is_close = [&](auto member, double most) {
+    return IsClose(left.*member, right.*member, most);
+  };
+  const auto is_same_angle = [&](auto member) {
+    return std::abs(std::remainder(
+             (left.*member).value_or(0) - (right.*member).value_or(0), 360)) <=
+           kDegrees;
+  };
+  using Spec = ProjectionSpec;
+  return left.kind == right.kind && left.axes == right.axes &&
+         left.is_variant == right.is_variant &&
+         IsClose(left.unit / right.unit, 1, kRatio) &&
+         IsClose(left.datum.meridian, right.datum.meridian, kDegrees) &&
+         is_close(&Spec::angle_unit, kRatio) &&
+         is_close(&Spec::radius, kMetres) &&
+         is_close(&Spec::flattening, kRatio) &&
+         is_close(&Spec::longitude, kDegrees) &&
+         is_close(&Spec::latitude, kDegrees) &&
+         ((is_close(&Spec::first_parallel, kDegrees) &&
+           is_close(&Spec::second_parallel, kDegrees)) ||
+          (IsConic(left) &&
+           IsClose(left.first_parallel, right.second_parallel, kDegrees) &&
+           IsClose(left.second_parallel, right.first_parallel, kDegrees))) &&
+         is_close(&Spec::first_longitude, kDegrees) &&
+         is_close(&Spec::second_longitude, kDegrees) &&
+         is_same_angle(&Spec::true_scale) && is_same_angle(&Spec::azimuth) &&
+         is_same_angle(&Spec::rectified) && is_close(&Spec::height, kMetres) &&
+         is_close(&Spec::scale, kRatio) && is_close(&Spec::easting, kMetres) &&
+         is_close(&Spec::northing, kMetres);
+}
+
 class Builder {
  public:
   void SetIdentifier(std::string_view identifier) {
@@ -334,6 +373,7 @@ class Builder {
   }
 
   void SetEllipsoid(double radius, double inverse_flattening) noexcept {
+    _has_ellipsoid = true;
     _datum.radius = radius;
     _datum.flattening = inverse_flattening == 0 ? 0 : 1 / inverse_flattening;
   }
@@ -446,6 +486,7 @@ class Builder {
   double _length_unit = 1;
   Area _area;
   std::optional<uint16_t> _method;
+  bool _has_ellipsoid = false;
   bool _is_shifted = false;
   bool _is_projected = false;
   bool _is_geocentric = false;
@@ -496,6 +537,9 @@ void Builder::AddParameter(const NamedValue& parameter, const Units& units) {
     }
     return;
   }
+  if (Find(*code)) {
+    return;
+  }
   const auto kind = *code >= kScaleOfX && *code <= kSphereType
                       ? Kind::Scale
                       : ProjectionParameters::KindOf(*code);
@@ -518,11 +562,17 @@ uint16_t Builder::Resolve(uint16_t method) {
     return std::abs(std::abs(latitude) - 90) < 1e-10;
   };
   switch (method) {
-    case kConic:
+    case kConic: {
       if (Find(8824)) {
         return 9802;
       }
+      const auto parallel = Find(8823);
+      if (const auto origin = Find(8801); parallel && origin != parallel) {
+        _parameters.push_back({8824, *parallel});
+        return 9802;
+      }
       [[fallthrough]];
+    }
     case 9801:
     case 9827:
     case 9828:
@@ -624,6 +674,8 @@ AxisOrder Builder::Axes(uint16_t method) const noexcept {
       return AxisOrder::SouthWest;
     case 9808:
       return AxisOrder::WestSouth;
+    case 9826:
+      return AxisOrder::WestNorth;
     default:
       return AxisOrder::EastNorth;
   }
@@ -655,6 +707,10 @@ std::expected<ProjectionSpec, std::string> Builder::Project() {
     return spec;
   }
   const auto method = _method ? Resolve(*_method) : uint16_t{0};
+  if (_parameters.size() > ProjectionParameters::kMost) {
+    return Failure{absl::StrCat("no projection has more than ",
+                                ProjectionParameters::kMost, " parameters")};
+  }
   ProjectionParameters parameters;
   for (const auto& [code, value] : _parameters) {
     parameters.Set(code, value, 1, 1);
@@ -666,6 +722,9 @@ std::expected<ProjectionSpec, std::string> Builder::Project() {
   }
   if (_method == kSweepX) {
     spec->is_variant = true;
+  }
+  if (const auto flaw = FlawOf(*spec); !flaw.empty()) {
+    return Failure{std::string{flaw}};
   }
   spec->unit = MetresPerUnit(_length_unit);
   spec->axes = Axes(method);
@@ -689,15 +748,26 @@ WrittenSystem Builder::Finish() && {
   system.datum_name = std::move(_datum_name);
   system.is_projected = _is_projected;
   system.is_north_first = _axes.starts_with("ne");
-  if (!_is_shifted) {
-    system.known =
-      CoordinateSystem::Find(CoordinateSystem::SridOf(system.identifier));
+  system.spec = Project();
+  const auto known =
+    _is_shifted
+      ? std::nullopt
+      : CoordinateSystem::Find(CoordinateSystem::SridOf(system.identifier));
+  const auto spec = known ? known->Spec() : std::nullopt;
+  if (spec && _has_ellipsoid && system.spec) {
+    auto written = *system.spec;
+    if (_axes.empty()) {
+      written.axes = spec->axes;
+    }
+    system.contradicts_identifier = !IsSame(written, *spec);
   }
-  if (const auto spec = system.known ? system.known->Spec() : std::nullopt) {
+  if (system.contradicts_identifier) {
+    return system;
+  }
+  system.known = known;
+  if (spec) {
     system.datum = spec->datum;
     system.spec = *spec;
-  } else {
-    system.spec = Project();
   }
   return system;
 }
@@ -1073,45 +1143,6 @@ class JsonReader {
 
   Builder _builder;
 };
-
-bool IsClose(double left, double right, double most) noexcept {
-  return std::abs(left - right) <= most;
-}
-
-bool IsSame(const ProjectionSpec& left, const ProjectionSpec& right) noexcept {
-  constexpr double kDegrees = 1e-8;
-  constexpr double kMetres = 1e-2;
-  constexpr double kRatio = 1e-9;
-  const auto is_close = [&](auto member, double most) {
-    return IsClose(left.*member, right.*member, most);
-  };
-  const auto is_same_angle = [&](auto member) {
-    return std::abs(std::remainder(
-             (left.*member).value_or(0) - (right.*member).value_or(0), 360)) <=
-           kDegrees;
-  };
-  using Spec = ProjectionSpec;
-  return left.kind == right.kind && left.axes == right.axes &&
-         left.is_variant == right.is_variant &&
-         IsClose(left.unit / right.unit, 1, kRatio) &&
-         IsClose(left.datum.meridian, right.datum.meridian, kDegrees) &&
-         is_close(&Spec::angle_unit, kRatio) &&
-         is_close(&Spec::radius, kMetres) &&
-         is_close(&Spec::flattening, kRatio) &&
-         is_close(&Spec::longitude, kDegrees) &&
-         is_close(&Spec::latitude, kDegrees) &&
-         ((is_close(&Spec::first_parallel, kDegrees) &&
-           is_close(&Spec::second_parallel, kDegrees)) ||
-          (IsConic(left) &&
-           IsClose(left.first_parallel, right.second_parallel, kDegrees) &&
-           IsClose(left.second_parallel, right.first_parallel, kDegrees))) &&
-         is_close(&Spec::first_longitude, kDegrees) &&
-         is_close(&Spec::second_longitude, kDegrees) &&
-         is_same_angle(&Spec::true_scale) && is_same_angle(&Spec::azimuth) &&
-         is_same_angle(&Spec::rectified) && is_close(&Spec::height, kMetres) &&
-         is_close(&Spec::scale, kRatio) && is_close(&Spec::easting, kMetres) &&
-         is_close(&Spec::northing, kMetres);
-}
 
 class Search {
  public:

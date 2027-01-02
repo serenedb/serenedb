@@ -128,15 +128,40 @@ x	y	diamond	square
 170	-10	POINT(1538831.877 13423352.244)	POINT(-8403624.943 10579861.853)
 
 
-# A map that goes on beyond 180 degrees leads around the globe.
+# The ellipsoid of a definition, in any order of its words. A radius alone is a sphere.
 query
-SELECT definition, moved(x, y, definition, 'EPSG:4326') AS back FROM (VALUES
-  (1, '+proj=merc +R=6371000', 21000000, 0),
-  (2, '+proj=vandg +R=6371000', 21000000, 21000000)) v(n, definition, x, y) ORDER BY n;
+SELECT definition, moved(12, 55, 'EPSG:4326', definition) AS moved FROM (VALUES
+  (1, '+proj=utm +zone=33 +b=6356583.8 +a=6378206.4'),
+  (2, '+proj=utm +zone=33 +a=6378206.4 +b=6356583.8'),
+  (3, '+proj=eqc +a=6371000'),
+  (4, '+proj=merc +rf=300 +a=6378137'),
+  (5, '+proj=merc +a=6378137 +es=0.006'),
+  (6, '+proj=merc +a=6378137 +e=0.08'),
+  (7, '+proj=merc +a=6378137 +f=0.003')) v(n, definition) ORDER BY n;
 ----
-definition	back
-+proj=merc +R=6371000	POINT(-171.142 0)
-+proj=vandg +R=6371000	POINT(-49.496 76.239)
+definition	moved
++proj=utm +zone=33 +b=6356583.8 +a=6378206.4	POINT(308117.476 6098692.668)
++proj=utm +zone=33 +a=6378206.4 +b=6356583.8	POINT(308117.476 6098692.668)
++proj=eqc +a=6371000	POINT(1334339.12 6115720.965)
++proj=merc +rf=300 +a=6378137	POINT(1335833.89 7327041.168)
++proj=merc +a=6378137 +es=0.006	POINT(1335833.89 7330475.958)
++proj=merc +a=6378137 +e=0.08	POINT(1335833.89 7328380.274)
++proj=merc +a=6378137 +f=0.003	POINT(1335833.89 7330523.106)
+
+
+# A map that goes on beyond 180 degrees leads around the globe, unless its definition says to count on.
+query
+SELECT definition, moved(x, y, definition, 'EPSG:4326') AS back, moved(190, y, 'EPSG:4326', definition) AS there FROM (VALUES
+  (1, '+proj=merc +R=6371000', 21000000, 0),
+  (2, '+proj=merc +R=6371000 +over', 21000000, 0),
+  (3, '+proj=eqc +R=6371000', 21000000, 0),
+  (4, '+proj=mill +R=6371000', -21000000, 0)) v(n, definition, x, y) ORDER BY n;
+----
+definition	back	there
++proj=merc +R=6371000	POINT(-171.142 0)	POINT(-18903137.53 0)
++proj=merc +R=6371000 +over	POINT(188.858 0)	POINT(21127036.062 0)
++proj=eqc +R=6371000	POINT(-171.142 0)	POINT(-18903137.53 0)
++proj=mill +R=6371000	POINT(171.142 0)	POINT(-18903137.53 0)
 
 
 # Close to the poles, where the parallels of these maps end in a point or almost touch each other

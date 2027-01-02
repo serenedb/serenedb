@@ -473,6 +473,7 @@ class Generator:
         self.units, self.ellipsoids, self.meridians = Table(), Table(), Table()
         self.datums, self.members, self.axes = Table(), [], Table()
         self.known_datums = {}
+        self.same_datums = {}
         self.areas, self.values, self.conversions = Table(), Table(), Table()
         self.verticals = Table()
         self.shifts = Shifts()
@@ -592,12 +593,13 @@ class Generator:
             figures = {}
             for index, (rank, name) in named.items():
                 figures.setdefault(self.datums.rows[index][2], []).append((rank, index, name))
-            for rivals in figures.values():
+            for figure, rivals in figures.items():
                 ranks = [rank for rank, _, _ in rivals]
                 clear = [rival for rival in sorted(rivals) if ranks.count(rival[0]) == 1]
                 if key and clear:
                     rank, index, name = clear[0]
                     found.append((key, rank, self.names.add(name), index))
+                    self.same_datums[(key, figure)] = index
         return [(name, index) for _, _, name, index in sorted(found)]
 
     def twin_names(self, projected, geodetic):
@@ -747,6 +749,8 @@ class Generator:
                 self.datum(row["datum_auth_name"], row["datum_code"]),
                 self.coordinate_system(row["coordinate_system_auth_name"], row["coordinate_system_code"]),
                 self.area("geodetic_crs", *key), first, count, key[0] == "ESRI", bool(row["deprecated"])))
+        datum_names = self.datum_names()
+        self.share_shifts(geodetic, geodetic_rows)
 
         described = [row for row in rows(self.db, "SELECT * FROM projected_crs WHERE text_definition IS NOT NULL"
                                          f" AND auth_name IN ({marks})", *AUTHORITIES)]
@@ -781,16 +785,29 @@ class Generator:
                 self.coordinate_system(up["coordinate_system_auth_name"], up["coordinate_system_code"])))
             compound_rows.append((int(row["code"]), self.names.add(row["name"]), int(row["horiz_crs_code"]), index,
                                   self.area("compound_crs", row["auth_name"], row["code"]), bool(row["deprecated"])))
-        return self.text(geodetic_rows, projected_rows, compound_rows)
+        return self.text(geodetic_rows, projected_rows, compound_rows, datum_names)
 
-    def text(self, geodetic, projected, compound):
+    def share_shifts(self, geodetic, geodetic_rows):
+        """PROJ knows no shift for a datum of ESRI that EPSG has under the same name: take EPSG's."""
+        shifts_of_datum = {}
+        for _, _, datum, _, _, first, count, _, _ in sorted(geodetic_rows, key=lambda row: row[-1]):
+            if count:
+                shifts_of_datum.setdefault(datum, (first, count))
+        for at, key in enumerate(self.geodetic_order):
+            _, _, datum, _, _, _, count, is_esri, _ = geodetic_rows[at]
+            row = geodetic[key][0]
+            name = folded(self.datum_rows[(row["datum_auth_name"], row["datum_code"])]["name"])
+            twin = self.same_datums.get((name, self.datums.rows[datum][2]))
+            if is_esri and not count and twin in shifts_of_datum:
+                geodetic_rows[at] = (*geodetic_rows[at][:5], *shifts_of_datum[twin], *geodetic_rows[at][7:])
+
+    def text(self, geodetic, projected, compound, datum_names):
         methods = sorted(self.methods)
         parameters = sorted({number for order in self.methods.values() for number in order})
         for number in methods:
             self.names.add(self.method_names[number])
         for number in parameters:
             self.names.add(self.parameter_names[number])
-        datum_names = self.datum_names()
         twin_names = self.twin_names(projected, geodetic)
         pieces = self.names.layout()
         names = self.names

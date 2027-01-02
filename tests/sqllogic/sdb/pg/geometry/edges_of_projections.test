@@ -33,12 +33,61 @@ y	place	there
 20000000	POINT(180 -58.222)	POINT(0 20000000)
 
 
-# The centre of the Earth lies as deep below any place of the equator.
+# Places close to the centre of the Earth lie below the nearer pole.
 query
-SELECT ST_AsText(ST_Transform('POINT Z (0 0 0)'::geometry, 'EPSG:4978', 'EPSG:4979'), 3) AS place, ST_AsText(ST_Transform('POINT Z (0 0 -6378137)'::geometry, 'EPSG:4979', 'EPSG:4978'), 3) AS back;
+SELECT ST_AsText(place, 0) AS place, ST_AsText(ST_Transform(place, 'EPSG:4978', 'EPSG:4979'), 3) AS lies, ST_AsText(ST_Transform('POINT Z (0 0 -6378137)'::geometry, 'EPSG:4979', 'EPSG:4978'), 3) AS below_the_equator FROM (VALUES ('POINT Z (0 0 0)'::geometry), ('POINT Z (1000 0 0)'), ('POINT Z (1000 0 -1)'), ('POINT Z (0 40000 2)')) v(place) ORDER BY 1;
 ----
-place	back
-POINT Z (0 0 -6378137)	POINT Z (0 0 0)
+place	lies	below_the_equator
+POINT Z (0 0 0)	POINT Z (0 90 -6356752.314)	POINT Z (0 0 0)
+POINT Z (0 40000 2)	POINT Z (90 90 -6356750.314)	POINT Z (0 0 0)
+POINT Z (1000 0 -1)	POINT Z (0 -90 -6356751.314)	POINT Z (0 0 0)
+POINT Z (1000 0 0)	POINT Z (0 90 -6356752.314)	POINT Z (0 0 0)
+
+
+# Positions beyond the edge of a map are refused, also where a formula would go on. PostGIS gives some place for most
+# of them.
+query
+SELECT map, TRY(ST_Transform(ST_Point(x, y), '+proj=' || map || ' +R=6371000', 'EPSG:4326')) IS NULL AS refused FROM (VALUES
+  ('eqc', 0, 1.1e7), ('gall', 0, 1e8), ('mill', 0, 2e7), ('comill', 0, 2e7), ('patterson', 0, 2e7), ('eqdc +lat_1=40', 0, -3e7), ('aeqd +lat_0=90', 3e7, 0), ('aeqd +lat_0=40', 1e9, 0),
+  ('lcca +lat_0=40', 0, 3e7), ('lcc +lat_1=40', -17348532, 21685665), ('eck1', 0, 2e7), ('eck2', 19000000, 6000000), ('eck3', 19000000, 6000000), ('eck5', 19000000, 6000000), ('eck6', 19000000, 6000000), ('sinu', 19000000, 6000000), ('eqearth', 19000000, 6000000), ('eqearth', 0, 2e7), ('wink1', 0, 2e7), ('natearth', 0, 2e7), ('natearth2', 19000000, 6000000),
+  ('times', 0, 2e7), ('crast', 19000000, 6000000), ('qua_aut', 19000000, 6000000), ('mbtfpq', 19000000, 6000000), ('aitoff', 19000000, 6000000), ('vandg', 19000000, 19000000), ('moll', 19000000, 6000000), ('robin', 19000000, 6000000), ('tpeqd +lat_1=60 +lat_2=65 +lon_2=20', 3e7, 0), ('peirce_q +shape=square', 2e7, 2e7), ('peirce_q +shape=diamond', 2e7, 2e7), ('tmerc', 0, 3e7), ('laea +lat_0=50', 2e7, 0), ('ortho +lat_0=50', 7e6, 0)) v(map, x, y) ORDER BY map, x, y;
+----
+map	refused
+aeqd +lat_0=40	t
+aeqd +lat_0=90	t
+aitoff	t
+comill	t
+crast	t
+eck1	t
+eck2	t
+eck3	t
+eck5	t
+eck6	t
+eqc	t
+eqdc +lat_1=40	t
+eqearth	t
+eqearth	t
+gall	t
+laea +lat_0=50	t
+lcc +lat_1=40	t
+lcca +lat_0=40	t
+mbtfpq	t
+mill	t
+moll	t
+natearth	t
+natearth2	t
+ortho +lat_0=50	t
+patterson	t
+peirce_q +shape=diamond	t
+peirce_q +shape=square	t
+qua_aut	t
+robin	t
+sinu	t
+times	t
+tmerc	t
+tpeqd +lat_1=60 +lat_2=65 +lon_2=20	t
+vandg	t
+wink1	t
 
 
 # Near the centre of Van der Grinten's map a degree is as long as on the globe. PostGIS has a y of 2,800 km for the

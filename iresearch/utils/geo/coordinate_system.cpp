@@ -39,11 +39,11 @@ namespace {
 using Kind = CoordinateSystem::Kind;
 
 Kind KindOf(const tables::GeodeticRow& row) noexcept {
-  const auto& axes = tables::kAxisSets[row.axes];
-  if (tables::kAxes[axes.first].direction == AxisDirection::GeocentricX) {
+  const auto axes = tables::AxesOf(row.axes);
+  if (axes[0].direction == AxisDirection::GeocentricX) {
     return Kind::Geocentric;
   }
-  return axes.count == 3 ? Kind::Geographic3D : Kind::Geographic;
+  return axes.size() == 3 ? Kind::Geographic3D : Kind::Geographic;
 }
 
 template<typename Row, size_t N>
@@ -52,11 +52,6 @@ const Row* FindRow(const Row (&rows)[N], uint32_t srid) noexcept {
     rows, srid,
     [](const Row& row, uint32_t wanted) { return row.srid < wanted; });
   return found != std::end(rows) && found->srid == srid ? found : nullptr;
-}
-
-std::span<const tables::AxisRow> AxesOf(uint8_t axes) noexcept {
-  const auto& row = tables::kAxisSets[axes];
-  return {tables::kAxes + row.first, row.count};
 }
 
 bool IsNorthThenEast(std::span<const tables::AxisRow> axes) noexcept {
@@ -239,8 +234,8 @@ CoordinateSystem CoordinateSystem::Horizontal() const noexcept {
 
 bool CoordinateSystem::IsNorthFirst() const noexcept {
   const auto flat = Horizontal();
-  const auto axes =
-    AxesOf(flat._kind == Kind::Projected ? tables::kProjecteds[flat._row].axes
+  const auto axes = tables::AxesOf(
+    flat._kind == Kind::Projected ? tables::kProjecteds[flat._row].axes
                                          : tables::kGeodetics[flat._row].axes);
   return IsNorthThenEast(axes);
 }
@@ -270,7 +265,7 @@ std::optional<ProjectionSpec> CoordinateSystem::Spec() const noexcept {
                         .flattening = datum.flattening,
                         .area = AreaOfUse(),
                         .has_height = flat._kind != Kind::Geographic};
-    const auto& unit = tables::kUnits[AxesOf(row.axes)[0].unit];
+    const auto& unit = tables::kUnits[tables::AxesOf(row.axes)[0].unit];
     if (flat._kind == Kind::Geocentric) {
       spec.kind = ProjectionSpec::Kind::Geocentric;
       spec.unit = unit.factor;
@@ -282,19 +277,14 @@ std::optional<ProjectionSpec> CoordinateSystem::Spec() const noexcept {
   const auto& row = tables::kProjecteds[flat._row];
   const auto& conversion = tables::kConversions[row.conversion];
   const auto& method = tables::kMethods[conversion.method];
-  const auto axes = AxesOf(row.axes);
+  const auto axes = tables::AxesOf(row.axes);
   ProjectionParameters parameters;
   const auto degrees = DegreesOf(tables::kUnits[conversion.angle_unit]);
   const auto metres = tables::kUnits[conversion.length_unit].factor;
-  for (uint8_t at = 0; at != method.parameters; ++at) {
-    const auto value = tables::kValues[conversion.first_value + at];
-    const auto& parameter =
-      tables::kParameters[tables::kMethodParameters[method.first_parameter +
-                                                    at]];
-    if (!std::isnan(value)) {
+  tables::ForEachValue(
+    conversion, [&](const tables::ParameterRow& parameter, double value) {
       parameters.Set(parameter.code, value, degrees, metres);
-    }
-  }
+    });
   auto spec =
     parameters.Spec(method.code, DatumOf(tables::kGeodetics[row.base]));
   if (spec) {

@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string_view>
 
 #include "iresearch/utils/geo/coordinate_system.hpp"
@@ -167,6 +169,22 @@ struct CompoundRow {
 
 inline constexpr std::string_view Text(const NameRow& name) noexcept {
   return {kNames + name.offset, name.size};
+}
+
+inline constexpr std::span<const AxisRow> AxesOf(uint8_t axes) noexcept {
+  const auto& row = kAxisSets[axes];
+  return {kAxes + row.first, row.count};
+}
+
+template<typename Each>
+void ForEachValue(const ConversionRow& conversion, Each&& each) {
+  const auto& method = kMethods[conversion.method];
+  for (uint8_t at = 0; at != method.parameters; ++at) {
+    const auto value = kValues[conversion.first_value + at];
+    if (!std::isnan(value)) {
+      each(kParameters[kMethodParameters[method.first_parameter + at]], value);
+    }
+  }
 }
 
 }  // namespace irs::geo::tables

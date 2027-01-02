@@ -18,6 +18,7 @@
 #include <cmath>
 #include <numbers>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 
 namespace irs::geo {
@@ -132,6 +133,82 @@ const ProjectionMethod* ProjectionMethod::Find(uint16_t code) noexcept {
   return found != std::end(kMethods) && found->code == code ? found : nullptr;
 }
 
+std::string_view FlawOf(const ProjectionSpec& spec) noexcept {
+  using enum ProjectionSpec::Kind;
+  constexpr double kApart = 1e-10;
+  constexpr double kPole = 90;
+  const auto at_pole = [](double latitude) {
+    return std::abs(latitude) > kPole - kApart;
+  };
+  if (spec.kind == LonLat || spec.kind == Geocentric) {
+    return {};
+  }
+  if (spec.scale == 0) {
+    return "the scale factor of a projection can't be 0";
+  }
+  for (const auto latitude : {spec.latitude, spec.first_parallel,
+                              spec.second_parallel,
+                              spec.true_scale.value_or(0)}) {
+    if (!(std::abs(latitude) <= kPole)) {
+      return "a latitude of a projection lies between -90 and 90 degrees";
+    }
+  }
+  const auto apart = [](double left, double right) {
+    return std::abs(std::remainder(left - right, 360));
+  };
+  switch (spec.kind) {
+    case Mercator:
+    case CylindricalEqualArea:
+    case Equirectangular:
+      return at_pole(spec.true_scale.value_or(0))
+               ? "a cylinder can't have its true scale at a pole"
+               : "";
+    case LambertConic:
+      if (at_pole(spec.first_parallel) || at_pole(spec.second_parallel)) {
+        return "a conformal cone can't touch the globe at a pole";
+      }
+      [[fallthrough]];
+    case AlbersConic:
+    case EquidistantConic:
+      return std::abs(spec.first_parallel + spec.second_parallel) < kApart
+               ? "the parallels of a cone can't lie opposite of each other"
+               : "";
+    case Bonne:
+      return spec.first_parallel == 0
+               ? "this projection needs a parallel other than the equator"
+               : "";
+    case LambertNearConformal:
+      return spec.latitude == 0
+               ? "this projection needs a parallel other than the equator"
+               : "";
+    case ObliqueMercator: {
+      if (at_pole(spec.latitude)) {
+        return "an oblique Mercator projection can't start at a pole";
+      }
+      const auto first = spec.first_parallel;
+      const bool is_line =
+        spec.azimuth || spec.rectified ||
+        (!at_pole(first) && std::abs(first - spec.second_parallel) > kApart);
+      return is_line ? ""
+                     : "the line of an oblique Mercator projection needs two "
+                       "points of different latitudes, the first one not at a "
+                       "pole";
+    }
+    case TwoPointEquidistant:
+      return apart(spec.first_parallel, spec.second_parallel) < kApart &&
+                 apart(spec.first_longitude, spec.second_longitude) < kApart
+               ? "the two points of a projection have to differ"
+               : "";
+    case ZonedMercator:
+      return spec.zone_width > 0 ? "" : "zones need a width above 0";
+    case Perspective:
+    case Geostationary:
+      return spec.height > 0 ? "" : "this projection needs a height above 0";
+    default:
+      return {};
+  }
+}
+
 ProjectionParameters::Kind ProjectionParameters::KindOf(
   uint16_t code) noexcept {
   switch (code) {
@@ -158,9 +235,7 @@ ProjectionParameters::Kind ProjectionParameters::KindOf(
 
 void ProjectionParameters::Set(uint16_t code, double value, double degrees,
                                double metres) noexcept {
-  if (_count == _parameters.size()) {
-    return;
-  }
+  SDB_ASSERT(_count != _parameters.size());
   const auto kind = KindOf(code);
   _parameters[_count++] = {code, value * (kind == Kind::Angle    ? degrees
                                           : kind == Kind::Length ? metres

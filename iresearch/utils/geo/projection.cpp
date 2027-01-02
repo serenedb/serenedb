@@ -127,6 +127,8 @@ class Shifting {
     _by = {x, y, z};
     _turn = {turn_x * kSecond, turn_y * kSecond, turn_z * kSecond};
     _size = 1 + ppm * 1e-6;
+    constexpr double kSmall = 2e-9;
+    _second_order = _turn.Dot(_turn) < kSmall ? 0 : 1;
   }
 
   template<bool IsBackwards>
@@ -134,8 +136,8 @@ class Shifting {
     if constexpr (IsBackwards) {
       const SpacePoint from{(at.x - _by.x) / _size, (at.y - _by.y) / _size,
                             (at.z - _by.z) / _size};
-      const auto along = _turn.Dot(from);
-      const auto per = 1 / (1 + _turn.Dot(_turn));
+      const auto along = _second_order * _turn.Dot(from);
+      const auto per = 1 / (1 + _second_order * _turn.Dot(_turn));
       return {
         (from.x + _turn.z * from.y - _turn.y * from.z + along * _turn.x) * per,
         (from.y - _turn.z * from.x + _turn.x * from.z + along * _turn.y) * per,
@@ -152,6 +154,7 @@ class Shifting {
   SpacePoint _by;
   SpacePoint _turn;
   double _size;
+  double _second_order;
   bool _is_backwards;
 };
 
@@ -419,8 +422,10 @@ std::shared_ptr<const Projection> Projection::Make(const ProjectionSpec& spec) {
 }
 
 bool Covers(const Area& whole, const Area& part) noexcept {
+  const auto longitudes = part.OfLongitudes();
   return whole.south <= part.south && whole.north >= part.north &&
-         whole.OfLongitudes().Covers(part.OfLongitudes());
+         whole.OfLongitudes().SharedWidth(longitudes) >=
+           longitudes.Width() - kLongitudeSlack;
 }
 
 double Overlap(const Area& left, const Area& right) noexcept {
@@ -432,8 +437,8 @@ double Overlap(const Area& left, const Area& right) noexcept {
   const auto up = [](int16_t latitude) {
     return Turn::OfDegrees(latitude / Area::kPerDegree).sin;
   };
-  return left.OfLongitudes().SharedWidth(right.OfLongitudes()) *
-         (up(north) - up(south));
+  const auto width = left.OfLongitudes().SharedWidth(right.OfLongitudes());
+  return std::rint(width * Area::kPerDegree) * (up(north) - up(south));
 }
 
 const DatumShift* Datum::MainShift(const Area& area) const noexcept {

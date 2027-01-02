@@ -59,3 +59,12 @@ id	sphere	spheroid	length
 # The pieces of a GEOGRAPHY are as long as asked for on its own body, here the
 # moon, the earth and Jupiter.
 
+query
+SELECT 'moon' AS body, count, round(length::NUMERIC, 1) AS each FROM (SELECT ST_NPoints(line::GEOMETRY) - 1 AS count, ST_Length(line, false) / (ST_NPoints(line::GEOMETRY) - 1) AS length FROM (SELECT ST_Segmentize('SRID=104903;LINESTRING(0 0,90 0)'::GEOGRAPHY, 100000) AS line) s) s
+UNION ALL SELECT 'earth', count, round(length::NUMERIC, 1) FROM (SELECT ST_NPoints(line::GEOMETRY) - 1 AS count, ST_Length(line, false) / (ST_NPoints(line::GEOMETRY) - 1) AS length FROM (SELECT ST_Segmentize('SRID=4326;LINESTRING(0 0,90 0)'::GEOGRAPHY, 100000) AS line) s) s
+UNION ALL SELECT 'jupiter', count, round(length::NUMERIC, 1) FROM (SELECT ST_NPoints(line::GEOMETRY) - 1 AS count, ST_Length(line, false) / (ST_NPoints(line::GEOMETRY) - 1) AS length FROM (SELECT ST_Segmentize('SRID=104908;LINESTRING(0 0,90 0)'::GEOGRAPHY, 1000000) AS line) s) s;
+----
+body	count	each
+moon	32	85284.4
+earth	128	78184
+jupiter	128	858366.6

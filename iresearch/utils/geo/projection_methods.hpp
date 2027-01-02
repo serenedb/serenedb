@@ -36,8 +36,12 @@ struct ProjectionMethod {
   std::string_view extra;
 };
 
+std::string_view FlawOf(const ProjectionSpec& spec) noexcept;
+
 class ProjectionParameters {
  public:
+  static constexpr size_t kMost = 10;
+
   enum class Kind : uint8_t {
     Angle,
     Length,
@@ -72,7 +76,7 @@ class ProjectionParameters {
     return Find<Codes...>().value_or(otherwise);
   }
 
-  std::array<Parameter, 10> _parameters;
+  std::array<Parameter, kMost> _parameters;
   size_t _count = 0;
 };
 

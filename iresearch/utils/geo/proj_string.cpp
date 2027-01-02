@@ -23,6 +23,7 @@
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <optional>
 #include <system_error>
@@ -30,6 +31,7 @@
 
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/geo/coordinate_system.hpp"
+#include "iresearch/utils/geo/projection_methods.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 
 namespace irs::geo {
@@ -346,6 +348,7 @@ class Reader {
   std::string Take(const Word& word);
   std::string TakeFigure(const Word& word);
   std::string TakeNumber(const Word& word);
+  std::string MakeFigure();
   std::string Finish();
 
   void SetEllipsoid(const NamedEllipsoid& ellipsoid) noexcept {
@@ -359,6 +362,9 @@ class Reader {
   std::string_view _projection;
   double _radius = 6378137;
   double _flattening = 1 / 298.257223563;
+  std::optional<double> _equatorial;
+  std::optional<double> _polar;
+  std::optional<double> _shape;
   std::optional<double> _centre;
   std::optional<double> _zone;
   std::optional<double> _scale;
@@ -370,6 +376,8 @@ class Reader {
   bool _is_czech = false;
   bool _is_guam = false;
   bool _is_authalic = false;
+  bool _is_sphere = false;
+  bool _is_named = false;
 };
 
 std::string Reader::TakeFigure(const Word& word) {
@@ -380,6 +388,7 @@ std::string Reader::TakeFigure(const Word& word) {
       return absl::StrCat("the ellipsoid \"", value, "\" is not known");
     }
     SetEllipsoid(*ellipsoid);
+    _is_named = true;
     return {};
   }
   if (name == "datum") {
@@ -388,6 +397,7 @@ std::string Reader::TakeFigure(const Word& word) {
       return absl::StrCat("the datum \"", value, "\" is not known");
     }
     SetEllipsoid(*FindBy(kEllipsoids, &NamedEllipsoid::name, datum->ellipsoid));
+    _is_named = true;
     if (datum->srid != 0) {
       _spec.datum.known = CoordinateSystem::Find(datum->srid)->GetDatum().known;
     } else {
@@ -437,24 +447,39 @@ std::string Reader::TakeFigure(const Word& word) {
     return absl::StrCat("+", name, " takes a number, not \"", value, "\"");
   }
   if (name == "a") {
-    _radius = *number;
+    _equatorial = number;
   } else if (name == "R") {
-    _radius = *number;
-    _flattening = 0;
+    _equatorial = number;
+    _is_sphere = true;
   } else if (name == "b") {
-    _flattening = 1 - *number / _radius;
+    _polar = number;
   } else if (name == "rf") {
-    _flattening = *number == 0 ? 0 : 1 / *number;
+    _shape = *number == 0 ? 0 : 1 / *number;
   } else if (name == "f") {
-    _flattening = *number;
+    _shape = number;
   } else if (name == "es") {
-    _flattening = 1 - std::sqrt(1 - *number);
+    _shape = 1 - std::sqrt(1 - *number);
   } else {
-    _flattening = 1 - std::sqrt(1 - *number * *number);
+    _shape = 1 - std::sqrt(1 - *number * *number);
+  }
+  return {};
+}
+
+std::string Reader::MakeFigure() {
+  _radius = _equatorial.value_or(_radius);
+  if (_is_sphere) {
+    _flattening = 0;
+  } else if (_shape) {
+    _flattening = *_shape;
+  } else if (_polar) {
+    _flattening = 1 - *_polar / _radius;
+  } else if (_equatorial && !_is_named) {
+    _flattening = 0;
   }
   return _radius > 0 && _flattening >= 0 && _flattening < 1
            ? std::string{}
-           : absl::StrCat("+", name, "=", value, " makes no ellipsoid");
+           : absl::StrCat("a radius of ", _radius, " and a flattening of ",
+                          _flattening, " make no ellipsoid");
 }
 
 std::string Reader::TakeNumber(const Word& word) {
@@ -508,12 +533,14 @@ std::string Reader::Take(const Word& word) {
   const auto is_one_of = [&](auto... names) {
     return ((name == names) || ...);
   };
-  if (is_one_of("no_defs", "wktext", "over", "type", "vunits", "vto_meter",
-                "title", "geoid_crs", "algo", "approx")) {
+  if (is_one_of("no_defs", "wktext", "type", "vunits", "vto_meter", "title",
+                "geoid_crs", "algo", "approx")) {
     return {};
   }
   if (name == "proj") {
     _projection = value;
+  } else if (name == "over") {
+    _spec.counts_on = true;
   } else if (name == "south") {
     _is_south = true;
   } else if (name == "czech") {
@@ -570,6 +597,8 @@ std::string Reader::Finish() {
     SetEllipsoid(*FindBy(kEllipsoids, &NamedEllipsoid::name, "bessel"));
   } else if (_spec.kind == Kind::NewZealandGrid) {
     SetEllipsoid(*FindBy(kEllipsoids, &NamedEllipsoid::name, "intl"));
+  } else if (auto flaw = MakeFigure(); !flaw.empty()) {
+    return flaw;
   }
   _spec.datum.radius = _radius;
   _spec.datum.flattening = _flattening;
@@ -588,7 +617,6 @@ std::string Reader::Finish() {
   if (has_one_parallel) {
     _spec.second_parallel = _spec.first_parallel;
   }
-  constexpr double kApart = 1e-10;
   switch (_spec.kind) {
     case Kind::LonLat:
       return {};
@@ -675,33 +703,15 @@ std::string Reader::Finish() {
         _spec.kind = Kind::PeirceSquare;
       }
       break;
-    case Kind::Perspective:
-    case Kind::Geostationary:
-      if (_spec.height <= 0) {
-        return absl::StrCat("+proj=", _projection, " needs a height +h");
-      }
-      break;
     default:
       break;
   }
   _spec.latitude = _latitude.value_or(0);
-  if (IsConic(_spec) &&
-      std::abs(_spec.first_parallel + _spec.second_parallel) < kApart) {
-    return "+lat_1 and +lat_2 can't lie opposite of each other";
-  }
-  if ((_spec.kind == Kind::Bonne && _spec.first_parallel == 0) ||
-      (_spec.kind == Kind::LambertNearConformal && _spec.latitude == 0)) {
-    return absl::StrCat("+proj=", _projection,
-                        " needs a parallel other than the equator");
-  }
-  if (_spec.kind == Kind::ObliqueMercator && std::abs(_spec.latitude) == 90) {
-    return "+proj=omerc can't start at a pole";
-  }
   _spec.longitude = _longitude.value_or(0);
   _spec.scale = _scale.value_or(1);
   _spec.easting = _easting.value_or(0);
   _spec.northing = _northing.value_or(0);
-  return {};
+  return std::string{FlawOf(_spec)};
 }
 
 std::expected<ProjectionSpec, std::string> Reader::Read(std::string_view text) {
@@ -753,9 +763,9 @@ class Writer {
     if (spec.kind == Kind::Mercator && spec.flattening == 0 &&
         spec.datum.flattening != 0) {
       return absl::StrCat(
-        "+proj=merc +a=", Number(spec.radius), " +b=", Number(spec.radius),
-        " +lat_ts=0 +lon_0=", Number(spec.longitude),
-        " +x_0=", Number(spec.easting), " +y_0=", Number(spec.northing),
+        "+proj=merc +a=", WriteNumber(spec.radius), " +b=", WriteNumber(spec.radius),
+        " +lat_ts=0 +lon_0=", WriteNumber(spec.longitude),
+        " +x_0=", WriteNumber(spec.easting), " +y_0=", WriteNumber(spec.northing),
         " +k=1 +units=m +nadgrids=@null +wktext +no_defs");
     }
     Projection(spec);
@@ -769,15 +779,14 @@ class Writer {
         Add("to_meter", spec.unit);
       }
     }
+    if (spec.counts_on) {
+      Add("over");
+    }
     Add("no_defs");
     return std::move(_text);
   }
 
  private:
-  static std::string Number(double value) {
-    return absl::StrFormat("%.15g", value);
-  }
-
   void Add(std::string_view name) {
     absl::StrAppend(&_text, _text.empty() ? "+" : " +", name);
   }
@@ -785,7 +794,7 @@ class Writer {
     Add(name);
     absl::StrAppend(&_text, "=", value);
   }
-  void Add(std::string_view name, double value) { Add(name, Number(value)); }
+  void Add(std::string_view name, double value) { Add(name, WriteNumber(value)); }
 
   void Origin(const ProjectionSpec& spec) {
     Add("lat_0", spec.latitude);
@@ -1039,7 +1048,7 @@ void Writer::Datum(const ProjectionSpec& spec) {
   std::string values;
   for (const auto value : shift->values) {
     absl::StrAppend(&values, values.empty() ? "" : ",",
-                    Number(shift->is_inverse && value != 0 ? -value : value));
+                    WriteNumber(shift->is_inverse && value != 0 ? -value : value));
   }
   Add("towgs84", values);
 }
@@ -1049,6 +1058,10 @@ void Writer::Datum(const ProjectionSpec& spec) {
 std::expected<ProjectionSpec, std::string> ParseProjString(
   std::string_view text) {
   return Reader{}.Read(text);
+}
+
+std::string WriteNumber(double value) {
+  return absl::StrFormat("%.15g", value);
 }
 
 std::string WriteProjString(const ProjectionSpec& spec) {

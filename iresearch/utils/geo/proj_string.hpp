@@ -24,6 +24,7 @@ namespace irs::geo {
 std::expected<ProjectionSpec, std::string> ParseProjString(
   std::string_view text);
 
+std::string WriteNumber(double value);
 std::string WriteProjString(const ProjectionSpec& spec);
 
 }  // namespace irs::geo

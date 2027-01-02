@@ -70,7 +70,6 @@ namespace duckdb {
 // Forward declare
 struct QualifiedName;
 struct MatcherToken;
-struct GroupingExpressionMap;
 
 enum class GroupByExpressionInfoType : uint8_t {
   EXPRESSION,
@@ -350,13 +349,6 @@ class PEGTransformerFactory {
   static void Merge(SequenceOptions& merged, const SequenceOptions& added);
   static void Merge(SequenceChange& merged, const SequenceChange& added);
 
-  static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression,
-                                   GroupingExpressionMap& map,
-                                   GroupByNode& result,
-                                   std::vector<ProjectionIndex>& result_set);
-  static std::vector<GroupingSet> GroupByExpressionUnfolding(
-    GroupByExpressionInfo& group_by_expr, GroupingExpressionMap& map,
-    GroupByNode& result);
   static std::unique_ptr<ResultModifier> VerifyLimitOffset(
     LimitPercentResult& limit, LimitPercentResult& offset);
   static std::unique_ptr<QueryNode> ToRecursiveCTE(

@@ -1,0 +1,100 @@
+# Subqueries in RETURNING read the returned row, both of its versions and the joined tables
+
+statement ok
+CREATE TABLE rsj (a INT PRIMARY KEY, b TEXT, n INT);
+
+
+statement ok
+INSERT INTO rsj VALUES (1, 'x', 10), (2, 'y', 20), (3, 'z', 30), (4, 'w', NULL), (5, 'v', 50);
+
+
+statement ok
+CREATE TABLE rsj_s (id INT, w INT, tag TEXT);
+
+
+statement ok
+INSERT INTO rsj_s VALUES (1, 100, 'one'), (2, 200, 'two'), (3, 300, 'three'), (9, 900, 'nine');
+
+
+query
+WITH changed AS (UPDATE rsj SET n = s.w FROM rsj_s AS s WHERE s.id = rsj.a RETURNING rsj.a, (SELECT count(*) FROM rsj_s AS o WHERE o.w <= s.w) AS place, (SELECT s.tag || rsj.b) AS both, EXISTS (SELECT 1 FROM rsj_s AS o WHERE o.id > s.id AND o.w > rsj.n + 500) AS later) SELECT * FROM changed ORDER BY a;
+----
+a	place	both	later
+1	1	onex	t
+2	2	twoy	t
+3	3	threez	t
+
+
+query
+UPDATE rsj SET n = coalesce(n, 0) + 1, b = upper(b) WHERE a IN (1, 4) RETURNING a, (SELECT new.n - old.n) AS grown, (SELECT count(*) FROM rsj_s WHERE w > old.n AND w < new.n + 100) AS between_them, (SELECT string_agg(x, '' ORDER BY x) FROM (VALUES (old.b), (new.b)) AS v(x)) AS texts;
+----
+a	grown	between_them	texts
+1	1	1	Xx
+4	NULL	0	Ww
+
+
+query
+UPDATE rsj SET n = s.w * 2 FROM rsj_s AS s WHERE s.id = rsj.a AND rsj.a = 2 RETURNING (SELECT max(o.w) FROM rsj_s AS o WHERE o.w < new.n AND o.w > old.n AND o.id <> s.id) AS other, s.id IN (SELECT o.id FROM rsj_s AS o WHERE o.w * 2 = new.n) AS same, ARRAY(SELECT o.id FROM rsj_s AS o WHERE o.id >= s.id ORDER BY o.id LIMIT old.a) AS next;
+----
+other	same	next
+300	t	{2,3}
+
+
+query
+INSERT INTO rsj VALUES (3, 'q', 1), (6, 'r', 2) ON CONFLICT (a) DO UPDATE SET n = excluded.n RETURNING a, (SELECT count(*) FROM rsj_s WHERE w > old.n) AS above, (SELECT coalesce(old.b, 'new ' || new.b)) AS name, old IS NULL AS inserted;
+----
+a	above	name	inserted
+3	1	z	f
+6	0	new r	t
+
+
+query
+WITH removed AS (DELETE FROM rsj USING rsj_s AS s WHERE s.id = rsj.a AND s.id < 3 RETURNING s.id, (SELECT string_agg(o.tag, ',' ORDER BY o.id) FROM rsj_s AS o WHERE o.id <= s.id) AS tags, (SELECT old.n + s.w) AS sum, (SELECT new.a IS NULL) AS gone) SELECT * FROM removed ORDER BY id;
+----
+id	tags	sum	gone
+1	one	201	t
+2	one,two	600	t
+
+
+query
+MERGE INTO rsj USING rsj_s AS s ON s.id = rsj.a WHEN MATCHED THEN UPDATE SET n = s.w WHEN NOT MATCHED AND s.id > 5 THEN INSERT VALUES (s.id, s.tag, s.w) RETURNING s.id, merge_action(), (SELECT count(*) FROM rsj_s AS o WHERE o.w < s.w) AS below, (SELECT s.tag || rsj.b) AS both;
+----
+id	merge_action	below	both
+3	UPDATE	2	threez
+9	INSERT	3	ninenine
+
+
+query
+UPDATE rsj AS t SET b = s.tag FROM (SELECT id, max(tag) AS tag, sum(w) AS total FROM rsj_s GROUP BY id) AS s WHERE s.id = t.a AND t.a = 9 RETURNING t.a, (SELECT (SELECT max(o.w) FROM rsj_s AS o WHERE o.w <= s.total + i.x + old.a) FROM (VALUES (0)) AS i(x)) AS nested, (WITH e AS (SELECT s.total AS q) SELECT e.q + t.n FROM e) AS with_cte;
+----
+a	nested	with_cte
+9	900	1800
+
+
+query
+DELETE FROM rsj WHERE a = 5 RETURNING WITH (OLD AS o, NEW AS n) o.a, (SELECT count(*) FROM rsj_s WHERE w > o.n) AS above, (SELECT count(*) FROM rsj_s WHERE w > n.n) AS of_nothing;
+----
+a	above	of_nothing
+5	4	0
+
+
+query
+SELECT a, b, n FROM rsj ORDER BY a;
+----
+a	b	n
+3	z	300
+4	W	1
+6	r	2
+9	nine	900
+
+
+statement error (21000)
+UPDATE rsj SET n = 0 FROM rsj_s AS s WHERE s.id = rsj.a RETURNING (SELECT o.id FROM rsj_s AS o WHERE o.id >= s.id);
+
+
+statement ok
+DROP TABLE rsj;
+
+
+statement ok
+DROP TABLE rsj_s;

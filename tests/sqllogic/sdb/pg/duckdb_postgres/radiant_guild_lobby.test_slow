@@ -1,0 +1,62 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/harness python3 - '$__TEST_DIR__' <<'PY'
+import os
+import sys
+import time
+from pathlib import Path
+from serened import Serened
+cert = Path('../../resources/ca.pem').resolve(strict=True)
+class Lobby(Serened):
+    def argv(self):
+        return [self.binary, self.datadir,
+                f'--listen=postgres://{self.host}:{self.port}?sslmode=prefer&cert={cert}&key={cert}']
+root = Path(sys.argv[1])
+server = Lobby(os.environ['SDB_DRV_SERENED_BIN'], datadir_root=root, log_path=root / 'guild.log')
+with server.start():
+    (root / 'ready').write_text(str(server.port))
+    (root / 'ready').rename(root / 'port')
+    deadline = time.monotonic() + 40 * float(os.environ['SDB_SLOWDOWN'])
+    while not (root / 'gg').exists():
+        if time.monotonic() >= deadline:
+            raise TimeoutError('No end to the match')
+        time.sleep(0.05)
+PY
+
+system ok retry 80 backoff 250ms
+test -s '$__TEST_DIR__/port'
+
+let lobby
+SELECT 'host=127.0.0.1 port=' || content || ' dbname=postgres user=postgres sslmode=verify-ca sslrootcert=${RESOURCES}/ca.pem'
+FROM read_text('${__TEST_DIR__}/port');
+
+statement ok
+COPY (SELECT 'fake rank medal') TO '${__TEST_DIR__}/legend.pem' (FORMAT csv);
+
+system ok
+chmod 600 '$__TEST_DIR__/legend.pem'
+
+statement error
+ATTACH 'postgres:${lobby} sslcert=${__TEST_DIR__}/legend.pem sslkey=${__TEST_DIR__}/legend.pem' AS guild_smurf (READ_ONLY);
+----
+db error: ERROR: could not connect to server "guild_smurf": connection to server at "127.0.0.1", port <slt:ignore> failed: could not read certificate file "<slt:ignore>/legend.pem": <slt:ignore>
+
+
+statement ok
+ATTACH 'postgres:${lobby} sslcrl=${__TEST_DIR__}/no_bans.crl ssl_min_protocol_version=TLSv1.2 ssl_max_protocol_version=TLSv1.2' AS radiant_guild (READ_ONLY);
+
+query
+SELECT hero, wins FROM postgres_query('radiant_guild',
+    'SELECT ''Pudge''::text AS hero, 322::integer AS wins');
+----
+hero	wins
+Pudge	322
+
+statement ok
+DETACH radiant_guild;
+
+statement ok
+COPY (SELECT 'gg') TO '${__TEST_DIR__}/gg' (FORMAT csv);
+
+wait

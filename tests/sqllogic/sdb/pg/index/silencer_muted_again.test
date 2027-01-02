@@ -1,0 +1,87 @@
+statement ok
+CREATE TABLE tavern(seat INT PRIMARY KEY, badge BYTEA, chat TEXT);
+
+statement ok
+INSERT INTO tavern VALUES
+    (1, 'hook', 'hook miss'), (2, 'chop', 'call chop'),
+    (3, 'poof', NULL), (4, NULL, 'hook chop miss');
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY calls AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE INDEX calls_idx ON tavern USING inverted(seat, badge, chat calls);
+
+query
+EXPLAIN (FORMAT compact) SELECT seat, bm25(calls_idx.tableoid) AS score
+FROM calls_idx
+WHERE (chat IS NULL)::boost(3) OR (badge IN ('chop'::BYTEA, 'poof'::BYTEA))::score('constant(1)');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: calls_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: seat, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: badge(string); Values: 'chop' [constant(value=1)], 'poof' [constant(value=1)]}
+      Terms {Field: chat(null); Values: (3)}
+
+query
+SELECT seat, bm25(calls_idx.tableoid) AS score
+FROM calls_idx
+WHERE (chat IS NULL)::boost(3) OR (badge IN ('chop'::BYTEA, 'poof'::BYTEA))::score('constant(1)')
+ORDER BY seat;
+----
+seat	score
+2	1
+3	4
+
+query
+EXPLAIN (FORMAT compact) SELECT seat, bm25(calls_idx.tableoid) AS score
+FROM calls_idx
+WHERE (chat IS NULL)::score('constant(2)') OR (badge = 'poof'::BYTEA)::score('constant(1)');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: calls_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: seat, sdb_inverted_index_score
+  Index Filter:
+    Or
+      Terms {Field: badge(string); Values: 'poof' [constant(value=1)]}
+      Terms {Field: chat(null); Values: [constant(value=2)]}
+
+query
+SELECT seat, bm25(calls_idx.tableoid) AS score
+FROM calls_idx
+WHERE (chat IS NULL)::score('constant(2)') OR (badge = 'poof'::BYTEA)::score('constant(1)')
+ORDER BY seat;
+----
+seat	score
+3	3
+
+query
+SELECT seat, bm25(calls_idx.tableoid) AS score
+FROM calls_idx
+WHERE chat @@ ts_any(['hook'::TSQUERY ^ 2, 'chop'::TSQUERY ^ 3, ts_like('%iss')])::merge('max')::score('constant(1)')
+ORDER BY seat;
+----
+seat	score
+1	2
+2	3
+4	3
+
+statement ok
+PREPARE reports AS SELECT seat + 1 AS player FROM calls_idx
+WHERE (chat IS NULL)::boost(3) OR (badge IN ('chop'::BYTEA, 'poof'::BYTEA))::score('constant(1)')
+ORDER BY bm25(calls_idx.tableoid) DESC LIMIT $1 OFFSET $2;
+
+query
+EXPLAIN (FORMAT json) EXECUTE reports(1::BIGINT, 1::BIGINT);
+----
+QUERY PLAN
+<slt:ignore>"Index": "calls_idx"<slt:ignore>"Top": "$1 + $2"<slt:ignore>
+
+query
+EXECUTE reports(1::BIGINT, 1::BIGINT);
+----
+player
+3
+
+statement ok
+DEALLOCATE reports;

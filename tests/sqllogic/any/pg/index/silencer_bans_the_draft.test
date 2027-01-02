@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE tavern(id int PRIMARY KEY, pick text);
+
+statement count 8
+INSERT INTO tavern VALUES
+    (1, 'Pudge'), (2, 'Puck'), (3, 'Pudge'), (4, 'Drow'),
+    (5, 'Pugna'), (6, 'Doom'), (7, 'Pudge'), (8, 'Invoker');
+
+onlyif serenedb
+statement ok
+CREATE INDEX draft ON tavern USING inverted(pick) INCLUDE(id);
+
+onlyif serenedb
+statement ok
+CREATE VIEW unbanned AS
+SELECT unnest(ts_dict_agg(pick)) AS hero, unnest(ts_dict_count(pick)) AS votes
+FROM draft
+WHERE pick @@ !!(!!ts_starts_with('Pu') && !!ts_regexp('D.*'));
+
+onlyif postgres
+statement ok
+CREATE VIEW unbanned AS
+SELECT pick AS hero, count(*) AS votes FROM tavern
+WHERE NOT (pick NOT LIKE 'Pu%' AND pick !~ '^D') GROUP BY pick;
+
+query
+SELECT hero, votes FROM unbanned ORDER BY hero;
+----
+hero	votes
+Doom	1
+Drow	1
+Puck	1
+Pudge	3
+Pugna	1
+
+onlyif serenedb
+statement ok
+CREATE VIEW reserve_pool AS
+SELECT unnest(ts_dict_agg(pick)) AS hero
+FROM draft WHERE pick @@ !!(ts_starts_with('Pu') && ts_like('%e'));
+
+onlyif postgres
+statement ok
+CREATE VIEW reserve_pool AS
+SELECT DISTINCT pick AS hero FROM tavern WHERE NOT (pick LIKE 'Pu%' AND pick LIKE '%e');
+
+query
+SELECT hero FROM reserve_pool ORDER BY hero;
+----
+hero
+Doom
+Drow
+Invoker
+Puck
+Pugna

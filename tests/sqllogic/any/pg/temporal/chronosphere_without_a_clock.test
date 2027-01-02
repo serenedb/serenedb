@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE pauses(hero TEXT, paused TIMESTAMP);
+
+statement count 4
+INSERT INTO pauses VALUES ('Pudge', '2027-01-01 03:21:59.999999'),
+                          ('Void', '2027-01-01 03:22:00'),
+                          ('Riki', NULL), ('Weaver', 'infinity');
+
+query
+SELECT hero, date_bin(NULL::interval, paused, TIMESTAMP 'infinity') AS no_clock,
+       date_bin(INTERVAL '1 month', paused, NULL::timestamp) AS no_origin,
+       date_bin(INTERVAL '1 microsecond', paused, TIMESTAMP '2027-01-01 03:22:00') AS tick
+FROM pauses ORDER BY hero;
+----
+hero	no_clock	no_origin	tick
+Pudge	NULL	NULL	2027-01-01 03:21:59.999999
+Riki	NULL	NULL	NULL
+Void	NULL	NULL	2027-01-01 03:22:00
+Weaver	NULL	NULL	infinity
+
+query
+SELECT count(date_bin(NULL::interval, paused, TIMESTAMP 'epoch')) AS no_clock,
+       count(date_bin(INTERVAL '6 seconds', paused, NULL::timestamp)) AS no_origin,
+       count(date_bin(INTERVAL '6 seconds', paused, TIMESTAMP 'epoch')) AS timed
+FROM pauses;
+----
+no_clock	no_origin	timed
+0	0	3

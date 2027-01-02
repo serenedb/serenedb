@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE aliases (hero text COLLATE "C" PRIMARY KEY);
+
+statement count 3
+INSERT INTO aliases VALUES ('riki'), ('Riki'), ('RIKI');
+
+statement ok
+PREPARE spot_riki(text) AS
+SELECT hero FROM aliases WHERE hero >= $1 COLLATE "C" ORDER BY hero COLLATE "C";
+
+query
+EXECUTE spot_riki('Riki');
+----
+hero
+Riki
+riki
+
+query
+EXECUTE spot_riki('riki');
+----
+hero
+riki
+
+statement ok
+DEALLOCATE spot_riki;

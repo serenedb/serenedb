@@ -1,0 +1,4 @@
+statement error
+SELECT * FROM iceberg_rewrite_data_files('radiant.shop.pudge', target_file_size_bytes => '9223372036854775808');
+----
+<REGEX>:^(db error: ERROR: 'target_file_size_bytes' is too large|Invalid Input Error: iceberg_rewrite_data_files: invalid 'target_file_size_bytes': Unknown unit for memory: '' \(expected: KB, MB, GB, TB for 1000\^i units or KiB, MiB, GiB, TiB for 1024\^i units\)\n\nLINE 1: [^\n]+\n +\^+)\n$

@@ -1,0 +1,37 @@
+statement ok
+CREATE TABLE blasts(hero TEXT, landed TIMESTAMP, damage INT);
+
+statement count 5
+INSERT INTO blasts VALUES
+    ('Axe', '2026-01-01 00:01:01', 40),
+    ('Bane', '2026-01-01 00:01:02', 10),
+    ('Lion', '2026-01-01 00:01:02', 20),
+    ('Puck', '2026-01-01 00:01:04', 80),
+    ('Zeus', '2026-01-01 00:01:08', 90);
+
+onlyif serenedb
+query
+EXPLAIN (SQL)
+SELECT hero, sum(damage) OVER (
+    ORDER BY landed RANGE BETWEEN '2 seconds' PRECEDING AND '1 second' FOLLOWING EXCLUDE GROUP
+) AS nearby
+FROM blasts ORDER BY hero;
+----
+QUERY PLAN
+<REGEX>:SELECT .*RANGE BETWEEN .* PRECEDING AND .* FOLLOWING EXCLUDE GROUP.*
+
+query
+SELECT hero, sum(damage) OVER (
+    ORDER BY landed RANGE BETWEEN '2 seconds' PRECEDING AND '1 second' FOLLOWING EXCLUDE GROUP
+) AS nearby
+FROM blasts ORDER BY hero;
+----
+hero	nearby
+Axe	30
+Bane	40
+Lion	40
+Puck	30
+Zeus	NULL
+
+statement ok
+DROP TABLE blasts;

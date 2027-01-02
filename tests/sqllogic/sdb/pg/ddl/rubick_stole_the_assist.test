@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE combat_log (hero TEXT, damage INTEGER, last_hit INTEGER);
+
+statement ok
+CREATE TABLE rubick (caster TEXT, assists INTEGER);
+
+statement ok
+CREATE TABLE remake (tick INTEGER);
+
+statement ok
+CREATE TRIGGER spell_steal AFTER INSERT ON remake FOR EACH STATEMENT
+UPDATE combat_log SET damage = damage + rubick.assists
+FROM rubick WHERE caster = hero
+RETURNING * EXCLUDE (last_hit);
+
+statement count 1
+INSERT INTO combat_log VALUES ('Pudge', 322, 1);
+
+statement count 1
+INSERT INTO rubick VALUES ('Pudge', 10);
+
+statement ok
+ALTER TABLE combat_log RENAME COLUMN last_hit TO assists;
+
+query
+SELECT contains(sql, 'RETURNING * EXCLUDE (assists)') AS renamed
+FROM sdb_triggers() WHERE trigger_name = 'spell_steal';
+----
+renamed
+t
+
+statement count 1
+INSERT INTO remake VALUES (1);
+
+query
+SELECT hero, damage, assists FROM combat_log;
+----
+hero	damage	assists
+Pudge	332	1

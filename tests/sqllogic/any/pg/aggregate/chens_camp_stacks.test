@@ -1,0 +1,38 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '28MiB';
+
+query
+WITH pulls AS (
+    SELECT CASE WHEN i < 2048 THEN i % 1024 ELSE i % 432000 END AS camp,
+           i % 3 = 0 AS by_chen
+    FROM generate_series(0, 479999) AS jungle(i)
+)
+SELECT camp, count(*) AS stacks, count(*) FILTER (WHERE by_chen) AS chen_stacks
+FROM pulls GROUP BY camp ORDER BY stacks DESC, camp LIMIT 5;
+----
+camp	stacks	chen_stacks
+0	3	2
+1	3	0
+2	3	1
+3	3	2
+4	3	0
+
+query
+SELECT i % 480000 AS camp,
+       min(CASE WHEN i >= 480000 THEN 0 ELSE i % 5 + 1 END)
+           FILTER (WHERE i % 7 <> 0) AS first_spawn,
+       count(*) AS attempts
+FROM generate_series(0, 480002) AS jungle(i)
+GROUP BY camp ORDER BY first_spawn NULLS LAST, camp LIMIT 5;
+----
+camp	first_spawn	attempts
+0	0	2
+1	0	2
+2	0	2
+5	1	1
+10	1	1

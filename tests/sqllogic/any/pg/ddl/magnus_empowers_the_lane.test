@@ -1,0 +1,70 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA radiant;
+
+statement ok
+CREATE TABLE carries (hero TEXT, base INT);
+
+statement ok
+CREATE TABLE talents (hero TEXT, damage INT);
+
+statement ok
+CREATE TABLE buffs (caster TEXT, bonus INT);
+
+statement count 3
+INSERT INTO carries VALUES ('Sven', 220), ('Juggernaut', 240), ('Luna', 210);
+
+statement count 2
+INSERT INTO talents VALUES ('Sven', 15), ('Juggernaut', 22);
+
+statement count 1
+INSERT INTO buffs VALUES ('Magnus', 25);
+
+statement ok
+CREATE FUNCTION empower() RETURNS SETOF buffs LANGUAGE SQL AS 'SELECT * FROM buffs';
+
+statement ok
+CREATE VIEW empowered AS
+SELECT row_to_json(hit)::text AS report
+FROM (
+    SELECT hero, spell.caster, base + base * spell.bonus / 100 + damage AS total
+    FROM carries JOIN talents USING (hero) CROSS JOIN empower() AS spell
+) AS hit;
+
+statement ok
+ALTER TABLE buffs RENAME COLUMN bonus TO percent_damage;
+
+statement ok
+ALTER TABLE carries RENAME COLUMN base TO bonus;
+
+statement ok
+ALTER FUNCTION empower() SET SCHEMA radiant;
+
+statement ok
+CREATE FUNCTION empower() RETURNS SETOF buffs LANGUAGE SQL AS 'SELECT * FROM buffs WHERE false';
+
+let replay
+SELECT pg_get_viewdef('empowered'::regclass);
+
+statement ok
+CREATE VIEW second_empower AS ${replay}
+
+query
+SELECT report FROM second_empower ORDER BY report;
+----
+report
+{"hero":"Juggernaut","caster":"Magnus","total":322}
+{"hero":"Sven","caster":"Magnus","total":290}
+
+statement ok
+DROP VIEW second_empower, empowered;
+
+statement ok
+DROP FUNCTION empower(), radiant.empower();
+
+statement ok
+DROP TABLE buffs, talents, carries;
+
+statement ok
+DROP SCHEMA radiant;

@@ -1,0 +1,13 @@
+query
+SELECT badge,
+       regexp_full_match(badge, E'\\p{General_Category\t=Letter}+\\p{Numeric_Value=+2}') AS double_kill,
+       regexp_full_match(badge, '\p{Age= 1.1  }+') AS classic_client
+FROM (VALUES ('Axe２'), ('LinaⅡ'), ('Meepo²'), ('Pudge🯲'), ('Riki1')) t(badge)
+ORDER BY badge;
+----
+badge	double_kill	classic_client
+Axe２	t	t
+LinaⅡ	t	t
+Meepo²	t	t
+Pudge🯲	t	f
+Riki1	f	t

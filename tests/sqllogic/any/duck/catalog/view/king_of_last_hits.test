@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE last_hits (minute int, pudge_cs int, axe_cs int, kills int);
+
+statement count 2
+INSERT INTO last_hits VALUES (5, 6, 14, 8), (10, 32, 29, 33);
+
+statement error COLUMNS\(\) can not be used in this place
+CREATE VIEW crown AS
+SELECT minute, CAST(*COLUMNS('_cs$') AS bigint) AS best_cs
+FROM last_hits;
+
+statement ok
+CREATE VIEW crown AS
+SELECT minute, greatest(*COLUMNS('_cs$'))::bigint AS best_cs
+FROM last_hits;
+
+query
+SELECT * FROM crown ORDER BY minute;
+----
+minute	best_cs
+5	14
+10	32

@@ -1,0 +1,22 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '32MiB';
+
+query
+SELECT 'PL ' || lpad((i % 448000)::text, 6, '0') AS illusion,
+       sum(CASE WHEN i % 32 = 0 THEN 100 ELSE 1 END) AS damage
+FROM generate_series(0, 460799) AS strikes(i)
+GROUP BY illusion
+ORDER BY damage DESC, illusion DESC
+LIMIT 5 OFFSET 398;
+----
+illusion	damage
+PL 000032	200
+PL 000000	200
+PL 447968	100
+PL 447936	100
+PL 447904	100

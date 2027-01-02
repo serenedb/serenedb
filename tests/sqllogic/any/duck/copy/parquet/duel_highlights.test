@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 4100
+COPY (
+    SELECT i AS tick, 2 * i AS damage,
+           CASE WHEN i % 2 = 0 THEN {hero: 'Legion Commander', spell: 'Duel'}
+                ELSE {hero: 'Pudge', spell: 'Meat Hook'} END AS hit
+    FROM range(4100) rounds(i) ORDER BY tick
+) TO '${__TEST_DIR__}/duels.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 4096);
+
+query
+SELECT hit.spell AS spell, min(tick) AS first_tick, max(tick) AS last_tick, count(*) AS hits
+FROM read_parquet('${__TEST_DIR__}/duels.parquet')
+WHERE tick >= 4090 GROUP BY hit.spell ORDER BY spell;
+----
+spell	first_tick	last_tick	hits
+Duel	4090	4098	5
+Meat Hook	4091	4099	5
+
+query
+SELECT hit.hero AS hero, hit.spell AS spell, damage
+FROM read_parquet('${__TEST_DIR__}/duels.parquet')
+WHERE file_row_number BETWEEN 2046 AND 2050
+ORDER BY damage DESC LIMIT 3 OFFSET 1;
+----
+hero	spell	damage
+Pudge	Meat Hook	4098
+Legion Commander	Duel	4096
+Pudge	Meat Hook	4094
+
+query
+SELECT tick, hit.hero AS hero
+FROM read_single_parquet_file('${__TEST_DIR__}/duels.parquet')
+WHERE file_row_number BETWEEN 4094 AND 4097
+ORDER BY damage LIMIT 2 OFFSET 1;
+----
+tick	hero
+4095	Pudge
+4096	Legion Commander

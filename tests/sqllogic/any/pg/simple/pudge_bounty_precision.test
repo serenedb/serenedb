@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE bounties(hero text, gold numeric(18,9), reward numeric(18,9));
+
+query
+SELECT sum(sign(gold)) AS paid_supports FROM bounties;
+----
+paid_supports
+NULL
+
+statement count 3
+INSERT INTO bounties VALUES
+    ('Pudge', 321.999999999, 0.000000001), ('Riki', 1.25, 0.002), ('Roshan', 0, 0.125);
+
+query
+SELECT hero, min_scale(gold * reward) AS decimals,
+       (gold * reward)::numeric(18,9) AS bounty
+FROM bounties
+ORDER BY hero;
+----
+hero	decimals	bounty
+Pudge	18	0.000000322
+Riki	4	0.002500000
+Roshan	0	0.000000000
+
+query
+SELECT round(sum(gold)::numeric(38,2), 3) = 323.25 AS no_free_gold,
+       sum(sign(gold)) AS paid_supports
+FROM bounties;
+----
+no_free_gold	paid_supports
+t	2

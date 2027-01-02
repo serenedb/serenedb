@@ -1,0 +1,19 @@
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter,statistics_propagation';
+
+query
+SELECT hero,
+       nextval(coalesce(NULL::text, CASE WHEN false THEN lower('PUDGE')::int::text END)) AS next_charge,
+       currval(coalesce(NULL::text, CASE WHEN false THEN lower('PUDGE')::int::text END)) AS charges,
+       setval(coalesce(NULL::text, CASE WHEN false THEN lower('PUDGE')::int::text END), refill) AS refilled
+FROM (VALUES ('Void Spirit', 2), ('Pudge', 0)) AS spells(hero, refill)
+ORDER BY hero;
+----
+hero	next_charge	charges	refilled
+Pudge	NULL	NULL	NULL
+Void Spirit	NULL	NULL	NULL
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

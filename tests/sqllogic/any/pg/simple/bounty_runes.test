@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE bounty_runes (tick INTEGER PRIMARY KEY, gold INTEGER);
+
+statement ok
+INSERT INTO bounty_runes VALUES (1, 40), (2, 60), (3, 80);
+
+statement ok
+PREPARE sdb_prepared_8(integer) AS
+SELECT sum(gold) AS purse FROM bounty_runes WHERE tick <= $1;
+
+query
+EXECUTE sdb_prepared_8(2);
+----
+purse
+100
+
+statement ok
+BEGIN;
+
+statement ok
+UPDATE bounty_runes SET gold = 0 WHERE tick = 2;
+
+query
+EXECUTE sdb_prepared_8(3);
+----
+purse
+120
+
+statement ok
+ROLLBACK;
+
+query
+EXECUTE sdb_prepared_8(3);
+----
+purse
+180
+
+statement ok
+DEALLOCATE sdb_prepared_8;

@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE side_quests (hero TEXT, camps INTEGER[]);
+
+statement ok
+INSERT INTO side_quests VALUES ('Chinchopa', [1, 0, 3]), ('Pudge', [NULL, 2]), ('Riki', []);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement ok
+EXPLAIN (SQL)
+SELECT hero, cleared FROM side_quests q CROSS JOIN LATERAL
+    (VALUES (list_transform(q.camps, lambda x: x > 0))) v(cleared)
+ORDER BY hero;
+
+query
+SELECT hero, cleared FROM side_quests q CROSS JOIN LATERAL
+    (VALUES (list_transform(q.camps, lambda x: x > 0))) v(cleared)
+ORDER BY hero;
+----
+hero	cleared
+Chinchopa	{t,f,t}
+Pudge	{NULL,t}
+Riki	{}
+
+statement ok
+CREATE SEQUENCE respawn;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT hero, tickets FROM side_quests q CROSS JOIN LATERAL
+    (VALUES (list_transform(q.camps, lambda x: nextval('respawn') + x))) v(tickets)
+ORDER BY hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: VALUES with input requires nonvolatile, nonthrowing expressions
+
+
+query
+SELECT nextval('respawn') AS first_ticket;
+----
+first_ticket
+1
+
+statement ok
+DROP SEQUENCE respawn;
+
+statement ok
+DROP TABLE side_quests;

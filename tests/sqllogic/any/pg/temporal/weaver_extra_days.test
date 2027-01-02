@@ -1,0 +1,22 @@
+statement error
+SELECT make_date(2024, 3, 0) AS time_lapse;
+----
+db error: ERROR: date field value out of range: 2024-03-00
+
+
+statement error
+SELECT make_date(2024, 1, 32) AS bonus_day;
+----
+db error: ERROR: date field value out of range: 2024-01-32
+
+
+query
+SELECT hero, make_date(2024, m, d) AS respawn,
+       make_date(2024, m, d) - 1 AS time_lapse
+FROM (VALUES ('Weaver', 3, 1), ('Pudge', 1, 31), ('Riki', 1, NULL)) creeps(hero, m, d)
+ORDER BY hero;
+----
+hero	respawn	time_lapse
+Pudge	2024-01-31	2024-01-30
+Riki	NULL	NULL
+Weaver	2024-03-01	2024-02-29

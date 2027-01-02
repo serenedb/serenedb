@@ -1,0 +1,94 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH patrol(hero, hook, route) AS (
+    VALUES ('Pudge', 'LINESTRING (0 1,0 3)', 'LINESTRING (0 4,0 0)'),
+           ('Chinchopa', 'LINESTRING (0 1,0 1,0 3)', 'LINESTRING (0 0,3 4)'),
+           ('Riki', 'LINESTRING (0 1,0 3)', 'LINESTRING EMPTY'),
+           ('Rubick', 'LINESTRING (0 1,0 3)', 'LINESTRING (0 5,0 3)')
+)
+SELECT hero, round(ST_Distance(hook::GEOMETRY, route::GEOMETRY) * 10)::INTEGER AS gap_dm,
+       ST_DWithin(route::GEOMETRY, hook::GEOMETRY, 0) AS hooked
+FROM patrol ORDER BY hero;
+----
+hero	gap_dm	hooked
+Chinchopa	6	f
+Pudge	0	t
+Riki	NULL	f
+Rubick	0	t
+
+query
+WITH high_ground AS (
+    SELECT 'POLYGON ((0 0,12 0,12 12,0 12,0 0),(3 3,3 9,9 9,9 3,3 3))'::GEOMETRY AS cliff
+)
+SELECT hero, ST_Distance(route::GEOMETRY, cliff) AS gap,
+       ST_Contains(cliff, route::GEOMETRY) AS spotted
+FROM high_ground, (VALUES
+    ('Pudge', 'LINESTRING (1 1,1 9)'),
+    ('Riki', 'LINESTRING (5 5,5 7)'),
+    ('Rubick', 'POLYGON ((1 1,2 1,2 2,1 1))')
+) AS patrol(hero, route)
+ORDER BY hero;
+----
+hero	gap	spotted
+Pudge	0	t
+Riki	2	f
+Rubick	0	t
+
+query
+WITH patrol AS (
+    SELECT 'LINESTRING (1 5,1 3,0 0,4 4,6 3,6 7,2 7,1 5)'::GEOMETRY AS route,
+           'MULTILINESTRING EMPTY'::GEOMETRY AS riki
+)
+SELECT ST_IsRing(route) AS looped,
+       ST_IsSimple(ST_MakePolygon(route)) AS safe,
+       ST_Equals(ST_Union(route, riki), route) AS solo,
+       ST_IsEmpty(ST_CollectionExtract(riki, 2)) AS vanished,
+       ST_IsClosed('LINESTRING Z (0 0 7,4 0 8,4 4 9,0 0 7)'::GEOMETRY) AS landed
+FROM patrol;
+----
+looped	safe	solo	vanished	landed
+t	t	t	t	t
+
+query
+WITH cliff AS (
+    SELECT ST_GeomFromText('POLYGON ((' ||
+           string_agg(i || ' ' || i % 2, ',' ORDER BY i) ||
+           ',64 -2,0 -2,0 0))') AS edge
+    FROM generate_series(0, 64) AS pord_weather(i)
+), river AS (
+    SELECT edge, ST_Affine(edge, 1, 0, 1, 1, 0, 0) AS radiant,
+           ST_Affine(edge, 1, 0, 1, 2, 0, 8) AS dire
+    FROM cliff
+)
+SELECT ST_IsValid(edge) AS intact, ST_Area(edge) AS area, ST_NPoints(edge) AS points,
+       ST_IsSimple(ST_MakeLine(ST_ExteriorRing(edge), ST_Point(64, 1))) AS shortcut,
+       ST_DWithin(radiant, dire, 2) AS walkable, ST_DWithin(dire, radiant, 3) AS hookable
+FROM river;
+----
+intact	area	points	shortcut	walkable	hookable
+t	160	68	f	f	t
+
+query
+WITH ledge AS (
+    SELECT 'POLYGON ((0 0,6 0,6 1,5 1,5 2,1 2,1 1.0000000000000002,1 1,0 1,0 0))'::GEOMETRY AS cliff
+)
+SELECT ST_X(ST_PointOnSurface(cliff)) AS ward_x, ST_Y(ST_PointOnSurface(cliff)) AS ward_y
+FROM ledge;
+----
+ward_x	ward_y
+3	1
+
+query
+WITH replay AS (
+    SELECT 'LINESTRING M (0 0 10,0 0 10,2 0 8,6 0 4,10 0 0)'::GEOMETRY AS hook
+)
+SELECT ST_Equals(ST_LocateBetween(hook, 2, 6), 'LINESTRING (4 0,6 0,8 0)'::GEOMETRY) AS retract,
+       ST_Equals(ST_LocateAlong(hook, 6, 2), 'POINT (4 2)'::GEOMETRY) AS detour,
+       ST_IsEmpty(ST_LocateBetween('POINT M (7 0 1)'::GEOMETRY, 2, 6)) AS too_early
+FROM replay;
+----
+retract	detour	too_early
+t	t	t

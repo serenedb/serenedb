@@ -1,0 +1,25 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Riki' AS scout, 322 AS gold)
+TO '${__TEST_DIR__}/wards.parquet' (FORMAT parquet);
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/wards.parquet',
+                           encryption_config = {'sentry_ward': 'invisible'});
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): Unknown key in encryption_config "?sentry_ward"?.*
+
+
+statement error
+COPY (SELECT 'Riki' AS scout) TO '${__TEST_DIR__}/dust.parquet'
+(FORMAT parquet, ENCRYPTION_CONFIG {'observer_ward': 'spotter'});
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): Unknown key in encryption_config "?observer_ward"?.*
+
+
+query
+SELECT scout, gold FROM read_parquet('${__TEST_DIR__}/wards.parquet');
+----
+scout	gold
+Riki	322

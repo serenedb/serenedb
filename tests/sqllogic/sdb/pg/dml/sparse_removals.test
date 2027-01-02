@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE sparse_ids WITH (compaction_interval = 0) AS
+SELECT i AS id FROM range(131072) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) sparse_ids;
+
+statement ok
+BEGIN;
+
+statement count 2081
+DELETE FROM sparse_ids WHERE id % 63 = 0;
+
+query
+SELECT count(*) AS kept, count(*) FILTER (WHERE id % 63 = 0) AS deleted FROM sparse_ids;
+----
+kept	deleted
+128991	0
+
+statement ok
+ROLLBACK;
+
+statement count 2048
+DELETE FROM sparse_ids WHERE id % 64 = 0;
+
+statement count 1024
+UPDATE sparse_ids SET id = id + 131072 WHERE id % 128 = 1;
+
+query
+SELECT count(*) AS kept, count(*) FILTER (WHERE id % 64 = 0) AS deleted,
+       count(*) FILTER (WHERE id >= 131072) AS moved, min(id) AS first_id, max(id) AS last_id
+FROM sparse_ids;
+----
+kept	deleted	moved	first_id	last_id
+129024	0	1024	2	262017

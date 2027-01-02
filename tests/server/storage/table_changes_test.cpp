@@ -81,7 +81,7 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
 };
 
 duckdb::Vector MakePositions(std::span<const uint64_t> values) {
-  duckdb::Vector vector{duckdb::LogicalType::ROW_TYPE};
+  duckdb::Vector vector{duckdb::LogicalType::ROW_TYPE, values.size()};
   auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(vector);
   for (size_t i = 0; i < values.size(); ++i) {
     data[i] = static_cast<int64_t>(values[i]);
@@ -319,6 +319,15 @@ TEST_F(SearchTableChanges, DeletesReadDictionaryVectors) {
   EXPECT_EQ(
     Pending(positions),
     (std::vector<uint64_t>{MakeRowPosition(2, 4), MakeRowPosition(2, 10)}));
+}
+
+TEST_F(SearchTableChanges, SparseDeletesContinueAfterAFullBatch) {
+  constexpr auto kStep = sdb::connector::RowPositions::kWordDocs;
+  std::vector<uint64_t> rows(STANDARD_VECTOR_SIZE + 2);
+  for (uint32_t i = 0; i < rows.size(); ++i) {
+    rows[i] = MakeRowPosition(2, 1 + i * kStep);
+  }
+  EXPECT_EQ(Positions(*Removal(rows)), rows);
 }
 
 TEST_F(SearchTableChanges, ScatteredDeletesCrossContainersAndRevisitRows) {

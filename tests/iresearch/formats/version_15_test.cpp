@@ -108,23 +108,24 @@ class MockPostingsField final : public irs::TermReader {
   irs::SeekTermIterator::ptr iterator() const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(const irs::RegexpAcceptor&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::RegexpAcceptor&,
+                                      const irs::TermWalk&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::LevenshteinAcceptor&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::LevenshteinAcceptor&,
+                                      const irs::TermWalk&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::LevenshteinPrefixAcceptor&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::LevenshteinPrefixAcceptor&,
+                                      const irs::TermWalk&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::RegexpConjunction&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::RegexpConjunction&,
+                                      const irs::TermWalk&) const final {
     return irs::SeekTermIterator::empty();
   }
-  irs::SeekTermIterator::ptr iterator(
-    const irs::FuzzyConjunction&) const final {
+  irs::SeekTermIterator::ptr iterator(const irs::FuzzyConjunction&,
+                                      const irs::TermWalk&) const final {
     return irs::SeekTermIterator::empty();
   }
   void ReadDocs(irs::bytes_view, Acceptor) const final {}

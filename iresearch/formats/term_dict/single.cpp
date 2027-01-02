@@ -113,28 +113,28 @@ SeekTermIterator::ptr SingleTermReader::iterator() const {
   return std::make_unique<SingleIterator<false>>(*this);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpAcceptor& a) const {
+SeekTermIterator::ptr SingleTermReader::iterator(const RegexpAcceptor& a,
+                                                 const TermWalk&) const {
   return SingleFor(*this, a);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinAcceptor& a) const {
+SeekTermIterator::ptr SingleTermReader::iterator(const LevenshteinAcceptor& a,
+                                                 const TermWalk&) const {
   return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
+  const LevenshteinPrefixAcceptor& a, const TermWalk&) const {
   return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const RegexpConjunction& a) const {
+SeekTermIterator::ptr SingleTermReader::iterator(const RegexpConjunction& a,
+                                                 const TermWalk&) const {
   return SingleFor(*this, a);
 }
 
-SeekTermIterator::ptr SingleTermReader::iterator(
-  const FuzzyConjunction& a) const {
+SeekTermIterator::ptr SingleTermReader::iterator(const FuzzyConjunction& a,
+                                                 const TermWalk&) const {
   return SingleFor(*this, a);
 }
 

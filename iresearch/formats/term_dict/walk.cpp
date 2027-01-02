@@ -20,7 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
 #include <memory>
+#include <optional>
 
 #include "iresearch/formats/term_dict/block_filter.hpp"
 #include "iresearch/formats/term_dict/cursor.hpp"
@@ -258,19 +260,30 @@ class ColdPlan final : public ColdBlocks {
 };
 
 template<typename A>
-void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a) {
-  const auto& field = cursor.Field();
+TermBlocks WalkBlocks(const TermReaderImpl& field, const A& a,
+                      TermBlocks part) {
+  if (field.OneBlock()) {
+    return {.begin = 0, .end = 1};
+  }
   PaddedKey key;
-  const uint32_t begin =
-    field.Index().BlockOf(key.Assign(field.KeyPrefix(), a.LowerBound()));
-  const uint32_t end = field.Index().BlockEnd(UpperBound(a));
-  if (begin >= end) {
+  return {
+    .begin = std::max(part.begin, field.Index().BlockOf(key.Assign(
+                                    field.KeyPrefix(), a.LowerBound()))),
+    .end = std::min(part.end, field.Index().BlockEnd(UpperBound(a))),
+  };
+}
+
+template<typename A>
+void Readahead(Cursor& cursor, ColdPlan<A>& plan, TermBlocks blocks) {
+  if (blocks.begin >= blocks.end) {
     cursor.ReadaheadUntil(0, false);
     return;
   }
-  const uint64_t range = field.BlockOffset(end) - field.BlockOffset(begin);
-  cursor.ReadaheadUntil(range <= kMaxWalkPrefetch ? 0 : end, false);
-  plan.Arm(end);
+  const auto& field = cursor.Field();
+  const uint64_t range =
+    field.BlockOffset(blocks.end) - field.BlockOffset(blocks.begin);
+  cursor.ReadaheadUntil(range <= kMaxWalkPrefetch ? 0 : blocks.end, false);
+  plan.Arm(blocks.end);
   cursor.WatchCold(plan);
 }
 
@@ -289,18 +302,21 @@ class AcceptorIterator
  public:
   using State = A::State;
 
-  AcceptorIterator(const TermReaderImpl& field, const A& a)
+  AcceptorIterator(const TermReaderImpl& field, const A& a,
+                   const TermWalk& walk)
     : _by_literal{MatchesByLiteral(a)},
       _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
       _cursor{field},
-      _masks{field.Index(), a},
+      _masks{field.Index(), a, walk.blocks},
       _plan{field, _masks, a, _trie},
       _filter{MakeFilter(a)},
-      _targets{a, field.KeyPrefix().size()} {
+      _targets{a, field.KeyPrefix().size()},
+      _blocks{WalkBlocks(field, a, walk.blocks)},
+      _budget{walk.budget} {
     if (!field.OneBlock()) {
-      Readahead(_cursor, _plan, a);
+      Readahead(_cursor, _plan, _blocks);
     }
   }
 
@@ -391,6 +407,29 @@ class AcceptorIterator
     bool head;
     PrefixTrie::Run run;
   };
+
+  bool Load(uint32_t block) {
+    if (_loads == 0 && StopsAt(block)) [[unlikely]] {
+      return false;
+    }
+    --_loads;
+    _cursor.Load(block);
+    return true;
+  }
+
+  IRS_NO_INLINE bool StopsAt(uint32_t block) {
+    _loads = std::numeric_limits<uint32_t>::max();
+    if (_budget && block >= _blocks.begin && block < _blocks.end) {
+      _loads = (*_budget)(block - _blocks.begin + 1,
+                          {.begin = block, .end = _blocks.end});
+    }
+    if (_loads != 0) {
+      return false;
+    }
+    _masks.StopAt(block);
+    _prunes = true;
+    return true;
+  }
 
   bool Start(bytes_view term) {
     const auto& field = _cursor.Field();
@@ -500,8 +539,8 @@ class AcceptorIterator
         !Below(region, _targets.Key())) {
       return false;
     }
-    if (!current) {
-      _cursor.Load(region.block);
+    if (!current && !Load(region.block)) {
+      return false;
     }
     if (!entries.LowerBound(_targets.View())) {
       _cur = Cur::kEnd;
@@ -622,8 +661,9 @@ class AcceptorIterator
       _exit = Exit::kNoTarget;
       return false;
     }
-    if (_cursor.BlockIndex() != block) {
-      _cursor.Load(block);
+    if (_cursor.BlockIndex() != block && !Load(block)) {
+      _exit = Exit::kBlockEnd;
+      return false;
     }
     auto& entries = _cursor.Entries();
     if (!entries.LowerBound(_targets.View())) {
@@ -660,12 +700,12 @@ class AcceptorIterator
                         _probe.Key()) ||
              StepBlocks();
     }
-    for (uint32_t block = _at + 1; block < blocks; ++block) {
-      if (!_masks.Holds(block)) {
-        continue;
+    for (uint32_t block = _masks.NextHolding(_at + 1); block < blocks;
+         block = _masks.NextHolding(block + 1)) {
+      if (!Load(block)) {
+        return false;
       }
       _at = block;
-      _cursor.Load(block);
       auto& entries = _cursor.Entries();
       if (_by_literal) {
         if (!_filter.Enter(entries)) {
@@ -1240,37 +1280,42 @@ class AcceptorIterator
   bool _check = true;
   bool _in_region = false;
   bool _prunes = false;
+  TermBlocks _blocks;
+  std::optional<TermWalk::Budget> _budget;
+  uint32_t _loads = 0;
 };
 
 template<typename A>
-SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a) {
-  return std::make_unique<AcceptorIterator<A>>(field, a);
+SeekTermIterator::ptr Walk(const TermReaderImpl& field, const A& a,
+                           const TermWalk& walk) {
+  return std::make_unique<AcceptorIterator<A>>(field, a, walk);
 }
 
 }  // namespace
 
-SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a) const {
-  return Walk(*this, a);
+SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpAcceptor& a,
+                                               const TermWalk& walk) const {
+  return Walk(*this, a, walk);
+}
+
+SeekTermIterator::ptr TermReaderImpl::iterator(const LevenshteinAcceptor& a,
+                                               const TermWalk& walk) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, walk); });
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
+  const LevenshteinPrefixAcceptor& a, const TermWalk& walk) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed, walk); });
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
+SeekTermIterator::ptr TermReaderImpl::iterator(const RegexpConjunction& a,
+                                               const TermWalk& walk) const {
+  return Walk(*this, a, walk);
 }
 
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const RegexpConjunction& a) const {
-  return Walk(*this, a);
-}
-
-SeekTermIterator::ptr TermReaderImpl::iterator(
-  const FuzzyConjunction& a) const {
-  return Walk(*this, a);
+SeekTermIterator::ptr TermReaderImpl::iterator(const FuzzyConjunction& a,
+                                               const TermWalk& walk) const {
+  return Walk(*this, a, walk);
 }
 
 }  // namespace irs::term_dict

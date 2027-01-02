@@ -1112,10 +1112,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_literal) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor v;
-    auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(term, irs::PatternKind::RegexpPerl));
-    ASSERT_TRUE(fv);
-    fv(segment, *reader, v);
+    tests::VisitPattern(segment, *reader, term, irs::PatternKind::RegexpPerl,
+                        v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(1, v.visit_calls_counter());
   }
@@ -1133,9 +1131,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_prefix) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("ab.*"));
     tests::EmptyFilterVisitor v;
-    auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl));
-    fv(segment, *reader, v);
+    tests::VisitPattern(segment, *reader, p, irs::PatternKind::RegexpPerl, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(6, v.visit_calls_counter());
   }
@@ -1153,10 +1149,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("a.c.*"));
     tests::EmptyFilterVisitor v;
-    auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl));
-    ASSERT_TRUE(fv);
-    fv(segment, *reader, v);
+    tests::VisitPattern(segment, *reader, p, irs::PatternKind::RegexpPerl, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(5, v.visit_calls_counter());
   }
@@ -1651,11 +1644,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
 
   auto p = irs::ViewCast<irs::byte_type>(std::string_view("\\d+"));
   {
-    auto fv = irs::AutomatonFilter::visitor(
-      irs::MakePatternSource(p, irs::PatternKind::RegexpPerl));
-    ASSERT_TRUE(fv);
     tests::EmptyFilterVisitor v;
-    fv(segment, *reader, v);
+    tests::VisitPattern(segment, *reader, p, irs::PatternKind::RegexpPerl, v);
   }
   ASSERT_THROW(irs::MakePatternSource(p, irs::PatternKind::RegexpPosixEre),
                irs::SqlException);

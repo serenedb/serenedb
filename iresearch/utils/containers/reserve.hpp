@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <ranges>
+#include <span>
 
 namespace irs::containers {
 
@@ -31,6 +33,18 @@ void ReserveMore(Container& container, size_t count) {
   const size_t capacity = container.capacity();
   if (count > capacity - size) {
     container.reserve(std::max(size + count, 2 * capacity));
+  }
+}
+
+template<typename Values, typename Part>
+void AppendParts(Values& all, std::span<Part> parts, Values Part::* values) {
+  size_t count = 0;
+  for (const auto& part : parts) {
+    count += (part.*values).size();
+  }
+  ReserveMore(all, count);
+  for (auto& part : parts) {
+    all.append_range(std::views::as_rvalue(part.*values));
   }
 }
 

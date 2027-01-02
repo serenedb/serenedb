@@ -513,6 +513,35 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForHeavyTasks) {
   ExpectLightTasksToRunAtOnce(scheduler);
 }
 
+TEST(DuckDBScheduler, LightTaskDoesNotWaitForParallelFor) {
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  constexpr size_t kSteps = 1000;
+  const auto light = scheduler.CreateProducer(
+    scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND));
+  const auto caller = std::this_thread::get_id();
+  std::atomic<size_t> steps{0};
+  std::atomic<size_t> steps_before{0};
+  const irs::Workers workers{
+    .scheduler = scheduler,
+    .account = scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND),
+    .width = 2,
+  };
+  irs::ParallelFor(workers, kSteps, [&](size_t) {
+    if (std::this_thread::get_id() == caller) {
+      WaitFor([&] { return steps_before != 0 || steps == kSteps - 1; });
+      return;
+    }
+    if (++steps == 1) {
+      scheduler.ScheduleTask(*light, std::make_shared<FunctionTask>(
+                                       [&] { steps_before = steps.load(); }));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  });
+  ASSERT_TRUE(WaitFor([&] { return steps_before != 0; }));
+  EXPECT_LT(steps_before, kSteps - 1);
+}
+
 TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
   auto& scheduler = irs::Runtime::Get().Scheduler();
   const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(5)};

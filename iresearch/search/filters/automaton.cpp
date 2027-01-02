@@ -21,9 +21,11 @@
 #include "iresearch/search/filters/automaton.hpp"
 
 #include <memory>
+#include <utility>
 
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/all.hpp"
+#include "iresearch/search/filters/split_walk.hpp"
 #include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/terms/multiterm_collector.hpp"
@@ -32,20 +34,6 @@ namespace irs {
 
 AutomatonOptions::AutomatonOptions(bytes_view pattern, PatternKind kind)
   : pattern{pattern}, source{MakePatternSource(pattern, kind)}, kind{kind} {}
-
-field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
-  return [source = std::move(source)](const SegmentView& segment,
-                                      const TermReader& field,
-                                      FilterVisitor& visitor) {
-    auto terms = source->Iterator(field);
-    SDB_ASSERT(terms);
-    if (!terms->next()) {
-      return;
-    }
-    visitor.Prepare(segment, field, *terms);
-    VisitTerms(*terms, visitor);
-  };
-}
 
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
@@ -57,12 +45,13 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
 
   auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * GetBoost(),
                                                 options().merge);
-  MultiTermVisitor mtv{ctx, query->State(), *reader};
-  auto terms = options().source->Iterator(*reader);
-  SDB_ASSERT(terms);
-  if (terms->next()) {
-    VisitTerms(*terms, mtv);
-  }
+  SplitWalk(ctx, options(), *reader, query->State(),
+            [&](SeekTermIterator& terms, MultiTermState& state) {
+              MultiTermVisitor visitor{ctx, state, *reader};
+              if (terms.next()) {
+                VisitTerms(terms, visitor);
+              }
+            });
   return MultiTermQuery::Finish(std::move(query), ctx);
 }
 

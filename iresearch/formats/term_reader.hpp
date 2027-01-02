@@ -24,7 +24,9 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "iresearch/formats/posting_meta.hpp"
@@ -46,6 +48,26 @@ struct PostingsHandles {
   const duckdb::InputFile* doc = nullptr;
   const duckdb::InputFile* pos = nullptr;
   const duckdb::InputFile* pay = nullptr;
+};
+
+struct TermBlocks {
+  TermBlocks Part(size_t part, size_t parts) const {
+    SDB_ASSERT(part < parts);
+    const auto cut = [&](size_t i) {
+      return begin + static_cast<uint32_t>(i * (end - begin) / parts);
+    };
+    return {.begin = cut(part), .end = cut(part + 1)};
+  }
+
+  uint32_t begin = 0;
+  uint32_t end = std::numeric_limits<uint32_t>::max();
+};
+
+struct TermWalk {
+  using Budget = absl::FunctionRef<uint32_t(uint32_t passed, TermBlocks left)>;
+
+  TermBlocks blocks;
+  std::optional<Budget> budget;
 };
 
 struct TermReader {
@@ -100,26 +122,25 @@ struct TermReader {
   virtual bool CoverRange(bytes_view from, bytes_view to,
                           TermVisitor visit) const = 0;
 
+  virtual SeekTermIterator::ptr iterator(const RegexpAcceptor& acceptor,
+                                         const TermWalk& walk) const = 0;
+  virtual SeekTermIterator::ptr iterator(const LevenshteinAcceptor& acceptor,
+                                         const TermWalk& walk) const = 0;
   virtual SeekTermIterator::ptr iterator(
-    const RegexpAcceptor& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const RegexpAcceptor&&) const = delete;
+    const LevenshteinPrefixAcceptor& acceptor, const TermWalk& walk) const = 0;
+  virtual SeekTermIterator::ptr iterator(const RegexpConjunction& acceptor,
+                                         const TermWalk& walk) const = 0;
+  virtual SeekTermIterator::ptr iterator(const FuzzyConjunction& acceptor,
+                                         const TermWalk& walk) const = 0;
 
-  virtual SeekTermIterator::ptr iterator(
-    const LevenshteinAcceptor& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const LevenshteinAcceptor&&) const = delete;
-
-  virtual SeekTermIterator::ptr iterator(
-    const LevenshteinPrefixAcceptor& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor&&) const =
-    delete;
-
-  virtual SeekTermIterator::ptr iterator(
-    const RegexpConjunction& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const RegexpConjunction&&) const = delete;
-
-  virtual SeekTermIterator::ptr iterator(
-    const FuzzyConjunction& acceptor) const = 0;
-  SeekTermIterator::ptr iterator(const FuzzyConjunction&&) const = delete;
+  template<typename A>
+  SeekTermIterator::ptr iterator(const A& acceptor) const {
+    return iterator(acceptor, TermWalk{});
+  }
+  template<typename A>
+  SeekTermIterator::ptr iterator(const A&&) const = delete;
+  template<typename A>
+  SeekTermIterator::ptr iterator(const A&&, const TermWalk&) const = delete;
 
   // Returns field metadata.
   virtual const FieldMeta& meta() const = 0;

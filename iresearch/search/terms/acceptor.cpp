@@ -97,7 +97,8 @@ class LiteralSetSource final : public TermAcceptorSource {
 
   bool ok() const noexcept final { return true; }
 
-  SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
+  SeekTermIterator::ptr Iterator(const TermReader& reader,
+                                 const TermWalk&) const final {
     if (_acceptor->Literals().empty()) {
       return SeekTermIterator::empty();
     }
@@ -125,11 +126,12 @@ class PatternSource final : public TermAcceptorSource {
 
   bool ok() const noexcept final { return _acceptor->ok(); }
 
-  SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
+  SeekTermIterator::ptr Iterator(const TermReader& reader,
+                                 const TermWalk& walk) const final {
     if (!_acceptor->ok()) {
       return SeekTermIterator::empty();
     }
-    return reader.iterator(*_acceptor);
+    return reader.iterator(*_acceptor, walk);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -154,8 +156,9 @@ class WalkSource final : public TermAcceptorSource {
 
   bool ok() const noexcept final { return true; }
 
-  SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
-    return reader.iterator(*_acceptor);
+  SeekTermIterator::ptr Iterator(const TermReader& reader,
+                                 const TermWalk& walk) const final {
+    return reader.iterator(*_acceptor, walk);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -179,7 +182,8 @@ class FuzzySource final : public TermAcceptorSource {
 
   bool ok() const noexcept final { return true; }
 
-  SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
+  SeekTermIterator::ptr Iterator(const TermReader& reader,
+                                 const TermWalk& walk) const final {
     const auto& dfa =
       _dfa.Get([this] -> std::unique_ptr<const FuzzyConjunction> {
         if (!_acceptor->LowerBound().empty()) {
@@ -192,9 +196,9 @@ class FuzzySource final : public TermAcceptorSource {
         });
       });
     if (dfa) {
-      return reader.iterator(*dfa);
+      return reader.iterator(*dfa, walk);
     }
-    return reader.iterator(*_acceptor);
+    return reader.iterator(*_acceptor, walk);
   }
 
   TermPredicate::ptr Predicate() const final {
@@ -258,12 +262,13 @@ class ConjunctionSource final : public TermAcceptorSource {
 
   bool ok() const noexcept final { return true; }
 
-  SeekTermIterator::ptr Iterator(const TermReader& reader) const final {
+  SeekTermIterator::ptr Iterator(const TermReader& reader,
+                                 const TermWalk& walk) const final {
+    if (!_residual && _bounds.lower.empty() && _bounds.upper.empty()) {
+      return _driver->Iterator(reader, walk);
+    }
     auto it =
       _driver ? _driver->Iterator(reader) : reader.IteratorUntil(_bounds.upper);
-    if (!_residual && _bounds.lower.empty() && _bounds.upper.empty()) {
-      return it;
-    }
     return std::make_unique<BoundedTermIterator>(
       std::move(it), _bounds.lower, _bounds.upper,
       _residual ? _residual->predicate.get() : nullptr);

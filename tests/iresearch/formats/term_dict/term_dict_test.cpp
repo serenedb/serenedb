@@ -3173,6 +3173,34 @@ TEST_P(TermDictTest, four_byte_ordinals_follow_the_bound) {
   }
 }
 
+TEST_P(TermDictTest, a_seek_before_the_first_match_does_not_split_the_walk) {
+  const Field fields[]{
+    {.id = 1, .entries = Ladder("az0000")},
+    {.id = 2, .entries = MakeEntries({Bytes("xb1"), Bytes("xb2")})},
+  };
+  Write(fields);
+  const auto* reader = Get(1);
+  ASSERT_NE(nullptr, reader);
+  ASSERT_LT(BlockOf(Blocks(*reader), Bytes("ay0")),
+            BlockOf(Blocks(*reader), Bytes("ay29")));
+  const irs::RegexpAcceptor acceptor{
+    irs::ViewCast<irs::byte_type>(std::string_view{"ay29.*"})};
+  size_t questions = 0;
+  const auto budget = [&](uint32_t, irs::TermBlocks) {
+    ++questions;
+    return uint32_t{0};
+  };
+  auto it = reader->iterator(acceptor, {.budget = budget});
+  ASSERT_EQ(irs::SeekResult::NotFound, it->seek_ge(Bytes("ay0")));
+  ASSERT_EQ(irs::bytes_view{Bytes("ay2900")}, it->value());
+  size_t found = 1;
+  while (it->next()) {
+    ++found;
+  }
+  ASSERT_EQ(100, found);
+  ASSERT_EQ(0, questions);
+}
+
 TEST_P(TermDictTest, infix_walk_seeks_back_from_skipped_tail) {
   std::vector<irs::bstring> keys;
   for (size_t i = 700; i != 1000; ++i) {
@@ -3282,7 +3310,7 @@ TEST_P(TermDictTest, walks_stay_inside_their_field) {
     const auto description = irs::MakeParametricDescription(1, false);
     const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character> acceptor{
       description, {}, next.min()};
-    auto it = walked.iterator(acceptor);
+    auto it = walked.iterator(acceptor, {});
     ASSERT_FALSE(it->next());
   }
 }
@@ -3569,6 +3597,68 @@ TEST_P(TermDictTest, walks_match_in_and_across_the_block_prefix) {
                  irs::RegexpAcceptor{
                    irs::RegexpAcceptor::WildcardTag{},
                    irs::ViewCast<irs::byte_type>(std::string_view{pattern})});
+    }
+  }
+}
+
+TEST_P(TermDictTest, infix_walks_match_literals_that_overlap_themselves) {
+  constexpr std::string_view kLong = "abaababaabaababaababaabaababaaba";
+  constexpr std::pair<std::string_view, size_t> kHeads[]{
+    {"ababab", 5},   {"aabaabaa", 5}, {"abaababa", 6},
+    {"aaaaaaab", 4}, {kLong, 19},     {kLong, 31},
+  };
+  std::vector<irs::bstring> keys;
+  const auto add = [&](std::string_view start) {
+    for (uint64_t i = 1; i <= 400; ++i) {
+      keys.push_back(Bytes(absl::StrCat(start, i * 0x9E3779B97F4A7C15)));
+    }
+  };
+  std::vector<std::pair<std::string, std::string_view>> joins;
+  const auto join = [&](std::string_view head, std::string_view rest) {
+    auto prefix = absl::StrCat("s", keys.size(), "/", head);
+    add(absl::StrCat(prefix, rest));
+    add(absl::StrCat(prefix, "c"));
+    joins.emplace_back(std::move(prefix), rest);
+  };
+  add("");
+  for (const auto& [literal, size] : kHeads) {
+    const auto head = literal.substr(0, size);
+    for (size_t at = 1; at <= size; ++at) {
+      if (head.ends_with(literal.substr(0, at))) {
+        join(head, literal.substr(at));
+      }
+    }
+    join(literal, "b");
+  }
+  const auto entries = MakeEntries(keys);
+  const Field fields[]{
+    {.id = 1, .entries = entries, .sample = false},
+    {.id = 2, .entries = entries},
+  };
+  Write(fields);
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    const auto& impl = Blocks(*reader);
+    irs::term_dict::PinnedRange pinned;
+    size_t joined = 0;
+    for (uint32_t block = 0; block != impl.Blocks(); ++block) {
+      const auto view =
+        irs::term_dict::Parse(impl.Block(block, pinned), impl.Fsst());
+      const auto prefix = irs::ViewCast<char>(irs::term_dict::Prefix(view));
+      const auto first =
+        irs::ViewCast<char>(irs::term_dict::RestartKey(view, 0));
+      joined += absl::c_any_of(joins, [&](const auto& pair) {
+        return prefix.ends_with(pair.first) && first.starts_with(pair.second);
+      });
+    }
+    EXPECT_LT(joins.size() * 3 / 4, joined);
+    for (const auto& [literal, size] : kHeads) {
+      SCOPED_TRACE(testing::Message("literal ") << literal);
+      AssertWalk(*reader, field.entries,
+                 irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
+                                     Bytes(absl::StrCat("%", literal, "%"))});
     }
   }
 }

@@ -23,9 +23,12 @@
 #include <simdutf.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,18 +36,25 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/search/filters/automaton.hpp"
+#include "iresearch/search/filters/split_walk.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
+#include "iresearch/search/scorers/collectors.hpp"
+#include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/terms/acceptor.hpp"
 #include "iresearch/search/terms/pattern_cache.hpp"
 #include "iresearch/utils/automaton/conjunction_acceptor.hpp"
 #include "iresearch/utils/automaton/levenshtein_acceptor.hpp"
 #include "iresearch/utils/automaton/levenshtein_description.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "tests/iresearch/formats/empty_term_reader.hpp"
 #include "tests/iresearch/index/index_test.hpp"
+#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/utils/automaton/edit_distance.hpp"
 
 using namespace std::literals;
@@ -122,6 +132,57 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
     ASSERT_FALSE(walk.next());
   }
 
+  template<typename MakeWalk>
+  void AssertSameParts(const MakeWalk& make_walk) {
+    struct Match {
+      irs::bstring term;
+      irs::bstring payload;
+      uint32_t docs;
+
+      bool operator==(const Match&) const = default;
+    };
+    const auto collect = [](irs::SeekTermIterator& walk,
+                            std::vector<Match>& matches) {
+      const auto* payload = irs::get<irs::PayAttr>(walk);
+      while (walk.next()) {
+        matches.push_back({
+          .term = irs::bstring{walk.value()},
+          .payload = irs::bstring{payload ? payload->value : irs::bytes_view{}},
+          .docs = walk.cookie().docs_count,
+        });
+      }
+    };
+    std::vector<Match> whole;
+    collect(*make_walk({}), whole);
+    constexpr uint32_t kRefusals = 10;
+    constexpr std::array<uint32_t, 3> kParts{1, 2, 7};
+    auto refusals = _splits % kRefusals;
+    const auto parts = kParts[_splits / kRefusals % kParts.size()];
+    const auto ask_loads = 1 + _splits % 3;
+    ++_splits;
+    SCOPED_TRACE(testing::Message("Refusals: ")
+                 << refusals << ", parts: " << parts
+                 << ", loads per question: " << ask_loads);
+    bool split = false;
+    irs::TermBlocks rest;
+    const auto budget = [&](uint32_t passed, irs::TermBlocks left) {
+      EXPECT_FALSE(split);
+      EXPECT_NE(0, passed);
+      EXPECT_LT(left.begin, left.end);
+      split = refusals == 0;
+      refusals -= !split;
+      rest = left;
+      return split ? 0 : ask_loads;
+    };
+    std::vector<Match> matches;
+    collect(*make_walk({.budget = budget}), matches);
+    for (uint32_t i = 0; split && i != parts; ++i) {
+      collect(*make_walk({.blocks = rest.Part(i, parts)}), matches);
+    }
+    ASSERT_EQ(whole.size(), matches.size());
+    ASSERT_TRUE(whole == matches);
+  }
+
   template<typename Acceptor>
   void AssertWalk(std::span<const irs::SegmentView> reader,
                   const Acceptor& acceptor, bool expect_payload) {
@@ -137,6 +198,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         auto walk = field->iterator(acceptor);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, expect_payload);
+        AssertSameParts([&](const irs::TermWalk& part) {
+          return field->iterator(acceptor, part);
+        });
       }
     }
   }
@@ -163,6 +227,9 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           sourced.emplace_back(it->value());
         }
         EXPECT_EQ(walked, sourced);
+        AssertSameParts([&](const irs::TermWalk& part) {
+          return source.Iterator(*field, part);
+        });
         auto walk = field->iterator(acceptor);
         auto seek = source.Iterator(*field);
         for (auto it = field->iterator(); it->next();) {
@@ -528,6 +595,8 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
       }
     }
   }
+
+  uint32_t _splits = 0;
 };
 
 TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {
@@ -930,6 +999,9 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
       auto walk = source->Iterator(*field);
       ASSERT_NE(nullptr, walk);
       AssertSameWalk(expected, *walk, false);
+      AssertSameParts([&](const irs::TermWalk& part) {
+        return source->Iterator(*field, part);
+      });
 
       auto predicate = source->Predicate();
       ASSERT_NE(nullptr, predicate);
@@ -990,6 +1062,9 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
         auto walk = source->Iterator(*field);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
+        AssertSameParts([&](const irs::TermWalk& part) {
+          return source->Iterator(*field, part);
+        });
       }
 
       {
@@ -1003,6 +1078,9 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
         auto walk = source->Iterator(*field);
         ASSERT_NE(nullptr, walk);
         AssertSameWalk(expected, *walk, false);
+        AssertSameParts([&](const irs::TermWalk& part) {
+          return source->Iterator(*field, part);
+        });
       }
     }
   }
@@ -1921,7 +1999,8 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
         });
       }
       const irs::RegexpConjunction conjunction{patterns};
-      const auto source = irs::MakeJointSource(patterns, nullptr);
+      const auto source = irs::MakeConjunctionSource(
+        irs::MakeJointSource(patterns, nullptr), {}, nullptr);
       ASSERT_NE(nullptr, source);
       AssertSourceMatchesWalk(reader, conjunction, *source);
       continue;
@@ -1945,6 +2024,73 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
     ASSERT_NE(nullptr, source);
     AssertSourceMatchesWalk(reader, conjunction, *source);
   }
+}
+
+TEST_P(AcceptorWalkIndexTestCase, a_long_walk_is_split) {
+  std::minstd_rand random;
+  std::vector<std::string> storage(30000);
+  for (auto& term : storage) {
+    term.resize(256);
+    for (auto& c : term) {
+      c = static_cast<char>('a' + random() % 26);
+    }
+  }
+  AddTerms(std::vector<std::string_view>{storage.begin(), storage.end()});
+  auto reader = open_reader();
+  const auto* field = StringsOf(reader[0], kTermFieldId);
+  ASSERT_NE(nullptr, field);
+  std::erase_if(storage, [](const auto& term) { return !term.contains("ab"); });
+  std::ranges::sort(storage);
+
+  class Collector final : public irs::PrepareCollector {
+   public:
+    explicit Collector(bool counts)
+      : PrepareCollector{&irs::DefaultConstScore(), counts} {}
+    void Finish(irs::StatsArena&) final {}
+  };
+  struct Words {
+    void Append(std::span<Words> parts) {
+      irs::containers::AppendParts(terms, parts, &Words::terms);
+    }
+    std::vector<std::string> terms;
+  };
+  const auto walks = [&](const irs::PrepareContext& ctx,
+                         size_t pattern_bytes = 4) {
+    const irs::AutomatonOptions options{
+      irs::bstring(pattern_bytes, 'x'),
+      irs::MakePatternSource(irs::ViewCast<irs::byte_type>("%ab%"sv),
+                             irs::PatternKind::Wildcard)};
+    std::atomic_size_t count = 0;
+    Words words;
+    irs::SplitWalk(
+      ctx, options, *field, words,
+      [&](irs::SeekTermIterator& matches, Words& found) {
+        ++count;
+        while (matches.next()) {
+          found.terms.emplace_back(irs::ViewCast<char>(matches.value()));
+        }
+      });
+    EXPECT_TRUE(storage == words.terms);
+    return count.load();
+  };
+
+  const tests::WorkerThreads threads{4};
+  duckdb::ClientContext client;
+  std::atomic_uint32_t unprepared = 3;
+  Collector plain{false};
+  Collector counting{true};
+  EXPECT_LT(2, walks({.unprepared = &unprepared, .client = &client}));
+  EXPECT_LT(
+    2,
+    walks({.collector = &plain, .unprepared = &unprepared, .client = &client}));
+  EXPECT_EQ(1, walks({.collector = &counting,
+                      .unprepared = &unprepared,
+                      .client = &client}));
+  EXPECT_LT(2, walks({.unprepared = &unprepared, .client = &client}, 2048));
+  EXPECT_EQ(1, walks({.unprepared = &unprepared, .client = &client}, 2049));
+  EXPECT_EQ(1, walks({}));
+  unprepared = 4;
+  EXPECT_EQ(1, walks({.unprepared = &unprepared, .client = &client}));
 }
 
 INSTANTIATE_TEST_SUITE_P(

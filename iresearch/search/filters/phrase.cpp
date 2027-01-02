@@ -29,6 +29,8 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -38,6 +40,7 @@
 #include "iresearch/search/filters/levenshtein.hpp"
 #include "iresearch/search/filters/prefix.hpp"
 #include "iresearch/search/filters/range.hpp"
+#include "iresearch/search/filters/split_walk.hpp"
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
@@ -263,11 +266,6 @@ struct GetVisitor {
   }
   field_visitor operator()(const auto&) const { SDB_UNREACHABLE(); }
 
-  field_visitor operator()(const AutomatonOptions& options) const {
-    SDB_ASSERT(options.source);
-    return Words(AutomatonFilter::visitor(options.source));
-  }
-
   field_visitor operator()(const LevenshteinAutomatonOptions& options) const {
     if (options.max_terms != 0) {
       return {};
@@ -286,11 +284,29 @@ struct GetVisitor {
   }
 };
 
+struct PhraseWords {
+  void Append(std::span<PhraseWords> parts) {
+    containers::AppendParts(metas, parts, &PhraseWords::metas);
+    containers::AppendParts(positions, parts, &PhraseWords::positions);
+    containers::AppendParts(boosts, parts, &PhraseWords::boosts);
+    containers::AppendParts(terms, parts, &PhraseWords::terms);
+  }
+
+  std::vector<PostingMeta> metas;
+  std::vector<PostingPositions> positions;
+  std::vector<score_t> boosts;
+  std::vector<bstring> terms;
+};
+
 class PhraseTermVisitor final : public FilterVisitor,
                                 private util::Noncopyable {
  public:
-  PhraseTermVisitor(PhraseState& state, bool boosted) noexcept
-    : _state(state), _boosted{boosted} {}
+  PhraseTermVisitor(PhraseWords& words, ExpandedSlotsCollector::Terms* expanded,
+                    bool boosted, bool keeps_terms) noexcept
+    : _words{words},
+      _expanded{expanded},
+      _boosted{boosted},
+      _keeps_terms{keeps_terms} {}
 
   void Prepare(const SegmentView&, const TermReader&,
                TermIterator& terms) noexcept final {
@@ -300,42 +316,28 @@ class PhraseTermVisitor final : public FilterVisitor,
   bool Visit(score_t boost) final {
     SDB_ASSERT(_terms);
 
-    boost = std::max(0.f, boost);
-
     const auto& meta = _terms->cookie();
     const auto term = _terms->value();
     if (_expanded) {
       _expanded->try_emplace(term).first->second.Collect(meta);
     }
-    _has_boosts |= (boost != kNoBoost);
-
-    if (_visited_terms) {
-      _visited_terms->emplace_back(term.data(), term.size());
+    if (_keeps_terms) {
+      _words.terms.emplace_back(term.data(), term.size());
     }
-    _state.metas.emplace_back(meta);
-    _state.positions.emplace_back(_terms->positions());
+    _words.metas.emplace_back(meta);
+    _words.positions.emplace_back(_terms->positions());
     if (_boosted) {
-      _state.boosts.emplace_back(boost);
+      _words.boosts.emplace_back(std::max(0.f, boost));
     }
     return true;
   }
 
-  void Reset(ExpandedSlotsCollector::Terms* expanded,
-             std::vector<bstring>* visited_terms) noexcept {
-    _terms = nullptr;
-    _expanded = expanded;
-    _visited_terms = visited_terms;
-  }
-
-  bool HasBoosts() const noexcept { return _has_boosts; }
-
  private:
-  PhraseState& _state;
-  ExpandedSlotsCollector::Terms* _expanded = nullptr;
-  std::vector<bstring>* _visited_terms = nullptr;
+  PhraseWords& _words;
+  ExpandedSlotsCollector::Terms* _expanded;
   TermIterator* _terms = nullptr;
   bool _boosted;
-  bool _has_boosts = false;
+  bool _keeps_terms;
 };
 
 bool IsEmpty(irs::field_id field, const ByPhraseOptions& options) noexcept {
@@ -454,7 +456,8 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     expand_visitors.reserve(counts.expanded);
     const GetVisitor get{options.word_separator()};
     for (const auto& word : options) {
-      if (ByPhraseOptions::KindOf(word.part) != SlotKind::Expansion) {
+      if (ByPhraseOptions::KindOf(word.part) != SlotKind::Expansion ||
+          std::holds_alternative<AutomatonOptions>(word.part)) {
         continue;
       }
       auto& visitor = expand_visitors.emplace_back(std::visit(get, word.part));
@@ -482,17 +485,18 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     }
   }
 
-  state.metas.reserve(counts.terms);
-  state.positions.reserve(counts.terms);
+  PhraseWords words;
+  words.metas.reserve(counts.terms);
+  words.positions.reserve(counts.terms);
   const bool boosted = counts.boosted && !is_ord_empty && !column;
   if (boosted) {
-    state.boosts.reserve(counts.terms);
+    words.boosts.reserve(counts.terms);
   }
   state.offsets.reserve(phrase_size + 1);
   state.offsets.emplace_back(0);
 
-  PhraseTermVisitor ptv{state, boosted};
   auto terms = reader->iterator();
+  auto expand = expand_visitors.begin();
 
   bool any_empty = false;
   size_t counter_idx = 0;
@@ -506,10 +510,10 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
           if (collector) {
             collector->Term(ctx.thread, counter_idx).Collect(meta);
           }
-          state.metas.emplace_back(meta);
-          state.positions.emplace_back(terms->positions());
+          words.metas.emplace_back(meta);
+          words.positions.emplace_back(terms->positions());
           if (boosted) {
-            state.boosts.emplace_back(kNoBoost);
+            words.boosts.emplace_back(kNoBoost);
           }
         }
         ++counter_idx;
@@ -523,10 +527,10 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
             if (collector) {
               collector->Term(ctx.thread, counter_idx + i).Collect(meta);
             }
-            state.metas.emplace_back(meta);
-            state.positions.emplace_back(terms->positions());
+            words.metas.emplace_back(meta);
+            words.positions.emplace_back(terms->positions());
             if (boosted) {
-              state.boosts.emplace_back(kNoBoost);
+              words.boosts.emplace_back(kNoBoost);
             }
           }
           ++i;
@@ -534,16 +538,38 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
         counter_idx += set.size();
       } break;
       case SlotKind::Expansion: {
-        ptv.Reset(collector
-                    ? &irs::utils::downCast<ExpandedSlotsCollector>(*collector)
+        auto* const expanded =
+          collector ? &irs::utils::downCast<ExpandedSlotsCollector>(*collector)
                          .Expanded(ctx.thread, expanded_idx)
-                    : nullptr,
-                  part_terms.empty() ? nullptr : &part_terms[slot]);
-        expand_visitors[expanded_idx](segment, *reader, ptv);
+                    : nullptr;
+        const bool keeps_terms = !part_terms.empty();
+        if (const auto* pattern = std::get_if<AutomatonOptions>(&word.part)) {
+          const auto separator = options.word_separator();
+          SplitWalk(ctx, *pattern, *reader, words,
+                    [&](SeekTermIterator& matches, PhraseWords& found) {
+                      if (!matches.next()) {
+                        return;
+                      }
+                      PhraseTermVisitor visitor{found, expanded, boosted,
+                                                keeps_terms};
+                      WordTermsVisitor single{visitor, separator};
+                      auto& out = separator.empty()
+                                    ? static_cast<FilterVisitor&>(visitor)
+                                    : single;
+                      out.Prepare(segment, *reader, matches);
+                      VisitTerms(matches, out);
+                    });
+        } else {
+          PhraseTermVisitor visitor{words, expanded, boosted, keeps_terms};
+          (*expand++)(segment, *reader, visitor);
+        }
+        if (keeps_terms) {
+          part_terms[slot] = std::exchange(words.terms, {});
+        }
         ++expanded_idx;
       } break;
     }
-    state.offsets.emplace_back(static_cast<uint32_t>(state.metas.size()));
+    state.offsets.emplace_back(static_cast<uint32_t>(words.metas.size()));
     any_empty |= state.offsets[slot] == state.offsets[slot + 1];
     if (any_empty && is_ord_empty) {
       return QueryBuilder::Empty();
@@ -554,8 +580,11 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     return QueryBuilder::Empty();
   }
 
-  if (!ptv.HasBoosts()) {
-    state.boosts.clear();
+  state.metas = std::move(words.metas);
+  state.positions = std::move(words.positions);
+  if (absl::c_any_of(words.boosts,
+                     [](score_t boost) { return boost != kNoBoost; })) {
+    state.boosts = std::move(words.boosts);
   }
 
   if (column) {

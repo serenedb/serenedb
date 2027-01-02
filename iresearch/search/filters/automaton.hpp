@@ -54,8 +54,6 @@ class AutomatonFilter final : public FilterWithField<AutomatonOptions> {
  public:
   AutomatonFilter() noexcept { SetScorer(&DefaultConstScore()); }
 
-  static field_visitor visitor(TermAcceptorSource::ptr source);
-
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

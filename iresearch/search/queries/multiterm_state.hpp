@@ -31,6 +31,7 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/rearrange.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -69,6 +70,11 @@ class MultiTermState {
     SDB_ASSERT(_positions.size() == _terms.size());
     Push(cookie, boost, stats);
     _positions.push_back(positions);
+  }
+
+  void Append(std::span<MultiTermState> parts) {
+    containers::AppendParts(_terms, parts, &MultiTermState::_terms);
+    containers::AppendParts(_positions, parts, &MultiTermState::_positions);
   }
 
   auto& Terms() noexcept { return _terms; }

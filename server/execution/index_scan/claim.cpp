@@ -846,6 +846,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     rgs += count;
     segment.split = split;
     segment.planned = true;
+    ++g.unprepared;
     if (count > 1 && split) {
       parallel += live_count(seg);
     } else {
@@ -870,6 +871,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   parallel += std::min(whole, (whole_docs + g.rg_size - 1) / g.rg_size);
   if (g.stats_stage) {
     parallel = std::max<uint64_t>(parallel, g.total_segments);
+    g.unprepared = static_cast<uint32_t>(g.total_segments);
   }
   if (single) {
     parallel = 1;
@@ -1027,8 +1029,12 @@ bool LeaveUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (!g.units.Finish(l.unit)) {
     return false;
   }
-  if (auto& folds = g.segments[l.unit.seg].folds) {
-    folds->Clear();
+  auto& segment = g.segments[l.unit.seg];
+  if (!segment.prepare.Done()) {
+    g.unprepared.fetch_sub(1, std::memory_order_relaxed);
+  }
+  if (segment.folds) {
+    segment.folds->Clear();
   }
   return true;
 }

@@ -25,13 +25,13 @@
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 
+#include <atomic>
 #include <functional>
 #include <limits>
 #include <span>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/docs/root.hpp"
@@ -68,6 +68,7 @@ class QueryProfile;
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   const AttributeProvider* ctx = nullptr;
+  const std::atomic_uint32_t* unprepared = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
   bool needs_terms = false;

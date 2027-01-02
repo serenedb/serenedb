@@ -115,6 +115,11 @@ class TaskScheduler {
   bool HasWorkers() const {
     return target.load(std::memory_order_relaxed) != 0;
   }
+  bool HasFreeWorkers() const {
+    return running.load(std::memory_order_relaxed) +
+             waking.load(std::memory_order_relaxed) <
+           target.load(std::memory_order_relaxed);
+  }
   static idx_t QueryThreads(ClientContext& context);
   //! Returns the number of async threads
   idx_t NumberOfAsyncThreads() {

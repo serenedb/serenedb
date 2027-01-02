@@ -587,6 +587,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool stats_stage = false;
   uint32_t head_prefetch_min = 0;
   std::atomic_uint32_t prepare_next{0};
+  std::atomic_uint32_t unprepared{0};
   ScanBarrier stats_barrier;
 
   ScanShape shape = ScanShape::Stream;

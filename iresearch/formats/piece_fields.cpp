@@ -253,27 +253,28 @@ SeekTermIterator::ptr PieceTermReader::iterator() const {
   return std::make_unique<PieceTermIterator<false>>(*this);
 }
 
-SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a) const {
+SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a,
+                                                const TermWalk&) const {
   return Filtered(*this, a);
 }
 
-SeekTermIterator::ptr PieceTermReader::iterator(
-  const LevenshteinAcceptor& a) const {
+SeekTermIterator::ptr PieceTermReader::iterator(const LevenshteinAcceptor& a,
+                                                const TermWalk&) const {
   return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a) const {
+  const LevenshteinPrefixAcceptor& a, const TermWalk&) const {
   return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
-SeekTermIterator::ptr PieceTermReader::iterator(
-  const RegexpConjunction& a) const {
+SeekTermIterator::ptr PieceTermReader::iterator(const RegexpConjunction& a,
+                                                const TermWalk&) const {
   return Filtered(*this, a);
 }
 
-SeekTermIterator::ptr PieceTermReader::iterator(
-  const FuzzyConjunction& a) const {
+SeekTermIterator::ptr PieceTermReader::iterator(const FuzzyConjunction& a,
+                                                const TermWalk&) const {
   if (a.HasPatterns()) {
     return Filtered(*this, a);
   }

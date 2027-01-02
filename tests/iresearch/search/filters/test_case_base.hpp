@@ -37,6 +37,7 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/tfidf.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/index/index_test.hpp"
@@ -65,6 +66,18 @@ void VisitTermSet(const irs::SegmentView& segment, const irs::TermReader& field,
     return;
   }
   irs::VisitTerms(itr, visitor);
+}
+
+inline void VisitPattern(const irs::SegmentView& segment,
+                         const irs::TermReader& field, irs::bytes_view pattern,
+                         irs::PatternKind kind, irs::FilterVisitor& visitor) {
+  const auto source = irs::MakePatternSource(pattern, kind);
+  const auto terms = source->Iterator(field);
+  if (!terms->next()) {
+    return;
+  }
+  visitor.Prepare(segment, field, *terms);
+  irs::VisitTerms(*terms, visitor);
 }
 
 template<typename F>

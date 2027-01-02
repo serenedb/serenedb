@@ -92,3 +92,47 @@ ORDER BY 1, 2;
 lid	rid
 1	10
 2	NULL
+
+statement ok
+CREATE TABLE a (aid INT, span INTERVAL, v FLOAT8);
+
+statement ok
+CREATE TABLE b (bid INT, span INTERVAL, v FLOAT8);
+
+statement ok
+INSERT INTO a VALUES (1, '1 month', '-0'), (2, '60 days', 1);
+
+statement ok
+INSERT INTO b VALUES (10, '30 days', '0'), (20, '2 months', 2);
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (span)
+WHERE span::text LIKE '%mon%'
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+
+query
+SELECT aid, bid FROM a FULL JOIN b ON a.span = b.span
+WHERE COALESCE(b.span, a.span)::text LIKE '%mon%'
+ORDER BY 1, 2;
+----
+aid	bid
+2	20
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (v)
+WHERE v::text = '-0'
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (v)
+WHERE v = 0 OR v IS NULL
+ORDER BY 1, 2;
+----
+aid	bid
+1	10

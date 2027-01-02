@@ -122,6 +122,8 @@ A join that is not `OUTER` is `INNER` (only rows that get paired are returned).
 
 When an unpaired row is returned, the columns from the other table are set to `NULL`. The `WHERE` clause evaluates expressions on those `NULL` values. For example, `COALESCE(l.k, 0)` returns `0` for a row from `r` with no match in `l`, even when the same expression appears in `ON`.
 
+For matched rows in a `FULL JOIN ... USING (k)`, the merged key `k` takes the left value. If `1 month` on the left matches `30 days` on the right, a filter on `k::text` sees the month.
+
 ### Cross Product Joins (Cartesian Product)
 
 The simplest type of join is a `CROSS JOIN`.

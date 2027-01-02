@@ -22,7 +22,6 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/message.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
 
@@ -196,8 +195,8 @@ void AdaptiveFilter::AdaptRuntimeStatistics(double duration) {
 
       // get swap index and swap likeliness
       // a <= i <= b
-      auto random_number = generator.NextRandomInteger(
-        1, NumericCast<uint32_t>(right_random_border));
+      const auto random_number =
+        generator.NextRandomInteger(1, right_random_border);
 
       swap_idx = random_number / 100;  // index to be swapped
       idx_t likeliness =

@@ -52,8 +52,8 @@ class RandomEngine {
   }
   uint32_t NextRandomInteger() { return Engine()(); }
   void NextRandomIntegers(uint32_t* integers, idx_t count);
-  uint32_t NextRandomInteger(uint32_t min, uint32_t max) {
-    return min + static_cast<uint32_t>(
+  uint64_t NextRandomInteger(uint64_t min, uint64_t max) {
+    return min + static_cast<uint64_t>(
                    (static_cast<unsigned __int128>(NextRandomInteger64()) *
                     (max - min)) >>
                    64);

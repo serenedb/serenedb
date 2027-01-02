@@ -495,28 +495,32 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
       picks = static_cast<duckdb::idx_t>(sample);
     }
+    entries[row] = {offset, picks};
+    offset += picks;
+    if (picks == 0) {
+      continue;
+    }
     if (absl::uint128{entry.offset - base} + entry.length > max_selectable) {
       flush();
       base = entry.offset;
     }
-    const auto first = indexes.size();
     const auto begin = entry.offset - base;
+    if (picks == 1) {
+      indexes.push_back(static_cast<duckdb::sel_t>(
+        begin + random.NextRandomInteger(0, entry.length)));
+      continue;
+    }
+    const auto first = indexes.size();
     irs::containers::ReserveMore(indexes, entry.length);
     for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }
     const auto items = std::span{indexes}.subspan(first);
     for (duckdb::idx_t i = 0; i < picks; ++i) {
-      const auto j =
-        i +
-        static_cast<duckdb::idx_t>(
-          (absl::uint128{random.NextRandomInteger64()} * (entry.length - i)) >>
-          64);
+      const auto j = random.NextRandomInteger(i, entry.length);
       std::swap(items[i], items[j]);
     }
     indexes.resize(first + picks);
-    entries[row] = {offset, picks};
-    offset += picks;
   }
   flush();
 }

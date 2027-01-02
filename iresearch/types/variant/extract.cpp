@@ -175,6 +175,34 @@ void SliceValues(const Vector& source,
   FlatVector::SetSize(result, count);
 }
 
+void ReferenceTyped(const Vector& unshredded, const Vector& node, idx_t count,
+                    Vector& result) {
+  if (node.GetType().id() != LogicalTypeId::STRUCT) {
+    result.Reference(node);
+    return;
+  }
+  const auto& source = StructVector::GetEntries(node);
+  UnifiedVectorFormat typed;
+  source[VariantStats::TYPED_VALUE_INDEX].ToUnifiedFormat(typed);
+  if (typed.validity.CannotHaveNull()) {
+    result.Reference(node);
+    return;
+  }
+  auto& children = StructVector::GetEntries(result);
+  for (idx_t i = 0; i < source.size(); i++) {
+    children[i].Reference(source[i]);
+  }
+  const VariantIterator rows(unshredded, node);
+  ValidityMask validity(count);
+  for (idx_t i = 0; i < count; i++) {
+    if (!IsValue(rows.Root(i))) {
+      validity.SetInvalid(i);
+    }
+  }
+  FlatVector::SetValidity(result, validity);
+  FlatVector::SetSize(result, count_t(count));
+}
+
 void ExtractTyped(const Vector& variants, Path path, idx_t count,
                   Vector& result) {
   const auto& unshredded = ShreddedVector::GetUnshreddedVector(variants);
@@ -205,7 +233,7 @@ void ExtractTyped(const Vector& variants, Path path, idx_t count,
     } else {
       ConstantVector::SetNull(entries[0], count_t(count));
     }
-    entries[1].Reference(*node);
+    ReferenceTyped(unshredded, *node, count, entries[1]);
     FlatVector::SetSize(parts, count_t(count));
     result.Shred(parts, count);
     return;

@@ -807,6 +807,7 @@ bool IsNextSeparator(std::span<const DchNode> nodes, size_t index) {
 template<typename Keyword>
 ParsedFormat<Keyword>::ParsedFormat(std::string_view str) {
   constexpr bool kDateTime = std::is_same_v<Keyword, DchKeyword>;
+  nodes.reserve(str.size());
   while (!str.empty()) {
     uint8_t suffix = 0;
     if constexpr (kDateTime) {

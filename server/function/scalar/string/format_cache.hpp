@@ -72,7 +72,7 @@ class FormatCache {
   };
 
   Chunk StartChunk() {
-    if (_seen.size() > kMaxSeen) {
+    if (_seen.size() >= kMaxSeen) {
       _seen.erase(_seen.begin(), _seen.end());
     }
     return Chunk{*this};

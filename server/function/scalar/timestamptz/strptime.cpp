@@ -580,7 +580,7 @@ struct ICUStrftime : public ICUDateFunc {
       downCast<State>(*ExecuteFunctionState::GetFunctionState(state));
     auto& heap = StringVector::GetStringHeap(result);
     const auto to_local = [&](std::span<int64_t> instants, int64_t* offsets) {
-      return !zone || zone->ToLocal(instants, offsets);
+      return !zone || local.calendar || zone->ToLocal(instants, offsets);
     };
     const auto plan_of = [&](ParsedFormat& parsed, int64_t offset) {
       return local.calendar ? nullptr : parsed.PlanFor(offset, local.tz_name);

@@ -90,6 +90,11 @@ std::string Clause(std::string_view keyword, const Identifier& name) {
            : absl::StrCat(" ", keyword, " ", SQLIdentifier::ToString(name));
 }
 
+std::string Clause(std::string_view keyword, const RoleSpec& role) {
+  return role.empty() ? std::string{}
+                      : absl::StrCat(" ", keyword, " ", role.ToString());
+}
+
 std::string Clause(std::string_view keyword,
                    const std::shared_ptr<const ParsedExpression>& expression) {
   return expression ? absl::StrCat(" ", keyword, " ", expression->ToString())
@@ -223,6 +228,11 @@ std::string ParsedConstraint::ToString(Place place) const {
   return absl::StrCat(sql, validated ? "" : " NOT VALID");
 }
 
+std::string ParsedSortKey::ToString() const {
+  return absl::StrCat(expression->ToString(), OrderSuffix(order),
+                      OrderSuffix(nulls));
+}
+
 std::string LikeClause::ToString() const {
   auto sql = absl::StrCat("LIKE ", table.ToString());
   const auto has = [&](const auto& part) { return this->*part.second; };
@@ -307,6 +317,14 @@ bool ParseViewOption(std::string_view name, const Value& value) {
       ERR_MSG("invalid value for boolean option \"", name, "\": ", text));
   }
   return on;
+}
+
+std::string CreateViewInfo::ToString() const {
+  return absl::StrCat(Head(secure ? "SECURE VIEW" : "VIEW"),
+                      columns.empty() ? "" : " (", Names(columns),
+                      columns.empty() ? "" : ")",
+                      security_invoker ? " WITH (security_invoker = true)" : "",
+                      " AS ", query->ToString(), ";");
 }
 
 std::string ParsedIndexKey::ToString() const {
@@ -403,6 +421,45 @@ std::string CreateTypeInfo::ToString() const {
   return absl::StrCat(sql, ";");
 }
 
+std::string CreateTriggerInfo::ToString() const {
+  auto sql = absl::StrCat(Head("TRIGGER"), " ", magic_enum::enum_name(timing),
+                          " ", magic_enum::enum_name(event));
+  if (!columns.empty()) {
+    absl::StrAppend(&sql, " OF ", Names(columns));
+  }
+  absl::StrAppend(&sql, " ON ", table.ToString());
+  if (!new_table.empty() || !old_table.empty()) {
+    absl::StrAppend(&sql, " REFERENCING", Clause("OLD TABLE AS", old_table),
+                    Clause("NEW TABLE AS", new_table));
+  }
+  return absl::StrCat(sql, " FOR EACH ", magic_enum::enum_name(for_each), " ",
+                      body->ToString(), ";");
+}
+
+std::string DatabaseOptions::ToString() const {
+  std::string sql;
+  if (allow_connections) {
+    absl::StrAppend(&sql, " ALLOW_CONNECTIONS ",
+                    *allow_connections ? "TRUE" : "FALSE");
+  }
+  if (connection_limit) {
+    absl::StrAppend(&sql, " CONNECTION LIMIT ", *connection_limit);
+  }
+  return sql;
+}
+
+std::string CreateDatabaseInfo::ToString() const {
+  return absl::StrCat(Head("DATABASE"), Clause("OWNER", owner),
+                      limits.ToString(), With(options),
+                      Clause("TABLESPACE =", tablespace), ";");
+}
+
+std::string CreateJobInfo::ToString() const {
+  return absl::StrCat(Head("JOB"), " ", schedule.ToString(),
+                      suspended ? " SUSPENDED" : "", " AS ",
+                      quoted ? SQLString::ToString(script) : script, ";");
+}
+
 std::string RoleAttributes::ToString() const {
   std::string sql;
   for (const auto& [option, keyword] : sdb::catalog::kRoleOptions) {
@@ -425,6 +482,20 @@ std::string RoleAttributes::ToString() const {
                     null_password ? "NULL" : SQLString::ToString(*password));
   }
   return sql;
+}
+
+std::string CreateRoleInfo::ToString() const {
+  auto sql = absl::StrCat(Head("ROLE"), " WITH", attributes.ToString());
+  if (!in_roles.empty()) {
+    absl::StrAppend(&sql, " IN ROLE ", RoleSpec::ToString(in_roles));
+  }
+  if (!members.empty()) {
+    absl::StrAppend(&sql, " ROLE ", RoleSpec::ToString(members));
+  }
+  if (!admins.empty()) {
+    absl::StrAppend(&sql, " ADMIN ", RoleSpec::ToString(admins));
+  }
+  return absl::StrCat(sql, ";");
 }
 
 std::string CreateSecretInfo::ToString() const {

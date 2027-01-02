@@ -67,7 +67,6 @@
   },
   {
     "class": "BaseTableRef",
-    "to_string": "{qualified_name}{AliasToString(column_name_alias):raw}[ {at_clause}]{SampleToString():raw}",
     "base": "TableRef",
     "enum": "BASE_TABLE",
     "members": [
@@ -500,7 +499,6 @@
   },
   {
     "class": "AtClause",
-    "to_string": "AT ({unit.GetIdentifierName():raw} => {expr})",
     "functions": [
       "Equals",
       "Copy"

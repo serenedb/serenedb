@@ -168,12 +168,4 @@ int64_t PEGTransformerFactory::TransformFetchCount(
   return sign == "-" ? -count : count;
 }
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCloseCursorStatement(
-  PEGTransformer& transformer, const Identifier& cursor) {
-  auto statement = std::make_unique<CloseCursorStatement>();
-  statement->cursor = cursor;
-  return statement;
-}
-
 }  // namespace duckdb

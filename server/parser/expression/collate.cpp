@@ -11,7 +11,10 @@
 
 #include "server/parser/expression/collate.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 
@@ -21,6 +24,12 @@ CollateExpression::CollateExpression(std::string collation_p,
     collation(std::move(collation_p)) {
   D_ASSERT(child);
   this->child = std::move(child);
+}
+
+std::string CollateExpression::ToString() const {
+  StackDepth::Check();
+  return absl::StrCat(child->ToString(), " COLLATE ",
+                      SQLIdentifier::ToString(collation));
 }
 
 }  // namespace duckdb

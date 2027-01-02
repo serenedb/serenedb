@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <utility>
 
 #include "iresearch/types/name/identifier.hpp"
 #include "server/parser/statement/statement_of.hpp"
@@ -32,8 +31,6 @@ class DeallocateStatement final
   : public StatementOf<DeallocateStatement,
                        StatementType::DEALLOCATE_STATEMENT> {
  public:
-  explicit DeallocateStatement(Identifier name) : name{std::move(name)} {}
-
   std::string ToString() const final;
 
   Identifier name;

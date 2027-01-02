@@ -73,6 +73,26 @@ std::string Rights(const ParsedGrant& grant) {
 
 }  // namespace
 
+std::string CommentInfo::ToString() const {
+  const auto of = target.object.ToString();
+  const auto on = [&] {
+    if (!column.empty()) {
+      return absl::StrCat("COLUMN ", of, ".", SQLIdentifier::ToString(column));
+    }
+    if (!constraint.empty()) {
+      return absl::StrCat(
+        "CONSTRAINT ", SQLIdentifier::ToString(constraint), " ON ",
+        target.type == ObjectType::Domain ? "DOMAIN " : "", of);
+    }
+    return table.empty()
+             ? target.ToString()
+             : absl::StrCat(target.ToString(), " ON ", table.ToString());
+  }();
+  return absl::StrCat("COMMENT ON ", on, " IS ",
+                      comment.empty() ? "NULL" : SQLString::ToString(comment),
+                      ";");
+}
+
 std::string AlterTableInfo::ToString(const Action& action) {
   const auto path = [](const Path& names) {
     return IdentifierPathToSQL(names);
@@ -214,6 +234,11 @@ std::string AlterTableInfo::ToString() const {
     }));
 }
 
+std::string AlterRoleInfo::ToString() const {
+  return absl::StrCat("ALTER ROLE ", role.ToString(), " WITH",
+                      attributes.ToString(), ";");
+}
+
 std::string SettingChange::ToString() const {
   if (from_current) {
     return absl::StrCat("SET ", SQLIdentifier::ToString(name), " FROM CURRENT");
@@ -319,6 +344,13 @@ std::string DefaultPrivilegesInfo::ToString() const {
     grant.ToString(absl::StrCat(magic_enum::enum_name(type), "S"), RoleSpec{}));
 }
 
+std::string AlterIndexInfo::ToString() const {
+  if (set.empty()) {
+    return Alter(target, absl::StrCat("RESET (", Quoted(reset), ")"));
+  }
+  return Alter(target, absl::StrCat("SET (", duckdb::ToString(set), ")"));
+}
+
 std::string AlterSequenceInfo::ToString() const {
   return Alter(target, absl::StripPrefix(change.ToString(), " "));
 }
@@ -381,6 +413,19 @@ std::string AlterEnumInfo::ToString() const {
                        action));
 }
 
+std::string AlterJobInfo::ToString() const {
+  if (schedule) {
+    return Alter(target, absl::StrCat("SET SCHEDULE ", schedule->ToString()));
+  }
+  return Alter(target, suspended ? "SUSPEND" : "RESUME");
+}
+
+std::string AlterSchemaInfo::ToString() const {
+  return Alter(target, set.empty()
+                         ? absl::StrCat("RESET (", Quoted(reset), ")")
+                         : absl::StrCat("SET (", duckdb::ToString(set), ")"));
+}
+
 std::string AlterDatabaseInfo::ToString() const {
   return Alter(target, absl::StripPrefix(options.ToString(), " "));
 }
@@ -403,6 +448,39 @@ std::string AlterServerInfo::ToString() const {
                               }
                             }),
               ")"));
+}
+
+std::string AlterSubscriptionInfo::ToString() const {
+  const auto list = [&] {
+    return absl::StrJoin(publications, ", ", SQLIdentifierFormatter{});
+  };
+  const auto with = [&] {
+    return options.empty()
+             ? std::string{}
+             : absl::StrCat(" WITH (", duckdb::ToString(options), ")");
+  };
+  return Alter(target, [&] -> std::string {
+    switch (action) {
+      case Action::Enable:
+        return "ENABLE";
+      case Action::Disable:
+        return "DISABLE";
+      case Action::SetConnection:
+        return absl::StrCat("CONNECTION ", SQLString::ToString(connection));
+      case Action::SetPublication:
+        return absl::StrCat("SET PUBLICATION ", list(), with());
+      case Action::AddPublication:
+        return absl::StrCat("ADD PUBLICATION ", list(), with());
+      case Action::DropPublication:
+        return absl::StrCat("DROP PUBLICATION ", list(), with());
+      case Action::RefreshPublication:
+        return absl::StrCat("REFRESH PUBLICATION", with());
+      case Action::Skip:
+        return absl::StrCat("SKIP (", duckdb::ToString(options), ")");
+      case Action::SetOptions:
+        return absl::StrCat("SET (", duckdb::ToString(options), ")");
+    }
+  }());
 }
 
 }  // namespace duckdb

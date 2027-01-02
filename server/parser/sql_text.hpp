@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2027 SereneDB GmbH, Berlin, Germany
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -20,10 +20,11 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <initializer_list>
 #include <magic_enum/magic_enum.hpp>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -32,58 +33,99 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/name/quoting.hpp"
 
-//! What the generated ToString of a statement calls for its members
-namespace duckdb::sql_text {
+namespace duckdb {
 
+//! Whether a part of a statement that may be left out is there
 template<typename T>
-bool IsThere(const T& member) {
-  if constexpr (requires { static_cast<bool>(member); }) {
+bool IsGiven(const T& member) {
+  if constexpr (std::is_enum_v<T>) {
+    return true;
+  } else if constexpr (requires { static_cast<bool>(member); }) {
     return static_cast<bool>(member);
   } else {
     return !member.empty();
   }
 }
 
-inline bool IsTrue(const std::optional<bool>& flag) { return *flag; }
-
-template<typename T, typename Each>
-void AppendList(std::string& sql, const T& list, Each&& each) {
-  std::string_view separator;
-  for (const auto& entry : list) {
-    sql.append(std::exchange(separator, ", "));
-    each(entry);
-  }
-}
-
 template<typename T>
-void Append(std::string& sql, const T& member) {
-  if constexpr (std::is_same_v<T, Identifier>) {
-    SQLIdentifierFormatter{}(&sql, member);
-  } else if constexpr (std::is_enum_v<T>) {
-    sql.append(magic_enum::enum_name(member));
-  } else if constexpr (std::is_arithmetic_v<T>) {
-    absl::StrAppend(&sql, member);
-  } else if constexpr (requires { member.ToString(); }) {
-    sql.append(member.ToString());
-  } else if constexpr (requires { *member; }) {
-    Append(sql, *member);
-  } else if constexpr (requires { ToString(member); }) {
-    sql.append(ToString(member));
-  } else {
-    static_assert(!std::is_convertible_v<T, std::string_view>,
-                  "a text needs a format that says how it is quoted");
-    AppendList(sql, member, [&](const auto& entry) { Append(sql, entry); });
-  }
+  requires std::is_enum_v<T>
+bool IsSpelled(T member, std::initializer_list<std::string_view> words) {
+  return absl::c_linear_search(words, magic_enum::enum_name(member));
 }
 
-template<typename Formatter, typename T>
-void AppendText(std::string& sql, const T& member) {
-  if constexpr (std::is_convertible_v<T, std::string_view>) {
-    Formatter{}(&sql, member);
-  } else {
-    AppendList(sql, member,
-               [&](const auto& entry) { Formatter{}(&sql, entry); });
+//! Joins the words and values of a statement, for the ToString functions that
+//! the grammar generates
+class SqlText final {
+ public:
+  void Word(std::string_view word) {
+    if (!_text.empty() && _text.back() != '(') {
+      _text.push_back(' ');
+    }
+    _text.append(word);
   }
-}
+  void Open() { Word("("); }
+  void Close() { _text.push_back(')'); }
+  void End() { _text.push_back(';'); }
 
-}  // namespace duckdb::sql_text
+  void String(std::string_view text) { Word(SQLString::ToString(text)); }
+
+  void Label(std::string_view name) { Word(SQLLabel::ToString(name)); }
+
+  template<typename T>
+  void Name(const T& name) {
+    if constexpr (requires { SQLIdentifier::ToString(name); }) {
+      Word(SQLIdentifier::ToString(name));
+    } else {
+      Value(name);
+    }
+  }
+
+  template<typename T>
+  void Value(const T& value) {
+    if constexpr (std::is_same_v<T, Identifier>) {
+      Name(value);
+    } else if constexpr (std::is_enum_v<T>) {
+      Word(magic_enum::enum_name(value));
+    } else if constexpr (std::is_arithmetic_v<T>) {
+      Word(absl::StrCat(value));
+    } else if constexpr (requires { value.ToString(); }) {
+      Word(value.ToString());
+    } else if constexpr (requires { *value; }) {
+      Value(*value);
+    } else {
+      Word(ToString(value));
+    }
+  }
+
+  template<typename T>
+  void Value(const std::pair<const std::string, T>& option) {
+    Label(option.first);
+    if constexpr (requires { option.second.ToSQLString(); }) {
+      if (!option.second.IsNull()) {
+        Word("=");
+        Word(option.second.ToSQLString());
+      }
+    } else if (option.second) {
+      Word("=");
+      Value(option.second);
+    }
+  }
+
+  template<typename T, typename Print>
+  void Each(const T& values, char separator, Print&& print) {
+    bool is_first = true;
+    for (const auto& value : values) {
+      if (!std::exchange(is_first, false) && separator != 0) {
+        _text.push_back(separator);
+      }
+      print(value);
+    }
+  }
+
+  std::string Take() && { return std::move(_text); }
+
+ private:
+  std::string _text;
+};
+
+}  // namespace duckdb

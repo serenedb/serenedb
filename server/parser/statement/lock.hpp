@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include <string>
 #include <vector>
 
+#include "iresearch/utils/string/util.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/statement_of.hpp"
 
@@ -31,7 +35,11 @@ namespace duckdb {
 class LockStatement final
   : public StatementOf<LockStatement, StatementType::LOCK_STATEMENT> {
  public:
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("LOCK TABLE ",
+                        absl::StrJoin(relations, ", ", ToStringFormatter{}),
+                        " IN ACCESS SHARE MODE;");
+  }
 
   std::vector<QualifiedName> relations;
 };

@@ -37,11 +37,9 @@ enum class DiscardTarget : uint8_t {
 class DiscardStatement final
   : public StatementOf<DiscardStatement, StatementType::DISCARD_STATEMENT> {
  public:
-  explicit DiscardStatement(DiscardTarget target) : target{target} {}
-
   std::string ToString() const final;
 
-  DiscardTarget target;
+  DiscardTarget target = DiscardTarget::ALL;
 };
 
 }  // namespace duckdb

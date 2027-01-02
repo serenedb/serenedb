@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <utility>
 
 #include "iresearch/types/name/identifier.hpp"
 #include "server/parser/statement/statement_of.hpp"
@@ -32,9 +31,6 @@ class CheckpointStatement final
   : public StatementOf<CheckpointStatement,
                        StatementType::CHECKPOINT_STATEMENT> {
  public:
-  explicit CheckpointStatement(Identifier database)
-    : database{std::move(database)} {}
-
   std::string ToString() const final;
 
   Identifier database;

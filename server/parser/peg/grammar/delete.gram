@@ -1,5 +1,5 @@
 DeleteStatement <- WithClause? 'DELETE' 'FROM' TargetOptAlias DeleteUsingClause? WhereClause? ReturningClause?
-TruncateStatement <- 'TRUNCATE' 'TABLE'? List(TruncateTarget) TruncateIdentityClause? DropBehavior?
+TruncateStatement <- 'TRUNCATE' 'TABLE'? tables:List(TruncateTarget) restart_identity:TruncateIdentityClause? cascade:DropBehavior?
 TruncateTarget <- RelationExpr TruncateStar?
 TruncateStar <- '*'
 TruncateIdentityClause <- TruncateRestart / TruncateContinue

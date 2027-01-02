@@ -49,7 +49,6 @@ CLASS_KEYS = {
     "children",
     "scoped_children",
     "text",
-    "to_string",
     "verify",
 }
 
@@ -128,16 +127,6 @@ WRAPPED = {"CommonTableExpressionMap": ".map"}
 LARGE = EMPTY_BY_DEFAULT | {"Literal", "LogicalType", "QualifiedName", "Reference", "qualified_column_set_t"}
 
 WALKED = ("QueryNode", "TableRef", "ResultModifier")
-
-SQL_TEXT = "server/parser/sql_text.hpp"
-
-SQL_FORMATS = {
-    "'": "sql_text::AppendText<SQLStringFormatter>(sql, {});",
-    "label": "sql.append(SQLLabel::ToString({}));",
-    "name": "sql_text::AppendText<SQLIdentifierFormatter>(sql, {});",
-    "raw": "sql.append({});",
-    "head": 'sql.append(Head("{}"));',
-}
 
 NODES = {
     "ParsedExpression": ("Expression", "Expressions"),
@@ -285,89 +274,6 @@ class TextMember(Member):
         return f"\t{result}{self.property} = {value};\n"
 
 
-class SqlText:
-    """`to_string` of a class: text with {members} and [parts that may be missing]"""
-
-    TOKEN = re.compile(r"\{([^{}]+?)(?:(?<!:):(?!:)([^:{}]+))?\}|([\[\]|])|([^{}\[\]|]+)")
-    CONDITION = re.compile(r"(!?)([\w.>()-]+)(?:=(\w+))?\?")
-
-    def __init__(self, owner, text):
-        self.owner = owner
-        self.text = text
-        self.at = 0
-        self.parts = self.sequence()
-        if self.at != len(text):
-            raise ValueError(f"{owner}: to_string has a bracket too many at {text[self.at:]!r}")
-
-    def token(self):
-        token = self.TOKEN.match(self.text, self.at)
-        if not token:
-            raise ValueError(f"{self.owner}: to_string can't be read from {self.text[self.at:]!r}")
-        return token
-
-    def sequence(self):
-        parts = []
-        while self.at < len(self.text):
-            token = self.token()
-            member, format, bracket, text = token.groups()
-            if bracket and bracket != "[":
-                break
-            self.at = token.end()
-            parts.append(self.choice() if bracket else (member, format) if member else text)
-        return parts
-
-    def choice(self):
-        options = []
-        while True:
-            condition = self.CONDITION.match(self.text, self.at)
-            self.at = condition.end() if condition else self.at
-            parts = self.sequence()
-            if self.at == len(self.text):
-                raise ValueError(f"{self.owner}: to_string doesn't close a bracket")
-            self.at += 1
-            is_last = self.text[self.at - 1] == "]"
-            is_otherwise = is_last and options and not condition
-            options.append((None if is_otherwise else self.holds(condition, parts), parts))
-            if is_last:
-                return options
-
-    def holds(self, condition, parts):
-        if condition:
-            negated, member, value = condition.groups()
-            if value:
-                return f"{member} {'!' if negated else '='}= std::remove_cvref_t<decltype({member})>::{value}"
-            return f"{negated}sql_text::IsThere({member})"
-        member = next((part[0] for part in parts if isinstance(part, tuple)), None)
-        if not member:
-            raise ValueError(f"{self.owner}: nothing in to_string says when {parts!r} is there")
-        return f"sql_text::IsThere({member})"
-
-    def code(self, parts=None):
-        code = ""
-        for part in self.parts if parts is None else parts:
-            if isinstance(part, str):
-                code += f"\tsql.append({json.dumps(part)});\n"
-            elif isinstance(part, tuple):
-                code += f"\t{self.append(*part)}\n"
-            else:
-                code += self.alternatives(part)
-        return code
-
-    def alternatives(self, options):
-        code = ""
-        for holds, parts in options:
-            code += " else " if code else "\t"
-            code += f"if ({holds}) " if holds else ""
-            code += f"{{\n{indent(self.code(parts))}\t}}"
-        return code + "\n"
-
-    def append(self, member, format):
-        if format and "/" in format:
-            yes, no = map(json.dumps, format.split("/"))
-            return f"sql.append(sql_text::IsTrue({member}) ? {yes} : {no});"
-        return SQL_FORMATS[format].format(member) if format else f"sql_text::Append(sql, {member});"
-
-
 def in_text(stream, code):
     return f"\tif ({stream}.IsText()) {{\n{indent(code)}\t}}"
 
@@ -391,7 +297,6 @@ class Class:
         self.constructor = entry.get("constructor", [])
         self.switch_code = entry.get("custom_switch_code")
         self.verify = entry.get("verify")
-        self.sql_text = SqlText(self.name, entry["to_string"]) if "to_string" in entry else None
         self.order = entry.get("children")
         self.scoped_order = entry.get("scoped_children", self.order)
         self.children = {}
@@ -602,15 +507,10 @@ class Class:
             code = f"\tStackDepth::Check();\n{code}\tcopy->CopyBase(*this);\n\treturn copy;\n"
         return f"\nstd::unique_ptr<{self.root.name}> {self.name}::Copy() const {{\n{code}}}\n"
 
-    def to_string(self):
-        code = "\tStackDepth::Check();\n" if self.base else ""
-        code += f"\tstd::string sql;\n{self.sql_text.code()}\treturn sql;\n"
-        return f"\nstd::string {self.name}::ToString() const {{\n{code}}}\n"
-
     def generate(self):
         if self.is_group:
             return self.deserialize()
-        code = self.to_string() if self.sql_text else ""
+        code = ""
         if self.is_serialized:
             code += self.serialize()
             if not self.write_only:
@@ -745,8 +645,6 @@ def generate(entries, classes):
     for function, needed in FUNCTIONS.items():
         if any(function in spec.functions for spec in specs):
             files += [file for file in needed if file not in files]
-    if any(spec.sql_text for spec in specs):
-        files += [file for file in (SQL_TEXT, STACK_DEPTH) if file not in files]
     ordered = sorted(specs, key=lambda spec: (not spec.class_type, spec.name if not spec.class_type else ""))
     return (
         HEADER

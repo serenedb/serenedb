@@ -1,1 +1,1 @@
-CallStatement <- 'CALL' TableFunctionCall
+CallStatement <- 'CALL' function:TableFunctionCall

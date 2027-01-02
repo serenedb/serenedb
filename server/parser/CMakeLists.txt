@@ -14,6 +14,7 @@ sdb_unity_sources(
     parser.cpp
     qualified_name.cpp
     query_node.cpp
+    result_modifier.cpp
     role_spec.cpp
     statement_type.cpp
     tableref.cpp
@@ -85,9 +86,9 @@ sdb_unity_sources(
     sereneserver
     parser_peg_transformer
     ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/generated.cpp
+    ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/to_string.cpp
     peg/transformer/alter.cpp
     peg/transformer/attach.cpp
-    peg/transformer/call.cpp
     peg/transformer/comment.cpp
     peg/transformer/common.cpp
     peg/transformer/copy.cpp
@@ -103,7 +104,6 @@ sdb_unity_sources(
     peg/transformer/create_type.cpp
     peg/transformer/create_view.cpp
     peg/transformer/cursor.cpp
-    peg/transformer/deallocate.cpp
     peg/transformer/delete.cpp
     peg/transformer/describe.cpp
     peg/transformer/drop.cpp
@@ -133,10 +133,13 @@ sdb_unity_sources(
     sereneserver
     parser_query_node
     query_node/copy.cpp
+    query_node/delete.cpp
     query_node/insert.cpp
     query_node/merge.cpp
+    query_node/recursive_cte.cpp
     query_node/select.cpp
     query_node/set_operation.cpp
+    query_node/update.cpp
 )
 
 sdb_unity_sources(
@@ -151,6 +154,8 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     parser_tableref
+    tableref/at_clause.cpp
+    tableref/base_table.cpp
     tableref/bound_ref_wrapper.cpp
     tableref/column_data.cpp
     tableref/expression_list.cpp

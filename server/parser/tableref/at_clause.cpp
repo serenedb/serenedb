@@ -9,18 +9,15 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/statement/call.hpp"
+#include "server/parser/tableref/at_clause.hpp"
 
-#include "server/parser/peg/transformer/transformer.hpp"
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCallStatement(
-  PEGTransformer& transformer,
-  std::unique_ptr<ParsedExpression> table_function_call) {
-  auto result = std::make_unique<CallStatement>();
-  result->function = std::move(table_function_call);
-  return std::move(result);
+std::string AtClause::ToString() const {
+  return absl::StrCat("AT (", unit.GetIdentifierName(), " => ",
+                      expr->ToString(), ")");
 }
 
 }  // namespace duckdb

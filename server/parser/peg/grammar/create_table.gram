@@ -1,4 +1,4 @@
-CreateStatement <- 'CREATE' OrReplace? CreatePersistence? CreateStatementVariation
+CreateStatement <- 'CREATE' on_conflict=REPLACE_ON_CONFLICT:OrReplace? CreatePersistence? CreateStatementVariation
 CreateStatementVariation <-
 	CreateTableStmt /
 	CreateMacroStmt /
@@ -20,11 +20,11 @@ CreateStatementVariation <-
 	CreatePublicationStmt /
 	CreatePolicyStmt
 OrReplace <- 'OR' 'REPLACE'
-CreatePersistence <- LocalTemporary / Persistence
+CreatePersistence <- Persistence / LocalTemporary
 LocalTemporary <- 'LOCAL' TemporaryKeyword
 Persistence <- PersistentKeyword / TemporaryKeyword
-PersistentKeyword <- 'PERSISTENT'
-TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
+PersistentKeyword <- _:'PERSISTENT'
+TemporaryKeyword <- temporary=true:('TEMPORARY' / 'TEMP')
 
 CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
@@ -77,8 +77,8 @@ IdentityOption <- IdentitySequenceName / IdentitySequenceOption
 IdentitySequenceName <- 'SEQUENCE' 'NAME' QualifiedName
 IdentitySequenceOption <- SequenceOption
 ConstraintTiming <- ImmediateConstraint / DeferredConstraint / ConstraintAttributes
-ImmediateConstraint <- 'IMMEDIATE'
-DeferredConstraint <- 'DEFERRED'
+ImmediateConstraint <- deferred=false:'IMMEDIATE'
+DeferredConstraint <- deferred=true:'DEFERRED'
 ConstraintAttributes <- ConstraintAttribute+
 ConstraintAttribute <- DeferrableAttribute / NotDeferrableAttribute / InitiallyDeferred / InitiallyImmediate
 DeferrableAttribute <- 'DEFERRABLE'

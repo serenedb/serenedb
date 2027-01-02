@@ -239,7 +239,6 @@
   },
   {
     "class": "CollateExpression",
-    "to_string": "{child} COLLATE {collation:name}",
     "base": "ParsedExpression",
     "enum": "COLLATE",
     "members": [

@@ -18,23 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/parser/statement/deallocate.hpp"
+#include "server/parser/tableref/base_table.hpp"
 
-#include "server/parser/peg/transformer/transformer.hpp"
-#include "server/parser/statement/discard.hpp"
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformDeallocateStatement(
-  PEGTransformer& transformer, const std::optional<bool>& prepare,
-  const Identifier& name) {
-  return std::make_unique<DeallocateStatement>(name);
-}
-
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDiscardStatement(
-  PEGTransformer& transformer, const DiscardTarget& target) {
-  return std::make_unique<DiscardStatement>(target);
+std::string BaseTableRef::ToString() const {
+  return absl::StrCat(qualified_name.ToString(),
+                      AliasToString(column_name_alias), at_clause ? " " : "",
+                      at_clause ? at_clause->ToString() : std::string{},
+                      SampleToString());
 }
 
 }  // namespace duckdb

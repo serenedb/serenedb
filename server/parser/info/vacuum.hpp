@@ -56,8 +56,6 @@ struct VacuumOptions {
 };
 
 struct VacuumTarget {
-  std::string ToString() const;
-
   QualifiedName name;
   std::vector<Identifier> columns;
 };

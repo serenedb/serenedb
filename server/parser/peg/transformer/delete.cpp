@@ -58,21 +58,6 @@ Identifier PEGTransformerFactory::TransformTargetAlias(
   return col_id;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTruncateStatement(
-  PEGTransformer& transformer, const bool& table_keyword,
-  std::vector<std::unique_ptr<BaseTableRef>> tables,
-  const std::optional<bool>& restart_identity,
-  const std::optional<bool>& cascade) {
-  auto statement = std::make_unique<TruncateStatement>();
-  statement->tables.reserve(tables.size());
-  for (const auto& table : tables) {
-    statement->tables.push_back(table->GetQualifiedName());
-  }
-  statement->restart_identity = restart_identity.value_or(false);
-  statement->cascade = cascade.value_or(false);
-  return statement;
-}
-
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformTruncateTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name,
   const std::optional<bool>& truncate_star) {

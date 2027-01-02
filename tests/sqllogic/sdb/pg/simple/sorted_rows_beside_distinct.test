@@ -53,6 +53,24 @@ in_order	rows	sorted
 t	42858	60000
 
 query
+WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i)
+SELECT first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM sorted WHERE d < 49000;
+----
+first	last	kinds
+0	97999	7
+
+query
+WITH sorted AS MATERIALIZED (SELECT * FROM srd ORDER BY i), even AS MATERIALIZED (SELECT * FROM sorted WHERE i % 2 = 0)
+SELECT k, first(late(i)) AS first, last(i) AS last, count(DISTINCT x) AS kinds FROM even GROUP BY k ORDER BY k;
+----
+k	first	last	kinds
+0	0	99990	7
+1	6	99996	7
+2	2	99992	7
+3	8	99998	7
+4	4	99994	7
+
+query
 WITH RECURSIVE rounds(n, first, kinds) AS (
     SELECT 0, -1::BIGINT, 0::BIGINT
     UNION ALL

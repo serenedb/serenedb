@@ -11,6 +11,7 @@
 
 #include "server/execution/cte/cte.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -594,10 +595,24 @@ bool PhysicalCTE::TryRegisterDirectConsumer(Pipeline& pipeline,
 }
 
 bool PhysicalCTE::CanRegisterDirectConsumer(Pipeline& pipeline) const {
-  return exchange && exchange->CanRegisterDirectConsumer(pipeline) &&
-         !(exchange->SupportsBatchIndex() &&
-           MostRowsInOrder() > DEFAULT_ROW_GROUP_SIZE &&
-           pipeline.TakesRowsInOrder());
+  if (!exchange || !exchange->CanRegisterDirectConsumer(pipeline)) {
+    return false;
+  }
+  const bool needs_order =
+    exchange->SupportsBatchIndex() &&
+    exchange->SourceOrder() == OrderPreservationType::FIXED_ORDER &&
+    pipeline.TakesRowsInOrder();
+  if (!needs_order) {
+    return true;
+  }
+  const bool buffer_keeps_order = exchange->RegisteredConsumerCount() == 1 &&
+                                  pipeline.GetSink()->SinkOrderDependent();
+  const bool one_thread_makes_rows =
+    MostRowsInOrder() <= DEFAULT_ROW_GROUP_SIZE &&
+    absl::c_none_of(GetProducerPipelines(), [](const Pipeline& producer) {
+      return producer.HasDataflowDependencies();
+    });
+  return one_thread_makes_rows && !buffer_keeps_order;
 }
 
 void PhysicalCTE::RegisterDirectConsumer(Pipeline& pipeline,

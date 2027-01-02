@@ -26,6 +26,7 @@
 #include <numeric>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/packed_block.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -200,24 +201,96 @@ inline constexpr auto kMerges = [] {
   return merges;
 }();
 
-IRS_NO_INLINE void MergePlain(const byte_type* in, size_t bit, size_t count,
-                              const Sides& from, uint8_t* out) noexcept {
-  auto [left, right, left_moves, right_moves] = from;
-  for (size_t i = 0; i < count; i += 32) {
-    auto word = static_cast<uint32_t>(BitsAt(in, bit + i));
+#if defined(__BMI2__)
+inline constexpr size_t kPlaneBytes =
+  bitpack::kBlockValues / 8 + 2 * sizeof(uint64_t);
+
+template<unsigned kMerged>
+void MergePlanes(const byte_type* in, size_t bit, size_t count,
+                 const PivotLabels::Node& node, byte_type* room) noexcept {
+  std::array<const byte_type*, kMerged> left;
+  std::array<const byte_type*, kMerged> right;
+  for (unsigned plane = 0; plane != kMerged; ++plane) {
+    left[plane] = room + node.left[plane] * kPlaneBytes;
+    right[plane] = room + node.right[plane] * kPlaneBytes;
+  }
+  auto* const own = room + node.first * kPlaneBytes;
+  BitSteps steps{in, bit};
+  size_t lefts = 0;
+  size_t rights = 0;
+  for (size_t at = 0; at * 8 < count; at += BitSteps::kBits / 8) {
+    const uint64_t word = steps.Next();
+    WriteAs(own + at, word);
+    WriteAs(own + kPlaneBytes + at, ~word);
 #pragma clang loop unroll(full)
-    for (size_t step = 0; step != 4; ++step) {
-      const size_t mask = word >> 8 * step & 0xFF;
-      const auto ones = static_cast<size_t>(std::popcount(mask));
-      const simd::U64x2 sides{ReadAs<uint64_t>(left), ReadAs<uint64_t>(right)};
+    for (unsigned plane = 0; plane != kMerged; ++plane) {
+      const uint64_t from_left =
+        ReadAs<uint64_t>(left[plane] + lefts / 8) >> lefts % 8;
+      const uint64_t from_right =
+        ReadAs<uint64_t>(right[plane] + rights / 8) >> rights % 8;
+      WriteAs(own + (2 + plane) * kPlaneBytes + at,
+              DepositBits(from_left, ~word) | DepositBits(from_right, word));
+    }
+    const auto ones =
+      static_cast<size_t>(std::popcount(word << (64 - BitSteps::kBits)));
+    lefts += BitSteps::kBits - ones;
+    rights += ones;
+  }
+}
+
+void SymbolsOf(const byte_type* room, const PivotLabels& labels, size_t count,
+               uint8_t* out) noexcept {
+  const auto bits = std::bit_cast<simd::U8x32>(
+    simd::U64x4{0x8040201008040201, 0x8040201008040201, 0x8040201008040201,
+                0x8040201008040201});
+  const auto spread = std::bit_cast<simd::U8x32>(
+    simd::U64x4{0x0000000000000000, 0x0101010101010101, 0x0202020202020202,
+                0x0303030303030303});
+  const auto symbols = simd::Load<simd::U8x16>(labels.symbols.data());
+  std::array<const byte_type*, kPivotPlanes> planes;
+  for (unsigned plane = 0; plane != kPivotPlanes; ++plane) {
+    planes[plane] = room + labels.top[plane] * kPlaneBytes;
+  }
+  for (size_t i = 0; i < count; i += sizeof(simd::U8x32)) {
+    simd::U8x32 label{};
+#pragma clang loop unroll(full)
+    for (unsigned plane = 0; plane != kPivotPlanes; ++plane) {
+      const auto four = std::bit_cast<simd::U8x16>(
+        simd::U32x4{ReadAs<uint32_t>(planes[plane] + i / 8), 0, 0, 0});
+      const simd::U8x32 picked = simd::Lookup16(four, spread) & bits;
+      label |= std::bit_cast<simd::U8x32>(picked == bits) &
+               static_cast<uint8_t>(1U << plane);
+    }
+    simd::Store(out + i, simd::Lookup16(symbols, label));
+  }
+}
+#else
+void MergePlain(const byte_type* in, size_t bit, size_t count,
+                const Sides& from, uint8_t* out) noexcept {
+  constexpr size_t kGroups = BitSteps::kBits / 8;
+  constexpr uint64_t kInEachByte = 0x0101010101010101;
+  auto [left, right, left_moves, right_moves] = from;
+  BitSteps steps{in, bit};
+  for (size_t i = 0; i < count; i += BitSteps::kBits) {
+    const uint64_t word = steps.Next();
+    const auto each = std::bit_cast<uint64_t>(
+      __builtin_elementwise_popcount(std::bit_cast<simd::U8x8>(word)));
+    const uint64_t rights = each * kInEachByte << 8;
+#pragma clang loop unroll(full)
+    for (size_t group = 0; group != kGroups; ++group) {
+      const size_t mask = word >> 8 * group & 0xFF;
+      const size_t ones = rights >> 8 * group & 0xFF;
+      const simd::U64x2 sides{ReadAs<uint64_t>(left + 8 * group - ones),
+                              ReadAs<uint64_t>(right + ones)};
       const simd::U64x2 index{kMerges[mask], 0};
       const auto merged = std::bit_cast<simd::U64x2>(simd::Lookup16(
         std::bit_cast<simd::U8x16>(sides), std::bit_cast<simd::U8x16>(index)));
       const uint64_t eight = merged[0];
-      std::memcpy(out + i + 8 * step, &eight, sizeof(eight));
-      left += (8 - ones) & left_moves;
-      right += ones & right_moves;
+      std::memcpy(out + i + 8 * group, &eight, sizeof(eight));
     }
+    const size_t ones = rights >> 8 * kGroups;
+    left += (BitSteps::kBits - ones) & left_moves;
+    right += ones & right_moves;
   }
 }
 
@@ -238,6 +311,7 @@ void BlendPlain(const byte_type* in, size_t bit, size_t count, uint8_t left,
     simd::Store(out + i, picked == bits ? rights : lefts);
   }
 }
+#endif
 
 #if defined(__x86_64__)
 IRS_TARGET_AVX512_VBMI2 void MergeWide(const byte_type* in, size_t bit,
@@ -317,8 +391,24 @@ IRS_FORCE_INLINE void FillNodes(const FoundNodes& found,
   }
 }
 
-void FillPlain(const FoundNodes& found, uint8_t* out) noexcept {
+void FillPlain(const FoundNodes& found, const PivotLabels& labels,
+               uint8_t* out) noexcept {
+#if defined(__BMI2__)
+  using Merge = decltype(&MergePlanes<0>);
+  static constexpr std::array<Merge, kPivotPlanes + 1> kMerge{
+    &MergePlanes<0>, &MergePlanes<1>, &MergePlanes<2>, &MergePlanes<3>,
+    &MergePlanes<4>};
+  alignas(64) byte_type room[PivotLabels::kMostPlanes * kPlaneBytes];
+  std::fill_n(room, kPlaneBytes, byte_type{0});
+  std::fill_n(room + kPlaneBytes, kPlaneBytes, byte_type{0xFF});
+  for (size_t i = found.nodes.size(); i-- != 0;) {
+    const auto& node = labels.nodes[i];
+    kMerge[node.merged](found.in, found.starts[i], found.counts[i], node, room);
+  }
+  SymbolsOf(room, labels, found.counts[0], out);
+#else
   FillNodes<MergePlain, BlendPlain>(found, out);
+#endif
 }
 
 #if defined(__x86_64__)
@@ -415,6 +505,42 @@ void PivotTree::Build(const SymbolDepths& depths, size_t symbols) noexcept {
     }
     level_end = _size;
   }
+  _labels.Number({_nodes.data(), _size});
+}
+
+void PivotLabels::Number(std::span<const PivotNode> tree) noexcept {
+  using Planes = std::array<uint8_t, kPivotPlanes>;
+  uint8_t next = 0;
+  const auto number = [&](auto& self, uint8_t child) -> Planes {
+    Planes planes;
+    if (child >= kPivotLeaf) {
+      symbols[next] = child - kPivotLeaf;
+      for (unsigned plane = 0; plane != kPivotPlanes; ++plane) {
+        planes[plane] = next >> plane & 1;
+      }
+      ++next;
+      return planes;
+    }
+    const auto left = self(self, tree[child].child[0]);
+    const auto right = self(self, tree[child].child[1]);
+    auto& node = nodes[child];
+    node.first = static_cast<uint8_t>(2 + child * (2 + kPivotPlanes));
+    node.merged = 0;
+    for (unsigned plane = 0; plane != kPivotPlanes; ++plane) {
+      if (left[plane] <= 1 && right[plane] <= 1) {
+        planes[plane] = left[plane] == right[plane]
+                          ? left[plane]
+                          : static_cast<uint8_t>(node.first + left[plane]);
+        continue;
+      }
+      node.left[node.merged] = left[plane];
+      node.right[node.merged] = right[plane];
+      planes[plane] = static_cast<uint8_t>(node.first + 2 + node.merged);
+      ++node.merged;
+    }
+    return planes;
+  };
+  top = number(number, 0);
 }
 
 void PivotTree::Open(PartCursor& in, size_t symbols) {
@@ -471,7 +597,7 @@ size_t PivotTree::Unpack(const byte_type* in, size_t bit, size_t count,
     return bit / 8 * 8 + at;
   }
 #endif
-  FillPlain(found, out);
+  FillPlain(found, _labels, out);
   return bit / 8 * 8 + at;
 }
 

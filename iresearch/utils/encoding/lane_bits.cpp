@@ -38,6 +38,7 @@ namespace {
 
 using lanes::kLastBit;
 using lanes::kNoId;
+using simd::U16x16;
 using simd::U32x8;
 using simd::U64x4;
 using simd::U8x16;
@@ -59,14 +60,28 @@ inline constexpr auto kSpread = [] {
   return spread;
 }();
 
+inline constexpr auto kSpreadPairs = [] {
+  std::array<std::array<uint32_t, 8>, 16> spread{};
+  for (size_t mask = 0; mask != spread.size(); ++mask) {
+    uint32_t next = 0;
+    for (size_t lane = 0; lane != 4; ++lane) {
+      spread[mask][2 * lane] = next;
+      spread[mask][2 * lane + 1] = next + 1;
+      next += (mask >> lane & 1) != 0 ? 2 : 0;
+    }
+  }
+  return spread;
+}();
+
 template<typename V>
 IRS_FORCE_INLINE V Spread(const V& words, size_t mask) noexcept {
+  U32x8 index;
   if constexpr (simd::kLanes<V> == 4) {
-    mask =
-      3 * ((mask & 1) | (mask & 2) << 1 | (mask & 4) << 2 | (mask & 8) << 3);
+    index = simd::Load<U32x8>(kSpreadPairs[mask].data());
+  } else {
+    index = __builtin_convertvector(
+      simd::Load<simd::U8x8>(kSpread[mask].data()), U32x8);
   }
-  const auto index = __builtin_convertvector(
-    simd::Load<simd::U8x8>(kSpread[mask].data()), U32x8);
   return std::bit_cast<V>(simd::Permute(std::bit_cast<U32x8>(words), index));
 }
 
@@ -145,6 +160,157 @@ void UnpackPlain(const byte_type* in, size_t bit, const uint8_t* ids,
       G::Store(out + from, value & simd::LowBits(width));
       word[group] = more ? fresh : word[group];
       at[group] = end & G::kLast;
+    }
+  }
+}
+
+inline constexpr auto kSpreadHalves = [] {
+  std::array<std::array<uint8_t, 16>, 256> spread{};
+  for (size_t mask = 0; mask != spread.size(); ++mask) {
+    uint8_t next = 0;
+    for (size_t lane = 0; lane != 8; ++lane) {
+      const bool taken = (mask >> lane & 1) != 0;
+      spread[mask][2 * lane] = taken ? next : 0x80;
+      spread[mask][2 * lane + 1] = taken ? next + 1 : 0x80;
+      next = static_cast<uint8_t>(next + (taken ? 2 : 0));
+    }
+  }
+  return spread;
+}();
+
+IRS_FORCE_INLINE inline U16x16 SpreadHalves(const byte_type*& next,
+                                            uint16_t mask) noexcept {
+  const auto near = static_cast<uint8_t>(mask);
+  const auto far = static_cast<uint8_t>(mask >> 8);
+  const auto* const second = next + 2 * std::popcount(near);
+  const auto words =
+    simd::Join(simd::Load<U8x16>(next), simd::Load<U8x16>(second));
+  const auto index = simd::Join(simd::Load<U8x16>(kSpreadHalves[near].data()),
+                                simd::Load<U8x16>(kSpreadHalves[far].data()));
+  next = second + 2 * std::popcount(far);
+  return std::bit_cast<U16x16>(simd::Lookup16PerHalf(words, index));
+}
+
+#if defined(__aarch64__)
+IRS_FORCE_INLINE inline U16x16 ShiftHalves(const U16x16& values,
+                                           const U16x16& counts) noexcept {
+  const auto value = simd::Halves(values);
+  const auto count = simd::Halves(counts);
+  const auto shift = [](const auto& from, const auto& by) IRS_FORCE_INLINE {
+    return std::bit_cast<simd::Vec<uint16_t, 8>>(
+      vshlq_u16(std::bit_cast<uint16x8_t>(from), std::bit_cast<int16x8_t>(by)));
+  };
+  return simd::Join(shift(value[0], count[0]), shift(value[1], count[1]));
+}
+#endif
+
+#if defined(__AVX2__)
+class HalfCounts {
+ public:
+  explicit HalfCounts(const uint16_t* counts) noexcept
+    : _twice{
+        std::bit_cast<U8x32>(simd::Load<U16x16>(counts) * uint16_t{0x0101})} {}
+
+  HalfCounts(const U8x16& table, const uint8_t* ids) noexcept
+    : _twice{simd::Lookup16(
+        table, std::bit_cast<U8x32>(
+                 __builtin_convertvector(simd::Load<U8x16>(ids), U16x16) *
+                 uint16_t{0x0101}))} {}
+
+  IRS_FORCE_INLINE U16x16 Above(const HalfCounts& other) const noexcept {
+    return std::bit_cast<U16x16>(_twice > other._twice);
+  }
+
+  IRS_FORCE_INLINE void Lower(const HalfCounts& other) noexcept {
+    _twice = (_twice - other._twice) & uint8_t{0x0F};
+  }
+
+  IRS_FORCE_INLINE U16x16 Funnel(const U16x16& high,
+                                 const U16x16& low) const noexcept {
+    const auto power = Powers<0>();
+    return std::bit_cast<U16x16>(_mm256_mulhi_epu16(
+             std::bit_cast<__m256i>(high), std::bit_cast<__m256i>(power))) |
+           low * power;
+  }
+
+  IRS_FORCE_INLINE U16x16 LowBits() const noexcept {
+    return Powers<0x70>() - uint16_t{1};
+  }
+
+ private:
+  template<uint16_t kUnder>
+  IRS_FORCE_INLINE U16x16 Powers() const noexcept {
+    constexpr U8x16 kPowers = {1, 2, 4, 8, 16, 32, 64, 128};
+    const auto index =
+      _twice + std::bit_cast<U8x32>(U16x16{} + uint16_t{0xF800 | kUnder});
+    return std::bit_cast<U16x16>(simd::Lookup16(kPowers, index));
+  }
+
+  U8x32 _twice;
+};
+#else
+class HalfCounts {
+ public:
+  explicit HalfCounts(const uint16_t* counts) noexcept
+    : _counts{simd::Load<U16x16>(counts)} {}
+
+  HalfCounts(const U8x16& table, const uint8_t* ids) noexcept
+    : _counts{__builtin_convertvector(
+        simd::Lookup16(table, simd::Load<U8x16>(ids)), U16x16)} {}
+
+  IRS_FORCE_INLINE U16x16 Above(const HalfCounts& other) const noexcept {
+    return std::bit_cast<U16x16>(_counts > other._counts);
+  }
+
+  IRS_FORCE_INLINE void Lower(const HalfCounts& other) noexcept {
+    _counts = (_counts - other._counts) & uint16_t{0x0F};
+  }
+
+  IRS_FORCE_INLINE U16x16 Funnel(const U16x16& high,
+                                 const U16x16& low) const noexcept {
+    return ShiftHalves(high, _counts - uint16_t{16}) |
+           ShiftHalves(low, _counts);
+  }
+
+  IRS_FORCE_INLINE U16x16 LowBits() const noexcept {
+    return ShiftHalves(U16x16{} + uint16_t{1}, _counts) - uint16_t{1};
+  }
+
+ private:
+  U16x16 _counts;
+};
+#endif
+
+void UnpackHalves(const byte_type* in, size_t bit, const uint8_t* ids,
+                  const uint8_t* widths, size_t count, size_t wanted,
+                  uint16_t* out) noexcept {
+  constexpr size_t kLanes = kWordLanes<uint16_t>;
+  constexpr size_t kHalves = simd::kLanes<U16x16>;
+  const auto table = simd::Load<U8x16>(widths);
+  U8x32 sums{};
+  for (size_t i = 0; i < count; i += kLanes) {
+    sums += simd::Lookup16(table, simd::Load<U8x32>(ids + i));
+  }
+  alignas(64) uint16_t left[kLanes];
+  alignas(64) uint16_t first[kLanes];
+  const auto* next = lanes::FirstWords<uint16_t>(in, bit, sums, left, first);
+  for (auto& bits : left) {
+    bits = kLastBit<uint16_t> - bits;
+  }
+  std::array held{HalfCounts{left}, HalfCounts{left + kHalves}};
+  std::array word{simd::Load<U16x16>(first),
+                  simd::Load<U16x16>(first + kHalves)};
+  for (size_t i = 0; i < wanted; i += kLanes) {
+#pragma clang loop unroll(full)
+    for (size_t group = 0; group != held.size(); ++group) {
+      const size_t from = i + group * kHalves;
+      const HalfCounts width{table, ids + from};
+      const auto more = width.Above(held[group]);
+      const auto fresh = SpreadHalves(next, simd::MoveMask(more));
+      const auto value = held[group].Funnel(word[group], fresh);
+      simd::Store(out + from, value & width.LowBits());
+      word[group] = more != 0 ? fresh : word[group];
+      held[group].Lower(width);
     }
   }
 }
@@ -279,7 +445,11 @@ void UnpackLanes(const byte_type* in, size_t bit, uint8_t* ids,
     return;
   }
 #endif
-  UnpackPlain(in, bit, ids, widths, count, wanted, out);
+  if constexpr (sizeof(Word) == sizeof(uint16_t)) {
+    UnpackHalves(in, bit, ids, widths, count, wanted, out);
+  } else {
+    UnpackPlain(in, bit, ids, widths, count, wanted, out);
+  }
 }
 
 template<typename Word>

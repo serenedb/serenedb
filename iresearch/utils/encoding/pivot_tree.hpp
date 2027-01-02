@@ -46,6 +46,27 @@ struct PivotNode {
   std::array<uint8_t, 2> child;
 };
 
+inline constexpr unsigned kPivotPlanes = 4;
+static_assert(kMostSymbols == size_t{1} << kPivotPlanes);
+
+struct PivotLabels {
+  static constexpr size_t kMostPlanes =
+    2 + (kMostSymbols - 1) * (2 + kPivotPlanes);
+
+  struct Node {
+    uint8_t first;
+    uint8_t merged;
+    std::array<uint8_t, kPivotPlanes> left;
+    std::array<uint8_t, kPivotPlanes> right;
+  };
+
+  void Number(std::span<const PivotNode> tree) noexcept;
+
+  std::array<uint8_t, kMostSymbols> symbols{};
+  std::array<Node, kMostSymbols - 1> nodes;
+  std::array<uint8_t, kPivotPlanes> top;
+};
+
 class PivotTree {
  public:
   void Build(const SymbolDepths& depths, size_t symbols) noexcept;
@@ -67,6 +88,7 @@ class PivotTree {
 
   SymbolDepths _depths{};
   std::array<PivotNode, kMostSymbols - 1> _nodes{};
+  PivotLabels _labels;
   size_t _size = 0;
   size_t _symbols = 0;
 };

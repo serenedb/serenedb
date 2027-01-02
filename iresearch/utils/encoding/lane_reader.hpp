@@ -24,10 +24,12 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <type_traits>
 
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/encoding/lane_bits.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
@@ -59,10 +61,48 @@ IRS_FORCE_INLINE inline uint64_t BitsFrom(const byte_type* in,
                                                      << 1 << (63 - shift);
 }
 
+#if defined(__BMI2__)
+IRS_FORCE_INLINE inline const byte_type* FirstHalves(const byte_type* in,
+                                                     size_t bit,
+                                                     const simd::U8x32& sums,
+                                                     uint16_t* at,
+                                                     uint16_t* words) noexcept {
+  using Halves = simd::Vec<uint16_t, 32>;
+  constexpr simd::U8x16 kHighs = {0x00, 0x80, 0xC0, 0xE0, 0xF0, 0xF8,
+                                  0xFC, 0xFE, 0xFF, 0xFF, 0xFF, 0xFF,
+                                  0xFF, 0xFF, 0xFF, 0xFF};
+  constexpr simd::U8x16 kLows = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                 0x00, 0x00, 0x00, 0x80, 0xC0, 0xE0,
+                                 0xF0, 0xF8, 0xFC, 0xFE};
+  const simd::U8x32 bits = sums & uint8_t{kLastBit<uint16_t>};
+  simd::Store(
+    at, __builtin_convertvector(uint8_t{kLastBit<uint16_t>} - bits, Halves));
+  const Halves tops =
+    __builtin_convertvector(simd::Lookup16(kHighs, bits), Halves) << 8 |
+    __builtin_convertvector(simd::Lookup16(kLows, bits), Halves);
+  constexpr size_t kTogether = sizeof(uint64_t) / sizeof(uint16_t);
+  const auto places =
+    std::bit_cast<std::array<uint64_t, sizeof(Halves) / sizeof(uint64_t)>>(
+      tops);
+#pragma clang loop unroll(full)
+  for (size_t i = 0; i != places.size(); ++i) {
+    const uint64_t some = DepositBits(BitsFrom(in, bit), places[i]);
+    std::memcpy(words + i * kTogether, &some, sizeof(some));
+    bit += static_cast<size_t>(std::popcount(places[i]));
+  }
+  return in + (bit + 7) / 8;
+}
+#endif
+
 template<typename Word>
 IRS_FORCE_INLINE const byte_type* FirstWords(const byte_type* in, size_t bit,
                                              const LaneSums<Word>& sums,
                                              Word* at, Word* words) noexcept {
+#if defined(__BMI2__)
+  if constexpr (sizeof(Word) == sizeof(uint16_t)) {
+    return FirstHalves(in, bit, sums, at, words);
+  }
+#endif
   for (size_t lane = 0; lane != kWordLanes<Word>; ++lane) {
     const unsigned bits = sums[lane] & kLastBit<Word>;
     at[lane] = static_cast<Word>(kLastBit<Word> - bits);

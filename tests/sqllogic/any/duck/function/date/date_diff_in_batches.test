@@ -1,0 +1,174 @@
+# date_diff over many batches: two columns or a constant, NULLs, infinities, years BC and after 9999
+
+statement ok
+CREATE TABLE spans AS SELECT i::INTEGER AS id, CASE WHEN i % 11 <> 0 THEN DATE '1899-12-20' + (i * 23)::INTEGER END AS d, CASE WHEN i % 7 <> 0 THEN DATE '2120-05-31' - (i * 17)::INTEGER END AS e,
+    CASE WHEN i % 13 <> 0 THEN TIMESTAMP '1899-12-20 23:59:58.5' + to_microseconds(i * 1990923004005) END AS ts, CASE WHEN i % 5 <> 0 THEN TIMESTAMP '2100-12-31 00:00:00' - to_microseconds(i * 1234567890123) END AS te FROM range(6000) r(i);
+
+query
+SELECT part, sum(n) AS total, min(n) AS low, max(n) AS high, count(n) AS filled, sum((n % 1000) * (id % 13)) AS weighted FROM (
+SELECT 0 AS no, 'year' AS part, id, date_diff('year', ts, te) AS n FROM spans
+UNION ALL SELECT 1 AS no, 'month' AS part, id, date_diff('month', ts, te) AS n FROM spans
+UNION ALL SELECT 2 AS no, 'day' AS part, id, date_diff('day', ts, te) AS n FROM spans
+UNION ALL SELECT 3 AS no, 'decade' AS part, id, date_diff('decade', ts, te) AS n FROM spans
+UNION ALL SELECT 6 AS no, 'quarter' AS part, id, date_diff('quarter', ts, te) AS n FROM spans
+UNION ALL SELECT 7 AS no, 'week' AS part, id, date_diff('week', ts, te) AS n FROM spans
+UNION ALL SELECT 8 AS no, 'isoyear' AS part, id, date_diff('isoyear', ts, te) AS n FROM spans
+UNION ALL SELECT 9 AS no, 'hour' AS part, id, date_diff('hour', ts, te) AS n FROM spans
+UNION ALL SELECT 10 AS no, 'minute' AS part, id, date_diff('minute', ts, te) AS n FROM spans
+UNION ALL SELECT 11 AS no, 'second' AS part, id, date_diff('second', ts, te) AS n FROM spans
+UNION ALL SELECT 12 AS no, 'millisecond' AS part, id, date_diff('millisecond', ts, te) AS n FROM spans
+UNION ALL SELECT 13 AS no, 'microsecond' AS part, id, date_diff('microsecond', ts, te) AS n FROM spans
+) q GROUP BY no, part ORDER BY no;
+----
+part	total	low	high	filled	weighted
+year	-468023	-412	200	4431	-3042539
+month	-5616190	-4946	2411	4431	-5344518
+day	-170939125	-150531	73386	4431	-4977181
+decade	-46818	-41	20	4431	-304346
+quarter	-1872067	-1648	803	4431	-4535887
+week	-24419212	-21504	10483	4431	-4968415
+isoyear	-468021	-412	200	4431	-3042521
+hour	-4102538802	-3612746	1761280	4431	-4981948
+minute	-246152327983	-216764771	105676801	4431	-4963212
+second	-14769139679632	-13005886272	6340608111	4431	-4955626
+millisecond	-14769139679641248	-13005886272373	6340608110605	4431	-4948043
+microsecond	-14769139679641269936	-13005886272373872	6340608110605872	4431	-4938752
+
+query
+SELECT part, sum(n) AS total, min(n) AS low, max(n) AS high, count(n) AS filled, sum((n % 1000) * (id % 13)) AS weighted FROM (
+SELECT 0 AS no, 'year' AS part, id, date_diff('year', d, e) AS n FROM spans
+UNION ALL SELECT 1 AS no, 'month' AS part, id, date_diff('month', d, e) AS n FROM spans
+UNION ALL SELECT 2 AS no, 'day' AS part, id, date_diff('day', d, e) AS n FROM spans
+UNION ALL SELECT 3 AS no, 'decade' AS part, id, date_diff('decade', d, e) AS n FROM spans
+UNION ALL SELECT 6 AS no, 'quarter' AS part, id, date_diff('quarter', d, e) AS n FROM spans
+UNION ALL SELECT 7 AS no, 'week' AS part, id, date_diff('week', d, e) AS n FROM spans
+UNION ALL SELECT 8 AS no, 'isoyear' AS part, id, date_diff('isoyear', d, e) AS n FROM spans
+UNION ALL SELECT 9 AS no, 'hour' AS part, id, date_diff('hour', d, e) AS n FROM spans
+UNION ALL SELECT 10 AS no, 'minute' AS part, id, date_diff('minute', d, e) AS n FROM spans
+UNION ALL SELECT 11 AS no, 'second' AS part, id, date_diff('second', d, e) AS n FROM spans
+UNION ALL SELECT 12 AS no, 'millisecond' AS part, id, date_diff('millisecond', d, e) AS n FROM spans
+UNION ALL SELECT 13 AS no, 'microsecond' AS part, id, date_diff('microsecond', d, e) AS n FROM spans
+) q GROUP BY no, part ORDER BY no;
+----
+part	total	low	high	filled	weighted
+year	-504845	-436	220	4674	-3020118
+month	-6058106	-5238	2644	4674	-4682494
+day	-184389216	-159404	80476	4674	-4194332
+decade	-50498	-43	22	4674	-302064
+quarter	-2019364	-1746	881	4674	-4142456
+week	-26340844	-22772	11496	4674	-4574213
+isoyear	-504838	-436	220	4674	-3020053
+hour	-4425341184	-3825696	1931424	4674	-4422968
+minute	-265520471040	-229541760	115885440	4674	-6282080
+second	-15931228262400	-13772505600	6953126400	4674	-7405800
+millisecond	-15931228262400000	-13772505600000	6953126400000	4674	0
+microsecond	-15931228262400000000	-13772505600000000	6953126400000000	4674	0
+
+query
+SELECT part, sum(n) AS total, min(n) AS low, max(n) AS high, count(n) AS filled, sum((n % 1000) * (id % 13)) AS weighted FROM (
+SELECT 0 AS no, 'year' AS part, id, date_diff('year', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 1 AS no, 'month' AS part, id, date_diff('month', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 2 AS no, 'day' AS part, id, date_diff('day', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 3 AS no, 'decade' AS part, id, date_diff('decade', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 6 AS no, 'quarter' AS part, id, date_diff('quarter', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 7 AS no, 'week' AS part, id, date_diff('week', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 8 AS no, 'isoyear' AS part, id, date_diff('isoyear', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 9 AS no, 'hour' AS part, id, date_diff('hour', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 10 AS no, 'minute' AS part, id, date_diff('minute', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 11 AS no, 'second' AS part, id, date_diff('second', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 12 AS no, 'millisecond' AS part, id, date_diff('millisecond', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+UNION ALL SELECT 13 AS no, 'microsecond' AS part, id, date_diff('microsecond', ts, TIMESTAMP '2000-02-29 12:34:56.789') AS n FROM spans
+) q GROUP BY no, part ORDER BY no;
+----
+part	total	low	high	filled	weighted
+year	-491351	-278	100	5538	-3192944
+month	-5921241	-3340	1201	5538	-8208923
+day	-180145695	-101641	36571	5538	-8471992
+decade	-46648	-27	10	5538	-303132
+quarter	-1973755	-1113	400	5538	-10130034
+week	-25733983	-14520	5224	5538	-8382735
+isoyear	-491352	-278	100	5538	-3192951
+hour	-4323493864	-2439383	877715	5538	-8481449
+minute	-259409606796	-146363004	52662932	5538	-8426271
+second	-15564576260902	-8781780203	3159775975	5538	-5893090
+millisecond	-15564576259297294	-8781780202736	3159775975285	5538	-8471926
+microsecond	-15564576259300049085	-8781780202736995	3159775975284995	5538	-8429070
+
+query
+SELECT part, sum(n) AS total, min(n) AS low, max(n) AS high, count(n) AS filled, sum((n % 1000) * (id % 13)) AS weighted FROM (
+SELECT 0 AS no, 'year' AS part, id, date_diff('year', DATE '2000-02-29', d) AS n FROM spans
+UNION ALL SELECT 1 AS no, 'month' AS part, id, date_diff('month', DATE '2000-02-29', d) AS n FROM spans
+UNION ALL SELECT 2 AS no, 'day' AS part, id, date_diff('day', DATE '2000-02-29', d) AS n FROM spans
+UNION ALL SELECT 3 AS no, 'decade' AS part, id, date_diff('decade', DATE '2000-02-29', d) AS n FROM spans
+UNION ALL SELECT 6 AS no, 'quarter' AS part, id, date_diff('quarter', DATE '2000-02-29', d) AS n FROM spans
+UNION ALL SELECT 7 AS no, 'week' AS part, id, date_diff('week', DATE '2000-02-29', d) AS n FROM spans
+UNION ALL SELECT 8 AS no, 'isoyear' AS part, id, date_diff('isoyear', DATE '2000-02-29', d) AS n FROM spans
+) q GROUP BY no, part ORDER BY no;
+----
+part	total	low	high	filled	weighted
+year	481943	-100	277	5454	2891759
+month	5807974	-1201	3331	5454	7449870
+day	176699265	-36572	101382	5454	7680545
+decade	45753	-10	27	5454	274524
+quarter	1935994	-400	1110	5454	9206319
+week	25241655	-5224	14483	5454	7628486
+isoyear	481943	-100	277	5454	2891748
+
+query
+SELECT part, sum(n) AS total, min(n) AS low, max(n) AS high, count(n) AS filled, sum((n % 1000) * (id % 13)) AS weighted FROM (
+SELECT 0 AS no, 'year' AS part, id, date_diff('year', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 1 AS no, 'month' AS part, id, date_diff('month', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 2 AS no, 'day' AS part, id, date_diff('day', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 3 AS no, 'decade' AS part, id, date_diff('decade', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 4 AS no, 'week' AS part, id, date_diff('week', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 5 AS no, 'isoyear' AS part, id, date_diff('isoyear', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 6 AS no, 'hour' AS part, id, date_diff('hour', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+UNION ALL SELECT 7 AS no, 'minute' AS part, id, date_diff('minute', a, b) AS n FROM (SELECT id, CASE WHEN id % 900 = 5 THEN 'infinity'::TIMESTAMP ELSE ts END AS a, CASE WHEN id % 700 = 5 THEN '-infinity'::TIMESTAMP ELSE te END AS b FROM spans) x
+) q GROUP BY no, part ORDER BY no;
+----
+part	total	low	high	filled	weighted
+year	-468023	-412	200	4431	-3042539
+month	-5616190	-4946	2411	4431	-5344518
+day	-170939125	-150531	73386	4431	-4977181
+decade	-46818	-41	20	4431	-304346
+week	-24419212	-21504	10483	4431	-4968415
+isoyear	-468021	-412	200	4431	-3042521
+hour	-4102538802	-3612746	1761280	4431	-4981948
+minute	-246152327983	-216764771	105676801	4431	-4963212
+
+query
+SELECT part, sum(n) AS total, min(n) AS low, max(n) AS high, count(n) AS filled, sum((n % 1000) * (id % 13)) AS weighted FROM (
+SELECT 0 AS no, 'year' AS part, id, date_diff('year', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 1 AS no, 'month' AS part, id, date_diff('month', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 2 AS no, 'day' AS part, id, date_diff('day', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 3 AS no, 'decade' AS part, id, date_diff('decade', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 6 AS no, 'quarter' AS part, id, date_diff('quarter', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 7 AS no, 'week' AS part, id, date_diff('week', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 8 AS no, 'isoyear' AS part, id, date_diff('isoyear', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 9 AS no, 'hour' AS part, id, date_diff('hour', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 10 AS no, 'minute' AS part, id, date_diff('minute', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+UNION ALL SELECT 11 AS no, 'second' AS part, id, date_diff('second', a, b) AS n FROM (SELECT id, CASE WHEN id % 300 = 5 THEN TIMESTAMP '0044-03-15 (BC) 10:00:00' WHEN id % 300 = 6 THEN TIMESTAMP '12000-01-01 00:00:00' ELSE ts END AS a, te AS b FROM spans) x
+) q GROUP BY no, part ORDER BY no;
+----
+part	total	low	high	filled	weighted
+year	-666443	-10123	200	4432	-3093905
+month	-7997133	-121467	2411	4432	-5400275
+day	-243407310	-3697069	73386	4432	-5017148
+decade	-66670	-1013	20	4432	-366152
+quarter	-2665721	-40489	803	4432	-4599186
+week	-34771802	-528152	10483	4432	-5024349
+isoyear	-666421	-10122	200	4432	-3093746
+hour	-5841775038	-88729655	1761280	4432	-5045621
+minute	-350506501463	-5323779247	105676801	4432	-5015645
+second	-21030390087905	-319426754782	6340608111	4432	-5012653
+
+query
+SELECT date_diff('month', a, b) AS months, date_diff('year', a, b) AS years, date_diff('week', a, b) AS weeks, date_diff('hour', a, b) AS hours, date_diff('day', a, b) AS days, date_diff('decade', a, b) AS decades FROM (VALUES (TIMESTAMP '2000-12-31 23:59:59', TIMESTAMP '2001-01-01 00:00:00'), (TIMESTAMP '1999-12-31 23:59:59', TIMESTAMP '2000-01-01 00:00:00'), (TIMESTAMP '1970-01-01 00:00:00', TIMESTAMP '1969-12-31 23:59:59.999999'), (TIMESTAMP '1969-12-31 23:59:59.999999', TIMESTAMP '1970-01-01 00:00:00'), (TIMESTAMP '0001-01-01 00:00:00', TIMESTAMP '9999-12-31 23:59:59.999999'), (NULL, TIMESTAMP '2000-01-01')) v(a, b);
+----
+months	years	weeks	hours	days	decades
+1	1	0	1	1	0
+1	1	0	1	1	1
+-1	-1	0	-1	-1	-1
+1	1	0	1	1	1
+119987	9998	521722	87649415	3652058	999
+NULL	NULL	NULL	NULL	NULL	NULL

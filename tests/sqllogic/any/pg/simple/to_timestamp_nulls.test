@@ -1,0 +1,52 @@
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE moments AS
+SELECT i, timestamp '1969-12-25 00:00:01' + i * interval '11 days 7 hours 13 seconds' AS s
+FROM generate_series(0, 4998) AS i;
+
+
+query
+SELECT count(*) AS rows, count(r) AS read, count(*) FILTER (WHERE r = s) AS same
+FROM (SELECT s, to_timestamp(CASE WHEN i % 3 <> 0 THEN to_char(s, 'YYYY-MM-DD HH24:MI:SS') END, 'YYYY-MM-DD HH24:MI:SS')::timestamp AS r FROM moments) t;
+----
+rows	read	same
+4999	3332	3332
+
+
+query
+SELECT count(*) AS rows, count(r) AS read, count(*) FILTER (WHERE r = date_trunc('day', s)) AS same
+FROM (SELECT s, to_timestamp(CASE WHEN i % 1000 > 300 AND i % 3 <> 0 THEN to_char(s, 'YYYYMMDD') END, 'YYYYMMDD')::timestamp AS r FROM moments) t;
+----
+rows	read	same
+4999	2329	2329
+
+
+query
+SELECT count(*) AS rows, count(r) AS read, count(*) FILTER (WHERE r = s::date) AS same
+FROM (SELECT s, to_date(CASE WHEN i % 3 <> 0 THEN to_char(s, 'YYYY-MM-DD HH24:MI:SS') END, 'YYYY-MM-DD') AS r FROM moments) t;
+----
+rows	read	same
+4999	3332	3332
+
+
+query
+SELECT count(*) AS rows, count(r) AS read, count(*) FILTER (WHERE r = s::date) AS same
+FROM (SELECT s, to_date(CASE WHEN i % 5 = 1 THEN NULL WHEN i % 256 < 3 OR i % 7 = 0 THEN to_char(s, 'YYYY-MM-') || '0' || to_char(s, 'DD') ELSE to_char(s, 'YYYY-MM-DD') END, 'YYYY-MM-DD') AS r FROM moments) t;
+----
+rows	read	same
+4999	3999	3999
+
+
+query
+SELECT count(*) AS rows, count(r) AS read, count(*) FILTER (WHERE r = date_trunc('day', s)) AS same
+FROM (SELECT s, to_timestamp(CASE WHEN i % 5 <> 1 THEN to_char(s, 'DD Mon YYYY') END, 'DD Mon YYYY')::timestamp AS r FROM moments) t;
+----
+rows	read	same
+4999	3999	3999
+
+
+statement ok
+DROP TABLE moments;

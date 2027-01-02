@@ -27,10 +27,11 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
 #include "server/function/scalar/date/bucket_rows.hpp"
+#include "server/function/scalar/date/four_digit_years.hpp"
 
 namespace duckdb {
 
-class BucketStartBatch {
+class BucketStartBatch : public FourDigitYears {
  public:
   explicit BucketStartBatch(const std::optional<DateTruncUnit>& unit) {
     if (!unit) {

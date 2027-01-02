@@ -68,6 +68,13 @@ struct UnaryLambdaWrapper {
   {
     return data(input, count, result);
   }
+
+  template<typename FUNC, typename INPUT_TYPE, typename DATA_TYPE>
+  static bool Covers(const INPUT_TYPE& input, DATA_TYPE& data)
+    requires requires { data.Covers(input); }
+  {
+    return data.Covers(input);
+  }
 };
 
 struct GenericUnaryWrapper {
@@ -87,6 +94,13 @@ struct GenericUnaryWrapper {
     requires requires { OP::Batch(input, count, result, data); }
   {
     return OP::Batch(input, count, result, data);
+  }
+
+  template<typename OP, typename INPUT_TYPE, typename DATA_TYPE>
+  static bool Covers(const INPUT_TYPE& input, DATA_TYPE&)
+    requires requires { OP::Covers(input); }
+  {
+    return OP::Covers(input);
   }
 };
 
@@ -120,6 +134,12 @@ struct UnaryScalarAdapter {
     }
   {
     return OPWRAPPER::template Batch<OP>(input, count, result, data);
+  }
+
+  bool Covers(const INPUT_TYPE& input)
+    requires requires { OPWRAPPER::template Covers<OP>(input, data); }
+  {
+    return OPWRAPPER::template Covers<OP>(input, data);
   }
 };
 

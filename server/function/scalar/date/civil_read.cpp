@@ -105,19 +105,22 @@ bool ReadText(const ReadPlan* plan, const char* text, Store&& store) {
   return true;
 }
 
-const ReadPlan* FindPlan(const PlansBySize& plans,
-                         const duckdb::UnifiedVectorFormat& input, size_t begin,
-                         size_t rows) {
+const duckdb::string_t* FindExample(const PlansBySize& plans,
+                                    const duckdb::UnifiedVectorFormat& input,
+                                    size_t begin, size_t rows) {
+  static constexpr size_t kProbedTexts = 16;
   const auto* const texts =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input);
-  for (size_t i = 0; i < rows; ++i) {
+  size_t left = plans.Empty() ? 0 : kProbedTexts;
+  for (size_t i = 0; i < rows && left != 0; ++i) {
     const auto row = input.sel->get_index(begin + i);
-    const auto* const plan = input.validity.RowIsValid(row)
-                               ? plans.ForRows(texts[row].GetSize())
-                               : nullptr;
-    if (plan) {
-      return plan;
+    if (!input.validity.RowIsValid(row)) {
+      continue;
     }
+    if (plans.ForRows(texts[row].GetSize())) {
+      return texts + row;
+    }
+    --left;
   }
   return nullptr;
 }
@@ -141,8 +144,9 @@ void AllowReadingNulls(const duckdb::string_t* texts,
 }
 
 const duckdb::string_t* GatherTexts(
-  const ReadPlan& plan, const duckdb::UnifiedVectorFormat& input, size_t begin,
-  size_t rows, std::array<duckdb::string_t, kMaxRows>& gathered) {
+  const ReadPlan& plan, const duckdb::string_t& example,
+  const duckdb::UnifiedVectorFormat& input, size_t begin, size_t rows,
+  std::array<duckdb::string_t, kMaxRows>& gathered) {
   static constexpr std::array<char, 2 * kSegmentBytes> kNoText{};
   const auto* const texts =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input);
@@ -158,18 +162,21 @@ const duckdb::string_t* GatherTexts(
     }
   }
   const duckdb::string_t no_text{kNoText.data(), size};
-  for (size_t i = 0; i < rows; ++i) {
-    const auto row = input.sel->get_index(begin + i);
-    const auto& text = input.validity.RowIsValid(row) ? texts[row] : no_text;
+  const auto fit = [&](const duckdb::string_t& text) IRS_FORCE_INLINE {
     const bool cut =
       plan.cuts_longer && text.GetSize() > size &&
       !(plan.ends_in_digit && absl::ascii_isdigit(text.GetData()[size]));
-    gathered[i] = text.GetSize() == size ? text
-                  : cut ? duckdb::string_t{text.GetData(), size}
-                        : no_text;
+    return text.GetSize() == size ? text
+           : cut                  ? duckdb::string_t{text.GetData(), size}
+                                  : no_text;
+  };
+  const auto filler = fit(example);
+  for (size_t i = 0; i < rows; ++i) {
+    const auto row = input.sel->get_index(begin + i);
+    gathered[i] = input.validity.RowIsValid(row) ? fit(texts[row]) : filler;
   }
   if (rows % 2 != 0) {
-    gathered[rows] = no_text;
+    gathered[rows] = filler;
   }
   return gathered.data();
 }
@@ -316,7 +323,8 @@ bool PlansBySize::Read(std::string_view text, duckdb::timestamp_t& out) const {
 bool RowReader::Read(const PlansBySize& plans,
                      const duckdb::UnifiedVectorFormat& input, size_t begin,
                      size_t rows) {
-  _plan = FindPlan(plans, input, begin, rows);
+  const auto* const example = FindExample(plans, input, begin, rows);
+  _plan = example ? plans.ForRows(example->GetSize()) : nullptr;
   if (!_plan) {
     for (size_t at = 0; at < _irregular.size(); ++at) {
       const size_t first = std::min(at * kMaskRows, rows);
@@ -326,7 +334,8 @@ bool RowReader::Read(const PlansBySize& plans,
     return false;
   }
   std::array<duckdb::string_t, kMaxRows> gathered;
-  const auto* const texts = GatherTexts(*_plan, input, begin, rows, gathered);
+  const auto* const texts =
+    GatherTexts(*_plan, *example, input, begin, rows, gathered);
   if (_plan->inlined) {
     ReadInlinedRows(texts, rows + rows % 2, _plan->layout,
                     _columns.pairs.data(), _columns.irregular.data());
@@ -357,10 +366,18 @@ void RowReader::ReadDates(size_t rows) {
   }
   _any_irregular = any != 0;
   _irregular.fill(0);
-  for (size_t i = 0; _any_irregular && i < rows; ++i) {
-    const bool irregular = _columns.irregular[i] != 0;
-    _columns.days[i] = irregular ? 0 : _columns.days[i];
-    _irregular[i / kMaskRows] |= uint64_t{irregular} << i % kMaskRows;
+  if (!_any_irregular) {
+    return;
+  }
+  std::fill_n(_columns.irregular.begin() + rows, kMaxRows - rows, 0U);
+  for (size_t i = 0; i < rows; i += kRowStep) {
+    const auto flags =
+      simd::Load<simd::Vec<uint32_t, kRowStep>>(&_columns.irregular[i]);
+    _irregular[i / kMaskRows] |= uint64_t{simd::MoveMask(flags != 0)}
+                                 << i % kMaskRows;
+  }
+  for (size_t i = 0; i < rows; ++i) {
+    _columns.days[i] = _columns.irregular[i] == 0 ? _columns.days[i] : 0;
   }
 }
 

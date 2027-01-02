@@ -255,7 +255,7 @@ first	second
 
 
 query
-SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS first, max(id) AS last, min(cardinality(b)) AS shortest, max(cardinality(b)) AS longest, count(*) FILTER (WHERE b[2] = 1) AS by_first FROM wor_many;
+SELECT count(*) AS n, count(DISTINCT -id) AS ids, min(id) AS first, max(id) AS last, min(cardinality(b)) AS shortest, max(cardinality(b)) AS longest, count(*) FILTER (WHERE b[2] = 1) AS by_first FROM wor_many;
 ----
 n	ids	first	last	shortest	longest	by_first
 5000	5000	10001	15000	2	2	3333
@@ -676,7 +676,7 @@ COMMIT;
 
 
 query
-SELECT count(*) AS rows, count(DISTINCT k) AS keys FROM wor_bulk;
+SELECT count(*) AS rows, count(DISTINCT k || '.') AS keys FROM wor_bulk;
 ----
 rows	keys
 50000	50000

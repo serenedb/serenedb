@@ -58,7 +58,7 @@ foreach share 0.0009 0.0019 0.5 29 33.3333 57 99.99 100
 foreach rows 0 1 1000 99999 100000 100001 130000 1000000
 
 query
-SELECT count(*) = round(${rows} * ${share} / 100.0) AS exact, count(DISTINCT i) = count(*) AS distinct_rows FROM range(${rows}) t(i) USING SAMPLE ${share}% (reservoir, 1);
+SELECT count(*) = round(${rows} * ${share} / 100.0) AS exact, count(DISTINCT -i) = count(*) AS distinct_rows FROM range(${rows}) t(i) USING SAMPLE ${share}% (reservoir, 1);
 ----
 exact	distinct_rows
 t	t

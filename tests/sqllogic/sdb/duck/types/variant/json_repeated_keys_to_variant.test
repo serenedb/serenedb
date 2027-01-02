@@ -1,0 +1,123 @@
+# description: A JSON object that repeats a key becomes a VARIANT with one value for it, the last one
+
+statement ok
+CREATE TABLE texts AS SELECT * FROM (VALUES
+	(1, '{"a": 1, "a": 2}'),
+	(2, '{"a": 1, "b": 2, "a": 3}'),
+	(3, '{"a": [1, 2, {"x": 1}], "b": {"a": 5}, "a": {"c": 7}}'),
+	(4, '{"a": {"a": 1, "a": 2, "b": {"b": 1, "b": [3]}}, "c": {"a": 4}}'),
+	(5, '[{"a": 1, "a": 2, "b": 3}, {"b": 4, "a": 5}, {"a": 6, "a": 7, "a": 8}]'),
+	(6, '{"a": 1, "a": 2, "a": null}'),
+	(7, '{"": 1, "a key that is longer than twelve": 2, "": 3, "a key that is longer than twelve": [4]}'),
+	(8, '{"a": {}, "b": [], "a": [], "b": {}}'),
+	(9, '{"b": 1, "a": 2, "c": 3}'),
+	(10, '{"a": "x", "b": "y", "b": "a text that is longer than twelve", "c": true}'),
+	(11, '{"\u0061": 1, "a": 2, "z": 3}'),
+	(12, '{"a": 1, "b": null, "c": {"a": 2, "b": {"b": 3, "a": 4}}, "b": "x"}'),
+	(13, '{"a": {"a": 1, "b": [{"a": 2, "b": 3}, {"b": 4}]}, "b": {"a": 5}, "c": 6, "a": 7, "b": 8}')) t(i, j);
+
+query
+SELECT i, j::JSON::VARIANT::JSON::VARCHAR AS json, variant_typeof(j::JSON::VARIANT) AS kind FROM texts ORDER BY i;
+----
+i	json	kind
+1	{"a":2}	OBJECT(a)
+2	{"a":3,"b":2}	OBJECT(a, b)
+3	{"a":{"c":7},"b":{"a":5}}	OBJECT(a, b)
+4	{"a":{"a":2,"b":{"b":[3]}},"c":{"a":4}}	OBJECT(a, c)
+5	[{"a":2,"b":3},{"a":5,"b":4},{"a":8}]	ARRAY(3)
+6	{"a":null}	OBJECT(a)
+7	{"":3,"a key that is longer than twelve":[4]}	OBJECT(, a key that is longer than twelve)
+8	{"a":[],"b":{}}	OBJECT(a, b)
+9	{"a":2,"b":1,"c":3}	OBJECT(a, b, c)
+10	{"a":"x","b":"a text that is longer than twelve","c":true}	OBJECT(a, b, c)
+11	{"a":2,"z":3}	OBJECT(a, z)
+12	{"a":1,"b":"x","c":{"a":2,"b":{"a":4,"b":3}}}	OBJECT(a, b, c)
+13	{"a":7,"b":8,"c":6}	OBJECT(a, b, c)
+
+query
+SELECT i, variant_normalize(j::JSON::VARIANT)::VARCHAR AS text, variant_keys(j::JSON::VARIANT) AS keys FROM texts ORDER BY i;
+----
+i	text	keys
+1	{'a': 2}	{a}
+2	{'a': 3, 'b': 2}	{a,b}
+3	{'a': {'c': 7}, 'b': {'a': 5}}	{a,b}
+4	{'a': {'a': 2, 'b': {'b': [3]}}, 'c': {'a': 4}}	{a,c}
+5	[{'a': 2, 'b': 3}, {'a': 5, 'b': 4}, {'a': 8}]	{}
+6	{'a': NULL}	{a}
+7	{'': 3, 'a key that is longer than twelve': [4]}	{"","a key that is longer than twelve"}
+8	{'a': [], 'b': {}}	{a,b}
+9	{'a': 2, 'b': 1, 'c': 3}	{a,b,c}
+10	{'a': x, 'b': a text that is longer than twelve, 'c': true}	{a,b,c}
+11	{'a': 2, 'z': 3}	{a,z}
+12	{'a': 1, 'b': x, 'c': {'a': 2, 'b': {'a': 4, 'b': 3}}}	{a,b,c}
+13	{'a': 7, 'b': 8, 'c': 6}	{a,b,c}
+
+query
+SELECT i, v['a']::JSON::VARCHAR AS a, v['b']::JSON::VARCHAR AS b, v['c']::JSON::VARCHAR AS c, v['c']['b']['a']::JSON::VARCHAR AS cba, v['']::JSON::VARCHAR AS empty
+FROM (SELECT i, j::JSON::VARIANT AS v FROM texts)
+ORDER BY i;
+----
+i	a	b	c	cba	empty
+1	2	NULL	NULL	NULL	NULL
+2	3	2	NULL	NULL	NULL
+3	{"c":7}	{"a":5}	NULL	NULL	NULL
+4	{"a":2,"b":{"b":[3]}}	NULL	{"a":4}	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL
+6	NULL	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL	3
+8	[]	{}	NULL	NULL	NULL
+9	2	1	3	NULL	NULL
+10	"x"	"a text that is longer than twelve"	true	NULL	NULL
+11	2	NULL	NULL	NULL	NULL
+12	1	"x"	{"a":2,"b":{"a":4,"b":3}}	4	NULL
+13	7	8	6	NULL	NULL
+
+query
+SELECT count(*) AS n FROM texts a, texts b WHERE (a.j::JSON::VARIANT = b.j::JSON::VARIANT) <> (a.i = b.i);
+----
+n
+0
+
+query
+SELECT j::JSON::VARIANT::JSON::VARCHAR AS json FROM texts ORDER BY i DESC LIMIT 3;
+----
+json
+{"a":7,"b":8,"c":6}
+{"a":1,"b":"x","c":{"a":2,"b":{"a":4,"b":3}}}
+{"a":2,"z":3}
+
+# The number of fields takes two bytes before the repeated ones are left out, and one after that
+query
+SELECT n, variant_typeof(v) = 'OBJECT(' || keys || ')' AS has_all, (v::JSON->>'k000')::INT AS first, (v::JSON->>'k100')::INT AS last, (v::JSON->'tail'->>1)::INT AS tail
+FROM (
+	SELECT n, ('{' || fields || ', "tail": [1, 2]}')::JSON::VARIANT AS v, keys || ', tail' AS keys
+	FROM (
+		SELECT n, string_agg(printf('"k%03d": %d', k % 101, k), ', ' ORDER BY k) AS fields,
+			(SELECT string_agg(printf('k%03d', x), ', ' ORDER BY x) FROM range(101) r(x)) AS keys
+		FROM range(300) r(k), (VALUES (101), (127), (128), (250), (300)) s(n)
+		WHERE k < n
+		GROUP BY n
+	)
+)
+ORDER BY n;
+----
+n	has_all	first	last	tail
+101	t	0	100	2
+127	t	101	100	2
+128	t	101	100	2
+250	t	202	201	2
+300	t	202	201	2
+
+# Every other row repeats a key, over more rows than a vector has
+query
+SELECT count(*) AS n, count(DISTINCT v::JSON::VARCHAR) AS texts, sum((v::JSON->>'a')::BIGINT) AS a, sum((v::JSON->'b'->>'c')::BIGINT) AS c
+FROM (
+	SELECT CASE WHEN i % 2 = 0
+		THEN '{"a": 0, "b": {"c": 1, "c": ' || i || '}, "a": ' || i || '}'
+		ELSE '{"b": {"c": ' || i || '}, "a": ' || i || '}'
+	END::JSON::VARIANT AS v
+	FROM range(5000) t(i)
+);
+----
+n	texts	a	c
+5000	5000	12497500	12497500

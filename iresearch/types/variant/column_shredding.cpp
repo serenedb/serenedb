@@ -16,11 +16,11 @@
 
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/types/variant/normalize.hpp"
+#include "iresearch/types/variant/builder.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/types/variant/shredding_stats.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
@@ -78,6 +78,47 @@ struct DuckDBVariantShredding : public VariantShredding {
   //! For each row of the variant, the value_index(es) of the values to write to
   //! the 'unshredded' Vector
   std::vector<std::vector<UnshreddedValue>> unshredded_values;
+};
+
+struct ChosenFields {
+  PlainVariantObject object;
+  std::span<const uint32_t> chosen;
+
+  idx_t size() const { return chosen.size(); }
+  static constexpr bool IsMissing(idx_t) { return false; }
+  const string_t& Key(idx_t position) const {
+    return object.Key(chosen[position]);
+  }
+  PlainVariantNode Value(idx_t position) const {
+    return object.Value(chosen[position]);
+  }
+};
+
+struct UnshreddedSource {
+  const UnifiedVariantVectorData& variant;
+  std::span<std::vector<UnshreddedValue>> rows;
+  VariantEmitter<PlainVariantNode> emitter;
+  VariantKeySorter key_sorter;
+
+  bool Emit(idx_t row, VariantBuilder& builder) {
+    for (auto& value : rows[row]) {
+      value.target_value_index = builder.LocalValue() + 1;
+      const PlainVariantNode source(variant, row, value.source_value_index);
+      if (value.unshredded_children.empty()) {
+        emitter.Emit(source, builder);
+      } else {
+        const ChosenFields fields{source.GetObjectChildren(),
+                                  value.unshredded_children};
+        const auto keys = key_sorter.Sort(fields, 0);
+        builder.EmitObject(
+          keys.size(), [&](idx_t i) { return keys[i].key; },
+          [&](idx_t i) {
+            emitter.Emit(fields.Value(keys[i].position), builder);
+          });
+      }
+    }
+    return rows[row].empty();
+  }
 };
 
 }  // namespace
@@ -248,22 +289,8 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
 
   //! Now we can write the unshredded values
   auto& unshredded = child_vectors[0];
-  VariantNormalizer::WriteRows(
-    input, variant, count,
-    [&](idx_t row) { return !shredding.unshredded_values[row].empty(); },
-    [&](idx_t row, VariantNormalizerState& state) {
-      for (auto& value : shredding.unshredded_values[row]) {
-        value.target_value_index = state.values_size + 1;
-        const PlainVariantNode source(variant, row, value.source_value_index);
-        if (value.unshredded_children.empty()) {
-          VariantVisitor<VariantNormalizer>::Visit(source, 0, state);
-          continue;
-        }
-        VariantNormalizer::WriteFields(source, value.unshredded_children,
-                                       state);
-      }
-    },
-    unshredded);
+  UnshreddedSource source{variant, shredding.unshredded_values};
+  BuildVariant(source, count, unshredded);
 
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     unshredded.SetVectorType(VectorType::CONSTANT_VECTOR);
@@ -284,8 +311,9 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
 
     Vector normalized_input(LogicalType::VARIANT(), 1);
     Vector normalized_roundtrip(LogicalType::VARIANT(), 1);
-    VariantNormalizer::Normalize(input_vec, normalized_input);
-    VariantNormalizer::Normalize(roundtripped_vec, normalized_roundtrip);
+    VariantUtils::ToVariant(VariantIterator(input_vec), 1, normalized_input);
+    VariantUtils::ToVariant(VariantIterator(roundtripped_vec), 1,
+                            normalized_roundtrip);
 
     auto normalized_input_value = normalized_input.GetValue(0);
     auto normalized_roundtrip_value = normalized_roundtrip.GetValue(0);

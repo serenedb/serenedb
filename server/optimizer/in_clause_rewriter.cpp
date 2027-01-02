@@ -122,6 +122,10 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
     return nullptr;
   }
   D_ASSERT(root);
+  if (expr.GetChildren().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
+      ConstantInList::Supports(expr)) {
+    return nullptr;
+  }
   auto in_type = expr.GetChildrenMutable()[0]->GetReturnType();
   bool is_regular_in = expr.GetExpressionType() == ExpressionType::COMPARE_IN;
   bool all_scalar = true;
@@ -132,20 +136,6 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
     if (!expr.GetChildrenMutable()[i]->IsFoldable()) {
       // non-scalar expression
       all_scalar = false;
-    }
-  }
-  if (expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
-      expr.GetChildrenMutable().size() - 1 <= ConstantInList::MAX_CONSTANTS &&
-      ConstantInList::Supports(in_type)) {
-    bool all_constant = true;
-    for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
-      auto& child = *expr.GetChildrenMutable()[i];
-      all_constant &=
-        child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-        child.GetReturnType() == in_type;
-    }
-    if (all_constant) {
-      return nullptr;
     }
   }
   const auto& operand = *expr.GetChildren()[0];

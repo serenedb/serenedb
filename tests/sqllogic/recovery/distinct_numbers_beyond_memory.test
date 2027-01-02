@@ -32,19 +32,19 @@ v	n	total
 1500000	1350000	1012503037500000000
 
 query
-SELECT count(*) AS groups, count(DISTINCT v) AS values, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond ORDER BY v LIMIT 900000)
+SELECT count(*) AS groups, count(DISTINCT -v) AS values, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond ORDER BY v LIMIT 900000)
 ----
 groups	values	least	most	total
 900000	900000	0	900001699997	405000764998650000
 
 query
-SELECT count(*) AS groups, count(DISTINCT n) AS values, min(n) AS least, max(n) AS most, sum(n) AS total FROM (SELECT DISTINCT n FROM beyond ORDER BY n DESC NULLS FIRST LIMIT 900000)
+SELECT count(*) AS groups, count(DISTINCT -n) AS values, min(n) AS least, max(n) AS most, sum(n) AS total FROM (SELECT DISTINCT n FROM beyond ORDER BY n DESC NULLS FIRST LIMIT 900000)
 ----
 groups	values	least	most	total
 900000	899999	500003500006	1500003499997	900002199997499997
 
 query
-SELECT count(*) AS groups, count(DISTINCT v) AS values, bool_and(v % 1000003 = 0) AS whole FROM (SELECT DISTINCT v FROM beyond LIMIT 900000)
+SELECT count(*) AS groups, count(DISTINCT -v) AS values, bool_and(v % 1000003 = 0) AS whole FROM (SELECT DISTINCT v FROM beyond LIMIT 900000)
 ----
 groups	values	whole
 900000	900000	t

@@ -17,13 +17,11 @@
 #include "server/execution/collection/tuple_data_layout.hpp"
 #include "server/execution/operator_states.hpp"
 #include "server/execution/progress_data.hpp"
-#include "server/parser/group_by_node.hpp"
 
 namespace duckdb {
 
 struct AggregateInput {
   idx_t rows;
-  idx_t tables;
   bool knows_rows = false;
 
   double LikelyRows() const {
@@ -32,10 +30,10 @@ struct AggregateInput {
   }
 };
 
-class GroupingSetTable {
+class GroupTable {
  public:
-  GroupingSetTable(GroupingSet& grouping_set, const GroupedAggregateData& op,
-                   TupleDataValidityType group_validity);
+  GroupTable(const GroupedAggregateData& op,
+             TupleDataValidityType group_validity);
 
   std::unique_ptr<GroupedAggregateHashTable> CreateHT(
     ClientContext& context, const idx_t capacity, const idx_t radix_bits) const;
@@ -45,22 +43,13 @@ class GroupingSetTable {
   }
   const TupleDataLayout& GetLayout() const { return *GetLayoutPtr(); }
   std::vector<column_t> ReadGroupColumns() const;
-  bool ReadsValues() const {
-    return !op.counts_groups && op.ReadsGroup(*grouping_set.begin());
-  }
+  bool ReadsValues() const { return !op.counts_groups && op.ReadsGroup(0); }
   bool ReadsTextsOfAllGroups() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 
  public:
-  GroupingSet& grouping_set;
-  //! The indices specified in the groups_count that do not appear in the
-  //! grouping_set
-  std::vector<idx_t> null_groups;
   const GroupedAggregateData& op;
-  std::vector<LogicalType> group_types;
-  //! The GROUPING values that belong to this hash table
-  std::vector<Value> grouping_values;
   //! Whether there are no NULLs in the groups
   const TupleDataValidityType group_validity;
 
@@ -68,8 +57,6 @@ class GroupingSetTable {
   void PopulateGroupChunk(DataChunk& group_chunk, DataChunk& input_chunk) const;
 
  private:
-  void SetGroupingValues();
-
   std::shared_ptr<TupleDataLayout> layout_ptr;
   std::shared_ptr<TupleDataLayout> hash_layout_ptr;
 };

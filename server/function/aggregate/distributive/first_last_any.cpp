@@ -95,9 +95,11 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
                                  : "arg_min_null";
   }
   aggregate->GetOrderBysMutable().reset();
-  return BindBuiltinAggregate(input.context, function_name, std::move(children),
-                              std::move(aggregate->GetFilterMutable()),
-                              aggregate->GetAggregateType());
+  auto result = BindBuiltinAggregate(
+    input.context, function_name, std::move(children),
+    std::move(aggregate->GetFilterMutable()), aggregate->GetAggregateType());
+  result->FunctionMutable().SetSingleValueIdentity(true);
+  return result;
 }
 
 //! The aggregate state of first/last/any_value is nullable on two levels: the

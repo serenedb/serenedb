@@ -144,8 +144,7 @@ timestamp_tz_t ICUDateFunc::GetTimeUnsafe(Calendar* calendar, uint64_t micros) {
   // Extract the new time
   const auto millis = calendar->GetTime();
   if (calendar->HasFailed()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                    ERR_MSG("Unable to get calendar time."));
+    ThrowInstantOutOfRange();
   }
   int64_t result;
   if (!TryAddMicros(millis, micros, result)) {

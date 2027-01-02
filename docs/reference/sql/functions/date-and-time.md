@@ -1035,6 +1035,8 @@ The `Calendar` [setting](../../settings.md#session-and-postgresql-compatibility)
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/calendar" />
 
+Some calendars cover a smaller range than `TIMESTAMPTZ`. When the calendar cannot represent the input date, truncating it to the start of the month or year raises a range error. Use `TRY(date_trunc('year', ts))` to return `NULL` for those rows.
+
 ## Format and parse
 
 `strftime` writes a date or a timestamp as text, and `strptime` reads text into a timestamp. Both use format strings such as `%d/%m/%Y`, described in [Format specifiers](./date-formatting.md#format-specifiers).

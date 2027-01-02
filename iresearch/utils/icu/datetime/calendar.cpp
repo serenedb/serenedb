@@ -227,11 +227,7 @@ int32_t FieldCalendar::GetChecked(CalendarField field) {
 
 void FieldCalendar::PrepareChange() {
   if (fields_virtually_set) {
-    // a failure to materialize the fields is not reported, matching ICU
-    const auto was_failed = failed;
-    failed = false;
     ComputeFields();
-    failed = was_failed;
   }
   fields_set = false;
   all_fields_set = false;

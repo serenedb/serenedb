@@ -118,6 +118,47 @@ t	2000
 
 
 query
+SELECT late, light, count(*), sum(v), max(i) FROM lights GROUP BY late, light ORDER BY late, light LIMIT 2;
+----
+late	light	count	sum	max
+f	yellow	3000	1497000	5998
+f	green	3000	1500000	5999
+
+
+query
+SELECT late, light, count(*), sum(v), max(i) FROM lights GROUP BY late, light ORDER BY late DESC, light LIMIT 1;
+----
+late	light	count	sum	max
+t	yellow	2000	998000	9998
+
+
+query
+SELECT CASE WHEN i >= 4000 THEN i < 8000 END AS early, v, count(*), min(i) FROM lights GROUP BY CASE WHEN i >= 4000 THEN i < 8000 END, v ORDER BY early NULLS FIRST, v LIMIT 3;
+----
+early	v	count	min
+NULL	0	4	0
+NULL	1	4	1
+NULL	2	4	2
+
+
+query
+SELECT CASE WHEN i >= 4000 THEN i < 8000 END AS early, v, count(*), min(i) FROM lights GROUP BY CASE WHEN i >= 4000 THEN i < 8000 END, v ORDER BY early, v DESC LIMIT 3;
+----
+early	v	count	min
+f	999	2	8999
+f	998	2	8998
+f	997	2	8997
+
+
+query
+SELECT late, v, count(*) FROM lights GROUP BY late, v ORDER BY count(*) DESC, late, v LIMIT 2;
+----
+late	v	count
+f	0	6
+f	1	6
+
+
+query
 SELECT late, count(*) FROM lights GROUP BY late ORDER BY late DESC LIMIT 1;
 ----
 late	count

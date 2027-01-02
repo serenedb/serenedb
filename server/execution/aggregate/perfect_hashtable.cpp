@@ -358,20 +358,28 @@ bool PerfectAggregateHashTable::FindDictionaryStates(
   return true;
 }
 
-bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
-                                           ClusteredAggr& clustered) {
+PerfectAggregateHashTable::RowsBy PerfectAggregateHashTable::FindStates(
+  DataChunk& groups, ClusteredAggr& clustered,
+  const optional_ptr<const irs::SlotLimit> limit) {
   const auto count = groups.size();
   FlatVector::SetSize(addresses, count);
   if (FindDictionaryGroups(groups)) {
     return FindDictionaryStates(DictionaryVector::SelVector(groups.data[0]),
-                                count, clustered);
+                                count, clustered)
+             ? RowsBy::RUN
+             : RowsBy::ROW;
   }
   FindGroupIds(groups, count);
   const std::span ids{FlatVector::GetData<uint64_t>(addresses), count};
-  if (!clustered_state.TryBuildCounts(clustered, ids, total_groups) &&
-      !clustered_state.TryBuild(clustered, ids.data(), count)) {
-    FindGroupStates(count);
-    return false;
+  if (!clustered_state.TryBuildCounts(clustered, ids, total_groups)) {
+    if (limit && !limit->ReachesAnyOf(ids)) {
+      new_group_count = 0;
+      return RowsBy::NOTHING;
+    }
+    if (!clustered_state.TryBuild(clustered, ids.data(), count)) {
+      FindGroupStates(count);
+      return RowsBy::ROW;
+    }
   }
   idx_t new_count = 0;
   clustered.InitializeStates(
@@ -380,7 +388,7 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
   if (!clustered_state.all_clustered) {
     GroupsToStates(count);
   }
-  return true;
+  return RowsBy::RUN;
 }
 
 bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
@@ -431,8 +439,9 @@ void PerfectAggregateHashTable::AddDistinctGroups(DataChunk& groups) {
   AddGroups(count);
 }
 
-void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
-                                         DataChunk& payload) {
+void PerfectAggregateHashTable::AddChunk(
+  DataChunk& groups, DataChunk& payload,
+  const optional_ptr<const irs::SlotLimit> limit) {
   if (layout_ptr->GetAggregates().empty()) {
     AddDistinctGroups(groups);
     return;
@@ -449,7 +458,11 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     return;
   }
   ClusteredAggr clustered;
-  const bool by_runs = FindStates(groups, clustered);
+  const auto rows_by = FindStates(groups, clustered, limit);
+  if (rows_by == RowsBy::NOTHING) {
+    return;
+  }
+  const bool by_runs = rows_by == RowsBy::RUN;
   RowOperations::UpdateAggregates(
     row_state, layout_ptr->GetAggregates(), &filter_set, addresses, payload,
     by_runs ? &clustered : nullptr, by_runs && clustered_state.all_clustered);

@@ -291,6 +291,25 @@ duckdb::Value SlotLimit::ValueOf(size_t key) const {
     type, duckdb::Hugeint::Cast<int64_t>(least) + static_cast<int64_t>(steps));
 }
 
+bool SlotLimit::ReachesAnyOf(std::span<const uint64_t> slots) const {
+  SDB_ASSERT(_key.bits <= kMostBitsWithoutFilter);
+  const size_t last = _last.load(std::memory_order_relaxed);
+  if (last == _values) {
+    return true;
+  }
+  uint64_t keys = 0;
+  for (const uint64_t slot : slots) {
+    keys |= uint64_t{1} << (slot >> _key.shift & _values);
+  }
+  for (; keys != 0; keys &= keys - 1) {
+    const auto key = static_cast<size_t>(std::countr_zero(keys));
+    if (RankOf(key << _key.shift) <= last) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void SlotLimit::Add(std::span<const duckdb::sel_t> slots) {
   constexpr size_t kLooksPerLimit = 16;
   size_t added = 0;
@@ -341,7 +360,7 @@ void SlotLimit::Tighten() {
       continue;
     }
     _last.store(rank, std::memory_order_relaxed);
-    if (const size_t key = KeyAt(rank)) {
+    if (const size_t key = KeyAt(rank); key != 0 && _filter) {
       _filter->SetValue(ValueOf(key));
     }
     return;

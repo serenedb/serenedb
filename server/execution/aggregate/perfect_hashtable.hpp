@@ -38,8 +38,10 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   ~PerfectAggregateHashTable() override;
 
  public:
-  //! Add the given data to the HT
-  void AddChunk(DataChunk& groups, DataChunk& payload);
+  //! Add the given data to the HT, except for chunks without a group that the
+  //! limit still returns
+  void AddChunk(DataChunk& groups, DataChunk& payload,
+                optional_ptr<const irs::SlotLimit> limit);
   //! The groups that the last added chunk brought into the HT
   std::span<const sel_t> NewGroups() const {
     return {new_groups.data(), new_group_count};
@@ -98,7 +100,13 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   void AddDistinctGroups(DataChunk& groups);
   bool AddRuns(RowOperationsState& row_state, DataChunk& groups,
                DataChunk& payload);
-  bool FindStates(DataChunk& groups, ClusteredAggr& clustered);
+  enum class RowsBy : uint8_t {
+    NOTHING,
+    ROW,
+    RUN,
+  };
+  RowsBy FindStates(DataChunk& groups, ClusteredAggr& clustered,
+                    optional_ptr<const irs::SlotLimit> limit);
   bool FindDictionaryGroups(const DataChunk& groups);
   bool FindDictionaryStates(const SelectionVector& entries, idx_t count,
                             ClusteredAggr& clustered);

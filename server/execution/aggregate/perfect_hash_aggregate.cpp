@@ -107,9 +107,14 @@ bool PhysicalPerfectHashAggregate::LimitSavesRows(const idx_t limit) const {
 void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit,
                                                const idx_t column,
                                                const OrderModifiers order) {
-  if (limit == 0 || group_limit.FilterColumn() != column ||
-      !LimitSavesRows(limit)) {
+  const bool filters_scan = group_limit.FilterColumn() == column;
+  if (limit == 0 || column >= keys.size() || !LimitSavesRows(limit) ||
+      (!filters_scan &&
+       keys[column].bits > irs::SlotLimit::kMostBitsWithoutFilter)) {
     return;
+  }
+  if (!filters_scan) {
+    group_limit.filter.reset();
   }
   group_limit.limit = limit;
   group_limit.columns = {column};
@@ -227,7 +232,9 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(
   if (!lstate.ht) {
     lstate.ht = CreateHT(Allocator::Get(context.client), context.client);
   }
-  lstate.ht->AddChunk(group_chunk, aggregate_input_chunk);
+  const bool drops_chunks = gstate.limit && !gstate.limit->FiltersScan();
+  lstate.ht->AddChunk(group_chunk, aggregate_input_chunk,
+                      drops_chunks ? &*gstate.limit : nullptr);
   if (gstate.is_found) {
     gstate.AddFound(lstate.ht->NewGroups());
   } else if (gstate.limit) {

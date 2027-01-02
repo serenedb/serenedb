@@ -35,6 +35,33 @@ id	inserted	replaced
 2	{"k":1.20,"v":[1.0000000000000001]}	{"k":[1.0000000000000001]}
 
 query
+SELECT id, json_replace(doc, '/price', '1e-500') AS pointer,
+       json_replace(doc, '$.price', '1e-500') AS path,
+       json_replace(doc, NULL::text, '1e-500') AS missing
+FROM (VALUES (1, '{"price":1.20}'::json), (2, '{"total":9007199254740993.0}'),
+             (3, '{"price":2.30,"tax":0.10000000000000001}')) t(id, doc)
+ORDER BY id;
+----
+id	pointer	path	missing
+1	{"price":1e-500}	{"price":1e-500}	NULL
+2	{"total":9007199254740993.0}	{"total":9007199254740993.0}	NULL
+3	{"price":1e-500,"tax":0.10000000000000001}	{"price":1e-500,"tax":0.10000000000000001}	NULL
+
+query
+SELECT json_replace(doc, '$.price.usd', '0')::text AS normalized, count(*) AS n
+FROM (VALUES ('{"total":9007199254740992.0}'::json),
+             ('{"total":9007199254740993.0}'),
+             ('{"price":{"usd":10}}'),
+             ('{"price":{"usd":20}}')) t(doc)
+GROUP BY json_replace(doc, '$.price.usd', '0')::text
+ORDER BY 1;
+----
+normalized	n
+{"price":{"usd":0}}	2
+{"total":9007199254740992.0}	1
+{"total":9007199254740993.0}	1
+
+query
 SELECT json_merge_patch('{"price":9007199254740993.0}', '{"v":1e-500}', '{"k":1.20}') AS merged,
        json_deep_merge('{"x":{"n":0.10000000000000001}}', '{"x":{"v":1.00}}') AS nested;
 ----

@@ -50,6 +50,7 @@ struct GroupLimit {
     }
   }
   void RemoveGroup(idx_t group) {
+    is_ordered &= filter_column != group;
     const auto move_up = [&](idx_t& column) { column -= column > group; };
     absl::c_for_each(columns, move_up);
     move_up(filter_column);

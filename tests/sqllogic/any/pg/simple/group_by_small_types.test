@@ -438,3 +438,27 @@ SELECT min(span), max(span) FROM spans;
 ----
 min	max
 30 days	30 days
+
+
+statement ok
+CREATE TABLE moments AS SELECT timestamp '2026-01-01' + i * interval '1 minute' AS at, i % 7 AS v, i % 2 = 0 AS even FROM generate_series(0, 5999) t(i);
+
+
+query
+SELECT date_trunc('hour', at) AS hour, v, date_trunc('day', at) AS day, count(*) AS n
+FROM moments GROUP BY date_trunc('hour', at), v, date_trunc('day', at) ORDER BY day DESC, v, hour LIMIT 3;
+----
+hour	v	day	n
+2026-01-05 00:00:00	0	2026-01-05 00:00:00	9
+2026-01-05 01:00:00	0	2026-01-05 00:00:00	8
+2026-01-05 02:00:00	0	2026-01-05 00:00:00	9
+
+
+query
+SELECT v, date_trunc('day', at) AS day, date_trunc('hour', at) AS hour, even, count(*) AS n
+FROM moments GROUP BY v, date_trunc('day', at), date_trunc('hour', at), even ORDER BY day DESC, even, v, hour LIMIT 3;
+----
+v	day	hour	even	n
+0	2026-01-05 00:00:00	2026-01-05 00:00:00	f	5
+0	2026-01-05 00:00:00	2026-01-05 01:00:00	f	4
+0	2026-01-05 00:00:00	2026-01-05 02:00:00	f	4

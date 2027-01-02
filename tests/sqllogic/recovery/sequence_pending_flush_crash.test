@@ -59,7 +59,7 @@ n	lo	hi
 
 connection after_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d, max(id) AS m FROM spf_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d, max(id) AS m FROM spf_ids;
 ----
 n	d	m
 20100	20100	25100
@@ -95,7 +95,7 @@ SELECT 1;
 
 connection after_shutdown
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM spf_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM spf_ids;
 ----
 n	d
 40100	40100

@@ -76,6 +76,18 @@ EXPLAIN (SQL) EXECUTE query_to_explain;
 <slt:ignore>EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only<slt:ignore>
 
 
+statement error
+EXPLAIN (SQL) SELECT i FROM explain_target WHERE union_extract(union_value(n := i), 'n') > 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement error
+EXPLAIN (SQL) SELECT * FROM repeat('{"": 1}'::JSON::VARIANT, 2);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render table function "repeat".
+
+
 query
 SELECT count(*) FROM explain_target;
 ----

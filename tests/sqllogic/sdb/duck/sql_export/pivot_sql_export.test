@@ -127,5 +127,19 @@ EXPLAIN (SQL) SELECT bitstring_agg(v, 1, 3) AS b FROM (VALUES (1),(2)) t(v);
 ----
 sql	<REGEX>:.*bitstring_agg.*
 
+statement error
+EXPLAIN (SQL) FROM (VALUES ('a',1),('b',2)) t(k,v)
+PIVOT (max(union_extract(union_value(n := v), 'n')) FOR k IN ('a','b'));
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement error
+EXPLAIN (SQL) FROM (SELECT k, union_extract(union_value(n := v), 'n') AS v FROM (VALUES ('a',1),('b',2)) t(k,v)) s
+PIVOT (max(v) FOR k IN ('a','b'));
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
 statement ok
 RESET pivot_filter_threshold;

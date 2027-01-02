@@ -3,6 +3,10 @@ control substitution on
 statement ok
 SET preserve_insertion_order = true;
 
+statement ok
+CREATE TABLE parcels AS
+SELECT * FROM (VALUES (1, 'West', 1), (2, 'WEST', 2), (3, NULL, 2), (4, 'East', NULL)) t(id, region, weight);
+
 foreach mode '' 'verify_statement_explain_sql_strict'
 
 statement ok
@@ -88,6 +92,39 @@ FROM (SELECT 11 AS "select", 22 AS "Mixed Case") AS src;
 ----
 smaller
 t
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+SELECT region FROM (SELECT id, lower(region) AS region FROM parcels) routes
+WHERE id < 4 ORDER BY region NULLS LAST;
+----
+region
+west
+west
+NULL
+
+query
+SELECT id, region FROM (SELECT id, lower(region) AS region FROM parcels) routes
+WHERE coalesce(region, 'west') = 'west' ORDER BY id;
+----
+id	region
+1	west
+2	west
+3	NULL
+
+query
+SELECT weight, count(*) AS packages FROM parcels
+GROUP BY weight, weight::INTEGER ORDER BY weight NULLS LAST;
+----
+weight	packages
+1	1
+2	2
+NULL	1
+
+statement ok
+RESET enable_optimizer;
 
 statement ok
 RESET GLOBAL sdb_faults;

@@ -19,12 +19,52 @@
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/argument_selection.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
+
+void GatherArguments(DataChunk& args, ArgumentSelection& chosen,
+                     Vector& result) {
+  const auto rows = args.size();
+  auto& offsets = chosen.column_offsets;
+  memset(offsets.data(), 0, offsets.size() * sizeof(idx_t));
+  for (idx_t i = 0; i < rows; i++) {
+    offsets[chosen.winners[i]]++;
+  }
+  idx_t start = 0;
+  for (idx_t col_idx = 0; col_idx < offsets.size(); col_idx++) {
+    const auto wins = offsets[col_idx];
+    if (wins == rows) {
+      result.Reference(args.data[col_idx]);
+      return;
+    }
+    offsets[col_idx] = start;
+    start += wins;
+  }
+
+  SelectionVector result_sel(rows);
+  for (idx_t i = 0; i < rows; i++) {
+    const auto position = offsets[chosen.winners[i]]++;
+    chosen.gather_sel.set_index(position, i);
+    result_sel.set_index(i, position);
+  }
+  Vector gathered(result.GetType(), rows);
+  idx_t begin = 0;
+  for (idx_t col_idx = 0; col_idx < offsets.size(); col_idx++) {
+    const auto end = offsets[col_idx];
+    if (end != begin) {
+      VectorOperations::Copy(args.data[col_idx], gathered, chosen.gather_sel,
+                             end, begin, begin);
+      begin = end;
+    }
+  }
+  result.Slice(gathered, result_sel, rows);
+}
+
 namespace {
 
 struct LeastOp {
@@ -197,7 +237,7 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
                              const LogicalType& value_type, idx_t column_count)
     : executor(state, key),
       encode_keys(key.GetReturnType().id() != LogicalTypeId::BLOB),
-      column_offsets(column_count) {
+      selection(column_count) {
     input.InitializeEmpty({value_type});
     keys.Initialize(state.GetAllocator(), std::vector<LogicalType>(
                                             column_count, key.GetReturnType()));
@@ -214,11 +254,9 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
   DataChunk input;
   DataChunk keys;
   DataChunk sort_keys;
-  std::vector<idx_t> column_offsets;
-  SelectionVector gather_sel{STANDARD_VECTOR_SIZE};
+  ArgumentSelection selection;
   bool has_key[STANDARD_VECTOR_SIZE];
   string_t best_keys[STANDARD_VECTOR_SIZE];
-  idx_t winners[STANDARD_VECTOR_SIZE];
 };
 
 std::unique_ptr<FunctionLocalState> LeastGreatestCollatedInit(
@@ -293,7 +331,7 @@ template<typename OP>
 void PickCollatedWinners(DataChunk& args, LeastGreatestCollatedState& lstate) {
   const auto rows = args.size();
   memset(lstate.has_key, 0, rows * sizeof(bool));
-  memset(lstate.winners, 0, rows * sizeof(idx_t));
+  memset(lstate.selection.winners, 0, rows * sizeof(idx_t));
   lstate.input.SetCardinalityUnsafe(rows);
   lstate.keys.Reset();
   lstate.sort_keys.Reset();
@@ -323,48 +361,10 @@ void PickCollatedWinners(DataChunk& args, LeastGreatestCollatedState& lstate) {
           OP::template Operation<string_t>(value, lstate.best_keys[i])) {
         lstate.has_key[i] = true;
         lstate.best_keys[i] = value;
-        lstate.winners[i] = col_idx;
+        lstate.selection.winners[i] = col_idx;
       }
     }
   }
-}
-
-void GatherCollatedWinners(DataChunk& args, LeastGreatestCollatedState& lstate,
-                           Vector& result) {
-  const auto rows = args.size();
-  auto& offsets = lstate.column_offsets;
-  memset(offsets.data(), 0, offsets.size() * sizeof(idx_t));
-  for (idx_t i = 0; i < rows; i++) {
-    offsets[lstate.winners[i]]++;
-  }
-  idx_t start = 0;
-  for (idx_t col_idx = 0; col_idx < offsets.size(); col_idx++) {
-    const auto wins = offsets[col_idx];
-    if (wins == rows) {
-      result.Reference(args.data[col_idx]);
-      return;
-    }
-    offsets[col_idx] = start;
-    start += wins;
-  }
-
-  SelectionVector result_sel(rows);
-  for (idx_t i = 0; i < rows; i++) {
-    const auto position = offsets[lstate.winners[i]]++;
-    lstate.gather_sel.set_index(position, i);
-    result_sel.set_index(i, position);
-  }
-  Vector gathered(result.GetType(), rows);
-  idx_t begin = 0;
-  for (idx_t col_idx = 0; col_idx < offsets.size(); col_idx++) {
-    const auto end = offsets[col_idx];
-    if (end != begin) {
-      VectorOperations::Copy(args.data[col_idx], gathered, lstate.gather_sel,
-                             end, begin, begin);
-      begin = end;
-    }
-  }
-  result.Slice(gathered, result_sel, rows);
 }
 
 template<typename OP>
@@ -373,7 +373,7 @@ void CollatedLeastGreatestFunction(DataChunk& args, ExpressionState& state,
   auto& lstate = downCast<LeastGreatestCollatedState>(
     *ExecuteFunctionState::GetFunctionState(state));
   PickCollatedWinners<OP>(args, lstate);
-  GatherCollatedWinners(args, lstate, result);
+  GatherArguments(args, lstate.selection, result);
 }
 
 template<typename T, typename OP,

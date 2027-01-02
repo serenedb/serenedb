@@ -159,6 +159,8 @@ In each iteration, a regular recursive CTE appends result rows to the union tabl
 
 This allows a CTE to exercise fine-grained control over the union table contents. Avoiding the append-only behavior can lead to significantly smaller union table sizes. This helps query runtime, memory consumption, and makes it feasible to access the union table while the iteration is still ongoing. In a CTE `WITH RECURSIVE T(...) USING KEY ...`, table `T` denotes the rows added by the last iteration (as is usual for recursive CTEs), while table `recurring.T` denotes the [union table built so far](#accessing-the-union-table-with-recurring). References to `recurring.T` allow for the elegant and idiomatic translation of rather complex algorithms into readable SQL code.
 
+An aggregate in `USING KEY` can combine the payloads for a key. For example, `USING KEY (id, avg(price) EXPORT_STATE)` keeps the aggregate state in `price`. Use `finalize(price)` to read the average for one key, or `finalize(combine_aggr(price))` to average all the original prices across keys.
+
 ### Example: `USING KEY`
 
 This is a recursive CTE where `USING KEY` has a key column (`a`) and a payload column (`b`).

@@ -202,8 +202,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(
         aggregate.GetOrderBys() && !aggregate.GetOrderBys()->orders.empty();
       const bool has_modifiers =
         aggregate.IsDistinct() || aggregate.GetFilter() || has_order;
-      if (has_modifiers ||
-          aggregate.StateExportMode() != AggregateStateExportMode::NONE) {
+      if (has_modifiers) {
         return LogicalPlanSQLExportResult::Failure(
           {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
             LogicalPlanSQLExportHelpers::PlanExpressionPath(path, ordinal),

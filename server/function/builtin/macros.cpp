@@ -33,14 +33,9 @@ constexpr BuiltinMacro kMacros[] = {
    "CASE WHEN condition THEN NULL ELSE "
    "error(COALESCE('Assertion: ' || message, 'Assertion failed')) END"},
 
-  {"list_append", {{"l"}, {"e"}}, "list_concat(l, list_value(e))"},
-  {"array_append", {{"arr"}, {"el"}}, "list_append(arr, el)"},
-  {"list_prepend", {{"e"}, {"l"}}, "list_concat(list_value(e), l)"},
-  {"array_prepend", {{"el"}, {"arr"}}, "list_prepend(el, arr)"},
   {"array_pop_back", {{"arr"}}, "arr[:LEN(arr)-1]"},
   {"array_pop_front", {{"arr"}}, "arr[2:]"},
-  {"array_push_back", {{"arr"}, {"e"}}, "list_concat(arr, list_value(e))"},
-  {"array_push_front", {{"arr"}, {"e"}}, "list_concat(list_value(e), arr)"},
+  {"array_push_front", {{"arr"}, {"e"}}, "list_prepend(e, arr)"},
   {"array_to_string_comma_default",
    {{"arr"}, {.name = "sep", .default_value = "','"}},
    "case len(arr::varchar[]) when 0 then '' "

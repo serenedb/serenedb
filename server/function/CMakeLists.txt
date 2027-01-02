@@ -311,6 +311,7 @@ sdb_unity_sources(
     scalar/list/list_select.cpp
     scalar/list/list_sort.cpp
     scalar/list/list_transform.cpp
+    scalar/list/list_append.cpp
     scalar/list/list_value.cpp
     scalar/list/list_zip.cpp
     scalar/list/range.cpp

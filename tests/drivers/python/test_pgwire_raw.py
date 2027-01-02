@@ -1861,6 +1861,18 @@ def test_parse_skipped_parameter_number_needs_a_declared_type(conn):
     assert first_field(m) == b"7"
 
 
+def test_a_void_parameter_that_is_not_used(conn):
+    conn.parse("", "select abs($2)", oids=(2278, 23))
+    conn.describe("S", "")
+    conn.bind("", "", params=(None, b"-7"))
+    conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert "E" not in types(m), errors(m)
+    assert parameter_types(m) == [2278, 23], parameter_types(m)
+    assert first_field(m) == b"7"
+
+
 def test_parse_with_an_unknown_type_oid_does_not_define_the_name(conn):
     conn.parse("raw_bad_oid", "select $1", oids=(1000000000,))
     conn.sync()

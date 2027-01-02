@@ -26,6 +26,8 @@ class BoundParameterExpression : public Expression {
 
   static std::unique_ptr<Expression> OfResult(const duckdb::Identifier& name,
                                               const LogicalType& type);
+  static bool IsUntyped(const Expression& expr);
+  static void TakeType(Expression& expr, const LogicalType& type);
 
  public:
   const duckdb::Identifier& Identifier() const { return identifier; }

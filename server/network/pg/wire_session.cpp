@@ -1711,7 +1711,7 @@ void PgWireSession::HandleParse(ParseRequest request) {
     }
     const auto number = absl::StrCat(i + 1);
     parsed->named_param_map.try_emplace(number, i + 1);
-    if (!IsNumericOid(oid)) {
+    if (oid != irs::pg::kVoid && !IsNumericOid(oid)) {
       type_hints.emplace(number, sdb::pg::Oid2Type(oid, *_connection_ctx));
     }
   }

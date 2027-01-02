@@ -63,8 +63,10 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder/row.hpp"
 #include "server/planner/index/expression.hpp"
 #include "server/planner/operator/dummy_scan.hpp"
@@ -655,6 +657,23 @@ std::vector<std::unique_ptr<Expression>> Binder::BindInsertedRow(
   return row;
 }
 
+void Binder::TypeBareParameters(BoundStatement& query,
+                                absl::FunctionRef<LogicalType(idx_t)> type_of) {
+  if (query.plan->type != LogicalOperatorType::LOGICAL_PROJECTION) {
+    return;
+  }
+  for (idx_t i = 0; i < query.types.size(); ++i) {
+    auto& output = query.plan->expressions[i];
+    if (!BoundParameterExpression::IsUntyped(*output)) {
+      continue;
+    }
+    if (const auto type = type_of(i); !type.IsUnknown()) {
+      BoundParameterExpression::TakeType(*output, type);
+      query.types[i] = output->GetReturnType();
+    }
+  }
+}
+
 std::unique_ptr<LogicalOperator> Binder::BindInsertedRows(
   const WriteTarget& target, const RowIndexes& indexes,
   std::unique_ptr<LogicalOperator> source,
@@ -1146,6 +1165,11 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       bind_source();
     }
     CheckInsertCount(target, columns.size(), source.types.size());
+    TypeBareParameters(source, [&](idx_t i) {
+      return target.KeepsGivenType(columns[i])
+               ? LogicalType{LogicalTypeId::UNKNOWN}
+               : *target.columns[columns[i]].type;
+    });
   }
   RequireColumns(target, AclMode::Insert, columns);
 

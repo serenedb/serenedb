@@ -101,7 +101,9 @@ std::unique_ptr<ValueComparator> GetComparator(const Identifier& fun_name,
                                                const LogicalType& type) {
   if (type == LogicalType::VARCHAR) {
     return GetComparator<StringStats>(fun_name);
-  } else if (type.IsNumeric() || type.IsTemporal()) {
+  } else if (type.id() != LogicalTypeId::INTERVAL &&
+             BaseStatistics::GetStatsType(type) ==
+               StatisticsType::NUMERIC_STATS) {
     return GetComparator<NumericStats>(fun_name);
   }
   return nullptr;

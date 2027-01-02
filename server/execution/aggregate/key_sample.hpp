@@ -36,13 +36,12 @@ struct KeySample {
   double rows = 0;
   double runs = 0;
   double rare_keys = 0;
+  double most_rare_keys = 0;
   double rows_of_winners = 0;
   double rows_of_table = 0;
 };
 
 struct LookedAt {
-  size_t read_rows = 0;
-  size_t passed_rows = 0;
   size_t rows = 0;
   std::vector<uint64_t> key_runs;
 };
@@ -50,14 +49,12 @@ struct LookedAt {
 class KeySampler {
  public:
   KeySampler(duckdb::ClientContext& context, const GroupKeys& keys,
-             size_t looks, size_t rows_per_look)
-    : _context{context},
-      _keys{keys},
-      _rows_per_look{rows_per_look},
-      _looks(looks) {}
+             size_t looks)
+    : _context{context}, _keys{keys}, _looks(looks) {}
 
-  const LookedAt& Seen(size_t look) const { return _looks[look]; }
-  size_t RowsPerLook() const { return _rows_per_look; }
+  size_t RunsSeen(size_t look) const { return _looks[look].key_runs.size(); }
+  size_t ReadRows() const { return _read_rows; }
+  size_t PassedRows() const { return _passed_rows; }
   void Add(size_t look, duckdb::DataChunk& rows, size_t read_rows);
   KeySample Summarize(size_t rows_of_table, size_t limit) const;
 
@@ -72,8 +69,9 @@ class KeySampler {
 
   duckdb::ClientContext& _context;
   const GroupKeys& _keys;
-  const size_t _rows_per_look;
   std::vector<LookedAt> _looks;
+  size_t _read_rows = 0;
+  size_t _passed_rows = 0;
 };
 
 }  // namespace irs

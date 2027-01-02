@@ -241,13 +241,26 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
   l.projected_rg = std::max(l.projected_rg, stop);
 }
 
+void AddFilterFields(const ScanGlobalState& g,
+                     std::vector<irs::field_id>& fields) {
+  for (const auto& filter : g.col_filters) {
+    if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
+      fields.push_back(filter.field);
+    }
+  }
+}
+
 }  // namespace
 
 void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
   static constexpr auto kPiece = duckdb::InputFile::HINT_CHUNK;
   std::vector<irs::field_id> fields;
+  AddFilterFields(g, fields);
   for (const auto& key : g.key_projections) {
-    fields.push_back(static_cast<irs::field_id>(key.column_id));
+    const auto field = static_cast<irs::field_id>(key.column_id);
+    if (!absl::c_linear_search(fields, field)) {
+      fields.push_back(field);
+    }
   }
   std::vector<duckdb::FileRange> extents;
   for (const auto i : units) {
@@ -274,11 +287,7 @@ void DeclareLooks(const ScanGlobalState& g, std::span<const uint32_t> units) {
 
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
-  for (const auto& filter : g.col_filters) {
-    if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
-      (searched ? g.ahead_projections : g.ahead_fields).push_back(filter.field);
-    }
-  }
+  AddFilterFields(g, searched ? g.ahead_projections : g.ahead_fields);
   for (const auto& projection : g.cs_projections) {
     const auto field = static_cast<irs::field_id>(projection.column_id);
     if (g.col_filters.empty() && !searched) {

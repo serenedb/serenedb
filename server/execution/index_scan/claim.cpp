@@ -31,7 +31,6 @@
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/term.hpp"
@@ -743,45 +742,47 @@ static std::vector<uint32_t> LiveUnits(ScanGlobalState& g,
 
 static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
                             size_t threads, size_t windows) {
+  static constexpr uint32_t kFewChecked = 64;
   static constexpr uint32_t kMostChecked = 512;
   static constexpr size_t kUnitsPerLook = 32;
-  static constexpr size_t kFewestLooks = 4;
+  static constexpr size_t kFewLooks = 4;
   static constexpr size_t kMostLooks = 16;
-  const auto step = g.units.Size() / kMostChecked + 1;
+  auto step = g.units.Size() / kFewChecked + 1;
   auto units = LiveUnits(g, context, step);
-  const auto live = std::min<size_t>(units.size() * step, g.units.Size());
-  if (units.size() < kFewestLooks) {
+  if (units.size() < kMostLooks && step > 1) {
+    step = g.units.Size() / kMostChecked + 1;
+    units = LiveUnits(g, context, step);
+  }
+  if (units.size() < kFewLooks) {
     return;
   }
   auto& top = *g.top_groups;
+  const auto live = std::min<size_t>(units.size() * step, g.units.Size());
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
   const size_t least = top.LeastRows(threads);
-  const bool expects_few = top.RowsExpected() < least;
-  if (rows < least || (expects_few && live < kUnitsPerLook)) {
+  if (rows < least || (live < kUnitsPerLook && top.RowsExpected() < least)) {
     return;
   }
-  const auto looks = std::clamp(live / kUnitsPerLook, kFewestLooks,
+  const auto looks = std::clamp(live / kUnitsPerLook, kFewLooks,
                                 std::min(kMostLooks, units.size()));
   for (size_t i = 0; i < looks; ++i) {
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
   }
   top.StartLooks(context, looks, rows, threads);
-  const auto look_at = [&](size_t first, size_t count) {
-    DeclareLooks(g, std::span{units}.subspan(first, count));
-    irs::ParallelFor(context, count, [&](size_t i) {
-      LookAt(g, context, units[first + i], first + i);
-    });
-  };
   size_t looked = 0;
-  if (expects_few) {
-    look_at(0, 1);
-    looked = 1;
-    if (!top.PassesEnough(0)) {
-      return;
+  for (const auto end : {kFewLooks, looks}) {
+    DeclareLooks(g, std::span{units}.subspan(looked, end - looked));
+    for (; looked < end; ++looked) {
+      LookAt(g, context, units[looked], looked);
+      if (top.PassesFew()) {
+        return;
+      }
+    }
+    if (top.Weigh() || looked == looks) {
+      break;
     }
   }
-  look_at(looked, looks - looked);
   if (!top.CountsFirst(context)) {
     return;
   }

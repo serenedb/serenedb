@@ -67,22 +67,18 @@ double RarerThanTwice(const TimesDrawn& met, const RowsTogether& looked_at) {
 }  // namespace
 
 void KeySampler::Add(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
-  auto& seen = _looks[look];
-  seen.read_rows += read_rows;
-  seen.passed_rows += rows.size();
-  const size_t count = std::min(rows.size(), _rows_per_look - seen.rows);
-  if (count == 0) {
+  _read_rows += read_rows;
+  _passed_rows += rows.size();
+  if (rows.size() == 0) {
     return;
   }
   KeyReader reader{_context, _keys};
   auto& keys = reader.Read(rows);
-  if (count < keys.size()) {
-    keys.Slice(keys, 0, count);
-  }
-  seen.rows += count;
+  auto& seen = _looks[look];
+  seen.rows += rows.size();
   KeyRuns runs;
   const size_t known = seen.key_runs.size();
-  seen.key_runs.resize(known + runs.Find(keys, count));
+  seen.key_runs.resize(known + runs.Find(keys, rows.size()));
   seen.key_runs.resize(known + runs.Write(seen.key_runs.data() + known));
 }
 
@@ -91,14 +87,10 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   size_t looks = 0;
   size_t runs = 0;
-  size_t passed_rows = 0;
-  size_t read_rows = 0;
   RowsTogether looked_at;
   for (const auto& look : _looks) {
     looks += look.rows != 0;
     runs += look.key_runs.size();
-    passed_rows += look.passed_rows;
-    read_rows += look.read_rows;
     looked_at.Add(static_cast<double>(look.rows));
   }
   if (looks == 0) {
@@ -147,8 +139,9 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
     .rare_keys = LeastGroups(different, met, looked_at) >= fit_into_table
                    ? met.once
                    : RarerThanTwice(met, looked_at),
-    .rows_of_table = static_cast<double>(passed_rows) /
-                     static_cast<double>(read_rows) *
+    .most_rare_keys = met.once,
+    .rows_of_table = static_cast<double>(_passed_rows) /
+                     static_cast<double>(_read_rows) *
                      static_cast<double>(rows_of_table),
   };
   for (const Key* const key : frequent) {

@@ -187,43 +187,34 @@ size_t TopGroups::LeastRows(size_t threads) const {
 
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                            size_t rows, size_t threads) {
-  static constexpr size_t kRowsPerLookedAt = 200;
-  static constexpr size_t kMostRowsPerLookedAt = 1000;
+  static constexpr size_t kRowsPerKey = 200;
+  static constexpr size_t kMostRowsPerKey = 1000;
   static constexpr size_t kRowsPerRead = 500;
-  static constexpr size_t kEnoughRows = 8192;
+  static constexpr size_t kEnoughKeys = 8192;
   _rows = rows;
   _threads = threads;
   _most_read_per_look =
     std::max<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE);
-  const size_t share =
-    std::min(kRowsPerLookedAt * threads, kMostRowsPerLookedAt);
-  _sampler = std::make_unique<KeySampler>(
-    context, _keys, looks,
-    std::clamp<size_t>(rows / share, looks, kEnoughRows) / looks);
+  const size_t share = std::min(kRowsPerKey * threads, kMostRowsPerKey);
+  _keys_per_look =
+    std::clamp<size_t>(rows / share, looks, kEnoughKeys) / looks;
+  _sampler = std::make_unique<KeySampler>(context, _keys, looks);
 }
 
-bool TopGroups::PassesEnough(size_t look) const {
-  const auto& seen = _sampler->Seen(look);
-  return seen.passed_rows * _rows >= LeastRows(_threads) * seen.read_rows;
+bool TopGroups::PassesFew() const {
+  static constexpr size_t kSurely = 4;
+  return kSurely * (_sampler->PassedRows() + 1) * _rows <
+         LeastRows(_threads) * _sampler->ReadRows();
 }
 
-bool TopGroups::LooksOn(size_t look) const {
-  static constexpr size_t kSurelySome = 4;
-  const auto& seen = _sampler->Seen(look);
-  if (seen.read_rows >= _most_read_per_look ||
-      seen.rows >= _sampler->RowsPerLook()) {
-    return false;
-  }
-  if (seen.read_rows < STANDARD_VECTOR_SIZE) {
-    return seen.passed_rows != 0 ||
-           LeastRows(_threads) * seen.read_rows < kSurelySome * _rows;
-  }
-  return PassesEnough(look);
+bool TopGroups::Weigh() {
+  const auto sample = _sampler->Summarize(_rows, _limit);
+  _counts_first = PaysToCount(sample, sample.rare_keys);
+  return _counts_first || !PaysToCount(sample, sample.most_rare_keys);
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
   SDB_PARK_ONCE_ON_FAILURE("pause_in_choice_for_top_groups");
-  _counts_first = PaysToCount(_sampler->Summarize(_rows, _limit));
   _read = _counts_first ? Read::Keys : Read::Everything;
   if (_counts_first) {
     _counts = std::make_unique<GroupCounts>(context, _keys, _limit, _threads);
@@ -231,10 +222,10 @@ bool TopGroups::CountsFirst(duckdb::ClientContext& context) {
   return _counts_first;
 }
 
-bool TopGroups::PaysToCount(const KeySample& sample) const {
+bool TopGroups::PaysToCount(const KeySample& sample, double rare_keys) const {
   SDB_IF_FAILURE("group_keys_counted_first") { return sample.rows > 0; }
   const double saved =
-    (kRowsPerGrouped + static_cast<double>(_aggregates)) * sample.rare_keys;
+    (kRowsPerGrouped + static_cast<double>(_aggregates)) * rare_keys;
   const double spent = sample.runs + kRowsPerGrouped * sample.rows_of_winners;
   return (saved - spent) * sample.rows_of_table >
          RowsPerRead(_threads) * sample.rows;

@@ -289,7 +289,6 @@ void RunColScan(duckdb::ClientContext& context, duckdb::TableFunctionInput&,
 
 void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, uint32_t unit,
             size_t look) {
-  static constexpr size_t kFirstRows = STANDARD_VECTOR_SIZE / 8;
   auto& top = *g.top_groups;
   ColScanLocalState l;
   l.unit = g.units.At(g.units.RunOf(unit), unit);
@@ -307,12 +306,13 @@ void LookAt(ScanGlobalState& g, duckdb::ClientContext& context, uint32_t unit,
   duckdb::DataChunk rows;
   rows.Initialize(context, g.projected_types, is_key);
   const auto begin = l.doc_cursor;
-  const auto end = std::exchange(l.doc_end, begin);
+  const auto end = std::min<uint64_t>(std::exchange(l.doc_end, begin),
+                                      begin + top.MostReadPerLook());
   while (l.doc_end < end && top.LooksOn(look)) {
     context.InterruptCheck();
     const auto read = l.doc_cursor - begin;
     const auto next =
-      read == 0 ? kFirstRows
+      read == 0 ? top.KeysPerLook()
                 : (read / STANDARD_VECTOR_SIZE + 1) * STANDARD_VECTOR_SIZE;
     l.doc_end = std::min<uint64_t>(begin + next, end);
     const auto window = l.doc_end - l.doc_cursor;

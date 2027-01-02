@@ -69,11 +69,16 @@ class TopGroups {
   size_t RowsExpected() const { return _rows_expected; }
   void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
                   size_t threads);
-  bool PassesEnough(size_t look) const;
-  bool LooksOn(size_t look) const;
+  size_t MostReadPerLook() const { return _most_read_per_look; }
+  size_t KeysPerLook() const { return _keys_per_look; }
+  bool LooksOn(size_t look) const {
+    return _sampler->RunsSeen(look) < _keys_per_look;
+  }
   void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {
     _sampler->Add(look, rows, read_rows);
   }
+  bool PassesFew() const;
+  bool Weigh();
   bool CountsFirst(duckdb::ClientContext& context);
 
   bool KeepsGroups() const { return _read != Read::Keys; }
@@ -94,7 +99,7 @@ class TopGroups {
     Everything,
   };
 
-  bool PaysToCount(const KeySample& sample) const;
+  bool PaysToCount(const KeySample& sample, double rare_keys) const;
 
   const GroupKeys _keys;
   const size_t _limit;
@@ -104,6 +109,7 @@ class TopGroups {
   bool _counts_first = false;
   size_t _rows = 0;
   size_t _most_read_per_look = 0;
+  size_t _keys_per_look = 0;
   size_t _threads = 0;
   std::unique_ptr<KeySampler> _sampler;
   std::unique_ptr<GroupCounts> _counts;

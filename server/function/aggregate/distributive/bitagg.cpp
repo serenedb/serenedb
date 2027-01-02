@@ -65,11 +65,9 @@ struct BitStringOperation {
     if (!state.is_set) {
       state.value = state.buffer.Keep(allocator, bits);
       state.is_set = true;
-      return;
+    } else {
+      Bit::Bitwise<OPERATION, VERB>(bits, state.value, state.value);
     }
-    auto result = state.buffer.Room(allocator, state.value.GetSize());
-    Bit::Bitwise<OPERATION, VERB>(bits, state.value, result);
-    state.value = result;
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
@@ -87,9 +85,14 @@ struct BitStringOperation {
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
-    if (source.is_set) {
-      Add(target, source.value, aggr_input_data.allocator);
+    if (!source.is_set) {
+      return;
     }
+    auto& allocator = aggr_input_data.allocator;
+    if (!target.buffer.Holds(target.value)) {
+      target.value = target.buffer.Keep(allocator, target.value);
+    }
+    Add(target, source.value, allocator);
   }
 
   template<typename T, typename STATE>

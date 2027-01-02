@@ -41,32 +41,28 @@ class ArenaString {
       return input;
     }
     const uint64_t size = input.GetSize();
-    auto* data = Reserve(allocator, size);
-    std::memcpy(data, input.GetPointer(), size);
-    string_t result = input;
-    result.SetPointer(data);
-    return result;
-  }
-
-  //! A string of that many bytes to write, which are in the buffer
-  string_t Room(ArenaAllocator& allocator, uint32_t size) {
-    string_t result{size};
-    if (!result.IsInlined()) {
-      result.SetPointer(Reserve(allocator, size));
-    }
-    return result;
-  }
-
- private:
-  static constexpr int kAddressBits = 56;
-
-  char* Reserve(ArenaAllocator& allocator, uint64_t size) {
     if (uint64_t{1} << (_buffer >> kAddressBits) < size) {
       const uint64_t shift = std::bit_width(size - 1);
       _buffer =
         cast_pointer_to_uint64(allocator.Allocate(uint64_t{1} << shift)) |
         shift << kAddressBits;
     }
+    auto* data = Address();
+    std::memcpy(data, input.GetPointer(), size);
+    string_t result = input;
+    result.SetPointer(data);
+    return result;
+  }
+
+  //! Whether the bytes of a string are its own or the buffer's, not borrowed
+  bool Holds(const string_t& text) const {
+    return text.IsInlined() || text.GetPointer() == Address();
+  }
+
+ private:
+  static constexpr int kAddressBits = 56;
+
+  char* Address() const {
     return cast_uint64_to_pointer<char>(_buffer &
                                         ((uint64_t{1} << kAddressBits) - 1));
   }

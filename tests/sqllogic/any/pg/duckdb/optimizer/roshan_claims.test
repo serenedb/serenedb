@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE drops(pit INT, hero TEXT, team INT);
+
+statement ok
+INSERT INTO drops VALUES
+    (1, 'Pudge', 1), (1, 'Pudge', 1), (1, 'Riki', 2),
+    (2, 'Chen', 1), (2, 'Chinchopa', 1), (3, 'Axe', NULL);
+
+query
+SELECT DISTINCT hero, contested
+FROM (
+    WITH claims AS MATERIALIZED (SELECT pit, hero, team FROM drops)
+    SELECT c.hero, EXISTS (
+        SELECT 1 FROM drops d WHERE d.pit = c.pit AND d.team <> c.team
+    ) AS contested
+    FROM claims c
+) fights ORDER BY hero;
+----
+hero	contested
+Axe	f
+Chen	f
+Chinchopa	f
+Pudge	t
+Riki	t

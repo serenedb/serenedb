@@ -1,0 +1,75 @@
+control substitution on
+
+system ok
+cd "$__TEST_DIR__" || exit 1
+status=0
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch \
+    > casts 2> mistakes <<'SPELLS' || status=$?
+.bail off
+.prompt '{setting}'
+.prompt '{color:}'
+.prompt '{max_length}'
+.prompt '{highlight_element:}'
+.prompt '{setting:mana_regen}'
+.prompt '{highlight_element:quas}'
+.startup_text all
+.auto_format off
+.log player_report
+.log off
+.decimal_sep one two
+.exit one two
+.highlight_mode quas
+.maxwidth 3 2 2
+.multiline 1
+.pager set_row_threshold
+.pager off now
+.singleline 2
+.startup_text spells
+.system
+.mode list
+.headers off
+SELECT 'Invoker still has one spell';
+SPELLS
+test "$status" -eq 1 && test -f player_report
+
+query
+WITH complaints AS (
+    SELECT unnest(string_split(content, chr(10))) AS message
+    FROM read_text('${__TEST_DIR__}/mistakes')
+)
+SELECT split_part(split_part(message, ', supported options: ', 1), ', supported values: ', 1) AS mistake
+FROM complaints WHERE message <> '' ORDER BY mistake;
+----
+mistake
+Error: Unknown element 'quas'
+Error: color requires a parameter
+Error: highlight_element requires a parameter
+Error: max_length requires a parameter
+Error: setting requires a parameter
+Error: unsupported setting "mana_regen" for setting
+Invalid Command Error: Invalid usage of command '.decimal_sep'
+Invalid Command Error: Invalid usage of command '.exit'
+Invalid Command Error: Invalid usage of command '.highlight_mode'
+Invalid Command Error: Invalid usage of command '.maxwidth'
+Invalid Command Error: Invalid usage of command '.multiline'
+Invalid Command Error: Invalid usage of command '.pager'
+Invalid Command Error: Invalid usage of command '.pager'
+Invalid Command Error: Invalid usage of command '.singleline'
+Invalid Command Error: Invalid usage of command '.startup_text'
+Invalid Command Error: Invalid usage of command '.system'
+Usage: '.decimal_sep SEP'
+Usage: '.exit ?CODE?'
+Usage: '.highlight_mode mixed|dark|light'
+Usage: '.maxwidth COUNT'
+Usage: '.multiline '
+Usage: '.pager OPTIONS'
+Usage: '.pager OPTIONS'
+Usage: '.singleline '
+Usage: '.startup_text none|version|all'
+Usage: '.system CMD ARGS...'
+
+query
+SELECT trim(content, chr(10)) AS last_cast FROM read_text('${__TEST_DIR__}/casts');
+----
+last_cast
+Invoker still has one spell

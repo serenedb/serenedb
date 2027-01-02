@@ -646,6 +646,7 @@ AggregateStateLayout SortedAggregateGetStateType(AggregateLayoutInput& input) {
   layout.type = LogicalType::LIST(bind_data.buffered_struct_type);
   layout.total_state_size = AlignValue<idx_t>(sizeof(SortedAggregateState));
   layout.field = BuildStateField<StateListType<StateReturnType>>();
+  layout.field.empty_list_is_null = false;
   AggregateStateField::PopulateListFunctions(layout.type, layout.field);
   return layout;
 }
@@ -736,8 +737,7 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
 
 void FunctionBinder::BindSortedAggregate(
   ClientContext& context, BoundAggregateExpression& expr,
-  std::span<const std::unique_ptr<Expression>> groups,
-  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
+  std::span<const std::unique_ptr<Expression>> groups) {
   if (!expr.SortsItsInput()) {
     return;
   }
@@ -746,7 +746,7 @@ void FunctionBinder::BindSortedAggregate(
   const bool state_export =
     expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT;
   if (!state_export && Settings::Get<EnableOptimizerSetting>(context)) {
-    if (expr.GetOrderBysMutable()->Simplify(groups, grouping_sets)) {
+    if (expr.GetOrderBysMutable()->Simplify(groups, nullptr)) {
       expr.GetOrderBysMutable().reset();
       return;
     }

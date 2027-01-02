@@ -1,0 +1,154 @@
+# rank, dense_rank, percent_rank and cume_dist WITHIN GROUP: the place that given values would have among the rows of a group
+
+statement ok
+CREATE TABLE hs_scores (team TEXT, name TEXT, points INT, seconds NUMERIC(6, 2));
+
+
+statement ok
+INSERT INTO hs_scores VALUES
+  ('a', 'ada', 10, 1.50), ('a', 'bob', 20, 2.50), ('a', 'cid', 20, 1.25), ('a', 'dan', 30, 3.00), ('a', 'eve', NULL, 0.50),
+  ('b', 'fay', 5, 9.00), ('b', 'gus', 20, 2.50), ('c', 'hal', NULL, NULL);
+
+
+query
+SELECT rank(20) WITHIN GROUP (ORDER BY points) AS r, dense_rank(20) WITHIN GROUP (ORDER BY points) AS d, percent_rank(20) WITHIN GROUP (ORDER BY points) AS p, cume_dist(20) WITHIN GROUP (ORDER BY points) AS c FROM hs_scores;
+----
+r	d	p	c
+3	3	0.25	0.6666666666666666
+
+
+query
+SELECT team, rank(20) WITHIN GROUP (ORDER BY points) AS r, dense_rank(25) WITHIN GROUP (ORDER BY points) AS d, percent_rank(25) WITHIN GROUP (ORDER BY points) AS p, cume_dist(25) WITHIN GROUP (ORDER BY points) AS c FROM hs_scores GROUP BY team ORDER BY team;
+----
+team	r	d	p	c
+a	2	3	0.6	0.6666666666666666
+b	2	3	1	1
+c	1	1	0	0.5
+
+
+query
+SELECT rank(20) WITHIN GROUP (ORDER BY points DESC NULLS LAST) AS last, rank(20) WITHIN GROUP (ORDER BY points DESC NULLS FIRST) AS first, dense_rank(20) WITHIN GROUP (ORDER BY points NULLS FIRST) AS dense, dense_rank(20) WITHIN GROUP (ORDER BY points NULLS LAST) AS dense_last FROM hs_scores;
+----
+last	first	dense	dense_last
+2	4	4	3
+
+
+# A NULL has a place of its own, where NULLs sort
+query
+SELECT rank(NULL) WITHIN GROUP (ORDER BY points NULLS LAST) AS last, rank(NULL) WITHIN GROUP (ORDER BY points NULLS FIRST) AS first, cume_dist(NULL) WITHIN GROUP (ORDER BY points NULLS LAST) AS share_last, cume_dist(NULL) WITHIN GROUP (ORDER BY points NULLS FIRST) AS share_first, dense_rank(NULL) WITHIN GROUP (ORDER BY points NULLS LAST) AS dense, percent_rank(NULL) WITHIN GROUP (ORDER BY points NULLS LAST) AS percent FROM hs_scores;
+----
+last	first	share_last	share_first	dense	percent
+7	1	1	0.3333333333333333	5	0.75
+
+
+# Several keys, each with its own direction
+query
+SELECT rank(20, 2) WITHIN GROUP (ORDER BY points, seconds) AS up, rank(20, 2) WITHIN GROUP (ORDER BY points, seconds DESC) AS mixed, rank(20, 2.5, 'bob') WITHIN GROUP (ORDER BY points DESC NULLS LAST, seconds, name) AS three, dense_rank(20, 2.5) WITHIN GROUP (ORDER BY points, seconds) AS dense, cume_dist(20, 2.5) WITHIN GROUP (ORDER BY points, seconds) AS share, percent_rank(20, 2.5) WITHIN GROUP (ORDER BY points, seconds) AS percent FROM hs_scores;
+----
+up	mixed	three	dense	share	percent
+4	5	3	4	0.6666666666666666	0.375
+
+
+query
+SELECT dense_rank(NULL, 1) WITHIN GROUP (ORDER BY points NULLS LAST, seconds NULLS LAST) AS d, dense_rank(NULL, NULL) WITHIN GROUP (ORDER BY points NULLS LAST, seconds NULLS LAST) AS e, rank(NULL, NULL) WITHIN GROUP (ORDER BY points NULLS LAST, seconds NULLS LAST) AS r FROM hs_scores;
+----
+d	e	r
+7	7	8
+
+
+# The types of a value and its key meet, a value may be a grouped column
+query
+SELECT rank(20.5) WITHIN GROUP (ORDER BY points) AS numeric_of_int, rank('2') WITHIN GROUP (ORDER BY points) AS literal, rank(2) WITHIN GROUP (ORDER BY seconds) AS int_of_numeric, rank('c') WITHIN GROUP (ORDER BY name) AS text FROM hs_scores;
+----
+numeric_of_int	literal	int_of_numeric	text
+6	1	4	3
+
+
+query
+SELECT points, rank(points) WITHIN GROUP (ORDER BY seconds) AS r FROM hs_scores GROUP BY points ORDER BY points NULLS LAST;
+----
+points	r
+5	1
+10	2
+20	4
+30	2
+NULL	2
+
+
+# With FILTER, over no rows, in HAVING and ORDER BY, and beside other aggregates
+query
+SELECT rank(20) WITHIN GROUP (ORDER BY points) FILTER (WHERE team = 'a') AS r, percent_rank(25) WITHIN GROUP (ORDER BY points) FILTER (WHERE team = 'a' AND points IS NOT NULL) AS p, cume_dist(20) WITHIN GROUP (ORDER BY points) FILTER (WHERE team = 'b') AS c, count(*) AS n FROM hs_scores;
+----
+r	p	c	n
+2	0.75	1	8
+
+
+query
+SELECT rank(1) WITHIN GROUP (ORDER BY points) AS r, dense_rank(1) WITHIN GROUP (ORDER BY points) AS d, percent_rank(1) WITHIN GROUP (ORDER BY points) AS p, cume_dist(1) WITHIN GROUP (ORDER BY points) AS c FROM hs_scores WHERE false;
+----
+r	d	p	c
+1	1	0	1
+
+
+query
+SELECT team FROM hs_scores GROUP BY team HAVING rank(20) WITHIN GROUP (ORDER BY points) > 1 ORDER BY rank(100) WITHIN GROUP (ORDER BY points) DESC;
+----
+team
+a
+b
+
+
+query
+SELECT rank(20) WITHIN GROUP (ORDER BY points) + 100 AS sum, rank(20) WITHIN GROUP (ORDER BY points * 2) AS over_expression, rank(4 * 5) WITHIN GROUP (ORDER BY points) AS of_expression FROM hs_scores;
+----
+sum	over_expression	of_expression
+103	2	3
+
+
+query
+SELECT pg_typeof(rank(1) WITHIN GROUP (ORDER BY points)) AS r, pg_typeof(dense_rank(1) WITHIN GROUP (ORDER BY points)) AS d, pg_typeof(percent_rank(1) WITHIN GROUP (ORDER BY points)) AS p, pg_typeof(cume_dist(1) WITHIN GROUP (ORDER BY points)) AS c FROM hs_scores;
+----
+r	d	p	c
+bigint	bigint	double precision	double precision
+
+
+# A view keeps the call as it is written
+statement ok
+CREATE VIEW hs_ranks AS SELECT team, rank(20, 'b') WITHIN GROUP (ORDER BY points, name DESC) FILTER (WHERE seconds > 1) AS r FROM hs_scores GROUP BY team;
+
+
+query
+SELECT * FROM hs_ranks ORDER BY team;
+----
+team	r
+a	4
+b	3
+c	1
+
+
+query
+SELECT position('WITHIN GROUP (ORDER BY' IN pg_get_viewdef('hs_ranks'::regclass)) > 0 AS as_written;
+----
+as_written
+t
+
+
+# A value that is neither grouped nor constant has no single place
+statement error (42803)
+SELECT rank(points) WITHIN GROUP (ORDER BY seconds) FROM hs_scores;
+
+
+statement error (42883)
+SELECT rank(1) WITHIN GROUP (ORDER BY points, seconds) FROM hs_scores;
+
+
+statement error (42883)
+SELECT dense_rank(1, 2) WITHIN GROUP (ORDER BY points) FROM hs_scores;
+
+
+statement ok
+DROP VIEW hs_ranks;
+
+
+statement ok
+DROP TABLE hs_scores;

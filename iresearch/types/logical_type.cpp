@@ -1413,6 +1413,9 @@ LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
     deserializer.ThrowInvalid(
       "Failed to deserialize type: VARIANT can't have other fields");
   }
+  if (id == LogicalTypeId::ENUM && deserializer.Has<UpdateEnum>()) {
+    return deserializer.Get<UpdateEnum>()(result);
+  }
   return result;
 }
 
@@ -1847,6 +1850,26 @@ idx_t EnumType::GetSize(const LogicalType& type) {
   D_ASSERT(type.id() == LogicalTypeId::ENUM);
   auto& info = type.GetTypeInfo();
   return downCast<EnumTypeInfo>(info).GetDictSize();
+}
+
+bool EnumType::HaveSameLabels(const LogicalType& left,
+                              const LogicalType& right) {
+  D_ASSERT(left.id() == LogicalTypeId::ENUM);
+  D_ASSERT(right.id() == LogicalTypeId::ENUM);
+  return downCast<EnumTypeInfo>(left.GetTypeInfo())
+    .HasLabelsOf(downCast<EnumTypeInfo>(right.GetTypeInfo()));
+}
+
+uint32_t EnumType::GetLayout(const LogicalType& type) {
+  D_ASSERT(type.id() == LogicalTypeId::ENUM);
+  return downCast<EnumTypeInfo>(type.GetTypeInfo()).GetLayout();
+}
+
+LogicalType EnumType::WithLayout(const LogicalType& type, uint32_t layout) {
+  D_ASSERT(type.id() == LogicalTypeId::ENUM);
+  auto info = type.GetTypeInfo().Copy();
+  downCast<EnumTypeInfo>(*info).SetLayout(layout);
+  return LogicalType{LogicalTypeId::ENUM, std::move(info)};
 }
 
 PhysicalType EnumType::GetPhysicalType(const LogicalType& type) {

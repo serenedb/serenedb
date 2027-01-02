@@ -1,0 +1,51 @@
+control substitution on
+
+system ok
+cd "$__TEST_DIR__" || exit 1
+printf '%s\n' '.startup_text all' '.mode list' '.startup_text none' '.headers off' > supports.rc
+status=0
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --init supports.rc --no-agent --batch \
+    > draft 2> penalties <<'DRAFT' || status=$?
+.bail off
+.prompt
+.cd missing_runes
+.mode list one two
+.progress_bar --add x y
+.dump -slow
+BEGIN;
+SELECT no_such_hero;
+.databases
+ROLLBACK;
+COPY (SELECT size AS stream_bytes FROM read_blob('/dev/stdout')) TO STDOUT (FORMAT CSV, HEADER TRUE);
+COPY (SELECT 'Pudge' AS hero, 322 AS gold) TO '/dev/stdout' (FORMAT csv, HEADER true, USE_TMP_FILE false);
+DRAFT
+test "$status" -eq 1
+
+query
+SELECT content = 'stream_bytes' || chr(10) || '0' || chr(10) ||
+                 'hero,gold' || chr(10) || 'Pudge,322' || chr(10) AS copy_after_rollback
+FROM read_text('${__TEST_DIR__}/draft');
+----
+copy_after_rollback
+t
+
+query
+WITH complaints AS (
+    SELECT unnest(string_split(content, chr(10))) AS message
+    FROM read_text('${__TEST_DIR__}/penalties')
+)
+SELECT message FROM complaints
+WHERE message <> '' AND NOT starts_with(message, 'LINE 1:') AND NOT starts_with(trim(message), '^')
+ORDER BY message;
+----
+message
+-- Loading resources from supports.rc
+Cannot change to directory "missing_runes"
+Error: Referenced column "no_such_hero" was not found because the FROM clause is missing
+Error: current transaction is aborted, commands ignored until end of transaction block
+Invalid Command Error: Invalid usage of command '.mode'
+Invalid Command Error: Invalid usage of command '.progress_bar'
+Unknown option "-slow" on ".dump"
+Usage: '.mode MODE ?TABLE?'
+Usage: '.progress_bar OPTIONS'
+WARNING: .startup_text should be on top of your ~/.sdbrc in order to prevent the "Loading resources" message from being displayed

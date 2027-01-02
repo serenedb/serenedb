@@ -110,13 +110,9 @@ A string with any other character fails:
 
 `X'...'` writes a `BYTEA` value, so a bit string in hex is written as a string with `x`, such as `'x7'::BIT`.
 
-`BIT`, `BIT VARYING` and `BITSTRING` accept a length, such as `BIT(8)`, and ignore it. A value keeps its own length, shorter or longer than the one declared:
+`BIT`, `BIT VARYING`, `VARBIT` and `BITSTRING` accept a length, such as `BIT(8)`, and ignore it. A value keeps its own length, shorter or longer than the one declared:
 
 <SqlLogicTest id="reference/sql/types/binary/bits_length" />
-
-`VARBIT` takes no length:
-
-<SqlLogicTest id="reference/sql/types/binary/bits_length_error" />
 
 A bit string takes one byte for every eight bits, rounded up, plus a few bytes per value. `octet_length` counts the bytes of the bits:
 

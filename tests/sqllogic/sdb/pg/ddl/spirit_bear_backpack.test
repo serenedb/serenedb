@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+CREATE TABLE spirit_bears (
+    hero TEXT, backpack STRUCT(gold INT, dust INT),
+    net_worth INT GENERATED ALWAYS AS (backpack.gold + 80 * backpack.dust) STORED,
+    CONSTRAINT dust_limit CHECK (backpack.dust <= 3)
+);
+
+statement ok
+CREATE VIEW bear_inventory AS
+SELECT bear.hero AS owner_name, bear.backpack.gold AS coins, bear.net_worth AS total
+FROM (SELECT ROW(hero, backpack, net_worth)::spirit_bears AS bear FROM spirit_bears) AS summons;
+
+statement ok
+ALTER TABLE spirit_bears RENAME COLUMN backpack TO satchel;
+
+let replay
+SELECT pg_get_viewdef('bear_inventory'::regclass);
+
+statement ok
+CREATE VIEW inventory_replay AS ${replay}
+
+statement count 2
+INSERT INTO spirit_bears (hero, satchel)
+VALUES ('Lone Druid', {'gold': 162, 'dust': 2}), ('Rubick', NULL);
+
+query
+SELECT owner_name, coins, total FROM inventory_replay ORDER BY owner_name;
+----
+owner_name	coins	total
+Lone Druid	162	322
+Rubick	NULL	NULL

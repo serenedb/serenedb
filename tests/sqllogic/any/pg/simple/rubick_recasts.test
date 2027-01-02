@@ -1,0 +1,108 @@
+statement ok
+CREATE SCHEMA radiant;
+
+statement ok
+CREATE SCHEMA dire;
+
+statement ok
+CREATE FUNCTION radiant.steal(text) RETURNS text LANGUAGE sql
+AS $$ SELECT 'Radiant ' || $1 $$;
+
+statement ok
+CREATE FUNCTION dire.steal(text) RETURNS text LANGUAGE sql
+AS $$ SELECT 'Dire ' || $1 $$;
+
+statement ok
+SET search_path = radiant, dire;
+
+statement ok
+SET draft.captain = 'Rubick';
+
+statement ok
+PREPARE recast(text) AS
+SELECT current_setting('draft.captain') AS caster, steal($1) AS spell;
+
+query
+EXECUTE recast('Hook');
+----
+caster	spell
+Rubick	Radiant Hook
+
+statement ok
+CREATE FUNCTION radiant.steal() RETURNS text LANGUAGE sql
+AS $$ SELECT 'No spell' $$;
+
+statement ok
+CREATE FUNCTION radiant.steal(int) RETURNS text LANGUAGE sql
+AS $$ SELECT $1::text || ' mana' $$;
+
+query
+EXECUTE recast('Fissure');
+----
+caster	spell
+Rubick	Radiant Fissure
+
+statement ok
+BEGIN;
+
+statement ok
+SET LOCAL draft.captain = 'Morphling';
+
+query
+EXECUTE recast('Blink');
+----
+caster	spell
+Morphling	Radiant Blink
+
+statement ok
+ALTER FUNCTION radiant.steal(text) RENAME TO borrow;
+
+query
+EXECUTE recast('Toss');
+----
+caster	spell
+Morphling	Dire Toss
+
+query
+SELECT steal() AS empty_slot, steal(322) AS cost, borrow('Toss') AS borrowed;
+----
+empty_slot	cost	borrowed
+No spell	322 mana	Radiant Toss
+
+statement ok
+ROLLBACK;
+
+onlyif postgres
+query
+EXECUTE recast('Toss');
+----
+caster	spell
+Rubick	Dire Toss
+
+onlyif serenedb
+query
+EXECUTE recast('Toss');
+----
+caster	spell
+Rubick	Radiant Toss
+
+statement ok
+SET search_path = radiant;
+
+query
+EXECUTE recast('Toss');
+----
+caster	spell
+Rubick	Radiant Toss
+
+statement ok
+DEALLOCATE recast;
+
+statement ok
+RESET draft.captain;
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA radiant, dire CASCADE;

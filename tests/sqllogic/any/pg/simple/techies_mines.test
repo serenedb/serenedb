@@ -1,0 +1,17 @@
+statement ok
+CREATE TABLE techies_mines (field_no INTEGER, armed BIT(32));
+
+statement ok
+INSERT INTO techies_mines
+SELECT i, (i % 1024)::INTEGER::BIT(32) FROM generate_series(0, 32767) AS tiles(i);
+
+query
+SELECT armed::INTEGER AS mask, count(*) AS mines, min(field_no) AS first_field
+FROM techies_mines
+WHERE armed IN (3::BIT(32), 128::BIT(32), 1023::BIT(32))
+GROUP BY armed ORDER BY mask;
+----
+mask	mines	first_field
+3	32	3
+128	32	128
+1023	32	1023

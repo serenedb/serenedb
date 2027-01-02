@@ -1,0 +1,16 @@
+query
+WITH glimpse(hero, visible, sightings, ticks) AS (
+    VALUES ('Chen', 'TRu', B'10110', 2),
+           ('Pudge', 'ye', B'10011', -5),
+           ('Riki', 'Fal', B'01001', 0),
+           ('Zeus', 'fals', B'11111', 5)
+)
+SELECT hero, visible::boolean::int AS spotted, sightings >> ticks AS history,
+       bit_count(sightings >> ticks) AS sightings_left
+FROM glimpse ORDER BY hero;
+----
+hero	spotted	history	sightings_left
+Chen	1	00101	2
+Pudge	1	00000	0
+Riki	0	01001	2
+Zeus	0	00000	0

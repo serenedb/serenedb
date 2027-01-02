@@ -213,6 +213,7 @@ struct TableBinding final : public Binding {
   }
 
   BindResult Bind(ColumnRefExpression& colref, idx_t depth) final;
+  void SetExists(std::unique_ptr<Expression> condition);
   irs::pg::SqlErrorData ColumnNotFoundError(
     const Identifier& column_name) const final;
   const sdb::catalog::Relation* GetRelation() const final {
@@ -228,9 +229,11 @@ struct TableBinding final : public Binding {
   std::vector<column_t> row_id_columns;
 
  private:
+  BindResult BindColumn(ColumnRefExpression& colref, idx_t depth);
   idx_t FindBoundColumn(column_t column_index);
 
   irs::containers::FlatHashMap<column_t, idx_t> bound_positions;
+  std::unique_ptr<Expression> exists;
   const ColumnIndex* indexed_ids = nullptr;
   idx_t indexed_count = 0;
 };

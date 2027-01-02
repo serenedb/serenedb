@@ -1,0 +1,39 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
+AS stolen_${__DATABASE__} (TYPE postgres, remote true);
+
+statement ok
+CREATE TABLE spells(id INTEGER, caster TEXT, spell TEXT);
+
+statement ok
+CREATE INDEX theft ON spells USING inverted (caster) INCLUDE (spell);
+
+statement count 2
+INSERT INTO spells VALUES (1, 'Pudge', 'Hook'), (2, 'Lion', 'Hex');
+
+statement error
+CREATE TABLE stolen_${__DATABASE__}.public.spells_${__DATABASE__} (LIKE spells INCLUDING INDEXES);
+----
+db error: ERROR: LIKE ... INCLUDING INDEXES cannot copy indexes to "stolen_<slt:ignore>"
+
+
+statement ok
+CREATE TABLE stolen_${__DATABASE__}.public.spells_${__DATABASE__} (LIKE spells EXCLUDING INDEXES);
+
+statement count 1
+INSERT INTO stolen_${__DATABASE__}.public.spells_${__DATABASE__}
+SELECT id, 'Rubick', spell FROM spells WHERE caster = 'Pudge';
+
+query
+SELECT caster, spell FROM stolen_${__DATABASE__}.public.spells_${__DATABASE__} ORDER BY id;
+----
+caster	spell
+Rubick	Hook
+
+statement ok
+DROP TABLE stolen_${__DATABASE__}.public.spells_${__DATABASE__};
+
+statement ok
+DETACH stolen_${__DATABASE__};

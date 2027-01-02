@@ -133,6 +133,7 @@ class LogicalGet : public LogicalOperator {
   //! This is used when we are running e.g. a COUNT(*) and don't care about the
   //! contents of any columns in the table
   column_t GetAnyColumn() const;
+  FieldReads GetFieldReads(const ColumnIndex& column) const;
 
   const LogicalType& GetColumnType(const ColumnIndex& column_index) const;
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;

@@ -22,14 +22,26 @@
 
 namespace duckdb {
 
-static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
-                                       idx_t left_count, const Vector& right,
-                                       idx_t right_count, const bool active[],
-                                       bool row_is_false[],
+static void CompareRowEqualityInternal(RowPart part, const Vector& left,
+                                       idx_t left_row, idx_t left_count,
+                                       const Vector& right, idx_t right_count,
+                                       const bool active[], bool row_is_false[],
                                        bool row_is_unknown[]) {
   StackDepth::Check();
   const auto eligible = [active, row_is_false](idx_t i) {
     return !row_is_false[i] && (!active || active[i]);
+  };
+  const auto set_false = [row_is_false, row_is_unknown](idx_t i) {
+    row_is_false[i] = true;
+    row_is_unknown[i] = false;
+  };
+  const auto compare_nulls = [part, row_is_unknown, set_false](
+                               idx_t i, bool left_valid, bool right_valid) {
+    if (part != RowPart::Field) {
+      row_is_unknown[i] = true;
+    } else if (left_valid != right_valid) {
+      set_false(i);
+    }
   };
   if (left.GetType().id() != LogicalTypeId::TUPLE) {
     const auto compare = [&](bool valid, const auto& entries,
@@ -40,10 +52,9 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
         }
         const auto entry = entries[i];
         if (!valid || !entry.IsValid()) {
-          row_is_unknown[i] = true;
+          compare_nulls(i, valid, entry.IsValid());
         } else if (!matches(entry.GetValue())) {
-          row_is_false[i] = true;
-          row_is_unknown[i] = false;
+          set_false(i);
         }
       }
     };
@@ -61,7 +72,11 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
     ConstantVector::Reference(left_reference, count_t(right_count), left,
                               left_row, left_count);
     Vector comparison(LogicalType::BOOLEAN, right_count);
-    VectorOperations::Equals(left_reference, right, comparison);
+    if (part == RowPart::Field) {
+      VectorOperations::NotDistinctFrom(left_reference, right, comparison);
+    } else {
+      VectorOperations::Equals(left_reference, right, comparison);
+    }
     return compare(true, comparison.Values<bool>(),
                    [](bool match) { return match; });
   }
@@ -81,11 +96,12 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
       if (!eligible(i)) {
         continue;
       }
-      if (!valid ||
-          !right_format.validity.RowIsValid(right_format.sel->get_index(i))) {
-        row_is_unknown[i] = true;
-      } else {
+      const bool right_valid =
+        right_format.validity.RowIsValid(right_format.sel->get_index(i));
+      if (valid && right_valid) {
         child_active[i] = true;
+      } else {
+        compare_nulls(i, valid, right_valid);
       }
     }
     active = child_active;
@@ -95,19 +111,24 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
   auto& right_children = StructVector::GetEntries(right);
   D_ASSERT(left_children.size() == right_children.size());
   for (idx_t child_idx = 0; child_idx < left_children.size(); child_idx++) {
-    CompareRowEqualityInternal(left_children[child_idx], left_row, left_count,
-                               right_children[child_idx], right_count, active,
-                               row_is_false, row_is_unknown);
+    CompareRowEqualityInternal(
+      part == RowPart::Whole ? RowPart::Column : RowPart::Field,
+      left_children[child_idx], left_row, left_count, right_children[child_idx],
+      right_count, active, row_is_false, row_is_unknown);
   }
 }
 
-void MarkJoinRowComparison::CompareEquality(
-  const Vector& left, idx_t left_row, idx_t left_count, const Vector& right,
-  idx_t right_count, bool row_is_false[], bool row_is_unknown[]) {
+void MarkJoinRowComparison::CompareEquality(RowPart part, const Vector& left,
+                                            idx_t left_row, idx_t left_count,
+                                            const Vector& right,
+                                            idx_t right_count,
+                                            bool row_is_false[],
+                                            bool row_is_unknown[]) {
   D_ASSERT(left.GetType() == right.GetType());
   D_ASSERT(right_count <= STANDARD_VECTOR_SIZE);
-  CompareRowEqualityInternal(left, left_row, left_count, right, right_count,
-                             nullptr, row_is_false, row_is_unknown);
+  CompareRowEqualityInternal(part, left, left_row, left_count, right,
+                             right_count, nullptr, row_is_false,
+                             row_is_unknown);
   for (idx_t right_row = 0; right_row < right_count; right_row++) {
     D_ASSERT(!row_is_false[right_row] || !row_is_unknown[right_row]);
   }

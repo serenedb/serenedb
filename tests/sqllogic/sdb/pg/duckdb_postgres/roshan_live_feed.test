@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+CREATE TABLE roshan_live_feed (hero text, bounty int);
+
+statement ok
+SET VARIABLE stream_dsn = 'host=127.0.0.1 port=' || inet_server_port()
+    || ' user=' || current_user || ' password=postgres dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('stream_dsn') || ' keepalives=1 keepalives_idle=30 keepalives_interval=5 keepalives_count=3 tcp_user_timeout=60000 target_session_attrs=read-write'
+AS feed_${__DATABASE__} (TYPE postgres);
+
+statement ok
+INSERT INTO feed_${__DATABASE__}.public.roshan_live_feed
+VALUES ('Pudge', 322), ('Chinchopa', 500), ('Riki', NULL);
+
+statement ok
+DETACH feed_${__DATABASE__};
+
+statement ok
+ATTACH getvariable('stream_dsn') || ' keepalives=0 target_session_attrs=prefer-standby'
+AS replay_${__DATABASE__} (TYPE postgres, READ_ONLY);
+
+query
+SELECT hero, bounty FROM replay_${__DATABASE__}.public.roshan_live_feed ORDER BY hero;
+----
+hero	bounty
+Chinchopa	500
+Pudge	322
+Riki	NULL
+
+statement ok
+DETACH replay_${__DATABASE__};
+
+query
+SELECT count(*) AS heroes, sum(bounty) AS gold FROM roshan_live_feed;
+----
+heroes	gold
+3	822

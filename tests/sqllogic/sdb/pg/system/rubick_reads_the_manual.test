@@ -1,0 +1,40 @@
+query
+SELECT path, kind FROM sdb_docs.object('Limits')
+WHERE path = 'reference/limits.md';
+----
+path	kind
+reference/limits.md	NULL
+
+query
+SELECT o.path = d.path AS same_page, o.breadcrumb = d.breadcrumb AS same_chapter,
+       o.kind = 'statement' AS is_statement
+FROM sdb_docs.object('create table') o
+JOIN sdb_docs.docs d ON d.path = o.path
+WHERE d.path = 'reference/sql/statements/create-table.md#CREATE_TABLE';
+----
+same_page	same_chapter	is_statement
+t	t	t
+
+query
+SELECT count(*) AS found, bool_and(contains(lower(breadcrumb), 'sql')) AS relevant
+FROM sdb_docs.search('breadcrumb:SQL', 2);
+----
+found	relevant
+2	t
+
+query
+SELECT count(*) AS stolen FROM sdb_docs.search('spell:Chinchopa', 2);
+----
+stolen
+0
+
+query
+WITH chapters AS NOT MATERIALIZED (
+    SELECT path, title, breadcrumb FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/')
+)
+SELECT a.title = b.title AS same_title, a.breadcrumb = b.breadcrumb AS same_chapter
+FROM chapters a JOIN chapters b USING (path)
+WHERE a.path = 'reference/sql/statements/create-table.md#CREATE_TABLE';
+----
+same_title	same_chapter
+t	t

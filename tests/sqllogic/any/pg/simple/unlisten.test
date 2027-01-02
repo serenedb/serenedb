@@ -1,0 +1,28 @@
+# A session that listens to nothing can stop listening, as the pools of drivers do before they reuse a connection
+
+statement ok
+UNLISTEN *;
+
+
+statement ok
+UNLISTEN some_channel;
+
+
+statement ok
+UNLISTEN "Some Channel";
+
+
+statement error
+UNLISTEN;
+
+
+statement ok
+BEGIN READ ONLY;
+
+
+statement ok
+UNLISTEN *;
+
+
+statement ok
+COMMIT;

@@ -1,0 +1,18 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'"Dire draft"\nhero,kills,item|support|lane|team\nAxe,6,Blink|Dazzle|off|Dire\n'))
+TO '${__TEST_DIR__}/draft.csv' (FORMAT blob);
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/draft.csv', quote = '"', escape = '"');
+----
+<REGEX>:(?s)^(?:db error: ERROR|Invalid Input Error): Error when sniffing file ".*draft\.csv"\.\s+It was not possible to detect the CSV Header.*Number of expected columns: 4\. Actual number of columns 3\s+Detected row as Header:\s+hero, kills, item\|support\|lane\|team.*
+
+
+query
+SELECT hero, kills, typeof(kills) AS kills_type, "item|support|lane|team" AS loadout
+FROM read_csv('${__TEST_DIR__}/draft.csv', delim = ',');
+----
+hero	kills	kills_type	loadout
+Axe	6	BIGINT	Blink|Dazzle|off|Dire

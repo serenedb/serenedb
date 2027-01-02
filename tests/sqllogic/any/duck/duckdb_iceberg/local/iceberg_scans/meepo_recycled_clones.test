@@ -1,0 +1,71 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT hero, clone::BIGINT AS _row_id
+    FROM (VALUES ('Meepo', 322), ('Meepo prime', 11), ('Illusion', 64)) AS clones(hero, clone)
+) TO '${__TEST_DIR__}/clones.parquet' (FORMAT parquet, FIELD_IDS {hero: 1, _row_id: 2147483540});
+
+statement ok
+COPY (
+    SELECT 0 AS status, 321::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number,
+           1::BIGINT AS file_sequence_number,
+           {content: 0, file_path: filename, file_format: 'PARQUET', partition: {__duckdb_empty_struct_marker: NULL},
+            record_count: 3::BIGINT, file_size_in_bytes: size::BIGINT} AS data_file
+    FROM read_blob('${__TEST_DIR__}/clones.parquet')
+) TO '${__TEST_DIR__}/clones.avro' (FORMAT avro,
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '3', 'content': 'data'},
+    FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+               data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                           partition: {__duckdb_field_id: 102}, record_count: 103, file_size_in_bytes: 104}});
+
+statement ok
+COPY (
+    SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0 AS partition_spec_id,
+           0 AS content, 2::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number,
+           322::BIGINT AS added_snapshot_id, NULL::BIGINT AS first_row_id
+    FROM read_blob('${__TEST_DIR__}/clones.avro')
+) TO '${__TEST_DIR__}/squad.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503, first_row_id: 520});
+
+statement ok
+COPY (SELECT encode('{
+    "format-version":3, "table-uuid":"00000000-0000-0000-0000-000000000322",
+    "location":"${__TEST_DIR__}", "last-updated-ms":2, "last-column-id":1,
+    "last-sequence-number":2, "current-schema-id":0, "next-row-id":323,
+    "schemas":[{"schema-id":0, "type":"struct", "fields":[{"id":1, "name":"hero", "type":"string", "required":false}]}],
+    "partition-specs":[{"spec-id":0, "fields":[]}], "default-spec-id":0, "last-partition-id":999,
+    "sort-orders":[{"order-id":0, "fields":[]}], "default-sort-order-id":0,
+    "current-snapshot-id":322, "snapshots":[{"snapshot-id":322, "timestamp-ms":2, "sequence-number":2,
+        "schema-id":0, "summary":{"operation":"replace"}, "first-row-id":323, "added-rows":0,
+        "manifest-list":"${__TEST_DIR__}/squad.avro"}]
+}')) TO '${__TEST_DIR__}/squad.metadata.json' (FORMAT blob);
+
+query
+SELECT hero, _row_id FROM read_parquet('${__TEST_DIR__}/clones.parquet') ORDER BY hero;
+----
+hero	_row_id
+Illusion	64
+Meepo	322
+Meepo prime	11
+
+onlyif serenedb
+query
+SELECT hero, _row_id, _last_updated_sequence_number
+FROM iceberg_scan('${__TEST_DIR__}/squad.metadata.json') ORDER BY hero;
+----
+hero	_row_id	_last_updated_sequence_number
+Illusion	64	1
+Meepo	322	1
+Meepo prime	11	1
+
+onlyif duckdb
+query
+SELECT hero, _row_id, _last_updated_sequence_number
+FROM iceberg_scan('${__TEST_DIR__}/squad.metadata.json') ORDER BY hero;
+----
+hero	_row_id	_last_updated_sequence_number
+Illusion	NULL	NULL
+Meepo	NULL	NULL
+Meepo prime	NULL	NULL

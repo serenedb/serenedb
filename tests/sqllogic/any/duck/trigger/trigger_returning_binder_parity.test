@@ -21,7 +21,7 @@ INSERT INTO returning_agg_target VALUES (1), (2) RETURNING sum(a);
 <REGEX>:.*[Aa]ggregate.*
 
 
-# Subqueries are rejected by ReturningBinder.
+# Subqueries work in RETURNING, except on DuckDB.
 statement ok
 CREATE TABLE returning_subquery_target (a INTEGER);
 
@@ -34,12 +34,21 @@ AFTER INSERT ON returning_subquery_target
 FOR EACH STATEMENT
     INSERT INTO returning_subquery_log VALUES (1);
 
+onlyif duckdb
 statement error
 INSERT INTO returning_subquery_target VALUES (1), (2)
 RETURNING a IN (SELECT a FROM returning_subquery_target);
 ----
 <REGEX>:.*SUBQUERY is not supported.*
 
+
+skipif duckdb
+query
+INSERT INTO returning_subquery_target VALUES (1), (2)
+RETURNING a IN (SELECT a FROM returning_subquery_target);
+----
+f
+f
 
 # Window expressions must not become legal only because a trigger is present.
 statement ok

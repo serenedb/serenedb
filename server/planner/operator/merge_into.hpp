@@ -58,6 +58,7 @@ class LogicalMergeInto final : public LogicalWrite {
 
   std::vector<ColumnBinding> GetColumnBindings() final;
 
+  idx_t passed_start = 0;
   idx_t row_id_start = 0;
   optional_idx source_marker;
   std::vector<idx_t> delete_return_columns;

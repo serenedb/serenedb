@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA dire;
+
+statement ok
+CREATE TABLE clones AS SELECT 'Meepo'::text AS hero;
+
+statement ok
+CREATE TABLE dire.clones AS SELECT 'Morphling'::text AS rival;
+
+statement ok
+CREATE VIEW divided_we_stand AS
+SELECT * FROM public.clones CROSS JOIN dire.clones
+CROSS JOIN (SELECT 'top' AS lane) AS clones_1
+CROSS JOIN (SELECT 'Blink Dagger' AS item) AS clones_1_1;
+
+statement ok
+ALTER TABLE dire.clones ADD COLUMN hero text DEFAULT 'Rubick';
+
+let replay
+SELECT pg_get_viewdef('divided_we_stand'::regclass);
+
+statement ok
+CREATE VIEW poof AS ${replay}
+
+query
+SELECT * FROM poof;
+----
+hero	rival	lane	item
+Meepo	Morphling	top	Blink Dagger
+
+statement ok
+DROP VIEW poof, divided_we_stand;
+
+statement ok
+DROP TABLE clones, dire.clones;
+
+statement ok
+DROP SCHEMA dire;

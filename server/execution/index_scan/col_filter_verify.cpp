@@ -121,8 +121,8 @@ void ClassifySegmentColFilters(
       .null_check = cf.null_check,
       .row_gather = cf.row_gather,
       .not_null = cf.not_null.get(),
-      .extract_path = cf.extract_path,
-      .extract_type = &cf.type,
+      .extract_path = cf.extract_path.Empty() ? nullptr : &cf.extract_path,
+      .type = &cf.type,
       .row_fields = cf.row_fields,
       .row_types = cf.row_types,
       .row_leaves = cf.row_leaves,
@@ -143,14 +143,19 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* reader =
-      column && !cf.extract_path.empty()
-        ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
+      column && spec.extract_path
+        ? irs::DirectExtractLeaf(*column, *spec.extract_path, cf.type)
         : column;
+    std::unique_ptr<duckdb::BaseStatistics> field_stats;
     if (column && !reader) {
-      out.active.push_back(spec);
-      continue;
+      field_stats = irs::FieldStatistics(column->MergedStatistics(),
+                                         *spec.extract_path, cf.type);
+      if (!field_stats) {
+        out.active.push_back(spec);
+        continue;
+      }
     }
-    if (!reader) {
+    if (!column) {
       switch (states.OnNull(*g.client_context, *spec.filter, cf.type)) {
         case irs::NullVerdict::Passes:
           break;
@@ -166,7 +171,7 @@ void ClassifySegmentColFilters(
       }
       continue;
     }
-    const auto& stats = reader->MergedStatistics();
+    const auto& stats = reader ? reader->MergedStatistics() : *field_stats;
     const auto& filter =
       irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter);
     auto& state = states.State(*g.client_context, filter);
@@ -191,7 +196,7 @@ void ClassifySegmentColFilters(
         out.active.push_back(spec);
         break;
       case duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE:
-        spec.stats = &stats;
+        spec.stats = reader ? &stats : nullptr;
         out.active.push_back(spec);
         break;
     }

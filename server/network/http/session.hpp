@@ -155,7 +155,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       }
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
       auto login = RequireLogin();
-      login.login.process = ProcessOf(_cancel_key);
+      login.login.process = ProcessOf(_cancel_pid);
       _conn.emplace(SessionIdentity{.login = login.login,
                                     .system_user = _identity.system_user,
                                     .claims = _identity.claims,

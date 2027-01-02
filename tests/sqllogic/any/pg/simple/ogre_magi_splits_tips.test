@@ -1,0 +1,36 @@
+statement ok
+PREPARE tip_precision AS SELECT min_scale($1) AS digits;
+
+query
+EXECUTE tip_precision(32.20);
+----
+digits
+1
+
+query
+EXECUTE tip_precision(0.06250);
+----
+digits
+4
+
+statement ok
+DEALLOCATE tip_precision;
+
+query
+WITH tips(hero, gold, players) AS (
+    VALUES ('Alchemist', 322::bigint, 5::bigint),
+           ('Ogre Magi', -25, 2),
+           ('Riki', 10, NULL)
+)
+SELECT hero, div(gold, players) AS share, div(gold, NULL::bigint) AS missing_team
+FROM tips ORDER BY hero;
+----
+hero	share	missing_team
+Alchemist	64	NULL
+Ogre Magi	-12	NULL
+Riki	NULL	NULL
+
+statement error
+SELECT acosd(1.001::double precision);
+----
+db error: ERROR: input is out of range

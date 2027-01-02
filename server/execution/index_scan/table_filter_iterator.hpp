@@ -107,8 +107,10 @@ struct ColFilterSpec {
   // IS NOT NULL replacement used when the segment's statistics classify the
   // filter TRUE_OR_NULL; owned by the scan state.
   const duckdb::TableFilter* not_null = nullptr;
-  std::span<const std::string_view> extract_path;
-  const duckdb::LogicalType* extract_type = nullptr;
+  const irs::ExtractPath* extract_path = nullptr;
+  // The type the filter reads the column with, or the field at the path. The
+  // type in a segment can hold names of an enum that have changed since.
+  const duckdb::LogicalType* type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
@@ -215,18 +217,21 @@ class ColFilterChain {
     duckdb::FilterExecutor* point_filter = nullptr;
     uint32_t point_heap_fetches = 0;
     bool point_heap = false;
-    std::span<const std::string_view> extract_path;
-    const duckdb::LogicalType* extract_type = nullptr;
+    const irs::ExtractPath* extract_path = nullptr;
+    const duckdb::LogicalType* type = nullptr;
     std::unique_ptr<irs::ExtractBinding> extract;
+    std::unique_ptr<duckdb::BaseStatistics> field_stats;
     duckdb::SelectionVector gathered;
     duckdb::idx_t gathered_count = 0;
   };
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
+  irs::SharedColumns& Shared() noexcept { return _shared; }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
+    _shared.Clear();
   }
   // The column whose blocks bound a window; null when only row-gather
   // columns are bound, which hold no rows past their last value.
@@ -243,6 +248,7 @@ class ColFilterChain {
             duckdb::ClientContext& context, ColFilterStateCache& states);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output);
+  bool AttachField(const ColumnstoreProjection& projection);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();
@@ -370,6 +376,8 @@ class ColFilterChain {
   bool AdmitRows(uint64_t row);
   detail::PointRead ClassifyPointReads() const noexcept;
 
+  const ExtractPath _whole;
+  SharedColumns _shared;
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;

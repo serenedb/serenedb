@@ -130,52 +130,35 @@ catalog::Options ParseUri(std::string_view uri) {
     options.insert_or_assign(
       name, duckdb::Value{duckdb::StringUtil::URLDecode(value)});
   };
-  const auto scheme_end = uri.find("://");
-  const auto scheme = absl::AsciiStrToLower(uri.substr(0, scheme_end));
+  const auto parts = irs::url::Split(uri);
   options.insert_or_assign(
-    "secure",
-    duckdb::Value::BOOLEAN(scheme == "clickhouses" || scheme == "https"));
-  auto place = uri.substr(scheme_end + 3);
-  std::string_view tail;
-  if (const auto end = place.find_first_of("/?");
-      end != std::string_view::npos) {
-    tail = place.substr(end);
-    place = place.substr(0, end);
-  }
-  if (const auto at = place.rfind('@'); at != std::string_view::npos) {
-    const auto login = place.substr(0, at);
-    place.remove_prefix(at + 1);
-    const auto colon = login.find(':');
-    set("user", login.substr(0, colon));
+    "secure", duckdb::Value::BOOLEAN(
+                absl::EqualsIgnoreCase(parts.scheme, "clickhouses") ||
+                absl::EqualsIgnoreCase(parts.scheme, "https")));
+  if (parts.user_info) {
+    const auto colon = parts.user_info->find(':');
+    set("user", parts.user_info->substr(0, colon));
     if (colon != std::string_view::npos) {
-      set("password", login.substr(colon + 1));
+      set("password", parts.user_info->substr(colon + 1));
     }
   }
-  if (const auto close = place.find(']');
-      place.starts_with('[') && close != std::string_view::npos) {
-    set("host", place.substr(1, close - 1));
-    place.remove_prefix(close + 1);
-    if (place.starts_with(':')) {
-      set("port", place.substr(1));
-    }
-  } else if (absl::c_count(place, ':') == 1) {
-    const auto colon = place.find(':');
-    set("host", place.substr(0, colon));
-    set("port", place.substr(colon + 1));
+  const auto host = irs::url::SplitHost(parts.authority);
+  if (!host || host->IsBareIpv6()) {
+    set("host", parts.authority);
   } else {
-    set("host", place);
+    set("host", host->name);
+    if (host->port) {
+      set("port", *host->port);
+    }
   }
-  const auto query = tail.find('?');
-  if (const auto path = tail.substr(0, query); path.size() > 1) {
+  if (const auto path = parts.Path(); path.size() > 1) {
     set("database", path.substr(1));
   }
-  if (query != std::string_view::npos) {
-    irs::url::ForEachParameter(
-      tail.substr(query + 1),
-      [&](std::string_view name, std::optional<std::string_view> value) {
-        set(name, value.value_or(""));
-      });
-  }
+  irs::url::ForEachParameter(
+    parts.Query(),
+    [&](std::string_view name, std::optional<std::string_view> value) {
+      set(name, value.value_or(""));
+    });
   return options;
 }
 

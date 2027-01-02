@@ -357,6 +357,20 @@ db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 ex
 
 
 query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT DISTINCT v FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet';
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
 SELECT v, count(*) FILTER (WHERE n > 5), max(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
 ----
 db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 4. This likely means that the statistics in your data source are corrupt.

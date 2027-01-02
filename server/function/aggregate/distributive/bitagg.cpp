@@ -13,6 +13,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/string/fixed_string.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -47,7 +49,27 @@ struct BitXorOperation : public ReduceAggregate<BitXor> {
   }
 };
 
-struct BitStringBitwiseOperation {
+struct BitStringState {
+  using STATE_TYPE = ReduceState<string_t>::STATE_TYPE;
+
+  string_t value;
+  bool is_set;
+  ArenaString buffer;
+};
+
+template<typename OPERATION, irs::utils::detail::FixedString VERB>
+struct BitStringOperation {
+  template<typename STATE>
+  static void Add(STATE& state, const string_t& bits,
+                  ArenaAllocator& allocator) {
+    if (!state.is_set) {
+      state.value = state.buffer.Keep(allocator, bits);
+      state.is_set = true;
+    } else {
+      Bit::Bitwise<OPERATION, VERB>(bits, state.value, state.value);
+    }
+  }
+
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
@@ -57,43 +79,20 @@ struct BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
-    if (!state.is_set) {
-      OP::template Assign<INPUT_TYPE>(state, input, unary_input.input);
-      state.is_set = true;
-    } else {
-      OP::template Execute<INPUT_TYPE>(state, input);
-    }
+    Add(state, input, unary_input.input.allocator);
   }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
     if (!source.is_set) {
-      // source is NULL, nothing to do.
       return;
     }
-    if (!target.is_set) {
-      // target is NULL, use source value directly.
-      OP::template Assign<string_t>(target, source.value, aggr_input_data);
-      target.is_set = true;
-    } else {
-      OP::template Execute<string_t>(target, source.value);
+    auto& allocator = aggr_input_data.allocator;
+    if (!target.buffer.Holds(target.value)) {
+      target.value = target.buffer.Keep(allocator, target.value);
     }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void Assign(STATE& state, INPUT_TYPE input,
-                     AggregateInputData& aggr_input_data) {
-    D_ASSERT(state.is_set == false);
-    if (input.IsInlined()) {
-      state.value = input;
-    } else {  // non-inlined string, need to allocate space for it
-      auto len = input.GetSize();
-      auto ptr = aggr_input_data.allocator.Allocate(len);
-      memcpy(ptr, input.GetData(), len);
-      state.value =
-        string_t(char_ptr_cast(ptr), UnsafeNumericCast<uint32_t>(len));
-    }
+    Add(target, source.value, allocator);
   }
 
   template<typename T, typename STATE>
@@ -109,26 +108,11 @@ struct BitStringBitwiseOperation {
   static bool IgnoreNull() { return true; }
 };
 
-struct BitStringAndOperation : public BitStringBitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::Bitwise<std::bit_and<>, "AND">(input, state.value, state.value);
-  }
-};
+using BitStringAndOperation = BitStringOperation<std::bit_and<>, "AND">;
+using BitStringOrOperation = BitStringOperation<std::bit_or<>, "OR">;
 
-struct BitStringOrOperation : public BitStringBitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::Bitwise<std::bit_or<>, "OR">(input, state.value, state.value);
-  }
-};
-
-struct BitStringXorOperation : public BitStringBitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::Bitwise<std::bit_xor<>, "XOR">(input, state.value, state.value);
-  }
-
+struct BitStringXorOperation
+  : public BitStringOperation<std::bit_xor<>, "XOR"> {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
@@ -149,10 +133,9 @@ AggregateFunctionSet BitAggregates() {
           type, type, "arg");
       }));
   }
-  result.AddFunction(
-    AggregateFunction::UnaryAggregate<ReduceState<string_t>, string_t, string_t,
-                                      STRING_OP>(LogicalType::BIT,
-                                                 LogicalType::BIT, "arg"));
+  result.AddFunction(AggregateFunction::UnaryAggregate<BitStringState, string_t,
+                                                       string_t, STRING_OP>(
+    LogicalType::BIT, LogicalType::BIT, "arg"));
   return result;
 }
 

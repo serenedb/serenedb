@@ -1,0 +1,34 @@
+statement ok
+CREATE TABLE decay(hero VARCHAR, lane VARCHAR, steals INTEGER);
+
+statement count 3
+INSERT INTO decay VALUES ('Undying', 'off', 4), ('Undying', 'off', 8), ('Rubick', 'mid', 4);
+
+statement error PIVOT expression cannot contain qualified columns
+PIVOT decay AS "0_macro_parameters_by_lane" ON lane IN ('off', 'mid')
+USING sum("0_macro_parameters_by_lane".steals);
+
+statement error PIVOT expression cannot contain qualified columns
+CREATE MACRO tombstone(bonus) AS TABLE (
+    PIVOT decay AS "0_macro_parameters_by_lane" ON lane IN ('off', 'mid')
+    USING sum("0_macro_parameters_by_lane".steals + bonus)
+);
+
+statement ok
+CREATE MACRO tombstone(bonus) AS TABLE (
+    PIVOT decay AS "0_macro_parameters_by_lane" ON lane IN ('off', 'mid')
+    USING sum(steals + bonus)
+);
+
+query
+SELECT * FROM tombstone(1) ORDER BY hero;
+----
+hero	off	mid
+Rubick	NULL	5
+Undying	14	NULL
+
+statement ok
+DROP MACRO TABLE tombstone;
+
+statement ok
+DROP TABLE decay;

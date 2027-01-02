@@ -1,0 +1,29 @@
+statement ok
+CREATE FUNCTION jinada(INOUT purse int, OUT stolen int, IN bonus int DEFAULT 30)
+LANGUAGE SQL IMMUTABLE AS 'SELECT purse + bonus, bonus';
+
+query
+SELECT pronargs, pronargdefaults, proargmodes, proargnames, prorettype::regtype AS result
+FROM pg_proc WHERE oid = 'jinada(int,int)'::regprocedure;
+----
+pronargs	pronargdefaults	proargmodes	proargnames	result
+2	1	{b,o,i}	{purse,stolen,bonus}	record
+
+query
+SELECT slot, pg_get_function_arg_default(oid, slot) AS initial
+FROM pg_proc CROSS JOIN generate_series(0, 4) AS slots(slot)
+WHERE oid = 'jinada(int,int)'::regprocedure
+ORDER BY slot;
+----
+slot	initial
+0	NULL
+1	NULL
+2	NULL
+3	30
+4	NULL
+
+query
+SELECT * FROM jinada(292);
+----
+purse	stolen
+322	30

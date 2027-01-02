@@ -4,28 +4,28 @@ show-column-names false
 
 # Convert from fast sampling to weighted reservoir sampling and return multiple chunks.
 query
-SELECT count(*), count(DISTINCT i)
+SELECT count(*), count(DISTINCT -i)
 FROM range(200000) t(i) USING SAMPLE 5000 ROWS (reservoir, 42);
 ----
 5000	5000
 
 # Skip input chunks that do not replace the single sampled row.
 query
-SELECT count(*), count(DISTINCT i)
+SELECT count(*), count(DISTINCT -i)
 FROM range(10000) t(i) USING SAMPLE 1 ROWS (reservoir, 42);
 ----
 1	1
 
 # Finalize a percentage sample before reaching the 100000-row reservoir threshold.
 query
-SELECT count(*), count(DISTINCT i)
+SELECT count(*), count(DISTINCT -i)
 FROM range(1000) t(i) USING SAMPLE 10 PERCENT (reservoir, 42);
 ----
 100	100
 
 # Roll a percentage sample over into multiple fixed-size reservoirs.
 query
-SELECT count(*), count(DISTINCT i)
+SELECT count(*), count(DISTINCT -i)
 FROM range(200000) t(i) USING SAMPLE 1 PERCENT (reservoir, 42);
 ----
 2000	2000
@@ -38,7 +38,7 @@ FROM range(150000) t(i) USING SAMPLE 100 PERCENT (reservoir, 42);
 150000
 
 query
-SELECT count(*), count(DISTINCT i), count(*) FILTER (WHERE s = 'row number ' || i)
+SELECT count(*), count(DISTINCT -i), count(*) FILTER (WHERE s = 'row number ' || i)
 FROM (SELECT i, 'row number ' || i AS s FROM range(1000000) t(i)) q
 USING SAMPLE 200000 ROWS (reservoir, 42);
 ----

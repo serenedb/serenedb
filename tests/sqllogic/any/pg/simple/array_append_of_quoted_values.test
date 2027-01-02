@@ -1,0 +1,78 @@
+# array_append and array_prepend read a quoted element as the array's type, and a quoted array as an array of the element's type
+
+query
+SELECT array_append(ARRAY[1, 2], '7') AS numbers, array_prepend('7', ARRAY[1, 2]) AS at_first, array_append(ARRAY[1.5, 2.5], '3.5') AS numerics;
+----
+numbers	at_first	numerics
+{1,2,7}	{7,1,2}	{1.5,2.5,3.5}
+
+
+query
+SELECT array_append('{1,2}', 7) AS numbers, array_prepend(7, '{1,2}') AS at_first, array_append('{1,2}', '7') AS texts;
+----
+numbers	at_first	texts
+{1,2,7}	{7,1,2}	{1,2,7}
+
+
+query
+SELECT array_append(ARRAY[DATE '2024-01-31'], '2024-02-29') AS dates, array_append(ARRAY[true], 'f') AS booleans, array_append(ARRAY[INTERVAL '1 day'], '2 hours') AS intervals;
+----
+dates	booleans	intervals
+{2024-01-31,2024-02-29}	{t,f}	{"1 day",02:00:00}
+
+
+query
+SELECT array_append(ARRAY['a', 'b'], 'c') AS texts, array_append(ARRAY['a'::varchar], 'b'::text) AS mixed, array_append('{}'::text[], '{x}') AS braces;
+----
+texts	mixed	braces
+{a,b,c}	{a,b}	{"{x}"}
+
+
+query
+SELECT array_append(ARRAY[1, 2], NULL) AS with_null, array_append(NULL::int[], 1) AS only_it, array_append(NULL::int[], NULL) AS null_alone, array_prepend(NULL, ARRAY['a']) AS null_first;
+----
+with_null	only_it	null_alone	null_first
+{1,2,NULL}	{1}	{NULL}	{NULL,a}
+
+
+query
+SELECT pg_typeof(array_append(ARRAY[1, 2], 2.5)) AS numeric_array, pg_typeof(array_append(ARRAY[1, 2]::smallint[], 5)) AS integer_array, pg_typeof(array_append(ARRAY[1, 2], 5000000000)) AS bigint_array;
+----
+numeric_array	integer_array	bigint_array
+numeric[]	integer[]	bigint[]
+
+
+statement ok
+CREATE TABLE aqv (id INT, n INT[], t TEXT[], d DATE[]);
+
+
+statement ok
+INSERT INTO aqv SELECT i, ARRAY[i, i + 1], ARRAY['t' || i], ARRAY[DATE '2024-01-01' + i] FROM generate_series(1, 4) AS i;
+
+
+statement ok
+INSERT INTO aqv VALUES (5, NULL, NULL, NULL);
+
+
+query
+WITH changed AS (UPDATE aqv SET n = array_append(n, '100'), t = array_prepend('first', t), d = array_append(d, '2025-05-05') WHERE id > 2 RETURNING *) SELECT * FROM changed ORDER BY id;
+----
+id	n	t	d
+3	{3,4,100}	{first,t3}	{2024-01-04,2025-05-05}
+4	{4,5,100}	{first,t4}	{2024-01-05,2025-05-05}
+5	{100}	{first}	{2025-05-05}
+
+
+query
+SELECT id, array_append(n, id), array_prepend(id, n), array_append(t, id::text), array_append(array_append(n, '0'), id) FROM aqv ORDER BY id;
+----
+id	array_append	array_prepend	array_append	array_append
+1	{1,2,1}	{1,1,2}	{t1,1}	{1,2,0,1}
+2	{2,3,2}	{2,2,3}	{t2,2}	{2,3,0,2}
+3	{3,4,100,3}	{3,3,4,100}	{first,t3,3}	{3,4,100,0,3}
+4	{4,5,100,4}	{4,4,5,100}	{first,t4,4}	{4,5,100,0,4}
+5	{100,5}	{5,100}	{first,5}	{100,0,5}
+
+
+statement ok
+DROP TABLE aqv;

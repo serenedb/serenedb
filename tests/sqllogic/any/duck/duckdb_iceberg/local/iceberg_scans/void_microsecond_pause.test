@@ -1,0 +1,73 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT 'Faceless Void' AS hero, TIME '22:31:08' AS horn, TIMESTAMP '2017-11-16 22:31:08' AS cast_at,
+           TIMESTAMP_NS '2017-11-16 22:31:08.000001001' AS freeze_at,
+           TIMESTAMPTZ_NS '2017-11-16 14:31:08.000001001-08:00' AS server_tick,
+           'f79c3e09-677c-4bbd-a479-3f349cb785e7'::UUID AS replay
+) TO '${__TEST_DIR__}/timeline' (FORMAT iceberg, "format-version" 3);
+
+statement ok
+SET VARIABLE timeline = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/timeline/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE pause = getvariable('timeline') -> 'snapshots' -> 0;
+
+statement ok
+COPY (
+    SELECT 1 AS status, (getvariable('pause') ->> 'snapshot-id')::BIGINT AS snapshot_id,
+           1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+           {content: 0, file_path: filename, file_format: 'PARQUET',
+            partition: {start_bucket: 19, cast_bucket: 7, freeze_bucket: 22, tick_bucket: 22, replay_bucket: 12},
+            record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT} AS data_file
+    FROM read_blob('${__TEST_DIR__}/timeline/data/*.parquet')
+) TO '${__TEST_DIR__}/freeze.avro' (FORMAT avro,
+    METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '3', 'content': 'data'},
+    FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+               data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                           partition: {__duckdb_field_id: 102, start_bucket: 1000, cast_bucket: 1001,
+                                       freeze_bucket: 1002, tick_bucket: 1003, replay_bucket: 1004},
+                           record_count: 103, file_size_in_bytes: 104}});
+
+statement ok
+COPY (
+    SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0 AS partition_spec_id,
+           0 AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number,
+           (getvariable('pause') ->> 'snapshot-id')::BIGINT AS added_snapshot_id, 0::BIGINT AS first_row_id
+    FROM read_blob('${__TEST_DIR__}/freeze.avro')
+) TO '${__TEST_DIR__}/pit.avro' (FORMAT avro,
+    FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517,
+               sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503, first_row_id: 520});
+
+statement ok
+COPY (
+    SELECT encode(json_merge_patch(getvariable('timeline'), to_json({
+        'last-partition-id': 1004,
+        'partition-specs': [{'spec-id': 0, 'fields': [
+            {'source-id': 2, 'field-id': 1000, 'name': 'start_bucket', 'transform': 'bucket[32]'},
+            {'source-id': 3, 'field-id': 1001, 'name': 'cast_bucket', 'transform': 'bucket[32]'},
+            {'source-id': 4, 'field-id': 1002, 'name': 'freeze_bucket', 'transform': 'bucket[32]'},
+            {'source-id': 5, 'field-id': 1003, 'name': 'tick_bucket', 'transform': 'bucket[32]'},
+            {'source-id': 6, 'field-id': 1004, 'name': 'replay_bucket', 'transform': 'bucket[32]'}
+        ]}],
+        'snapshots': [json_merge_patch(getvariable('pause'), '{"manifest-list":"${__TEST_DIR__}/pit.avro"}')]
+    }))::VARCHAR)
+) TO '${__TEST_DIR__}/chronosphere.metadata.json' (FORMAT blob);
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/chronosphere.metadata.json')
+WHERE horn = TIME '22:31:08' AND cast_at = TIMESTAMP '2017-11-16 22:31:08'
+  AND freeze_at = TIMESTAMP_NS '2017-11-16 22:31:08.000001001'
+  AND server_tick = TIMESTAMPTZ_NS '2017-11-16 22:31:08.000001001+00'
+  AND replay = 'f79c3e09-677c-4bbd-a479-3f349cb785e7'::UUID;
+----
+hero
+Faceless Void
+
+query
+SELECT count(*) AS near_misses FROM iceberg_scan('${__TEST_DIR__}/chronosphere.metadata.json')
+WHERE freeze_at = TIMESTAMP_NS '2017-11-16 22:31:08.000001002';
+----
+near_misses
+0

@@ -1,0 +1,17 @@
+statement ok
+CREATE TABLE multicast (hero text);
+
+statement count 1
+INSERT INTO multicast VALUES ('Ogre Magi');
+
+statement error (is not a constant|type modifiers must be simple constants or identifiers)
+ALTER TABLE multicast ADD COLUMN mask bit(2 + random()::int);
+
+statement ok
+ALTER TABLE multicast ADD COLUMN mask bit(3) DEFAULT B'101';
+
+query
+SELECT hero, mask FROM multicast;
+----
+hero	mask
+Ogre Magi	101

@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+CREATE TABLE offlane (hero text, rank int);
+
+statement count 3
+INSERT INTO offlane VALUES ('Axe', 322), ('Tidehunter', 1), ('Mars', 12);
+
+statement ok
+CREATE VIEW anchor (rank) AS SELECT hero FROM (SELECT hero, rank FROM offlane) ORDER BY rank LIMIT 1;
+
+let replay
+SELECT pg_get_viewdef('anchor'::regclass);
+
+statement ok
+CREATE VIEW anchor_smash AS ${replay}
+
+query
+SELECT rank FROM anchor_smash;
+----
+rank
+Tidehunter
+
+statement ok
+DROP VIEW anchor_smash, anchor;
+
+statement ok
+DROP TABLE offlane;

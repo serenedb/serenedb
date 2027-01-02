@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE kill_log(team text, hero text, kills integer);
+
+statement ok
+INSERT INTO kill_log VALUES ('Dire', 'Axe', 2), ('Dire', 'Zeus', 5), ('Radiant', 'Lina', 3);
+
+statement ok
+CREATE FUNCTION scoreboard() RETURNS SETOF kill_log LANGUAGE sql AS 'SELECT * FROM kill_log';
+
+statement ok
+CREATE VIEW streaks AS
+SELECT team, string_agg(hero, ', ' ORDER BY kills DESC, hero) AS leaders
+FROM scoreboard() GROUP BY team;
+
+statement ok
+ALTER TABLE kill_log RENAME COLUMN kills TO takedowns;
+
+statement ok
+ALTER FUNCTION scoreboard() RENAME TO final_score;
+
+query
+SELECT team, leaders, strpos(pg_get_viewdef('streaks'::regclass), 'final_score') > 0 AS renamed
+FROM streaks ORDER BY team;
+----
+team	leaders	renamed
+Dire	Zeus, Axe	t
+Radiant	Lina	t
+
+statement ok
+DROP VIEW streaks;
+
+statement ok
+DROP FUNCTION final_score();
+
+statement ok
+DROP TABLE kill_log;

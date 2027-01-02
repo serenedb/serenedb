@@ -1,0 +1,64 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ward_sight AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE smoke (id INTEGER PRIMARY KEY, body VARCHAR) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+statement ok
+INSERT INTO smoke SELECT i, CASE
+    WHEN i IN (64, 128, 192) THEN 'hook ward pudge'
+    WHEN i % 64 = 0 THEN 'hook ward riki'
+    WHEN i % 2 = 0 THEN 'hook riki'
+    ELSE 'chinchopa' END
+FROM generate_series(1, 4096) AS players(i);
+
+statement ok
+CREATE INDEX wards ON smoke USING inverted(id, body ward_sight);
+
+statement ok
+VACUUM (FLUSH_TABLE) smoke;
+
+statement ok
+SET GLOBAL sdb_faults = 'irs::PruningIterator';
+
+statement error
+SELECT id FROM wards
+WHERE body @@ ts_phrase('hook') AND NOT (body @@ ts_phrase('riki'))
+ORDER BY BM25(wards.tableoid) DESC LIMIT 3;
+----
+db error: ERROR: intentional debug error
+
+
+statement error
+SELECT id FROM wards
+WHERE body @@ ts_phrase('ward') AND NOT (body @@ ts_phrase('riki'))
+ORDER BY BM25(wards.tableoid) DESC LIMIT 3;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+foreach item ward hook
+
+query
+SELECT id FROM (
+    SELECT id FROM wards
+    WHERE body @@ ts_phrase('${item}') AND NOT (body @@ ts_phrase('riki'))
+    ORDER BY BM25(wards.tableoid) DESC LIMIT 3
+) AS visible ORDER BY id;
+----
+id
+64
+128
+192
+
+endloop

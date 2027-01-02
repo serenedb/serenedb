@@ -1,0 +1,19 @@
+query
+WITH casts(fight, tick, spell, slot) AS (
+    VALUES (1, 1, 'Meat Hook', 1), (1, 2, 'Blink', 2),
+           (1, 3, NULL, 2), (1, 4, 'Chronosphere', 1),
+           (2, 1, 'Light Strike Array', 3)
+)
+SELECT fight, tick,
+       lead(spell, 2, (ARRAY['Telekinesis', 'Fade Bolt', NULL])[slot]) OVER w AS spell_in_two,
+       last_value(spell) OVER w AS last_in_frame
+FROM casts
+WINDOW w AS (PARTITION BY fight ORDER BY tick ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING)
+ORDER BY fight, tick;
+----
+fight	tick	spell_in_two	last_in_frame
+1	1	NULL	Blink
+1	2	Chronosphere	NULL
+1	3	Fade Bolt	Chronosphere
+1	4	Telekinesis	Chronosphere
+2	1	NULL	Light Strike Array

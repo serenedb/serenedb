@@ -75,24 +75,6 @@ groups	total
 
 endloop
 
-# The best rows that a LIMIT keeps need memory beside the table
-
-statement ok
-SET threads = 1
-
-foreach limit 72MB 80MB 96MB
-
-statement ok
-SET memory_limit = '${limit}'
-
-query
-SELECT count(*) AS groups, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond ORDER BY v LIMIT 900000)
-----
-groups	total
-900000	405000764998650000
-
-endloop
-
 # A LIMIT without an order begins with a small table, the last phase doesn't cut its partitions by that size
 
 statement ok

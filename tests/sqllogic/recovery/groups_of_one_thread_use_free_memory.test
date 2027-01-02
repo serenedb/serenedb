@@ -1,4 +1,4 @@
-# description: A thread that finds most of the groups may hold the memory the other threads leave unused, and leaves it in time for the expression that makes its keys
+# description: A thread that finds most of the groups may hold the memory the other threads leave unused
 
 control substitution on
 
@@ -52,19 +52,3 @@ groups	rows
 
 statement ok
 DROP TABLE numbers;
-
-statement ok
-SET threads = 1;
-
-statement ok
-SET memory_limit = '80MB';
-
-query
-SELECT count(*) AS groups, sum(c) AS rows, sum(s) AS total, sum(m) AS medians
-FROM (
-	SELECT lpad((i * 7919 % 60000)::VARCHAR, 6, '0') || repeat('text', 250) AS k, count(*) AS c, sum(i) AS s, median(i) AS m
-	FROM range(240000) t(i) GROUP BY k
-) q;
-----
-groups	rows	total	medians
-60000	240000	28799880000	7199970000

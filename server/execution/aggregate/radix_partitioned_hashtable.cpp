@@ -368,29 +368,12 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   void Destroy();
 
  public:
-  idx_t ThreadPart(const idx_t bytes) const {
-    return bytes / number_of_threads / 10 * 8;
-  }
-  idx_t SureReservation() const {
-    return std::min(temporary_memory_state->GetReservation(),
-                    std::max(memory_limit / 2, minimum_reservation));
-  }
   idx_t GetThreadLimit() const {
-    const auto share = ThreadPart(temporary_memory_state->GetReservation());
-    const auto most = memory_limit / number_of_threads;
-    const auto open_blocks =
-      RadixPartitioning::NumberOfPartitions(config.GetRadixBits()) *
-      block_alloc_size;
-    return std::max(ThreadPart(SureReservation()),
-                    std::min(share - std::min(share, radix_ht.op.LimitSize()),
-                             most - std::min(most, open_blocks)));
+    return temporary_memory_state->GetReservation() / number_of_threads / 10 *
+           8;
   }
-  bool IsOverLimit(const idx_t thread_bytes, const double size_at_end) const {
-    auto share = GetThreadLimit();
-    if (config.GrowsTables() && !spill_plan &&
-        size_at_end > static_cast<double>(share * number_of_threads)) {
-      share = std::min(share, ThreadPart(memory_limit / 2));
-    }
+  bool IsOverLimit(const idx_t thread_bytes) const {
+    const auto share = GetThreadLimit();
     return thread_bytes > share &&
            (external || held_bytes.load(std::memory_order_relaxed) >
                           share * number_of_threads);
@@ -429,7 +412,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   ClientContext& context;
   //! Temporary memory state for managing this hash table's memory usage
   std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
-  idx_t minimum_reservation;
+  std::atomic<idx_t> minimum_reservation;
 
   idx_t number_of_threads;
   idx_t partition_threads;
@@ -695,14 +678,13 @@ void RadixHTConfig::RaiseRadixBits(const idx_t width) {
 }
 
 bool RadixHTConfig::SetRadixBitsToExternal(const double size_at_end) {
-  const auto reservation =
-    static_cast<double>(sink.temporary_memory_state->GetReservation());
   const auto merged_at_once = std::max<idx_t>(sink.number_of_threads / 2, 4);
   const auto needed_partitions =
-    size_at_end * static_cast<double>(merged_at_once) / reservation;
+    size_at_end * static_cast<double>(merged_at_once) /
+    static_cast<double>(sink.temporary_memory_state->GetReservation());
   const auto radix_bits = sink_radix_bits.load();
   const auto suffices =
-    radix_bits != 0 &&
+    sink.number_of_threads > GROW_STRATEGY_THREAD_THRESHOLD &&
     static_cast<double>(RadixPartitioning::NumberOfPartitions(radix_bits)) >=
       needed_partitions;
   SetRadixBitsInternal(suffices ? radix_bits : ExternalRadixBits(true), true);
@@ -723,6 +705,13 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   const absl::MutexLock guard{sink.lock};
   const bool grows = may_grow();
   if (grows) {
+    if (external) {
+      const auto partition_multiplier =
+        RadixPartitioning::NumberOfPartitions(radix_bits_p) /
+        RadixPartitioning::NumberOfPartitions(sink_radix_bits);
+      sink.minimum_reservation =
+        sink.minimum_reservation * partition_multiplier;
+    }
     sink_radix_bits = radix_bits_p;
   }
   if (external && (grows || sink_radix_bits != 0)) {
@@ -753,12 +742,9 @@ idx_t RadixHTConfig::ExternalRadixBits(const bool dynamic) const {
 
   // Assume we can fill half of RAM with pages, and pessimistically assume 4
   // pages per partition
-  auto memory_limit = sink.memory_limit / 2;
-  if (dynamic) {
-    memory_limit = sink.spill_plan
-                     ? sink.SureReservation()
-                     : sink.temporary_memory_state->GetReservation();
-  }
+  const auto memory_limit = dynamic
+                              ? sink.temporary_memory_state->GetReservation()
+                              : sink.memory_limit / 2;
   const auto max_partitions =
     memory_limit / sink.number_of_threads / sink.block_alloc_size / 4;
 
@@ -1760,8 +1746,7 @@ static bool MustLeaveMemory(ClientContext& context,
   const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
   const auto added =
     bytes - std::min(bytes, std::exchange(lstate.last_bytes, bytes));
-  if (bytes <= gstate.ThreadPart(gstate.SureReservation()) ||
-      bytes < lstate.next_check_bytes) {
+  if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
     return false;
   }
   auto step = bytes / CHECKS_PER_DOUBLING;
@@ -1780,7 +1765,7 @@ static bool MustLeaveMemory(ClientContext& context,
                       bytes);
     }
   }
-  if (bytes <= gstate.ThreadPart(gstate.SureReservation())) {
+  if (bytes <= gstate.GetThreadLimit()) {
     return false;
   }
   const auto least_step = 2 * std::max(gstate.block_alloc_size, added);
@@ -1788,9 +1773,6 @@ static bool MustLeaveMemory(ClientContext& context,
            context, gstate.number_of_threads * (step + least_step)) != 0) {
     if (step <= least_step) {
       gstate.config.SetRadixBitsToExternal();
-      const absl::MutexLock guard{gstate.lock};
-      gstate.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-        context, gstate.SureReservation());
       return true;
     }
     step /= 2;
@@ -1802,21 +1784,24 @@ static bool MustLeaveMemory(ClientContext& context,
 static double SizeAtEnd(const RadixHTGlobalSinkState& gstate,
                         const GroupedAggregateHashTable& ht,
                         const idx_t thread_size) {
-  return gstate.spill_plan
-           ? std::numeric_limits<double>::infinity()
-           : static_cast<double>(thread_size) /
-               static_cast<double>(ht.GetSinkCount()) * gstate.likely_rows;
+  const auto knows_rows = gstate.likely_rows == gstate.input_rows;
+  if (gstate.spill_plan || !knows_rows) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return static_cast<double>(thread_size) /
+         static_cast<double>(ht.GetSinkCount()) * gstate.input_rows;
 }
 
 static idx_t TableSize(const RadixHTGlobalSinkState& gstate,
                        const GroupedAggregateHashTable& ht,
                        const idx_t rows_to_come) {
   const auto& rows = ht.GetPartitionedData();
-  const auto rows_size = gstate.radix_ht.StoresHashOnly()
-                           ? rows.GetAllocatedSizeInBytes()
-                           : rows.SizeInBytes();
+  const auto slots_size = ht.Capacity() * sizeof(ht_entry_t);
+  if (!gstate.radix_ht.StoresHashOnly()) {
+    return rows.SizeInBytes() + slots_size;
+  }
   const auto grows = ht.Count() + rows_to_come > ht.ResizeThreshold();
-  return rows_size + (grows ? 2 : 1) * ht.Capacity() * sizeof(ht_entry_t);
+  return rows.GetAllocatedSizeInBytes() + (grows ? 3 : 1) * slots_size;
 }
 
 static void KeepWithinLimit(ClientContext& context,
@@ -1837,8 +1822,7 @@ static void KeepWithinLimit(ClientContext& context,
   gstate.held_bytes.fetch_add(
     total_size - std::exchange(lstate.held_bytes, total_size),
     std::memory_order_relaxed);
-  const auto size_at_end = SizeAtEnd(gstate, ht, total_size);
-  if (!gstate.IsOverLimit(total_size, size_at_end)) {
+  if (!gstate.IsOverLimit(total_size)) {
     return;
   }
   // We're over the thread memory limit
@@ -1846,18 +1830,18 @@ static void KeepWithinLimit(ClientContext& context,
     // We haven't yet triggered out-of-core behavior, but maybe we don't have
     // to, grab the lock and check again
     const absl::MutexLock guard{gstate.lock};
-    if (!gstate.IsOverLimit(total_size, size_at_end)) {
+    if (!gstate.IsOverLimit(total_size)) {
       return;
     }
     // Out-of-core would be triggered below, update minimum reservation and
     // try to increase the reservation
     GrowReservation(context, gstate, aggregate_allocator_size, total_size);
-    if (!gstate.IsOverLimit(total_size, size_at_end)) {
+    if (!gstate.IsOverLimit(total_size)) {
       return;
     }
   }
 
-  if (!config.SetRadixBitsToExternal(size_at_end)) {
+  if (!config.SetRadixBitsToExternal(SizeAtEnd(gstate, ht, total_size))) {
     return;
   }
   SDB_IF_FAILURE("groups_leave_memory") {
@@ -2445,10 +2429,9 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState& sink_p) const {
   }
   const auto max_threads = std::min<idx_t>(
     TaskScheduler::QueryThreads(sink.context), std::max<idx_t>(filled, 1));
-  const auto wanted =
-    sink.stored_allocators_size + max_threads * sink.max_partition_size;
   sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-    sink.context, wanted > sink.memory_limit ? sink.memory_limit / 2 : wanted);
+    sink.context,
+    sink.stored_allocators_size + max_threads * sink.max_partition_size);
 
   // we cannot spill aggregate state memory
   const auto usable_memory =

@@ -190,23 +190,16 @@ idx_t TemporaryMemoryManager::LevelReservation(
                                            static_cast<double>(free_memory)));
     upper_bound = std::min(upper_bound, free_memory);
 
+    idx_t new_reservation;
     if (lower_bound >= upper_bound) {
-      return lower_bound;
+      new_reservation = lower_bound;
+    } else {
+      new_reservation = level.remaining_size > level.memory_limit
+                          ? ComputeReservation(level, temporary_memory_state)
+                          : upper_bound;
     }
-    if (level.remaining_size <= level.memory_limit) {
-      return upper_bound;
-    }
-    const auto fair_share = std::min(
-      query_max_memory, ComputeReservation(level, temporary_memory_state));
-    const auto& session = temporary_memory_state.session;
-    if (level.active_states.size() != session.active_states.size()) {
-      return fair_share;
-    }
-    const auto wanted_by_others =
-      level.remaining_size - temporary_memory_state.GetRemainingSize();
-    const auto left_by_others =
-      level.memory_limit - std::min(level.memory_limit, wanted_by_others);
-    return std::max(fair_share, std::min(upper_bound, left_by_others));
+
+    return new_reservation;
   }
 }
 

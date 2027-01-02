@@ -56,28 +56,6 @@ endloop
 
 endloop
 
-# Each of many threads has room for its first groups, however little memory there is
-
-statement ok
-SET memory_limit = '80MB';
-
-foreach run 1 2 3
-
-query
-SELECT count(*) = 20000 AS has_all, count(*) FILTER (WHERE c <> 4 OR s <> 40 * g + 6 OR m <> 10 * g + 1.5) AS wrong
-FROM (
-  SELECT left(k, 6)::BIGINT AS g, c, s, m
-  FROM (SELECT lpad(g::VARCHAR, 6, '0') || repeat('text', 250) AS k, count(*) AS c, sum(v) AS s, median(v) AS m FROM numbers GROUP BY 1 LIMIT 20000) q
-) l;
-----
-has_all	wrong
-t	0
-
-endloop
-
-statement ok
-SET memory_limit = '160MB';
-
 # One or two threads would keep these texts in memory if they returned the groups in order themselves
 
 statement ok

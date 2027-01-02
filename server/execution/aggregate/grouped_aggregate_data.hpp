@@ -68,12 +68,6 @@ class GroupedAggregateData {
   static bool CanLimitGroups(
     std::span<const std::unique_ptr<Expression>> groups,
     std::span<const std::unique_ptr<Expression>> aggregates);
-  static constexpr idx_t LIMIT_MEMORY_PER_GROUP = 32;
-  idx_t LimitSize() const {
-    return group_limit.limit.IsValid()
-             ? group_limit.limit.GetIndex() * LIMIT_MEMORY_PER_GROUP
-             : 0;
-  }
   static bool LimitFitsInMemory(ClientContext& context, idx_t limit);
   static bool LimitCutsGroups(ClientContext& context, idx_t limit,
                               idx_t groups);

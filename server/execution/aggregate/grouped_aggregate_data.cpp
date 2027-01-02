@@ -52,9 +52,10 @@ bool GroupedAggregateData::CanLimitGroups(
 
 bool GroupedAggregateData::LimitFitsInMemory(ClientContext& context,
                                              const idx_t limit) {
+  static constexpr idx_t MEMORY_PER_GROUP = 32;
   return limit <=
          BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() /
-           LIMIT_MEMORY_PER_GROUP;
+           MEMORY_PER_GROUP;
 }
 
 idx_t GroupedAggregateData::MostUnpartitionedGroups(ClientContext& context,

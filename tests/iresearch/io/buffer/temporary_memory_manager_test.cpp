@@ -111,49 +111,6 @@ TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenTheSessionIsFull) {
   auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 8 * kMiB);
-
-  LimitServer(64 * kMiB);
-  state->SetRemainingSizeAndUpdateReservation(context, 256 * kMiB);
-  EXPECT_EQ(state->GetReservation(), 8 * kMiB);
-}
-
-TEST_F(TemporaryMemoryManagerTest, AskingForMoreDoesNotGiveLess) {
-  duckdb::ClientContext context;
-  auto& manager = duckdb::TemporaryMemoryManager::Get(context);
-  const auto limit = manager.GetMemoryLimit(context);
-  for (const duckdb::idx_t wanted_by_other : {0, 4, 16}) {
-    SCOPED_TRACE(wanted_by_other);
-    auto other = manager.Register(context);
-    other->SetZero();
-    if (wanted_by_other != 0) {
-      other->SetRemainingSizeAndUpdateReservation(context,
-                                                  wanted_by_other * kMiB);
-      EXPECT_EQ(other->GetReservation(), wanted_by_other * kMiB);
-    }
-    duckdb::idx_t before = 0;
-    for (const duckdb::idx_t wanted : {8, 16, 32, 48, 57, 58, 64, 128, 1024}) {
-      SCOPED_TRACE(wanted);
-      auto state = manager.Register(context);
-      state->SetRemainingSizeAndUpdateReservation(context, wanted * kMiB);
-      EXPECT_GE(state->GetReservation(), before);
-      before = state->GetReservation();
-    }
-    EXPECT_LE(before, limit);
-    EXPECT_GE(before, (limit - wanted_by_other * kMiB) / 8 * 7);
-  }
-}
-
-TEST_F(TemporaryMemoryManagerTest, LeavesMemoryForOtherSessions) {
-  duckdb::ClientContext first_session;
-  duckdb::ClientContext second_session;
-  auto& manager = duckdb::TemporaryMemoryManager::Get(first_session);
-  const auto limit = manager.GetMemoryLimit(first_session);
-  auto first = manager.Register(first_session);
-  auto second = manager.Register(second_session);
-  first->SetRemainingSizeAndUpdateReservation(first_session, 1024 * kMiB);
-  second->SetRemainingSizeAndUpdateReservation(second_session, 1024 * kMiB);
-  EXPECT_LE(first->GetReservation(), limit / 2);
-  EXPECT_GE(second->GetReservation(), limit / 3);
 }
 
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {

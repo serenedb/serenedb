@@ -377,10 +377,7 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   }
   D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
-  auto old_table = std::exchange(pointer_table, {});
-  if (!adopted_rows) {
-    old_table.Free();
-  }
+  const auto old_table = std::exchange(pointer_table, {});
   pointer_table.Allocate(buffer_manager.GetBufferAllocator(), size);
   pointer_table.Clear();
 

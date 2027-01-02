@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE wallets(hero TEXT, gold INT);
+
+statement count 10
+INSERT INTO wallets VALUES
+    ('Alchemist', 9999), ('Axe', 0), ('Bane', 49), ('Dazzle', 50), ('Invoker', 99),
+    ('Lion', 100), ('Mirana', 499), ('Pudge', 500), ('Riki', NULL), ('Zeus', 900);
+
+statement ok
+CREATE TABLE secret_shop(price INT);
+
+statement count 10
+INSERT INTO secret_shop VALUES (50), (100), (100), (200), (300), (400), (500), (800), (900), (NULL);
+
+query
+SELECT 'both missing' AS discount, count(*) AS deals, count(gold) AS funded, count(price) AS priced
+FROM wallets JOIN secret_shop
+    ON gold = price OR (gold IS NULL AND price IS NULL)
+UNION ALL
+SELECT 'Riki pays nothing', count(*), count(gold), count(price)
+FROM wallets JOIN secret_shop
+    ON gold = price OR (gold IS NULL AND gold IS NULL)
+UNION ALL
+SELECT 'free sample', count(*), count(gold), count(price)
+FROM wallets JOIN secret_shop
+    ON gold = price OR (price IS NULL AND price IS NULL)
+ORDER BY deals, funded;
+----
+discount	deals	funded	priced
+both missing	6	5	5
+Riki pays nothing	15	5	14
+free sample	15	14	5

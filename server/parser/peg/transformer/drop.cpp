@@ -41,7 +41,7 @@ DropInfo Drop(ObjectType type, const std::optional<bool>& if_exists,
 
 }  // namespace
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropStatement(
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropInfo(
   PEGTransformer& transformer, DropInfo info,
   const std::optional<bool>& cascade) {
   if (cascade && info.type == ObjectType::Secret) {

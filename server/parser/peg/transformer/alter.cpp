@@ -101,7 +101,7 @@ AlterTarget PEGTransformerFactory::TransformRenamedTarget(
   return TargetOf(type, if_exists, name);
 }
 
-AlterTarget PEGTransformerFactory::TransformRoutineTarget(
+AlterTarget PEGTransformerFactory::TransformAlterTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {
   return {
@@ -148,33 +148,6 @@ ParameterMode PEGTransformerFactory::TransformVariadicArgMode(
   PEGTransformer& transformer) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("VARIADIC parameters are not supported"));
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobStmt(
-  PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const QualifiedName& name, std::unique_ptr<AlterInfo> action) {
-  downCast<AlterJobInfo>(*action).target =
-    TargetOf(ObjectType::Job, if_exists, name);
-  return action;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobSuspend(
-  PEGTransformer& transformer) {
-  auto info = std::make_unique<AlterJobInfo>();
-  info->suspended = true;
-  return info;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobResume(
-  PEGTransformer& transformer) {
-  return std::make_unique<AlterJobInfo>();
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobSetSchedule(
-  PEGTransformer& transformer, ParsedSchedule schedule) {
-  auto info = std::make_unique<AlterJobInfo>();
-  info->schedule = std::move(schedule);
-  return info;
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(

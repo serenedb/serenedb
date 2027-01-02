@@ -5,18 +5,18 @@ CreateStatementVariation <-
 	CreateSequenceStmt /
 	CreateTypeStmt /
 	CreateDomainStmt /
-	CreateSchemaStmt /
+	CreateSchemaInfo /
 	CreateViewStmt /
-	CreateIndexStmt /
+	CreateIndexInfo /
 	CreateSecretStmt /
 	CreateTriggerStmt /
 	CreateJobStmt /
 	CreateDictionaryStmt /
 	CreateDatabaseStmt /
-	CreateServerStmt /
-	CreateTablespaceStmt /
+	CreateServerInfo /
+	CreateTablespaceInfo /
 	CreateRoleStmt /
-	CreateSubscriptionStmt /
+	CreateSubscriptionInfo /
 	CreatePublicationStmt /
 	CreatePolicyStmt
 OrReplace <- 'OR' 'REPLACE'

@@ -22,7 +22,7 @@ ALTER DATABASE dco_altered WITH CONNECTION LIMIT 7 ALLOW_CONNECTIONS FALSE;
 
 
 statement ok
-SET sdb_faults = 'compact_inside_ddl';
+SET GLOBAL sdb_faults = 'compact_inside_ddl';
 
 
 statement ok
@@ -30,7 +30,7 @@ CREATE ROLE dco_role;
 
 
 statement ok
-SET sdb_faults = '-compact_inside_ddl';
+SET GLOBAL sdb_faults = '-compact_inside_ddl';
 
 
 statement ok
@@ -59,7 +59,7 @@ dco_plain	4	t
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed

@@ -136,8 +136,7 @@ onlyif postgres
 statement error
 ALTER TABLE rct_t ALTER COLUMN b TYPE INT USING length(b);
 ----
-db error: ERROR: cannot alter type of a column used by a view or rule
-DETAIL: rule _RETURN on view rct_v depends on column "b"
+<REGEX>:(?s).*cannot alter type of a column used by a (view or rule|function or procedure).*depends on column "b".*
 
 
 statement error

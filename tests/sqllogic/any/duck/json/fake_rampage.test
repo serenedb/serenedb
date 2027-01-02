@@ -1,0 +1,52 @@
+statement ok
+CREATE MACRO pudge_literal(payload) AS json_set(
+    json_serialize_sql('SELECT 322 AS pudge'),
+    '$.statements[0].node.select_list[0].literal.text', payload
+);
+
+query
+SELECT pudge FROM json_execute_serialized_sql(pudge_literal('"9001"'));
+----
+pudge
+9001
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('null'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'null'\n$
+
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('[]'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'array'\n$
+
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('true'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'true'\n$
+
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('false'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'false'\n$
+
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('3.22'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'real'\n$
+
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('18446744073709551615'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'uint'\n$
+
+
+statement error
+SELECT json_deserialize_sql(pudge_literal('18446744073709551616'));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'text' expected type 'string', but got type: 'raw'\n$

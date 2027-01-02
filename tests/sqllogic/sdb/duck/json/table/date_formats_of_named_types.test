@@ -1,0 +1,68 @@
+# dateformat and timestampformat read columns of a type made of DATE or TIMESTAMP
+control substitution on
+
+statement ok
+CREATE TYPE djf_day AS DATE;
+
+statement ok
+CREATE TYPE djf_moment AS TIMESTAMP;
+
+statement ok
+CREATE TYPE djf_other_day AS djf_day;
+
+statement ok
+COPY (
+  SELECT i, strftime(DATE '2024-01-01' + i::INTEGER, '%m-%d-%Y') AS d, strftime(TIMESTAMP '2024-01-01 10:11:12' + INTERVAL (i) DAY, '%m-%d-%Y %H.%M.%S') AS t
+  FROM range(3000) r(i)
+) TO '${__TEST_DIR__}/named.json' (FORMAT json);
+
+foreach type djf_day djf_other_day
+
+query
+SELECT count(*) AS rows, count(*) FILTER (d::DATE = DATE '2024-01-01' + i::INTEGER) AS right_ones
+FROM read_json('${__TEST_DIR__}/named.json', columns = {i: 'INTEGER', d: '${type}'}, dateformat = '%m-%d-%Y');
+----
+rows	right_ones
+3000	3000
+
+
+endloop
+
+query
+SELECT count(*) AS rows, count(*) FILTER (t::TIMESTAMP = TIMESTAMP '2024-01-01 10:11:12' + INTERVAL (i) DAY) AS right_ones
+FROM read_json('${__TEST_DIR__}/named.json', columns = {i: 'INTEGER', t: 'djf_moment'}, timestampformat = '%m-%d-%Y %H.%M.%S');
+----
+rows	right_ones
+3000	3000
+
+
+statement ok
+COPY (SELECT '{"l": ["12-25-2024", null], "s": {"d": "12-25-2024", "n": 1}, "m": {"k": "12-25-2024"}, "a": null}')
+TO '${__TEST_DIR__}/nested.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT l, s, m, a
+FROM read_json('${__TEST_DIR__}/nested.json', columns = {l: 'djf_day[]', s: 'STRUCT(d djf_day, n INTEGER)', m: 'MAP(VARCHAR, djf_day)', a: 'djf_day'}, dateformat = '%m-%d-%Y');
+----
+l	s	m	a
+{2024-12-25,NULL}	(2024-12-25,1)	{"(k,2024-12-25)"}	NULL
+
+
+statement ok
+CREATE TABLE djf_t (d djf_day, t djf_moment);
+
+statement ok
+COPY djf_t FROM '${__TEST_DIR__}/named.json' (FORMAT json, DATEFORMAT '%m-%d-%Y', TIMESTAMPFORMAT '%m-%d-%Y %H.%M.%S');
+
+query
+SELECT count(*) AS rows, min(d) AS first_day, max(t) AS last_time FROM djf_t;
+----
+rows	first_day	last_time
+3000	2024-01-01	2032-03-18 10:11:12
+
+
+statement ok
+DROP TABLE djf_t;
+
+statement ok
+DROP TYPE djf_moment, djf_other_day, djf_day;

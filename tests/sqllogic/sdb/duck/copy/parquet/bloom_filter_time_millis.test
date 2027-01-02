@@ -1,0 +1,59 @@
+control substitution on
+
+# A file can hold a TIME as milliseconds in 32 bits, then its Bloom filter has the hashes of those.
+# The columns t (TIME) and tz (TIMETZ), each with 1500, 2500, 1500 and 86399999 milliseconds and a Bloom filter.
+
+statement ok
+COPY (SELECT '\x504152311500152015202c15081500150615060000dc050000c4090000dc050000ff5b26051500152015202c15081500150615060000dc050000c4090000dc050000ff5b260515401c1c00001c1c00001c1c000000000001280400100401010800004004010110200010004400209000000000240215401c1c00001c1c00001c1c00000000000128040010040101080000400401011020001000440020900000000024021502193c35001806736368656d6115040015022500180174250e4c7c121c1c0000000000150225001802747a250e4c7c111c1c00000000001608191c192c26001c15021915001918017415001608164216422608568c01155e000026001c1502191500191802747a1500160816421642264a56ea01155e0000168401160800280968616e64206d616465008b00000050415231'::BYTEA) TO '${__TEST_DIR__}/time_millis.parquet' (FORMAT blob);
+
+query
+SELECT path_in_schema, type, bloom_filter_offset IS NOT NULL AS has_filter FROM parquet_metadata('${__TEST_DIR__}/time_millis.parquet') ORDER BY column_id;
+----
+path_in_schema	type	has_filter
+t	INT32	t
+tz	INT32	t
+
+query
+SELECT name, duckdb_type FROM parquet_schema('${__TEST_DIR__}/time_millis.parquet') WHERE type IS NOT NULL ORDER BY name;
+----
+name	duckdb_type
+t	TIME
+tz	TIME WITH TIME ZONE
+
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/time_millis.parquet') WHERE t = TIME '00:00:01.5';
+----
+rows
+2
+
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/time_millis.parquet') WHERE t IN (TIME '23:59:59.999', TIME '00:00:03.5');
+----
+rows
+1
+
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/time_millis.parquet') WHERE t = TIME '00:00:01.5001';
+----
+rows
+0
+
+query
+SELECT count(*) AS rows FROM read_parquet('${__TEST_DIR__}/time_millis.parquet') WHERE tz = TIMETZ '00:00:01.5+00';
+----
+rows
+2
+
+query
+SELECT t.bloom_filter_excludes AS t, tz.bloom_filter_excludes AS tz
+FROM parquet_bloom_probe('${__TEST_DIR__}/time_millis.parquet', 't', TIME '00:00:02.5') t, parquet_bloom_probe('${__TEST_DIR__}/time_millis.parquet', 'tz', TIMETZ '02:00:02.5+02') tz;
+----
+t	tz
+f	f
+
+query
+SELECT t.bloom_filter_excludes AS t, tz.bloom_filter_excludes AS tz
+FROM parquet_bloom_probe('${__TEST_DIR__}/time_millis.parquet', 't', TIME '00:00:03.5') t, parquet_bloom_probe('${__TEST_DIR__}/time_millis.parquet', 'tz', TIMETZ '00:00:03.5+00') tz;
+----
+t	tz
+t	t

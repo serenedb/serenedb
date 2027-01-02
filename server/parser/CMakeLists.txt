@@ -4,7 +4,6 @@ sdb_unity_sources(
     sereneserver
     parser
     base_expression.cpp
-    common_table_expression_info.cpp
     expression_depth_check.cpp
     expression_util.cpp
     keyword_helper.cpp
@@ -28,7 +27,6 @@ sdb_unity_sources(
     sereneserver
     parser_expression
     expression/array_operator.cpp
-    expression/case.cpp
     expression/cast.cpp
     expression/collate.cpp
     expression/columnref.cpp
@@ -162,9 +160,7 @@ sdb_unity_sources(
     tableref/base_table.cpp
     tableref/bound_ref_wrapper.cpp
     tableref/column_data.cpp
-    tableref/empty.cpp
     tableref/expression_list.cpp
-    tableref/file_ref.cpp
     tableref/join.cpp
     tableref/match_recognize.cpp
     tableref/pivot.cpp

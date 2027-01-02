@@ -123,12 +123,15 @@ uint64_t Cursor::RowsAhead(const FetchTarget& target) const noexcept {
   }
 }
 
-CursorStep Cursor::Step(const FetchTarget& target, uint64_t begin,
+CursorStep Cursor::Step(const FetchTarget& target, bool moves, uint64_t begin,
                         uint64_t end) {
   const auto step = StepOf(target, position, end);
   const auto passed =
     _declared.scroll == CursorScroll::Forward ? position : begin;
-  if (step.position < passed || (step.count != 0 && step.Lowest() <= passed)) {
+  const bool stays =
+    moves && target.count == 0 && target.direction != FetchDirection::Absolute;
+  if (!stays && (step.position < passed ||
+                 (step.count != 0 && step.Lowest() <= passed))) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("cursor can only scan forward"),

@@ -1,0 +1,66 @@
+statement ok
+CREATE TABLE source(a INT, b INT, c INT);
+
+statement ok
+INSERT INTO source VALUES (1, 2, 3), (1, 2, 4), (1, NULL, 3);
+
+query
+SELECT a, b, c, count(*) AS rows_in_group
+FROM source
+GROUP BY a, (b, a), b, c, GROUPING SETS ((b, b))
+ORDER BY a, b NULLS LAST, c;
+----
+a	b	c	rows_in_group
+1	2	3	1
+1	2	4	1
+1	NULL	3	1
+
+query
+WITH groups AS (
+  SELECT grouping(a, b, c) AS mask, count(*) AS n
+  FROM source
+  GROUP BY GROUPING SETS ((), CUBE((a, b), c), ROLLUP((b, c), a), (b, b), ())
+)
+SELECT mask, count(*) AS groups, sum(n) AS total
+FROM groups
+GROUP BY mask ORDER BY mask;
+----
+mask	groups	total
+0	6	6
+1	2	3
+4	3	3
+5	2	3
+6	2	3
+7	4	12
+
+query
+WITH groups AS (
+  SELECT grouping(a, b, c) AS mask, count(*) AS n
+  FROM source
+  GROUP BY ROLLUP(a, b), CUBE(b, c), (a, a)
+)
+SELECT mask, count(*) AS groups, sum(n) AS total
+FROM groups
+GROUP BY mask ORDER BY mask;
+----
+mask	groups	total
+0	12	12
+1	8	12
+2	4	6
+3	2	6
+
+query
+SELECT grouping(a, b, c) AS mask, b, c, count(*) AS n
+FROM source
+GROUP BY a, CUBE((a, b), c), ()
+ORDER BY mask, b NULLS LAST, c NULLS LAST;
+----
+mask	b	c	n
+0	2	3	1
+0	2	4	1
+0	NULL	3	1
+1	2	NULL	2
+1	NULL	NULL	1
+2	NULL	3	2
+2	NULL	4	1
+3	NULL	NULL	3

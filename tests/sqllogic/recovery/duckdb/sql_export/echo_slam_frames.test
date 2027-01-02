@@ -6,7 +6,7 @@ INSERT INTO echoes VALUES
   (1, 1, 1, 10), (2, 1, 0, NULL), (3, 2, 2, 20), (4, 3, 1, 40), (5, 3, 1, 80);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT tick,
@@ -37,4 +37,4 @@ tick	around	reverse_hits	nearby
 5	120	120	1
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

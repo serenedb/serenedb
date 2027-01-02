@@ -13,6 +13,7 @@
 
 #include <ranges>
 
+#include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "iresearch/runtime/filter_reorder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -255,10 +256,12 @@ idx_t ExpressionHeuristics::ExpressionCost(
                       {"//", 15},
                       {"date_part", 20},
                       {"year", 20},
+                      {"prefix", 5},
+                      {"contains", 100},
+                      {"suffix", 130},
                       {"round", 100},
                       {"~~", 200},
                       {"!~~", 200},
-                      {"regexp_matches", 200},
                       {"||", 200}};
 
   idx_t cost_children = 0;
@@ -276,7 +279,7 @@ idx_t ExpressionHeuristics::ExpressionCost(
   if (cost_function != function_costs.end()) {
     return cost_children + cost_function->second;
   } else {
-    return cost_children + 1000;
+    return cost_children + FilterOrder::UNKNOWN_PRICE;
   }
 }
 
@@ -299,7 +302,7 @@ idx_t ExpressionHeuristics::ExpressionCost(const BoundOperatorExpression& expr,
     // OPERATOR_NOT
     return sum + 10;  // TODO: evaluate via measured runtimes
   } else {
-    return sum + 1000;
+    return sum + FilterOrder::UNKNOWN_PRICE;
   }
 }
 
@@ -357,7 +360,7 @@ idx_t ExpressionHeuristics::Cost(const Expression& expr) {
   }
 
   // return a very high value if nothing matches
-  return 1000;
+  return FilterOrder::UNKNOWN_PRICE;
 }
 
 idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
@@ -391,33 +394,6 @@ idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
     return 0;
   }
   return Cost(expr);
-}
-
-std::vector<idx_t> ExpressionHeuristics::GetInitialOrder(
-  const TableFilterSet& table_filters) {
-  struct FilterCost {
-    idx_t index;
-    idx_t cost;
-
-    bool operator==(const FilterCost& p) const { return cost == p.cost; }
-    bool operator<(const FilterCost& p) const { return cost < p.cost; }
-  };
-  std::vector<FilterCost> filter_costs;
-  idx_t filter_index = 0;
-  for (auto& entry : table_filters) {
-    FilterCost cost;
-    cost.index = filter_index;
-    cost.cost = Cost(entry.Filter());
-    filter_costs.push_back(cost);
-    filter_index++;
-  }
-  // sort by cost and put back in place
-  sort(filter_costs.begin(), filter_costs.end());
-  std::vector<idx_t> initial_permutation;
-  for (const auto& filter_cost : filter_costs) {
-    initial_permutation.push_back(filter_cost.index);
-  }
-  return initial_permutation;
 }
 
 }  // namespace duckdb

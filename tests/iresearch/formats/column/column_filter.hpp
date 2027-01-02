@@ -100,9 +100,10 @@ inline ColumnFilter Joined(bool all, ColumnFilter first, ColumnFilter second) {
   auto constants = std::move(first.constants);
   std::ranges::move(second.constants, std::back_inserter(constants));
   return {
-    .executor = all ? duckdb::MakeAndFilter(std::move(executors),
-                                            duckdb::FilterOrder::AsGiven(2))
-                    : duckdb::MakeOrFilter(std::move(executors)),
+    .executor = all
+                  ? duckdb::MakeAndFilter(std::move(executors),
+                                          duckdb::FilterOrder::AsGiven({1, 1}))
+                  : duckdb::MakeOrFilter(std::move(executors)),
     .checker = all ? duckdb::ZonemapChecker::CompileAnd(std::move(checkers))
                    : duckdb::ZonemapChecker::CompileOr(std::move(checkers)),
     .constants = std::move(constants),

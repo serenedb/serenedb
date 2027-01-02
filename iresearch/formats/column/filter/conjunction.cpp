@@ -48,7 +48,7 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     if (approved_tuple_count == 0) {
       return 0;
     }
-    const auto state = adaptive_filter.BeginFilter();
+    adaptive_filter.Adapt();
     const auto& permutation = adaptive_filter.GetPermutation();
     idx_t child = 0;
     if (filters_masks && !sel.IsSet() &&
@@ -62,8 +62,10 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
            child++) {
         children[permutation[child]]->FilterMask(vector, approved_tuple_count,
                                                  mask);
-        rows =
+        const auto left =
           irs::CountBits(mask, ValidityMask::EntryCount(approved_tuple_count));
+        adaptive_filter.Count(permutation[child], rows, rows - left);
+        rows = left;
       }
       if (rows != approved_tuple_count) {
         if (!result_sel.IsSet()) {
@@ -75,10 +77,12 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
       }
     }
     for (; child < children.size() && approved_tuple_count != 0; child++) {
+      const auto rows = approved_tuple_count;
       children[permutation[child]]->FilterSelection(sel, vector, scan_count,
                                                     approved_tuple_count);
+      adaptive_filter.Count(permutation[child], rows,
+                            rows - approved_tuple_count);
     }
-    adaptive_filter.EndFilter(state);
     return approved_tuple_count;
   }
 
@@ -239,17 +243,14 @@ class ConjunctionFilterCache final : public TableFilterCache {
     if (count == 0) {
       return;
     }
-    const auto adapt = !CanAcceptAll();
-    const auto state =
-      adapt ? adaptive_filter.BeginFilter() : AdaptiveFilterState();
+    adaptive_filter.Adapt();
     for (auto child_idx : adaptive_filter.GetPermutation()) {
+      const auto rows = count;
       children[child_idx]->Filter(values, sel, count);
+      adaptive_filter.Count(child_idx, rows, rows - count);
       if (count == 0) {
         break;
       }
-    }
-    if (adapt) {
-      adaptive_filter.EndFilter(state);
     }
   }
 

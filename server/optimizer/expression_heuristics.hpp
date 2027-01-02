@@ -39,9 +39,6 @@ class ExpressionHeuristics : public LogicalOperatorVisitor {
   static idx_t Cost(const Expression& expr);
   static idx_t Cost(const TableFilter& filter);
 
-  static std::vector<idx_t> GetInitialOrder(
-    const TableFilterSet& table_filters);
-
   std::unique_ptr<Expression> VisitReplace(
     BoundConjunctionExpression& expr,
     std::unique_ptr<Expression>* expr_ptr) override;

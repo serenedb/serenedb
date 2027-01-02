@@ -186,6 +186,7 @@ class ColFilterChain {
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
+    duckdb::idx_t asked = 0;
     // A dynamic filter's bound tightens while the scan runs; its verdict is
     // re-evaluated per window instead of cached (duckdb's segment_checked).
     bool is_dynamic = false;
@@ -203,6 +204,7 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    irs::BlockWindow answered{};
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -382,9 +384,6 @@ class ColFilterChain {
   duckdb::SelectionVector _sel;
   std::vector<uint32_t> _order;
   duckdb::idx_t _movable = 0;
-  // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
-  // more selective filters drift to the front by measured runtime. Kept
-  // across segments while the filter count is stable.
   std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
 };
 

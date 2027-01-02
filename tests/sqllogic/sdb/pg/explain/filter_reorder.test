@@ -112,7 +112,7 @@ SET filter_reorder = 'always';
 
 
 statement error
-SELECT count(*) FROM filter_reorder_t WHERE length(s) < length(b::TEXT || 'xx') AND a::TINYINT <> d;
+SELECT count(*) FROM filter_reorder_t WHERE s || b::TEXT LIKE '__' AND a::TINYINT <> d;
 ----
 db error: ERROR: Type INT32 with value 128 can't be cast because the value is out of range for the destination type INT8 when casting from source column a
 
@@ -215,7 +215,7 @@ SET filter_reorder = 'always';
 
 
 statement error
-SELECT count(*) FROM filter_reorder_t WHERE length(s) >= 3 OR b = c OR c = d OR a::TINYINT <> d;
+SELECT count(*) FROM filter_reorder_t WHERE s || b::TEXT LIKE '____%' OR b = c OR c = d OR a::TINYINT <> d;
 ----
 db error: ERROR: Type INT32 with value 128 can't be cast because the value is out of range for the destination type INT8 when casting from source column a
 

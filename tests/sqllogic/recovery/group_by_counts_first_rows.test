@@ -1,6 +1,6 @@
 control substitution on
 
-# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; the argument of an aggregate that fails for a row of the answer's groups, while it isn't computed for a row of another group; every run of a prepared statement counts anew; one thread keeps the order of the rows; a key with the greatest of all hashes is one like any other
+# description: The rows that GROUP BY ... ORDER BY count(*) DESC LIMIT counts first and groups then: those that pass the WHERE, before a key that fails for the others is computed; the argument of an aggregate that fails for a row of the answer's groups, while it isn't computed for a row of another group; every run of a prepared statement counts anew; one thread keeps the order of the rows; a key with the greatest of all hashes is one like any other; texts of a dictionary of which a WHERE on the same column keeps few or many
 
 statement ok
 SET sdb_faults = 'group_keys_counted_first';
@@ -49,6 +49,9 @@ visitor	c	first	last
 statement ok
 CREATE TABLE greatest_hash WITH (row_group_size = 8192) AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(400000) r(i);
 
+statement ok
+CREATE TABLE pages AS SELECT i, 'https://example.com/page/' || (CASE WHEN i % 3 = 0 THEN floor(sqrt(i)) ELSE 1000 + i * 7919 % 60000 END)::INTEGER AS url FROM range(500000) r(i);
+
 foreach threads 1 4
 
 statement ok
@@ -74,6 +77,18 @@ SELECT * FROM (SELECT k, count(*) AS c, min(i) AS first, max(i) AS last FROM gre
 k	c	first	last
 -6774320697062352532	4000	1	399901
 8273811411650234755	4000	0	399900
+
+foreach end 77 7%
+
+query
+WITH every AS MATERIALIZED (SELECT url, count(*) AS c, sum(i) AS total FROM pages WHERE url LIKE '%${end}' GROUP BY url)
+SELECT count(*) AS rows, bool_and(q.total = every.total) AS same, min(c) = (SELECT min(c) FROM (SELECT c FROM every ORDER BY c DESC LIMIT 10) e) AS most_frequent
+FROM (SELECT url, count(*) AS c, sum(i) AS total FROM pages WHERE url LIKE '%${end}' GROUP BY url ORDER BY count(*) DESC LIMIT 10) q JOIN every USING (url, c);
+----
+rows	same	most_frequent
+10	t	t
+
+endloop
 
 statement error
 SELECT number::INTEGER + 1 AS k, count(*) FROM events GROUP BY k ORDER BY count(*) DESC LIMIT 20;

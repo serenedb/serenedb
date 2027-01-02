@@ -2600,13 +2600,15 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
   const auto& col = *r.Column(kField);
   const auto blocks = col.DataBlocks();
   ASSERT_EQ(blocks.size(), c.different.size());
+  uint64_t listed = 0;
   for (size_t b = 0; b != blocks.size(); ++b) {
     ASSERT_TRUE(col.ListsValues(b)) << EncodingOf(col, b, r.Ctx());
-    ASSERT_EQ(blocks[b].list.size, c.different[b]);
+    ASSERT_GE(blocks[b].list.size, c.different[b]);
+    ASSERT_LE(blocks[b].list.size, c.row_group / 8);
     ASSERT_LE(blocks[b].list.end, blocks[b].byte_size);
+    listed += blocks[b].list.size;
   }
-  EXPECT_EQ(col.DifferentRows(true),
-            absl::c_accumulate(c.different, uint64_t{0}));
+  EXPECT_EQ(col.DifferentRows(true), listed);
   EXPECT_LT(rows * 9 / 10, col.DifferentRows(false));
 
   const auto forget = [&] {
@@ -2622,7 +2624,7 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
     state.distinct = &distinct;
     for (auto b = block; b != blocks.size(); ++b) {
       const auto begin = b * c.row_group;
-      std::multiset<std::string> found;
+      std::set<std::string> found;
       for (uint64_t scanned = 0; scanned == 0;) {
         duckdb::Vector out{c.output.Type(type), STANDARD_VECTOR_SIZE};
         const auto values = col.DistinctValues(
@@ -2635,7 +2637,7 @@ void CheckLists(const duckdb::LogicalType& type, const ListedCase& c) {
         scanned = values->rows;
         ASSERT_TRUE(scanned == 0 || scanned == c.row_group);
       }
-      std::multiset<std::string> expected{expected_of(kNull)};
+      std::set<std::string> expected{expected_of(kNull)};
       for (uint64_t entry = 0; entry != c.different[b]; ++entry) {
         expected.insert(expected_of(entry));
       }

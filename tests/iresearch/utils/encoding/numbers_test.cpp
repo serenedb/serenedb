@@ -486,6 +486,31 @@ void Check(const std::vector<U>& values, const std::vector<uint8_t>& any,
     ASSERT_NO_FATAL_FAILURE(
       check_list(*OpenNumbers<U>(again, rows, U{77}), U{77}));
   }
+  for (size_t block = 0; block != blocks; ++block) {
+    std::array<uint64_t, kMaskWords + 1> starts;
+    std::vector<U> of_runs(kBlockRows + kRunsRoom);
+    const size_t runs = numbers->Runs(block, starts.data(), of_runs.data());
+    ASSERT_EQ(0, starts[0] & 1) << "block " << block;
+    size_t run = 0;
+    for (size_t i = 0; i != RowsOf(block, rows); ++i) {
+      const size_t row = block * kBlockRows + i;
+      run += starts[i / 64] >> i % 64 & 1;
+      if (!is_any(row)) {
+        ASSERT_EQ(values[row], of_runs[run]) << "row " << row << " as a run";
+      }
+    }
+    ASSERT_EQ(runs, run + 1) << "block " << block;
+  }
+  for (size_t turn = 0; turn != 30; ++turn) {
+    const size_t row = gen() % rows;
+    const size_t until = numbers->SameUntil(row);
+    ASSERT_LT(row, until);
+    ASSERT_LE(until, rows);
+    for (size_t at = row; at != until && !is_any(row); ++at) {
+      ASSERT_TRUE(is_any(at) || values[at] == values[row])
+        << "row " << at << " ends the run of row " << row;
+    }
+  }
   const U pivot = values[gen() % rows];
   for (size_t block = 0; block != blocks; ++block) {
     const size_t begin = block * kBlockRows;

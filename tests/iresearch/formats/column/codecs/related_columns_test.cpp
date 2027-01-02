@@ -294,8 +294,8 @@ TEST_F(RelatedColumnsTest, EqualColumnsOfNumbersAndTextsReadBack) {
 }
 
 TEST_F(RelatedColumnsTest, SourcesAndFollowersReadTheSameBytesInAnyOrder) {
-  constexpr uint64_t kGroups = 40;
-  const auto user = [](uint64_t row) { return Mix(row) % 700; };
+  constexpr uint64_t kGroups = 60;
+  const auto user = [](uint64_t row) { return Mix(row) % 100; };
   Table table{
     {"user", LogicalType::BIGINT,
      RowsOf(kGroups * kGroup,

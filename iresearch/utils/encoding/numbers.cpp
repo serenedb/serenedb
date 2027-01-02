@@ -539,9 +539,21 @@ class LineNumbers final : public Numbers<U> {
     return true;
   }
 
+  size_t SameUntil(size_t index) final {
+    return _line.Constant() ? this->Size() : index + 1;
+  }
+
   void Describe(std::string& out) const final { out += "line"; }
 
  private:
+  size_t KnownRuns(size_t, uint64_t*, U* values) final {
+    if (!_line.Constant()) {
+      return 0;
+    }
+    values[0] = At(0);
+    return 1;
+  }
+
   PackedLine _line;
   U _bias;
 };

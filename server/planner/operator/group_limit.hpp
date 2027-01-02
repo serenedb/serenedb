@@ -39,6 +39,7 @@ struct GroupLimit {
   bool keys_in_order = false;
   bool needs_order = false;
   bool stays_above = false;
+  bool is_ordered = false;
   optional_idx split_column;
 
   void AddColumn(idx_t column, OrderType order_type,

@@ -140,9 +140,19 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
   return true;
 }
 
+static bool StopsAtFirstGroups(const LogicalAggregate& op) {
+  const auto& limit = op.group_limit;
+  return limit.is_ordered && !limit.filter && op.groups.size() > 1 &&
+         op.groups[limit.filter_column]->GetReturnType().id() ==
+           LogicalTypeId::BOOLEAN;
+}
+
 static bool CanUsePerfectHashAggregate(ClientContext& context,
                                        const LogicalAggregate& op,
                                        std::vector<PerfectHashKey>& keys) {
+  if (StopsAtFirstGroups(op)) {
+    return false;
+  }
   idx_t perfect_hash_bits = 0;
   const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
   for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {

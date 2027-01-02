@@ -59,8 +59,6 @@ namespace irs {
 
 class SlotLimit {
  public:
-  static constexpr size_t kMostBitsWithoutFilter = 6;
-
   struct Key {
     size_t shift;
     size_t bits;
@@ -77,9 +75,6 @@ class SlotLimit {
   bool Reaches(size_t slot) const {
     return RankOf(slot) <= _last.load(std::memory_order_relaxed);
   }
-  //! For a key of few values: whether one of the slots can still be returned
-  bool ReachesAnyOf(std::span<const uint64_t> slots) const;
-  bool FiltersScan() const { return !!_filter; }
 
  private:
   static constexpr size_t kWordBits = 64;

@@ -28,6 +28,9 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/binary_deserializer.hpp"
+#include "iresearch/utils/serializer/binary_serializer.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
@@ -42,6 +45,13 @@
 
 namespace sdb::connector {
 namespace {
+
+std::string SerializeBoundExpression(const duckdb::Expression& expr) {
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer::Serialize(expr, stream);
+  return std::string{reinterpret_cast<const char*>(stream.GetData()),
+                     stream.GetPosition()};
+}
 
 void ClearSource(duckdb::Expression& expr);
 
@@ -108,6 +118,16 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   return resolved;
 }
 
+std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
+  std::string_view bytes, duckdb::ClientContext& context) {
+  duckdb::MemoryStream stream(
+    reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
+    bytes.size());
+  duckdb::BinaryDeserializer deserializer{stream};
+  deserializer.Set<duckdb::ClientContext&>(context);
+  return deserializer.Deserialize<duckdb::Expression>();
+}
+
 IndexedExpression::Prepared::Prepared(
   duckdb::ClientContext& context,
   std::unique_ptr<duckdb::Expression> over_chunk)
@@ -115,10 +135,12 @@ IndexedExpression::Prepared::Prepared(
   result.Initialize(context, {&expression->GetReturnType(), 1});
 }
 
-IndexedExpression::IndexedExpression(
-  duckdb::ClientContext& context,
-  const duckdb::SerializedExpression& normalized, irs::field_id field)
-  : _context{&context}, _normalized{normalized.Read(context)}, _field{field} {}
+IndexedExpression::IndexedExpression(duckdb::ClientContext& context,
+                                     std::string_view normalized,
+                                     irs::field_id field)
+  : _context{&context},
+    _normalized{DeserializeBoundExpression(normalized, context)},
+    _field{field} {}
 
 duckdb::Vector& IndexedExpression::Evaluate(
   duckdb::DataChunk& chunk, std::span<const ColumnId> slot_to_col_id) {
@@ -145,9 +167,10 @@ void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
     if (!column.IsValid()) {
       return;
     }
-    if (const auto* stored = stored_expressions.StoredExpression(
-          static_cast<ColumnId>(column.GetIndex()))) {
-      expr = stored->Read(context);
+    const auto stored = stored_expressions.StoredExpression(
+      static_cast<ColumnId>(column.GetIndex()));
+    if (!stored.empty()) {
+      expr = DeserializeBoundExpression(stored, context);
     }
     return;
   }
@@ -159,7 +182,7 @@ void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
 
 }  // namespace
 
-duckdb::SerializedExpression NormalizedExpression(
+std::string NormalizedExpression(
   const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
   duckdb::ClientContext& context,
   const search::IndexConfig* stored_expressions) {
@@ -167,23 +190,22 @@ duckdb::SerializedExpression NormalizedExpression(
   if (stored_expressions && stored_expressions->StoresExpressions()) {
     ExpandStoredExpressions(normalized, *stored_expressions, context);
   }
-  return duckdb::SerializedExpression::Of(*normalized);
+  return SerializeBoundExpression(*normalized);
 }
 
-std::vector<duckdb::SerializedExpression> NormalizedConjuncts(
+std::vector<std::string> NormalizedConjuncts(
   std::unique_ptr<duckdb::Expression> condition,
   std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
   std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
   conjuncts.push_back(duckdb::BoundCastExpression::AddCastToType(
     context, std::move(condition), duckdb::LogicalType::BOOLEAN));
   duckdb::LogicalFilter::SplitPredicates(conjuncts);
-  std::vector<duckdb::SerializedExpression> normalized;
-  normalized.reserve(conjuncts.size());
+  std::vector<std::string> texts;
+  texts.reserve(conjuncts.size());
   for (const auto& conjunct : conjuncts) {
-    normalized.push_back(
-      NormalizedExpression(*conjunct, col_index_to_id, context));
+    texts.push_back(NormalizedExpression(*conjunct, col_index_to_id, context));
   }
-  return normalized;
+  return texts;
 }
 
 std::unique_ptr<duckdb::Expression> OverColumns(
@@ -201,8 +223,12 @@ std::unique_ptr<duckdb::Expression> OverColumns(
 
 bool IsParallelUnsafe(duckdb::ClientContext& context,
                       const search::IndexConfig& config) {
-  const auto unsafe = [&](const duckdb::SerializedExpression& expression) {
-    return !expression.Empty() && expression.Read(context)->IsParallelUnsafe();
+  if (!config.uses_types) {
+    return false;
+  }
+  const auto unsafe = [&](const std::string& expression) {
+    return !expression.empty() &&
+           DeserializeBoundExpression(expression, context)->IsParallelUnsafe();
   };
   return absl::c_any_of(config.keys,
                         [&](const search::FormKey& key) {

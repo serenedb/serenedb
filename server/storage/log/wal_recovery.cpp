@@ -120,12 +120,6 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
 bool RecoverSearchStorages(duckdb::ClientContext& context,
                            std::span<const std::shared_ptr<Store>> tables) {
   const auto begin = std::chrono::steady_clock::now();
-  const ConnectionContext::AccessScope scope{
-    .catalog = true,
-    .during_execution = true,
-    .replays_log = true,
-  };
-  const ConnectionContext::AccessScopeGuard guard{context, scope};
   auto& scheduler = irs::Runtime::Get().Scheduler();
   {
     auto& connection = ConnectionContext::Get(context);

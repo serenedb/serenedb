@@ -10,7 +10,6 @@ target_sources(
         index/rows.cpp
         index/view_fast_path.cpp
         relation/plan.cpp
-        serialized_expression.cpp
         relation/sequence_scan.cpp
 )
 

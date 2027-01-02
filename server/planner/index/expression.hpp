@@ -22,6 +22,8 @@
 
 #include <memory>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -31,10 +33,12 @@
 #include "server/catalog/column_id.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/planner/expression/expression.hpp"
-#include "server/planner/serialized_expression.hpp"
 #include "server/storage/index_form.hpp"
 
 namespace sdb::connector {
+
+std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
+  std::string_view bytes, duckdb::ClientContext& context);
 
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& normalized, const duckdb::DataChunk& chunk,
@@ -42,8 +46,7 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
 
 class IndexedExpression final {
  public:
-  IndexedExpression(duckdb::ClientContext& context,
-                    const duckdb::SerializedExpression& normalized,
+  IndexedExpression(duckdb::ClientContext& context, std::string_view normalized,
                     irs::field_id field);
 
   irs::field_id Field() const noexcept { return _field; }
@@ -73,12 +76,12 @@ class IndexedExpression final {
 // Rewrites binder-state noise so bytes match across binding contexts:
 // alias/query_location cleared, is_operator=false, column refs keyed by the
 // storage number of the column instead of binder-allocated indices.
-duckdb::SerializedExpression NormalizedExpression(
+std::string NormalizedExpression(
   const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
   duckdb::ClientContext& context,
   const search::IndexConfig* stored_expressions = nullptr);
 
-std::vector<duckdb::SerializedExpression> NormalizedConjuncts(
+std::vector<std::string> NormalizedConjuncts(
   std::unique_ptr<duckdb::Expression> condition,
   std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context);
 

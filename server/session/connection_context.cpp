@@ -492,17 +492,15 @@ void ConnectionContext::OnQueryBegin() {
                           ? duckdb::Timestamp::GetCurrentTimestamp().value
                           : session.Active().Start().value,
                         continues);
-  if (pending_copy_command != pg::ProgressCommand::None) {
+  if (const auto shown = std::exchange(_next_shown, {});
+      shown.command != pg::ProgressCommand::None) {
     auto& metrics = _progress->metrics;
-    metrics.SetCommand(pending_copy_command);
-    if (pending_copy_command == pg::ProgressCommand::CreateTableAs) {
+    metrics.SetCommand(shown.command);
+    if (shown.command == pg::ProgressCommand::CreateTableAs) {
       metrics.SetPhase(pg::progress_phase::CreateTableAs::Ingesting);
     }
-    metrics.SetIoType(pending_copy_io);
-    pg::ProgressMetrics::Set(metrics.relid, pending_copy_relid);
-    pending_copy_command = pg::ProgressCommand::None;
-    pending_copy_io = pg::ProgressIoType::None;
-    pending_copy_relid = 0;
+    metrics.SetIoType(shown.io);
+    pg::ProgressMetrics::Set(metrics.relid, shown.relid);
   }
 }
 

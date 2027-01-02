@@ -226,7 +226,7 @@ BodyScope& Binder::ScopeOf(const Object& function) {
   if (!scope->directory) {
     if (auto directory =
           sdb::ConnectionContext::Get(context).Transaction().DirectoryHolding(
-            function.header.oid)) {
+            function)) {
       auto*& known = scope->bodies[function.header.oid];
       if (!known) {
         const auto inside = Inside(*scope);

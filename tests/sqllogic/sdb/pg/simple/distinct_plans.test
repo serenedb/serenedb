@@ -320,7 +320,7 @@ PERFECT_HASH_GROUP_BY (est=200000) Groups: #0, #1
 
 
 query
-SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT i FROM range(100000000000) r(i)) q WHERE i + i > 10 LIMIT 3) z;
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT -i AS i FROM range(100000000000) r(i)) q WHERE i + i < 10 LIMIT 3) z;
 ----
 n
 3
@@ -502,25 +502,25 @@ query
 EXPLAIN (FORMAT compact) SELECT kind, day, sum(1) FROM ev GROUP BY GROUPING SETS ((kind, day), (kind), (kind), (kind));
 ----
 QUERY PLAN
-CTE (est=500000) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
-  PERFECT_HASH_GROUP_BY (est=250000) Groups: #0, #1; Aggregates: sum(#2) EXPORT_STATE
+CTE (est=3325) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
+  PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1; Aggregates: sum_no_overflow(#2) EXPORT_STATE
     PROJECTION (est=500000) Projections: kind, day, 1
       IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
-  CTE (est=500000) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
-    HASH_GROUP_BY (est=125000) Groups: #0; Aggregates: combine_aggr(#1)
-      PROJECTION (est=250000) Projections: #0, #2
-        CTE_SCAN (est=250000) CTE Index: 9
+  CTE (est=3325) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=3325) Groups: #0; Aggregates: combine_aggr(#1)
+      PROJECTION (est=3325) Projections: #0, #2
+        CTE_SCAN (est=3325) CTE Index: 9
     UNION
-      PROJECTION (est=250000) Projections: #0, #1, finalize(#2)
-        CTE_SCAN (est=250000) CTE Index: 9
-      PROJECTION (est=125000) Projections: #0, NULL::INTEGER, finalize(#1)
-        CTE_SCAN (est=125000) CTE Index: 13
-      PROJECTION (est=62500) Projections: #0, NULL::INTEGER, finalize(#1)
-        HASH_GROUP_BY (est=62500) Groups: #0; Aggregates: combine_aggr(#1)
-          CTE_SCAN (est=125000) CTE Index: 13
-      PROJECTION (est=62500) Projections: #0, NULL::INTEGER, finalize(#1)
-        HASH_GROUP_BY (est=62500) Groups: #0; Aggregates: combine_aggr(#1)
-          CTE_SCAN (est=125000) CTE Index: 13
+      PROJECTION (est=3325) Projections: #0, #1, finalize(#2)
+        CTE_SCAN (est=3325) CTE Index: 9
+      PROJECTION (est=3325) Projections: #0, NULL::INTEGER, finalize(#1)
+        CTE_SCAN (est=3325) CTE Index: 13
+      PROJECTION (est=3325) Projections: #0, NULL::INTEGER, finalize(#1)
+        HASH_GROUP_BY (est=3325) Groups: #0; Aggregates: combine_aggr(#1)
+          CTE_SCAN (est=3325) CTE Index: 13
+      PROJECTION (est=3325) Projections: #0, NULL::INTEGER, finalize(#1)
+        HASH_GROUP_BY (est=3325) Groups: #0; Aggregates: combine_aggr(#1)
+          CTE_SCAN (est=3325) CTE Index: 13
 
 
 

@@ -65,9 +65,8 @@ static bool ReturnsEveryGroup(const LogicalOperator& op) {
     return false;
   }
   const auto& aggregate = downCast<LogicalAggregate>(op);
-  return GroupedAggregateData::CanLimitGroups(
-    aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-    !aggregate.grouping_functions.empty());
+  return aggregate.GroupsOnce() && GroupedAggregateData::CanLimitGroups(
+                                     aggregate.groups, aggregate.expressions);
 }
 
 static optional_idx GroupsOfRows(const LogicalOperator& op,

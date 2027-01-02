@@ -11,15 +11,12 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <queue>
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/types/oid.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/value_operations.hpp"
@@ -38,8 +35,8 @@
 
 namespace duckdb {
 
-//! The number by which the reader finds a type, 0 for one it doesn't know
-using NumberOfType = absl::FunctionRef<sdb::catalog::Oid(const LogicalType&)>;
+//! Whether the reader knows a type by its oid
+using KnownType = absl::FunctionRef<bool(const LogicalType&)>;
 
 class Serializer {
  protected:
@@ -51,7 +48,7 @@ class Serializer {
 
   bool IsText() const noexcept { return serialize_enum_as_string; }
 
-  std::optional<NumberOfType> number_of_type;
+  std::optional<KnownType> known_type;
 
   class List {
     friend Serializer;

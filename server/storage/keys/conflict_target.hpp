@@ -20,10 +20,10 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "iresearch/utils/basic_types.hpp"
-#include "server/planner/serialized_expression.hpp"
 
 namespace sdb::search {
 
@@ -31,8 +31,8 @@ struct ConflictTarget {
   bool Empty() const noexcept { return columns.empty() && expressions.empty(); }
 
   std::vector<irs::field_id> columns;
-  std::vector<duckdb::SerializedExpression> expressions;
-  std::vector<duckdb::SerializedExpression> predicate;
+  std::vector<std::string> expressions;
+  std::vector<std::string> predicate;
 };
 
 }  // namespace sdb::search

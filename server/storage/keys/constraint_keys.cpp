@@ -71,7 +71,7 @@ std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
   }
   for (size_t i = 0; i != spec.names.size(); ++i) {
     const bool column =
-      spec.key.expressions.empty() || spec.key.expressions[i].Empty();
+      spec.key.expressions.empty() || spec.key.expressions[i].empty();
     names.push_back(column ? duckdb::SQLIdentifier::ToString(spec.names[i])
                            : spec.names[i]);
   }
@@ -101,13 +101,13 @@ ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
   : _context{&context}, _key{key} {
   _expressions.resize(key.expressions.size());
   for (size_t i = 0; i != key.expressions.size(); ++i) {
-    if (!key.expressions[i].Empty()) {
-      _expressions[i] = key.expressions[i].Read(context);
+    if (!key.expressions[i].empty()) {
+      _expressions[i] = DeserializeBoundExpression(key.expressions[i], context);
     }
   }
   _predicate.reserve(key.predicate.size());
   for (const auto& conjunct : key.predicate) {
-    _predicate.push_back(conjunct.Read(context));
+    _predicate.push_back(DeserializeBoundExpression(conjunct, context));
   }
 }
 

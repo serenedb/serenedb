@@ -154,7 +154,7 @@ std::vector<std::string> ExpressionTexts(
                        const catalog::StoredExpression& expression) {
     if (expression) {
       texts.push_back(TextOf(*expression, table));
-    } else if (!keys[texts.size()].expression.Empty()) {
+    } else if (!keys[texts.size()].expression.empty()) {
       texts.push_back(catalog::ColumnOf(*table, column)->name);
     } else {
       texts.emplace_back();
@@ -179,7 +179,8 @@ ConstraintKey KeyOf(const UniqueForm& form) {
   };
 }
 
-LayoutIndex MakeIndex(const catalog::Object& index,
+LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
+                      const catalog::Object& index,
                       const catalog::TableDefinition* table,
                       const StoreOptions& options, const Layout* before) {
   const auto& definition = index.As<catalog::IndexDefinition>();
@@ -200,6 +201,10 @@ LayoutIndex MakeIndex(const catalog::Object& index,
   config->top_k_scorer = form.top_k_scorer;
   config->row_group_size = options.row_group_size;
   config->expression_texts = std::move(texts);
+  config->uses_types = absl::c_any_of(definition.used, [&](catalog::Oid used) {
+    const auto& object = version.Find(used);
+    return !object || object->header.kind == catalog::Kind::Type;
+  });
   if (form.unique) {
     config->constraint_keys.push_back(KeyOf(*form.unique));
   }
@@ -218,8 +223,10 @@ std::shared_ptr<const IndexConfig> TableConfig(
   std::vector<ConstraintKey> constraint_keys;
   CompressionByColumn compression;
   irs::containers::FlatHashSet<irs::field_id> columns;
+  bool uses_types = false;
   for (const auto* parts : all) {
     for (const auto& index : parts->indexes) {
+      uses_types |= index.config->uses_types;
       for (const auto& [id, field] : index.config->fields) {
         fields.emplace(id, field);
       }
@@ -247,6 +254,7 @@ std::shared_ptr<const IndexConfig> TableConfig(
   auto config =
     std::make_shared<IndexConfig>(std::move(keys), std::move(fields));
   config->pk = PkColumnKind::None;
+  config->uses_types = uses_types;
   if (!options.optimize_top_k.empty()) {
     config->top_k_scorer =
       ParseScorerExpression(nullptr, options.optimize_top_k);
@@ -444,7 +452,7 @@ KeySpec UniqueKeyOf(const catalog::Object& index,
     ExpressionTexts(index.As<catalog::IndexDefinition>(), &table);
   for (size_t i = 0; i != spec.key.columns.size(); ++i) {
     const auto& key = form.keys[i];
-    if (!key.expression.Empty()) {
+    if (!key.expression.empty()) {
       spec.names.push_back(texts[i]);
       spec.types.push_back(key.type);
       continue;
@@ -486,7 +494,8 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
   LayoutParts parts;
   if (const auto* index = relation.If<catalog::IndexDefinition>()) {
     auto options = OptionsOf(index->options);
-    parts.indexes.push_back(MakeIndex(relation, nullptr, options, before));
+    parts.indexes.push_back(
+      MakeIndex(version, relation, nullptr, options, before));
     return std::make_shared<const Layout>(
       std::move(options), relation.definition, false,
       std::vector<catalog::Oid>{}, std::move(parts));
@@ -506,7 +515,7 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
   parts.primary = PrimaryColumns(table);
   parts.keys = KeysOf(version, table, relation.header.oid);
   version.ForEachIndex(relation.header.oid, [&](const catalog::Object& index) {
-    parts.indexes.push_back(MakeIndex(index, &table, options, before));
+    parts.indexes.push_back(MakeIndex(version, index, &table, options, before));
     if (parts.indexes.back().form->unique) {
       parts.keys.push_back(UniqueKeyOf(index, table));
     }
@@ -555,7 +564,7 @@ LayoutPtr WithAdded(const LayoutPtr& layout,
           return old.form == form;
         })) {
       added.indexes.push_back(
-        MakeIndex(index, &definition, layout->Options(), &*layout));
+        MakeIndex(version, index, &definition, layout->Options(), &*layout));
       if (form->unique) {
         add_key(UniqueKeyOf(index, definition));
       }

@@ -37,16 +37,16 @@ TEST(IndexConfigTest, StoredExpressionNeedsAStoredField) {
       {{
         .field = 7,
         .type = duckdb::LogicalType::VARCHAR,
-        .expression = {.bytes = "lower(title)"},
+        .expression = "lower(title)",
       }},
       std::move(fields),
     };
   };
   const auto unstored = config_of(false);
-  EXPECT_EQ(unstored.StoredExpression(7), nullptr);
+  EXPECT_EQ(unstored.StoredExpression(7), "");
   EXPECT_FALSE(unstored.StoresExpressions());
   const auto stored = config_of(true);
-  EXPECT_EQ(stored.StoredExpression(7), &stored.keys[0].expression);
+  EXPECT_EQ(stored.StoredExpression(7), "lower(title)");
   EXPECT_TRUE(stored.StoresExpressions());
   EXPECT_FALSE(unstored.StoresExpressionOf(duckdb::LogicalType::VARCHAR));
   EXPECT_TRUE(stored.StoresExpressionOf(duckdb::LogicalType::VARCHAR));
@@ -62,12 +62,12 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   constexpr irs::field_id kBoth = 22;
   constexpr auto kNone = irs::field_limits::invalid();
   const auto key = [](irs::field_id field, irs::field_id column,
-                      std::string bytes) {
+                      std::string expression) {
     return FormKey{
       .field = field,
       .column = column,
       .type = duckdb::LogicalType::VARCHAR,
-      .expression = {.bytes = std::move(bytes)},
+      .expression = std::move(expression),
     };
   };
   IndexConfig::Fields fields;
@@ -100,13 +100,13 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   EXPECT_EQ(config.TermField(42), irs::field_id{42});
   EXPECT_EQ(config.ColumnOf(kColumn), kColumn);
   EXPECT_EQ(config.ColumnOf(kTerms), kTerms);
-  EXPECT_EQ(config.FindFieldIdByExpression({.bytes = "e"}), kTerms);
-  const auto expression = config.FindExpressionKeys({.bytes = "e"});
+  EXPECT_EQ(config.FindFieldIdByExpression("e"), kTerms);
+  const auto expression = config.FindExpressionKeys("e");
   EXPECT_EQ(expression.term, &config.keys[4]);
   EXPECT_EQ(expression.stored, &config.keys[3]);
-  EXPECT_EQ(config.FindExpressionKeys({.bytes = "f"}).term, nullptr);
-  EXPECT_EQ(config.StoredExpression(kStored), &config.keys[3].expression);
-  EXPECT_EQ(config.StoredExpression(kTerms), nullptr);
+  EXPECT_EQ(config.FindExpressionKeys("f").term, nullptr);
+  EXPECT_EQ(config.StoredExpression(kStored), "e");
+  EXPECT_EQ(config.StoredExpression(kTerms), "");
   EXPECT_TRUE(config.StoresExpressions());
   EXPECT_TRUE(config.HasTermExpressions());
   const auto owner = config.LookupField(kSynthetic);

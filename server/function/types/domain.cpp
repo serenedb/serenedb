@@ -40,9 +40,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/catalog/definition.hpp"
-#include "server/catalog/instance_directory.hpp"
 #include "server/catalog/plan_uses.hpp"
-#include "server/catalog/transaction.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/types/cast.hpp"
@@ -190,35 +188,14 @@ bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
   return false;
 }
 
-struct FoundDomain {
-  const catalog::Object* object = nullptr;
-  std::shared_ptr<const catalog::InstanceDirectory> directory;
-};
-
-FoundDomain FindDomain(duckdb::ClientContext& client, catalog::Oid oid) {
-  const auto& context = ConnectionContext::Get(client);
-  if (const auto& object = context.View().Find(oid)) {
-    return {.object = object.get()};
-  }
-  auto directory = context.Transaction().DirectoryHolding(oid);
-  if (!directory) {
-    return {};
-  }
-  const auto* object = directory->Version()->Find(oid).get();
-  return {.object = object, .directory = std::move(directory)};
-}
-
 std::unique_ptr<duckdb::Expression> BindCheck(
   duckdb::ClientContext& context, const duckdb::BodyScope* statement,
-  const FoundDomain& domain, const duckdb::ParsedExpression& check,
+  const catalog::Object& domain, const duckdb::ParsedExpression& check,
   const duckdb::LogicalType& value) {
   const auto binder = duckdb::BinderToRun(
     context, statement ? statement->GetRunScope().get() : nullptr);
-  if (domain.directory) {
-    binder->EnterDirectory(domain.directory);
-  }
-  binder->Enter(
-    duckdb::RunsIn(*binder, binder->View().PlaceOf(*domain.object)));
+  binder->Enter(duckdb::RunsIn(
+    *binder, ConnectionContext::Get(context).View().PlaceOf(domain)));
   binder->Scope().unchecked = statement && statement->unchecked;
   binder->bind_context.AddGenericBinding(
     binder->GenerateTableIndex(), duckdb::Identifier{"domain"},
@@ -231,15 +208,14 @@ std::unique_ptr<duckdb::Expression> BindCheck(
 
 void AddConstraints(duckdb::ClientContext& context,
                     const duckdb::BodyScope* statement,
-                    const FoundDomain& domain, DomainCastData& data) {
-  const auto& type = domain.object->As<catalog::TypeDefinition>();
-  if (auto* uses = ConnectionContext::Get(context).Uses();
-      uses && !domain.directory) {
-    uses->NoteObject(*domain.object);
+                    const catalog::Object& object, DomainCastData& data) {
+  const auto& view = ConnectionContext::Get(context).View();
+  const auto& type = object.As<catalog::TypeDefinition>();
+  if (auto* uses = ConnectionContext::Get(context).Uses()) {
+    uses->NoteObject(object);
   }
   if (type.type.IsDomain()) {
-    AddConstraints(context, statement, FindDomain(context, type.type.Oid()),
-                   data);
+    AddConstraints(context, statement, DomainOf(view, type.type), data);
   }
   data.not_null |= type.domain->not_null;
   const auto first = data.checks.size();
@@ -247,7 +223,7 @@ void AddConstraints(duckdb::ClientContext& context,
   for (const auto& check : type.domain->checks) {
     data.checks.emplace_back(
       check.name,
-      BindCheck(context, statement, domain, *check.expression, data.base_type));
+      BindCheck(context, statement, object, *check.expression, data.base_type));
   }
   std::sort(data.checks.begin() + static_cast<ptrdiff_t>(first),
             data.checks.end(),
@@ -278,20 +254,17 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
     return irs::pg::BindStorageCast(input, source, std::move(storage),
                                     std::move(check));
   }
-  auto base = target.Base();
-  auto cast = input.GetCastFunction(source, base);
-  if (input.context && ConnectionContext::Get(*input.context).ReplaysLog()) {
-    return duckdb::DefaultCasts::Reinterpreting(std::move(cast));
-  }
-  const auto domain =
-    input.context ? FindDomain(*input.context, target.Oid()) : FoundDomain{};
-  if (!domain.object) {
+  if (!input.context) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("cache lookup failed for domain ", target.ToString()));
   }
+  const auto& domain =
+    DomainOf(ConnectionContext::Get(*input.context).View(), target);
+  auto base = target.Base();
+  auto cast = input.GetCastFunction(source, base);
   auto data = std::make_unique<DomainCastData>(std::move(cast), std::move(base),
-                                               domain.object->header.name);
+                                               domain.header.name);
   if (!ConnectionContext::Get(*input.context).replays_rows) {
     AddConstraints(*input.context,
                    static_cast<const duckdb::BodyScope*>(input.scope), domain,
@@ -308,6 +281,16 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
 }
 
 }  // namespace
+
+const catalog::Object& DomainOf(const catalog::CatalogView& view,
+                                const duckdb::LogicalType& type) {
+  const auto& domain = view.Find(type.Oid());
+  if (!domain) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("type \"", type.ToString(), "\" does not exist"));
+  }
+  return *domain;
+}
 
 void RegisterDomain(duckdb::CastFunctionSet& casts) {
   casts.RegisterBindCastFunction(BindDomainCast);

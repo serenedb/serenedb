@@ -25,6 +25,9 @@
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
+#include "server/optimizer/statistics_propagator.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/cross_product.hpp"
@@ -35,6 +38,7 @@
 #include "server/planner/operator/join_type.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/repeatability.hpp"
 #include "server/planner/unique_keys.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -44,7 +48,12 @@ struct JoinFilterBuildSideHeuristics {
   static constexpr idx_t MIN_FILTER_TARGET_CARDINALITY = 1000000;
   static constexpr idx_t MAX_BUILD_TO_TARGET_RATIO = 64;
   static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
+  static constexpr idx_t RANGE_FILTER_TARGET_RATIO = 8;
 };
+
+static bool IsEqual(const ExpressionType comparison) {
+  return comparison == ExpressionType::COMPARE_EQUAL;
+}
 
 static void GetRowidBindings(LogicalOperator& plan,
                              std::vector<ColumnBinding>& bindings) {
@@ -114,35 +123,73 @@ static inline idx_t ComputeOverlappingBindings(
   return result;
 }
 
-static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin& join,
-                                               const idx_t probe_idx) {
+static std::vector<PushdownFilterTarget> FindDynamicFilterTargets(
+  LogicalComparisonJoin& join, const idx_t probe_idx,
+  bool (*filters)(ExpressionType)) {
   std::vector<JoinFilterPushdownColumn> columns;
   columns.reserve(join.conditions.size());
-  for (auto& cond : join.conditions) {
-    if (!cond.IsComparison() ||
-        cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
+  for (idx_t i = 0; i < join.conditions.size(); i++) {
+    auto& cond = join.conditions[i];
+    if (!cond.IsComparison() || !filters(cond.GetComparisonType())) {
       continue;
     }
     JoinFilterPushdownColumn column;
+    column.join_filter_idx = i;
+    column.comparison = probe_idx == 0
+                          ? cond.GetComparisonType()
+                          : FlipComparisonExpression(cond.GetComparisonType());
     if (JoinFilterPushdownUtil::PushdownJoinFilterExpression(
           probe_idx == 0 ? cond.GetLHS() : cond.GetRHS(), column)) {
       columns.push_back(std::move(column));
     }
   }
-  const auto targets = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
+  return JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
     *join.children[probe_idx], columns, EqualityPropagation::ENABLED);
+}
 
+static idx_t MaxDynamicFilterTargetCardinality(LogicalComparisonJoin& join,
+                                               const idx_t probe_idx) {
   // Dynamic filters are applied at the scan target found here. Estimate the
   // work that the filter can avoid at that point, even if later filters reduce
   // the cardinality at the join.
   idx_t result = 0;
-  for (auto& target : targets) {
+  for (auto& target : FindDynamicFilterTargets(join, probe_idx, IsEqual)) {
     auto& get = target.get;
     result =
       std::max(result, get.has_estimated_cardinality ? get.estimated_cardinality
                                                      : idx_t(0));
   }
   return result;
+}
+
+static double ShareWithinKnownBounds(ClientContext& context,
+                                     LogicalComparisonJoin& join,
+                                     LogicalGet& scan,
+                                     const JoinFilterPushdownColumn& column) {
+  auto& outer_rows = *join.children[0];
+  const auto& compared = join.conditions[column.join_filter_idx].GetLHS();
+  if (compared.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+      SourceOfRows(outer_rows).type != LogicalOperatorType::LOGICAL_GET) {
+    return 1;
+  }
+  const auto sources = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
+    outer_rows, downCast<BoundColumnRefExpression>(compared).Binding());
+  if (sources.size() != 1) {
+    return 1;
+  }
+  const auto get_statistics = [&](LogicalGet& get,
+                                  const ColumnBinding binding) {
+    return RelationStatisticsHelper::GetColumnStatistics(
+      get, context, get.GetColumnIndex(binding));
+  };
+  const auto scanned = get_statistics(scan, column.probe_column_index);
+  const auto outer =
+    get_statistics(sources[0].get, sources[0].columns[0].probe_column_index);
+  if (!scanned || !outer) {
+    return 1;
+  }
+  return StatisticsPropagator::MatchingShareOfRange(*scanned, *outer,
+                                                    column.comparison);
 }
 
 static double DynamicFilterBuildBonus(
@@ -258,6 +305,38 @@ bool BuildProbeSideOptimizer::IsWorthBuildingOnOuterRows(
          MatchesAtMostOneRow(subquery_join);
 }
 
+RangeOfLargeScan BuildProbeSideOptimizer::FindRangeOfLargeScan(
+  LogicalComparisonJoin& join, const idx_t outer_rows,
+  const idx_t searched_rows) {
+  auto result = RangeOfLargeScan::NONE;
+  if ((join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) ||
+      join.looks_up_outer_rows ||
+      !JoinFilterPushdownOptimizer::IsFiltering(*join.children[0], filtering) ||
+      HasThrowingExpressions(*join.children[0])) {
+    return result;
+  }
+  for (const auto& [scan, columns] :
+       FindDynamicFilterTargets(join, 1, IsOrderingComparison)) {
+    if (!scan.has_estimated_cardinality ||
+        scan.estimated_cardinality /
+            JoinFilterBuildSideHeuristics::RANGE_FILTER_TARGET_RATIO <
+          std::max({outer_rows, searched_rows, idx_t{1}})) {
+      continue;
+    }
+    double share = 1;
+    for (const auto& column : columns) {
+      share =
+        std::min(share, ShareWithinKnownBounds(context, join, scan, column));
+    }
+    if (share * static_cast<double>(scan.estimated_cardinality) >=
+        static_cast<double>(outer_rows)) {
+      return RangeOfLargeScan::DYNAMIC;
+    }
+    result = RangeOfLargeScan::KNOWN;
+  }
+  return result;
+}
+
 bool BuildProbeSideOptimizer::CanFlip(const LogicalComparisonJoin& join) {
   if (join.looks_up_outer_rows) {
     return false;
@@ -296,6 +375,7 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   auto& right_side_build_cost = build_sizes.right_side;
 
   bool swap = false;
+  bool bounds_large_scan = false;
 
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(op);
@@ -309,7 +389,9 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
       left_side_build_cost /=
         DynamicFilterBuildBonus(join, 1, 0, lhs_cardinality, filtering);
     }
-    if (join.join_type == JoinType::SEMI &&
+    const auto range =
+      FindRangeOfLargeScan(join, lhs_cardinality, rhs_cardinality);
+    if (join.join_type == JoinType::SEMI && range != RangeOfLargeScan::KNOWN &&
         JoinFilterPushdownOptimizer::IsFiltering(*join.children[0],
                                                  filtering)) {
       // SEMI joins often have a filtered domain on the LHS and a larger RHS
@@ -327,6 +409,8 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
         swap = true;
       }
     }
+    bounds_large_scan = range == RangeOfLargeScan::DYNAMIC;
+    swap |= bounds_large_scan;
   }
 
   // if the right child is a table scan, and the left child has joins, we should
@@ -365,7 +449,8 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
     }
   }
 
-  if (swap && op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+  if (swap && !bounds_large_scan &&
+      op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     swap = CanFlip(downCast<LogicalComparisonJoin>(op));
   }
   if (swap) {

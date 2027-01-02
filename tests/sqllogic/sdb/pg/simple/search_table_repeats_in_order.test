@@ -113,7 +113,7 @@ n
 306000
 
 query
-SELECT count(DISTINCT number) AS numbers, max(number) AS last_number FROM (SELECT row_number() OVER () AS number FROM rep_placed)
+SELECT count(DISTINCT -number) AS numbers, max(number) AS last_number FROM (SELECT row_number() OVER () AS number FROM rep_placed)
 ----
 numbers	last_number
 306000	306000

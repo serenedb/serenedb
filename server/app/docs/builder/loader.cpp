@@ -270,7 +270,7 @@ std::string DescribeLayout(const catalog::Object& table,
   }
   if (config) {
     for (const auto& key : config->keys) {
-      if (!key.expression.Empty()) {
+      if (!key.expression.empty()) {
         absl::StrAppend(&text, "content_text - ", key.field, "\n");
       }
     }

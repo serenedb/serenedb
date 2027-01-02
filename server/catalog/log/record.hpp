@@ -77,7 +77,7 @@ class RecordWriter final {
     : RecordWriter{} {
     _known.before = before;
     _known.after = &after;
-    _serializer.number_of_type.emplace(_known);
+    _serializer.known_type.emplace(_known);
   }
   RecordWriter(const RecordWriter&) = delete;
   RecordWriter& operator=(const RecordWriter&) = delete;
@@ -100,7 +100,7 @@ class RecordWriter final {
 
  private:
   struct KnownTypes {
-    Oid operator()(const duckdb::LogicalType& type) const;
+    bool operator()(const duckdb::LogicalType& type) const;
 
     const CatalogVersion* before = nullptr;
     const CatalogVersion* after = nullptr;

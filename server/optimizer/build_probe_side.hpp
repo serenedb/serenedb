@@ -36,6 +36,12 @@ enum class RecursiveProbeSidePreference : uint8_t {
   SWAP,
 };
 
+enum class RangeOfLargeScan : uint8_t {
+  NONE,
+  KNOWN,
+  DYNAMIC,
+};
+
 class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
@@ -50,6 +56,8 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   bool HasFewOuterRows(const LogicalComparisonJoin& subquery_join) const;
   bool IsWorthBuildingOnOuterRows(LogicalComparisonJoin& subquery_join);
+  RangeOfLargeScan FindRangeOfLargeScan(LogicalComparisonJoin& join,
+                                        idx_t outer_rows, idx_t searched_rows);
   bool CanFlip(const LogicalComparisonJoin& join);
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);

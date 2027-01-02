@@ -77,6 +77,7 @@ struct RowFilter {
 struct DeferredCheck {
   const irs::Filter* source;
   irs::field_id column;
+  duckdb::LogicalType type;
   std::shared_ptr<const duckdb::TableFilter> check;
 };
 
@@ -280,7 +281,7 @@ struct RelationSpec {
     return info && info->IsStored();
   }
   bool StoresExpression(ColumnId field) const noexcept {
-    return config->StoredExpression(field) != nullptr;
+    return !config->StoredExpression(field).empty();
   }
   bool Reads(ColumnId column) const noexcept {
     return column > kMaxRealColumnIdValue ? StoresExpression(column)

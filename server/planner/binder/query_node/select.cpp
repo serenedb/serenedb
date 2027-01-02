@@ -380,6 +380,21 @@ static void AssignReturnType(std::unique_ptr<Expression>& expr,
   bound_colref.SetReturnType(sql_types[bound_colref.Binding().column_index]);
 }
 
+std::vector<std::unique_ptr<Expression>> Binder::BindDistinctColumns(
+  TableIndex table_index, std::span<const Identifier> names,
+  std::span<const LogicalType> types) {
+  std::vector<std::unique_ptr<Expression>> columns;
+  columns.reserve(names.size());
+  for (idx_t i = 0; i < names.size(); i++) {
+    auto& column =
+      columns.emplace_back(std::make_unique<BoundColumnRefExpression>(
+        names[i], types[i], ColumnBinding(table_index, ProjectionIndex(i))));
+    ExpressionBinder::PushCollation(context, column, types[i],
+                                    CollationType::EQUALITY_COLLATIONS);
+  }
+  return columns;
+}
+
 void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
                            const std::vector<Identifier>& names,
                            const std::vector<LogicalType>& sql_types,
@@ -390,20 +405,13 @@ void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
         auto& distinct = downCast<BoundDistinctModifier>(*bound_mod);
         auto& targets = distinct.target_distincts;
         if (distinct.distinct_type == DistinctType::DISTINCT) {
-          targets.reserve(names.size());
-          for (idx_t i = 0; i < names.size(); i++) {
-            targets.push_back(std::make_unique<BoundColumnRefExpression>(
-              names[i], sql_types[i],
-              ColumnBinding(table_index, ProjectionIndex(i))));
-          }
-        } else {
-          for (auto& expr : targets) {
-            expr = FinalizeBindOrderExpression(std::move(expr), table_index,
-                                               names, sql_types, bind_state);
-            D_ASSERT(expr);
-          }
+          targets = BindDistinctColumns(table_index, names, sql_types);
+          break;
         }
         for (auto& expr : targets) {
+          expr = FinalizeBindOrderExpression(std::move(expr), table_index,
+                                             names, sql_types, bind_state);
+          D_ASSERT(expr);
           ExpressionBinder::PushCollation(context, expr, expr->GetReturnType(),
                                           CollationType::EQUALITY_COLLATIONS);
         }
@@ -583,37 +591,42 @@ static void NameAfterSubquery(const BoundSelectNode& node,
   }
 }
 
-static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
-                                 const BoundSelectNode& node) {
+const Expression* BoundSelectNode::AliasedBy(const Expression& expr) const {
+  if (!lateral_index.IsValid() ||
+      expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return nullptr;
+  }
+  const auto& column = downCast<BoundColumnRefExpression>(expr);
+  return column.Depth() == 0 && column.Binding().table_index == lateral_index
+           ? select_list[column.Binding().column_index.GetIndex()].get()
+           : nullptr;
+}
+
+void InlineLateralAliases(std::unique_ptr<Expression>& expr,
+                          const BoundSelectNode& node) {
   if (!node.lateral_index.IsValid()) {
     return;
   }
-  if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& colref = downCast<BoundColumnRefExpression>(*expr);
-    if (colref.Depth() == 0 &&
-        colref.Binding().table_index == node.lateral_index) {
-      auto& source =
-        *node.select_list[colref.Binding().column_index.GetIndex()];
-      if (source.IsVolatile()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source.GetAlias()),
-                  " referenced - but the expression has side effects. This is "
-                  "not yet supported."),
-          CURSOR_POS(colref));
-      }
-      if (source.HasSubquery()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source.GetAlias()),
-                  " referenced in a SELECT clause - but the expression has a "
-                  "subquery. This is not yet supported."),
-          CURSOR_POS(colref));
-      }
-      expr = source.Copy();
-      InlineLateralAliases(expr, node);
-      return;
+  if (const auto* source = node.AliasedBy(*expr)) {
+    if (source->IsVolatile()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source->GetAlias()),
+                " referenced - but the expression has side effects. This is "
+                "not yet supported."),
+        CURSOR_POS(*expr));
     }
+    if (source->HasSubquery()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source->GetAlias()),
+                " referenced in a SELECT clause - but the expression has a "
+                "subquery. This is not yet supported."),
+        CURSOR_POS(*expr));
+    }
+    expr = source->Copy();
+    InlineLateralAliases(expr, node);
+    return;
   }
   ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<Expression>& child) {

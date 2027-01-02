@@ -21,6 +21,8 @@ This view shows the open ones:
 
 A view stores no rows. Its query runs each time another query reads the view, so the view always shows the current data of its tables.
 
+Only the columns that the other query reads are computed. A column that it leaves out costs nothing, also when it comes from a subquery, from an aggregate, or from a `LEFT JOIN` that finds at most one row, such as one on a primary key. So a view can have more columns than most queries need. A column that calls `nextval` itself is computed anyway.
+
 ## Syntax
 
 ```sql

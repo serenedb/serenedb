@@ -664,8 +664,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindBody(const sdb::catalog::Object& function,
                           RoutineBody body);
   std::vector<LogicalType> TypesOfView(const sdb::catalog::Object& view);
-  void BindTrigger(const sdb::catalog::Object& trigger, QueryNode& body,
-                   const SeenRelation& rows, uint32_t node);
+  BoundStatement BindTrigger(const sdb::catalog::Object& trigger,
+                             QueryNode& body, const SeenRelation& rows,
+                             uint32_t node);
   std::unique_ptr<TableRef> ReaderFor(const FileRef& file);
   std::vector<PivotColumnEntry> ValuesOfEnum(const PivotRef& ref, idx_t pivot);
   TableBinding& AddRows(const sdb::catalog::Object& relation,
@@ -846,7 +847,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
   BoundStatement BindNode(UpdateQueryNode& node);
   BoundStatement BindNode(DeleteQueryNode& node);
-  BoundStatement BindNode(MergeQueryNode& node, bool inserts_checked = false);
+  BoundStatement BindNode(
+    MergeQueryNode& node,
+    const sdb::search::ConflictTarget* upserted = nullptr);
   BoundStatement BindNode(CopyQueryNode& node);
   BoundStatement BindSelectNode(SelectNode& statement,
                                 BoundStatement&& from_table);
@@ -908,7 +911,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<Expression> condition,
     std::unique_ptr<LogicalOperator> root);
   void PlanSubqueries(std::unique_ptr<Expression>& expr,
-                      std::unique_ptr<LogicalOperator>& root);
+                      std::unique_ptr<LogicalOperator>& root,
+                      const BoundSelectNode* select = nullptr);
   std::unique_ptr<Expression> PlanSubquery(
     BoundSubqueryExpression& expr, std::unique_ptr<LogicalOperator>& root);
   std::unique_ptr<LogicalOperator> PlanLateralJoin(
@@ -1008,6 +1012,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                 LimitValueType value_type, bool is_offset);
   void PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
                         BoundQueryNode& result);
+  std::vector<std::unique_ptr<Expression>> BindDistinctColumns(
+    TableIndex table_index, std::span<const Identifier> names,
+    std::span<const LogicalType> types);
   void BindModifiers(BoundQueryNode& result, TableIndex table_index,
                      const std::vector<Identifier>& names,
                      const std::vector<LogicalType>& sql_types,

@@ -525,7 +525,7 @@ class FormBuilder final {
       unique.columns.push_back(key.column);
     }
     if (absl::c_any_of(keys, [](const search::FormKey& key) {
-          return !key.expression.Empty();
+          return !key.expression.empty();
         })) {
       unique.expressions.reserve(keys.size());
       for (const auto& key : keys) {
@@ -591,8 +591,7 @@ class FormBuilder final {
   const TableDefinition* _table;
   std::vector<ColumnId> _columns;
   search::IndexForm _form;
-  irs::containers::FlatHashMap<duckdb::SerializedExpression, irs::field_id>
-    _expressions;
+  irs::containers::FlatHashMap<std::string, irs::field_id> _expressions;
   irs::containers::FlatHashMap<ColumnId, irs::field_id> _fields;
   irs::field_id _last_number = 0;
 };

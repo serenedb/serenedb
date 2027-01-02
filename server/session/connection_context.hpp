@@ -230,7 +230,6 @@ class ConnectionContext final
     catalog::SecretsOf secrets = catalog::SecretsOf::Session;
     bool catalog = false;
     bool during_execution = false;
-    bool replays_log = false;
     mutable std::atomic<bool> uses_files = false;
     mutable std::atomic<bool> looks_at_files = false;
     duckdb::optional_ptr<duckdb::StatementProperties> properties;
@@ -278,9 +277,6 @@ class ConnectionContext final
   };
 
   bool IsExecuting() const noexcept;
-  bool ReplaysLog() const noexcept {
-    return access_scope && access_scope->replays_log;
-  }
   duckdb::optional_ptr<const duckdb::StatementProperties>
   ActiveStatementProperties() const;
   duckdb::StatementType ActiveStatementType() const;
@@ -456,6 +452,18 @@ class ConnectionContext final
     ++_internal_statements;
     return absl::Cleanup{[this] { --_internal_statements; }};
   }
+
+  struct ShownCommand {
+    pg::ProgressCommand command = pg::ProgressCommand::None;
+    pg::ProgressIoType io = pg::ProgressIoType::None;
+    catalog::Oid relid = 0;
+  };
+  [[nodiscard]] auto ShowNextQueryAs(const ShownCommand& shown) noexcept {
+    if (shown.command != pg::ProgressCommand::None) {
+      _next_shown = shown;
+    }
+    return absl::Cleanup{[this] { _next_shown = {}; }};
+  }
   pg::ProgressMetrics& Progress() const noexcept { return _progress->metrics; }
   const std::shared_ptr<pg::ProgressSource>& ProgressSource() const noexcept {
     return _progress;
@@ -469,12 +477,9 @@ class ConnectionContext final
 
   irs::Lazy<std::shared_ptr<connector::ai::AIQuery>> ai_query;
 
-  pg::ProgressCommand pending_copy_command = pg::ProgressCommand::None;
-  pg::ProgressIoType pending_copy_io = pg::ProgressIoType::None;
   bool plans_ahead = false;
   bool replays_rows = false;
   uint32_t job_depth = 0;
-  catalog::Oid pending_copy_relid = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
 
@@ -665,6 +670,7 @@ class ConnectionContext final
                                duckdb::CaseInsensitiveStringEquality>
     _changed_settings;
   uint64_t _published_settings = 0;
+  ShownCommand _next_shown;
   uint32_t _internal_statements = 0;
   bool _query_in_transaction = false;
 };

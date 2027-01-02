@@ -148,8 +148,8 @@ class Transaction final {
   const std::shared_ptr<const InstanceDirectory>& Directory(
     duckdb::ClientContext& context, const Object& server)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
-  std::shared_ptr<const InstanceDirectory> DirectoryHolding(Oid oid)
-    ABSL_LOCKS_EXCLUDED(_remotes_mutex);
+  std::shared_ptr<const InstanceDirectory> DirectoryHolding(
+    const Object& object) ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   bool AskRemotesAgain() ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   void ForEachRemote(absl::FunctionRef<void(RemoteSession&)> each)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);

@@ -66,7 +66,7 @@ bool Names(const ConflictTarget& target, const UniqueForm& key) {
   };
   for (size_t i = 0; i != key.columns.size(); ++i) {
     const bool is_column =
-      key.expressions.empty() || key.expressions[i].Empty();
+      key.expressions.empty() || key.expressions[i].empty();
     if (!(is_column ? in(target.columns)(key.columns[i])
                     : in(target.expressions)(key.expressions[i]))) {
       return false;

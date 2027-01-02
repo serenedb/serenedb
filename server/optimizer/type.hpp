@@ -48,7 +48,6 @@ enum class OptimizerType : uint32_t {
   ROW_GROUP_PRUNER = 29,
   TOP_N_WINDOW_ELIMINATION = 30,
   COMMON_SUBPLAN = 31,
-  JOIN_ELIMINATION = 32,
   WINDOW_SELF_JOIN = 33,
   PROJECTION_PULLUP = 34,
   OUTER_JOIN_SIMPLIFICATION = 35,
@@ -67,6 +66,8 @@ enum class OptimizerType : uint32_t {
   SEARCH_SCAN_FINISH = 49,
   SPATIAL_JOIN = 51,
   DISTINCT_PUSHDOWN = 53,
+  SEMI_JOIN_REDUCTION = 54,
+  REDUNDANT_DISTINCT = 55,
 };
 
 OptimizerType OptimizerTypeFromString(std::string_view str);

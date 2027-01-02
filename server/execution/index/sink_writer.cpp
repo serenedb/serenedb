@@ -244,8 +244,8 @@ SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
   std::vector<ConstraintKeyEncoder>&& constraint_keys)
   : _tokenizer_provider{std::move(tokenizer_provider)},
     _entry_info_provider{std::move(entry_info_provider)},
-    _trx{&trx},
     _pk{pk},
+    _trx{&trx},
     _indexed_expressions{std::move(indexed_exprs)},
     _constraint_keys{std::move(constraint_keys)} {
   if (!config) {
@@ -1011,7 +1011,7 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
   const auto& config = layout.Config();
   std::vector<IndexedExpression> indexed_exprs;
   for (const auto& key : config->keys) {
-    if (key.expression.Empty() || !config->WritesField(key)) {
+    if (key.expression.empty() || !config->WritesField(key)) {
       continue;
     }
     indexed_exprs.emplace_back(context, key.expression, key.field);

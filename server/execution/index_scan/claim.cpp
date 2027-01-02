@@ -502,7 +502,15 @@ bool AllSampledBlocks(const ScanGlobalState& g, Check&& check) {
   return true;
 }
 
-constexpr uint32_t kThreadsToFindBound = 16;
+uint32_t Trial(const char* name, uint32_t otherwise) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::atoi(value)) : otherwise;
+}
+
+const uint32_t kThreadsToFindBound = Trial("SDB_FIRST", 16);
+const uint32_t kWholeUnit = Trial("SDB_UNIT", 0);
+const uint32_t kAlways = Trial("SDB_ALWAYS", 0);
+const uint32_t kStep = Trial("SDB_STEP", 2);
 
 bool FindsBoundFirst(const ScanGlobalState& g,
                      std::span<const duckdb::RowGroupOrderKey> keys) {
@@ -510,7 +518,7 @@ bool FindsBoundFirst(const ScanGlobalState& g,
          g.workers > kThreadsToFindBound &&
          absl::c_count(keys, *absl::c_min_element(keys)) <=
            kThreadsToFindBound &&
-         !AllSampledBlocks(g, [](const auto&) { return true; });
+         (kAlways || !AllSampledBlocks(g, [](const auto&) { return true; }));
 }
 
 void OrderUnits(ScanGlobalState& g,
@@ -948,7 +956,15 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
 void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
   auto& held = g.held_threads;
-  if (l.windows_begun++ == 1) {
+  if (kWholeUnit) {
+    if (l.windows_begun == 0) {
+      l.windows_begun = 1;
+      l.first_batch = l.batch;
+    } else if (l.windows_begun == 1 && l.batch != l.first_batch) {
+      l.windows_begun = 2;
+      held.back.fetch_add(1, std::memory_order_relaxed);
+    }
+  } else if (l.windows_begun++ == 1) {
     held.back.fetch_add(1, std::memory_order_relaxed);
   }
   auto started = held.started.load(std::memory_order_relaxed);
@@ -956,7 +972,7 @@ void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
       !g.units.HasMoreThan(started, OrderPruned(g, l))) {
     return;
   }
-  const auto more = std::min(started, held.most - started);
+  const auto more = std::min(started * (kStep - 1), held.most - started);
   if (more != 0 && held.started.compare_exchange_strong(
                      started, started + more, std::memory_order_relaxed)) {
     held.start(more);

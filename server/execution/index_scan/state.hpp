@@ -771,6 +771,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   bool has_unit = false;
   bool units_exhausted = false;
   uint32_t windows_begun = 0;
+  uint64_t first_batch = 0;
   bool sample_seeded = false;
   ScanUnit unit;
   uint64_t batch = 0;

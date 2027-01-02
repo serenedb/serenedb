@@ -1,0 +1,75 @@
+control substitution on
+
+statement ok
+CREATE TABLE lobby_picks (hero TEXT);
+
+
+statement ok
+ATTACH ':memory:' AS rubick_borrowed_lobby;
+
+
+statement ok
+USE rubick_borrowed_lobby;
+
+
+statement ok
+CREATE TABLE lobby_picks (hero TEXT);
+
+
+statement error
+CREATE JOB ${__DATABASE__}.public.steal_pick EVERY 1 HOUR SUSPENDED AS
+INSERT INTO lobby_picks VALUES ('Rubick');
+----
+db error: ERROR: cannot use temporary database pg_temp.rubick_borrowed_lobby in permanent job "steal_pick"
+
+
+statement ok
+CREATE TEMP JOB trial_pick EVERY 1 HOUR SUSPENDED AS
+INSERT INTO lobby_picks VALUES ('Rubick');
+
+
+statement ok
+EXECUTE JOB trial_pick;
+
+
+query
+SELECT hero FROM lobby_picks;
+----
+hero
+Rubick
+
+
+statement ok
+DROP JOB trial_pick;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DETACH rubick_borrowed_lobby;
+
+
+statement ok
+CREATE JOB steal_pick EVERY 1 HOUR SUSPENDED AS
+INSERT INTO lobby_picks VALUES ('Pudge');
+
+
+statement ok
+EXECUTE JOB steal_pick;
+
+
+query
+SELECT hero FROM lobby_picks;
+----
+hero
+Pudge
+
+
+statement ok
+DROP JOB steal_pick;
+
+
+statement ok
+DROP TABLE lobby_picks;

@@ -15,16 +15,13 @@ statement ok
 CHECKPOINT
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-statement ok
-SET storage_block_prefetch='debug_force_always'
 
 query
 SELECT sum(i + j) FROM (SELECT * FROM t1 POSITIONAL JOIN t2)

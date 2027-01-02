@@ -35,6 +35,7 @@
 #include "iresearch/formats/term_dict/key.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::term_dict {
@@ -432,7 +433,9 @@ void WriteEfKeys(duckdb::WriteStream& out, const BlockBuilder& block,
 }  // namespace
 
 void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
-                    duckdb::WriteStream& out) {
+                    uint64_t size, duckdb::WriteStream& out,
+                    std::vector<RecordBase>* bases) {
+  const uint64_t begin = out.Position();
   const auto count = static_cast<uint32_t>(block.ends.size());
   out.Write<byte_type>(static_cast<byte_type>(block.kind));
   out.WriteVarint<uint32_t>(count);
@@ -506,10 +509,12 @@ void SerializeBlock(const BlockBuilder& block, const BlockRecords& records,
       }
     }
   }
-  records.Write(out);
+  records.Write(out, bases);
   for (uint32_t i = 0; i != kSlack; ++i) {
     out.Write<byte_type>(0);
   }
+  SDB_ENSURE(out.Position() == begin + size, "term dictionary: block of ",
+             out.Position() - begin, " bytes, sized as ", size);
 }
 
 const fsst::Encoder* BlockEncoder::Encoder() {

@@ -20,7 +20,6 @@
 
 #include "server/parser/info/copy.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -35,51 +34,6 @@
 #include "server/parser/tableref/base_table.hpp"
 
 namespace duckdb {
-
-std::unique_ptr<CopyInfo> CopyInfo::Copy() const {
-  auto copy = std::make_unique<CopyInfo>();
-  copy->table = table;
-  copy->select_list = select_list;
-  copy->format = format;
-  copy->file_path = file_path;
-  copy->options = options;
-  copy->is_from = is_from;
-  copy->is_format_auto_detected = is_format_auto_detected;
-  if (file_path_expression) {
-    copy->file_path_expression = file_path_expression->Copy();
-  }
-  for (const auto& [option, value] : parsed_options) {
-    copy->parsed_options.emplace(option, value ? value->Copy() : nullptr);
-  }
-  if (select_statement) {
-    copy->select_statement = select_statement->Copy();
-  }
-  if (where_clause) {
-    copy->where_clause = where_clause->Copy();
-  }
-  return copy;
-}
-
-bool CopyInfo::Equals(const CopyInfo& other) const {
-  return table == other.table && select_list == other.select_list &&
-         is_from == other.is_from && format == other.format &&
-         is_format_auto_detected == other.is_format_auto_detected &&
-         file_path == other.file_path && options == other.options &&
-         parsed_options.size() == other.parsed_options.size() &&
-         ParsedExpression::Equals(file_path_expression,
-                                  other.file_path_expression) &&
-         ParsedExpression::Equals(where_clause, other.where_clause) &&
-         absl::c_all_of(
-           parsed_options,
-           [&](const auto& option) {
-             const auto it = other.parsed_options.find(option.first);
-             return it != other.parsed_options.end() &&
-                    ParsedExpression::Equals(option.second, it->second);
-           }) &&
-         (select_statement
-            ? select_statement->Equals(other.select_statement.get())
-            : !other.select_statement);
-}
 
 std::string CopyInfo::OptionsToString() const {
   std::vector<std::string> elements;

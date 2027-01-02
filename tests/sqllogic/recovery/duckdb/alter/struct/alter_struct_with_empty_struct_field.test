@@ -44,7 +44,7 @@ statement ok
 CHECKPOINT;
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error
 SELECT 1;
@@ -88,7 +88,7 @@ CREATE VIEW empty_mapping AS
 SELECT remap_struct(x, {s: {}}, {s: ('s', {})}, NULL) AS r FROM (VALUES ({s: {a: 1}}), ({s: NULL})) t(x);
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error
 SELECT 1;

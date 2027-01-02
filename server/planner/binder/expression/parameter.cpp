@@ -11,10 +11,14 @@
 
 #include "server/parser/expression/parameter.hpp"
 
+#include <memory>
+#include <utility>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/parameter.hpp"
@@ -26,19 +30,16 @@ namespace duckdb {
 BindResult ExpressionBinder::BindExpression(ParameterExpression& expr,
                                             idx_t depth) {
   auto parameters = binder.GetParameters();
-  auto parameter_id = expr.Identifier();
+  const auto& parameter_id = expr.Identifier();
 
   if (parameters) {
-    // Check if a parameter value has already been supplied (named params take
-    // precedence)
-    auto& parameter_data = parameters->GetParameterData();
-    auto param_data_it = parameter_data.find(parameter_id);
-    if (param_data_it != parameter_data.end()) {
-      // it has! emit a constant directly
-      auto& data = param_data_it->second;
-      auto return_type = parameters->GetReturnType(parameter_id);
-      bool is_literal = return_type.id() == LogicalTypeId::INTEGER_LITERAL ||
-                        return_type.id() == LogicalTypeId::STRING_LITERAL;
+    const auto given = parameters->arguments.find(parameter_id);
+    if (given != parameters->arguments.end()) {
+      const auto& data = given->second;
+      const auto& return_type = data.return_type;
+      const bool is_literal =
+        return_type.id() == LogicalTypeId::INTEGER_LITERAL ||
+        return_type.id() == LogicalTypeId::STRING_LITERAL;
       auto constant =
         std::make_unique<BoundConstantExpression>(data.GetValue());
       constant->SetAlias(expr.GetAlias());
@@ -56,7 +57,8 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression& expr,
       PreparedStatement::AllowsUserVariableFallback(parameter_id)) {
     Value variable_value;
     if (context.config.GetUserVariable(parameter_id, variable_value)) {
-      auto constant = std::make_unique<BoundConstantExpression>(variable_value);
+      auto constant =
+        std::make_unique<BoundConstantExpression>(std::move(variable_value));
       constant->SetAlias(expr.GetAlias());
       return BindResult(std::move(constant));
     }

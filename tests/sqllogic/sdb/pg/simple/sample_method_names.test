@@ -1,0 +1,19 @@
+statement error
+SELECT * FROM range(10) TABLESAMPLE banana(10);
+----
+db error: ERROR: tablesample method banana does not exist
+HINT: The methods are SYSTEM, BERNOULLI and RESERVOIR.
+
+
+statement error
+SELECT * FROM range(10) USING SAMPLE 10 (banana);
+----
+db error: ERROR: tablesample method banana does not exist
+HINT: The methods are SYSTEM, BERNOULLI and RESERVOIR.
+
+
+query
+SELECT count(*) AS n FROM range(10) USING SAMPLE 4 ROWS (ReserVoir);
+----
+n
+4

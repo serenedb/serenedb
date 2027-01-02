@@ -57,10 +57,9 @@ struct ValueConverter {
                           static_cast<uint8_t>(scale));
   }
 
-  static Value VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data, idx_t depth) {
-    auto array_items = VariantVisitor<ValueConverter>::VisitArrayItems(
-      variant, row, nested_data, depth);
+  static Value VisitArray(PlainVariantNode array, idx_t depth) {
+    auto array_items =
+      VariantVisitor<ValueConverter>::VisitArrayItems(array, depth);
     if (array_items.empty()) {
       return Value::LIST(LogicalType::VARIANT(), std::move(array_items));
     }
@@ -73,10 +72,9 @@ struct ValueConverter {
     return Value::LIST(child_type, std::move(array_items));
   }
 
-  static Value VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                           const VariantNestedData& nested_data, idx_t depth) {
-    auto object_children = VariantVisitor<ValueConverter>::VisitObjectItems(
-      variant, row, nested_data, depth);
+  static Value VisitObject(PlainVariantNode object, idx_t depth) {
+    auto object_children =
+      VariantVisitor<ValueConverter>::VisitObjectItems(object, depth);
     if (object_children.size() == 1 && object_children[0].first.empty()) {
       // an empty key can't be a STRUCT member name (it would become a TUPLE) -
       // use a MAP instead

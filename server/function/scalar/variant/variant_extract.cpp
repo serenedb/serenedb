@@ -12,7 +12,6 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/string/regexp.hpp"
@@ -78,9 +77,7 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
                             "column and VARCHAR path"));
   }
   const auto& path = *arguments[1];
-  if (path.GetReturnType().IsUnknown()) {
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(path.GetReturnType());
   if (path.GetReturnType().id() != LogicalTypeId::VARCHAR &&
       !path.GetReturnType().IsIntegral()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

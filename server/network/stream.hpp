@@ -94,10 +94,13 @@ class Stream final {
   SSL* Tls() const noexcept { return _ssl; }
   void Close() noexcept;
 
-  void SetTimeouts(Clock::duration stall, Clock::time_point deadline =
-                                            Clock::time_point::max()) noexcept {
+  void SetTimeouts(
+    Clock::duration stall,
+    Clock::time_point deadline = Clock::time_point::max(),
+    Clock::duration interrupt_grace = Clock::duration::zero()) noexcept {
     _stall = stall;
     _deadline = deadline;
+    _interrupt_grace = interrupt_grace;
   }
 
   bool Connect(std::string_view host, uint16_t port);
@@ -331,6 +334,7 @@ class Stream final {
   void Progressed() noexcept;
   void LowWater(size_t bytes) noexcept;
   bool TakeWoken();
+  bool Stopped() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   void CancelWait() noexcept;
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   void AwaitWakeCancels() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
@@ -369,6 +373,7 @@ class Stream final {
   bool _interrupted ABSL_GUARDED_BY(_wake_mutex) = false;
   Clock::duration _stall = Clock::duration::max();
   Clock::time_point _deadline = Clock::time_point::max();
+  Clock::duration _interrupt_grace = Clock::duration::zero();
   std::atomic<Clock::rep> _progress = 0;
   int _low_water = 1;
   size_t _keep_low_water = 1;

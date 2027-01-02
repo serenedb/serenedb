@@ -11,19 +11,13 @@
 
 #include "iresearch/types/statistics/numeric.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
-
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -174,80 +168,6 @@ void NumericStats::ClampMax(BaseStatistics& stats,
         GetDataUnsafe(stats).max = GetDataUnsafe(other).max;
       }
     });
-}
-
-template<typename T>
-FilterPropagateResult CheckZonemapTemplated(const BaseStatistics& stats,
-                                            ExpressionType comparison_type,
-                                            std::span<const Value> constants) {
-  T min_value = NumericStats::GetMinUnsafe<T>(stats);
-  T max_value = NumericStats::GetMaxUnsafe<T>(stats);
-  for (auto& constant_value : constants) {
-    D_ASSERT(constant_value.type() == stats.GetType());
-    D_ASSERT(!constant_value.IsNull());
-    T constant = constant_value.GetValueUnsafe<T>();
-    auto prune_result = NumericStats::CheckRange<T>(comparison_type, min_value,
-                                                    max_value, constant);
-    if (prune_result == FilterPropagateResult::NO_PRUNING_POSSIBLE) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    } else if (prune_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-      return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-    }
-  }
-  return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-}
-
-FilterPropagateResult NumericStats::CheckZonemap(
-  const BaseStatistics& stats, ExpressionType comparison_type,
-  std::span<const Value> constants) {
-  if (!NumericStats::HasMinMax(stats)) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  D_ASSERT(stats.CanHaveNoNull());
-  return irs::Resolve<FixedWidthTypes>(
-    stats.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-      return CheckZonemapTemplated<T>(stats, comparison_type, constants);
-    });
-}
-
-bool NumericStats::ConstantsCoverRange(const BaseStatistics& stats,
-                                       std::span<const Value> constants) {
-  auto& type = stats.GetType();
-  // values are compared as hugeint_t, which cannot hold large UINT128 values
-  hugeint_t min_value;
-  hugeint_t max_value;
-  if (!type.IsIntegral() || type.InternalType() == PhysicalType::UINT128 ||
-      !TryCastRange(stats, min_value, max_value)) {
-    return false;
-  }
-  // covering [min, max] requires at least max - min + 1 constants
-  hugeint_t range;
-  if (!TrySubtractOperator::Operation(max_value, min_value, range) ||
-      range >= NumericCast<int64_t>(constants.size())) {
-    return false;
-  }
-  std::vector<hugeint_t> values;
-  values.reserve(constants.size());
-  for (auto& constant_value : constants) {
-    if (constant_value.type() != type) {
-      return false;
-    }
-    auto constant = constant_value.GetValue<hugeint_t>();
-    if (constant >= min_value && constant <= max_value) {
-      values.push_back(constant);
-    }
-  }
-  absl::c_sort(values);
-  if (values.empty() || values.front() != min_value ||
-      values.back() != max_value) {
-    return false;
-  }
-  for (idx_t i = 1; i < values.size(); i++) {
-    if (values[i - 1] != values[i] && values[i - 1] + 1 != values[i]) {
-      return false;
-    }
-  }
-  return true;
 }
 
 bool NumericStats::IsConstant(const BaseStatistics& stats) {
@@ -459,14 +379,12 @@ void NumericStats::TemplatedVerify(const BaseStatistics& stats,
       continue;
     }
     if (!min_value.IsNull() &&
-        LessThan::Operation(
-          entry.GetValue(),
-          min_value.GetValueUnsafe<T>())) {  // LCOV_EXCL_START
+        LessThan::Operation(entry.GetValue(), min_value.GetValueUnsafe<T>())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Statistics mismatch: value is smaller than min.\nStatistics: ",
                 stats.ToString(), "\nVector: ", vector.ToString()));
-    }  // LCOV_EXCL_STOP
+    }
     if (!max_value.IsNull() &&
         GreaterThan::Operation(entry.GetValue(),
                                max_value.GetValueUnsafe<T>())) {

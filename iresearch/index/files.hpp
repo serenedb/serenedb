@@ -156,6 +156,8 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
                 bool durable);
 void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 std::string_view content);
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
                  absl::FunctionRef<void(duckdb::FileHandle&)> write);
 
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,

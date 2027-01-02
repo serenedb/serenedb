@@ -22,6 +22,7 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/parser/expression/constant.hpp"
 
@@ -96,8 +97,7 @@ struct MultiFileColumnDefinition {
   bool operator==(const MultiFileColumnDefinition& other) const {
     return name == other.name && type == other.type &&
            children == other.children &&
-           ParsedExpression::Equals(default_expression,
-                                    other.default_expression) &&
+           irs::utils::AreEqual(default_expression, other.default_expression) &&
            Value::NotDistinctFrom(identifier, other.identifier) &&
            length_of == other.length_of;
   }

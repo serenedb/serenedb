@@ -20,6 +20,7 @@
 
 #include "server/planner/relation/sequence_scan.hpp"
 
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -35,17 +36,22 @@ namespace sdb::connector {
 namespace {
 
 struct SequenceScanData final : duckdb::TableFunctionData {
-  explicit SequenceScanData(catalog::Oid sequence) noexcept
-    : sequence{sequence} {}
+  explicit SequenceScanData(const catalog::LocalRelation& relation) noexcept
+    : sequence{relation.object->header.oid},
+      of_directory{relation.directory
+                     ? std::static_pointer_cast<const catalog::Counter>(
+                         relation.object->running)
+                     : nullptr} {}
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return std::make_unique<SequenceScanData>(sequence);
+    return std::make_unique<SequenceScanData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
     return sequence == irs::utils::downCast<SequenceScanData>(other).sequence;
   }
 
   const catalog::Oid sequence;
+  const std::shared_ptr<const catalog::Counter> of_directory;
 };
 
 struct SequenceScanState final : duckdb::GlobalTableFunctionState {
@@ -60,10 +66,11 @@ void ReadSequence(duckdb::ClientContext& context,
     return;
   }
   const auto& view = ConnectionContext::Get(context).View();
-  const auto oid =
-    irs::utils::downCast<SequenceScanData>(*input.bind_data).sequence;
-  const auto value =
-    view.NewestOf(view.Get(oid)).RunningAs<catalog::Counter>().Value();
+  const auto& data = irs::utils::downCast<SequenceScanData>(*input.bind_data);
+  const auto value = data.of_directory ? data.of_directory->Value()
+                                       : view.NewestOf(view.Get(data.sequence))
+                                           .RunningAs<catalog::Counter>()
+                                           .Value();
   const auto write = [&](size_t column, auto written) {
     duckdb::FlatVector::Writer<decltype(written)>(output.data[column], 1)
       .WriteValue(written);
@@ -86,8 +93,8 @@ std::unique_ptr<duckdb::NodeStatistics> OneRow(duckdb::ClientContext&,
 
 }  // namespace
 
-std::unique_ptr<duckdb::LogicalGet> ScanSequence(catalog::Oid sequence,
-                                                 duckdb::TableIndex index) {
+std::unique_ptr<duckdb::LogicalGet> ScanSequence(
+  const catalog::LocalRelation& sequence, duckdb::TableIndex index) {
   using duckdb::Identifier;
   using duckdb::LogicalType;
   duckdb::TableFunction function{

@@ -17,7 +17,7 @@ INSERT INTO hugeints VALUES (1043178439874412422424), (42), (NULL), (47289478944
 loop i 0 2
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

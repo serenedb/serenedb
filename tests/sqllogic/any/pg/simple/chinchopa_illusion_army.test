@@ -1,0 +1,21 @@
+query
+WITH scouts(hero, slot) AS (
+    VALUES ('Chinchopa', 322), ('Phantom Lancer', 1), ('Pudge', 14), ('Riki', NULL)
+)
+SELECT hero, slot = ANY(array_append(array_fill(1, ARRAY[1024]), 322)) AS spotted,
+       slot <> ALL(array_append(array_fill(1, ARRAY[1024]), NULL::INT)) AS safe,
+       slot < ANY(array_append(array_fill(1, ARRAY[1024]), 322)) AS faster
+FROM scouts ORDER BY hero;
+----
+hero	spotted	safe	faster
+Chinchopa	t	NULL	f
+Phantom Lancer	t	f	t
+Pudge	f	NULL	t
+Riki	NULL	NULL	NULL
+
+query
+SELECT NULL = ANY('{Pudge,Riki}') AS hidden, NULL = ANY('{}') AS no_scouts,
+       NULL <> ALL('{}') AS no_witnesses;
+----
+hidden	no_scouts	no_witnesses
+NULL	f	t

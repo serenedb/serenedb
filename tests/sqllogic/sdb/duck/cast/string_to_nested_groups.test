@@ -1,0 +1,123 @@
+query
+WITH parts(id, part, expected) AS (VALUES
+    (1, $$[one, {x: (two, three)}]$$, $$[one, {x: (two, three)}]$$),
+    (2, $${a:"long string with \"embedded\" quotes", b:['x,y']}$$, $${a:"long string with \"embedded\" quotes", b:['x,y']}$$),
+    (3, $$"[a, b] and 'single quotes'"$$, $$[a, b] and 'single quotes'$$),
+    (4, $$head"some [text] and 'quotes'"tail$$, $$headsome [text] and 'quotes'tail$$),
+    (5, $$"a\"b"$$, $$a"b$$),
+    (6, $$a\path\"with\"quotes$$, $$a\path"with"quotes$$),
+    (7, $$'prefix'[{"x":"a\"b"}]"suffix"$$, $$prefix[{"x":"a\"b"}]suffix$$),
+    (8, $$[\"raw]"suffix"$$, $$[\"raw]"suffix"$$),
+    (9, $$"NULL"$$, $$NULL$$),
+    (10, NULL, NULL),
+    (11, $$[\"]["]"'x']$$, $$[\"]["]'x']$$),
+    (12, $$a)b$$, $$a)b$$),
+    (13, $$C:\temp$$, $$C:\temp$$)
+), unpacked AS (
+    SELECT id, expected,
+           ('[' || part || ', NULL]')::VARCHAR[] AS l,
+           ('[' || part || ', NULL]')::VARCHAR[2] AS a,
+           ('{field=' || part || ', missing=NULL}')::MAP(VARCHAR, VARCHAR) AS m,
+           ('{field:' || part || '}')::STRUCT(field VARCHAR) AS s
+    FROM parts
+)
+SELECT id,
+       l[1] IS NOT DISTINCT FROM expected AND l[2] IS NULL AS list_ok,
+       a[1] IS NOT DISTINCT FROM expected AND a[2] IS NULL AS array_ok,
+       m['field'] IS NOT DISTINCT FROM expected AND m['missing'] IS NULL AS map_ok,
+       s.field IS NOT DISTINCT FROM expected AS struct_ok
+FROM unpacked
+ORDER BY id;
+----
+id	list_ok	array_ok	map_ok	struct_ok
+1	t	t	t	t
+2	t	t	t	t
+3	t	t	t	t
+4	t	t	t	t
+5	t	t	t	t
+6	t	t	t	t
+7	t	t	t	t
+8	t	t	t	t
+9	t	t	t	t
+10	t	t	t	t
+11	t	t	t	t
+12	t	t	t	t
+13	t	t	t	t
+
+query
+WITH depth AS (
+    SELECT repeat('[', 260) || '"deep, leaf"' || repeat(']', 260) AS part
+)
+SELECT (('[' || part || '"tail"]')::VARCHAR[])[1] = part || 'tail' AS deep,
+       ($$[a, b, c, d, NULL, ["long, nested element"]]$$::VARCHAR[])[6] AS after_growth,
+       ($${a=1,b=2,c=3,d=4,e=NULL,["long, nested key"]=["long, nested value"]}$$::MAP(VARCHAR, VARCHAR))['["long, nested key"]'] AS map_value
+FROM depth;
+----
+deep	after_growth	map_value
+t	["long, nested element"]	["long, nested value"]
+
+query
+SELECT TRY_CAST($${NULL=["invalid key"]}$$ AS MAP(VARCHAR, VARCHAR)) IS NULL AS null_key,
+       TRY_CAST($$[["missing delimiter"]$$ AS VARCHAR[]) IS NULL AS invalid_list,
+       TRY_CAST($$[part, ["extra item"]]$$ AS VARCHAR[1]) IS NULL AS extra_item,
+       ($${"long [key]": "long [quoted] value"}$$::STRUCT("long [key]" VARCHAR))."long [key]" AS quoted_key,
+       ($$[12, 34, 56]$$::INTEGER[])[2] AS converted;
+----
+null_key	invalid_list	extra_item	quoted_key	converted
+t	t	t	long [quoted] value	34
+
+statement ok
+CREATE TABLE cast_groups AS
+SELECT i, ('[["long, quoted input ' || i || '"], NULL, [next]]')::VARCHAR[] AS items
+FROM range(4097) r(i);
+
+query
+SELECT count(*) AS rows_kept,
+       bool_and(items[1] = '["long, quoted input ' || i || '"]' AND items[2] IS NULL AND items[3] = '[next]') AS values_kept
+FROM cast_groups;
+----
+rows_kept	values_kept
+4097	t
+
+query
+SELECT ($$[a\,"abc\]$$::VARCHAR[])[2] AS carried,
+       TRY_CAST($$["unterminated\$$ AS VARCHAR[]) IS NULL AS bad_quote,
+       TRY_CAST('[a, b] trailing' AS VARCHAR[2]) IS NULL AS trailing_text,
+       TRY_CAST('{NuLl: abc}' AS STRUCT("null" VARCHAR)) IS NULL AS null_name,
+       TRY_CAST('(one, extra)' AS STRUCT("null" VARCHAR)) IS NULL AS extra_field;
+----
+carried	bad_quote	trailing_text	null_name	extra_field
+abc	t	t	t	t
+
+query
+WITH input AS (
+    SELECT repeat('x', 1048576) AS payload
+)
+SELECT len((('[' || payload || ', next]')::VARCHAR[])[1]) AS list_len,
+       len((('{a=' || payload || ', b=next}')::MAP(VARCHAR, VARCHAR))['a']) AS map_len
+FROM input;
+----
+list_len	map_len
+1048576	1048576
+
+query
+WITH parts AS (
+    SELECT i, TRY_CAST(CASE
+        WHEN i = 0 THEN '[' || repeat('[nested value], ', 16384) || 'end]'
+        WHEN i = 2048 THEN '["unfinished'
+        WHEN i = 4096 THEN '[]'
+        ELSE '[row ' || i || ']'
+    END AS VARCHAR[]) AS items
+    FROM range(4097) AS r(i)
+)
+SELECT count(items) AS valid_lists, sum(len(items)) AS entries,
+       bool_and(CASE
+           WHEN i = 0 THEN len(items) = 16385 AND items[16385] = 'end'
+           WHEN i = 2048 THEN items IS NULL
+           WHEN i = 4096 THEN len(items) = 0
+           ELSE len(items) = 1 AND items[1] = 'row ' || i
+       END) AS values_ok
+FROM parts;
+----
+valid_lists	entries	values_ok
+4096	20479	t

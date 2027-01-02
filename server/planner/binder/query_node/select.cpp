@@ -583,37 +583,42 @@ static void NameAfterSubquery(const BoundSelectNode& node,
   }
 }
 
-static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
-                                 const BoundSelectNode& node) {
+const Expression* BoundSelectNode::AliasedBy(const Expression& expr) const {
+  if (!lateral_index.IsValid() ||
+      expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return nullptr;
+  }
+  const auto& column = downCast<BoundColumnRefExpression>(expr);
+  return column.Depth() == 0 && column.Binding().table_index == lateral_index
+           ? select_list[column.Binding().column_index.GetIndex()].get()
+           : nullptr;
+}
+
+void InlineLateralAliases(std::unique_ptr<Expression>& expr,
+                          const BoundSelectNode& node) {
   if (!node.lateral_index.IsValid()) {
     return;
   }
-  if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& colref = downCast<BoundColumnRefExpression>(*expr);
-    if (colref.Depth() == 0 &&
-        colref.Binding().table_index == node.lateral_index) {
-      auto& source =
-        *node.select_list[colref.Binding().column_index.GetIndex()];
-      if (source.IsVolatile()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source.GetAlias()),
-                  " referenced - but the expression has side effects. This is "
-                  "not yet supported."),
-          CURSOR_POS(colref));
-      }
-      if (source.HasSubquery()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source.GetAlias()),
-                  " referenced in a SELECT clause - but the expression has a "
-                  "subquery. This is not yet supported."),
-          CURSOR_POS(colref));
-      }
-      expr = source.Copy();
-      InlineLateralAliases(expr, node);
-      return;
+  if (const auto* source = node.AliasedBy(*expr)) {
+    if (source->IsVolatile()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source->GetAlias()),
+                " referenced - but the expression has side effects. This is "
+                "not yet supported."),
+        CURSOR_POS(*expr));
     }
+    if (source->HasSubquery()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source->GetAlias()),
+                " referenced in a SELECT clause - but the expression has a "
+                "subquery. This is not yet supported."),
+        CURSOR_POS(*expr));
+    }
+    expr = source->Copy();
+    InlineLateralAliases(expr, node);
+    return;
   }
   ExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<Expression>& child) {

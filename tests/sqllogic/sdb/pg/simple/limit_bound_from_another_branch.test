@@ -19,18 +19,17 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT k, count(*) FR
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=5, rows=5) Limit: 5
-      HASH_GROUP_BY (est=5, rows=5) Groups: #0; Aggregates: count_star(); Group Limit: 5
-        UNION (rows=0)
-          PROJECTION (est=5, rows=5) Projections: k
-            TABLE_SCAN (est=5, rows=5) Function: RANGE
-          PROJECTION (est=1000, rows=1) Projections: k
-            HASH_JOIN (est=1000, rows=1) Join Type: INNER; Conditions: (id % 1000) = x
-              TABLE_SCAN (est=131072, rows=1) Table: unordered; Projections: id, k
-                Index Filter Prepare: Segments: 1 of 1
-                Column Filter:
-                  Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
-              TABLE_SCAN (est=1000, rows=1000) Function: RANGE
+    HASH_GROUP_BY (est=5, rows=5) Groups: #0; Aggregates: count_star(); Top: 5; Order By: #0 ASC
+      UNION (rows=0)
+        PROJECTION (est=5, rows=5) Projections: k
+          TABLE_SCAN (est=5, rows=5) Function: RANGE
+        PROJECTION (est=1000, rows=1) Projections: k
+          HASH_JOIN (est=1000, rows=1) Join Type: INNER; Conditions: (id % 1000) = x
+            TABLE_SCAN (est=131072, rows=1) Table: unordered; Projections: id, k
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+            TABLE_SCAN (est=1000, rows=1000) Function: RANGE
 
 
 statement ok

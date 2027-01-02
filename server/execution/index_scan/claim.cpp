@@ -352,10 +352,7 @@ LeastKeys KeysWanted(const ScanGlobalState& g) {
   const auto& order = *g.Bind().scan_order;
   const bool of_groups = order.group_limit.IsValid();
   const auto& limit = of_groups ? order.group_limit : order.row_limit;
-  const auto& filter = g.order_dynamic_filter;
-  const bool returns_least_keys =
-    !order.keeps_any_groups || (filter && filter->returns_least_keys);
-  if (!limit.IsValid() || !returns_least_keys || !EveryRowQualifies(g)) {
+  if (!limit.IsValid() || order.keeps_any_groups || !EveryRowQualifies(g)) {
     return {};
   }
   const bool nulls_first =
@@ -401,8 +398,12 @@ void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
 
 void NoteSegments(ScanGlobalState& g, LeastKeys least) {
   for (const auto seg : g.segment_order) {
-    const auto key = SegmentKey(g, seg);
-    if (HoldsItsKeys(g, seg, OrderColumn(g, seg)) && !IsNullKey(g, key)) {
+    const auto* column = OrderColumn(g, seg);
+    if (!HoldsItsKeys(g, seg, column)) {
+      continue;
+    }
+    const auto key = OrderKey(g, column->MergedStatistics());
+    if (!IsNullKey(g, key)) {
       least.Add(key);
     }
   }

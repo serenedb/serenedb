@@ -141,22 +141,25 @@ struct AlterDatabaseInfo final
   AlterTarget target;
 };
 
-struct AlterServerInfo final : AlterInfoOf<AlterServerInfo, AlterType::Server> {
+struct AlterServerOption {
   enum class Action : uint8_t {
     Add,
     Set,
     Drop,
   };
-  struct Option {
-    Action action = Action::Add;
-    std::string name;
-    std::string value;
-  };
 
+  std::string ToString() const;
+
+  Action action = Action::Add;
+  std::string name;
+  std::string value;
+};
+
+struct AlterServerInfo final : AlterInfoOf<AlterServerInfo, AlterType::Server> {
   std::string ToString() const final;
 
   AlterTarget target;
-  std::vector<Option> options;
+  std::vector<AlterServerOption> options;
 };
 
 struct AlterSubscriptionInfo final

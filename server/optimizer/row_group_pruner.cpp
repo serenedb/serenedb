@@ -51,6 +51,7 @@ static std::shared_ptr<const Expression> LimitNodeExpression(
 
 std::unique_ptr<LogicalOperator> RowGroupPruner::Optimize(
   std::unique_ptr<LogicalOperator> op) {
+  OrderFewGroups(*op);
   if (!TryOptimize(*op)) {
     for (auto& child : op->children) {
       child = Optimize(std::move(child));
@@ -67,6 +68,46 @@ static bool ReturnsEveryGroup(const LogicalOperator& op) {
   const auto& aggregate = downCast<LogicalAggregate>(op);
   return aggregate.GroupsOnce() && GroupedAggregateData::CanLimitGroups(
                                      aggregate.groups, aggregate.expressions);
+}
+
+void RowGroupPruner::OrderFewGroups(LogicalOperator& op) const {
+  if (op.type != LogicalOperatorType::LOGICAL_LIMIT ||
+      !ReturnsEveryGroup(*op.children[0])) {
+    return;
+  }
+  auto& aggregate = downCast<LogicalAggregate>(*op.children[0]);
+  const auto limit = downCast<LogicalLimit>(op).TotalRows();
+  if (!limit.IsValid() || limit.GetIndex() == 0 ||
+      limit.GetIndex() > STANDARD_VECTOR_SIZE ||
+      aggregate.expressions.empty() || aggregate.removes_duplicates) {
+    return;
+  }
+  const auto groups = aggregate.EstimateCardinality(context);
+  const auto first = FindGroupLimitOrder(
+    context, aggregate, PartOfGroups(limit.GetIndex(), groups));
+  if (first.row_groups == 0) {
+    return;
+  }
+  std::vector<BoundOrderByNode> orders;
+  orders.reserve(aggregate.groups.size());
+  const auto add = [&](const idx_t group, const OrderModifiers modifiers) {
+    orders.emplace_back(
+      modifiers.order_type, modifiers.null_type,
+      std::make_unique<BoundColumnRefExpression>(
+        aggregate.groups[group]->GetReturnType(),
+        ColumnBinding(aggregate.group_index, ProjectionIndex(group))));
+  };
+  add(first.group, first.modifiers);
+  for (idx_t group = 0; group < aggregate.groups.size(); group++) {
+    if (group != first.group) {
+      add(group,
+          OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+    }
+  }
+  auto order = std::make_unique<LogicalOrder>(std::move(orders));
+  order->SetEstimatedCardinality(groups);
+  order->children.push_back(std::move(op.children[0]));
+  op.children[0] = std::move(order);
 }
 
 static optional_idx GroupsOfRows(const LogicalOperator& op,

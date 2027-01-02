@@ -575,8 +575,7 @@ PrivilegeClause PEGTransformerFactory::TransformPrivilege(
   return privilege;
 }
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformReassignOwnedStatement(
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReassignOwned(
   PEGTransformer& transformer, const std::vector<RoleSpec>& roles,
   const RoleSpec& new_owner) {
   auto info = std::make_unique<AlterOwnedInfo>();
@@ -585,8 +584,7 @@ PEGTransformerFactory::TransformReassignOwnedStatement(
   return std::make_unique<AlterStatement>(std::move(info));
 }
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformDropOwnedStatement(
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropOwned(
   PEGTransformer& transformer, const std::vector<RoleSpec>& roles,
   const std::optional<bool>& cascade) {
   auto info = std::make_unique<AlterOwnedInfo>();

@@ -36,7 +36,7 @@ struct Skipped {
 };
 
 template<bool kBack>
-Skipped SkipPieces(const PiecePlace* places, std::span<const uint16_t> codes,
+Skipped SkipPieces(const uint8_t* sizes, std::span<const uint16_t> codes,
                    uint32_t bytes) noexcept {
   constexpr size_t kStep = 8;
   const auto* const end = codes.data() + codes.size();
@@ -47,7 +47,7 @@ Skipped SkipPieces(const PiecePlace* places, std::span<const uint16_t> codes,
     uint32_t step = 0;
 #pragma clang loop vectorize(disable) unroll(full)
     for (size_t i = 0; i != kStep; ++i) {
-      step += places[next[i]].Size();
+      step += sizes[next[i]];
     }
     if (done.bytes + step > bytes) {
       break;
@@ -57,7 +57,7 @@ Skipped SkipPieces(const PiecePlace* places, std::span<const uint16_t> codes,
   for (; done.bytes < bytes && done.pieces != codes.size(); ++done.pieces) {
     const size_t code = kBack ? end[-1 - static_cast<ptrdiff_t>(done.pieces)]
                               : codes[done.pieces];
-    done.bytes += places[code].Size();
+    done.bytes += sizes[code];
   }
   return done;
 }
@@ -69,12 +69,12 @@ class CodeWalk {
   CodeWalk(const PageCodes& codes, const PieceTable& table) noexcept
     : _stored{codes},
       _book{table.Codes()},
-      _places{table.Places()},
+      _sizes{table.Sizes()},
       _together{_book.Binned() ? kCodeChunk : kPlainCodes} {}
 
   size_t Forward(size_t piece, uint32_t bytes) {
     while (bytes != 0) {
-      const auto done = SkipPieces<false>(_places, From(piece), bytes);
+      const auto done = SkipPieces<false>(_sizes, From(piece), bytes);
       piece += done.pieces;
       bytes -= std::min(bytes, done.bytes);
     }
@@ -83,19 +83,20 @@ class CodeWalk {
 
   size_t Back(size_t piece, uint32_t bytes) {
     while (bytes != 0) {
-      const auto done = SkipPieces<true>(_places, UpTo(piece), bytes);
+      const auto done = SkipPieces<true>(_sizes, UpTo(piece), bytes);
       piece -= done.pieces;
       bytes -= std::min(bytes, done.bytes);
     }
     return piece;
   }
 
-  void Take(size_t piece, uint32_t bytes, std::vector<PiecePlace>& to) {
+  template<typename F>
+  void Take(size_t piece, uint32_t bytes, F&& take) {
     while (bytes != 0) {
       const auto left = From(piece);
-      const auto done = SkipPieces<false>(_places, left, bytes);
+      const auto done = SkipPieces<false>(_sizes, left, bytes);
       for (const uint16_t code : left.first(done.pieces)) {
-        to.push_back(_places[code]);
+        take(code);
       }
       piece += done.pieces;
       bytes -= std::min(bytes, done.bytes);
@@ -130,7 +131,7 @@ class CodeWalk {
 
   const PageCodes& _stored;
   const CodeBook& _book;
-  const PiecePlace* _places;
+  const uint8_t* _sizes;
   size_t _together;
   size_t _held = ~size_t{0};
   std::array<uint16_t, kCodeChunk + 64> _codes;
@@ -217,33 +218,45 @@ void LoneTexts::Open(size_t i, const uint32_t* sizes, const CodeBook& book) {
   text.parts_end = static_cast<uint32_t>(_parts.size());
 }
 
-void LoneTexts::Find(const PieceTable& table, const byte_type* pool) {
-  size_t part = 0;
-  for (auto& text : _texts) {
-    const PageCodes codes{text.page, text.texts};
-    CodeWalk walk{codes, table};
-    const size_t first = _pieces.size();
-    for (; part != text.parts_end; ++part) {
-      const auto& [piece, skipped, bytes, back] = _parts[part];
-      walk.Take(back ? walk.Back(piece, skipped) : walk.Forward(piece, skipped),
-                bytes, _pieces);
+void LoneTexts::Find(const PieceTable& table, const PieceRows* rows,
+                     const byte_type* pool) {
+  const auto* const sizes = table.Sizes();
+  const auto find = [&](auto&& bytes_of) {
+    size_t part = 0;
+    for (auto& text : _texts) {
+      const PageCodes codes{text.page, text.texts};
+      CodeWalk walk{codes, table};
+      for (; part != text.parts_end; ++part) {
+        const auto& [piece, skipped, bytes, back] = _parts[part];
+        const size_t first =
+          back ? walk.Back(piece, skipped) : walk.Forward(piece, skipped);
+        walk.Take(first, bytes, [&](size_t code) IRS_FORCE_INLINE {
+          const auto* const from = bytes_of(code);
+          __builtin_prefetch(from);
+          _pieces.push_back({from, sizes[code]});
+        });
+      }
+      text.pieces_end = static_cast<uint32_t>(_pieces.size());
     }
-    for (const auto place : std::span{_pieces}.subspan(first)) {
-      __builtin_prefetch(pool + place.Start());
-    }
-    text.pieces_end = static_cast<uint32_t>(_pieces.size());
+  };
+  if (rows) {
+    find([from = rows->Data(), stride = rows->Stride()](size_t code)
+           IRS_FORCE_INLINE { return from + code * stride; });
+  } else {
+    find([pool, places = table.Places()](size_t code)
+           IRS_FORCE_INLINE { return pool + places[code].Start(); });
   }
 }
 
-std::string_view LoneTexts::Read(size_t i, const byte_type* pool) {
+std::string_view LoneTexts::Read(size_t i) {
   const auto& text = _texts[i];
   const size_t first = i == 0 ? 0 : _texts[i - 1].pieces_end;
   auto* const flat = RoomFor(_flat, text.size + 2 * kPieceReach);
   auto* to = flat;
-  for (const auto place :
+  for (const auto& [bytes, size] :
        std::span{_pieces}.subspan(first, text.pieces_end - first)) {
-    __builtin_memcpy_inline(to, pool + place.Start(), kPieceReach);
-    to += place.Size();
+    __builtin_memcpy_inline(to, bytes, kPieceReach);
+    to += size;
   }
   return {flat, text.size};
 }

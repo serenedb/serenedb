@@ -195,6 +195,7 @@ const PieceTable& Texts::Table() {
   }
   if (_tables) {
     _table = _tables->FindTable();
+    _table_was_kept = _table != nullptr;
   }
   if (!_table) {
     ScratchVector<uint8_t> classes(BlocksOf(_visible) * kBlockRows);
@@ -302,7 +303,9 @@ LoneTexts& Texts::FindEach(std::span<const uint32_t> texts) {
       [&](size_t k, uint32_t size) IRS_FORCE_INLINE { sizes[k] = size; });
     lone.Open(i, sizes.data(), _codes);
   }
-  lone.Find(Table(), _pool->Bytes());
+  const auto& table = Table();
+  lone.Find(table, _rows || _table_was_kept ? &Rows() : nullptr,
+            _pool->Bytes());
   return lone;
 }
 
@@ -313,7 +316,7 @@ std::string_view Texts::ReadOne(size_t text) {
   }
   if (!texts) {
     const auto wanted = static_cast<uint32_t>(text);
-    return FindEach({&wanted, 1}).Read(0, _pool->Bytes());
+    return FindEach({&wanted, 1}).Read(0);
   }
   const size_t page = text / kPageTexts;
   const size_t at = text % kPageTexts;

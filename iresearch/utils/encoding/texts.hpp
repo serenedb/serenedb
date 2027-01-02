@@ -113,7 +113,7 @@ class Texts {
       const size_t count = std::min(LoneTexts::kMost, texts.size() - first);
       auto& lone = FindEach(texts.subspan(first, count));
       for (size_t i = 0; i != count; ++i) {
-        take(first + i, lone.Read(i, _pool->Bytes()));
+        take(first + i, lone.Read(i));
       }
     }
   }
@@ -164,6 +164,7 @@ class Texts {
   size_t _visible = 0;
   std::shared_ptr<const PieceTable> _table;
   std::shared_ptr<const PieceRows> _rows;
+  bool _table_was_kept = false;
   PageReader _pages;
   std::unique_ptr<PageSearch> _page_search;
   std::unique_ptr<LoneTexts> _lone;

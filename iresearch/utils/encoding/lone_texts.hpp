@@ -46,9 +46,10 @@ class LoneTexts {
 
   void Open(size_t i, const uint32_t* sizes, const CodeBook& book);
 
-  void Find(const PieceTable& table, const byte_type* pool);
+  void Find(const PieceTable& table, const PieceRows* rows,
+            const byte_type* pool);
 
-  std::string_view Read(size_t i, const byte_type* pool);
+  std::string_view Read(size_t i);
 
  private:
   struct Text {
@@ -60,6 +61,11 @@ class LoneTexts {
     uint32_t pieces_end = 0;
   };
 
+  struct FoundPiece {
+    const byte_type* bytes;
+    uint32_t size;
+  };
+
   struct Part {
     size_t piece;
     uint32_t skipped;
@@ -69,7 +75,7 @@ class LoneTexts {
 
   std::vector<Text> _texts;
   std::vector<Part> _parts;
-  std::vector<PiecePlace> _pieces;
+  std::vector<FoundPiece> _pieces;
   ScratchVector<char> _flat;
 };
 

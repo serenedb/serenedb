@@ -37,6 +37,7 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
   const size_t count = classes.size() - static_cast<size_t>(std::count(
                                           classes.begin(), classes.end(), 0));
   _places.resize(count);
+  _sizes.resize(count);
   _ids.resize(count);
   std::array<size_t, 256> next;
   next.fill(count);
@@ -65,6 +66,7 @@ void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
         static_cast<uint32_t>(group.start + (id - group.first) * size);
       _ids[code] = static_cast<uint32_t>(id);
       _places[code] = {start, size};
+      _sizes[code] = static_cast<uint8_t>(size);
       const uint64_t high =
         simd::MoveMask(simd::Load<U8x32>(pool.Bytes() + start) > 127);
       if ((high & LowBits(size)) != 0) {
@@ -91,7 +93,7 @@ void PieceRows::Fill(const byte_type* pool, const PieceTable& table) noexcept {
 
 void PieceRows::Build(const PoolView& pool, const PieceTable& table) {
   _stride = table.Wide() ? kPieceReach : 16;
-  _rows.resize(table.Size() * _stride);
+  _rows.resize(table.Size() * _stride + kPieceReach);
   if (Wide()) {
     Fill<kPieceReach>(pool.Bytes(), table);
   } else {

@@ -620,6 +620,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool in_order = false;
   bool any_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t gathered_vectors{1};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
@@ -821,7 +822,6 @@ class RowGatherer {
   uint64_t _next_row = 0;
   uint32_t _sparse = 0;
   uint32_t _waited = 0;
-  uint32_t _patience = 1;
   bool _allowed = false;
   bool _on = false;
 };

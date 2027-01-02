@@ -67,6 +67,8 @@ class PieceTable {
 
   const PiecePlace* Places() const noexcept { return _places.data(); }
 
+  const uint8_t* Sizes() const noexcept { return _sizes.data(); }
+
   std::span<const uint32_t> Ids() const noexcept { return _ids; }
 
   std::span<const uint16_t> NonAscii() const noexcept { return _non_ascii; }
@@ -77,7 +79,8 @@ class PieceTable {
                std::vector<uint16_t>& codes) const;
 
   size_t MemoryUsage() const noexcept {
-    return sizeof(*this) + _places.capacity() * sizeof(PiecePlace) +
+    return sizeof(*this) + _sizes.capacity() +
+           _places.capacity() * sizeof(PiecePlace) +
            (_ids.capacity() + _fences.capacity()) * sizeof(uint32_t) +
            _non_ascii.capacity() * sizeof(uint16_t);
   }
@@ -86,6 +89,7 @@ class PieceTable {
   static constexpr size_t kFence = 64;
 
   ScratchVector<PiecePlace> _places;
+  ScratchVector<uint8_t> _sizes;
   ScratchVector<uint32_t> _ids;
   std::vector<uint32_t> _fences;
   std::vector<uint16_t> _non_ascii;
@@ -98,6 +102,8 @@ class PieceRows {
   void Build(const PoolView& pool, const PieceTable& table);
 
   bool Wide() const noexcept { return _stride == kPieceReach; }
+
+  size_t Stride() const noexcept { return _stride; }
 
   const byte_type* Data() const noexcept { return _rows.data(); }
 

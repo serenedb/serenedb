@@ -37,9 +37,8 @@ void RowGatherer::Begin(const ScanGlobalState& g,
                         bool rows_in_place) {
   _allowed = rows_in_place && !g.cs_projections.empty() && !g.NumbersRows() &&
              !filters.empty() &&
-             absl::c_none_of(filters, [](const auto& filter) {
-               return filter.is_dynamic;
-             });
+             absl::c_none_of(
+               filters, [](const auto& filter) { return filter.is_dynamic; });
   _on = _on && _allowed;
 }
 
@@ -95,8 +94,9 @@ duckdb::idx_t RowGatherer::Emit(ScanGlobalState& g, duckdb::DataChunk& output,
   if (!_batcher || (_batcher->Empty() && _pushed == _count)) {
     return 0;
   }
+  auto& patience = g.gathered_vectors;
   if (!_batcher->Ready() && Push() && !_batcher->Ready()) {
-    if (!all && ++_waited < _patience) {
+    if (!all && ++_waited < patience.load(std::memory_order_relaxed)) {
       return 0;
     }
     _batcher->Finalize();
@@ -105,7 +105,10 @@ duckdb::idx_t RowGatherer::Emit(ScanGlobalState& g, duckdb::DataChunk& output,
   if (!_batcher->Ready()) {
     return 0;
   }
-  _patience = std::min(2 * _patience, kMostWaited);
+  if (const auto now = patience.load(std::memory_order_relaxed);
+      now < kMostWaited) {
+    patience.store(2 * now, std::memory_order_relaxed);
+  }
   const auto batch = _batcher->Emit(output);
   WriteRowPositions(g, batch.seg, batch.docs, output);
   WriteVirtualColumns(g, batch.count, nullptr, output);

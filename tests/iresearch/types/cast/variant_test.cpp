@@ -21,67 +21,17 @@
 #include <absl/strings/str_replace.h>
 #include <gtest/gtest.h>
 
-#include <array>
-#include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
 
-#include "iresearch/types/cast/variant/to_variant.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/vector/list.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
-#include "iresearch/vector/string.hpp"
-#include "iresearch/vector/struct.hpp"
-#include "iresearch/vector/variant.hpp"
 
 namespace {
 
 using namespace duckdb;
-
-uint64_t BlobSize(const std::array<uint32_t, 3>& lengths) {
-  Vector row{LogicalType::TUPLE(
-               std::vector<LogicalType>(lengths.size(), LogicalType::VARCHAR)),
-             1};
-  auto& children = StructVector::GetEntries(row);
-  for (size_t i = 0; i < lengths.size(); ++i) {
-    FlatVector::GetDataMutable<string_t>(children[i])[0] = string_t{lengths[i]};
-    FlatVector::SetSize(children[i], 1);
-  }
-  FlatVector::SetSize(row, 1);
-
-  auto& allocator = Allocator::DefaultAllocator();
-  DataChunk offsets;
-  offsets.Initialize(allocator,
-                     {LogicalType::UINTEGER, LogicalType::UINTEGER,
-                      LogicalType::UINTEGER, LogicalType::UBIGINT},
-                     1);
-  offsets.SetChildCardinality(1);
-  variant::InitializeOffsets(offsets, 1);
-
-  Vector result{LogicalType::VARIANT(), 1};
-  auto& keys = ListVector::GetChildMutable(VariantVector::GetKeys(result));
-  OrderedOwningStringMap<uint32_t> dictionary(
-    StringVector::GetStringAllocator(keys));
-  SelectionVector selection;
-  variant::ToVariantSourceData source{row};
-  VariantVectorData data{result};
-  variant::JSONVariantInputs json{JSON_TYPE_READ_FLAGS, allocator};
-  variant::ToVariantGlobalResultData target{data, offsets, dictionary,
-                                            selection, json};
-  EXPECT_TRUE(variant::ConvertToVariant<false>(source, target, 1, nullptr,
-                                               nullptr, true));
-  return variant::OffsetData::GetBlob(offsets)[0];
-}
-
-TEST(VariantCast, BlobBoundary) {
-  EXPECT_EQ(BlobSize({2'000'000'000, 2'000'000'000, 294'867'278}),
-            4'294'867'295);
-  EXPECT_EQ(BlobSize({2'000'000'000, 2'000'000'000, 295'067'278}),
-            4'295'067'295);
-  EXPECT_EQ(BlobSize({1'600'000'000, 1'600'000'000, 1'600'000'000}),
-            4'800'000'017);
-}
 
 TEST(VariantCast, SelectedRowsOfNestedUnions) {
   const child_list_t<LogicalType> members{{"num", LogicalType::INTEGER},

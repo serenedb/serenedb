@@ -31,7 +31,7 @@ namespace duckdb {
 inline constexpr idx_t kTextsAhead = 16;
 inline const int kTry = getenv("SDB_TRY") ? atoi(getenv("SDB_TRY")) : 0;
 
-IRS_FORCE_INLINE void PrefetchText(const string_t& text) {
+IRS_FORCE_INLINE inline void PrefetchText(const string_t& text) {
   const auto* const bytes =
     text.IsInlined() ? text.GetPrefix() : text.GetPointer();
   __builtin_prefetch(bytes);

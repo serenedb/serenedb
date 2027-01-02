@@ -85,7 +85,7 @@ static void WriteDiff(DiffState& state, const JSONNode& old_root,
 //! Compute the RFC 7396 merge patch that transforms old into new
 static void MergePatchDiffFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& lstate = JSONFunctionLocalState::ResetForComparison(state);
+  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
   const auto count = args.size();
 
   UnifiedVectorFormat old_data, new_data;
@@ -136,7 +136,7 @@ static void MergePatchDiffFunction(DataChunk& args, ExpressionState& state,
 ScalarFunctionSet JSONFunctions::GetMergePatchDiffFunction() {
   ScalarFunction fun("json_merge_patch_diff", {}, LogicalType::JSON(),
                      MergePatchDiffFunction, nullptr, nullptr,
-                     JSONFunctionLocalState::Init);
+                     JSONFunctionLocalState::InitForComparison);
   fun.GetSignature()
     .AddParameter("old", LogicalType::JSON())
     .AddParameter("new", LogicalType::JSON());

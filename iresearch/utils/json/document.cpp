@@ -30,6 +30,7 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/types/text/number_float.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/bits/digits.hpp"
@@ -392,14 +393,14 @@ static char* WriteLargeExponent(char* out, std::string_view digits,
 
 static std::string_view NormalizeJSONNumber(std::string_view text,
                                             ArenaAllocator& arena) {
-  const auto separator = text.find_first_of(".eE");
-  if (separator == std::string_view::npos) {
-    return text == "-0" ? text.substr(1) : text;
-  }
   auto mantissa = text;
   const auto negative = absl::ConsumePrefix(&mantissa, "-");
+  const auto dot = mantissa.find_first_of(".eE");
+  if (dot == std::string_view::npos) {
+    return mantissa == "0" ? mantissa : text;
+  }
   std::string_view exponent;
-  if (const auto e = mantissa.find_first_of("eE");
+  if (const auto e = mantissa.find_first_of("eE", dot);
       e != std::string_view::npos) {
     exponent = mantissa.substr(e + 1);
     mantissa = mantissa.substr(0, e);
@@ -409,10 +410,12 @@ static std::string_view NormalizeJSONNumber(std::string_view text,
     return negative ? "-0.0" : "0.0";
   }
   const auto last = mantissa.find_last_not_of("0.");
-  const auto dot = std::min(mantissa.find('.'), mantissa.size());
   int64_t shift =
     static_cast<int64_t>(dot) - static_cast<int64_t>(first) - (first < dot);
-  constexpr auto fixed = [](int64_t e) { return e >= -6 && e <= 20; };
+  constexpr auto fixed = [](int64_t e) {
+    using Layout = number_text_float::Layout<NumberText::Json, double>;
+    return e + 1 >= Layout::MIN_POINT && e + 1 <= Layout::MAX_POINT;
+  };
   if (exponent.empty() && fixed(shift)) {
     return text.substr(0, negative + std::max(last + 1, dot + 2));
   }
@@ -431,7 +434,8 @@ static std::string_view NormalizeJSONNumber(std::string_view text,
   }
   const bool scientific = large || !fixed(shift);
   auto point = scientific ? 1 : shift + 1;
-  auto* start = char_ptr_cast(arena.Allocate(text.size() + NumberText::SLACK));
+  const auto capacity = text.size() + NumberText::SLACK;
+  auto* start = char_ptr_cast(arena.Allocate(capacity));
   auto* out = start;
   if (negative) {
     *out++ = '-';
@@ -461,6 +465,7 @@ static std::string_view NormalizeJSONNumber(std::string_view text,
     *out++ = '.';
     *out++ = '0';
   }
+  arena.ShrinkHead(capacity - (out - start));
   return {start, out};
 }
 
@@ -488,7 +493,10 @@ struct JSONBuildContext {
       node.str = original ? original + (text.data() - input) : text.data();
       return node;
     }
-    node.str = keep && !text.empty() ? Keep(text) : text.data();
+    node.str =
+      keep && !text.empty() && (in_input || type == JSONValueType::STRING)
+        ? Keep(text)
+        : text.data();
     return node;
   }
   [[gnu::noinline]] const char* Keep(std::string_view text) {
@@ -1008,7 +1016,7 @@ static optional_idx ParseInto(JSONTreeParserState& st, JSONReadFlags flags,
                               optional_ptr<idx_t> consumed = nullptr);
 
 JSONTreeParser::JSONTreeParser(JSONReadFlags flags_p, Allocator& allocator)
-  : flags(flags_p), state(std::make_unique<JSONTreeParserState>(allocator)) {
+  : state(std::make_unique<JSONTreeParserState>(allocator)) {
   SetFlags(flags_p);
 }
 

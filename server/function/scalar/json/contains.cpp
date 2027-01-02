@@ -93,7 +93,7 @@ static bool JSONContains(const JSONNode& haystack, const JSONNode& needle) {
 static void JSONContainsFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
   D_ASSERT(args.data.size() == 2);
-  auto& lstate = JSONFunctionLocalState::ResetForComparison(state);
+  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
 
   const auto& haystacks = args.data[0];
   const auto& needles = args.data[1];
@@ -130,7 +130,7 @@ static void GetContainsFunctionInternal(ScalarFunctionSet& set,
                                         const LogicalType& lhs,
                                         const LogicalType& rhs) {
   ScalarFunction fun({}, LogicalType::BOOLEAN, JSONContainsFunction, nullptr,
-                     nullptr, JSONFunctionLocalState::Init);
+                     nullptr, JSONFunctionLocalState::InitForComparison);
   fun.GetSignature().AddParameter("haystack", lhs).AddParameter("needle", rhs);
   set.AddFunction(fun);
 }

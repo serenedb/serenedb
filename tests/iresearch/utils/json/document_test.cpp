@@ -119,16 +119,17 @@ TEST(JsonDocumentTest, MoveParserDocumentAndWriter) {
 }
 
 TEST(JsonDocumentTest, NormalizedNumbersSurviveAppendsAndNestedReads) {
-  duckdb::JSONTreeParser parser{duckdb::JSONReadFlags::NUMBER_AS_RAW |
-                                duckdb::JSONReadFlags::NORMALIZE_NUMBERS};
+  duckdb::JSONTreeParser parser{duckdb::JSONReadFlags::NORMALIZE_NUMBERS};
   duckdb::JSONParseError error;
-  constexpr std::string_view kFirst = "[90071992547409930e-1]";
+  char input[] = R"([90071992547409930e-1,123456789012345.60,"x\u0079",""])";
   constexpr std::string_view kSecond = "[120e-2,1.00e-500]";
-  const auto first = parser.ParseAppend(kFirst.data(), kFirst.size(), error);
+  const auto first = parser.ParseAppend(input, sizeof(input) - 1, error);
   ASSERT_TRUE(first.IsValid());
+  memset(input, ' ', sizeof(input));
   const auto second = parser.ParseAppend(kSecond.data(), kSecond.size(), error);
   ASSERT_TRUE(second.IsValid());
-  EXPECT_EQ(parser.Node(first.GetIndex())->ToString(), "[9007199254740993.0]");
+  EXPECT_EQ(parser.Node(first.GetIndex())->ToString(),
+            R"([9007199254740993.0,123456789012345.6,"xy",""])");
   EXPECT_EQ(parser.Node(second.GetIndex())->ToString(), "[1.2,1e-500]");
 
   const simdjson::padded_string text{

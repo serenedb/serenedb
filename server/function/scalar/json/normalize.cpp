@@ -87,7 +87,7 @@ static void WriteSortedKeys(JSONStringWriter& writer, const JSONNode& root,
 //! Normalize JSON: sort all object keys recursively, serialize compact
 static void NormalizeFunction(DataChunk& args, ExpressionState& state,
                               Vector& result) {
-  auto& lstate = JSONFunctionLocalState::ResetForComparison(state);
+  auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
 
   const auto count = args.size();
   UnifiedVectorFormat input_data;
@@ -115,7 +115,7 @@ ScalarFunctionSet JSONFunctions::GetNormalizeFunction() {
   ScalarFunctionSet set("json_normalize");
 
   ScalarFunction func({}, LogicalType::JSON(), NormalizeFunction, nullptr,
-                      nullptr, JSONFunctionLocalState::Init);
+                      nullptr, JSONFunctionLocalState::InitForComparison);
 
   func.GetSignature().AddParameter("json", LogicalType::JSON());
 

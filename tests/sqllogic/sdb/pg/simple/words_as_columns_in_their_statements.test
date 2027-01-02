@@ -1,0 +1,308 @@
+# A table whose columns have the names of SereneDB's own keywords, in the statements and clauses those keywords belong to
+
+statement ok
+CREATE TABLE kw (anti INT, asof INT, by TEXT, describe TEXT, glob TEXT, lambda INT, match_recognize INT, pivot TEXT, pivot_longer INT, pivot_wider INT, positional INT, qualify INT, semi INT, show TEXT, summarize INT, unpack INT[], unpivot TEXT);
+
+
+statement ok
+INSERT INTO kw VALUES
+  (1, 10, 'x', 'first', 'a*', 2, 5, 'north', 100, 7, 1, 3, 1, 'yes', 4, ARRAY[1, 2], 'p'),
+  (2, 20, 'y', 'second', 'b?', 3, 6, 'south', 200, 8, 2, 2, 2, 'no', 5, ARRAY[3], 'q'),
+  (3, 30, 'x', 'third', '*c', 4, 7, 'north', 300, 9, 3, 1, 4, 'yes', 6, ARRAY[4, 5], 'p');
+
+
+query
+PIVOT kw ON pivot USING sum(pivot_longer) GROUP BY by ORDER BY by;
+----
+by	north	south
+x	400	NULL
+y	NULL	200
+
+
+query
+SELECT * FROM (SELECT by, pivot, pivot_wider FROM kw) PIVOT (max(pivot_wider) AS pivot FOR pivot IN ('north', 'south') GROUP BY by) ORDER BY by;
+----
+by	north_pivot	south_pivot
+x	9	NULL
+y	NULL	8
+
+
+query
+SELECT pivot.by AS a, pivot.north AS b FROM (SELECT by, pivot, unpivot, summarize FROM kw) PIVOT (sum(summarize) FOR pivot IN ('north', 'south')) AS pivot ORDER BY a, b;
+----
+a	b
+x	10
+y	NULL
+
+
+query
+PIVOT_WIDER (SELECT by, pivot, qualify FROM kw) ON pivot USING sum(qualify) ORDER BY by;
+----
+by	north	south
+x	4	NULL
+y	NULL	2
+
+
+query
+UNPIVOT (SELECT by, pivot_longer, pivot_wider FROM kw) ON pivot_longer, pivot_wider INTO NAME unpivot VALUE pivot ORDER BY by, unpivot, pivot;
+----
+by	unpivot	pivot
+x	pivot_longer	100
+x	pivot_longer	300
+x	pivot_wider	7
+x	pivot_wider	9
+y	pivot_longer	200
+y	pivot_wider	8
+
+
+query
+SELECT by, unpivot, qualify FROM (SELECT by, semi, anti FROM kw) UNPIVOT (qualify FOR unpivot IN (semi, anti)) AS unpivot ORDER BY by, unpivot, qualify;
+----
+by	unpivot	qualify
+x	anti	1
+x	anti	3
+x	semi	1
+x	semi	4
+y	anti	2
+y	semi	2
+
+
+query
+PIVOT_LONGER (SELECT positional, lambda, qualify FROM kw) ON lambda, qualify INTO NAME pivot_longer VALUE show ORDER BY positional, pivot_longer;
+----
+positional	pivot_longer	show
+1	lambda	2
+1	qualify	3
+2	lambda	3
+2	qualify	2
+3	lambda	4
+3	qualify	1
+
+
+query
+SELECT list_transform(unpack, lambda lambda: lambda * 2) AS hidden, list_transform(unpack, lambda x: x * lambda) AS outer, list_filter(unpack, lambda show: show > lambda) AS filtered, list_reduce(unpack, lambda by, glob: by + glob) AS reduced FROM kw ORDER BY lambda;
+----
+hidden	outer	filtered	reduced
+{2,4}	{2,4}	{}	3
+{6}	{9}	{}	3
+{8,10}	{16,20}	{5}	9
+
+
+query
+SELECT glob GLOB 'a*' AS starts, 'abc' GLOB glob AS found, glob NOT GLOB glob AS other, glob LIKE '%c' AS ends FROM kw ORDER BY glob;
+----
+starts	found	other	ends
+f	t	f	t
+t	t	f	f
+f	f	f	f
+
+
+query
+SELECT by, qualify, row_number() OVER (PARTITION BY by ORDER BY qualify) AS place FROM kw WHERE qualify > 0 QUALIFY place = 1 AND qualify < 3 ORDER BY by;
+----
+by	qualify	place
+x	1	1
+y	2	1
+
+
+query
+SELECT qualify FROM kw QUALIFY qualify = max(qualify) OVER ();
+----
+qualify
+3
+
+
+query
+SELECT a.semi, a.by FROM kw AS a SEMI JOIN (SELECT positional AS semi FROM kw) AS semi ON a.semi = semi.semi ORDER BY a.semi;
+----
+semi	by
+1	x
+2	y
+
+
+query
+SELECT anti, semi FROM kw ANTI JOIN (SELECT positional AS other FROM kw) AS anti ON kw.semi = anti.other;
+----
+anti	semi
+3	4
+
+
+query
+SELECT kw.asof, o.asof AS before FROM kw ASOF JOIN (SELECT asof + 5 AS asof FROM kw) AS o ON kw.asof >= o.asof ORDER BY kw.asof;
+----
+asof	before
+20	15
+30	25
+
+
+query
+SELECT kw.positional, positional.show FROM kw POSITIONAL JOIN (SELECT show FROM kw WHERE show = 'yes') AS positional ORDER BY kw.positional;
+----
+positional	show
+1	yes
+2	yes
+3	NULL
+
+
+query
+SELECT show, describe FROM kw WHERE show = 'yes' ORDER BY describe DESC;
+----
+show	describe
+yes	third
+yes	first
+
+
+query
+SELECT column_name FROM (DESCRIBE kw) WHERE column_name IN ('show', 'describe', 'by') ORDER BY column_name;
+----
+column_name
+by
+describe
+show
+
+
+query
+SELECT column_name, column_type FROM (DESCRIBE SELECT show, unpack AS describe FROM kw);
+----
+column_name	column_type
+show	VARCHAR
+describe	INTEGER[]
+
+
+query
+SELECT column_name, min, max FROM (SUMMARIZE SELECT summarize, show FROM kw) ORDER BY column_name;
+----
+column_name	min	max
+show	no	yes
+summarize	4	6
+
+
+query
+SELECT min(COLUMNS('^(semi|anti)$')), sum(unpack[1]) AS unpack, greatest(*COLUMNS(['semi', 'anti'])) AS most FROM kw GROUP BY semi, anti ORDER BY 1;
+----
+anti	semi	unpack	most
+1	1	1	1
+2	2	3	2
+3	4	4	4
+
+
+query
+SELECT coalesce(unpack(COLUMNS('^(lambda|qualify)$'))) AS unpack FROM kw ORDER BY unpack;
+----
+unpack
+2
+3
+4
+
+
+query
+SELECT match_recognize, by FROM kw MATCH_RECOGNIZE (PARTITION BY by ORDER BY match_recognize MEASURES last(match_recognize) AS match_recognize ONE ROW PER MATCH PATTERN (show+) DEFINE show AS show.qualify > 0) AS m ORDER BY by;
+----
+match_recognize	by
+7	x
+6	y
+
+
+query
+SELECT by, sum(lambda) AS total FROM kw GROUP BY by ORDER BY by DESC;
+----
+by	total
+y	3
+x	6
+
+
+query
+SELECT string_agg(show, ' ' ORDER BY by DESC, describe) AS joined, first(glob ORDER BY pivot DESC, glob) AS first FROM kw;
+----
+joined	first
+no yes yes	b?
+
+
+query
+SELECT * EXCLUDE (unpack, glob) REPLACE (upper(show) AS show) RENAME (by AS describe_by) FROM kw WHERE anti = 1;
+----
+anti	asof	describe_by	describe	lambda	match_recognize	pivot	pivot_longer	pivot_wider	positional	qualify	semi	show	summarize	unpivot
+1	10	x	first	2	5	north	100	7	1	3	1	YES	4	p
+
+
+query
+WITH pivot AS (SELECT pivot, show FROM kw), show AS (SELECT count(*) AS show FROM pivot) SELECT pivot.pivot, show.show FROM pivot, show WHERE pivot.show = 'no';
+----
+pivot	show
+south	3
+
+
+query
+MERGE INTO kw USING (VALUES (1, 'changed'), (9, 'new')) AS lambda(semi, show) ON kw.semi = lambda.semi WHEN MATCHED THEN UPDATE SET show = lambda.show, by = lambda.show WHEN NOT MATCHED THEN INSERT (semi, show) VALUES (lambda.semi, lambda.show) RETURNING kw.semi, kw.show, by;
+----
+semi	show	by
+1	changed	changed
+9	new	NULL
+
+
+statement ok
+CREATE FUNCTION kw_sum(lambda INT, qualify INT) RETURNS INT LANGUAGE sql AS $$ SELECT lambda + qualify $$;
+
+
+query
+SELECT kw_sum(lambda, qualify) AS a, kw_sum(qualify => lambda, lambda => 1) AS b FROM kw WHERE anti = 2;
+----
+a	b
+5	4
+
+
+statement ok
+DROP FUNCTION kw_sum;
+
+
+statement ok
+CREATE VIEW show AS SELECT show, by, lambda FROM kw WHERE qualify = 2;
+
+
+query
+SELECT show.show, show.by, show.lambda FROM show;
+----
+show	by	lambda
+no	y	3
+
+
+query
+SELECT pg_get_viewdef('show'::regclass) AS definition;
+----
+definition
+SELECT show, by, lambda FROM kw WHERE (qualify = 2);
+
+
+query
+SHOW TABLES;
+----
+name
+kw
+show
+
+
+statement ok
+DROP VIEW show;
+
+
+statement ok
+CREATE INDEX kw_i ON kw USING inverted (show, glob, lambda) INCLUDE (by);
+
+
+statement ok
+ALTER TABLE kw RENAME COLUMN show TO summarize_all;
+
+
+statement ok
+ALTER TABLE kw DROP COLUMN pivot, ADD COLUMN show INT DEFAULT 5;
+
+
+query
+SELECT show, summarize_all, pivot_wider FROM kw WHERE lambda = 3;
+----
+show	summarize_all	pivot_wider
+5	no	8
+
+
+statement ok
+DROP TABLE kw;

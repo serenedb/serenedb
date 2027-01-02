@@ -76,6 +76,7 @@ class MemoryMappedFile {
   virtual void Evict(idx_t location, idx_t nr_bytes) {}
   virtual void Release(idx_t location, idx_t nr_bytes) {}
   virtual bool IsCached(idx_t location, idx_t nr_bytes) { return false; }
+  virtual bool CountsCachedPages() { return false; }
   void PrefetchMissing(idx_t location, idx_t nr_bytes);
 
   idx_t Size() const { return size; }

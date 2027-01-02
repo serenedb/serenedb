@@ -451,6 +451,13 @@ void InputFile::MarkWarm(idx_t offset, idx_t nr_bytes) const noexcept {
   }
 }
 
+bool InputFile::InPageCache(idx_t offset, idx_t nr_bytes) const noexcept {
+  D_ASSERT(paged);
+  static const bool counts = mapping->CountsCachedPages();
+  return counts ? mapping->IsCached(offset, nr_bytes)
+                : PageResidency::IsResident(data + offset, nr_bytes);
+}
+
 bool InputFile::EvictedSlow(uint32_t& epoch) noexcept {
   const auto current = PageResidency::Epoch();
   if (current == epoch) {
@@ -475,7 +482,7 @@ bool InputFile::IsResidentSlow(idx_t offset, idx_t nr_bytes) const noexcept {
   if (!paged) {
     return true;
   }
-  if (!PageResidency::IsResident(data + offset, nr_bytes)) {
+  if (!InPageCache(offset, nr_bytes)) {
     return false;
   }
   MarkWarm(offset, nr_bytes);

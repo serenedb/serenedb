@@ -1,0 +1,242 @@
+statement ok
+CREATE TABLE sco_log (i INT, n INT, amount INT, nul INT, good BOOL, val TEXT, kind TEXT, name TEXT, body TEXT, l INT[]) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO sco_log
+SELECT i, i % 1000, i::BIGINT * 104729 % 100000, CASE WHEN i % 4 <> 0 THEN i % 300 END, i % 50 <> 49,
+       CASE WHEN i % 50 = 49 THEN 'abc' ELSE (i % 5000)::TEXT END, CASE WHEN i % 50 = 49 THEN 'name' ELSE 'int' END,
+       'user ' || i::BIGINT * 7919 % 5000,
+       'entry ' || md5(i::TEXT) || CASE WHEN i % 50 = 49 THEN ' has no number' ELSE ' has a number: yes' END,
+       [i % 7, i % 5]
+FROM generate_series(0, 149999) t(i);
+
+
+statement ok
+CREATE TABLE sco_few (k INT);
+
+
+statement ok
+INSERT INTO sco_few VALUES (0), (250), (500), (750);
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE body LIKE '%number:%' AND val::INT < 100;
+----
+n	total
+2940	213294060
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE val::INT < 100 AND body LIKE '%number:%';
+----
+n	total
+2940	213294060
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE good AND val::INT < 100;
+----
+n	total
+2940	213294060
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE n < 990 AND val::INT < 100 AND body LIKE '%number:%' AND upper(kind) = 'INT';
+----
+n	total
+2940	213294060
+
+
+query
+SELECT i, val FROM sco_log WHERE val::INT BETWEEN 48 AND 50 AND body LIKE '%number:%' AND i < 6000 ORDER BY i;
+----
+i	val
+48	48
+50	50
+5048	48
+5050	50
+
+
+statement error
+SELECT count(*) AS n FROM sco_log WHERE n < 990 AND val::INT < 100 AND body LIKE 'entry%';
+----
+<REGEX>:.*Could not convert string 'abc' to INT32.*
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE val::INT < 100 AND kind <> 'name' AND n < 990;
+----
+n	total
+2940	213294060
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sco_log;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM sco_log WHERE val::INT < 100 AND kind <> 'name' AND n < 990;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=30000) Table: sco_log; Output: row-count only; Column Filter: (CAST(val AS INTEGER) < 100), (kind != 'name'), (n < 990)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM sco_log WHERE __internal_barrier(val::INT < 100) AND ascii(kind)::TINYINT = 105;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=30000) Table: sco_log; Output: row-count only; Column Filter: __internal_barrier((CAST(val AS INTEGER) < 100)), (CAST(ascii(kind) AS TINYINT) = 105)
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE val::INT < 100 AND kind <> 'name' AND n < 990;
+----
+n	total
+2940	213294060
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE kind <> 'name' AND n < 990 AND val::INT < 100;
+----
+n	total
+2940	213294060
+
+
+statement error
+SELECT count(*) AS n FROM sco_log WHERE val::INT < 100 AND n < 990;
+----
+<REGEX>:.*Could not convert string 'abc' to INT32.*
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE body LIKE '%number:%' AND val::INT < 100;
+----
+n	total
+2940	213294060
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE n < 990 AND val::INT < 100 AND body LIKE '%number:%' AND upper(kind) = 'INT';
+----
+n	total
+2940	213294060
+
+
+query
+SELECT min(val) AS lowest, max(val) AS highest, count(DISTINCT val) AS texts, min(kind) AS kind
+FROM sco_log WHERE n >= 50 AND good AND val::INT < 100;
+----
+lowest	highest	texts	kind
+50	98	49	int
+
+
+statement error
+SELECT count(*) AS n FROM sco_log WHERE n < 990 AND val::INT < 100 AND body LIKE 'entry%';
+----
+<REGEX>:.*Could not convert string 'abc' to INT32.*
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE __internal_barrier(val::INT < 100) AND ascii(kind)::TINYINT = 105;
+----
+n	total
+2940	213294060
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE n < 990 AND amount > 5 AND i > 7 AND good AND kind <> 'name' AND name LIKE '%4%' AND val::INT % 2 = 0;
+----
+n	total
+35607	2670589960
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE name LIKE '%42%' AND n < 100;
+----
+n	total
+420	31185930
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE upper(name) = 'USER 4595' AND n < 20;
+----
+n	total
+30	2175150
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE name ~ '^user 4[0-9]$' AND amount < 5000;
+----
+n	total
+16	1132806
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE amount < 50000 AND n IN (1, 3, 5, 7, 11, 13, 17, 19);
+----
+n	total
+600	44671656
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE n NOT IN (1, 2, 3) AND nul IS NOT NULL AND amount < 900;
+----
+n	total
+1009	75767806
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE nul IS NULL AND n < 10;
+----
+n	total
+450	33526800
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE (n BETWEEN 100 AND 130 OR n BETWEEN 500 AND 510 OR n >= 995) AND amount < 50000;
+----
+n	total
+3536	264472225
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE l[1] = 3 AND name LIKE 'user 42%' AND n < 500;
+----
+n	total
+223	16777793
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE n % 37 = 5 AND amount < 9000 AND good;
+----
+n	total
+352	26146849
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log JOIN sco_few ON n = k WHERE amount < 50000 AND name < 'user 3';
+----
+n	total
+153	11559250
+
+
+statement ok
+INSERT INTO sco_log SELECT i, i % 1000, 1, 2, true, (i % 5000)::TEXT, 'int', 'user 1', 'entry ' || i || ' has a number: yes', [3, 4] FROM generate_series(150000, 159999) t(i);
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM sco_log WHERE body LIKE '%number:%' AND val::INT < 100;
+----
+n	total
+3140	243803960
+
+
+statement ok
+DROP TABLE sco_few;
+
+
+statement ok
+DROP TABLE sco_log;

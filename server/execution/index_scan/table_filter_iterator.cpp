@@ -397,24 +397,18 @@ void ColFilterChain::OrderFilters() {
   absl::c_stable_sort(
     _order, [&](uint32_t lhs, uint32_t rhs) { return rank(lhs) < rank(rhs); });
   _movable = absl::c_count_if(_order, [&](uint32_t i) { return rank(i) != 2; });
-  const auto movable = std::span{_order}.first(_movable);
-  // Reordering must not evaluate a throwing expression on rows an earlier
-  // filter would have excluded (duckdb's AdaptiveFilter applies the same
-  // guard); keep such chains in push order.
-  const bool can_reorder =
-    _movable > 1 && absl::c_none_of(movable, [&](uint32_t i) {
-      return _cols[i].state->can_throw;
-    });
-  if (can_reorder) {
+  const auto timed = std::span{_order}.first(
+    absl::c_count_if(_order, [&](uint32_t i) { return rank(i) == 0; }));
+  if (timed.size() > 1) {
     // The learned order survives rebinding onto the next segment as long as
     // the active filter count is unchanged.
-    absl::c_stable_sort(movable, [&](uint32_t lhs, uint32_t rhs) {
+    absl::c_stable_sort(timed, [&](uint32_t lhs, uint32_t rhs) {
       return duckdb::ExpressionHeuristics::Cost(*_cols[lhs].filter) <
              duckdb::ExpressionHeuristics::Cost(*_cols[rhs].filter);
     });
-    if (!_adaptive || _adaptive->GetPermutation().size() != _movable) {
+    if (!_adaptive || _adaptive->GetPermutation().size() != timed.size()) {
       _adaptive = std::make_unique<duckdb::AdaptiveFilter>(
-        duckdb::FilterOrder::AsGiven(_movable));
+        duckdb::FilterOrder::AsGiven(timed.size()));
     }
   } else {
     _adaptive.reset();
@@ -603,7 +597,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   }
   Col* failed = nullptr;
   for (duckdb::idx_t i = 0; i < _movable && survivors != 0; ++i) {
-    auto& f = _cols[_order[_adaptive ? _adaptive->GetPermutation()[i] : i]];
+    const bool timed = _adaptive && i < _adaptive->GetPermutation().size();
+    auto& f = _cols[_order[timed ? _adaptive->GetPermutation()[i] : i]];
     f.state->speculative = f.state->can_throw && i + 1 < _movable;
     survivors = Apply(f, anchor, span, sel, survivors, output);
     if (std::exchange(f.state->failed, false)) {

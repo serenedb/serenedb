@@ -58,6 +58,7 @@ TableFunction SdbSecretTypes();
 TableFunction SdbSequences();
 TableFunction SdbSettings();
 TableFunction SdbTables();
+TableFunction SdbLoadedDrivers();
 TableFunction SdbTemporaryFiles();
 TableFunction SdbTriggers();
 TableFunction SdbTypes();

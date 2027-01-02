@@ -27,6 +27,7 @@
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/system/build_info.hpp"
+#include "iresearch/utils/system/driver_loader.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
 #include "server/function/table/listing_function.hpp"
 #include "server/optimizer/type.hpp"
@@ -108,6 +109,18 @@ ListedRows<CachedFileInformation> ListFileCache(ClientContext& context,
   return ExternalFileCache::Get(context).GetCachedFileInformation();
 }
 
+constexpr std::tuple kDriverColumns{
+  Col{"driver_name", &irs::DriverStatus::name},
+  Col{"path", &irs::DriverStatus::path},
+  Col{"version", &irs::DriverStatus::version},
+  Col{"initialized", &irs::DriverStatus::initialized},
+};
+
+ListedRows<irs::DriverStatus> ListDrivers(ClientContext&,
+                                          TableFunctionInitInput&) {
+  return irs::LoadedDrivers();
+}
+
 constexpr std::tuple kKeywordColumns{
   Col{"keyword_name", &ParserKeyword::name},
   Col{"keyword_category", &ParserKeyword::category},
@@ -168,6 +181,10 @@ TableFunction SdbTemporaryFiles() {
 TableFunction SdbExternalFileCache() {
   return SuperuserListing<kFileCacheColumns, ListFileCache>(
     "sdb_external_file_cache");
+}
+
+TableFunction SdbLoadedDrivers() {
+  return SuperuserListing<kDriverColumns, ListDrivers>("sdb_loaded_drivers");
 }
 
 TableFunction SdbKeywords() {

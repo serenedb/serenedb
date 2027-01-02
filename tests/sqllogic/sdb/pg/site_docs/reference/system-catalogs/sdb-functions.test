@@ -426,6 +426,17 @@ object_name	object_type	referenced_part_name	dependency_type
 metadata_demo_v	view	id	NORMAL
 metadata_demo_v	view	name	NORMAL
 
+# DOCS_TEST: example_038
+
+# DOCS_TEST_BODY
+
+query
+SELECT driver_name, path, version, initialized
+FROM sdb_loaded_drivers()
+WHERE driver_name = 'no_such_driver';
+----
+driver_name	path	version	initialized
+
 # DOCS_TEST_END
 
 statement ok

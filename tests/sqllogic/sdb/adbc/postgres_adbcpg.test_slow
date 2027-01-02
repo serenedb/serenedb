@@ -1,0 +1,82 @@
+control substitution on
+
+statement ok
+ATTACH 'postgresql://${PGUSER}@${PGHOST}:${PGPORT}/postgres' AS adp_${__DATABASE__} (TYPE adbc, driver '${ADBC_POSTGRESQL_DRIVER}');
+
+statement ok
+CREATE SCHEMA adp_${__DATABASE__}.a${__DATABASE__};
+
+statement ok
+CREATE TABLE adp_${__DATABASE__}.a${__DATABASE__}.cities (id INTEGER, name VARCHAR, population BIGINT, founded DATE);
+
+statement ok
+INSERT INTO adp_${__DATABASE__}.a${__DATABASE__}.cities VALUES (1, 'Berlin', 3700000, DATE '1237-01-01'), (2, 'Paris', 2100000, NULL);
+
+query
+SELECT * FROM adp_${__DATABASE__}.a${__DATABASE__}.cities ORDER BY id;
+----
+id	name	population	founded
+1	Berlin	3700000	1237-01-01
+2	Paris	2100000	NULL
+
+query
+SELECT typeof(id), typeof(name), typeof(population), typeof(founded) FROM adp_${__DATABASE__}.a${__DATABASE__}.cities LIMIT 1;
+----
+typeof	typeof	typeof	typeof
+INTEGER	VARCHAR	BIGINT	DATE
+
+query
+SELECT * FROM adbc_execute('adp_${__DATABASE__}', 'CREATE TABLE a${__DATABASE__}.areas AS SELECT 1 AS id, 891.70::numeric(10, 2) AS area');
+----
+rowcount
+1
+
+query
+SELECT id, area, typeof(area) FROM adp_${__DATABASE__}.a${__DATABASE__}.areas;
+----
+id	area	typeof
+1	891.70	VARCHAR
+
+statement ok
+INSERT INTO adp_${__DATABASE__}.a${__DATABASE__}.cities SELECT i, 'city ' || i, i, NULL FROM generate_series(100, 70000) AS t(i);
+
+query
+SELECT count(*), sum(population) FROM adp_${__DATABASE__}.a${__DATABASE__}.cities;
+----
+count	sum
+69903	2455830050
+
+query
+SELECT name FROM adbc_query('adp_${__DATABASE__}', 'SELECT name FROM a${__DATABASE__}.cities WHERE id < 3 ORDER BY id');
+----
+name
+Berlin
+Paris
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_mayors.sqlite' AS adq_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}');
+
+statement ok
+CREATE TABLE adq_${__DATABASE__}.main.mayors (city BIGINT, mayor VARCHAR);
+
+statement ok
+INSERT INTO adq_${__DATABASE__}.main.mayors VALUES (1, 'Kai'), (2, 'Anne');
+
+query
+SELECT c.name, m.mayor
+FROM adp_${__DATABASE__}.a${__DATABASE__}.cities AS c
+JOIN adq_${__DATABASE__}.main.mayors AS m ON m.city = c.id
+ORDER BY c.id;
+----
+name	mayor
+Berlin	Kai
+Paris	Anne
+
+statement ok
+DROP SCHEMA adp_${__DATABASE__}.a${__DATABASE__} CASCADE;
+
+statement ok
+DETACH adp_${__DATABASE__};
+
+statement ok
+DETACH adq_${__DATABASE__};

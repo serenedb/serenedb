@@ -352,6 +352,7 @@ add_library(
     utils/sync/single_attempt_test.cpp
     utils/system/cgroup_test.cpp
     utils/system/cpu_groups_test.cpp
+    utils/system/driver_loader_test.cpp
     utils/system/number_of_cores_test.cpp
     utils/system/process_util_test.cpp
     utils/system/remap_executable_test.cpp
@@ -383,3 +384,22 @@ target_link_libraries(
     PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
 )
 sdb_precompile_headers(iresearch-load-tests REUSE_FROM iresearch-test-support)
+
+foreach(abi 1 2)
+    add_library(
+        sdb-test-driver-v${abi}
+        SHARED
+        utils/system/driver_fixture/test_driver.cpp
+    )
+    target_compile_definitions(
+        sdb-test-driver-v${abi}
+        PRIVATE SDB_TEST_DRIVER_ABI=${abi}
+    )
+    set_target_properties(
+        sdb-test-driver-v${abi}
+        PROPERTIES
+            OUTPUT_NAME sdb_test_driver_v${abi}
+            POSITION_INDEPENDENT_CODE ON
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+    )
+endforeach()

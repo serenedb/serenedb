@@ -46,10 +46,11 @@ CREATE SERVER orders FOREIGN DATA WRAPPER postgres_fdw
 
 ### Foreign-data wrappers
 
-The wrapper name selects the connector. Four are implemented:
+The wrapper name selects the connector. Five are implemented:
 
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
+| `adbc_fdw` | Any database that has an [ADBC driver](../../../integrations/databases/adbc.md) installed on the server |
 | `clickhouse_fdw` | [ClickHouse](../../../integrations/databases/clickhouse.md), over its HTTP interface |
 | `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../data/formats/iceberg.md) |
 | `postgres_fdw` | [PostgreSQL](../../../integrations/databases/postgresql.md), over the wire protocol |
@@ -341,7 +342,7 @@ Without the grant, `CREATE SERVER` fails with `permission denied for foreign-dat
 
 A server whose owner is not a superuser connects only with what its own options give:
 
-- Its wrapper is `postgres_fdw`. A `serenedb_fdw` server opens files on the server, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
+- Its wrapper is `postgres_fdw`. A `serenedb_fdw` server opens files on the server, an `adbc_fdw` server loads a driver library into SereneDB, an `iceberg_fdw` server reads with the server's storage credentials and ClickHouse does not tell a `clickhouse_fdw` server whether it checked the password, so only a superuser owns one.
 - Its options set a `password`; without one the statement fails with `password is required`. A `postgres_fdw` server also requires the remote to authenticate with that password (password, MD5 or SCRAM authentication), so a remote that lets the connection in without asking for it refuses the connection.
 - Its options are only connection settings: `host`, `hostname`, `port`, `database`, `dbname`, `user`, `username` and `password`, and also `hostaddr`, `connect_timeout`, `client_encoding`, `options`, `application_name`, the `keepalives` settings, `tcp_user_timeout`, `sslmode`, `sslnegotiation`, `sslcompression`, `sslsni`, the protocol version bounds, `target_session_attrs`, `load_balance_hosts`, `channel_binding`, `read_only`, `max_staleness` and the [options](../../../integrations/databases/postgresql.md#postgresql-attach-options) that say how SereneDB uses the connection, such as `schema` or `isolation_level`. Any other option, such as `secret`, `uri` or one naming a file on the server, fails with `permission denied to use option`.
 - No [secret](../../../data/object-storage/credentials.md), the unnamed default ones included, and no environment variable of the server fills in its options.

@@ -71,6 +71,7 @@ target_sources(
         system/application_exit.cpp
         system/cpu_features.cpp
         system/crash_handler.cpp
+        system/driver_loader.cpp
         system/number_of_cores.cpp
         system/remap_executable.cpp
         system/startup.cpp

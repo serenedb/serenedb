@@ -1,0 +1,98 @@
+control substitution on
+
+statement ok
+ATTACH '' AS add_${__DATABASE__} (TYPE adbc, driver '${ADBC_DUCKDB_DRIVER}', entrypoint 'duckdb_adbc_init', path '${__TEST_DIR__}/${__DATABASE__}.duckdb');
+
+statement ok
+CREATE TABLE add_${__DATABASE__}.main.ducks (id BIGINT, name VARCHAR, seen DATE, weight DECIMAL(6, 2));
+
+statement ok
+INSERT INTO add_${__DATABASE__}.main.ducks VALUES (1, 'mallard', DATE '2026-03-01', 1.25), (2, 'teal', NULL, 0.35);
+
+query
+SELECT * FROM add_${__DATABASE__}.main.ducks ORDER BY id;
+----
+id	name	seen	weight
+1	mallard	2026-03-01	1.25
+2	teal	NULL	0.35
+
+query
+SELECT typeof(id), typeof(name), typeof(seen), typeof(weight) FROM add_${__DATABASE__}.main.ducks LIMIT 1;
+----
+typeof	typeof	typeof	typeof
+BIGINT	VARCHAR	DATE	DECIMAL(6,2)
+
+statement ok
+CREATE SCHEMA add_${__DATABASE__}.extra;
+
+statement ok
+CREATE TABLE add_${__DATABASE__}.extra.big AS SELECT i AS id, 'n' || i AS name FROM generate_series(1, 300000) AS t(i);
+
+query
+SELECT count(*), sum(id) FROM add_${__DATABASE__}.extra.big;
+----
+count	sum
+300000	45000150000
+
+query
+SELECT * FROM adbc_query('add_${__DATABASE__}', 'SELECT 42 AS answer, version() AS version');
+----
+answer	version
+42	v2.0.1
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_owners.sqlite' AS ado_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}');
+
+statement ok
+CREATE TABLE ado_${__DATABASE__}.main.owners (duck BIGINT, owner VARCHAR);
+
+statement ok
+INSERT INTO ado_${__DATABASE__}.main.owners VALUES (1, 'Ann'), (2, 'Bob');
+
+query
+SELECT d.name, o.owner
+FROM add_${__DATABASE__}.main.ducks AS d
+JOIN ado_${__DATABASE__}.main.owners AS o ON o.duck = d.id
+ORDER BY d.id;
+----
+name	owner
+mallard	Ann
+teal	Bob
+
+statement ok
+ALTER TABLE add_${__DATABASE__}.main.ducks ADD COLUMN note VARCHAR;
+
+query
+SELECT id, note FROM add_${__DATABASE__}.main.ducks ORDER BY id;
+----
+id	note
+1	NULL
+2	NULL
+
+statement ok
+DROP SCHEMA add_${__DATABASE__}.extra CASCADE;
+
+statement error
+SELECT count(*) FROM add_${__DATABASE__}.extra.big;
+----
+db error: ERROR: relation "add_<slt:ignore>.extra.big" does not exist
+
+
+statement ok
+DETACH add_${__DATABASE__};
+
+statement ok
+DETACH ado_${__DATABASE__};
+
+statement ok
+ATTACH '' AS adm_${__DATABASE__} (TYPE adbc, driver '${ADBC_DUCKDB_DRIVER}', entrypoint 'duckdb_adbc_init', options MAP {'path': '${__TEST_DIR__}/${__DATABASE__}.duckdb'});
+
+query
+SELECT id, name FROM adm_${__DATABASE__}.main.ducks ORDER BY id;
+----
+id	name
+1	mallard
+2	teal
+
+statement ok
+DETACH adm_${__DATABASE__};

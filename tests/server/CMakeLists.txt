@@ -211,6 +211,7 @@ add_library(
     planner/sql_export/plan_relations_test.cpp
     planner/sql_export/plan_sources_test.cpp
     planner/sql_export/plan_values_test.cpp
+    remote/adbc/driver_test.cpp
     remote/cloud/aws/credentials_test.cpp
     remote/cloud/aws/sigv4_test.cpp
     remote/cloud/azure_test.cpp
@@ -299,3 +300,13 @@ sdb_precompile_headers(
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PUBLIC serene_docs_index)
 endif()
+
+add_library(sdb-test-adbc-driver SHARED remote/adbc/test_driver.cpp)
+target_include_directories(sdb-test-adbc-driver PRIVATE ${CMAKE_SOURCE_DIR})
+set_target_properties(
+    sdb-test-adbc-driver
+    PROPERTIES
+        OUTPUT_NAME adbc_driver_sdbtest
+        POSITION_INDEPENDENT_CODE ON
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}"
+)

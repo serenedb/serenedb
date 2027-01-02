@@ -59,6 +59,7 @@ void RegisterBuiltins(bool shell) {
   RegisterIceberg(loader);
   RegisterPostgresScanner(loader);
   RegisterClickhouseScanner(loader);
+  RegisterAdbc(loader);
   if (shell) {
     RegisterShell(loader);
   }

@@ -4,6 +4,7 @@ What is somewhere else: other databases, reached through a foreign server or `AT
 
 | Directory | What is in it |
 |---|---|
+| `adbc` | any database that has an ADBC driver; the driver is a library loaded when a server first needs it |
 | `clickhouse` | ClickHouse |
 | `cloud` | credentials of the cloud providers, for all of the others |
 | `cloud/aws`, `cloud/azure`, `cloud/gcp` | one provider each |

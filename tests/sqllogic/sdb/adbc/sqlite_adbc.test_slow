@@ -1,0 +1,225 @@
+control substitution on
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite' AS ads_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}');
+
+statement ok
+CREATE TABLE ads_${__DATABASE__}.main.games (id BIGINT, name VARCHAR, price DOUBLE);
+
+statement ok
+INSERT INTO ads_${__DATABASE__}.main.games VALUES (1, 'Monopoly', 19.99), (2, 'Scrabble', 17.99), (3, NULL, NULL);
+
+query
+SELECT * FROM ads_${__DATABASE__}.main.games ORDER BY id;
+----
+id	name	price
+1	Monopoly	19.99
+2	Scrabble	17.99
+3	NULL	NULL
+
+query
+SELECT name FROM ads_${__DATABASE__}.main.games WHERE id = 2;
+----
+name
+Scrabble
+
+query
+SELECT g.name, v.label
+FROM ads_${__DATABASE__}.main.games AS g
+JOIN (VALUES (1, 'one'), (3, 'three')) AS v(id, label) USING (id)
+ORDER BY g.id;
+----
+name	label
+Monopoly	one
+NULL	three
+
+statement ok
+INSERT INTO ads_${__DATABASE__}.main.games (id, name) VALUES (4, 'Risk');
+
+statement ok
+INSERT INTO ads_${__DATABASE__}.main.games SELECT i, 'game ' || i, i FROM generate_series(1001, 200000) AS t(i);
+
+query
+SELECT count(*), min(id), max(id), sum(price) FROM ads_${__DATABASE__}.main.games;
+----
+count	min	max	sum
+199004	1	200000	19999599537.98
+
+query
+SELECT id, name, price FROM ads_${__DATABASE__}.main.games WHERE id IN (4, 150000) ORDER BY id;
+----
+id	name	price
+4	Risk	NULL
+150000	game 150000	150000
+
+statement ok
+CREATE TABLE ads_${__DATABASE__}.main.cheap AS SELECT id, name FROM ads_${__DATABASE__}.main.games WHERE price < 18;
+
+query
+SELECT * FROM ads_${__DATABASE__}.main.cheap ORDER BY id;
+----
+id	name
+2	Scrabble
+
+statement ok
+USE ads_${__DATABASE__};
+
+query
+SELECT count(*) FROM cheap;
+----
+count
+1
+
+statement ok
+USE ${__DATABASE__};
+
+query
+SELECT * FROM adbc_query('ads_${__DATABASE__}', 'SELECT id, name FROM games WHERE id < 3 ORDER BY id');
+----
+id	name
+1	Monopoly
+2	Scrabble
+
+query
+SELECT name FROM adbc_query('ads_${__DATABASE__}', 'SELECT id, name, price FROM games WHERE id < 3') ORDER BY name;
+----
+name
+Monopoly
+Scrabble
+
+query
+SELECT * FROM adbc_execute('ads_${__DATABASE__}', 'DELETE FROM games WHERE id > 1000');
+----
+rowcount
+199000
+
+query
+SELECT count(*) FROM ads_${__DATABASE__}.main.games;
+----
+count
+4
+
+query
+SELECT * FROM adbc_scan('driver=${ADBC_SQLITE_DRIVER} uri=file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite', 'main', 'cheap');
+----
+id	name
+2	Scrabble
+
+query
+SELECT count(*) FROM adbc_query('driver=${ADBC_SQLITE_DRIVER} uri=file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite', 'SELECT * FROM games');
+----
+count
+4
+
+statement error
+UPDATE ads_${__DATABASE__}.main.games SET name = 'x' WHERE id = 1;
+----
+db error: ERROR: cannot update or delete rows of "main.games" on server "ads_<slt:ignore>"
+DETAIL: The table has nothing that identifies a row.
+
+
+statement error
+DELETE FROM ads_${__DATABASE__}.main.games WHERE id = 1;
+----
+db error: ERROR: cannot update or delete rows of "main.games" on server "ads_<slt:ignore>"
+DETAIL: The table has nothing that identifies a row.
+
+
+statement error
+SELECT * FROM adbc_query('ads_${__DATABASE__}', 'SELECT * FROM missing');
+----
+db error: ERROR: the ADBC driver could not run the query: [SQLite] Failed to prepare query: no such table: missing
+query: SELECT * FROM (SELECT * FROM missing
+) AS q
+
+
+statement error
+SELECT * FROM ads_${__DATABASE__}.main.missing;
+----
+db error: ERROR: relation "ads_<slt:ignore>.main.missing" does not exist
+HINT: Did you mean "ads_<slt:ignore>.main.games"?
+
+
+statement ok
+DROP TABLE ads_${__DATABASE__}.main.cheap;
+
+statement error
+SELECT * FROM ads_${__DATABASE__}.main.cheap;
+----
+db error: ERROR: relation "ads_<slt:ignore>.main.cheap" does not exist
+HINT: Did you mean "ads_<slt:ignore>.main.games"?
+
+
+statement ok
+DETACH ads_${__DATABASE__};
+
+statement ok
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite' AS adr_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}', READ_ONLY);
+
+query
+SELECT count(*) FROM adr_${__DATABASE__}.main.games;
+----
+count
+4
+
+statement error
+INSERT INTO adr_${__DATABASE__}.main.games VALUES (9, 'no', 1);
+----
+db error: ERROR: server "adr_<slt:ignore>" is read-only
+
+
+statement ok
+DETACH adr_${__DATABASE__};
+
+statement ok
+CREATE SERVER adsrv_${__DATABASE__} FOREIGN DATA WRAPPER adbc_fdw OPTIONS (uri 'file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite', driver '${ADBC_SQLITE_DRIVER}');
+
+query
+SELECT id, name FROM adsrv_${__DATABASE__}.main.games ORDER BY id;
+----
+id	name
+1	Monopoly
+2	Scrabble
+3	NULL
+4	Risk
+
+statement ok
+DROP SERVER adsrv_${__DATABASE__};
+
+statement ok
+CREATE SECRET adsec_${__DATABASE__} (TYPE adbc, uri 'file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite');
+
+statement ok
+ATTACH '' AS adt_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}', secret adsec_${__DATABASE__}, max_staleness '10 minutes', max_connections 2);
+
+query
+SELECT count(*) FROM adt_${__DATABASE__}.main.games;
+----
+count
+4
+
+statement ok
+DETACH adt_${__DATABASE__};
+
+statement ok
+DROP SECRET adsec_${__DATABASE__};
+
+statement error
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite' AS adx_${__DATABASE__} (TYPE adbc, driver '${__TEST_DIR__}/no_such_driver.so');
+----
+db error: ERROR: the adbc_no_such_driver driver library was not found
+DETAIL: tried: <slt:ignore>/no_such_driver.so (via the configured path: <slt:ignore>/no_such_driver.so: cannot open shared object file: No such file or directory)
+HINT: Install the ADBC driver of the database, or pass the path of its library as the driver. Set ADBC_DRIVER_PATH to the library file or its directory.
+
+
+statement error
+ATTACH 'profile://shop' AS adx_${__DATABASE__} (TYPE adbc);
+----
+db error: ERROR: ADBC connection profiles are not supported
+HINT: Pass the driver and its options instead of the profile.
+
+
+statement error
+ATTACH 'file:${__TEST_DIR__}/${__DATABASE__}_a.sqlite' AS adx_${__DATABASE__} (TYPE adbc, driver '${ADBC_SQLITE_DRIVER}', entrypoint 'NoSuchInit');
+----
+db error: ERROR: the ADBC driver at <slt:ignore> is not usable: it does not export the entry point NoSuchInit

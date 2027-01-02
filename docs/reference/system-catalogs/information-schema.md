@@ -461,6 +461,7 @@ Columns: `grantee`, `role_name`, `is_grantable`
 
 The foreign data wrappers that [`CREATE SERVER`](../sql/statements/create-server.md) takes:
 
+- `adbc_fdw`
 - `clickhouse_fdw`
 - `iceberg_fdw`
 - `postgres_fdw`

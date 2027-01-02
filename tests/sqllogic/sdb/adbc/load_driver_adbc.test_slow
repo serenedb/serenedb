@@ -1,0 +1,31 @@
+control substitution on
+
+query
+SELECT version FROM sdb_load_adbc_driver('${ADBC_SQLITE_DRIVER}');
+----
+version
+ADBC 1.1.0
+
+query
+SELECT driver_name, version, initialized FROM sdb_loaded_drivers() WHERE driver_name = 'adbc_sqlite';
+----
+driver_name	version	initialized
+adbc_sqlite	ADBC 1.1.0	f
+
+query
+SELECT version FROM sdb_load_adbc_driver('${ADBC_DUCKDB_DRIVER}', entrypoint := 'duckdb_adbc_init');
+----
+version
+ADBC 1.1.0
+
+statement error
+SELECT * FROM sdb_load_adbc_driver('${__TEST_DIR__}/libadbc_driver_sqlite.so');
+----
+db error: ERROR: the adbc_sqlite driver is already loaded from <slt:ignore>; it cannot be replaced with <slt:ignore>/libadbc_driver_sqlite.so
+HINT: Restart the server to load a different adbc_sqlite driver.
+
+
+statement error
+SELECT * FROM sdb_load_adbc_driver(NULL);
+----
+db error: ERROR: the driver must not be null

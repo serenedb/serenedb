@@ -1,6 +1,10 @@
 target_sources(
     sereneserver
     PRIVATE
+        adbc/dialect.cpp
+        adbc/driver.cpp
+        adbc/session.cpp
+        adbc/source.cpp
         clickhouse/connection.cpp
         clickhouse/dialect.cpp
         clickhouse/session.cpp

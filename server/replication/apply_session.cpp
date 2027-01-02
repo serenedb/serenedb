@@ -833,7 +833,7 @@ void PgReplicationClient::SendFeedback(bool reply, bool force) {
   const auto confirmed = std::max(last, receiving || flushed < _commit_lsn
                                           ? flushed
                                           : std::max(flushed, received));
-  if (!force && !reply && confirmed == last) {
+  if (!force && confirmed == last) {
     return;
   }
   _confirmed_lsn.store(confirmed, std::memory_order_relaxed);
@@ -1300,7 +1300,9 @@ bool PgReplicationClient::RunBatch() {
     error = irs::pg::ToSqlError(ex);
   }
   if (!affected) {
-    if (error.errcode == ERRCODE_UNIQUE_VIOLATION && shape.op != 'D') {
+    if (error.errcode == ERRCODE_UNIQUE_VIOLATION && shape.op != 'D' &&
+        error.schema == relation.name.schema &&
+        error.table == relation.name.name) {
       const bool insert = shape.op == 'I';
       std::string_view conflict = insert ? "insert_exists" : "update_exists";
       if (retained && MultipleUniqueConflicts(*retained)) {

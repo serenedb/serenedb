@@ -39,6 +39,7 @@
 #include "server/formats/values/parse_integer.hpp"
 #include "server/function/binder.hpp"
 #include "server/parser/sql_utils.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -1269,6 +1270,10 @@ std::unique_ptr<Expression> BindCopyTimeFormat(
                                                      : std::string_view();
   if (format.empty()) {
     return nullptr;
+  }
+  if (id == LogicalTypeId::TIMESTAMP_SEC || id == LogicalTypeId::TIMESTAMP_MS) {
+    expr = BoundCastExpression::AddCastToType(context, std::move(expr),
+                                              LogicalType::TIMESTAMP);
   }
   FunctionBinder binder(context);
   std::vector<std::unique_ptr<Expression>> children;

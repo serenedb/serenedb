@@ -187,8 +187,8 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     config.checksum =
       config.checksum && Setting<duckdb::S3UploadChecksumSetting>(opener);
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _buffers,
+                                              config, QueryState::Get(opener));
   }
   return handle;
 }

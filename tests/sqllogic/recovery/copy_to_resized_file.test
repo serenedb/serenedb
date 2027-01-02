@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+SET sdb_faults = 'copy_file_opened';
+
+
+connection holder
+statement async error
+COPY (SELECT range AS a FROM range(10)) TO '${__TEST_DIR__}/resized.csv' (FORMAT csv, HEADER false, USE_TMP_FILE false);
+----
+db error: ERROR: File size mismatch for file "<slt:ignore>/resized.csv": expected 20 bytes, found 5000 bytes
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-copy_file_opened:parked';
+
+
+system ok
+truncate -s 5000 $__TEST_DIR__/resized.csv
+
+
+connection default
+statement ok
+SET sdb_faults = 'copy_file_opened:release';
+
+
+connection holder
+wait
+
+
+system ok
+test ! -e $__TEST_DIR__/resized.csv
+
+
+connection default
+statement ok
+RESET sdb_faults;

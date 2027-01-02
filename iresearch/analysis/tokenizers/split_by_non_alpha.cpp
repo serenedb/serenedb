@@ -39,23 +39,22 @@ SplitByNonAlphaTokenizer::SplitByNonAlphaTokenizer(Options opts,
     _options{opts},
     _reads_bytes{reads_bytes} {}
 
-const char* SplitByNonAlphaTokenizer::ReplaceInvalidBytes(
+const char* SplitByNonAlphaTokenizer::WithoutInvalidBytes(
   const duckdb::string_t& value) {
   const auto text = value.AsView();
-  auto [error, at] =
-    simdutf::validate_utf8_with_errors(text.data(), text.size());
-  if (error == simdutf::error_code::SUCCESS) {
-    return nullptr;
+  if (simdutf::validate_utf8(text.data(), text.size())) {
+    return text.data();
   }
   _valid.assign(text);
-  while (error != simdutf::error_code::SUCCESS) {
-    _valid[at++] = ' ';
+  for (size_t at = 0;;) {
     const auto rest = simdutf::validate_utf8_with_errors(_valid.data() + at,
                                                          _valid.size() - at);
-    error = rest.error;
+    if (rest.error == simdutf::error_code::SUCCESS) {
+      return _valid.data();
+    }
     at += rest.count;
+    _valid[at++] = ' ';
   }
-  return _valid.data();
 }
 
 bool SplitByNonAlphaTokenizer::Scan(const duckdb::string_t& value,
@@ -75,12 +74,14 @@ bool SplitByNonAlphaTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink,
   } else if constexpr (W == Chars::Whitespace) {
     words::SplitByNonSpaceFill<Layout, C, KnownAscii>(raw, sink, progress);
   } else {
-    const char* valid_text = nullptr;
+    const char* text = raw.GetData();
     if constexpr (!KnownAscii) {
-      valid_text = _reads_bytes ? ReplaceInvalidBytes(raw) : nullptr;
+      if (_reads_bytes) [[unlikely]] {
+        text = WithoutInvalidBytes(raw);
+      }
     }
     words::SplitByNonAlnumFill<Layout, C, W == Chars::Letters, KnownAscii>(
-      raw, valid_text, sink, progress);
+      raw, text, sink, progress);
   }
   return true;
 }

@@ -76,7 +76,7 @@ class SplitByNonAlphaTokenizer final
   bool DoFill(duckdb::string_t value, TokenSink& sink, Progress progress = {});
 
  private:
-  const char* ReplaceInvalidBytes(const duckdb::string_t& value);
+  const char* WithoutInvalidBytes(const duckdb::string_t& value);
 
   Options _options;
   bool _reads_bytes;

@@ -19,7 +19,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g LIMIT 10
 ----
-physical_plan	<REGEX>:.*Group Limit: 10.*
+physical_plan	<REGEX>:.*Top: 10.*
 
 query
 EXPLAIN SELECT DISTINCT s FROM t LIMIT 3
@@ -29,7 +29,7 @@ physical_plan	<REGEX>:.*Group Limit: 3.*
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g LIMIT 5 OFFSET 3
 ----
-physical_plan	<REGEX>:.*Group Limit: 8.*
+physical_plan	<REGEX>:.*Top: 5.*Offset: 3.*
 
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g HAVING count(*) > 0 LIMIT 10
@@ -39,7 +39,7 @@ physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
 query
 EXPLAIN SELECT g, count(DISTINCT s) FROM t GROUP BY g LIMIT 10
 ----
-physical_plan	<REGEX>:.*Group Limit: 10.*
+physical_plan	<REGEX>:.*Top: 10.*
 
 query
 SELECT count(*), bool_and(cd = 7) FROM (SELECT g, count(DISTINCT s) AS cd FROM t GROUP BY g LIMIT 10)
@@ -185,7 +185,7 @@ physical_plan	<!REGEX>:.*Dynamic Filter.*
 query
 EXPLAIN SELECT k, count(DISTINCT s) FROM d GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
 
 query
 EXPLAIN SELECT k, count(DISTINCT s) FROM d GROUP BY k LIMIT 10
@@ -481,7 +481,7 @@ WITH RECURSIVE q(i, x, c) AS (SELECT 0, range, 1::BIGINT FROM range(100000) UNIO
 query
 EXPLAIN WITH RECURSIVE q(i, m, c) AS (SELECT 0, MAP {1: CASE WHEN range % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END}, 1::BIGINT FROM range(4096) UNION ALL SELECT i + 1, m, c FROM (SELECT i, m, sum(c)::BIGINT AS c FROM q GROUP BY i, m LIMIT 1) t WHERE i < 3) SELECT i, count(*), max(c) FROM q GROUP BY i ORDER BY i
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
 
 query
 WITH RECURSIVE q(i, m, c) AS (SELECT 0, MAP {1: CASE WHEN range % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END}, 1::BIGINT FROM range(4096) UNION ALL SELECT i + 1, m, c FROM (SELECT i, m, sum(c)::BIGINT AS c FROM q GROUP BY i, m LIMIT 1) t WHERE i < 3) SELECT i, count(*), max(c) FROM q GROUP BY i ORDER BY i

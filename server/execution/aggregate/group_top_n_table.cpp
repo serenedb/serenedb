@@ -1458,10 +1458,11 @@ bool GroupTopNTable::Fits(ClientContext& context,
 bool GroupTopNTable::Sorts(ClientContext& context,
                            const GroupedAggregateData& data,
                            const GroupLimit& group_limit) {
-  return group_limit.needs_order &&
-         (group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE ||
-          (RunsOnFewThreads(context) && !data.KeepsValues() &&
-           KnowsLongestValues(data)));
+  if (group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE) {
+    return !group_limit.by_hash;
+  }
+  return group_limit.needs_order && RunsOnFewThreads(context) &&
+         !data.KeepsValues() && KnowsLongestValues(data);
 }
 
 void GroupTopNTable::AddParams(

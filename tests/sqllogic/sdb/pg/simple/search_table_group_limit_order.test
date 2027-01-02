@@ -70,7 +70,7 @@ RESET enable_profiling
 
 
 query
-SELECT json_extract(content, '$.operator[0].children[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
+SELECT json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
 FROM read_text('${__TEST_DIR__}/glo_plain.json')
 ----
 row_groups_scanned
@@ -98,9 +98,8 @@ query
 EXPLAIN (FORMAT compact) SELECT k, count(*) FROM gls GROUP BY k LIMIT 10
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=10) Limit: 10
-  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
-    IRESEARCH_SCAN (est=40960) Table: gls; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
+HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Top: 10; Order By: #0 DESC
+  IRESEARCH_SCAN (est=40960) Table: gls; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
 query
@@ -115,9 +114,8 @@ query
 EXPLAIN (FORMAT compact) SELECT k, count(*) FROM glo GROUP BY k LIMIT 10
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=10) Limit: 10
-  HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
-    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
+HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Top: 10; Order By: #0 DESC
+  IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
 query

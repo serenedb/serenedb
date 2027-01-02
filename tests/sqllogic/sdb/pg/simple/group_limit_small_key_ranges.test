@@ -42,11 +42,11 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT day, shop, cou
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=12, rows=12) Limit: 12
+    TOP_N (est=12, rows=12) Top: 12; Order By: #0 ASC, #1 ASC
       PROJECTION (est=712, rows=15) Projections: #0, CAST(#1 AS INTEGER), #2
         PERFECT_HASH_GROUP_BY (est=712, rows=15) Groups: #0, #1; Aggregates: count_star(); Group Limit: 12
-          PROJECTION (est=3000000, rows=92160) Projections: day, CAST(shop AS TINYINT)
-            TABLE_SCAN (est=3000000, rows=92160) Table: sales; Projections: day, shop
+          PROJECTION (est=3000000, rows=61440) Projections: day, CAST(shop AS TINYINT)
+            TABLE_SCAN (est=3000000, rows=61440) Table: sales; Projections: day, shop
               Index Filter Prepare: Segments: 1 of 1
               Column Filter:
                 Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
@@ -69,7 +69,7 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT country, city,
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=1000, rows=500) Limit: 1000
+    TOP_N (est=1000, rows=500) Top: 1000; Order By: #0 ASC, #1 ASC
       PROJECTION (est=23750, rows=500) Projections: #0, CAST(#1 AS BIGINT), #2
         PERFECT_HASH_GROUP_BY (est=23750, rows=500) Groups: #0, #1; Aggregates: count_star(); Group Limit: 1000
           PROJECTION (est=3000000, rows=3000000) Projections: country, CAST(city AS SMALLINT)
@@ -109,7 +109,7 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT day, sum(v) FR
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=140, rows=140) Limit: 140
+    TOP_N (est=140, rows=140) Top: 140; Order By: #0 ASC
       PERFECT_HASH_GROUP_BY (est=150, rows=150) Groups: #0; Aggregates: sum_no_overflow(#1)
         TABLE_SCAN (est=3000000, rows=3000000) Table: sales; Projections: day, v
           Index Filter Prepare: Segments: 1 of 1

@@ -175,11 +175,6 @@ static std::shared_ptr<DynamicFilterData> PushGroupFilter(
     nulls_first, comparison_type);
 }
 
-static double PartOfGroups(const idx_t limit, const idx_t groups) {
-  return static_cast<double>(limit) /
-         static_cast<double>(std::max<idx_t>(groups, 1));
-}
-
 static bool SavesReading(ClientContext& context, const double part_read,
                          const idx_t limit, const idx_t rows) {
   const auto threads = TaskScheduler::QueryThreads(context);
@@ -220,7 +215,7 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit& limit) {
     }
     return;
   }
-  const auto needed_part = PartOfGroups(total, groups);
+  const auto needed_part = RowGroupPruner::PartOfGroups(total, groups);
   const auto order =
     RowGroupPruner::FindGroupLimitOrder(context, *aggregate, needed_part);
   group_limit.keys_in_order = IsStoredInOrder(order.part_read, needed_part);
@@ -266,7 +261,7 @@ void TopN::BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
   const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
   if (limit > GroupedAggregateData::MostUnpartitionedGroups(context, true)) {
     const auto group_count = groups.EstimateCardinality(context);
-    const auto needed_part = PartOfGroups(limit, group_count);
+    const auto needed_part = RowGroupPruner::PartOfGroups(limit, group_count);
     const auto part_read = RowGroupPruner::EstimatePartRead(
       context, groups, key.Binding(), key.GetReturnType(), modifiers,
       needed_part);

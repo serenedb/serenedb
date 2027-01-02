@@ -31,12 +31,11 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT k, count(*) FR
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=10, rows=10) Limit: 10
-      HASH_GROUP_BY (est=5056964, rows=10) Groups: #0; Aggregates: count_star(); Group Limit: 10
-        TABLE_SCAN (est=8000000, rows=2048) Table: many_groups; Projections: k
-          Index Filter Prepare: Segments: 1 of 1
-          Column Filter:
-            Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+    HASH_GROUP_BY (est=5056964, rows=10) Groups: #0; Aggregates: count_star(); Top: 10; Order By: #0 ASC
+      TABLE_SCAN (est=8000000, rows=2048) Table: many_groups; Projections: k
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
 
 
 query
@@ -192,12 +191,11 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT k, sum(v) FROM
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=100, rows=100) Limit: 100
-      HASH_GROUP_BY (est=5056964, rows=100) Groups: #0; Aggregates: sum_no_overflow(#1); Group Limit: 100
-        TABLE_SCAN (est=8000000, rows=12800) Table: growing; Projections: k, v
-          Index Filter Prepare: Segments: 1 of 1
-          Column Filter:
-            Dynamic Column {Field: k; Check: optional: Dynamic Filter (k >= ?)}
+    HASH_GROUP_BY (est=5056964, rows=100) Groups: #0; Aggregates: sum_no_overflow(#1); Top: 100; Order By: #0 DESC
+      TABLE_SCAN (est=8000000, rows=12800) Table: growing; Projections: k, v
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k >= ?)}
 
 
 # Where both ends need as many, it follows the order the rows are stored in
@@ -215,12 +213,11 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT k, sum(v) FROM
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=10, rows=10) Limit: 10
-      HASH_GROUP_BY (est=5056964, rows=10) Groups: #0; Aggregates: sum_no_overflow(#1); Group Limit: 10
-        TABLE_SCAN (est=8000000, rows=2048) Table: newest_first; Projections: k, v
-          Index Filter Prepare: Segments: 1 of 1
-          Column Filter:
-            Dynamic Column {Field: k; Check: optional: Dynamic Filter (k >= ?)}
+    HASH_GROUP_BY (est=5056964, rows=10) Groups: #0; Aggregates: sum_no_overflow(#1); Top: 10; Order By: #0 DESC
+      TABLE_SCAN (est=8000000, rows=2048) Table: newest_first; Projections: k, v
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k >= ?)}
 
 
 # The row groups are in the order of the second key only
@@ -232,14 +229,13 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT mixed, k, coun
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=10, rows=10) Limit: 10
-      PROJECTION (est=7999999, rows=10) Projections: CAST(#0 AS BIGINT), #1, #2
-        HASH_GROUP_BY (est=7999999, rows=10) Groups: #0, #1; Aggregates: count_star(); Group Limit: 10
-          PROJECTION (est=8000000, rows=2048) Projections: CAST(mixed AS INTEGER), k
-            TABLE_SCAN (est=8000000, rows=2048) Table: many_groups; Projections: mixed, k
-              Index Filter Prepare: Segments: 1 of 1
-              Column Filter:
-                Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
+    PROJECTION (est=7999999, rows=10) Projections: CAST(#0 AS BIGINT), #1, #2
+      HASH_GROUP_BY (est=7999999, rows=10) Groups: #0, #1; Aggregates: count_star(); Top: 10; Order By: #1 ASC, #0 ASC
+        PROJECTION (est=8000000, rows=2048) Projections: CAST(mixed AS INTEGER), k
+          TABLE_SCAN (est=8000000, rows=2048) Table: many_groups; Projections: mixed, k
+            Index Filter Prepare: Segments: 1 of 1
+            Column Filter:
+              Dynamic Column {Field: k; Check: optional: Dynamic Filter (k <= ?)}
 
 
 query
@@ -293,13 +289,12 @@ EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT date_trunc('ho
 QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
-    STREAMING_LIMIT (est=3, rows=3) Limit: 3
-      HASH_GROUP_BY (est=80, rows=3) Groups: #0, #1, #2; Aggregates: count_star(); Group Limit: 3
-        PROJECTION (est=8000000, rows=122880) Projections: hour, month, day
-          TABLE_SCAN (est=8000000, rows=122880) Table: many_groups; Projections: ts, day
-            Index Filter Prepare: Segments: 1 of 1
-            Column Filter:
-              Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
+    HASH_GROUP_BY (est=80, rows=3) Groups: #0, #1, #2; Aggregates: count_star(); Top: 3; Order By: #2 ASC, #0 ASC, #1 ASC
+      PROJECTION (est=8000000, rows=122880) Projections: hour, month, day
+        TABLE_SCAN (est=8000000, rows=122880) Table: many_groups; Projections: ts, day
+          Index Filter Prepare: Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
 
 
 query

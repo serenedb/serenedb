@@ -36,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/encoding/expand_runs.hpp"
 #include "iresearch/utils/encoding/number_writer.hpp"
 #include "iresearch/utils/encoding/numbers.hpp"
 #include "tests/iresearch/tests_shared.hpp"

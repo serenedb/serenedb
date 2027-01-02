@@ -379,6 +379,75 @@ void WidenRuns(const W* IRS_RESTRICT in, size_t rows, U base,
   }
 }
 
+inline constexpr size_t kMostStride = 256;
+
+template<typename U>
+void FillStride(const U* firsts, size_t stride, U step, size_t rows,
+                U* out) noexcept {
+  using Lanes = simd::Vec<U, 64 / sizeof(U)>;
+  constexpr size_t kLanes = simd::kLanes<Lanes>;
+  constexpr size_t kPattern = 128;
+  const size_t periods = (kPattern + stride - 1) / stride;
+  const size_t size = periods * stride;
+  alignas(64) U pattern[kPattern + kMostStride + kLanes];
+  for (size_t period = 0; period != periods; ++period) {
+    const auto rise = static_cast<U>(period * step);
+    for (size_t i = 0; i != stride; ++i) {
+      pattern[period * stride + i] = static_cast<U>(firsts[i] + rise);
+    }
+  }
+  WithAvx512([=, from = &pattern[0]] IRS_FORCE_INLINE {
+    const auto rise = static_cast<U>(periods * step);
+    U base = 0;
+    for (size_t at = 0; at < rows; at += size) {
+      const size_t count = std::min(size, rows - at);
+      size_t i = 0;
+      for (; i < count && at + i + kLanes <= rows; i += kLanes) {
+        simd::Store(out + at + i, simd::Load<Lanes>(from + i) + base);
+      }
+      for (; i < count; ++i) {
+        out[at + i] = static_cast<U>(from[i] + base);
+      }
+      base = static_cast<U>(base + rise);
+    }
+  });
+}
+
+template<typename U>
+void AddUpStride(const U* firsts, size_t stride, const U* steps, U least,
+                 size_t rows, U* out) noexcept {
+  using Lanes = simd::Vec<U, 64 / sizeof(U)>;
+  constexpr size_t kLanes = simd::kLanes<Lanes>;
+  alignas(64) U last[kMostStride + kLanes];
+  std::copy_n(firsts, stride, last);
+  std::copy_n(firsts, std::min(stride, rows), out);
+  WithAvx512([=, sums = &last[0]] IRS_FORCE_INLINE {
+    size_t at = stride;
+    if (stride <= kLanes) {
+      auto sum = simd::Load<Lanes>(sums);
+      for (; at + kLanes <= rows; at += stride) {
+        sum += simd::Load<Lanes>(steps + at) + least;
+        simd::Store(out + at, sum);
+      }
+      simd::Store(sums, sum);
+    }
+    for (; at < rows; at += stride) {
+      const size_t count = std::min(stride, rows - at);
+      size_t i = 0;
+      for (; i < count && at + i + kLanes <= rows; i += kLanes) {
+        const auto sum = simd::Load<Lanes>(sums + i) +
+                         simd::Load<Lanes>(steps + at + i) + least;
+        simd::Store(sums + i, sum);
+        simd::Store(out + at + i, sum);
+      }
+      for (; i < count; ++i) {
+        sums[i] = static_cast<U>(sums[i] + steps[at + i] + least);
+        out[at + i] = sums[i];
+      }
+    }
+  });
+}
+
 class ReadAhead {
  public:
   IRS_FORCE_INLINE void Read(size_t block, const byte_type* next,
@@ -1796,21 +1865,21 @@ class StrideNumbers final : public Numbers<U> {
       }
       return;
     }
-    _steps->Read(block, out);
-    if (_stride == 1) {
-      out[0] = 0;
-      AddUp(out, rows, _least, static_cast<U>(_firsts[block] + _bias - _least),
-            out);
+    U firsts[kMostStride];
+    ReadFirsts(block, rows, firsts);
+    if (U step; EvenSteps(block, step)) {
+      FillStride(firsts, _stride, step, rows, out);
       return;
     }
-    const size_t firsts = std::min(rows, _stride);
-    for (size_t i = 0; i != firsts; ++i) {
-      out[i] = static_cast<U>(_firsts[block * _stride + i] + _bias);
+    if (_stride == 1) {
+      _steps->Read(block, out);
+      out[0] = 0;
+      AddUp(out, rows, _least, static_cast<U>(firsts[0] - _least), out);
+      return;
     }
-    const size_t last = AddFar<32>(firsts, rows, out);
-    for (size_t i = AddFar<16>(last, rows, out); i < rows; ++i) {
-      out[i] = static_cast<U>(out[i] + out[i - _stride] + _least);
-    }
+    alignas(64) U steps[kBlockRows];
+    _steps->Read(block, steps);
+    AddUpStride(firsts, _stride, steps, _least, rows, out);
   }
 
   U At(size_t index) final {
@@ -1870,7 +1939,18 @@ class StrideNumbers final : public Numbers<U> {
 
   bool ReadSome(size_t block, std::span<const uint16_t> rows, U* out) final {
     if (!Repeats(block)) {
-      return false;
+      U step;
+      if (!EvenSteps(block, step)) {
+        return false;
+      }
+      U firsts[kMostStride];
+      ReadFirsts(block, RowsOf(block, this->Size()), firsts);
+      const auto stride = static_cast<uint32_t>(_stride);
+      for (size_t i = 0; i != rows.size(); ++i) {
+        const uint32_t row = rows[i];
+        out[i] = static_cast<U>(firsts[row % stride] + row / stride * step);
+      }
+      return true;
     }
     uint64_t starts[kMaskWords];
     U values[kBlockRows + kRunsRoom];
@@ -1881,26 +1961,19 @@ class StrideNumbers final : public Numbers<U> {
     return true;
   }
 
-  template<size_t kBytes>
-  size_t AddFar(size_t from, size_t rows, U* out) const noexcept {
-    using V = simd::Vec<U, kBytes / sizeof(U)>;
-    constexpr size_t kLanes = simd::kLanes<V>;
-    if (_stride < kLanes || from < _stride) {
-      return from;
+  bool EvenSteps(size_t block, U& step) {
+    ValueRange<U> range;
+    if (!_steps->Bounds(block, range) || range.least != range.most) {
+      return false;
     }
-    if (_stride == kLanes) {
-      V before = simd::Load<V>(out + from - kLanes);
-      for (; from + kLanes <= rows; from += kLanes) {
-        before += simd::Load<V>(out + from) + _least;
-        simd::Store(out + from, before);
-      }
-      return from;
+    step = static_cast<U>(range.least + _least);
+    return true;
+  }
+
+  void ReadFirsts(size_t block, size_t rows, U* out) const noexcept {
+    for (size_t i = 0; i != std::min(rows, _stride); ++i) {
+      out[i] = static_cast<U>(_firsts[block * _stride + i] + _bias);
     }
-    for (; from + kLanes <= rows; from += kLanes) {
-      simd::Store(out + from, simd::Load<V>(out + from) +
-                                simd::Load<V>(out + from - _stride) + _least);
-    }
-    return from;
   }
 
   size_t _stride = 0;

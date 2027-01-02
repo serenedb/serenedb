@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -41,10 +42,12 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/date/bucket_rows.hpp"
 #include "server/function/scalar/date/civil_days.hpp"
 #include "server/function/scalar/date/civil_rows.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
+#include "server/function/scalar/date/four_digit_years.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
@@ -300,7 +303,7 @@ struct DatePart {
   }
 
   template<typename OP>
-  struct PartOperator {
+  struct PartOperator : FourDigitYears {
     template<typename TA, typename TR>
     static inline TR Operation(TA input, ValidityMask& mask, idx_t idx,
                                Vector&) {
@@ -330,6 +333,13 @@ struct DatePart {
       return true;
     }
 
+    static bool Batch(const timestamp_t* input, idx_t count, int64_t* parts,
+                      Vector&)
+      requires requires { OP::kWithin; }
+    {
+      return ExtractTime<OP>(&input->value, count, parts);
+    }
+
    private:
     template<typename TA>
     IRS_NO_INLINE static void ExtractOtherYears(const TA* input, idx_t count,
@@ -346,6 +356,57 @@ struct DatePart {
         }
       }
     }
+  };
+
+  template<typename OP>
+  static bool ExtractTime(const int64_t* micros, idx_t count, int64_t* parts) {
+    if (!irs::buckets::BucketStarts(micros, count, OP::kWithin, 0, parts)) {
+      return false;
+    }
+    for (idx_t row = 0; row < count; row++) {
+      const auto rest = static_cast<uint64_t>(micros[row] - parts[row]);
+      parts[row] = civil::FloorDivide(rest, double{OP::kUnit});
+    }
+    return true;
+  }
+
+  template<typename OP>
+  static constexpr bool IS_DAY_PART =
+    requires(civil::FourDigitDay day) { OP::OfDay(day); };
+  template<typename OP>
+  static constexpr bool IS_TIME_PART = requires { OP::kWithin; };
+
+  // The same parts of the local time of a zone
+  template<typename OP>
+  struct ZonedPartBatch : FourDigitYears {
+    explicit ZonedPartBatch(const TimestampTzZone* zone) : zone(zone) {}
+
+    bool operator()(const timestamp_tz_t* instants, idx_t count,
+                    int64_t* parts) const
+      requires(IS_DAY_PART<OP> || IS_TIME_PART<OP>)
+    {
+      std::array<int64_t, ScalarExecutor::BATCH_SIZE> local;
+      std::array<int64_t, ScalarExecutor::BATCH_SIZE> offsets;
+      if (!civil::AreFourDigitYears(&instants->value, count)) {
+        return false;
+      }
+      std::copy_n(&instants->value, count, local.data());
+      zone->ToLocal(std::span{local.data(), count}, offsets.data());
+      if constexpr (IS_TIME_PART<OP>) {
+        return ExtractTime<OP>(local.data(), count, parts);
+      } else {
+        bool four_digits = true;
+#pragma clang loop vectorize_width(8)
+        for (idx_t row = 0; row < count; row++) {
+          uint32_t day;
+          four_digits &= ToFourDigitDay(timestamp_t(local[row]), day);
+          parts[row] = OP::OfDay(civil::FourDigitDay{day});
+        }
+        return four_digits;
+      }
+    }
+
+    const TimestampTzZone* zone;
   };
 
   template<typename TA, typename TR, typename OP>
@@ -367,14 +428,24 @@ struct DatePart {
                             Vector& result) {
     const auto& info = downCast<ICUDateFunc::BindData>(
       *downCast<BoundFunctionExpression>(state.expr).BindInfo());
-    UnaryExecutor::Execute<timestamp_tz_t, TR>(
-      input.data.back(), result,
-      [zone = info.zone.get()](timestamp_tz_t instant) -> std::optional<TR> {
-        if (!instant.IsFinite()) {
-          return std::nullopt;
-        }
-        return Extract<OP, TR>(ZonedTimestamp(instant, zone));
-      });
+    const auto* const zone = info.zone.get();
+    const auto extract = [zone](timestamp_tz_t instant) -> std::optional<TR> {
+      if (!instant.IsFinite()) {
+        return std::nullopt;
+      }
+      return Extract<OP, TR>(ZonedTimestamp(instant, zone));
+    };
+    if constexpr (std::is_same_v<TR, int64_t> &&
+                  (IS_DAY_PART<OP> || IS_TIME_PART<OP>)) {
+      if (zone) {
+        UnaryExecutor::Execute<timestamp_tz_t, TR>(
+          input.data.back(), result,
+          absl::Overload{extract, ZonedPartBatch<OP>(zone)});
+        return;
+      }
+    }
+    UnaryExecutor::Execute<timestamp_tz_t, TR>(input.data.back(), result,
+                                               extract);
   }
 
   template<typename OP>
@@ -863,6 +934,9 @@ struct DatePart {
   };
 
   struct MicrosecondsOperator {
+    static constexpr int64_t kWithin = Interval::MICROS_PER_MINUTE;
+    static constexpr int64_t kUnit = 1;
+
     // remove everything but the second & microsecond part
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
@@ -886,6 +960,9 @@ struct DatePart {
   };
 
   struct MillisecondsOperator {
+    static constexpr int64_t kWithin = Interval::MICROS_PER_MINUTE;
+    static constexpr int64_t kUnit = Interval::MICROS_PER_MSEC;
+
     template<typename TA>
     static int64_t Of(TA input) {
       return Extract<MicrosecondsOperator, int64_t>(input) /
@@ -902,6 +979,9 @@ struct DatePart {
   };
 
   struct SecondsOperator {
+    static constexpr int64_t kWithin = Interval::MICROS_PER_MINUTE;
+    static constexpr int64_t kUnit = Interval::MICROS_PER_SEC;
+
     template<typename TA>
     static int64_t Of(TA input) {
       return Extract<MicrosecondsOperator, int64_t>(input) /
@@ -918,6 +998,9 @@ struct DatePart {
   };
 
   struct MinutesOperator {
+    static constexpr int64_t kWithin = Interval::MICROS_PER_HOUR;
+    static constexpr int64_t kUnit = Interval::MICROS_PER_MINUTE;
+
     // remove the hour part, and truncate to minutes
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
@@ -944,6 +1027,9 @@ struct DatePart {
   };
 
   struct HoursOperator {
+    static constexpr int64_t kWithin = Interval::MICROS_PER_DAY;
+    static constexpr int64_t kUnit = Interval::MICROS_PER_HOUR;
+
     static int64_t Of(date_t) { return 0; }
     static int64_t Of(timestamp_t input) {
       D_ASSERT(input.IsFinite());

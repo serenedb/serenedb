@@ -61,17 +61,6 @@ constexpr uint32_t WordPart(uint32_t word, uint32_t part) {
   return word >> (8 * part) & 0xFF;
 }
 
-IRS_FORCE_INLINE inline uint64_t SinceFirstDay(int64_t micros) {
-  return static_cast<uint64_t>(micros) + uint64_t{kEpochDay} * kMicrosPerDay;
-}
-
-inline void SplitDays(const int64_t* IRS_RESTRICT micros, size_t rows,
-                      uint32_t* IRS_RESTRICT days) {
-  for (size_t i = 0; i < rows; ++i) {
-    days[i] = DayOfMicros(SinceFirstDay(micros[i]));
-  }
-}
-
 inline void SplitTimes(const int64_t* IRS_RESTRICT micros,
                        const uint32_t* IRS_RESTRICT days, size_t rows,
                        uint32_t* IRS_RESTRICT seconds,

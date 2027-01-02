@@ -20,6 +20,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/aggregate/clustered.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -62,19 +63,10 @@ struct StringAggFunction {
 
   static bool IgnoreNull() { return true; }
 
-  static inline void PerformOperation(StringAggState& state,
-                                      ArenaAllocator& allocator,
-                                      const char* str, const char* sep,
-                                      idx_t str_size, idx_t sep_size,
-                                      idx_t expected_size = 0) {
-    idx_t new_size;
-    auto current_size = state.value.GetSize();
-    if (!state.is_set) {
-      new_size = str_size;
-    } else {
-      new_size = current_size + sep_size + str_size;
-    }
-    char* target_data;
+  static void Extend(StringAggState& state, ArenaAllocator& allocator,
+                     idx_t new_size, idx_t expected_size, auto&& write) {
+    const auto current_size = state.value.GetSize();
+    auto* data = state.value.GetDataWriteable();
     if (new_size > state.alloc_size && new_size > string_t::INLINE_LENGTH) {
       // need to (re-)allocate space
       if (new_size > std::numeric_limits<uint32_t>::max()) {
@@ -86,70 +78,73 @@ struct StringAggFunction {
       state.alloc_size =
         std::min<idx_t>(is_known ? expected_size : std::bit_ceil(new_size),
                         string_t::MAX_STRING_SIZE);
-      target_data = char_ptr_cast(allocator.Allocate(state.alloc_size));
+      auto* target = char_ptr_cast(allocator.Allocate(state.alloc_size));
       if (current_size > 0) {
         // copy over the current data
-        memcpy(target_data, state.value.GetData(), current_size);
+        memcpy(target, data, current_size);
       }
-      state.value = string_t(target_data, new_size);
-    } else {
-      target_data = state.value.GetDataWriteable();
+      data = target;
     }
-    if (!state.is_set) {
-      memcpy(target_data, str, str_size);
-      state.is_set = true;
-    } else {
-      // copy the separator
-      target_data += current_size;
-      memcpy(target_data, sep, sep_size);
-      // copy the string
-      target_data += sep_size;
-      memcpy(target_data, str, str_size);
+    write(data + current_size);
+    state.value = string_t(data, new_size);
+    state.is_set = true;
+  }
+
+  static char* Append(char* out, const string_t& text, std::string_view sep) {
+    if (!sep.empty()) {
+      memcpy(out, sep.data(), sep.size());
+      out += sep.size();
     }
-    state.value.SetSizeAndFinalize(new_size, state.alloc_size);
+    memcpy(out, text.GetData(), text.GetSize());
+    return out + text.GetSize();
   }
 
   static void PerformOperation(StringAggState& state, ArenaAllocator& allocator,
-                               string_t str,
-                               optional_ptr<FunctionData> data_p) {
-    auto& data = downCast<StringAggBindData>(*data_p);
-    PerformOperation(state, allocator, str.GetData(), data.sep.c_str(),
-                     str.GetSize(), data.sep.size());
+                               const string_t& text, std::string_view sep,
+                               idx_t expected_size = 0) {
+    if (!state.is_set) {
+      sep = {};
+    }
+    const auto size = state.value.GetSize() + sep.size() + text.GetSize();
+    Extend(state, allocator, size, expected_size,
+           [&](char* out) { Append(out, text, sep); });
   }
 
-  static void Update(Vector inputs[], AggregateInputData& input,
-                     const idx_t input_count, Vector& states,
-                     const idx_t count) {
-    if (states.GetVectorType() != VectorType::CONSTANT_VECTOR) {
-      AggregateFunction::UnaryScatterUpdate<StringAggState, string_t,
-                                            StringAggFunction>(
-        inputs, input, input_count, states, count);
-      return;
-    }
-    auto& state = **ConstantVector::GetData<StringAggState*>(states);
-    const auto texts = inputs[0].Values<string_t>();
+  static void ClusterUpdate(Vector inputs[], AggregateInputData& input, idx_t,
+                            const ClusteredAggr& clustered, idx_t) {
+    UnifiedVectorFormat format;
+    inputs[0].ToUnifiedFormat(format);
+    const auto* texts = UnifiedVectorFormat::GetData<string_t>(format);
     const std::string_view sep =
       downCast<StringAggBindData>(*input.bind_data).sep;
-    idx_t size = state.value.GetSize();
-    for (idx_t i = 0; i < count && state.alloc_size == 0; ++i) {
-      size += texts[i].IsValid()
-                ? sep.size() + texts[i].GetValueUnsafe().GetSize()
-                : 0;
-    }
-    for (idx_t i = 0; i < count; ++i) {
-      if (texts[i].IsValid()) {
-        const auto& text = texts[i].GetValueUnsafe();
-        PerformOperation(state, input.allocator, text.GetData(), sep.data(),
-                         text.GetSize(), sep.size(), size);
+    clustered.VisitRuns(format, [&](data_ptr_t ptr, const auto& rows) {
+      auto& state = *reinterpret_cast<StringAggState*>(ptr);
+      idx_t size = state.value.GetSize();
+      idx_t valid = 0;
+      rows.VisitValid(0, [&](idx_t i) {
+        size += texts[i].GetSize();
+        ++valid;
+      });
+      if (!valid) {
+        return;
       }
-    }
+      size += (state.is_set ? valid : valid - 1) * sep.size();
+      Extend(state, input.allocator, size, size, [&](char* out) {
+        auto separator = state.is_set ? sep : std::string_view{};
+        rows.VisitValid(0, [&](idx_t i) {
+          out = Append(out, texts[i], separator);
+          separator = sep;
+        });
+      });
+    });
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
-    PerformOperation(state, unary_input.input.allocator, input,
-                     unary_input.input.bind_data);
+    PerformOperation(
+      state, unary_input.input.allocator, input,
+      downCast<StringAggBindData>(*unary_input.input.bind_data).sep);
   }
 
   template<typename STATE, typename OP>
@@ -159,8 +154,9 @@ struct StringAggFunction {
       // source is not set: skip combining
       return;
     }
-    PerformOperation(target, aggr_input_data.allocator, source.value,
-                     aggr_input_data.bind_data);
+    PerformOperation(
+      target, aggr_input_data.allocator, source.value,
+      downCast<StringAggBindData>(*aggr_input_data.bind_data).sep);
   }
 
   static void CombineStates(Vector& source, Vector& target,
@@ -183,8 +179,7 @@ struct StringAggFunction {
       }
       for (auto i = begin; i < end; ++i) {
         if (const auto& from = *sources[i].GetValueUnsafe(); from.is_set) {
-          PerformOperation(into, input.allocator, from.value.GetData(),
-                           sep.data(), from.value.GetSize(), sep.size(), size);
+          PerformOperation(into, input.allocator, from.value, sep, size);
         }
       }
     }
@@ -250,10 +245,12 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
     {LogicalType::ANY_PARAMS(LogicalType::VARCHAR)}, LogicalType::VARCHAR,
     AggregateFunction::StateSize<StringAggState>,
     AggregateFunction::StateInitialize<StringAggState, StringAggFunction>,
-    StringAggFunction::Update, StringAggFunction::CombineStates,
+    AggregateFunction::UnaryScatterUpdate<StringAggState, string_t,
+                                          StringAggFunction>,
+    StringAggFunction::CombineStates,
     AggregateFunction::StateFinalize<StringAggState, string_t,
                                      StringAggFunction>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, StringAggBind);
+    StringAggFunction::ClusterUpdate, StringAggBind);
 
   string_agg_param.GetSignature().GetParameter(0).SetName("str");
   string_agg_param.SetSerializeCallback(StringAggSerialize);

@@ -242,7 +242,7 @@ RESULT_COLLECTOR (rows=0)
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: false; Estimated Matches: 540}
         Index Filter Execute: Rows: 540
           count::BooleanBitset {Plans: 1; Calls: 2; Rows: 540}
-        Column Filter: Rows: 540; Rows Removed: 0
+        Column Filter: Rows: 540; Rows Removed: 0; Rows Certain: 480
           Geo {Field: geo(geometry); Predicate: st_intersects(geo, 'POLYGON((37 55,37.5 55,37.5 55.5,37 55.5,37 55))'::GEOMETRY('OGC:CRS84')); Verify: table filter}
 
 

@@ -1,0 +1,75 @@
+control substitution on
+
+# Searches in metres over indexed GEOMETRY columns that reach over a pole, past the
+# other side of the globe, and to shapes that have no place in the index.
+
+statement ok
+SET threads = 1;
+
+# --- The nearest rows, more than a quarter of the globe away ---
+
+statement ok
+CREATE TABLE far AS
+SELECT i AS id, CASE WHEN i <= 100000 THEN ST_Point(130 + (i % 400) * 0.1, 60 + (i // 400) % 100 * 0.1) WHEN i <= 100020 THEN ST_Point(120 + (i - 100000) * 0.3, -(i - 100000) * 0.2) ELSE ST_Point(130, -85) END AS place
+FROM generate_series(1, 100021) t(i);
+
+statement ok
+CREATE INDEX ON far USING gist (place);
+
+statement ok
+VACUUM (FLUSH_TABLE) far;
+
+loop n 0 40
+
+query
+SELECT (SELECT array_agg(distance ORDER BY distance) FROM (SELECT round(place::GEOGRAPHY <-> center, 3) AS distance FROM far ORDER BY place::GEOGRAPHY <-> center LIMIT 7))
+     = (SELECT array_agg(distance ORDER BY distance) FROM (SELECT round(place::GEOGRAPHY <-> center, 3) AS distance FROM far ORDER BY 1 LIMIT 7)) AS nearest
+FROM (SELECT ST_Point(-180 + ${n} * 9, -87 + (${n} * 37) % 175)::GEOGRAPHY AS center);
+----
+nearest
+t
+
+endloop
+
+query
+SELECT id FROM far ORDER BY place::GEOGRAPHY <-> 'POINT(0 0)'::GEOGRAPHY LIMIT 1;
+----
+id
+100021
+
+# --- Distances that reach the rows without a place ---
+
+statement ok
+CREATE TABLE wide AS
+SELECT i AS id, (CASE WHEN i % 4 = 0 THEN ST_MakeLine(ST_Point(x, y), ST_Point(greatest(least(x + w, 180), -180), greatest(least(y + w / 2, 89), -89)))::GEOGRAPHY
+                      WHEN i % 4 = 1 THEN ST_MakeEnvelope(x, y, least(x + w, 180), least(y + w / 3, 89))::GEOGRAPHY
+                      WHEN i % 4 = 2 THEN ST_Collect(ST_Point(x, y), ST_Point(-x, -y))::GEOGRAPHY
+                      ELSE ST_Buffer(ST_Point(x, y)::GEOGRAPHY, w * 50000, 4) END)::GEOMETRY AS shape
+FROM (SELECT i, (hash(i) % 3600000) / 10000.0 - 180 AS x, (hash(i * 17) % 1700000) / 10000.0 - 85 AS y, exp((hash(i * 7) % 1000) / 1000.0 * 8 - 4)::FLOAT8 AS w FROM generate_series(1, 8000) s(i));
+
+statement ok
+CREATE TABLE wide_plain AS FROM wide;
+
+statement ok
+CREATE INDEX ON wide USING gist (shape);
+
+statement ok
+VACUUM (FLUSH_TABLE) wide;
+
+query
+SELECT (SELECT count(*) FROM wide WHERE ST_DWithin(shape::GEOGRAPHY, 'MULTIPOINT((-90 56),(-58 40))'::GEOGRAPHY, 8600000))
+     = (SELECT count(*) FROM wide_plain WHERE ST_DWithin(shape::GEOGRAPHY, 'MULTIPOINT((-90 56),(-58 40))'::GEOGRAPHY, 8600000)) AS same;
+----
+same
+t
+
+loop n 0 60
+
+query
+SELECT (SELECT count(*) FROM wide WHERE ST_DWithin(shape::GEOGRAPHY, center, distance)) = (SELECT count(*) FROM wide_plain WHERE ST_DWithin(shape::GEOGRAPHY, center, distance)) AS same
+FROM (SELECT ST_Collect(ST_Point(-170 + ${n} * 5, -80 + (${n} * 31) % 160), ST_Point(-150 + ${n} * 5, -70 + (${n} * 17) % 140))::GEOGRAPHY AS center, 1000000 + 250000 * ${n} AS distance);
+----
+same
+t
+
+endloop

@@ -76,12 +76,7 @@ class SegmentFolds {
     return At(key).set.Get(std::forward<Make>(make));
   }
 
-  FoldPtr Find(const FoldKey& key) {
-    absl::MutexLock lock{&_mutex};
-    const auto it = _folds.find(key);
-    return it != _folds.end() && it->second.set.Done() ? it->second.set.Value()
-                                                       : nullptr;
-  }
+  const Lazy<FoldPtr>& Watch(const FoldKey& key) { return At(key).set; }
 
   template<typename Join, typename Make>
   FoldPtr GetTogether(const FoldKey& key, Join&& join, Make&& make) {

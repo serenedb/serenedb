@@ -386,15 +386,24 @@ class BooleanWindowTest : public tests::IndexTestBase {
                   narrowed->Finish());
     }
     for (const doc_id_t window : {doc_id_t{3000}, doc_id_t{211}}) {
-      auto docs = query->PlanDocs({});
-      ASSERT_NE(nullptr, docs);
-      std::vector<doc_id_t> buf(window + irs::doc_limits::kDocsSlack);
-      std::vector<doc_id_t> actual;
-      for (doc_id_t min = irs::doc_limits::kMin; min < end; min += window) {
-        const auto n = docs->Run(min, std::min(min + window, end), buf.data());
-        actual.insert(actual.end(), buf.begin(), buf.begin() + n);
+      for (const bool skips : {false, true}) {
+        auto docs = query->PlanDocs({});
+        ASSERT_NE(nullptr, docs);
+        std::vector<doc_id_t> buf(window + irs::doc_limits::kDocsSlack);
+        std::vector<doc_id_t> actual;
+        for (doc_id_t min = irs::doc_limits::kMin; min < end; min += window) {
+          if (skips) {
+            min = docs->SkipTo(min, end);
+            if (min >= end) {
+              break;
+            }
+          }
+          const auto n =
+            docs->Run(min, std::min(min + window, end), buf.data());
+          actual.insert(actual.end(), buf.begin(), buf.begin() + n);
+        }
+        ASSERT_EQ(expected, actual) << window << " " << skips;
       }
-      ASSERT_EQ(expected, actual) << window;
     }
   }
 };

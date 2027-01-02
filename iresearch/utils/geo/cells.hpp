@@ -149,6 +149,13 @@ struct SearchedRows {
 
 struct Effort {
   void Follow(const SearchedRows& rows) noexcept {
+    decides_keys &= rows.points_only && rows.match_inside;
+    if (decides_keys) {
+      constexpr uint64_t kReadAtOnce = 64;
+      rows_to_split = 2 * kReadAtOnce;
+      fewest_rows = kReadAtOnce;
+      return;
+    }
     constexpr double kRows = 3000;
     constexpr uint64_t kLeast = 4;
     const auto worth = kRows / std::max(rows.corners * rows.corners, 1.0);
@@ -168,6 +175,7 @@ struct Effort {
   uint64_t sure_per_unsure = 16;
   uint64_t nearest_at_once = 64;
   bool joins_ends = false;
+  bool decides_keys = false;
 };
 
 struct SearchReach {
@@ -176,12 +184,22 @@ struct SearchReach {
   bool use_spheroid = true;
 };
 
+enum class CellPlace : uint8_t {
+  Outside,
+  Unsure,
+  Inside,
+};
+
 class CellRegion {
  public:
   virtual ~CellRegion() = default;
 
-  virtual bool MayMeet(S2CellId cell) = 0;
-  virtual bool Covers(S2CellId cell) = 0;
+  virtual CellPlace Locate(S2CellId cell) = 0;
+  virtual void LocateKeys(std::span<const S2CellId> keys, CellPlace* places) {
+    for (size_t at = 0; at != keys.size(); ++at) {
+      places[at] = Locate(keys[at]);
+    }
+  }
   virtual double DistanceTo(S2CellId cell) = 0;
   virtual Effort WorthwhileEffort() const noexcept { return {}; }
 
@@ -209,10 +227,12 @@ class CellCover {
            IsWorthIt(_unsure.front().rows);
   }
   uint64_t WorkLeft() const noexcept;
+  double UnsureRows() const noexcept { return _unsure_rows; }
+  const NumberRange& Reach() const noexcept { return _reach; }
   void Refine(CellRegion& region, CountRows count_rows,
               size_t until = kMostSplits);
   std::vector<CellCover> Divide(size_t parts) &&;
-  std::vector<FoundCells> Take() &&;
+  std::vector<FoundCells> Take(bool by_key) &&;
 
  private:
   struct Unsure {
@@ -236,6 +256,7 @@ class CellCover {
   Effort _effort;
   std::vector<FoundCells> _found;
   std::vector<Unsure> _unsure;
+  NumberRange _reach{0, std::numeric_limits<uint64_t>::max()};
   double _inside_rows = 0;
   double _taken_rows = 0;
   double _unsure_rows = 0;

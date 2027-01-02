@@ -68,6 +68,10 @@ class ScanProfile {
     _stats_ticks.fetch_add(ticks, std::memory_order_relaxed);
   }
 
+  void AddCertain(uint64_t rows) noexcept {
+    _certain_rows.fetch_add(rows, std::memory_order_relaxed);
+  }
+
   void AddLookup(uint64_t ticks, uint64_t rows, uint64_t dropped) noexcept {
     _lookup_ticks.fetch_add(ticks, std::memory_order_relaxed);
     _lookup_rows.fetch_add(rows, std::memory_order_relaxed);
@@ -94,6 +98,7 @@ class ScanProfile {
   uint64_t _segments_kept = 0;
   uint64_t _segments_total = 0;
   std::atomic_uint64_t _stats_ticks = 0;
+  std::atomic_uint64_t _certain_rows = 0;
   std::atomic_uint64_t _lookup_ticks = 0;
   std::atomic_uint64_t _lookup_rows = 0;
   std::atomic_uint64_t _lookup_dropped = 0;

@@ -169,10 +169,10 @@ RESULT_COLLECTOR (rows=0)
           Must Not
             Terms {Field: body(string); Values: 'pad'}
       Index Filter Execute: Rows: 2,223
-        docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 383; Rows: 2,223}
+        docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 213; Rows: 2,223}
           probe::Impl<probe::BooleanSparse> {Filter: Or; Plans: 1; Calls: 17,697; Timed: 567; Rows: 14,288}
             probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 9,123; Timed: 293; Rows: 5,714}
-          lead::Impl<lead::BitsetDocs> {Filter: Granular Range; Plans: 1; Calls: 18,080; Timed: 579; Rows: 18,079}
+          lead::Impl<lead::BitsetDocs> {Filter: Granular Range; Plans: 1; Calls: 17,911; Timed: 573; Rows: 17,909}
 
 
 query
@@ -322,7 +322,7 @@ RESULT_COLLECTOR (rows=0)
           Terms {Field: body(string); Values: 'rare'}
           Phrase {Field: body(string); Parts: "Term:new(0, 0); Term:york(1, 1);"; Posting Lists: 2; Estimated Matches: 23,156; Postings: 85,714}
       Index Filter Execute: Rows: 33
-        docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 79; Rows: 33}
+        docs::Walk<lead::BooleanSparse> {Plans: 1; Calls: 21; Rows: 33}
           probe::Impl<probe::TwoPhase> {Filter: Phrase; Plans: 1; Calls: 101; Timed: 3; Rows: 33}
 
 
@@ -341,7 +341,7 @@ RESULT_COLLECTOR (rows=0)
           And {Posting Lists: 2; Estimated Matches: 38; Postings: 37,245}
             Terms {Field: body(string); Values: 'city', 'rare'}
         Index Filter Execute: Rows: 38
-          docs::BooleanWindow {Plans: 1; Calls: 81; Rows: 38}
+          docs::BooleanWindow {Plans: 1; Calls: 28; Rows: 38}
 
 
 statement ok

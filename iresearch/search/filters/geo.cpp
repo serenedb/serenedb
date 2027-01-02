@@ -77,39 +77,52 @@ bytes_view TermOf(uint64_t number, NumberTerm& term) noexcept {
   return numeric_utils::EncodeNumericTerm(term.data(), number);
 }
 
+uint64_t NumberOf(bytes_view term) noexcept {
+  SDB_ASSERT(term.size() == sizeof(uint64_t));
+  return absl::big_endian::Load64(term.data());
+}
+
 struct FoundLists {
   struct List {
     PostingMeta posting;
     bool are_inside;
   };
 
-  void Read(std::span<const geo::FoundCells> found, CellLists& from,
-            geo::CellRegion& region, RangeEnd usual_end) {
+  void Read(std::span<const geo::FoundCells> found,
+            const geo::NumberRange& reach, CellLists& from,
+            geo::CellRegion& region, RangeEnd usual_end, bool by_key,
+            bool match_inside) {
     for (size_t at = 0; at != found.size(); ++at) {
       const auto& cells = found[at];
-      some_inside |= cells.are_inside;
-      const bool goes_on_before = at != 0 && found[at - 1].Touches(cells);
+      const bool goes_on_before =
+        !by_key && at != 0 && found[at - 1].Touches(cells);
       const bool goes_on_after =
-        at + 1 != found.size() && cells.Touches(found[at + 1]);
+        !by_key && at + 1 != found.size() && cells.Touches(found[at + 1]);
       are_joined |= from.Read(
-        cells,
+        cells, reach,
         {.from = goes_on_before ? RangeEnd::Joined : usual_end,
          .to = goes_on_after ? RangeEnd::Joined : usual_end},
-        [&](S2CellId cell) { return region.MayMeet(cell); },
+        by_key,
+        [&](std::span<const S2CellId> keys, geo::CellPlace* places) {
+          region.LocateKeys(keys, places);
+        },
         [&](const PostingMeta& posting, bool are_inside) {
+          are_inside &= match_inside;
+          certain_rows += are_inside ? posting.docs_count : 0;
           lists.push_back({posting, are_inside});
         });
     }
   }
 
   std::vector<List> lists;
-  bool some_inside = false;
+  uint64_t certain_rows = 0;
   bool are_joined = false;
 };
 
 struct FoundRows {
   QueryBuilder::ptr all;
   QueryBuilder::ptr doubtful;
+  std::optional<uint64_t> certain;
   double cost_to_open = 0;
   bool are_marked = false;
 };
@@ -174,9 +187,9 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
   } else {
     parts.push_back(std::move(cover));
   }
-  const auto usual_end = first->region->EffortFor(rows).joins_ends
-                           ? RangeEnd::Joined
-                           : RangeEnd::Exact;
+  const auto effort = first->region->EffortFor(rows);
+  const auto docs_per_part =
+    static_cast<double>(segment.Docs()) / static_cast<double>(parts.size());
   std::vector<std::unique_ptr<Reader>> readers(parts.size());
   readers.front() = std::move(first);
   std::vector<FoundLists> found(parts.size());
@@ -185,9 +198,16 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
     if (!own) {
       own = open();
     }
-    parts[part].Refine(*own->region, count_rows(*own));
-    found[part].Read(std::move(parts[part]).Take(), own->lists, *own->region,
-                     usual_end);
+    auto& cells = parts[part];
+    cells.Refine(*own->region, count_rows(*own));
+    constexpr double kDocsPerKey = 32;
+    const bool by_key =
+      effort.decides_keys && kDocsPerKey * cells.UnsureRows() <= docs_per_part;
+    const auto reach = cells.Reach();
+    found[part].Read(
+      std::move(cells).Take(by_key), reach, own->lists, *own->region,
+      effort.joins_ends && !by_key ? RangeEnd::Joined : RangeEnd::Exact, by_key,
+      rows.match_inside);
   };
   if (parts.size() == 1) {
     read(0, 0);
@@ -197,15 +217,13 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
     ParallelFor(workers, parts.size(), read);
   }
   auto all = begin();
-  auto doubtful =
-    absl::c_any_of(found,
-                   [](const FoundLists& part) { return part.some_inside; })
-      ? begin()
-      : nullptr;
   size_t lists = 0;
+  uint64_t certain_rows = 0;
   for (const auto& part : found) {
     lists += part.lists.size();
+    certain_rows += part.certain_rows;
   }
+  auto doubtful = certain_rows != 0 ? begin() : nullptr;
   all->State().Terms().reserve(lists);
   if (doubtful) {
     doubtful->State().Terms().reserve(lists);
@@ -250,10 +268,13 @@ FoundRows FindRows(const SegmentView& segment, const PrepareContext& ctx,
     return MultiTermQuery::Finish(std::move(query), of_cells, prefetches);
   };
   const bool are_marked = doubtful && !some_apart;
+  const bool are_counted =
+    reader->single_valued && segment.LiveDocs() == segment.Docs();
   return {.all = finish(std::move(all), /*prefetches=*/true),
           .doubtful = doubtful
                         ? finish(std::move(doubtful), /*prefetches=*/false)
                         : nullptr,
+          .certain = are_counted ? std::optional{certain_rows} : std::nullopt,
           .cost_to_open = kCostOfList * static_cast<double>(lists_to_open),
           .are_marked = are_marked};
 }
@@ -286,31 +307,83 @@ void CellLists::ReadMarked(geo::StoredCells::Mark mark, Take take) const {
   }
 }
 
-void CellLists::ReadOneByOne(bytes_view from, bytes_view to, TakeTerm take) {
+void CellLists::ReadKeys(const geo::NumberRange& range, OnKeys on_keys) {
+  NumberTerm first;
+  NumberTerm after;
+  ReadKeys(TermOf(range.first, first), TermOf(range.last + 1, after), on_keys);
+}
+
+void CellLists::ReadKeys(bytes_view from, bytes_view to, OnKeys on_keys) {
   if (!_one_by_one) {
     _one_by_one = _numbers.iterator();
   }
   auto& terms = *_one_by_one;
+  size_t count = 0;
   for (bool found = terms.seek_ge(from) != SeekResult::End;
        found && (to.empty() || terms.value() < to); found = terms.next()) {
-    take(terms.value(), terms.cookie());
+    const S2CellId key{NumberOf(terms.value())};
+    if (!key.is_valid()) {
+      break;
+    }
+    _keys[count] = key;
+    _postings[count] = terms.cookie();
+    if (++count == kKeysAtOnce) {
+      on_keys(_keys, _postings);
+      count = 0;
+    }
+  }
+  if (count != 0) {
+    on_keys(std::span{_keys}.first(count), std::span{_postings}.first(count));
   }
 }
 
-bool CellLists::Read(const geo::FoundCells& cells, const RangeEnds& ends,
-                     Wants wants, Take take) {
-  const auto& range = cells.numbers;
-  const auto take_wanted = [&](bytes_view number, const PostingMeta& posting) {
-    if (wants(S2CellId{absl::big_endian::Load64(number.data())})) {
-      take(posting, /*are_inside=*/false);
+bool CellLists::Read(const geo::FoundCells& cells,
+                     const geo::NumberRange& reach, const RangeEnds& ends,
+                     bool by_key, Locate locate, Take take) {
+  const geo::NumberRange range{std::max(cells.numbers.first, _joined_to),
+                               cells.numbers.last};
+  if (range.first > range.last) {
+    return false;
+  }
+  const auto take_at = [&](geo::CellPlace place, S2CellId key,
+                           const PostingMeta& posting) {
+    if (place == geo::CellPlace::Outside) {
+      return;
     }
+    const bool is_inside = place == geo::CellPlace::Inside;
+    if (is_inside) {
+      _certain_to = key.id() + 1;
+    }
+    take(posting, is_inside);
+  };
+  const auto take_keys = [&](std::span<const S2CellId> keys,
+                             std::span<const PostingMeta> postings) {
+    std::array<geo::CellPlace, kKeysAtOnce> places;
+    if (!cells.are_inside) {
+      locate(keys, places.data());
+    }
+    for (size_t at = 0; at != keys.size(); ++at) {
+      take_at(cells.are_inside ? geo::CellPlace::Inside : places[at], keys[at],
+              postings[at]);
+    }
+  };
+  const auto take_key = [&](bytes_view term, const PostingMeta& posting) {
+    const S2CellId key{NumberOf(term)};
+    if (!key.is_valid()) {
+      return true;
+    }
+    auto place = geo::CellPlace::Inside;
+    if (!cells.are_inside) {
+      locate({&key, 1}, &place);
+    }
+    take_at(place, key, posting);
     return true;
   };
   NumberTerm first;
   const auto from = TermOf(range.first, first);
   if (range.first == range.last) {
     if (const auto posting = _numbers.Lookup(from); posting.docs_count != 0) {
-      take_wanted(from, posting);
+      take_key(from, posting);
     }
     return false;
   }
@@ -335,36 +408,32 @@ bool CellLists::Read(const geo::FoundCells& cells, const RangeEnds& ends,
   NumberTerm after;
   const auto to = TermOf(range.last + 1, after);
   constexpr uint64_t kJoinedAtLeast = 64;
-  if (!cells.are_inside && cells.rows < kJoinedAtLeast &&
+  if (!cells.are_inside && (by_key || cells.rows < kJoinedAtLeast) &&
       ends.from == RangeEnd::Exact && ends.to == RangeEnd::Exact) {
-    ReadOneByOne(from, to, take_wanted);
+    ReadKeys(from, to, take_keys);
     return false;
   }
   return _numbers.CoverRange(
-    from, to, ends,
-    [&](bytes_view number, const PostingMeta& posting) {
-      if (!cells.are_inside) {
-        return take_wanted(number, posting);
-      }
-      take(posting, /*are_inside=*/true);
-      return true;
-    },
+    from, to, ends, take_key,
     [&](bytes_view start, bytes_view end, const PostingMeta& posting) {
-      const bool begins_before = start < from;
-      const bool ends_after = end.empty() || to < end;
-      if (begins_before && posting.doc_start == _beyond.doc_start &&
-          posting.docs_count == _beyond.docs_count) {
+      const uint64_t begins = NumberOf(start);
+      const uint64_t goes_to =
+        end.empty() ? std::numeric_limits<uint64_t>::max() : NumberOf(end);
+      if (cells.are_inside && range.first <= begins &&
+          goes_to <= range.last + 1) {
+        _certain_to = goes_to;
+        take(posting, /*are_inside=*/true);
         return true;
       }
-      if (ends_after) {
-        _beyond = posting;
-      }
-      const bool are_inside = cells.are_inside && !begins_before && !ends_after;
-      if (are_inside || !holds_crowd(start, end, posting.docs_count)) {
-        take(posting, are_inside);
+      const bool is_alone = std::max(_certain_to, reach.first) <= begins &&
+                            goes_to - 1 <= reach.last;
+      if (!is_alone || holds_crowd(start, end, posting.docs_count)) {
+        ReadKeys(std::max(start, from), end.empty() ? to : std::min(end, to),
+                 take_keys);
         return true;
       }
-      ReadOneByOne(start, end, take_wanted);
+      _joined_to = goes_to;
+      take(posting, /*are_inside=*/false);
       return true;
     });
 }
@@ -372,7 +441,7 @@ bool CellLists::Read(const geo::FoundCells& cells, const RangeEnds& ends,
 QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
                                             const PrepareContext& ctx) const {
   const auto& own = options();
-  auto [all, doubtful, cost_to_open, are_marked] =
+  auto [all, doubtful, certain, cost_to_open, are_marked] =
     own.ChecksEveryRow() || (own.cells->ReadsLonLat() &&
                              !HoldsOnlyLonLat(segment, own.store_field_id))
       ? FoundRows{.all = irs::All{}.PrepareSegment(segment, ctx)}
@@ -386,7 +455,9 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
   const auto corners = CornersPerShape(segment, own.store_field_id);
   DoubtfulDocs unsure{
     .filter = this,
+    .found = nullptr,
     .docs = std::move(doubtful),
+    .certain = certain,
     .marked_in = are_marked ? all.get() : nullptr,
     .cost_to_open = cost_to_open,
     .cost_of_fetch = corners > 1 ? kCostOfShape : kCostOfPoint,
@@ -394,11 +465,12 @@ QueryBuilder::ptr GeoFilter::PrepareSegment(const SegmentView& segment,
   };
   const auto boost = ctx.boost * GetBoost();
   if (own.is_checked_later) {
-    if (ctx.doubtful) {
-      ctx.doubtful->push_back(std::move(unsure));
-    }
     auto query = std::make_unique<ApproxQuery>(segment, std::move(all), boost);
     query->SetStats(ctx.Record());
+    if (ctx.doubtful) {
+      unsure.found = query.get();
+      ctx.doubtful->push_back(std::move(unsure));
+    }
     return query;
   }
   SDB_ASSERT(own.check);

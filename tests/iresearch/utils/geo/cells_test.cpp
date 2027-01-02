@@ -24,6 +24,7 @@
 #include <s2/s1angle.h>
 #include <s2/s2cell.h>
 #include <s2/s2cell_union.h>
+#include <s2/s2closest_edge_query.h>
 #include <s2/s2coords.h>
 #include <s2/s2edge_distances.h>
 #include <s2/s2region_coverer.h>
@@ -31,6 +32,7 @@
 
 #include <algorithm>
 #include <array>
+#include <barrier>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -40,6 +42,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -63,6 +66,7 @@
 namespace {
 
 using irs::geo::Box;
+using irs::geo::CellPlace;
 using irs::geo::CellSearch;
 using irs::geo::Extent;
 using irs::geo::FoundCells;
@@ -113,17 +117,18 @@ class Numbers {
                         bool roughly = false) {
     std::set<size_t> found;
     _doubtful.clear();
-    const auto take = [&](const FoundCells& cells) {
-      const auto [first, last] = Places(cells.numbers);
-      for (auto at = first; at != last; ++at) {
-        found.insert(at->second);
-        if (!cells.are_inside) {
-          _doubtful.insert(at->second);
-        }
+    const auto take = [&](uint64_t row, bool is_inside) {
+      found.insert(row);
+      if (!is_inside) {
+        _doubtful.insert(row);
       }
     };
     for (const auto mark : search.Marks()) {
-      take({NumberRange::Of(StoredCells::NumberOf(mark))});
+      const auto [first, last] =
+        Places(NumberRange::Of(StoredCells::NumberOf(mark)));
+      for (auto at = first; at != last; ++at) {
+        take(at->second, /*is_inside=*/false);
+      }
     }
     _asked = 0;
     const irs::geo::SearchedRows rows_of{
@@ -151,14 +156,22 @@ class Numbers {
     for (auto& part : covers) {
       part.Refine(*region, count_rows);
       EXPECT_FALSE(part.MayImprove());
-      cells.append_range(std::move(part).Take());
+      cells.append_range(std::move(part).Take(/*by_key=*/points_only));
     }
     for (size_t at = 0; at != cells.size(); ++at) {
       EXPECT_LE(cells[at].numbers.first, cells[at].numbers.last);
       if (at != 0) {
         EXPECT_LT(cells[at - 1].numbers.last, cells[at].numbers.first);
       }
-      take(cells[at]);
+      const auto [first, last] = Places(cells[at].numbers);
+      for (auto row = first; row != last; ++row) {
+        const auto place = cells[at].are_inside
+                             ? CellPlace::Inside
+                             : region->Locate(S2CellId{row->first});
+        if (place != CellPlace::Outside) {
+          take(row->second, place == CellPlace::Inside);
+        }
+      }
     }
     const auto [first, last] =
       Places(NumberRange::Of(StoredCells::NumberOf(Mark::Apart)));
@@ -927,7 +940,7 @@ TEST(CellsTest, PartsGoAsFarAsTheWholeSearch) {
     uint64_t rows = 0;
     for (auto& part : std::move(cover).Divide(parts)) {
       part.Refine(*region, count_rows);
-      for (const auto& found : std::move(part).Take()) {
+      for (const auto& found : std::move(part).Take(/*by_key=*/false)) {
         rows += found.rows;
       }
     }
@@ -1127,11 +1140,12 @@ TEST(CellsTest, CirclesOnTheGlobeHoldTheirCells) {
     auto box = PlaneCells::BoxOf(cell);
     box = {{std::max(box.low.x, -180.0), std::max(box.low.y, -90.0)},
            {std::min(box.high.x, 180.0), std::min(box.high.y, 90.0)}};
-    const bool covers = region->Covers(cell);
-    const bool meets = region->MayMeet(cell);
-    EXPECT_TRUE(meets || !covers);
-    EXPECT_TRUE(!with_shapes->Covers(cell) || covers);
-    EXPECT_TRUE(!meets || with_shapes->MayMeet(cell));
+    const auto found = region->Locate(cell);
+    const auto found_shapes = with_shapes->Locate(cell);
+    const bool covers = found == CellPlace::Inside;
+    const bool meets = found != CellPlace::Outside;
+    EXPECT_TRUE(found_shapes != CellPlace::Inside || covers);
+    EXPECT_TRUE(!meets || found_shapes != CellPlace::Outside);
     covered += covers;
     beyond += !meets;
     const auto at_least = region->DistanceTo(cell);
@@ -1154,6 +1168,117 @@ TEST(CellsTest, CirclesOnTheGlobeHoldTheirCells) {
   }
   EXPECT_GT(covered, kRounds / 10);
   EXPECT_GT(beyond, kRounds / 10);
+}
+
+TEST(CellsTest, NoPlaceIsNearerThanItsCell) {
+  constexpr double kSlack = 1e-9;
+  Random random{45};
+  size_t beyond_a_pole = 0;
+  for (size_t round = 0; round != 4000; ++round) {
+    const Point middle{Uniform(random, -170, 170), Uniform(random, -80, 80)};
+    const Shapes shapes{
+      {round % 2 == 0
+         ? absl::StrCat("POINT(", Coordinates({middle}), ")")
+         : RandomShape(random, middle, Uniform(random, 0.001, 9))}};
+    irs::geo::GlobeShape shape;
+    shape.Read(shapes.At(0));
+    S2ClosestEdgeQuery nearest{&shape.Index()};
+    const bool on_map = round % 4 < 2;
+    const auto search =
+      on_map
+        ? CellSearch::OnMapOfGlobe(shapes.At(0), Extent::Shape, {kEarth, 0})
+        : CellSearch::OnGlobe(shapes.At(0), Extent::Shape, {kEarth, 0});
+    const auto region = search->Open(/*points_only=*/true);
+    for (size_t at = 0; at != 8; ++at) {
+      const Point place{Uniform(random, -180, 180), Uniform(random, -90, 90)};
+      const auto level = Between(random, 2, 20);
+      const auto cell =
+        on_map
+          ? PlaneCells::At(PlaneCells::ScaleOf(Box::Of(place, place)), place)
+              .parent(level)
+          : S2CellId{S2LatLng::FromDegrees(place.y, place.x)}.parent(level);
+      const auto at_least = region->DistanceTo(cell);
+      for (size_t sample = 0; sample != 8; ++sample) {
+        auto inside = cell;
+        while (!inside.is_leaf()) {
+          inside = inside.child(Between(random, 0, 3));
+        }
+        const auto box = PlaneCells::BoxOf(inside);
+        if (on_map && !Box{{-180, -90}, {180, 90}}.Covers(box)) {
+          continue;
+        }
+        const auto point =
+          on_map ? S2LatLng::FromDegrees(box.low.y, box.low.x).ToPoint()
+                 : inside.ToPoint();
+        S2ClosestEdgeQuery::PointTarget target{point};
+        ASSERT_LE(at_least, nearest.GetDistance(&target).radians() + kSlack)
+          << round << " " << S2LatLng{point} << " " << shapes.Text(0);
+        const auto turn = std::abs(
+          std::remainder(S2LatLng{point}.lng().degrees() - middle.x, 360));
+        beyond_a_pole += turn > 90;
+      }
+    }
+  }
+  EXPECT_GT(beyond_a_pole, 10000);
+}
+
+TEST(CellsTest, ThreadsShareOneSearch) {
+  constexpr size_t kThreads = 8;
+  const auto circle = [](double radius) {
+    constexpr int kCorners = 50;
+    std::vector<Point> ring;
+    for (int at = 0; at <= kCorners; ++at) {
+      const auto angle = 2 * std::numbers::pi * (at % kCorners) / kCorners;
+      ring.push_back(
+        {2.35 + radius * std::cos(angle), 48.86 + radius * std::sin(angle)});
+    }
+    return absl::StrCat("POLYGON((", Coordinates(ring), "))");
+  };
+  const Shapes shapes{
+    {"POINT(2.35 48.86)", "LINESTRING(0 45, 8 52)", circle(0.05), circle(40)}};
+  Random random{44};
+  std::vector<S2CellId> on_plane;
+  std::vector<S2CellId> on_globe;
+  for (size_t at = 0; at != 64; ++at) {
+    const Point place{Uniform(random, 2.2, 2.5), Uniform(random, 48.8, 48.9)};
+    const auto level = Between(random, 8, S2CellId::kMaxLevel);
+    on_plane.push_back(
+      PlaneCells::At(PlaneCells::ScaleOf(Box::Of(place, place)), place)
+        .parent(level));
+    on_globe.push_back(
+      S2CellId{S2LatLng::FromDegrees(place.y, place.x)}.parent(level));
+  }
+  const SearchReach reach{kEarth, 1000};
+  for (size_t round = 0; round != 50; ++round) {
+    for (size_t row = 0; row != 4; ++row) {
+      const auto shape = shapes.At(row);
+      const std::array searches{
+        CellSearch::OnPlane(shape, Extent::Shape, 0.01),
+        CellSearch::OnMapOfGlobe(shape, Extent::Shape, reach),
+        CellSearch::OnGlobe(shape, Extent::Shape, reach)};
+      for (size_t kind = 0; kind != searches.size(); ++kind) {
+        const auto& cells = kind == 2 ? on_globe : on_plane;
+        std::array<std::vector<CellPlace>, kThreads> places;
+        std::barrier start{kThreads};
+        std::vector<std::thread> threads;
+        for (auto& own : places) {
+          threads.emplace_back([&] {
+            const auto region = searches[kind]->Open(/*points_only=*/true);
+            start.arrive_and_wait();
+            for (const auto cell : cells) {
+              own.push_back(region->Locate(cell));
+            }
+          });
+        }
+        for (auto& thread : threads) {
+          thread.join();
+        }
+        for (const auto& own : places) {
+          ASSERT_EQ(places[0], own) << row << " " << kind;
+        }
+      }
+    }
+  }
 }
 
 TEST(CellsTest, CellsThatReachTheLimitAreUncertain) {
@@ -1187,8 +1312,8 @@ TEST(CellsTest, CellsThatReachTheLimitAreUncertain) {
         .distance;
     const auto covers = [&](double limit) {
       return CellSearch::OnPlane(line, Extent::Shape, limit)
-        ->Open(/*points_only=*/true)
-        ->Covers(cell);
+               ->Open(/*points_only=*/true)
+               ->Locate(cell) == CellPlace::Inside;
     };
     EXPECT_FALSE(covers(std::nextafter(distance, 0))) << round;
     covered += covers(distance + 1e-3 * side);

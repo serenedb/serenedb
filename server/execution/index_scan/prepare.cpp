@@ -96,6 +96,9 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
       irs::PrefetchPostingHeads(*g.queries[seg_idx], g.head_prefetch_min);
     }
   });
+  if (l) {
+    l->LeaveOutCertain(g, seg_idx);
+  }
   return *g.queries[seg_idx];
 }
 

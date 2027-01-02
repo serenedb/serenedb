@@ -27,6 +27,8 @@ namespace irs::docs {
 class Empty : public Root {
  public:
   uint32_t Run(doc_id_t, doc_id_t, doc_id_t*) final { return 0; }
+
+  doc_id_t SkipTo(doc_id_t, doc_id_t) final { return doc_limits::kEOF; }
 };
 
 }  // namespace irs::docs

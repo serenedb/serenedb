@@ -38,17 +38,17 @@ namespace irs::detail {
 class DoubtfulRows {
  public:
   DoubtfulRows(const DoubtfulDocs& docs, doc_id_t docs_count,
-               SegmentFolds* folds) noexcept
-    : _docs{&docs}, _folds{folds}, _docs_count{docs_count} {}
+               SegmentFolds* folds)
+    : _docs{&docs},
+      _folds{folds},
+      _watched{WatchMarks()},
+      _docs_count{docs_count} {}
 
   template<typename CountRows>
   const uint64_t* IfWorthListing(doc_id_t begin, doc_id_t end,
                                  CountRows&& rows_to_check) {
     constexpr double kCostOfMeeting = 1 << 17;
-    if (!_set && !_marked) {
-      _marked = FindMarked();
-    }
-    if (_marked) {
+    if (!_set && HasMarks()) {
       return _marked->Marked()->Words();
     }
     const auto& query = *_docs->docs;
@@ -91,7 +91,7 @@ class DoubtfulRows {
   }
 
   const uint64_t* Until(doc_id_t end) {
-    if (_marked) {
+    if (!_set) {
       return _marked->Marked()->Words();
     }
     _set->Reach(end);
@@ -99,20 +99,27 @@ class DoubtfulRows {
   }
 
  private:
-  FoldPtr FindMarked() const {
+  const Lazy<FoldPtr>* WatchMarks() const {
     if (!_folds || !_docs->marked_in ||
         _docs->marked_in->Kind() != QueryKind::Terms) {
       return nullptr;
     }
     const std::span<const MultiTermState::Entry> lists{
       utils::downCast<MultiTermQuery>(*_docs->marked_in).State().Terms()};
-    auto set =
-      _folds->Find({.terms = lists.data(), .term_count = lists.size()});
-    return set && set->Marked() ? set : nullptr;
+    return &_folds->Watch({.terms = lists.data(), .term_count = lists.size()});
+  }
+
+  bool HasMarks() {
+    if (!_marked && _watched && _watched->Done()) {
+      _marked = _watched->Value();
+      _watched = nullptr;
+    }
+    return _marked && _marked->Marked();
   }
 
   const DoubtfulDocs* _docs;
   SegmentFolds* _folds;
+  const Lazy<FoldPtr>* _watched;
   FoldPtr _marked;
   std::optional<LazyBitset> _set;
   double _saved = 0;

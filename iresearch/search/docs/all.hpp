@@ -41,6 +41,10 @@ class All : public Root {
     return n;
   }
 
+  doc_id_t SkipTo(doc_id_t min, doc_id_t) final {
+    return min < _end ? min : doc_limits::kEOF;
+  }
+
  private:
   doc_id_t _end;
 };

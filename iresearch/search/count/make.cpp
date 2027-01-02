@@ -53,13 +53,15 @@ Root::ptr PlanTerms(const MultiTermQuery& query, const Context& ctx) {
 
 }  // namespace
 
-Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx) {
-  if (query.Kind() == QueryKind::Empty) {
+Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx,
+                   const QueryBuilder* only) {
+  const auto& counted = only ? *only : query;
+  if (counted.Kind() == QueryKind::Empty) {
     return MakeConstant(0);
   }
   const detail::FoldReachScope reach{ctx.span};
   return ProfileRoot(query, ctx, [&](const Context& profiled) {
-    return query.PlanCount(profiled);
+    return counted.PlanCount(profiled);
   });
 }
 

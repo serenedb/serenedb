@@ -423,6 +423,10 @@ class DocsRoot : public irs::docs::Root {
     return size;
   }
 
+  irs::doc_id_t SkipTo(irs::doc_id_t min, irs::doc_id_t) final {
+    return _list.Seek(min);
+  }
+
  private:
   DocList _list;
 };

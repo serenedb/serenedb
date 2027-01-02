@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <span>
@@ -34,11 +35,14 @@
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/docs/listed.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/geo.hpp"
 #include "iresearch/search/probe/node.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/sort/top_k.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -48,36 +52,17 @@
 namespace sdb::connector {
 namespace {
 
-class ListedDocs final : public irs::docs::Root {
- public:
-  explicit ListedDocs(std::span<const irs::doc_id_t> docs) : _docs{docs} {
-    SDB_ASSERT(absl::c_is_sorted(_docs));
-  }
-
-  uint32_t Run(irs::doc_id_t min, irs::doc_id_t max, irs::doc_id_t* out) final {
-    const auto first = std::lower_bound(_docs.begin(), _docs.end(), min);
-    const auto last = std::lower_bound(first, _docs.end(), max);
-    std::copy(first, last, out);
-    return static_cast<uint32_t>(last - first);
-  }
-
- private:
-  std::span<const irs::doc_id_t> _docs;
-};
-
 class NearestRows {
  public:
   NearestRows(const NearestSpec& spec, std::atomic<double>& shared)
-    : _wanted{spec.rows}, _shared{shared}, _keeps_ties{spec.keeps_ties} {}
+    : _least{spec.rows}, _shared{shared}, _keeps_ties{spec.keeps_ties} {}
 
-  bool IsFull() const noexcept { return _least.size() == _wanted; }
-
-  double Farthest() const noexcept {
+  double Farthest() const {
     const auto known = _shared.load(std::memory_order_relaxed);
-    return IsFull() ? std::min(known, _least.front()) : known;
+    return _least.Full() ? std::min(known, _least.Worst()) : known;
   }
 
-  bool Wants(double distance) const noexcept {
+  bool Wants(double distance) const {
     const auto farthest = Farthest();
     return _keeps_ties ? distance <= farthest : distance < farthest;
   }
@@ -87,21 +72,14 @@ class NearestRows {
       return;
     }
     _rows.push_back({distance, doc});
-    if (!IsFull()) {
-      _least.push_back(distance);
-      absl::c_push_heap(_least);
-    } else if (distance < _least.front()) {
-      absl::c_pop_heap(_least);
-      _least.back() = distance;
-      absl::c_push_heap(_least);
-    }
+    _least.Push(distance);
   }
 
-  void Share() const noexcept {
-    if (!IsFull()) {
+  void Share() const {
+    if (!_least.Full()) {
       return;
     }
-    const auto own = _least.front();
+    const auto own = _least.Worst();
     auto known = _shared.load(std::memory_order_relaxed);
     while (own < known && !_shared.compare_exchange_weak(
                             known, own, std::memory_order_relaxed)) {
@@ -116,7 +94,7 @@ class NearestRows {
         docs.push_back(row.doc);
       }
     }
-    absl::c_sort(docs);
+    irs::ordering::UnstableSort(std::span{docs});
     return docs;
   }
 
@@ -126,10 +104,9 @@ class NearestRows {
     irs::doc_id_t doc;
   };
 
-  uint64_t _wanted;
+  irs::ordering::TopValues<double, std::less<>> _least;
   std::atomic<double>& _shared;
   bool _keeps_ties;
-  std::vector<double> _least;
   std::vector<Row> _rows;
 };
 
@@ -182,6 +159,7 @@ class NearestSearch {
     : _spec{spec},
       _segment{g.reader[seg]},
       _where{where},
+      _points_only{irs::HoldsOnlyPoints(_segment, spec.stored)},
       _table{BeginVerify(_verify, _segment, g, l)},
       _shapes{_segment.Base().Reader(), shapes, /*random_access=*/true},
       _executor{*g.client_context, *spec.distance},
@@ -202,15 +180,14 @@ class NearestSearch {
   }
 
   std::optional<std::vector<irs::doc_id_t>> Run(const irs::TermReader& reader) {
-    const bool points_only = irs::HoldsOnlyPoints(_segment, _spec.stored);
+    double least = 0;
     const auto add = [&](irs::doc_id_t doc) {
-      if (points_only || _seen.insert(doc).second) {
-        _docs.push_back(doc);
+      if (_points_only || _seen.insert(doc).second) {
+        _found.push_back({.distance = least, .doc = doc});
       }
       return true;
     };
     const auto take = [&](const irs::PostingMeta& posting) {
-      _looked += posting.docs_count;
       reader.ReadDocs(posting, add);
     };
     irs::CellLists lists{reader};
@@ -227,37 +204,37 @@ class NearestSearch {
     }
     absl::c_for_each(marked, take);
     Measure();
-    _looked = 0;
+    _asked = 0;
     _passed = 0;
     _gives_up = false;
-    const auto region = _spec.cells->Open(points_only);
-    const auto wants = [&](double distance) {
-      return _nearest.Wants(distance * _spec.unit);
-    };
+    const auto region = _spec.cells->Open(_points_only);
     _spec.cells->WalkOutwards(
-      *region, points_only,
+      *region, _points_only,
       [&](const irs::geo::NumberRange& range) {
         return lists.EstimateRows(range);
       },
       [&](const irs::geo::NumberRange& range) {
-        lists.Read(
-          {range}, {},
-          [&](S2CellId cell) {
-            return !_nearest.IsFull() || wants(region->DistanceTo(cell));
-          },
-          [&](const irs::PostingMeta& posting, bool) { take(posting); });
+        lists.ReadKeys(range, [&](std::span<const S2CellId> keys,
+                                  std::span<const irs::PostingMeta> postings) {
+          for (size_t at = 0; at != keys.size(); ++at) {
+            const auto distance = region->DistanceTo(keys[at]) * _spec.unit;
+            if (_nearest.Wants(distance)) {
+              least = _points_only ? distance : 0;
+              take(postings[at]);
+            }
+          }
+        });
       },
       [&](double distance) {
-        if (_docs.size() >= _batch) {
+        if (_found.size() >= _batch) {
           Measure();
         }
-        return !_gives_up && wants(distance);
+        return !_gives_up && _nearest.Wants(distance * _spec.unit);
       });
     if (_gives_up) {
       return std::nullopt;
     }
     Measure();
-    _nearest.Share();
     if (!std::isfinite(_nearest.Farthest())) {
       return std::nullopt;
     }
@@ -267,9 +244,38 @@ class NearestSearch {
  private:
   static constexpr size_t kMostBatch = STANDARD_VECTOR_SIZE;
 
+  struct Found {
+    double distance;
+    irs::doc_id_t doc;
+  };
+
   void Measure() {
-    absl::c_sort(_docs);
-    if (!_docs.empty()) {
+    constexpr size_t kLeastTogether = 16;
+    size_t together = kMostBatch;
+    if (_points_only) {
+      together = std::clamp<size_t>(_spec.rows, kLeastTogether, kMostBatch);
+      irs::ordering::UnstableSort(std::span{_found},
+                                  [](const Found& left, const Found& right) {
+                                    return left.distance < right.distance;
+                                  });
+    }
+    std::span<const Found> left{_found};
+    while (!left.empty() && _nearest.Wants(left.front().distance)) {
+      _docs.clear();
+      for (const auto& row : left.first(std::min(together, left.size()))) {
+        _docs.push_back(row.doc);
+      }
+      left = left.subspan(_docs.size());
+      together = std::min(2 * together, kMostBatch);
+      irs::ordering::UnstableSort(std::span{_docs});
+      MeasureTogether();
+    }
+    _found.clear();
+  }
+
+  void MeasureTogether() {
+    _asked += static_cast<double>(_docs.size());
+    if (_where.Kind() != irs::QueryKind::All) {
       const auto probe = _where.PlanProbe({}, _docs.size());
       std::erase_if(_docs, [&](irs::doc_id_t doc) {
         return !probe || probe->Probe(doc) != doc;
@@ -285,16 +291,12 @@ class NearestSearch {
       _narrowed_to = last;
       count = _table->Narrow(_docs.data(), nullptr, count);
     }
-    auto docs = std::span<const irs::doc_id_t>{_docs}.first(count);
-    while (!docs.empty()) {
-      const auto some =
-        docs.first(std::min<size_t>(docs.size(), STANDARD_VECTOR_SIZE));
-      MeasureSome(some);
-      docs = docs.subspan(some.size());
+    if (count != 0) {
+      MeasureSome(std::span<const irs::doc_id_t>{_docs}.first(count));
     }
-    _docs.clear();
+    _nearest.Share();
     _passed += count;
-    _gives_up = _costs.PrefersScan((_passed + 1) / (_looked + 1));
+    _gives_up = _costs.PrefersScan((_passed + 1) / (_asked + 1));
   }
 
   void MeasureSome(std::span<const irs::doc_id_t> docs) {
@@ -314,6 +316,7 @@ class NearestSearch {
   const NearestSpec& _spec;
   const irs::SegmentView& _segment;
   const irs::QueryBuilder& _where;
+  const bool _points_only;
   ColFilterVerify _verify;
   irs::detail::TableFilter* _table;
   irs::ColumnReader::PointReader _shapes;
@@ -323,10 +326,11 @@ class NearestSearch {
   NearestRows _nearest;
   size_t _batch;
   Costs _costs;
-  double _looked = 0;
+  double _asked = 0;
   double _passed = 0;
   bool _gives_up = false;
   irs::doc_id_t _narrowed_to = irs::doc_limits::kInvalid;
+  std::vector<Found> _found;
   std::vector<irs::doc_id_t> _docs;
   irs::containers::FlatHashSet<irs::doc_id_t> _seen;
 };
@@ -382,7 +386,8 @@ irs::docs::Root::ptr MakeNearestRoot(ScanGlobalState& g, ScanLocalState& l,
                                      const irs::QueryBuilder& where) {
   auto& nearest = g.segments[seg].nearest;
   nearest.search.Call([&] { Search(g, l, seg, where, nearest); });
-  return nearest.found ? std::make_unique<ListedDocs>(*nearest.found) : nullptr;
+  using Listed = irs::docs::Listed<std::span<const irs::doc_id_t>>;
+  return nearest.found ? std::make_unique<Listed>(*nearest.found) : nullptr;
 }
 
 }  // namespace sdb::connector

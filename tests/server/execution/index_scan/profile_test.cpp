@@ -39,6 +39,10 @@ namespace {
 class FakeDocs : public irs::docs::Root {
  public:
   uint32_t Run(irs::doc_id_t, irs::doc_id_t, irs::doc_id_t*) final { return 0; }
+
+  irs::doc_id_t SkipTo(irs::doc_id_t, irs::doc_id_t) final {
+    return irs::doc_limits::kEOF;
+  }
 };
 
 class EvenDocs final : public irs::detail::TableFilter {

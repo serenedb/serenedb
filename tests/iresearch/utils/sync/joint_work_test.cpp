@@ -134,4 +134,25 @@ TEST(JointWorkTest, a_failure_reaches_its_thread_and_frees_the_others) {
   EXPECT_EQ(1, failures);
 }
 
+TEST(JointWorkTest, nobody_waits_for_parts_that_all_who_joined_have_left) {
+  constexpr uint32_t kParts = 1'000;
+  for (const uint32_t wanted : {1U, 2U, kThreads}) {
+    irs::JointWork work;
+    std::atomic_uint32_t failures{0};
+    RunThreads([&](uint32_t) {
+      try {
+        work.Join(kParts, wanted, [&](auto&& next) {
+          next(1);
+          throw std::runtime_error{"every thread"};
+        });
+      } catch (const std::runtime_error&) {
+        ++failures;
+      }
+      EXPECT_TRUE(work.Failed());
+    });
+    EXPECT_GE(failures, 1);
+    EXPECT_LE(failures, wanted);
+  }
+}
+
 }  // namespace

@@ -32,7 +32,8 @@
 
 namespace irs::count {
 
-Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx = {});
+Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx = {},
+                   const QueryBuilder* only = nullptr);
 
 Root::ptr MakeConstant(uint64_t count);
 

@@ -81,6 +81,8 @@ class Posting : public Root, public detail::PostingBatch<InputType, false> {
     return Refill(out, n, min, max);
   }
 
+  doc_id_t SkipTo(doc_id_t min, doc_id_t) final { return std::max(min, _next); }
+
  private:
   static constexpr uint32_t kBulk = 64;
 

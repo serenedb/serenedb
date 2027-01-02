@@ -403,7 +403,7 @@ RESULT_COLLECTOR (rows=0)
         Vector Range {Field: emb; Metric: l2; Radius: < 5; Estimated Matches: 1,000}
           Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500}
       Index Filter Execute: Rows: 4
-        docs::HnswHits {Plans: 1; Calls: 1; Rows: 4}
+        docs::Listed {Plans: 1; Calls: 1; Rows: 4}
           fill::Impl<detail::PostingFill> {Filter: Term; Plans: 1; Calls: 1; Rows: 500}
 
 
@@ -421,7 +421,7 @@ RESULT_COLLECTOR (rows=0)
         Vector Range {Field: emb; Metric: l2; Radius: <= 5; Estimated Matches: 1,000}
           Term {Field: label(string); Value: even; Posting Lists: 1; Estimated Matches: 500; Postings: 500}
       Index Filter Execute: Rows: 4
-        docs::HnswHits {Plans: 1; Calls: 1; Rows: 4}
+        docs::Listed {Plans: 1; Calls: 1; Rows: 4}
           fill::Impl<detail::PostingFill> {Filter: Term; Plans: 1; Calls: 1; Rows: 500}
 
 

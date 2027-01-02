@@ -43,7 +43,7 @@ skipif postgres
 statement error
 SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
 ----
-db error: ERROR: ST_Azimuth takes only points
+db error: ERROR: ST_Azimuth takes a Point, not a LineString
 
 
 
@@ -59,7 +59,7 @@ skipif postgres
 statement error
 SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
 ----
-db error: ERROR: ST_Azimuth takes only points
+db error: ERROR: ST_Azimuth takes a Point, not a Polygon
 
 
 

@@ -53,7 +53,8 @@ using duckdb::list_entry_t;
 using duckdb::VertexType;
 
 constexpr std::array<std::string_view, kAxes> kAxisNames = {"x", "y", "z", "m"};
-constexpr idx_t kHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
+constexpr uint8_t kAxisSets = 1 << kAxes;
+constexpr auto kHeaderSize = duckdb::WKBTypeCode::HEADER_SIZE;
 constexpr idx_t kPartSize = kHeaderSize + sizeof(uint32_t);
 constexpr idx_t kVertexStep = 4;
 constexpr idx_t kMostWrittenAhead = kVertexStep * kAxes * sizeof(double);
@@ -665,8 +666,9 @@ duckdb::Vector NoOthers(const duckdb::LogicalType& type, idx_t count) {
 }
 
 template<typename Rows>
-ShreddedRows ShredRows(const Rows& rows, const duckdb::LogicalType& type,
+ShreddedRows ShredRows(const Rows& rows, const duckdb::LogicalType& of,
                        idx_t count, GeometryLayout layout) {
+  const duckdb::LogicalType type{of.id()};
   duckdb::Vector kinds{duckdb::LogicalType::UTINYINT, count};
   duckdb::FlatVector::SetSize(kinds, count);
   auto* kind = duckdb::FlatVector::GetDataMutable<uint8_t>(kinds);
@@ -736,20 +738,26 @@ ShreddedRows ShredRows(const Rows& rows, const duckdb::LogicalType& type,
 
 }  // namespace
 
-duckdb::LogicalType ShapeType(uint8_t lists, duckdb::GeometryAxes axes) {
-  duckdb::child_list_t<duckdb::LogicalType> columns;
-  columns.reserve(kAxes);
-  for (size_t axis = 0; axis != kAxes; ++axis) {
-    if (axes.Has(axis)) {
-      columns.emplace_back(std::string{kAxisNames[axis]},
-                           duckdb::LogicalType::DOUBLE);
+const duckdb::LogicalType& ShapeType(uint8_t lists, duckdb::GeometryAxes axes) {
+  static const auto kTypes = [] {
+    std::array<std::array<duckdb::LogicalType, kAxisSets>, kMostLists + 1>
+      types;
+    for (uint8_t bits = 0; bits != kAxisSets; ++bits) {
+      duckdb::child_list_t<duckdb::LogicalType> columns;
+      for (size_t axis = 0; axis != kAxes; ++axis) {
+        if ((bits >> axis & 1) != 0) {
+          columns.emplace_back(std::string{kAxisNames[axis]},
+                               duckdb::LogicalType::DOUBLE);
+        }
+      }
+      types[0][bits] = duckdb::LogicalType::STRUCT(std::move(columns));
+      for (uint8_t level = 1; level <= kMostLists; ++level) {
+        types[level][bits] = duckdb::LogicalType::LIST(types[level - 1][bits]);
+      }
     }
-  }
-  auto type = duckdb::LogicalType::STRUCT(std::move(columns));
-  for (uint8_t level = 0; level != lists; ++level) {
-    type = duckdb::LogicalType::LIST(std::move(type));
-  }
-  return type;
+    return types;
+  }();
+  return kTypes[lists][axes.Bits()];
 }
 
 GeometryLayout LayoutOf(const duckdb::LogicalType& shape_type) {
@@ -780,13 +788,45 @@ bool IsLayoutOf(GeometryLayout layout, uint8_t shape_code) noexcept {
          layout == GeometryLayout{ListsOf(shape.type), shape.vertex};
 }
 
-duckdb::LogicalType ShreddedType(const duckdb::LogicalType& type,
-                                 const duckdb::LogicalType& shape_type) {
-  return duckdb::LogicalType::STRUCT(
-    {{"unshredded", type},
-     {"shredded",
-      duckdb::LogicalType::STRUCT(
-        {{"kind", duckdb::LogicalType::UTINYINT}, {"shape", shape_type}})}});
+const duckdb::LogicalType& ShreddedType(const duckdb::LogicalType& type,
+                                        const duckdb::LogicalType& shape_type) {
+  using Types =
+    std::array<std::array<duckdb::LogicalType, kAxisSets>, kMostLists + 1>;
+  constexpr auto kTypesOf = [](duckdb::LogicalTypeId id) {
+    Types types;
+    for (uint8_t lists = 0; lists <= kMostLists; ++lists) {
+      for (uint8_t bits = 0; bits != kAxisSets; ++bits) {
+        types[lists][bits] = duckdb::LogicalType::STRUCT(
+          {{"unshredded", duckdb::LogicalType{id}},
+           {"shredded",
+            duckdb::LogicalType::STRUCT(
+              {{"kind", duckdb::LogicalType::UTINYINT},
+               {"shape",
+                ShapeType(lists, duckdb::GeometryAxes::OfBits(bits))}})}});
+      }
+    }
+    return types;
+  };
+  static const auto kOnPlane = kTypesOf(duckdb::LogicalTypeId::GEOMETRY);
+  static const auto kOnGlobe = kTypesOf(duckdb::LogicalTypeId::GEOGRAPHY);
+  uint8_t lists = 0;
+  const auto* vertex = &shape_type;
+  for (; vertex->id() == duckdb::LogicalTypeId::LIST; ++lists) {
+    vertex = &duckdb::ListType::GetChildType(*vertex);
+  }
+  const auto& types =
+    type.id() == duckdb::LogicalTypeId::GEOGRAPHY ? kOnGlobe : kOnPlane;
+  return types[lists][AxesOf(*vertex).Bits()];
+}
+
+bool IsShapeType(const duckdb::LogicalType& type) {
+  const auto* vertex = &type;
+  size_t lists = 0;
+  for (; vertex->id() == duckdb::LogicalTypeId::LIST; ++lists) {
+    vertex = &duckdb::ListType::GetChildType(*vertex);
+  }
+  return lists <= kMostLists && vertex->id() == duckdb::LogicalTypeId::STRUCT &&
+         *vertex == ShapeType(0, AxesOf(*vertex));
 }
 
 bool IsShredded(const duckdb::LogicalType& type) {
@@ -802,14 +842,7 @@ bool IsShredded(const duckdb::LogicalType& type) {
                            duckdb::LogicalType::UTINYINT) {
     return false;
   }
-  const auto& shape = duckdb::StructType::GetChildType(shredded, 1);
-  const auto* vertex = &shape;
-  size_t lists = 0;
-  for (; vertex->id() == duckdb::LogicalTypeId::LIST; ++lists) {
-    vertex = &duckdb::ListType::GetChildType(*vertex);
-  }
-  return lists <= kMostLists && vertex->id() == duckdb::LogicalTypeId::STRUCT &&
-         *vertex == ShapeType(0, AxesOf(*vertex));
+  return IsShapeType(duckdb::StructType::GetChildType(shredded, 1));
 }
 
 ShreddedRows::ShreddedRows(const duckdb::Vector& data)
@@ -858,7 +891,8 @@ duckdb::Vector ShreddedRows::Assemble(const duckdb::LogicalType& shredded_type,
   shredded.push_back(std::move(shapes));
   std::vector<duckdb::Vector> parts;
   parts.reserve(2);
-  parts.push_back(std::move(others));
+  parts.emplace_back(duckdb::StructType::GetChildType(shredded_type, 0),
+                     others.GetBufferRef());
   parts.emplace_back(duckdb::StructType::GetChildType(shredded_type, 1),
                      std::make_shared<duckdb::VectorStructBuffer>(
                        std::move(shredded), capacity));
@@ -894,9 +928,8 @@ void ShapeCensus::Add(const duckdb::Vector& blobs, idx_t count) {
 }
 
 uint64_t VerticesIn(const duckdb::string_t& wkb) {
-  constexpr size_t kHeader = sizeof(uint8_t) + sizeof(uint32_t);
   const auto axes = GetDimensions(duckdb::Geometry::GetType(wkb).second);
-  return (wkb.GetSize() - kHeader) / (axes * sizeof(double));
+  return (wkb.GetSize() - kHeaderSize) / (axes * sizeof(double));
 }
 
 uint64_t CountVertices(const duckdb::Vector& blobs) {
@@ -952,20 +985,45 @@ void ShredVector(duckdb::Vector& rows, idx_t count) {
   rows.Shred(data, count);
 }
 
+duckdb::Vector StructOfAxes(duckdb::GeometryAxes axes,
+                            std::vector<duckdb::Vector> values,
+                            duckdb::ValidityMask valid, idx_t count) {
+  duckdb::Vector vertices{ShapeType(0, axes),
+                          std::make_shared<duckdb::VectorStructBuffer>(
+                            std::move(values), duckdb::capacity_t{count})};
+  duckdb::FlatVector::ValidityMutable(vertices) = std::move(valid);
+  duckdb::FlatVector::SetSize(vertices, count);
+  return vertices;
+}
+
+duckdb::Vector ListsOver(const duckdb::Vector& lists,
+                         const duckdb::Vector& elements) {
+  auto entries = duckdb::Vector::Ref(lists);
+  auto buffer = std::make_shared<duckdb::VectorListBuffer>(
+    duckdb::FlatVector::GetDataMutable(entries), duckdb::count_t{lists.size()},
+    elements);
+  buffer->GetValidityMask().Initialize(duckdb::FlatVector::Validity(lists));
+  buffer->AddAuxiliaryData(
+    std::make_unique<duckdb::VectorBufferHolder>(lists.GetBufferRef()));
+  return {duckdb::LogicalType::LIST(elements.GetType()), std::move(buffer)};
+}
+
 void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
                 idx_t count, duckdb::Vector& result) {
-  const auto shape_type = ShapeType({.lists = 0, .vertex = vertex});
-  duckdb::Vector shapes{shape_type, count};
-  duckdb::FlatVector::SetSize(shapes, count);
-  auto& valid = duckdb::FlatVector::ValidityMutable(shapes);
-  auto& entries = duckdb::StructVector::GetEntries(shapes);
-  SDB_ASSERT(axes.size() == entries.size());
-  for (size_t axis = 0; axis != axes.size(); ++axis) {
-    entries[axis].Reference(axes[axis]);
-    entries[axis].Flatten();
-    valid.Combine(duckdb::FlatVector::Validity(entries[axis]), count);
+  std::vector<duckdb::Vector> values;
+  values.reserve(axes.size());
+  duckdb::ValidityMask valid{count};
+  for (const auto& axis : axes) {
+    values.push_back(duckdb::Vector::Ref(axis));
+    values.back().Flatten();
+    valid.Combine(duckdb::FlatVector::Validity(values.back()), count);
   }
-  MakeShapes(GeometryType::POINT, std::move(shapes), count, result);
+  const GeometryShape shape{GeometryType::POINT, vertex};
+  MakeShapes(duckdb::Vector{duckdb::Value::UTINYINT(shape.Code()),
+                            duckdb::count_t{count}},
+             StructOfAxes(duckdb::GeometryAxes::Of(vertex), std::move(values),
+                          std::move(valid), count),
+             count, result);
 }
 
 void MakeShapes(GeometryType type, duckdb::Vector shapes, idx_t count,
@@ -979,8 +1037,9 @@ void MakeShapes(GeometryType type, duckdb::Vector shapes, idx_t count,
 void MakeShapes(duckdb::Vector kinds, duckdb::Vector shapes, idx_t count,
                 duckdb::Vector& result) {
   const auto data_type = ShreddedType(result.GetType(), shapes.GetType());
-  ShreddedRows rows{std::move(shapes), std::move(kinds),
-                    NoOthers(result.GetType(), count)};
+  ShreddedRows rows{
+    std::move(shapes), std::move(kinds),
+    NoOthers(duckdb::LogicalType{result.GetType().id()}, count)};
   auto data = std::move(rows).Assemble(data_type, count);
   result.Shred(data, count);
 }

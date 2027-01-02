@@ -124,8 +124,7 @@ skipif postgres
 statement error
 SELECT ST_MakeValid('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geometry, 'method=other');
 ----
-db error: ERROR: ST_MakeValid has no method "other"
-HINT: Its methods are linework and structure.
+db error: ERROR: ST_MakeValid: method is linework or structure, not "other"
 
 
 

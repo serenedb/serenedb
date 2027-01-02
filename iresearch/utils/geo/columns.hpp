@@ -24,11 +24,21 @@
 #include <array>
 #include <cstring>
 
-#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
+
+inline void CopyAxis(const Vertices& vertices, size_t axis,
+                     double* to) noexcept {
+  if (vertices.Stride() == sizeof(double)) {
+    std::memcpy(to, vertices.DataAt(axis, 0), vertices.size() * sizeof(double));
+    return;
+  }
+  for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
+    to[at] = vertices.At(axis, at);
+  }
+}
 
 class Columns {
  public:
@@ -65,15 +75,10 @@ class Columns {
     Resize(first + vertices.size());
     for (size_t axis = 0; axis != kAxes; ++axis) {
       auto* out = _axes[axis].data() + first;
-      if (!vertices.Has(axis)) {
-        std::fill_n(out, vertices.size(), 0.0);
-      } else if (vertices.Stride() == sizeof(double)) {
-        std::memcpy(out, vertices.Column(axis),
-                    vertices.size() * sizeof(double));
+      if (vertices.Has(axis)) {
+        CopyAxis(vertices, axis, out);
       } else {
-        for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
-          out[at] = vertices.At(axis, at);
-        }
+        std::fill_n(out, vertices.size(), 0.0);
       }
     }
   }
@@ -98,13 +103,6 @@ class Columns {
  private:
   std::array<ScratchVector<double>, kAxes> _axes;
 };
-
-inline Vertices VerticesOf(const Vertex& vertex) noexcept {
-  const auto* at = duckdb::const_data_ptr_cast(vertex.at.data());
-  constexpr auto kWidth = sizeof(double);
-  return {
-    {at, at + kWidth, at + 2 * kWidth, at + 3 * kWidth}, sizeof(vertex.at), 1};
-}
 
 inline Vertices Slice(const Vertices& vertices, duckdb::idx_t first,
                       duckdb::idx_t count) noexcept {

@@ -125,7 +125,7 @@ skipif postgres
 statement error
 SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 1.5);
 ----
-db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not 1.5
 
 
 onlyif postgres
@@ -139,7 +139,7 @@ skipif postgres
 statement error
 SELECT ST_LineInterpolatePoint('POINT(0 0)'::geometry, 0.5);
 ----
-db error: ERROR: ST_LineInterpolatePoint takes only lines
+db error: ERROR: ST_LineInterpolatePoint takes a LineString, not a Point
 
 
 onlyif postgres
@@ -167,7 +167,7 @@ skipif postgres
 statement error
 SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
 ----
-db error: ERROR: ST_LineLocatePoint: the second argument must be a point
+db error: ERROR: ST_LineLocatePoint takes a Point, not a LineString
 
 
 query
@@ -452,7 +452,7 @@ skipif postgres
 statement error
 SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 'nan');
 ----
-db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not nan
 
 
 onlyif postgres

@@ -26,9 +26,11 @@
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -40,8 +42,11 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
+#include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_draft.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
@@ -661,10 +666,10 @@ class GmlReader final : public ShapeReader {
       _reprojection.emplace(ProjectionOf(_from, kName),
                             ProjectionOf(_to, kName));
     }
-    Reproject(*_reprojection, Slice(vertices.View(), first, count), _placed,
-              kName);
-    std::copy_n(_placed.Axis(0), count, xs);
-    std::copy_n(_placed.Axis(1), count, ys);
+    _given.Clear();
+    _given.Add(Slice(vertices.View(), first, count));
+    Reproject(*_reprojection, _given.View(),
+              {xs, ys, vertices.Axis(2) + first, nullptr}, kName);
   }
 
   const xmlNode& Follow(const xmlNode& node) {
@@ -700,7 +705,7 @@ class GmlReader final : public ShapeReader {
   irs::containers::FlatHashMap<std::string_view, const xmlNode*> _ids;
   std::string _system_name;
   std::optional<irs::geo::Reprojection> _reprojection;
-  Columns _placed;
+  Columns _given;
   const xmlNode* _root = nullptr;
   size_t _size = 0;
   size_t _links = 0;
@@ -886,27 +891,14 @@ class MarcReader final : public MarkupReader {
   std::vector<irs::geo::Box2d> _boxes;
 };
 
-string_t WriteShape(const irs::geo::ShapeDraft& draft, ShapeWriter& writer) {
-  draft.Read(writer);
-  return writer.Finish();
-}
-
 void FromGml(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   GmlReader reader;
-  Evaluate<string_t, string_t>(
-    ArgumentsOf(args), args.size(), result, [&](const string_t& text) {
-      return WriteShape(reader.Read(text.AsView()), writer);
-    });
-}
-
-void FromGmlWithSrid(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  GmlReader reader;
-  Evaluate<string_t, string_t, int32_t>(
-    ArgumentsOf(args), args.size(), result, [&](const string_t& text, int32_t) {
-      return WriteShape(reader.Read(text.AsView()), writer);
-    });
+  Evaluate<string_t, string_t>(ArgumentsOf(args), args.size(), result,
+                               [&](const string_t& text) {
+                                 reader.Read(text.AsView()).Read(writer);
+                                 return writer.Finish();
+                               });
 }
 
 std::optional<uint32_t> SridOfGml(std::string_view text) {
@@ -946,7 +938,7 @@ void WriteBox(const irs::geo::Box2d& box, ShapeWriter& writer) {
   if (west == east && south == north) {
     const irs::geo::Point point{west, south};
     writer.Begin({POINT, VertexType::XY}, 1);
-    writer.Part(irs::geo::VerticesOf({&point, 1}));
+    writer.Part(irs::geo::VerticesOf(std::span{&point, 1}));
     return;
   }
   const std::array<irs::geo::Point, 5> ring{{
@@ -987,32 +979,28 @@ void FromMarc21(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-ScalarFunctionSet GmlReaders() {
-  ScalarFunctionSet set;
-  const GeoParameter text{"geomgml", LogicalType::VARCHAR};
-  set.AddFunction(MakeGeoFunction(std::array{text}, LogicalType::GEOMETRY(),
-                                  FromGml, BindGml));
-  set.AddFunction(MakeGeoFunction(
-    std::array{text, GeoParameter{"srid", LogicalType::INTEGER}},
-    LogicalType::GEOMETRY(), FromGmlWithSrid, BindGmlWithSrid));
-  return set;
-}
-
 }  // namespace
 
-ScalarFunctionSet StGeomfromgmlFun::GetFunctions() { return GmlReaders(); }
+ScalarFunctionSet StGeomfromgmlFun::GetFunctions() {
+  const auto geometry = LogicalType::GEOMETRY();
+  return Overloads({
+    MakeGeoFunction(kNoAxes, {Text("geomgml")}, geometry, FromGml,
+                    {.bind = BindGml}),
+    MakeGeoFunction(kNoAxes, {Text("geomgml"), Integer("srid")}, geometry,
+                    FromGml, {.bind = BindGmlWithSrid}),
+  });
+}
 
 ScalarFunction StGeomfromkmlFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"geomkml", LogicalType::VARCHAR}}},
-    GeometryOfSrid(static_cast<int32_t>(CoordinateReferenceSystem::kWgs84)),
-    FromKml);
+  return MakeGeoFunction(kNoAxes, {Text("geomkml")},
+                         GeoType::WithSrid(LogicalType::GEOMETRY(),
+                                           CoordinateReferenceSystem::kWgs84),
+                         FromKml, {.bind = nullptr});
 }
 
 ScalarFunction StGeomfrommarc21Fun::GetFunction() {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"marcxml", LogicalType::VARCHAR}}},
-    LogicalType::GEOMETRY(), FromMarc21);
+  return MakeGeoFunction(kNoAxes, {Text("marcxml")}, LogicalType::GEOMETRY(),
+                         FromMarc21, {.bind = nullptr});
 }
 
 }  // namespace duckdb

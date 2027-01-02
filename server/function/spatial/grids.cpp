@@ -24,20 +24,18 @@
 #include <cstdint>
 #include <numbers>
 #include <string_view>
-#include <vector>
 
-#include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
@@ -48,7 +46,7 @@ using irs::geo::GeometryRow;
 using irs::geo::Point;
 using irs::geo::ShapeWriter;
 
-struct Cells {
+struct Range {
   int64_t first;
   int64_t last;
 };
@@ -60,6 +58,7 @@ struct Cell {
 
 struct SquareGrid {
   static constexpr std::string_view kName = "ST_SquareGrid";
+  static constexpr std::string_view kCellName = "ST_Square";
 
   std::array<Point, 5> Ring(const Point& origin, Cell cell) const noexcept {
     const auto left = origin.x + size * cell.column;
@@ -70,11 +69,11 @@ struct SquareGrid {
       {{left, low}, {left, high}, {right, high}, {right, low}, {left, low}}};
   }
 
-  Cells Columns(const Box& box) const noexcept {
+  Range Columns(const Box& box) const noexcept {
     return {static_cast<int64_t>(std::floor(box.low.x / size)),
             static_cast<int64_t>(std::floor(box.high.x / size))};
   }
-  Cells Rows(const Box& box, int64_t) const noexcept {
+  Range Rows(const Box& box, int64_t) const noexcept {
     return {static_cast<int64_t>(std::floor(box.low.y / size)),
             static_cast<int64_t>(std::floor(box.high.y / size))};
   }
@@ -84,6 +83,7 @@ struct SquareGrid {
 
 struct HexagonGrid {
   static constexpr std::string_view kName = "ST_HexagonGrid";
+  static constexpr std::string_view kCellName = "ST_Hexagon";
   static constexpr double kHalfHeight = std::numbers::sqrt3 / 2;
 
   static double ShiftOf(int64_t column) noexcept {
@@ -102,12 +102,12 @@ struct HexagonGrid {
             at(-1, 0)};
   }
 
-  Cells Columns(const Box& box) const noexcept {
+  Range Columns(const Box& box) const noexcept {
     const auto step = 1.5 * size;
     return {static_cast<int64_t>(std::ceil((box.low.x - size) / step)),
             static_cast<int64_t>(std::floor((box.high.x + size) / step))};
   }
-  Cells Rows(const Box& box, int64_t column) const noexcept {
+  Range Rows(const Box& box, int64_t column) const noexcept {
     const auto height = 2 * kHalfHeight * size;
     const auto shift = ShiftOf(column) - 0.5;
     return {static_cast<int64_t>(std::floor(box.low.y / height - shift)),
@@ -130,23 +130,19 @@ void MakeCells(DataChunk& args, ExpressionState&, Vector& result) {
   Evaluate<string_t, double, int32_t, int32_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](double size, int32_t column, int32_t row, const GeometryRow& origin) {
-      if (!origin.IsPoint()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("The origin of a grid is a point"));
-      }
-      const auto vertex = PointOf(origin);
+      const auto vertex = RequirePoint(origin, Grid::kCellName);
       if (vertex.empty) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("The origin of a grid is not empty"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(Grid::kCellName, ": the origin of a grid is not empty"));
       }
-      WriteCell(Grid{size}.Ring({vertex.at[0], vertex.at[1]}, {column, row}),
-                writer);
+      WriteCell(Grid{size}.Ring(vertex.Place(), {column, row}), writer);
       return writer.Finish();
     });
 }
 
 template<typename Grid>
-void FindCells(const Grid& grid, const Box& bounds, std::vector<Cell>& cells) {
+void CheckCells(const Grid& grid, const Box& bounds) {
   constexpr double kMostCells = 1e8;
   constexpr double kMostIndex = 2147483647;
   const auto wide = (bounds.high.x - bounds.low.x) / grid.size;
@@ -157,82 +153,71 @@ void FindCells(const Grid& grid, const Box& bounds, std::vector<Cell>& cells) {
                     ERR_MSG(Grid::kName, ": cells of size ", grid.size,
                             " are too small for these bounds"));
   }
-  const auto columns = grid.Columns(bounds);
-  for (auto column = columns.first; column <= columns.last; ++column) {
-    const auto rows = grid.Rows(bounds, column);
-    for (auto row = rows.first; row <= rows.last; ++row) {
-      cells.push_back(
-        {static_cast<int32_t>(column), static_cast<int32_t>(row)});
-    }
-  }
 }
 
 template<typename Grid>
 void ListCells(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto sizes = args.data[0].Values<double>();
-  const irs::geo::Argument<GeometryRow> rows{args.data[1]};
-  const bool constant = irs::geo::AreConstant(ArgumentsOf(args));
-  const auto count = constant ? idx_t{1} : args.size();
-  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
-                                : VectorType::FLAT_VECTOR);
-  auto* entries = FlatVector::GetDataMutableUnsafe<list_entry_t>(result);
-  auto& valid = result.BufferMutable().GetValidityMask();
-  irs::geo::PlaneShape shape;
-  std::vector<Cell> cells;
-  for (idx_t row = 0; row != count; ++row) {
-    const auto first = cells.size();
-    if (!sizes[row].IsValid() || !rows.IsValid(row)) {
-      valid.SetInvalid(row);
-    } else if (const auto size = sizes[row].GetValue(); size > 0) {
-      shape.Read(rows[row]);
-      shape.CheckCoordinates(Grid::kName);
-      if (!shape.IsEmpty()) {
-        FindCells(Grid{size}, shape.Bounds(), cells);
-      }
-    }
-    entries[row] = {first, cells.size() - first};
-  }
-  ListVector::Reserve(result, cells.size());
   auto& fields = StructVector::GetEntries(ListVector::GetChildMutable(result));
-  auto* geoms = FlatVector::GetDataMutableUnsafe<string_t>(fields[0]);
-  auto* columns = FlatVector::GetDataMutableUnsafe<int32_t>(fields[1]);
-  auto* lines = FlatVector::GetDataMutableUnsafe<int32_t>(fields[2]);
   ShapeWriter writer{StringVector::GetStringHeap(fields[0])};
-  for (idx_t row = 0; row != count; ++row) {
-    const auto [first, length] = entries[row];
-    for (auto at = first; at != first + length; ++at) {
-      WriteCell(Grid{sizes[row].GetValue()}.Ring({0, 0}, cells[at]), writer);
-      geoms[at] = writer.Finish();
-      columns[at] = cells[at].column;
-      lines[at] = cells[at].row;
-    }
-  }
-  ListVector::SetListSize(result, cells.size());
-  FlatVector::SetSize(result, args.size());
-}
-
-LogicalType CellListType() {
-  return LogicalType::LIST(
-    LogicalType::STRUCT({{"geom", LogicalType::GEOMETRY()},
-                         {"i", LogicalType::INTEGER},
-                         {"j", LogicalType::INTEGER}}));
+  irs::geo::PlaneShape shape;
+  Evaluate<list_entry_t, double, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](double size, const GeometryRow& bounds) -> list_entry_t {
+      if (!(size > 0)) {
+        return {};
+      }
+      shape.Read(bounds);
+      shape.CheckCoordinates(Grid::kName);
+      if (shape.IsEmpty()) {
+        return {};
+      }
+      const Grid grid{size};
+      const auto& box = shape.Bounds();
+      CheckCells(grid, box);
+      const auto columns = grid.Columns(box);
+      idx_t cells = 0;
+      for (auto column = columns.first; column <= columns.last; ++column) {
+        const auto rows = grid.Rows(box, column);
+        cells += rows.last - rows.first + 1;
+      }
+      const auto list = ListVector::Extend(result, cells);
+      auto* to_shape =
+        FlatVector::GetDataMutableUnsafe<string_t>(fields[0]) + list.offset;
+      auto* to_column =
+        FlatVector::GetDataMutableUnsafe<int32_t>(fields[1]) + list.offset;
+      auto* to_row =
+        FlatVector::GetDataMutableUnsafe<int32_t>(fields[2]) + list.offset;
+      for (auto column = columns.first; column <= columns.last; ++column) {
+        const auto rows = grid.Rows(box, column);
+        for (auto row = rows.first; row <= rows.last; ++row) {
+          const Cell cell{static_cast<int32_t>(column),
+                          static_cast<int32_t>(row)};
+          WriteCell(grid.Ring({0, 0}, cell), writer);
+          *to_shape++ = writer.Finish();
+          *to_column++ = cell.column;
+          *to_row++ = cell.row;
+        }
+      }
+      return list;
+    });
 }
 
 template<typename Grid>
 ScalarFunction OneCell() {
   return MakeGeoFunction(
-    std::array{GeoParameter{"size", LogicalType::DOUBLE},
-               GeoParameter{"cell_i", LogicalType::INTEGER},
-               GeoParameter{"cell_j", LogicalType::INTEGER}, OriginParameter()},
-    LogicalType::GEOMETRY(), MakeCells<Grid>, GeoTypes::PropagateCRS);
+    kPlaneAxes,
+    {Number("size"), Integer("cell_i"), Integer("cell_j"), OriginParameter()},
+    LogicalType::GEOMETRY(), MakeCells<Grid>);
 }
 
 template<typename Grid>
 ScalarFunction AllCells() {
   return MakeGeoFunction(
-    std::array{GeoParameter{"size", LogicalType::DOUBLE},
-               GeoParameter{"bounds", LogicalType::GEOMETRY()}},
-    CellListType(), ListCells<Grid>, GeoTypes::PropagateCRS);
+    kPlaneAxes, {Number("size"), Geom("bounds")},
+    LogicalType::LIST(LogicalType::STRUCT({{"geom", LogicalType::GEOMETRY()},
+                                           {"i", LogicalType::INTEGER},
+                                           {"j", LogicalType::INTEGER}})),
+    ListCells<Grid>);
 }
 
 }  // namespace

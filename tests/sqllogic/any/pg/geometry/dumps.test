@@ -143,7 +143,7 @@ skipif postgres
 statement error
 SELECT ST_DumpRings('POINT(1 1)'::geometry);
 ----
-db error: ERROR: ST_DumpRings takes only polygons
+db error: ERROR: ST_DumpRings takes a Polygon, not a Point
 
 
 

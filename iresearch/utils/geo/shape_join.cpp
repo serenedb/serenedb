@@ -564,7 +564,7 @@ class JoinOf final : public ShapeJoin {
   }
   std::optional<FloatBox<2>> Bounds() const noexcept final {
     if constexpr (Space::kAxes == 2) {
-      if (_entries.tree && Kept() == KeptRows::WithPlace) {
+      if (_entries.tree && Kept().empty == EmptyShapes::MatchNothing) {
         return _entries.tree->Bounds();
       }
     }
@@ -573,11 +573,9 @@ class JoinOf final : public ShapeJoin {
 
  private:
   KeptRows Kept() const noexcept {
-    if (_entries.rule.nearest != 0) {
-      return KeptRows::All;
-    }
-    return _entries.rule.relation == Relation::Equals ? KeptRows::WithShape
-                                                      : KeptRows::WithPlace;
+    return _entries.rule.nearest != 0
+             ? KeptRows::All()
+             : KeptRows{.empty = _entries.rule.empty_shapes, .nulls = false};
   }
 
   Entries<Space, Shape> _entries;

@@ -87,6 +87,7 @@ class EntityEscaper {
                          std::string_view apostrophe = "&#x27;");
 
   static const EntityEscaper& Xml();
+  static const EntityEscaper& XmlAttribute();
 
   idx_t EscapedSize(std::string_view text) const;
   char* Write(char* out, std::string_view text) const;

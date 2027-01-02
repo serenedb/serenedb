@@ -284,6 +284,7 @@ enum class BrokenShapes : uint8_t {
 };
 
 struct WKBTypeCode {
+  static constexpr idx_t HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
   static constexpr uint32_t EXTENDED_Z = 0x80000000;
   static constexpr uint32_t EXTENDED_M = 0x40000000;
   static constexpr uint32_t EXTENDED_SRID = 0x20000000;
@@ -484,9 +485,6 @@ class Geometry {
 
   static std::optional<GeometryModel> ModelOfEdges(std::string_view edges);
   static GeometryType TypeOfEncoding(std::string_view encoding);
-
-  //! Convert to WKB
-  static void ToBinary(const Vector& source, Vector& result);
 
   static bool IsExtended(const string_t& geom, uint32_t srid) {
     const auto code =

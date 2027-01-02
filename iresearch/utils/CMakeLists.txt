@@ -205,6 +205,7 @@ target_sources(
         geo/coverage_simplifier.cpp
         geo/dissolve.cpp
         geo/edge_tree.cpp
+        geo/evaluate.cpp
         geo/geojson_reader.cpp
         geo/geojson_writer.cpp
         geo/geometry_rows.cpp
@@ -240,6 +241,7 @@ target_sources(
         geo/reach.cpp
         geo/relate.cpp
         geo/ring_clipper.cpp
+        geo/row_writer.cpp
         geo/shape_filter.cpp
         geo/shape_joiner.cpp
         geo/shape_writer.cpp
@@ -254,6 +256,7 @@ target_sources(
         geo/tile.cpp
         geo/triangulation.cpp
         geo/validity.cpp
+        geo/vertex_snapper.cpp
         geo/voronoi.cpp
         geo/wkt_tree.cpp
 )

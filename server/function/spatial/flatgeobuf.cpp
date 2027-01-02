@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
-#include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,6 +36,7 @@
 #include "server/function/aggregate_function.hpp"
 #include "server/function/spatial/features.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/owned_state.hpp"
 
 namespace duckdb {
 namespace {
@@ -71,9 +72,10 @@ std::unique_ptr<FunctionData> BindFlatGeobuf(
   }
   auto columns = BindFeatures(input, "ST_AsFlatGeobuf", constant(2), Value{},
                               fgb::WrittenAs);
-  const auto fields =
+  const auto& fields =
     StructType::GetChildTypes(input.GetArguments()[0]->GetReturnType());
-  for (uint16_t at = 0; at != fields.size(); ++at) {
+  const auto count = fgb::CountColumns(fields.size());
+  for (uint16_t at = 0; at != count; ++at) {
     const auto& type = fields[at].second;
     if (columns.kinds[at] == PropertyKind::Geometry) {
       data->geometry = at;
@@ -89,28 +91,16 @@ std::unique_ptr<FunctionData> BindFlatGeobuf(
 }
 
 struct Features {
+  void Append(const Features& other) {
+    output.Add(other.output);
+    bytes.append_range(other.bytes);
+  }
+
   fgb::Output output;
   irs::ScratchVector<std::byte> bytes;
 };
 
-struct State {
-  Features* features;
-};
-
-idx_t StateSize(AggregateStateInput&) { return sizeof(State); }
-
-void StartStates(AggregateStateInput&, data_ptr_t* states, idx_t count) {
-  for (idx_t at = 0; at != count; ++at) {
-    new (states[at]) State{.features = nullptr};
-  }
-}
-
-void DestroyStates(Vector& states_vector, AggregateInputData&, idx_t count) {
-  const auto states = states_vector.Values<State*>();
-  for (idx_t at = 0; at != count; ++at) {
-    delete std::exchange(states[at].GetValue()->features, nullptr);
-  }
-}
+using State = OwnedState<Features>;
 
 void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
                  Vector& states_vector, idx_t count) {
@@ -127,39 +117,10 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
     if (!rows.validity.RowIsValid(at)) {
       continue;
     }
-    auto& state = *states[row].GetValue();
-    if (!state.features) {
-      state.features = new Features;
-    }
+    auto& features = states[row].GetValue()->Get();
     const irs::geo::GeometryRow shape{shapes, at};
-    state.features->output.AddRow(encoder,
-                                  shapes.IsValid(at) ? &shape : nullptr, at,
-                                  state.features->bytes);
-  }
-}
-
-void CombineStates(Vector& from_vector, Vector& to_vector,
-                   AggregateInputData& input, idx_t count) {
-  const auto from = from_vector.Values<State*>();
-  const auto to = to_vector.Values<State*>();
-  const bool may_take =
-    input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE;
-  for (idx_t at = 0; at != count; ++at) {
-    auto& source = *from[at].GetValue();
-    auto& target = *to[at].GetValue();
-    if (!source.features) {
-      continue;
-    }
-    if (!target.features && may_take) {
-      target.features = std::exchange(source.features, nullptr);
-      continue;
-    }
-    if (!target.features) {
-      target.features = new Features;
-    }
-    target.features->output.Add(source.features->output);
-    auto& bytes = target.features->bytes;
-    bytes.append_range(source.features->bytes);
+    features.output.AddRow(encoder, shapes.IsValid(at) ? &shape : nullptr, at,
+                           features.bytes);
   }
 }
 
@@ -178,73 +139,63 @@ std::vector<uint32_t> AlongTheCurve(const fgb::Output& output) {
   return order;
 }
 
-void Write(const FlatGeobufData& data, const Features& features,
-           std::string& out) {
-  const auto append = [&](std::string_view bytes) { out.append(bytes); };
-  const std::string_view bytes{
-    reinterpret_cast<const char*>(features.bytes.data()),
-    features.bytes.size()};
-  if (!data.with_index) {
-    WriteStart(data.header, features.output, /*with_index=*/false, append);
-    append(bytes);
-    return;
-  }
+string_t Write(const FlatGeobufData& data, const Features& features,
+               StringHeap& heap) {
   const auto& unsorted = features.output.leaves;
-  const auto places = AlongTheCurve(features.output);
-  auto sorted = features.output;
-  uint64_t offset = 0;
   const auto size_of = [&](uint32_t leaf) {
     const auto end = leaf + 1 == unsorted.size() ? features.output.size
                                                  : unsorted[leaf + 1].offset;
     return end - unsorted[leaf].offset;
   };
-  for (size_t at = 0; at != places.size(); ++at) {
-    auto& leaf = sorted.leaves[at];
-    leaf = unsorted[places[at]];
-    leaf.offset = offset;
-    offset += size_of(places[at]);
+  std::vector<uint32_t> places;
+  auto sorted = features.output;
+  if (data.with_index) {
+    places = AlongTheCurve(features.output);
+    uint64_t offset = 0;
+    for (size_t at = 0; at != places.size(); ++at) {
+      auto& leaf = sorted.leaves[at];
+      leaf = unsorted[places[at]];
+      leaf.offset = offset;
+      offset += size_of(places[at]);
+    }
   }
-  WriteStart(data.header, sorted, /*with_index=*/true, append);
-  for (const auto leaf : places) {
-    append(bytes.substr(unsorted[leaf].offset, size_of(leaf)));
+  std::string start;
+  WriteStart(data.header, sorted, data.with_index,
+             [&](std::string_view bytes) { start.append(bytes); });
+  auto file = heap.EmptyString(start.size() + features.bytes.size());
+  auto* out = file.GetDataWriteable();
+  const auto append = [&](const void* from, size_t size) {
+    std::memcpy(out, from, size);
+    out += size;
+  };
+  append(start.data(), start.size());
+  if (data.with_index) {
+    for (const auto leaf : places) {
+      append(features.bytes.data() + unsorted[leaf].offset, size_of(leaf));
+    }
+  } else {
+    append(features.bytes.data(), features.bytes.size());
   }
+  file.Finalize();
+  return file;
 }
 
-void FinishStates(Vector& states_vector, AggregateFinalizeInputData& input,
+void FinishStates(Vector& states, AggregateFinalizeInputData& input,
                   Vector& result, idx_t count, idx_t offset) {
   const auto& data = downCast<FlatGeobufData>(*input.bind_data);
-  const auto states = states_vector.Values<State*>();
-  auto* out = FlatVector::GetDataMutable<string_t>(result);
-  std::string bytes;
-  for (idx_t at = 0; at != count; ++at) {
-    const auto* features = states[at].GetValue()->features;
-    if (!features) {
-      FlatVector::SetNull(result, offset + at, true);
-      continue;
-    }
-    bytes.clear();
-    Write(data, *features, bytes);
-    out[offset + at] =
-      StringVector::AddStringOrBlob(result, bytes.data(), bytes.size());
-  }
+  State::Finish(
+    states, result, count, offset,
+    [&](const Features* features, StringHeap& heap) -> std::optional<string_t> {
+      return features ? std::optional{Write(data, *features, heap)}
+                      : std::nullopt;
+    });
 }
 
 }  // namespace
 
 AggregateFunctionSet StAsflatgeobufFun::GetFunctions() {
-  AggregateFunction function{{},           LogicalType::BLOB, StateSize,
-                             StartStates,  AddFeatures,       CombineStates,
-                             FinishStates, nullptr,           BindFlatGeobuf};
-  function.SetStateDestructorCallback(DestroyStates);
-  function.SetFallible();
-  function.GetSignature().AddParameter("row", LogicalType::ANY);
-  AggregateFunctionSet set;
-  set.AddFunction(function);
-  function.GetSignature().AddParameter("index", LogicalType::BOOLEAN);
-  set.AddFunction(function);
-  function.GetSignature().AddParameter("geom_name", LogicalType::VARCHAR);
-  set.AddFunction(function);
-  return set;
+  return State::OfRows(AddFeatures, FinishStates, BindFlatGeobuf,
+                       {Flag("index"), Text("geom_name")});
 }
 
 }  // namespace duckdb

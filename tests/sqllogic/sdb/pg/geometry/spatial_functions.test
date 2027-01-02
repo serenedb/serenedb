@@ -39,7 +39,7 @@ db error: ERROR: ST_QuadKey: the level is between 1 and 23
 statement error
 SELECT ST_QuadKey('LINESTRING(0 0,1 1)'::GEOMETRY, 10);
 ----
-db error: ERROR: ST_QuadKey takes only points
+db error: ERROR: ST_QuadKey takes a Point, not a LineString
 
 
 # Neighbours on the curve are neighbours in the plane.

@@ -21,8 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
+#include <deque>
+#include <string_view>
 
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/overlay.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
@@ -47,41 +49,99 @@ class BoxClipper {
 
 class Subdivider {
  public:
+  explicit Subdivider(std::string_view function) noexcept
+    : _function{function} {}
+
   template<typename OnPart>
-  void Divide(const ShapeLayers& shapes, uint32_t most_vertices,
-              double grid_size, OnPart&& on_part) {
-    Divide(shapes, most_vertices, grid_size, 0, on_part);
+  void Divide(const GeometryRow& row, uint32_t most_vertices, double grid_size,
+              OnPart&& on_part) {
+    _most_vertices = most_vertices;
+    _grid_size = grid_size;
+    DivideMembers(0, on_part, [&](auto& sink) { row.Read(sink); });
   }
 
  private:
   static constexpr uint32_t kDeepest = 50;
 
+  struct Level {
+    ShapeLayers member;
+    PlaneResult half;
+  };
+
+  template<typename OnMember>
+  struct MemberSink {
+    void Begin(duckdb::GeometryShape shape, uint32_t parts) {
+      kind = shape;
+      if (shape.type == duckdb::GeometryType::POLYGON) {
+        member.Clear();
+        member.Begin(shape, parts);
+      }
+    }
+    void Part(const Vertices& vertices) {
+      if (kind.type == duckdb::GeometryType::POLYGON) {
+        member.Part(vertices);
+        return;
+      }
+      member.Clear();
+      member.Begin(
+        {duckdb::IsPointLike(kind.type) ? kind.type
+                                        : duckdb::GeometryType::LINESTRING,
+         kind.vertex},
+        1);
+      member.Part(vertices);
+      on_member();
+    }
+    void End() {
+      if (kind.type == duckdb::GeometryType::POLYGON) {
+        kind = {};
+        on_member();
+      }
+    }
+
+    ShapeLayers& member;
+    OnMember on_member;
+    duckdb::GeometryShape kind;
+  };
+
+  template<typename OnPart, typename Read>
+  void DivideMembers(uint32_t depth, OnPart& on_part, Read&& read) {
+    if (_levels.size() == depth) {
+      _levels.emplace_back();
+    }
+    const auto on_member = [&] { DivideMember(depth, on_part); };
+    MemberSink<decltype(on_member)> sink{_levels[depth].member, on_member, {}};
+    read(sink);
+  }
+
   template<typename OnPart>
-  void Divide(const ShapeLayers& shapes, uint32_t most_vertices,
-              double grid_size, uint32_t depth, OnPart& on_part) {
-    if (shapes.IsEmpty()) {
+  void DivideMember(uint32_t depth, OnPart& on_part) {
+    auto& [member, half] = _levels[depth];
+    member.CheckCoordinates(_function);
+    if (member.IsEmpty()) {
       return;
     }
     Box low;
     Box high;
-    if (depth == kDeepest || !Halve(shapes, most_vertices, low, high)) {
-      on_part(shapes);
+    if (depth == kDeepest || !Halve(member, low, high)) {
+      on_part(member);
       return;
     }
     for (const bool is_high : {false, true}) {
-      ShapeLayers part;
-      _clipper.Clip(shapes, is_high ? high : low, grid_size, _result,
+      _clipper.Clip(member, is_high ? high : low, _grid_size, half,
                     /*holds_low_sides=*/is_high);
-      _result.Write(part, PartOrder::AreasLinesPoints);
-      Divide(part, most_vertices, grid_size, depth + 1, on_part);
+      DivideMembers(depth + 1, on_part, [&](auto& sink) {
+        half.Write(sink, PartOrder::AreasLinesPoints);
+      });
     }
   }
 
-  static bool Halve(const ShapeLayers& shapes, uint32_t most_vertices, Box& low,
-                    Box& high) noexcept;
+  bool Halve(const ShapeLayers& member, Box& low, Box& high) const noexcept;
 
+  std::string_view _function;
+  uint32_t _most_vertices = 0;
+  double _grid_size = -1;
   BoxClipper _clipper;
-  PlaneResult _result;
+  std::deque<Level> _levels;
 };
 
 }  // namespace irs::geo

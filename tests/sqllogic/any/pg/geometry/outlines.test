@@ -63,7 +63,7 @@ skipif postgres
 statement error
 SELECT ST_SimplifyPreserveTopology('LINESTRING(0 0, 1 0.1, 2 0)'::geometry, -1);
 ----
-db error: ERROR: ST_SimplifyPreserveTopology takes no negative tolerance
+db error: ERROR: Tolerance cannot be less than zero
 
 
 # A simplified ring keeps what lies beside it on its side, also what only touches

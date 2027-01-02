@@ -18,14 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <array>
-#include <cmath>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
+#include "iresearch/utils/geo/row_writer.hpp"
 #include "iresearch/utils/geo/shape_joiner.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/vector/list.hpp"
@@ -33,7 +33,6 @@
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/list_aggregate.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
@@ -44,46 +43,35 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryRows;
 using irs::geo::GeometryTree;
-using irs::geo::Member;
+using irs::geo::RowWriter;
+using irs::geo::ShapeJoiner;
 using irs::geo::ShapeWriter;
 using irs::geo::Vertex;
 using irs::geo::Vertices;
 using enum GeometryType;
 
-string_t WritePoint(ShapeWriter& writer, const Vertex& vertex) {
-  writer.Begin({POINT, vertex.axes}, 1);
-  writer.Part(VerticesOf(vertex));
-  writer.End();
-  return writer.Finish();
-}
-
 template<VertexType Axes>
 void MakePoint(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr size_t kCount = 2 + HasZ(Axes) + HasM(Axes);
+  constexpr size_t kCount = GetDimensions(Axes);
   const auto axes = ArgumentsOf(args).first(kCount);
   if (!AreConstant(axes)) {
     irs::geo::MakePoints(Axes, axes, args.size(), result);
     return;
   }
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  const auto write = [&](double x, double y, double third, double fourth) {
-    Vertex vertex{.at = {x, y, third, fourth}, .axes = Axes, .empty = false};
-    if (!HasZ(Axes)) {
-      std::swap(vertex.at[2], vertex.at[3]);
-    }
-    return WritePoint(writer, vertex);
+  const auto point = [](double x, double y, double third = 0,
+                        double fourth = 0) {
+    return Vertex{
+      .at = {x, y, HasZ(Axes) ? third : 0, HasZ(Axes) ? fourth : third},
+      .axes = Axes,
+      .empty = false};
   };
   if constexpr (kCount == 2) {
-    Evaluate<string_t, double, double>(
-      axes, args.size(), result,
-      [&](double x, double y) { return write(x, y, 0, 0); });
+    Evaluate<Vertex, double, double>(axes, args.size(), result, point);
   } else if constexpr (kCount == 3) {
-    Evaluate<string_t, double, double, double>(
-      axes, args.size(), result,
-      [&](double x, double y, double z) { return write(x, y, z, 0); });
+    Evaluate<Vertex, double, double, double>(axes, args.size(), result, point);
   } else {
-    Evaluate<string_t, double, double, double, double>(axes, args.size(),
-                                                       result, write);
+    Evaluate<Vertex, double, double, double, double>(axes, args.size(), result,
+                                                     point);
   }
 }
 
@@ -154,16 +142,6 @@ void MakeLine(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-template<typename Function>
-void ForEachIn(const GeometryRows& rows, const list_entry_t& list,
-               Function&& function) {
-  for (auto at = list.offset; at != list.offset + list.length; ++at) {
-    if (rows.IsValid(at)) {
-      function(GeometryRow{rows, at});
-    }
-  }
-}
-
 void MakeLines(const Vector& lists, idx_t count, Vector& result,
                const FunctionData*) {
   LineBuilder line;
@@ -172,7 +150,7 @@ void MakeLines(const Vector& lists, idx_t count, Vector& result,
   Evaluate<string_t, list_entry_t>(
     {&lists, 1}, count, result, [&](const list_entry_t& list) {
       line.Clear();
-      ForEachIn(rows, list, [&](const GeometryRow& row) { line.Add(row); });
+      ForEachShape(rows, list, [&](const GeometryRow& row) { line.Add(row); });
       return line.Finish(writer);
     });
 }
@@ -183,12 +161,7 @@ void LineFromMultiPoint(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Evaluate<string_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
-      const auto [type, axes] = row.Shape();
-      if (type != MULTIPOINT) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("ST_LineFromMultiPoint takes only multipoints"));
-      }
+      RequireType(row, MULTIPOINT, "ST_LineFromMultiPoint");
       tree.Read(row);
       line.Clear();
       for (const auto& run : tree.RunsOf(tree.Root())) {
@@ -198,7 +171,7 @@ void LineFromMultiPoint(DataChunk& args, ExpressionState&, Vector& result) {
           }
         }
       }
-      writer.Begin({LINESTRING, axes}, 1);
+      writer.Begin({LINESTRING, row.Shape().vertex}, 1);
       writer.Part(line.View());
       writer.End();
       return writer.Finish();
@@ -249,7 +222,7 @@ void MakePolygon(DataChunk& args, ExpressionState&, Vector& result) {
       ArgumentsOf(args), args.size(), result,
       [&](const GeometryRow& row, const list_entry_t& list) {
         holes.clear();
-        ForEachIn(rows, list, [&](const GeometryRow& hole) {
+        ForEachShape(rows, list, [&](const GeometryRow& hole) {
           holes.emplace_back().Read(hole);
         });
         return write(row);
@@ -269,192 +242,144 @@ void MakeEnvelope(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-using irs::geo::ShapeJoiner;
-
 void Collect(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeJoiner joiner;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  const auto& left = args.data[0];
-  const auto& right = args.data[1];
-  const GeometryRows left_rows{left};
-  const GeometryRows right_rows{right};
-  const bool constant = AreConstant(ArgumentsOf(args));
-  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
-                                : VectorType::FLAT_VECTOR);
-  auto* out = FlatVector::GetDataMutableUnsafe<string_t>(result);
-  auto& valid = result.BufferMutable().GetValidityMask();
-  const auto count = constant ? idx_t{1} : args.size();
-  for (idx_t at = 0; at != count; ++at) {
-    const bool has_left = left_rows.IsValid(at);
-    const bool has_right = right_rows.IsValid(at);
-    if (!has_left && !has_right) {
-      valid.SetInvalid(at);
-      continue;
-    }
-    if (has_left != has_right) {
-      GeometryRow{has_left ? left_rows : right_rows, at}.Read(writer);
-      out[at] = writer.Finish();
-      continue;
-    }
-    joiner.Clear();
-    joiner.Add({left_rows, at});
-    joiner.Add({right_rows, at});
-    out[at] = *joiner.Finish(writer);
-  }
-  FlatVector::SetSize(result, args.size());
+  using MaybeRow = std::optional<GeometryRow>;
+  RowWriter writer{ArgumentsOf(args), result};
+  ShapeJoiner joiner{writer};
+  Evaluate<string_t, MaybeRow, MaybeRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const MaybeRow& left, const MaybeRow& right) {
+      if (!left || !right) {
+        const auto& only = left ? left : right;
+        return only ? std::optional{writer.Same(*only)} : std::nullopt;
+      }
+      joiner.Add(*left);
+      joiner.Add(*right);
+      return joiner.Finish();
+    });
 }
 
 void CollectLists(const Vector& lists, idx_t count, Vector& result,
                   const FunctionData*) {
-  ShapeJoiner joiner;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
+  ShapeJoiner joiner{writer};
   const GeometryRows rows{ListVector::GetChild(lists)};
   Evaluate<string_t, list_entry_t>(
     {&lists, 1}, count, result, [&](const list_entry_t& list) {
-      joiner.Clear();
-      ForEachIn(rows, list, [&](const GeometryRow& row) { joiner.Add(row); });
-      return joiner.Finish(writer);
+      ForEachShape(rows, list,
+                   [&](const GeometryRow& row) { joiner.Add(row); });
+      return joiner.Finish();
     });
 }
 
-std::vector<GeoParameter> Coordinates(std::string_view axes) {
-  std::vector<GeoParameter> parameters;
-  for (const auto axis : axes) {
-    parameters.push_back({axis == 'x'   ? "xcoordinate"
-                          : axis == 'y' ? "ycoordinate"
-                          : axis == 'z' ? "zcoordinate"
-                                        : "mcoordinate",
-                          LogicalType::DOUBLE});
+std::vector<GeoParameter> Coordinates(VertexType axes) {
+  std::vector<GeoParameter> parameters{Number("xcoordinate"),
+                                       Number("ycoordinate")};
+  if (HasZ(axes)) {
+    parameters.push_back(Number("zcoordinate"));
+  }
+  if (HasM(axes)) {
+    parameters.push_back(Number("mcoordinate"));
   }
   return parameters;
 }
 
 template<VertexType Axes>
-ScalarFunction PointOfCoordinates(std::string_view axes) {
-  return MakeGeoFunction(Coordinates(axes), LogicalType::GEOMETRY(),
+ScalarFunction PointOfCoordinates() {
+  return MakeGeoFunction(kNoAxes, Coordinates(Axes), LogicalType::GEOMETRY(),
                          MakePoint<Axes>);
 }
 
-GeoParameter Srid() {
-  return {"srid", LogicalType::INTEGER, Value::INTEGER(0)};
-}
-
 template<VertexType Axes>
-ScalarFunction PointWithSrid(std::string_view axes) {
-  auto parameters = Coordinates(axes);
-  parameters.push_back(Srid());
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), MakePoint<Axes>,
-                         BindSrid);
+ScalarFunction PointWithSrid() {
+  auto parameters = Coordinates(Axes);
+  parameters.push_back(Integer("srid", 0));
+  return MakeGeoFunction(kNoAxes, std::move(parameters),
+                         LogicalType::GEOMETRY(), MakePoint<Axes>,
+                         {.bind = BindSrid});
 }
 
-ScalarFunction OfGeometries(std::span<const GeoParameter> parameters,
-                            scalar_function_t execute) {
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), execute,
-                         GeoTypes::PropagateCRS);
+ScalarFunction Constructor(std::vector<GeoParameter> parameters,
+                           scalar_function_t execute,
+                           const GeoTraits& traits = {}) {
+  return MakeGeoFunction(kAllAxes, std::move(parameters),
+                         LogicalType::GEOMETRY(), execute, traits);
 }
-
-LogicalType Geometries() { return LogicalType::LIST(LogicalType::GEOMETRY()); }
 
 }  // namespace
 
 ScalarFunction StPointFun::GetFunction() {
-  return PointWithSrid<VertexType::XY>("xy");
+  return PointWithSrid<VertexType::XY>();
 }
 
 ScalarFunctionSet StMakepointFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(PointOfCoordinates<VertexType::XY>("xy"));
-  set.AddFunction(PointOfCoordinates<VertexType::XYZ>("xyz"));
-  set.AddFunction(PointOfCoordinates<VertexType::XYZM>("xyzm"));
-  return set;
+  return Overloads({
+    PointOfCoordinates<VertexType::XY>(),
+    PointOfCoordinates<VertexType::XYZ>(),
+    PointOfCoordinates<VertexType::XYZM>(),
+  });
 }
 
 ScalarFunction StMakepointmFun::GetFunction() {
-  return PointOfCoordinates<VertexType::XYM>("xym");
+  return PointOfCoordinates<VertexType::XYM>();
 }
 
 ScalarFunction StPointzFun::GetFunction() {
-  return PointWithSrid<VertexType::XYZ>("xyz");
+  return PointWithSrid<VertexType::XYZ>();
 }
 
 ScalarFunction StPointmFun::GetFunction() {
-  return PointWithSrid<VertexType::XYM>("xym");
+  return PointWithSrid<VertexType::XYM>();
 }
 
 ScalarFunction StPointzmFun::GetFunction() {
-  return PointWithSrid<VertexType::XYZM>("xyzm");
+  return PointWithSrid<VertexType::XYZM>();
 }
 
 ScalarFunctionSet StMakelineFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OfGeometries(
-    std::array<GeoParameter, 2>{
-      {{"geom1", LogicalType::GEOMETRY()}, {"geom2", LogicalType::GEOMETRY()}}},
-    MakeLine));
-  set.AddFunction(
-    OfGeometries(std::array<GeoParameter, 1>{{{"geoms", Geometries()}}},
-                 ExecuteGeoLists<MakeLines>));
-  return set;
+  return Overloads({
+    Constructor({Geom("geom1"), Geom("geom2")}, MakeLine),
+    Constructor({Geoms()}, ExecuteGeoLists<MakeLines>),
+  });
 }
 
 AggregateFunction MakelineAggregateFun::GetFunction() {
-  return GeoListAggregate<MakeLines>();
+  return GeoListAggregate<MakeLines>(kAllAxes);
 }
 
 ScalarFunction StLinefrommultipointFun::GetFunction() {
-  return OfGeometries(
-    std::array<GeoParameter, 1>{{{"points", LogicalType::GEOMETRY()}}},
-    LineFromMultiPoint);
+  return Constructor({Geom("points")}, LineFromMultiPoint);
 }
 
 ScalarFunctionSet StMakepolygonFun::GetFunctions() {
-  const std::array<GeoParameter, 2> parameters{
-    {{"shell", LogicalType::GEOMETRY()}, {"holes", Geometries()}}};
-  ScalarFunctionSet set;
-  set.AddFunction(
-    OfGeometries(std::span{parameters}.first(1), MakePolygon<false>));
-  set.AddFunction(OfGeometries(parameters, MakePolygon<true>));
-  return set;
+  return Overloads({
+    Constructor({Geom("shell")}, MakePolygon<false>),
+    Constructor({Geom("shell"), Geoms("holes")}, MakePolygon<true>),
+  });
 }
 
 ScalarFunction StPolygonFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 2>{
-      {{"shell", LogicalType::GEOMETRY()}, {"srid", LogicalType::INTEGER}}},
-    LogicalType::GEOMETRY(), MakePolygon<false>, BindSrid);
+  return Constructor({Geom("shell"), Integer("srid")}, MakePolygon<false>,
+                     {.bind = BindSrid});
 }
 
 ScalarFunction StMakeenvelopeFun::GetFunction() {
-  return MakeGeoFunction(std::array<GeoParameter, 5>{{
-                           {"xmin", LogicalType::DOUBLE},
-                           {"ymin", LogicalType::DOUBLE},
-                           {"xmax", LogicalType::DOUBLE},
-                           {"ymax", LogicalType::DOUBLE},
-                           Srid(),
-                         }},
-                         LogicalType::GEOMETRY(), MakeEnvelope, BindSrid);
+  return MakeGeoFunction(kNoAxes,
+                         {Number("xmin"), Number("ymin"), Number("xmax"),
+                          Number("ymax"), Integer("srid", 0)},
+                         LogicalType::GEOMETRY(), MakeEnvelope,
+                         {.bind = BindSrid});
 }
 
 ScalarFunctionSet StCollectFun::GetFunctions() {
-  ScalarFunctionSet set;
-  auto pair = OfGeometries(
-    std::array<GeoParameter, 2>{
-      {{"geom1", LogicalType::GEOMETRY()}, {"geom2", LogicalType::GEOMETRY()}}},
-    Collect);
-  pair.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  set.AddFunction(std::move(pair));
-  set.AddFunction(
-    OfGeometries(std::array<GeoParameter, 1>{{{"geoms", Geometries()}}},
-                 ExecuteGeoLists<CollectLists>));
-  return set;
+  return Overloads({
+    Constructor({Geom("geom1"), Geom("geom2")}, Collect, {.takes_null = true}),
+    Constructor({Geoms()}, ExecuteGeoLists<CollectLists>),
+  });
 }
 
 AggregateFunction CollectAggregateFun::GetFunction() {
-  return GeoListAggregate<CollectLists>();
-}
-
-AggregateFunction StMemcollectFun::GetFunction() {
-  return CollectAggregateFun::GetFunction();
+  return GeoListAggregate<CollectLists>(kAllAxes);
 }
 
 }  // namespace duckdb

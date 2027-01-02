@@ -32,6 +32,8 @@ namespace irs::flatgeobuf {
 
 void SetSystem(const duckdb::LogicalType& type, Header& header);
 
+uint16_t CountColumns(size_t columns);
+
 struct Output {
   void AddRow(FeatureEncoder& encoder, const geo::GeometryRow* shape,
               duckdb::idx_t row, ScratchVector<std::byte>& bytes) {

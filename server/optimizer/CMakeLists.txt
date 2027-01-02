@@ -13,6 +13,7 @@ target_sources(
         search/plan_index.cpp
         search/scorer_options.cpp
         search/ts_dict_plan.cpp
+        shape_condition.cpp
         spatial_conditions.cpp
         spatial_join.cpp
         spatial_subquery.cpp

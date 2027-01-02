@@ -130,7 +130,7 @@ class BlobStream {
         Lines(shape, width, /*headers=*/false);
         break;
       case duckdb::GeometryType::MULTIPOINT: {
-        constexpr auto kHeader = sizeof(uint8_t) + sizeof(uint32_t);
+        constexpr auto kHeader = duckdb::WKBTypeCode::HEADER_SIZE;
         const auto points = _reader.Read<uint32_t>();
         _sink->Begin(shape, points);
         if (points != 0) {
@@ -190,8 +190,24 @@ class BlobStream {
 };
 
 struct VertexColumns {
+  Vertices View() const noexcept {
+    std::array<duckdb::const_data_ptr_t, kAxes> bytes;
+    for (size_t axis = 0; axis != kAxes; ++axis) {
+      bytes[axis] = duckdb::const_data_ptr_cast(axes[axis]);
+    }
+    return {bytes, sizeof(double), size};
+  }
+
   std::array<const double*, kAxes> axes;
   duckdb::idx_t size;
+};
+
+using AxisValues = std::array<double*, kAxes>;
+
+struct VertexMap {
+  duckdb::VertexType axes;
+  duckdb::GeometryAxes changed = duckdb::GeometryAxes::None();
+  std::array<size_t, kAxes> order{0, 1, 2, 3};
 };
 
 struct LineColumns {
@@ -239,6 +255,12 @@ class GeometryRows {
     return ShapeOf(_blobs[row].GetValueUnsafe());
   }
 
+  std::optional<duckdb::string_t> BlobAt(duckdb::idx_t row) const {
+    return _rows && _rows->HasShape(row)
+             ? std::nullopt
+             : std::optional{_blobs[row].GetValueUnsafe()};
+  }
+
   std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {
     return _rows && _rows->HasShape(row) ? _rows->LineVertices(row)
                                          : std::nullopt;
@@ -257,6 +279,11 @@ class GeometryRows {
 
   std::optional<duckdb::GeometryShape> OnlyShape() const;
 
+  std::optional<duckdb::GeometryShape> ShapeOfAll() const {
+    return _rows && !_rows->arrays.rows.validity.CanHaveNull() ? OnlyShape()
+                                                               : std::nullopt;
+  }
+
   const ShapeArrays* Points() const;
 
   const duckdb::Vector* PointAxis(size_t axis) const;
@@ -264,8 +291,11 @@ class GeometryRows {
   std::optional<VertexColumns> AllVertices(
     duckdb::idx_t count, ScratchVector<uint32_t>* ends = nullptr) const;
 
-  bool MapVertices(duckdb::idx_t count, duckdb::Vector& result,
-                   absl::FunctionRef<Vertices(const Vertices&)> map) const;
+  bool MapVertices(
+    duckdb::idx_t count, duckdb::Vector& result,
+    absl::FunctionRef<std::optional<VertexMap>(duckdb::GeometryShape)> plan,
+    absl::FunctionRef<void(const VertexColumns&, const AxisValues&)> change)
+    const;
 
   std::optional<LineColumns> Lines() const;
 
@@ -283,6 +313,9 @@ class GeometryRows {
     bool HaveSameAxes() const;
 
     std::optional<Spans> SpansOf(duckdb::idx_t count) const;
+
+    duckdb::Vector KindsWith(duckdb::VertexType axes,
+                             duckdb::idx_t count) const;
 
     duckdb::idx_t PlaceOf(duckdb::idx_t row) const {
       return arrays.rows.sel->get_index(row);

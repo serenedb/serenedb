@@ -84,7 +84,7 @@ class NearestProbe final : public ShapeJoin::Probe,
                                  duckdb::idx_t count, const double*) final {
     auto& probed = _probed.emplace(shapes, count, nullptr);
     probed.batch = ++_batches;
-    _boxes.Read(_entries.space, probed, count, /*reach=*/0, KeptRows::All);
+    _boxes.Read(_entries.space, probed, count, /*reach=*/0, KeptRows::All());
     _places = _boxes.Places();
     _confirmed.assign(count, 0);
     _given = 0;

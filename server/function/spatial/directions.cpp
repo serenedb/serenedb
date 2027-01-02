@@ -22,10 +22,11 @@
 #include <numbers>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/geo/shape_writer.hpp"
-#include "iresearch/vector/string.hpp"
+#include "iresearch/utils/geo/vertex.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/types.hpp"
@@ -36,22 +37,9 @@ namespace {
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::kRadian;
-using irs::geo::ShapeWriter;
 using irs::geo::Turn;
 using irs::geo::Vertex;
 using std::numbers::pi;
-
-[[noreturn]] IRS_NO_INLINE void ThrowNoPoint(std::string_view function) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(function, " takes only points"));
-}
-
-Vertex RequirePoint(const GeometryRow& row, std::string_view function) {
-  if (!row.IsPoint()) {
-    ThrowNoPoint(function);
-  }
-  return PointOf(row);
-}
 
 double Bearing(double radians) noexcept {
   return radians < 0 ? radians + 2 * pi : radians;
@@ -181,40 +169,28 @@ void AngleOfLines(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-string_t Write(ShapeWriter& writer, const Vertex& vertex) {
-  const auto* at = const_data_ptr_cast(vertex.at.data());
-  constexpr auto kWidth = sizeof(double);
-  writer.Begin({GeometryType::POINT, vertex.axes}, 1);
-  writer.Part({{at, at + kWidth, at + 2 * kWidth, at + 3 * kWidth},
-               sizeof(vertex.at),
-               1});
-  return writer.Finish();
-}
-
 constexpr std::string_view kProject = "ST_Project";
 
 void ProjectOnPlane(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, double, double>(
+  Evaluate<Vertex, GeometryRow, double, double>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, double distance,
-        double azimuth) -> std::optional<string_t> {
+    [](const GeometryRow& row, double distance,
+       double azimuth) -> std::optional<Vertex> {
       auto vertex = RequirePoint(row, kProject);
       if (vertex.empty) {
         return std::nullopt;
       }
       vertex.at[0] += distance * std::sin(azimuth);
       vertex.at[1] += distance * std::cos(azimuth);
-      return Write(writer, vertex);
+      return vertex;
     });
 }
 
 void ExtendOnPlane(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, GeometryRow, double>(
+  Evaluate<Vertex, GeometryRow, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& left, const GeometryRow& right,
-        double distance) -> std::optional<string_t> {
+    [](const GeometryRow& left, const GeometryRow& right,
+       double distance) -> std::optional<Vertex> {
       const auto from = RequirePoint(left, kProject);
       auto to = RequirePoint(right, kProject);
       if (from.empty || to.empty) {
@@ -227,12 +203,12 @@ void ExtendOnPlane(DataChunk& args, ExpressionState&, Vector& result) {
           to.at[axis] += (to.at[axis] - from.at[axis]) * (distance / length);
         }
       }
-      return Write(writer, to);
+      return to;
     });
 }
 
-string_t ProjectOnGlobe(ShapeWriter& writer, const irs::geo::Globe& globe,
-                        Vertex vertex, double distance, Turn azimuth) {
+Vertex ProjectOnGlobe(const irs::geo::Globe& globe, Vertex vertex,
+                      double distance, Turn azimuth) {
   const auto farthest = globe.OfSphere().Radius() * pi;
   if (std::abs(distance) > farthest) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -245,33 +221,31 @@ string_t ProjectOnGlobe(ShapeWriter& writer, const irs::geo::Globe& globe,
       .At(distance);
   vertex.at[0] = stop.longitude;
   vertex.at[1] = stop.latitude;
-  return Write(writer, vertex);
+  return vertex;
 }
 
 void ProjectFromPoint(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, double, double>(
+  Evaluate<Vertex, GeometryRow, double, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double distance,
-        double azimuth) -> std::optional<string_t> {
+        double azimuth) -> std::optional<Vertex> {
       const auto vertex = RequirePoint(row, kProject);
       if (vertex.empty) {
         return std::nullopt;
       }
       return ProjectOnGlobe(
-        writer, globe, vertex, distance,
+        globe, vertex, distance,
         Turn::OfDegrees(std::remainder(azimuth / kRadian, 360)));
     });
 }
 
 void ExtendOnGlobe(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, GeometryRow, double>(
+  Evaluate<Vertex, GeometryRow, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right,
-        double distance) -> std::optional<string_t> {
+        double distance) -> std::optional<Vertex> {
       const auto from = RequirePoint(left, kProject);
       const auto to = RequirePoint(right, kProject);
       if (from.empty || to.empty) {
@@ -279,71 +253,57 @@ void ExtendOnGlobe(DataChunk& args, ExpressionState& state, Vector& result) {
       }
       const auto [dx, dy] = HeadingOf(from, to);
       if (dx == 0 && dy == 0) {
-        return Write(writer, to);
+        return to;
       }
       const auto& spheroid = globe.OfSpheroid();
       const auto geodesic = spheroid.Connect(
         spheroid.At(from.at[0], from.at[1]), spheroid.At(to.at[0], to.at[1]),
         /*with_area=*/false);
-      return ProjectOnGlobe(writer, globe, to, distance, geodesic.end);
+      return ProjectOnGlobe(globe, to, distance, geodesic.end);
     });
+}
+
+ScalarFunction OfPoints(std::vector<GeoParameter> parameters,
+                        scalar_function_t execute,
+                        bind_scalar_function_t bind = GeoTypes::PropagateCRS) {
+  return MakeGeoFunction(kPlaneAxes, std::move(parameters), LogicalType::DOUBLE,
+                         execute, {.bind = bind});
 }
 
 }  // namespace
 
 ScalarFunctionSet StAzimuthFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(ReadsOnly(
-    kPlaneAxes,
-    MakeGeoFunction(
-      std::array<GeoParameter, 2>{{{"origin", LogicalType::GEOMETRY()},
-                                   {"target", LogicalType::GEOMETRY()}}},
-      LogicalType::DOUBLE, PlaneAzimuth, GeoTypes::PropagateCRS)));
-  set.AddFunction(ReadsOnly(
-    kPlaneAxes,
-    MakeGeoFunction(
-      std::array<GeoParameter, 2>{{{"origin", LogicalType::GEOGRAPHY()},
-                                   {"target", LogicalType::GEOGRAPHY()}}},
-      LogicalType::DOUBLE, GlobeAzimuth, GlobeData::Bind)));
-  return set;
+  return Overloads({
+    OfPoints({Geom("origin"), Geom("target")}, PlaneAzimuth),
+    OfPoints({Geog("origin"), Geog("target")}, GlobeAzimuth, GlobeData::Bind),
+  });
 }
 
 ScalarFunctionSet StAngleFun::GetFunctions() {
-  const auto geometry = LogicalType::GEOMETRY();
-  ScalarFunctionSet set;
-  set.AddFunction(MakeGeoFunction(
-    std::array<GeoParameter, 2>{{{"line1", geometry}, {"line2", geometry}}},
-    LogicalType::DOUBLE, AngleOfLines, GeoTypes::PropagateCRS));
-  set.AddFunction(MakeGeoFunction(
-    std::array<GeoParameter, 3>{
-      {{"point1", geometry}, {"point2", geometry}, {"point3", geometry}}},
-    LogicalType::DOUBLE, AngleOfThree, GeoTypes::PropagateCRS));
-  set.AddFunction(
-    MakeGeoFunction(std::array<GeoParameter, 4>{{{"point1", geometry},
-                                                 {"point2", geometry},
-                                                 {"point3", geometry},
-                                                 {"point4", geometry}}},
-                    LogicalType::DOUBLE, AngleOfFour, GeoTypes::PropagateCRS));
-  return set;
+  return Overloads({
+    OfPoints({Geom("line1"), Geom("line2")}, AngleOfLines),
+    OfPoints({Geom("point1"), Geom("point2"), Geom("point3")}, AngleOfThree),
+    OfPoints({Geom("point1"), Geom("point2"), Geom("point3"), Geom("point4")},
+             AngleOfFour),
+  });
 }
 
 ScalarFunctionSet StProjectFun::GetFunctions() {
-  ScalarFunctionSet set;
-  for (const auto& type : {LogicalType::GEOMETRY(), LogicalType::GEOGRAPHY()}) {
-    const bool on_globe = type.id() == LogicalTypeId::GEOGRAPHY;
-    const auto bind = on_globe ? GlobeData::Bind
-                               : bind_scalar_function_t{GeoTypes::PropagateCRS};
-    set.AddFunction(MakeGeoFunction(
-      std::array<GeoParameter, 3>{{{"origin", type},
-                                   {"distance", LogicalType::DOUBLE},
-                                   {"azimuth", LogicalType::DOUBLE}}},
-      type, on_globe ? ProjectFromPoint : ProjectOnPlane, bind));
-    set.AddFunction(MakeGeoFunction(
-      std::array<GeoParameter, 3>{
-        {{"from", type}, {"to", type}, {"distance", LogicalType::DOUBLE}}},
-      type, on_globe ? ExtendOnGlobe : ExtendOnPlane, bind));
-  }
-  return set;
+  const auto geometry = LogicalType::GEOMETRY();
+  const auto geography = LogicalType::GEOGRAPHY();
+  const GeoTraits on_globe{.bind = GlobeData::Bind};
+  return Overloads({
+    MakeGeoFunction(kAllAxes,
+                    {Geom("origin"), Number("distance"), Number("azimuth")},
+                    geometry, ProjectOnPlane),
+    MakeGeoFunction(kAllAxes, {Geom("from"), Geom("to"), Number("distance")},
+                    geometry, ExtendOnPlane),
+    MakeGeoFunction(kAllAxes,
+                    {Geog("origin"), Number("distance"), Number("azimuth")},
+                    geography, ProjectFromPoint, on_globe),
+    MakeGeoFunction(kAllAxes, {Geog("from"), Geog("to"), Number("distance")},
+                    geography, ExtendOnGlobe, on_globe),
+  });
 }
 
 }  // namespace duckdb

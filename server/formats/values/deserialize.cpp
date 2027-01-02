@@ -1219,7 +1219,9 @@ struct LimitedShape {
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     const auto srid = irs::geo::SridOf(data).value_or(0);
     if constexpr (std::is_same_v<Sink, ValueSink>) {
-      const auto type = duckdb::GeoType::WithSrid(sink.type, srid);
+      const auto type = duckdb::GeoType::NamesCRS(sink.type)
+                          ? sink.type
+                          : duckdb::GeoType::WithSrid(sink.type, srid);
       ValueSink with_srid{type, sink.out};
       Store(data, srid, with_srid);
     } else {
@@ -2124,7 +2126,7 @@ struct NestedAdapter<ValueSink> {
       return false;
     }
     sink.out = scratch.GetValue(0);
-    if (srid.Get() != 0) {
+    if (srid.Get() != 0 && !duckdb::GeoType::NamesCRS(element)) {
       sink.out = sink.out.DefaultCastAs(duckdb::WithInnermostType(
         sink.type, duckdb::GeoType::WithSrid(element, srid.Get())));
     }

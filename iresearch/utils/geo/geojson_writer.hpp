@@ -32,10 +32,6 @@
 
 namespace irs::geo {
 
-inline constexpr std::array<std::string_view, 8> kGeoJsonNames{
-  "",           "Point",           "LineString",   "Polygon",
-  "MultiPoint", "MultiLineString", "MultiPolygon", "GeometryCollection"};
-
 void AppendCrs(uint32_t srid, duckdb::CoordinateReferenceSystem::NameForm form,
                std::string& out);
 bool AppendBox(const GeometryRow& row, int decimals, std::string& out);
@@ -59,7 +55,7 @@ class GeoJsonSink {
     }
     if (named) {
       at = Put(at, R"({"type":")");
-      at = Put(at, kGeoJsonNames[static_cast<size_t>(shape.type)]);
+      at = Put(at, CamelNameOf(shape.type));
       at = Put(at, R"(",)");
       at = Put(at, _members);
       _members = {};

@@ -228,7 +228,9 @@ char* NumberText::WriteRounded(double value, int decimals, char* out) {
       shortest.count - shortest.point <= decimals) {
     return number_text_float::WriteDigits<LAYOUT>(shortest, value < 0, out);
   }
-  const auto digits = RoundDigits(shortest, std::max(decimals, 0), fixed);
+  constexpr int kMostDecimals = 400;
+  const auto digits =
+    RoundDigits(shortest, std::clamp(decimals, 0, kMostDecimals), fixed);
   const auto [text, count, point] = digits;
   if (count == 0) {
     *out = '0';

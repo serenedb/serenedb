@@ -134,10 +134,13 @@ class OnGlobe {
   bool _use_spheroid;
 };
 
-enum class KeptRows : uint8_t {
-  WithPlace,
-  WithShape,
-  All,
+struct KeptRows {
+  static constexpr KeptRows All() noexcept {
+    return {.empty = EmptyShapes::MatchEachOther, .nulls = true};
+  }
+
+  EmptyShapes empty;
+  bool nulls;
 };
 
 template<typename Space>
@@ -148,7 +151,10 @@ class ShapeBoxes {
 
   void Read(const Space& space, const ShapeJoin::Probed& probed,
             duckdb::idx_t count, double reach, KeptRows kept) {
-    const bool keeps_empty = kept != KeptRows::WithPlace;
+    const bool keeps_empty = kept.empty != EmptyShapes::MatchNothing;
+    const auto box_of_empty = kept.empty == EmptyShapes::MatchAnything
+                                ? Box::Everything()
+                                : Box::Nowhere();
     _count = 0;
     const auto* const distances = probed.distances;
     const auto add = [&](duckdb::idx_t row, Box box) {
@@ -166,7 +172,7 @@ class ShapeBoxes {
     _has_places = points.IsReadable();
     for (duckdb::idx_t row = 0; _has_places && row != count; ++row) {
       if (!points.IsValid(row)) {
-        if (kept == KeptRows::All) {
+        if (kept.nulls) {
           add(row, Box::Nowhere());
         }
         continue;
@@ -176,12 +182,12 @@ class ShapeBoxes {
         _places[row] = space.PlaceOf(point);
         add(row, space.BoxOf(_places[row]));
       } else if (keeps_empty) {
-        add(row, Box::Nowhere());
+        add(row, box_of_empty);
       }
     }
     for (duckdb::idx_t row = 0; !_has_places && row != count; ++row) {
       if (!probed.shapes.IsValid(row)) {
-        if (kept == KeptRows::All) {
+        if (kept.nulls) {
           add(row, Box::Nowhere());
         }
         continue;
@@ -189,7 +195,7 @@ class ShapeBoxes {
       if (const auto box = space.BoxOf(GeometryRow{probed.shapes, row})) {
         add(row, *box);
       } else if (keeps_empty) {
-        add(row, Box::Nowhere());
+        add(row, box_of_empty);
       }
     }
   }

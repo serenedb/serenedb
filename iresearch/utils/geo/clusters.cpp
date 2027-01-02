@@ -199,7 +199,7 @@ void NearShapes::Load(uint32_t row, PlaneShape& shape) const {
     return;
   }
   shape.Begin({duckdb::GeometryType::POINT, duckdb::VertexType::XY}, 1);
-  shape.Part(VerticesOf({&_boxes[row].low, 1}));
+  shape.Part(VerticesOf(std::span{&_boxes[row].low, 1}));
   shape.End();
 }
 

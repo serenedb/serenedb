@@ -162,8 +162,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Contains(b.geom, a.
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: st_contains(geom, geom)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.geom && b.geom;
@@ -171,8 +171,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.geom && b.geom;
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: (geom && geom)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON NOT ST_Disjoint(a.geom, b.geom);
@@ -180,8 +180,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON NOT ST_Disjoint(a.geom
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: (NOT st_disjoint(geom, geom))
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.id < b.id AND ST_Intersects(a.geom, b.geom);
@@ -189,8 +189,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.id < b.id AND ST_Int
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=1338) Join Type: INNER; Conditions: (id < id), st_intersects(geom, geom)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: id, geom; Column Filter: (id <= 200)
-    IRESEARCH_SCAN (est=200) Table: b; Projections: id, geom
+    IRESEARCH_SCAN (est=300) Table: a; Projections: id, geom (x, y); Column Filter: (id <= 200)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: id, geom (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_DWithin(a.geom, b.geom, a.radius + b.radius);
@@ -198,8 +198,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_DWithin(a.geom, b.g
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: st_dwithin(geom, geom, CAST((radius + CAST(radius AS DECIMAL(14,2))) AS DOUBLE))
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom, radius
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom, radius
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y), radius
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y), radius
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Distance(a.geom, b.geom) < b.radius;
@@ -207,8 +207,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Distance(a.geom, b.
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: (st_distance(geom, geom) < CAST(radius AS DOUBLE))
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom, radius
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y), radius
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_DWithin(a.geog, b.geog, 1000);
@@ -216,8 +216,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_DWithin(a.geog, b.g
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: st_dwithin(geog, geog, 1000, true)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geog
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geog
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geog (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geog (x, y)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.id = b.id AND ST_Intersects(a.geom, b.geom);
@@ -234,15 +234,15 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.kind = b.kind AND ST
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=12000) Join Type: INNER; Conditions: (kind = kind), st_intersects(geom, geom)
-    IRESEARCH_SCAN (est=300) Table: a; Projections: kind, geom
-    IRESEARCH_SCAN (est=200) Table: b; Projections: kind, geom; Column Filter: (kind <= 2)
+    IRESEARCH_SCAN (est=300) Table: a; Projections: kind, geom (x, y)
+    IRESEARCH_SCAN (est=200) Table: b; Projections: kind, geom (x, y); Column Filter: (kind <= 2)
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Intersects(a.geom, b.geom) OR ST_Touches(a.geom, b.geom);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  BLOCKWISE_NL_JOIN (est=300) Join Type: INNER; Condition: (st_intersects(geom, geom) OR st_touches(geom, geom))
+  SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: (st_intersects(geom, geom) OR st_touches(geom, geom))
     IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y)
     IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y)
 
@@ -374,8 +374,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Relate(a.geom, b.ge
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: ((id < id) OR (kind = kind)), st_relate(geom, geom, 'F***T****')
-    IRESEARCH_SCAN (est=300) Table: a; Projections: geom, id, kind
-    IRESEARCH_SCAN (est=200) Table: b; Projections: geom, id, kind
+    IRESEARCH_SCAN (est=300) Table: a; Projections: geom (x, y), id, kind
+    IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y), id, kind
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Relate(a.geom, b.geom, 'FF*FF****');
@@ -398,7 +398,7 @@ EXECUTE
     PROJECTION (est=300) Projections: ((id * 1000) + id)
       SPATIAL_JOIN (est=300) Join Type: INNER; Conditions: (st_distance(st_translate(geom, $1, 0, 0), geom) BETWEEN CAST(radius AS DOUBLE) AND $2)
         IRESEARCH_SCAN (est=300) Table: a; Projections: geom, id
-        IRESEARCH_SCAN (est=200) Table: b; Projections: geom, radius, id
+        IRESEARCH_SCAN (est=200) Table: b; Projections: geom (x, y), radius, id
 
 query
 EXECUTE around(1, 2);
@@ -475,12 +475,12 @@ physical_plan
 │ Conditions: st_contains(geom, geom) │
 │ ~300 rows                           │
 ╰──────────────────┬──────────────────╯
-                   ├───────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Table: a                            │  │ Table: b          │
-│ Projections: geom                   │  │ Projections: geom │
-│ ~300 rows                           │  │ ~200 rows         │
-╰─────────────────────────────────────╯  ╰───────────────────╯
+                   ├───────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: a                            │  │ Table: b                 │
+│ Projections: geom (x, y)            │  │ Projections: geom (x, y) │
+│ ~300 rows                           │  │ ~200 rows                │
+╰─────────────────────────────────────╯  ╰──────────────────────────╯
 
 statement ok
 RESET explain_output;

@@ -18,21 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/concave_hull.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/hull.hpp"
+#include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/polygon_hull.hpp"
 #include "iresearch/utils/geo/polygon_triangles.hpp"
+#include "iresearch/utils/geo/row_writer.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sites.hpp"
 #include "iresearch/utils/geo/triangulation.hpp"
@@ -42,7 +46,6 @@
 #include "server/function/scalar/random/random_state.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
@@ -53,10 +56,19 @@ using irs::geo::Grouping;
 using irs::geo::Heights;
 using irs::geo::PlaneResult;
 using irs::geo::PlaneShape;
+using irs::geo::RowWriter;
 using irs::geo::ShapeWriter;
 using irs::geo::Sites;
 using irs::geo::Triangulation;
 using enum GeometryType;
+
+void RequirePolygons(const GeometryRow& row, std::string_view function) {
+  const auto type = row.Shape().type;
+  if (type != POLYGON && type != MULTIPOLYGON) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes only polygons"));
+  }
+}
 
 string_t WritePolygonCollection(const PlaneResult& polygons,
                                 ShapeWriter& writer) {
@@ -152,51 +164,37 @@ template<typename Add, typename Write>
 void EvaluateVoronoi(DataChunk& args, Vector& result, std::string_view function,
                      Add&& add, Write&& write) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
-  const irs::geo::Argument<GeometryRow> rows{args.data[0]};
-  const irs::geo::Argument<GeometryRow> frames{args.data[2]};
-  const auto tolerances = args.data[1].Values<double>();
-  const bool is_constant = irs::geo::AreConstant(ArgumentsOf(args));
-  result.SetVectorType(is_constant ? VectorType::CONSTANT_VECTOR
-                                   : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
   PlaneShape shape;
   PlaneShape frame;
   Sites sites;
   irs::geo::Voronoi voronoi;
   PlaneResult parts;
-  for (idx_t row = 0; row != (is_constant ? 1 : args.size()); ++row) {
-    if (!rows.IsValid(row) || !tolerances[row].IsValid()) {
-      out.SetNull(row);
-      continue;
-    }
-    const auto tolerance = tolerances[row].GetValue();
-    if (!(tolerance >= 0)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(function, " takes no negative tolerance"));
-    }
-    shape.Read(rows[row]);
-    shape.CheckCoordinates(function);
-    sites.Read(shape, shape.Runs());
-    if (tolerance > 0) {
-      sites.DropNear(tolerance);
-    }
-    auto box = shape.Bounds();
-    const auto margin =
-      std::max(box.high.x - box.low.x, box.high.y - box.low.y);
-    box = {{box.low.x - margin, box.low.y - margin},
-           {box.high.x + margin, box.high.y + margin}};
-    if (frames.IsValid(row)) {
-      frame.Read(frames[row]);
-      frame.CheckCoordinates(function);
-      box.Add(frame.Bounds());
-    }
-    parts.Clear(/*has_z=*/false);
-    if (voronoi.Read(sites.Points(), box)) {
-      add(voronoi, parts);
-    }
-    out.Set(row, write(shape, parts, writer));
-  }
-  FlatVector::SetSize(result, args.size());
+  Evaluate<string_t, GeometryRow, double, std::optional<GeometryRow>>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, double tolerance,
+        const std::optional<GeometryRow>& extend_to) {
+      if (!(tolerance >= 0)) {
+        irs::geo::ThrowNegativeDistance();
+      }
+      shape.Read(row);
+      shape.CheckCoordinates(function);
+      sites.Read(shape, shape.Runs());
+      if (tolerance > 0) {
+        sites.DropNear(tolerance);
+      }
+      auto box = shape.Bounds();
+      box = box.Grown(std::max(box.high.x - box.low.x, box.high.y - box.low.y));
+      if (extend_to) {
+        frame.Read(*extend_to);
+        frame.CheckCoordinates(function);
+        box.Add(frame.Bounds());
+      }
+      parts.Clear(/*has_z=*/false);
+      if (voronoi.Read(sites.Points(), box)) {
+        add(voronoi, parts);
+      }
+      return write(shape, parts, writer);
+    });
 }
 
 void VoronoiPolygons(DataChunk& args, ExpressionState&, Vector& result) {
@@ -246,7 +244,7 @@ void TrianglesOfPolygons(DataChunk& args, ExpressionState&, Vector& result) {
 
 void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
   static constexpr std::string_view kName = "ST_ConcaveHull";
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  RowWriter writer{ArgumentsOf(args), result};
   irs::geo::ConcaveHull hull{kName};
   irs::geo::ConvexHull convex_hull;
   PlaneShape shape{Heights::Keep};
@@ -254,11 +252,7 @@ void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
   Evaluate<string_t, GeometryRow, double, bool>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double ratio, bool allows_holes) {
-      if (!(ratio >= 0 && ratio <= 1)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG(kName, " takes a fraction from 0 to 1, not ", ratio));
-      }
+      RequireFraction(ratio, kName);
       shape.Read(row);
       area.Clear(shape.HasZ());
       if (shape.IsEmpty()) {
@@ -268,8 +262,7 @@ void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
       const auto type = row.Shape().type;
       if (type == POLYGON || type == MULTIPOLYGON) {
         if (!hull.AroundAreas(shape, ratio, allows_holes, area)) {
-          row.Read(writer);
-          return writer.Finish();
+          return writer.Same(row);
         }
       } else if (!hull.AroundPoints(shape, ratio, allows_holes, area)) {
         return irs::geo::WriteHull(convex_hull.Compute(shape), shape.HasZ(),
@@ -282,30 +275,26 @@ void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
 
 void PolygonHulls(DataChunk& args, ExpressionState&, Vector& result) {
   static constexpr std::string_view kName = "ST_SimplifyPolygonHull";
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  RowWriter writer{ArgumentsOf(args), result};
   irs::geo::PolygonHull hull;
   PlaneShape shape{Heights::Keep};
   PlaneResult area;
   Evaluate<string_t, GeometryRow, double, bool>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double fraction, bool is_outer) {
-      const auto type = row.Shape().type;
-      if (type != POLYGON && type != MULTIPOLYGON) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG(kName, " takes only polygons"));
-      }
+      RequirePolygons(row, kName);
       shape.Clear();
       row.Read(irs::geo::RingsWithInside{shape});
       shape.CheckCoordinates(kName);
       fraction = std::min(std::abs(fraction), 1.0);
       if (shape.IsEmpty() || !(fraction < 1)) {
-        row.Read(writer);
-        return writer.Finish();
+        return writer.Same(row);
       }
       area.Clear(shape.HasZ());
       hull.Compute(shape, fraction, is_outer, area);
-      area.WritePolygons(
-        writer, type == MULTIPOLYGON ? Grouping::Always : Grouping::None);
+      area.WritePolygons(writer, row.Shape().type == MULTIPOLYGON
+                                   ? Grouping::Always
+                                   : Grouping::None);
       return writer.Finish();
     });
 }
@@ -318,11 +307,7 @@ class PointGenerator {
   std::optional<string_t> Compute(const GeometryRow& row, int32_t count,
                                   RandomEngine& random) {
     constexpr int32_t kMost = 100'000'000;
-    const auto type = row.Shape().type;
-    if (type != POLYGON && type != MULTIPOLYGON) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(kName, " takes only polygons"));
-    }
+    RequirePolygons(row, kName);
     if (count > kMost) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG(kName, " makes at most ", kMost, " points"));
@@ -356,22 +341,12 @@ void RandomPoints(DataChunk& args, ExpressionState& state, Vector& result) {
                    *ExecuteFunctionState::GetFunctionState(state))
                    .random;
   PointGenerator generator{result};
-  const irs::geo::Argument<GeometryRow> rows{args.data[0]};
-  const auto counts = args.data[1].Values<int32_t>();
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
-  for (idx_t row = 0; row != args.size(); ++row) {
-    const auto points =
-      rows.IsValid(row) && counts[row].IsValid()
-        ? generator.Compute(rows[row], counts[row].GetValue(), random)
-        : std::nullopt;
-    if (points) {
-      out.Set(row, *points);
-    } else {
-      out.SetNull(row);
-    }
-  }
-  FlatVector::SetSize(result, args.size());
+  Evaluate<string_t, GeometryRow, int32_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, int32_t count) {
+      return generator.Compute(row, count, random);
+    },
+    irs::geo::kAnewEachRow);
 }
 
 void SeededPoints(DataChunk& args, ExpressionState&, Vector& result) {
@@ -390,31 +365,21 @@ void SeededPoints(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-using TriangleParameters = std::vector<GeoParameter>;
-
-ScalarFunction ToGeometry(const TriangleParameters& parameters,
-                          scalar_function_t execute) {
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), execute,
-                         GeoTypes::PropagateCRS);
-}
-
 ScalarFunction OfVoronoi(scalar_function_t execute) {
-  auto function = ToGeometry(
-    {{"g1", LogicalType::GEOMETRY()},
-     {"tolerance", LogicalType::DOUBLE, Value::DOUBLE(0)},
-     {"extend_to", LogicalType::GEOMETRY(), Value{LogicalType::GEOMETRY()}}},
-    execute);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+  return MakeGeoFunction(kPlaneAxes,
+                         {Geom("g1"), Number("tolerance", 0),
+                          GeoParameter{"extend_to", LogicalType::GEOMETRY(),
+                                       Value{LogicalType::GEOMETRY()}}},
+                         LogicalType::GEOMETRY(), execute,
+                         {.takes_null = true});
 }
 
 }  // namespace
 
 ScalarFunction StDelaunaytrianglesFun::GetFunction() {
-  return ToGeometry({{"g1", LogicalType::GEOMETRY()},
-                     {"tolerance", LogicalType::DOUBLE, Value::DOUBLE(0)},
-                     {"flags", LogicalType::INTEGER, Value::INTEGER(0)}},
-                    DelaunayTriangles);
+  return MakeGeoFunction(
+    kSpaceAxes, {Geom("g1"), Number("tolerance", 0), Integer("flags", 0)},
+    LogicalType::GEOMETRY(), DelaunayTriangles);
 }
 
 ScalarFunction StVoronoipolygonsFun::GetFunction() {
@@ -426,35 +391,35 @@ ScalarFunction StVoronoilinesFun::GetFunction() {
 }
 
 ScalarFunction StTriangulatepolygonFun::GetFunction() {
-  return ToGeometry({{"g1", LogicalType::GEOMETRY()}}, TrianglesOfPolygons);
+  return MakeGeoFunction(kSpaceAxes, {Geom("g1")}, LogicalType::GEOMETRY(),
+                         TrianglesOfPolygons);
 }
 
 ScalarFunction StConcavehullFun::GetFunction() {
-  return ToGeometry(
-    {{"param_geom", LogicalType::GEOMETRY()},
-     {"param_pctconvex", LogicalType::DOUBLE},
-     {"param_allow_holes", LogicalType::BOOLEAN, Value::BOOLEAN(false)}},
-    ConcaveHulls);
+  return MakeGeoFunction(kAllAxes,
+                         {Geom("param_geom"), Number("param_pctconvex"),
+                          Flag("param_allow_holes", false)},
+                         LogicalType::GEOMETRY(), ConcaveHulls);
 }
 
 ScalarFunction StSimplifypolygonhullFun::GetFunction() {
-  return ToGeometry({{"geom", LogicalType::GEOMETRY()},
-                     {"vertex_fraction", LogicalType::DOUBLE},
-                     {"is_outer", LogicalType::BOOLEAN, Value::BOOLEAN(true)}},
-                    PolygonHulls);
+  return MakeGeoFunction(
+    kAllAxes, {Geom(), Number("vertex_fraction"), Flag("is_outer", true)},
+    LogicalType::GEOMETRY(), PolygonHulls);
 }
 
 ScalarFunctionSet StGeneratepointsFun::GetFunctions() {
-  ScalarFunctionSet set;
-  TriangleParameters parameters{{"area", LogicalType::GEOMETRY()},
-                                {"npoints", LogicalType::INTEGER}};
-  auto random = ToGeometry(parameters, RandomPoints);
-  random.SetInitStateCallback(sdb::connector::InitRandomState);
+  const auto geometry = LogicalType::GEOMETRY();
+  auto random =
+    MakeGeoFunction(kPlaneAxes, {Geom("area"), Integer("npoints")}, geometry,
+                    RandomPoints, {.state = sdb::connector::InitRandomState});
   random.SetVolatile();
-  set.AddFunction(random);
-  parameters.push_back({"seed", LogicalType::INTEGER});
-  set.AddFunction(ToGeometry(parameters, SeededPoints));
-  return set;
+  return Overloads({
+    std::move(random),
+    MakeGeoFunction(kPlaneAxes,
+                    {Geom("area"), Integer("npoints"), Integer("seed")},
+                    geometry, SeededPoints),
+  });
 }
 
 }  // namespace duckdb

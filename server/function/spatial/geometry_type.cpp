@@ -12,356 +12,156 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
+#include <memory>
+#include <optional>
+#include <string_view>
+
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/types/statistics/geometry.hpp"
-#include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/accessors.hpp"
 #include "iresearch/utils/geo/boxes.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/executor/unary.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/statistics.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
+namespace {
 
-static void IntersectsExtentFunction(DataChunk& input, ExpressionState& state,
-                                     Vector& result) {
-  irs::geo::BoxesIntersect(input.data[0], input.data[1], input.size(), result);
+using irs::geo::PairRule;
+
+constexpr auto kBoxesMeet =
+  PairRule::OfBoxes(irs::geo::BoxRule::Meet, /*is_flat=*/true);
+
+void BoxesMeet(DataChunk& args, ExpressionState&, Vector& result) {
+  irs::geo::BoxesIntersect(args.data[0], args.data[1], args.size(), result);
 }
 
-// Prune row groups for `geom1 && geom2` (a.k.a. ST_Intersects_Extent), which is
-// true iff the two bounding boxes intersect. One argument must be a constant
-// geometry; the other is the column we prune against. Both operands' statistics
-// are derived for us (the constant's geometry stats already carry its bounding
-// box, and the column's look through any CRS-only cast), so this works
-// regardless of which side the constant is on.
-static FilterPropagateResult IntersectsExtentFilterPrune(
-  const FunctionStatisticsPruneInput& input) {
-  auto& children = input.function.GetChildren();
-  if (children.size() != 2) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
-  // Constants are folded by the time we get here, so the constant operand is a
-  // plain BoundConstantExpression.
-  const auto lhs_is_const =
-    children[0]->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  const auto rhs_is_const =
-    children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  if (lhs_is_const == rhs_is_const) {
-    // Need exactly one constant operand and one column operand.
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const idx_t constant_idx = lhs_is_const ? 0 : 1;
-
-  auto column_stats = input.ChildStats(1 - constant_idx);
-  auto constant_stats = input.ChildStats(constant_idx);
-  if (!column_stats ||
-      column_stats->GetStatsType() != StatisticsType::GEOMETRY_STATS ||
-      !constant_stats ||
-      constant_stats->GetStatsType() != StatisticsType::GEOMETRY_STATS) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!column_stats->CanHaveNoNull()) {
-    // no non-null values are possible: always false
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  const auto& col_extent = GeometryStats::GetExtent(*column_stats);
-  if (!col_extent.CanPruneXY()) {
-    // If neither axis is set (the extent is empty or fully unknown), we cannot
-    // prune.
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
-  const auto& const_extent = GeometryStats::GetExtent(*constant_stats);
-  if (const_extent.IsEmptyXY()) {
-    // An empty constant geometry never intersects anything.
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  const auto model = ModelOf(column_stats->GetType());
-  if (!const_extent.IntersectsXY(col_extent, model)) {
-    // The column zonemap does not intersect the constant: no row can match.
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (const_extent.ContainsXY(col_extent, model)) {
-    // The constant fully covers the column zonemap, so every row that is
-    // represented in the zonemap matches. Rows that are not represented in it
-    // do not: NULL rows (the predicate evaluates to NULL for them) and empty
-    // geometries (which contribute no vertices, but never intersect anything).
-    // Only when neither can be present may we prune the filter away entirely.
-    if (column_stats->CanHaveNull() ||
-        GeometryStats::GetFlags(*column_stats).HasEmptyGeometry()) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
-static ScalarFunctionSet IntersectsExtent(bind_scalar_function_t bind) {
+ScalarFunctionSet OfBoxesThatMeet(bind_scalar_function_t bind) {
   return ForEachGeoType([&](const LogicalType& type) {
-    ScalarFunction function({}, LogicalType::BOOLEAN, IntersectsExtentFunction,
-                            bind);
-    function.GetSignature()
-      .AddParameter("geom1", type)
-      .AddParameter("geom2", type);
-    function.SetFilterPruneCallback(IntersectsExtentFilterPrune);
-    return function;
+    return MakeGeoFunction(
+      kPlaneAxes, {{"geom1", type}, {"geom2", type}}, LogicalType::BOOLEAN,
+      BoxesMeet, {.bind = bind, .pairs = &kBoxesMeet, .never_fails = true});
   });
 }
 
+Value SystemOf(const LogicalType& type) {
+  const auto* const crs = GeoType::GetCRS(type);
+  return crs ? Value{crs->GetDefinition()} : Value{LogicalTypeId::VARCHAR};
+}
+
+void SystemOfShapes(DataChunk& args, ExpressionState&, Vector& result) {
+  result.Reference(SystemOf(args.data[0].GetType()), count_t{args.size()});
+}
+
+std::unique_ptr<Expression> BindSystemOfType(
+  FunctionBindExpressionInput& input) {
+  const auto& type = input.children[0]->GetReturnType();
+  return GeoType::IsGeo(type)
+           ? std::make_unique<BoundConstantExpression>(SystemOf(type))
+           : nullptr;
+}
+
+std::unique_ptr<FunctionData> BindSystem(BindScalarFunctionInput& input) {
+  const auto system = input.GetConstant(1);
+  if (system.IsNull()) {
+    return nullptr;
+  }
+  const auto& text = StringValue::Get(system);
+  const auto known = CoordinateReferenceSystem::Identify(text);
+  auto& function = input.GetBoundFunction();
+  function.SetReturnType(
+    GeoType::WithCRS(function.GetReturnType(),
+                     known ? *known : CoordinateReferenceSystem{text}));
+  return nullptr;
+}
+
+void TakeSystem(DataChunk& args, ExpressionState&, Vector& result) {
+  result.Reinterpret(args.data[0]);
+}
+
+struct AxisData final : FunctionData {
+  explicit AxisData(size_t axis) : axis{axis} {}
+
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<AxisData>(axis);
+  }
+
+  bool Equals(const FunctionData& other) const final {
+    return axis == downCast<AxisData>(other).axis;
+  }
+
+  size_t axis;
+};
+
+std::unique_ptr<FunctionData> BindAxis(BindScalarFunctionInput& input) {
+  constexpr std::string_view kNames = "xyzm";
+  const auto value = input.GetNonNullConstant(1);
+  const auto& text = StringValue::Get(value);
+  const auto axis = text.size() == 1 ? kNames.find(absl::ascii_tolower(text[0]))
+                                     : std::string_view::npos;
+  if (axis == std::string_view::npos) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("vertex_extract: invalid vertex argument '",
+                            absl::AsciiStrToLower(text),
+                            "', expected one of 'x', 'y', 'z', or 'm'"));
+  }
+  return std::make_unique<AxisData>(axis);
+}
+
+std::unique_ptr<BaseStatistics> StatisticsOfAxis(
+  ClientContext&, FunctionStatisticsInput& input) {
+  return OrdinateStatistics(input, downCast<AxisData>(*input.bind_data).axis,
+                            OtherShapes::AreNull);
+}
+
+void ExtractAxis(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& data = downCast<AxisData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  irs::geo::OrdinatesOrNull(args.data[0], data.axis, args.size(), result);
+}
+
+}  // namespace
+
 ScalarFunctionSet StIntersectsExtentFun::GetFunctions() {
-  return IntersectsExtent(GeoTypes::PropagateCRS);
+  return OfBoxesThatMeet(GeoTypes::PropagateCRS);
 }
 
 ScalarFunctionSet ExtentsOverlapFun::GetFunctions() {
-  return AsOperator(IntersectsExtent(nullptr));
-}
-
-static Value GetCRSValue(const LogicalType& logical_type) {
-  const auto* crs = GeoType::GetCRS(logical_type);
-  return crs ? Value(crs->GetDefinition()) : Value(LogicalTypeId::VARCHAR);
-}
-
-static void CRSFunction(DataChunk& args, ExpressionState& state,
-                        Vector& result) {
-  auto& type = args.data[0].GetType();
-  result.Reference(GetCRSValue(type), count_t(args.size()));
-}
-
-static std::unique_ptr<Expression> BindCRSFunctionExpression(
-  FunctionBindExpressionInput& input) {
-  const auto& return_type = input.children[0]->GetReturnType();
-  if (!GeoType::IsGeo(return_type)) {
-    // parameter - unknown return type
-    return nullptr;
-  }
-
-  return std::make_unique<BoundConstantExpression>(GetCRSValue(return_type));
-}
-
-static std::unique_ptr<FunctionData> BindCRSFunction(
-  BindScalarFunctionInput& input) {
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  if (!GeoType::IsGeo(arguments[0]->GetReturnType())) {
-    return nullptr;
-  }
-
-  // Propagate the CRS from the input argument to the parameter type
-  bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
-  return nullptr;
+  return AsOperator(OfBoxesThatMeet(nullptr));
 }
 
 ScalarFunctionSet StCrsFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    ScalarFunction function({}, LogicalType::VARCHAR, CRSFunction,
-                            BindCRSFunction);
-    function.GetSignature().AddParameter("geom", type);
-    function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-    function.SetBindExpressionCallback(BindCRSFunctionExpression);
+    auto function = MakeGeoFunction(kNoAxes, {{"geom", type}},
+                                    LogicalType::VARCHAR, SystemOfShapes,
+                                    {.never_fails = true, .takes_null = true});
+    function.SetBindExpressionCallback(BindSystemOfType);
     return function;
   });
-}
-
-static std::unique_ptr<FunctionData> SetCRSBind(
-  BindScalarFunctionInput& input) {
-  auto& bound_function = input.GetBoundFunction();
-
-  // Check if the CRS is set in the second argument
-  const auto crs_val = input.GetConstant(1);
-  if (crs_val.IsNull()) {
-    return nullptr;
-  }
-
-  const auto& crs_str = StringValue::Get(crs_val);
-
-  // Try to convert to identify, or pass on the raw string (better than nothing)
-  const auto lookup = CoordinateReferenceSystem::Identify(crs_str);
-  bound_function.SetReturnType(
-    GeoType::WithCRS(bound_function.GetReturnType(),
-                     lookup ? lookup->GetDefinition() : crs_str));
-  return nullptr;
-}
-
-static void SetCRSFunction(DataChunk& args, ExpressionState& state,
-                           Vector& result) {
-  result.Reinterpret(args.data[0]);
 }
 
 ScalarFunctionSet StSetcrsFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    ScalarFunction function({}, type, SetCRSFunction, SetCRSBind);
-    function.GetSignature()
-      .AddParameter("geom", type)
-      .AddParameter("crs", LogicalType::VARCHAR);
-    return function;
+    return MakeGeoFunction(kAllAxes, {{"geom", type}, Text("crs")}, type,
+                           TakeSystem,
+                           {.bind = BindSystem, .never_fails = true});
   });
-}
-
-namespace {
-
-struct VertexExtractBindData final : public FunctionData {
-  explicit VertexExtractBindData(idx_t vertex_index)
-    : vertex_index(vertex_index) {}
-
-  idx_t vertex_index;
-
-  std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<VertexExtractBindData>(vertex_index);
-  }
-
-  auto Equals(const FunctionData& other) const -> bool override {
-    auto& other_bind = downCast<VertexExtractBindData>(other);
-    return vertex_index == other_bind.vertex_index;
-  }
-};
-
-}  // namespace
-
-static auto VertexExtractBind(BindScalarFunctionInput& input)
-  -> std::unique_ptr<FunctionData> {
-  const auto vertex_val = input.GetNonNullConstant(1);
-  const auto vertex_str = absl::AsciiStrToLower(StringValue::Get(vertex_val));
-  if (vertex_str == "x") {
-    return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(0));
-  }
-  if (vertex_str == "y") {
-    return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(1));
-  }
-  if (vertex_str == "z") {
-    return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(2));
-  }
-  if (vertex_str == "m") {
-    return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(3));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("vertex_extract: invalid vertex argument '", vertex_str,
-            "', expected one of 'x', 'y', 'z', or 'm'"));
-}
-
-static auto VertexExtractStats(ClientContext& context,
-                               FunctionStatisticsInput& input)
-  -> std::unique_ptr<BaseStatistics> {
-  const auto& child_stats = input.child_stats;
-  const auto& bind_data = downCast<VertexExtractBindData>(*input.bind_data);
-
-  const auto& box = GeometryStats::GetExtent(child_stats[0]);
-  const auto extent = ModelOf(child_stats[0].GetType()) == GeometryModel::SPHERE
-                        ? irs::geo::SphereToPlane(box)
-                        : box;
-  const auto& types = GeometryStats::GetTypes(child_stats[0]);
-  const auto& flags = GeometryStats::GetFlags(child_stats[0]);
-
-  auto new_stats = NumericStats::CreateUnknown(LogicalType::DOUBLE);
-
-  if (!types.Has(GeometryType::POINT) || !flags.HasNonEmptyGeometry()) {
-    // No non-empty points present, so vertex extraction will always return NULL
-    *input.expr_ptr =
-      std::make_unique<BoundConstantExpression>(Value(LogicalType::DOUBLE));
-    new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
-    new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    return new_stats.ToUnique();
-  }
-
-  new_stats.CopyValidity(child_stats[0]);
-
-  if (!types.HasOnly(GeometryType::POINT)) {
-    // If there are non-point geometries, we cannot guarantee that all rows will
-    // yield a valid value
-    new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-  }
-
-  // If there are empty geometries, we cannot guarantee that all rows will yield
-  // a valid value
-  if (flags.HasEmptyGeometry()) {
-    new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-  }
-
-  if (bind_data.vertex_index == 2) {
-    // Z is absent on XY and XYM points
-    if (types.Has(VertexType::XY) || types.Has(VertexType::XYM)) {
-      new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
-    if (!types.Has(VertexType::XYZ) && !types.Has(VertexType::XYZM)) {
-      // If there are no vertex types with Z, we can guarantee that all rows
-      // will yield NULL
-      *input.expr_ptr =
-        std::make_unique<BoundConstantExpression>(Value(LogicalType::DOUBLE));
-      new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
-      new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-      return new_stats.ToUnique();
-    }
-  }
-
-  if (bind_data.vertex_index == 3) {
-    // M is absent on XY and XYZ points
-    if (types.Has(VertexType::XY) || types.Has(VertexType::XYZ)) {
-      new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-    }
-    if (!types.Has(VertexType::XYM) && !types.Has(VertexType::XYZM)) {
-      // If there are no vertex types with M, we can guarantee that all rows
-      // will yield NULL
-      *input.expr_ptr =
-        std::make_unique<BoundConstantExpression>(Value(LogicalType::DOUBLE));
-      new_stats.Set(StatsInfo::CANNOT_HAVE_VALID_VALUES);
-      new_stats.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
-      return new_stats.ToUnique();
-    }
-  }
-
-  if (bind_data.vertex_index == 0 && extent.HasXY()) {  // X
-    NumericStats::SetMin(new_stats, extent.x_min);
-    NumericStats::SetMax(new_stats, extent.x_max);
-    return new_stats.ToUnique();
-  }
-  if (bind_data.vertex_index == 1 && extent.HasXY()) {  // Y
-    NumericStats::SetMin(new_stats, extent.y_min);
-    NumericStats::SetMax(new_stats, extent.y_max);
-    return new_stats.ToUnique();
-  }
-  if (bind_data.vertex_index == 2 && extent.HasZ()) {  // Z
-    NumericStats::SetMin(new_stats, extent.z_min);
-    NumericStats::SetMax(new_stats, extent.z_max);
-    return new_stats.ToUnique();
-  }
-  if (bind_data.vertex_index == 3 && extent.HasM()) {  // M
-    NumericStats::SetMin(new_stats, extent.m_min);
-    NumericStats::SetMax(new_stats, extent.m_max);
-    return new_stats.ToUnique();
-  }
-
-  return nullptr;
-}
-
-static auto VertexExtractFunction(DataChunk& input, ExpressionState& state,
-                                  Vector& result) {
-  const auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
-  const auto& bind_data =
-    downCast<VertexExtractBindData>(*func_expr.BindInfo());
-  irs::geo::OrdinatesOrNull(input.data[0], bind_data.vertex_index, input.size(),
-                            result);
 }
 
 ScalarFunctionSet VertexExtractFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    ScalarFunction function({}, LogicalTypeId::DOUBLE, VertexExtractFunction,
-                            VertexExtractBind, VertexExtractStats);
-    function.GetSignature()
-      .AddParameter("geom", type)
-      .AddParameter("coordinate", LogicalTypeId::VARCHAR)
-      .SetReturnType(LogicalType::DOUBLE);
-    function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-    return function;
+    return MakeGeoFunction(kAllAxes, {{"geom", type}, Text("coordinate")},
+                           LogicalType::DOUBLE, ExtractAxis,
+                           {.bind = BindAxis,
+                            .statistics = StatisticsOfAxis,
+                            .never_fails = true,
+                            .takes_null = true});
   });
 }
 

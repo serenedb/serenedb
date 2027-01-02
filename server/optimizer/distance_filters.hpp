@@ -20,9 +20,6 @@
 
 #pragma once
 
-#include <optional>
-
-#include "server/planner/expression/expression.hpp"
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
@@ -31,16 +28,6 @@ class ClientContext;
 
 }  // namespace duckdb
 namespace sdb::optimizer {
-
-struct ShapeDistance {
-  static std::optional<ShapeDistance> Of(const duckdb::Expression& expression);
-
-  const duckdb::Expression& first;
-  const duckdb::Expression& second;
-  const duckdb::Expression* use_spheroid;
-  bool on_globe;
-  bool is_rounded;
-};
 
 void SimplifyDistanceFilters(duckdb::ClientContext& context,
                              duckdb::LogicalOperator& op);

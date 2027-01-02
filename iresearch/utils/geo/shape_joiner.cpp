@@ -20,23 +20,20 @@
 
 #include "iresearch/utils/geo/shape_joiner.hpp"
 
+#include <utility>
+
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
 
-using duckdb::GeometryShape;
 using duckdb::GeometryType;
 
-void ShapeJoiner::Clear() {
-  _heap.Destroy();
-  _parts.clear();
-  _same_type = true;
-}
-
-void ShapeJoiner::Start(GeometryShape shape) {
-  if (_parts.empty()) {
+void ShapeJoiner::Add(const GeometryRow& row) {
+  const auto shape = row.Shape();
+  if (_parts++ == 0) {
     _shape = shape;
-    return;
+    _same_type = true;
+    _at = _writer.BeginParts();
   }
   if (shape.vertex != _shape.vertex) {
     THROW_SQL_ERROR(
@@ -44,16 +41,15 @@ void ShapeJoiner::Start(GeometryShape shape) {
       ERR_MSG("Geometries with different dimensions cannot be collected"));
   }
   _same_type &= shape.type == _shape.type;
+  if (const auto blob = row.Blob()) {
+    _writer.Append(*blob);
+  } else {
+    row.Read(_writer);
+  }
 }
 
-void ShapeJoiner::Add(const GeometryRow& row) {
-  Start(row.Shape());
-  row.Read(_writer);
-  _parts.push_back(_writer.Finish());
-}
-
-std::optional<duckdb::string_t> ShapeJoiner::Finish(ShapeWriter& writer) const {
-  if (_parts.empty()) {
+std::optional<duckdb::string_t> ShapeJoiner::Finish() {
+  if (_parts == 0) {
     return std::nullopt;
   }
   const auto type = [&] {
@@ -72,7 +68,8 @@ std::optional<duckdb::string_t> ShapeJoiner::Finish(ShapeWriter& writer) const {
     }
     return GEOMETRYCOLLECTION;
   }();
-  return writer.Collection({type, _shape.vertex}, _parts);
+  _writer.EndParts(_at, {type, _shape.vertex}, std::exchange(_parts, 0));
+  return _writer.Finish();
 }
 
 }  // namespace irs::geo

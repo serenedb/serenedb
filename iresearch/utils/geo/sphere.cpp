@@ -168,7 +168,7 @@ struct GlobeWrap {
 };
 
 std::optional<uint32_t> SridOfBinary(std::string_view ewkb) {
-  constexpr auto kSrid = sizeof(uint8_t) + sizeof(uint32_t);
+  constexpr auto kSrid = duckdb::WKBTypeCode::HEADER_SIZE;
   if (ewkb.size() < kSrid + sizeof(uint32_t)) {
     return std::nullopt;
   }
@@ -426,7 +426,7 @@ GeometryExtent SphereToPlane(const GeometryExtent& extent) {
 
 std::optional<uint32_t> SridOf(std::string_view input) {
   constexpr size_t kHexDigits =
-    2 * (sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t));
+    2 * (duckdb::WKBTypeCode::HEADER_SIZE + sizeof(uint32_t));
   if (input.empty()) {
     return std::nullopt;
   }

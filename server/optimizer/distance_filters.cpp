@@ -23,48 +23,39 @@
 #include <cmath>
 #include <memory>
 #include <optional>
-#include <string_view>
+#include <string>
 #include <utility>
 #include <vector>
 
-#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
-#include "server/function/spatial/binding.hpp"
+#include "server/optimizer/shape_condition.hpp"
 #include "server/planner/expression/between.hpp"
+#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/visitor.hpp"
 
 namespace sdb::optimizer {
 namespace {
 
 using duckdb::BoundBetweenExpression;
 using duckdb::BoundComparisonExpression;
+using duckdb::BoundConstantExpression;
 using duckdb::BoundFunctionExpression;
 using duckdb::Expression;
 using duckdb::ExpressionType;
-using duckdb::GeoType;
 using duckdb::LogicalTypeId;
 using irs::utils::downCast;
 
-std::optional<double> NumberOf(const Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return std::nullopt;
-  }
-  const auto& value =
-    downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull() || value.type().id() != LogicalTypeId::DOUBLE) {
-    return std::nullopt;
-  }
-  return value.GetValue<double>();
-}
-
 std::unique_ptr<Expression> Constant(duckdb::Value value) {
-  return std::make_unique<duckdb::BoundConstantExpression>(std::move(value));
+  return std::make_unique<BoundConstantExpression>(std::move(value));
 }
 
 std::optional<double> LargestLimit(double limit, bool inclusive) noexcept {
@@ -80,33 +71,35 @@ std::unique_ptr<Expression> AreWithin(duckdb::ClientContext& context,
                                       const Expression& distance,
                                       const Expression& limit, bool inclusive,
                                       bool& is_exact) {
-  const auto number = NumberOf(limit);
-  if (!number) {
+  const auto* const number =
+    BoundConstantExpression::TryGetNotNull(limit, LogicalTypeId::DOUBLE);
+  const auto measured =
+    number ? ShapeCondition::OfDistance(distance) : std::nullopt;
+  if (!measured || measured->rule.within.empty()) {
     return nullptr;
   }
-  const auto shapes = ShapeDistance::Of(distance);
-  if (!shapes) {
-    return nullptr;
-  }
-  auto farthest = LargestLimit(*number, inclusive);
+  auto farthest = LargestLimit(number->GetValue<double>(), inclusive);
   if (!farthest) {
     return nullptr;
   }
-  is_exact = !shapes->on_globe || shapes->is_rounded;
+  const auto& rule = measured->rule;
+  const bool on_globe = measured->IsOnGlobe();
+  is_exact = !on_globe || rule.is_rounded;
   if (!is_exact) {
     constexpr double kRounding = 1e-8;
     *farthest += kRounding;
   }
   std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.push_back(shapes->first.Copy());
-  arguments.push_back(shapes->second.Copy());
+  arguments.push_back(measured->First().Copy());
+  arguments.push_back(measured->Second().Copy());
   arguments.push_back(Constant(duckdb::Value::DOUBLE(*farthest)));
-  if (shapes->on_globe) {
-    arguments.push_back(shapes->use_spheroid
-                          ? shapes->use_spheroid->Copy()
-                          : Constant(duckdb::Value::BOOLEAN(false)));
+  if (on_globe) {
+    arguments.push_back(
+      rule.use_spheroid != 0
+        ? measured->call->GetChildren()[rule.use_spheroid]->Copy()
+        : Constant(duckdb::Value::BOOLEAN(rule.is_on_spheroid)));
   }
-  return duckdb::BindBuiltinScalarExpression(context, "st_dwithin",
+  return duckdb::BindBuiltinScalarExpression(context, std::string{rule.within},
                                              std::move(arguments));
 }
 
@@ -139,7 +132,8 @@ void SimplifyBetween(duckdb::ClientContext& context,
 void Simplify(duckdb::ClientContext& context,
               std::unique_ptr<Expression>& filter) {
   const auto type = filter->GetExpressionType();
-  if (type == ExpressionType::CONJUNCTION_AND) {
+  if (type == ExpressionType::CONJUNCTION_AND ||
+      type == ExpressionType::CONJUNCTION_OR) {
     for (auto& part : downCast<duckdb::BoundConjunctionExpression>(*filter)
                         .GetChildrenMutable()) {
       Simplify(context, part);
@@ -170,54 +164,68 @@ void Simplify(duckdb::ClientContext& context,
   if (!within) {
     return;
   }
-  filter = is_exact && (!is_equal || NumberOf(limit) == 0)
+  const auto* const number =
+    BoundConstantExpression::TryGetNotNull(limit, LogicalTypeId::DOUBLE);
+  filter = is_exact && (!is_equal || number->GetValue<double>() == 0)
              ? std::move(within)
              : Both(std::move(within), std::move(filter));
 }
 
-}  // namespace
-
-std::optional<ShapeDistance> ShapeDistance::Of(const Expression& expression) {
-  if (expression.GetExpressionClass() !=
-      duckdb::ExpressionClass::BOUND_FUNCTION) {
-    return std::nullopt;
+void SimplifyCases(duckdb::ClientContext& context, Expression& expression) {
+  if (expression.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CASE) {
+    for (auto& check : downCast<duckdb::BoundCaseExpression>(expression)
+                         .CaseChecksMutable()) {
+      Simplify(context, check.when_expr);
+    }
   }
-  const auto& call = downCast<BoundFunctionExpression>(expression);
-  const auto& operands = call.GetChildren();
-  if (operands.size() < 2 || !GeoType::IsGeo(operands[0]->GetReturnType()) ||
-      !GeoType::IsGeo(operands[1]->GetReturnType())) {
-    return std::nullopt;
-  }
-  const bool on_globe =
-    operands[0]->GetReturnType().id() == LogicalTypeId::GEOGRAPHY;
-  const std::string_view name = call.Function().GetPrimaryName();
-  const bool is_distance = name == "st_distance";
-  const bool is_on_sphere =
-    on_globe && name == "st_distancesphere" && operands.size() == 2;
-  if (!is_distance && !is_on_sphere && name != "geometry_distance_centroid") {
-    return std::nullopt;
-  }
-  return ShapeDistance{
-    .first = *operands[0],
-    .second = *operands[1],
-    .use_spheroid = on_globe && is_distance ? operands[2].get() : nullptr,
-    .on_globe = on_globe,
-    .is_rounded = on_globe && (is_distance || is_on_sphere),
-  };
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expression, [&](std::unique_ptr<Expression>& child) {
+      SimplifyCases(context, *child);
+    });
 }
+
+void SimplifyConditions(duckdb::ClientContext& context,
+                        duckdb::LogicalOperator& op) {
+  const auto tells_null = [&] {
+    return downCast<duckdb::LogicalJoin>(op).join_type ==
+           duckdb::JoinType::MARK;
+  };
+  switch (op.type) {
+    case duckdb::LogicalOperatorType::LOGICAL_FILTER:
+      for (auto& filter : op.expressions) {
+        Simplify(context, filter);
+      }
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_ANY_JOIN:
+      if (!tells_null()) {
+        Simplify(context, downCast<duckdb::LogicalAnyJoin>(op).condition);
+      }
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      for (auto& condition :
+           downCast<duckdb::LogicalComparisonJoin>(op).conditions) {
+        if (!condition.IsComparison() && !tells_null()) {
+          Simplify(context, condition.JoinExpressionReference());
+        }
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+}  // namespace
 
 void SimplifyDistanceFilters(duckdb::ClientContext& context,
                              duckdb::LogicalOperator& op) {
   for (auto& child : op.children) {
     SimplifyDistanceFilters(context, *child);
   }
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_FILTER) {
-    for (auto& filter : op.expressions) {
-      Simplify(context, filter);
-    }
-  } else if (op.type == duckdb::LogicalOperatorType::LOGICAL_ANY_JOIN) {
-    Simplify(context, downCast<duckdb::LogicalAnyJoin>(op).condition);
-  }
+  SimplifyConditions(context, op);
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](std::unique_ptr<Expression>* expression) {
+      SimplifyCases(context, **expression);
+    });
 }
 
 }  // namespace sdb::optimizer

@@ -80,7 +80,7 @@ struct ShownRuns {
           begin(POLYGON, runs.size());
       }
       for (const auto& run : runs) {
-        sink.Part(VerticesOf({points + run.first, run.size}));
+        sink.Part(VerticesOf(std::span{points + run.first, run.size}));
       }
       sink.End();
     });

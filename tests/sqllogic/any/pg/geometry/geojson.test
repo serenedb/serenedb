@@ -112,7 +112,7 @@ skipif postgres
 statement error
 SELECT ST_AsGeoJSON(t.*, 'nothing') FROM (VALUES (1, 'POINT(1 1)'::geometry)) AS t (id, place);
 ----
-db error: ERROR: ST_AsGeoJSON: the row has no geometry column "nothing"
+db error: ERROR: the rows of ST_AsGeoJSON have no geometry column "nothing"
 
 
 
@@ -128,7 +128,7 @@ skipif postgres
 statement error
 SELECT ST_AsGeoJSON(t.*) FROM (VALUES (1, 2)) AS t (id, amount);
 ----
-db error: ERROR: ST_AsGeoJSON: the row has no geometry column
+db error: ERROR: the rows of ST_AsGeoJSON have no geometry column
 
 
 

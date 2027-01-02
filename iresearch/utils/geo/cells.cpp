@@ -143,15 +143,6 @@ bool MeetsEdges(const EdgeTree& tree, const At& at, const Box& box,
   return meets;
 }
 
-Box Widened(const Box& box, double distance) noexcept {
-  if (distance == 0) {
-    return box;
-  }
-  const auto wide = distance + 4 * std::numeric_limits<double>::epsilon() *
-                                 (distance + box.Magnitude());
-  return box.Grown(wide);
-}
-
 constexpr double kBulge = 1e-5;
 
 double DistanceBetween(const Box& left, const Box& right) noexcept {
@@ -198,7 +189,7 @@ double LongestGap(const Box& left, const Box& right) noexcept {
 }
 
 double WithSlack(double distance) noexcept {
-  return Widened(Box{}, distance).high.x;
+  return Box{}.Widened(distance).high.x;
 }
 
 constexpr Effort OnPlane(bool points_only) noexcept {
@@ -288,7 +279,7 @@ class PlaneRegion final : public CellRegion {
     const auto holds_center = [&] {
       return _shape->HasAreas() && _shape->Locate(center) != Location::Exterior;
     };
-    if (!MeetsEdges(Widened(box, _distance))) {
+    if (!MeetsEdges(box.Widened(_distance))) {
       return holds_center() ? CellPlace::Inside : CellPlace::Outside;
     }
     if (_distance == 0) {
@@ -438,10 +429,9 @@ class FarthestSearch final : public CellSearch {
       _distance{asked.reach} {}
 
   std::vector<S2CellId> Around() const {
-    const auto box =
-      Widened({{_own.high.x - _distance, _own.high.y - _distance},
-               {_own.low.x + _distance, _own.low.y + _distance}},
-              std::numeric_limits<double>::min());
+    const auto box = Box{{_own.high.x - _distance, _own.high.y - _distance},
+                         {_own.low.x + _distance, _own.low.y + _distance}}
+                       .Widened(std::numeric_limits<double>::min());
     return box.low.x <= box.high.x && box.low.y <= box.high.y
              ? CellsAround({box})
              : std::vector<S2CellId>{};
@@ -1140,6 +1130,8 @@ void Merge(std::vector<FoundCells>& found, uint64_t least_inside) {
   }
 }
 
+}  // namespace
+
 Box Reaching(const Box& box, Extent extent) noexcept {
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();
   Box all{{-kInfinity, -kInfinity}, {kInfinity, kInfinity}};
@@ -1160,8 +1152,6 @@ Box Reaching(const Box& box, Extent extent) noexcept {
       return box;
   }
 }
-
-}  // namespace
 
 int PlaneCells::ScaleOf(const Box& box) noexcept {
   const auto magnitude = box.Magnitude();
@@ -1560,7 +1550,7 @@ CellSearch::ptr CellSearch::OnPlane(const GeometryRow& row, Extent extent,
     const auto vertex = PlaneShape{row}.At(0);
     reached = {vertex, vertex};
   }
-  auto search = std::make_unique<PlaneSearch>(asked, Widened(reached, distance),
+  auto search = std::make_unique<PlaneSearch>(asked, reached.Widened(distance),
                                               std::move(shape), distance);
   const auto cells = search->Around();
   return Begin(std::move(search), cells);

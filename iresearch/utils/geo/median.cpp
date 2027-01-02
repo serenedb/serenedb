@@ -132,13 +132,11 @@ std::optional<SpacePoint> Median::PlaceThatHolds(const SpacePoint& near) const {
                                      : std::nullopt;
 }
 
-duckdb::string_t Median::Compute(std::optional<double> tolerance,
-                                 int32_t iterations, bool strict,
-                                 ShapeWriter& writer) const {
+Vertex Median::Compute(std::optional<double> tolerance, int32_t iterations,
+                       bool strict) const {
   const auto axes = _has_z ? duckdb::VertexType::XYZ : duckdb::VertexType::XY;
   if (_places.empty()) {
-    writer.Empty({duckdb::GeometryType::POINT, axes});
-    return writer.Finish();
+    return {.axes = axes};
   }
   SpacePoint at{};
   double total = 0;
@@ -184,14 +182,7 @@ duckdb::string_t Median::Compute(std::optional<double> tolerance,
                     ERR_MSG("ST_GeometricMedian did not converge within ",
                             enough, " after ", iterations, " iterations"));
   }
-  const auto* first = duckdb::const_data_ptr_cast(&at);
-  writer.Begin({duckdb::GeometryType::POINT, axes}, 1);
-  writer.Part(
-    {{first, first + sizeof(double), first + 2 * sizeof(double), nullptr},
-     sizeof(SpacePoint),
-     1});
-  writer.End();
-  return writer.Finish();
+  return {.at = {at.x, at.y, at.z}, .axes = axes, .empty = false};
 }
 
 }  // namespace irs::geo

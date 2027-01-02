@@ -109,7 +109,7 @@ skipif postgres
 statement error
 SELECT ST_VoronoiPolygons('MULTIPOINT(0 0, 2 0)'::geometry, -1);
 ----
-db error: ERROR: ST_VoronoiPolygons takes no negative tolerance
+db error: ERROR: Tolerance cannot be less than zero
 
 
 

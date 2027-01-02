@@ -26,6 +26,8 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -35,14 +37,12 @@
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/row_writer.hpp"
 #include "iresearch/utils/geo/shape_filter.hpp"
-#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/simplify.hpp"
-#include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/edit.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 #include "server/function/types/geometric.hpp"
 
 namespace duckdb {
@@ -57,8 +57,8 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::kAxes;
 using irs::geo::Point;
+using irs::geo::RowWriter;
 using irs::geo::ShapeFilter;
-using irs::geo::ShapeWriter;
 using irs::geo::Vertices;
 using enum GeometryType;
 
@@ -121,28 +121,26 @@ void Smooth(DataChunk& args, ExpressionState&, Vector& result) {
   constexpr int32_t kMostRounds = 5;
   Columns line;
   Columns cut;
-  EditShapes<int32_t, bool>(
-    args, result, [&](ShapeWriter&, int32_t rounds, bool keeps_ends) {
-      if (rounds < 1 || rounds > kMostRounds) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("ST_ChaikinSmoothing takes from 1 to ",
-                                kMostRounds, " iterations, not ", rounds));
-      }
-      return Smoothed{
-        .line = line, .cut = cut, .rounds = rounds, .keeps_ends = keeps_ends};
-    });
+  EditShapes<int32_t, bool>(args, result, [&](int32_t rounds, bool keeps_ends) {
+    if (rounds < 1 || rounds > kMostRounds) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("ST_ChaikinSmoothing takes from 1 to ",
+                              kMostRounds, " iterations, not ", rounds));
+    }
+    return Smoothed{
+      .line = line, .cut = cut, .rounds = rounds, .keeps_ends = keeps_ends};
+  });
 }
 
 class AreaFilter {
  public:
-  explicit AreaFilter(Vector& result)
-    : _writer{StringVector::GetStringHeap(result)} {}
+  AreaFilter(std::span<const Vector> args, Vector& result)
+    : _writer{args, result} {}
 
   string_t Filter(const GeometryRow& row, double least, bool writes_areas) {
     const auto axes = row.Shape().vertex;
     if (IsPointLike(row.Shape().type)) {
-      row.Read(_writer);
-      return _writer.Finish();
+      return _writer.Same(row);
     }
     _filter.Read(row, EmptyMembers::Keep,
                  [&](GeometryType type, uint32_t part, const Vertices& vertices,
@@ -178,14 +176,14 @@ class AreaFilter {
     }
   }
 
-  ShapeWriter _writer;
+  RowWriter _writer;
   ShapeFilter _filter;
   Columns _line;
   EffectiveAreas _areas;
 };
 
 void SimplifyByArea(DataChunk& args, ExpressionState&, Vector& result) {
-  AreaFilter filter{result};
+  AreaFilter filter{ArgumentsOf(args), result};
   Evaluate<string_t, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double least) {
@@ -194,7 +192,7 @@ void SimplifyByArea(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void SetEffectiveArea(DataChunk& args, ExpressionState&, Vector& result) {
-  AreaFilter filter{result};
+  AreaFilter filter{ArgumentsOf(args), result};
   Evaluate<string_t, GeometryRow, double, int32_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double least, int32_t writes_areas) {
@@ -215,52 +213,38 @@ double KeepDigits(double value, int32_t digits) noexcept {
                                                                    << dropped);
 }
 
-struct Quantized : Editing {
-  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
-                              const irs::geo::Vertices& vertices) {
-    columns.Clear();
-    columns.Add(vertices);
-    for (size_t axis = 0; axis != kAxes; ++axis) {
-      auto* values = columns.Axis(axis);
-      for (idx_t at = 0; vertices.Has(axis) && at != vertices.size(); ++at) {
-        values[at] = KeepDigits(values[at], digits[axis]);
-      }
-    }
-    return columns.View();
+struct Quantized : VertexEditing {
+  irs::geo::VertexMap MapOf(VertexType axes) const noexcept {
+    return {.axes = axes, .changed = GeometryAxes::Of(axes)};
   }
 
-  Columns& columns;
+  void Change(const irs::geo::VertexColumns& from,
+              const irs::geo::AxisValues& to, GeometryType) const noexcept {
+    for (size_t axis = 0; axis != kAxes; ++axis) {
+      if (to[axis]) {
+        std::transform(
+          from.axes[axis], from.axes[axis] + from.size, to[axis],
+          [&](double value) { return KeepDigits(value, digits[axis]); });
+      }
+    }
+  }
+
   std::array<int32_t, kAxes> digits;
 };
 
+using MaybeDigits = std::optional<int32_t>;
+
 void Quantize(DataChunk& args, ExpressionState&, Vector& result) {
-  Columns columns;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  const irs::geo::Argument<GeometryRow> rows{args.data[0]};
-  const auto first = args.data[1].Values<int32_t>();
-  const std::array others{args.data[2].Values<int32_t>(),
-                          args.data[3].Values<int32_t>(),
-                          args.data[4].Values<int32_t>()};
-  const bool is_constant = irs::geo::AreConstant(ArgumentsOf(args));
-  result.SetVectorType(is_constant ? VectorType::CONSTANT_VECTOR
-                                   : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
-  for (idx_t row = 0; row != (is_constant ? 1 : args.size()); ++row) {
-    if (!rows.IsValid(row) || !first[row].IsValid()) {
-      out.SetNull(row);
-      continue;
-    }
-    Quantized edit{.columns = columns, .digits = {}};
-    edit.digits.fill(first[row].GetValue());
-    for (size_t at = 0; at != others.size(); ++at) {
-      if (const auto digits = others[at][row]; digits.IsValid()) {
-        edit.digits[at + 1] = digits.GetValue();
+  EditShapes<MaybeDigits, MaybeDigits, MaybeDigits, MaybeDigits>(
+    args, result,
+    [](MaybeDigits x, MaybeDigits y, MaybeDigits z,
+       MaybeDigits m) -> std::optional<Quantized> {
+      if (!x) {
+        return std::nullopt;
       }
-    }
-    rows[row].Read(EditSink{writer, edit});
-    out.Set(row, writer.Finish());
-  }
-  FlatVector::SetSize(result, args.size());
+      return Quantized{
+        .digits = {*x, y.value_or(*x), z.value_or(*x), m.value_or(*x)}};
+    });
 }
 
 VertexType WithoutM(VertexType axes) noexcept {
@@ -268,70 +252,56 @@ VertexType WithoutM(VertexType axes) noexcept {
 }
 
 void FilterByMeasure(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  RowWriter writer{ArgumentsOf(args), result};
   ShapeFilter filter;
-  const irs::geo::Argument<GeometryRow> rows{args.data[0]};
-  const auto lows = args.data[1].Values<double>();
-  const auto highs = args.data[2].Values<double>();
-  const auto keeps = args.data[3].Values<bool>();
-  const bool is_constant = irs::geo::AreConstant(ArgumentsOf(args));
-  result.SetVectorType(is_constant ? VectorType::CONSTANT_VECTOR
-                                   : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
-  for (idx_t row = 0; row != (is_constant ? 1 : args.size()); ++row) {
-    if (!rows.IsValid(row) || !lows[row].IsValid() || !keeps[row].IsValid()) {
-      out.SetNull(row);
-      continue;
-    }
-    const auto low = lows[row].GetValue();
-    const auto high = highs[row].IsValid() ? highs[row].GetValue() : kInfinity;
-    if (low > high) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_FilterByM: the lowest M ", low,
-                              " is above the highest one ", high));
-    }
-    const auto axes = rows[row].Shape().vertex;
-    if (!HasM(axes)) {
-      rows[row].Read(writer);
-      out.Set(row, writer.Finish());
-      continue;
-    }
-    filter.Read(rows[row], EmptyMembers::Drop,
-                [&](GeometryType type, uint32_t, const Vertices& vertices,
-                    Columns& kept) {
-                  const auto first = kept.size();
-                  for (idx_t at = 0; at != vertices.size(); ++at) {
-                    const auto m = vertices.At(3, at);
-                    if (m >= low && m <= high) {
-                      kept.Add(vertices, at);
+  Evaluate<string_t, GeometryRow, double, std::optional<double>, bool>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, double low, std::optional<double> most,
+        bool keeps_m) {
+      const auto high = most.value_or(kInfinity);
+      if (low > high) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_FilterByM: the lowest M ", low,
+                                " is above the highest one ", high));
+      }
+      const auto axes = row.Shape().vertex;
+      if (!HasM(axes)) {
+        return writer.Same(row);
+      }
+      filter.Read(row, EmptyMembers::Drop,
+                  [&](GeometryType type, uint32_t, const Vertices& vertices,
+                      Columns& kept) {
+                    const auto first = kept.size();
+                    for (idx_t at = 0; at != vertices.size(); ++at) {
+                      const auto m = vertices.At(3, at);
+                      if (m >= low && m <= high) {
+                        kept.Add(vertices, at);
+                      }
                     }
-                  }
-                  const auto size = kept.size() - first;
-                  if (type != POLYGON || size == 0) {
-                    return;
-                  }
-                  const auto start = Columns::At(kept.View(), first);
-                  const auto end = Columns::At(kept.View(), kept.size() - 1);
-                  if (start[0] != end[0] || start[1] != end[1]) {
-                    kept.Add(start);
-                  }
-                });
-    filter.Write(writer, keeps[row].GetValue() ? axes : WithoutM(axes));
-    out.Set(row, writer.Finish());
-  }
-  FlatVector::SetSize(result, args.size());
+                    const auto size = kept.size() - first;
+                    if (type != POLYGON || size == 0) {
+                      return;
+                    }
+                    const auto start = Columns::At(kept.View(), first);
+                    const auto end = Columns::At(kept.View(), kept.size() - 1);
+                    if (start[0] != end[0] || start[1] != end[1]) {
+                      kept.Add(start);
+                    }
+                  });
+      filter.Write(writer, keeps_m ? axes : WithoutM(axes));
+      return writer.Finish();
+    });
 }
 
 void RemoveSmallParts(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  RowWriter writer{ArgumentsOf(args), result};
   ShapeFilter filter;
   Evaluate<string_t, GeometryRow, double, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double width, double height) {
       const auto type = row.Shape().type;
       if (IsPointLike(type) || type == GEOMETRYCOLLECTION) {
-        row.Read(writer);
-        return writer.Finish();
+        return writer.Same(row);
       }
       filter.Read(
         row, EmptyMembers::Drop,
@@ -422,7 +392,7 @@ void KeepVisible(const Vertices& vertices, const View& view, bool is_ring,
 }
 
 void RemoveInvisible(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  RowWriter writer{ArgumentsOf(args), result};
   ShapeFilter filter;
   std::vector<idx_t> visible;
   Evaluate<string_t, GeometryRow, Box2d, bool>(
@@ -430,8 +400,7 @@ void RemoveInvisible(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row, const Box2d& bounds, bool on_plane) {
       const auto type = row.Shape().type;
       if (IsPointLike(type) || type == GEOMETRYCOLLECTION) {
-        row.Read(writer);
-        return writer.Finish();
+        return writer.Same(row);
       }
       const View view{bounds, on_plane};
       filter.Read(row, EmptyMembers::Drop,
@@ -447,15 +416,6 @@ void RemoveInvisible(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-using ReducerParameters = std::vector<GeoParameter>;
-
-ScalarFunction MakeReducer(ReducerParameters parameters,
-                           scalar_function_t execute) {
-  parameters.insert(parameters.begin(), {"geom", LogicalType::GEOMETRY()});
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), execute,
-                         GeoTypes::PropagateCRS);
-}
-
 GeoParameter Digits(std::string_view name) {
   return {name, LogicalType::INTEGER, Value{LogicalType::INTEGER}};
 }
@@ -463,53 +423,51 @@ GeoParameter Digits(std::string_view name) {
 }  // namespace
 
 ScalarFunction StChaikinsmoothingFun::GetFunction() {
-  return MakeReducer(
-    {{"niterations", LogicalType::INTEGER, Value::INTEGER(1)},
-     {"preserve_end_points", LogicalType::BOOLEAN, Value::BOOLEAN(false)}},
-    Smooth);
+  return MakeGeoFunction(
+    kAllAxes,
+    {Geom(), Integer("niterations", 1), Flag("preserve_end_points", false)},
+    LogicalType::GEOMETRY(), Smooth);
 }
 
 ScalarFunction StSimplifyvwFun::GetFunction() {
-  return MakeReducer({{"tolerance", LogicalType::DOUBLE}}, SimplifyByArea);
+  return MakeGeoFunction(kAllAxes, {Geom(), Number("tolerance")},
+                         LogicalType::GEOMETRY(), SimplifyByArea);
 }
 
 ScalarFunction StSeteffectiveareaFun::GetFunction() {
-  return MakeReducer({{"threshold", LogicalType::DOUBLE, Value::DOUBLE(-1)},
-                      {"set_area", LogicalType::INTEGER, Value::INTEGER(1)}},
-                     SetEffectiveArea);
+  return MakeGeoFunction(
+    kAllAxes, {Geom(), Number("threshold", -1), Integer("set_area", 1)},
+    LogicalType::GEOMETRY(), SetEffectiveArea);
 }
 
 ScalarFunction StQuantizecoordinatesFun::GetFunction() {
-  auto function = MakeReducer({{"prec_x", LogicalType::INTEGER},
-                               Digits("prec_y"),
-                               Digits("prec_z"),
-                               Digits("prec_m")},
-                              Quantize);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+  return MakeGeoFunction(kAllAxes,
+                         {Geom(), Integer("prec_x"), Digits("prec_y"),
+                          Digits("prec_z"), Digits("prec_m")},
+                         LogicalType::GEOMETRY(), Quantize,
+                         {.takes_null = true});
 }
 
 ScalarFunction StFilterbymFun::GetFunction() {
-  auto function =
-    MakeReducer({{"min", LogicalType::DOUBLE},
-                 {"max", LogicalType::DOUBLE, Value{LogicalType::DOUBLE}},
-                 {"returnm", LogicalType::BOOLEAN, Value::BOOLEAN(false)}},
-                FilterByMeasure);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+  return MakeGeoFunction(
+    kAllAxes,
+    {Geom(), Number("min"),
+     GeoParameter{"max", LogicalType::DOUBLE, Value{LogicalType::DOUBLE}},
+     Flag("returnm", false)},
+    LogicalType::GEOMETRY(), FilterByMeasure, {.takes_null = true});
 }
 
 ScalarFunction StRemovesmallpartsFun::GetFunction() {
-  return MakeReducer(
-    {{"minsizex", LogicalType::DOUBLE}, {"minsizey", LogicalType::DOUBLE}},
-    RemoveSmallParts);
+  return MakeGeoFunction(kAllAxes,
+                         {Geom(), Number("minsizex"), Number("minsizey")},
+                         LogicalType::GEOMETRY(), RemoveSmallParts);
 }
 
 ScalarFunction StRemoveirrelevantpointsforviewFun::GetFunction() {
-  return MakeReducer(
-    {{"bounds", irs::pg::BOX2D()},
-     {"cartesian_hint", LogicalType::BOOLEAN, Value::BOOLEAN(false)}},
-    RemoveInvisible);
+  return MakeGeoFunction(
+    kAllAxes,
+    {Geom(), {"bounds", irs::pg::BOX2D()}, Flag("cartesian_hint", false)},
+    LogicalType::GEOMETRY(), RemoveInvisible);
 }
 
 }  // namespace duckdb

@@ -133,8 +133,9 @@ std::string AddColumn(Binder& binder, const QualifiedName& name,
   Alter(binder, name,
         AlterTableInfo::AddColumn{
           .column = {.name = Identifier{column},
-                     .type = GeoType::WithShape(GeometryOfSrid(srid),
-                                                ShapeOf(type, axes))}});
+                     .type = GeoType::WithShape(
+                       GeoType::WithSrid(LogicalType::GEOMETRY(), srid),
+                       ShapeOf(type, axes))}});
   return absl::StrCat(table, ".", column, " SRID:", srid, " TYPE:", type,
                       " DIMS:", axes, " ");
 }
@@ -163,7 +164,8 @@ std::string UpdateSrid(Binder& binder, const QualifiedName& name,
   Alter(binder, name,
         AlterTableInfo::SetColumnType{
           .column = {Identifier{column}},
-          .type = GeoType::WithShape(GeometryOfSrid(srid), shape),
+          .type = GeoType::WithShape(
+            GeoType::WithSrid(LogicalType::GEOMETRY(), srid), shape),
           .expression = std::make_shared<FunctionExpression>(
             QualifiedName{Identifier{"st_setsrid"}}, std::move(call))});
   return absl::StrCat(written, ".", column, " SRID changed to ", srid);
@@ -220,43 +222,33 @@ template<Change CHANGE, size_t NAMES>
 ScalarFunction OfTable(std::span<const GeoParameter> rest) {
   std::vector<GeoParameter> parameters;
   for (const auto* name : std::span{kTableNames}.template last<NAMES>()) {
-    parameters.push_back({name, LogicalType::VARCHAR});
+    parameters.push_back(Text(name));
   }
   parameters.append_range(rest);
-  auto function = MakeGeoFunction(parameters, LogicalType::VARCHAR,
-                                  Execute<CHANGE, NAMES>, BindChange);
+  auto function =
+    MakeGeoFunction(kNoAxes, std::move(parameters), LogicalType::VARCHAR,
+                    Execute<CHANGE, NAMES>, {.bind = BindChange});
   function.SetVolatile();
   function.SetRequiresOrderedExecution(true);
   return function;
 }
 
 template<Change CHANGE>
-ScalarFunctionSet OfTables(std::span<const GeoParameter> rest) {
-  ScalarFunctionSet functions;
-  functions.AddFunction(OfTable<CHANGE, 1>(rest));
-  functions.AddFunction(OfTable<CHANGE, 2>(rest));
-  functions.AddFunction(OfTable<CHANGE, 3>(rest));
-  return functions;
+ScalarFunctionSet OfTables(const std::vector<GeoParameter>& rest) {
+  return Overloads({OfTable<CHANGE, 1>(rest), OfTable<CHANGE, 2>(rest),
+                    OfTable<CHANGE, 3>(rest)});
 }
 
 }  // namespace
 
 ScalarFunctionSet AddGeometryColumnFun::GetFunctions() {
-  const std::array<GeoParameter, 5> column = {{
-    {"column_name", LogicalType::VARCHAR},
-    {"srid", LogicalType::INTEGER},
-    {"type", LogicalType::VARCHAR},
-    {"dimension", LogicalType::INTEGER},
-    {"use_typmod", LogicalType::BOOLEAN, Value::BOOLEAN(true)},
-  }};
-  return OfTables<AddColumn>(column);
+  return OfTables<AddColumn>({Text("column_name"), Integer("srid"),
+                              Text("type"), Integer("dimension"),
+                              Flag("use_typmod", true)});
 }
 
 ScalarFunctionSet DropGeometryColumnFun::GetFunctions() {
-  const std::array<GeoParameter, 1> column = {{
-    {"column_name", LogicalType::VARCHAR},
-  }};
-  return OfTables<DropColumn>(column);
+  return OfTables<DropColumn>({Text("column_name")});
 }
 
 ScalarFunctionSet DropGeometryTableFun::GetFunctions() {
@@ -264,11 +256,7 @@ ScalarFunctionSet DropGeometryTableFun::GetFunctions() {
 }
 
 ScalarFunctionSet UpdateGeometrySridFun::GetFunctions() {
-  const std::array<GeoParameter, 2> column = {{
-    {"column_name", LogicalType::VARCHAR},
-    {"srid", LogicalType::INTEGER},
-  }};
-  return OfTables<UpdateSrid>(column);
+  return OfTables<UpdateSrid>({Text("column_name"), Integer("srid")});
 }
 
 }  // namespace duckdb

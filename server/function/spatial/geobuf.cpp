@@ -18,10 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,13 +31,16 @@
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/formats/protobuf.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/spatial/features.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/owned_state.hpp"
 
 namespace duckdb {
 namespace {
@@ -122,9 +126,7 @@ struct Features {
   bool all_have_height = true;
 };
 
-struct FeaturesState {
-  Features* features;
-};
+using State = OwnedState<Features>;
 
 struct GeobufData final : FunctionData {
   std::unique_ptr<FunctionData> Copy() const final {
@@ -144,21 +146,6 @@ std::unique_ptr<FunctionData> BindGeobuf(BindAggregateFunctionInput& input) {
     input.GetArguments().size() > 1 ? input.GetConstant(1) : Value{};
   data->columns = BindFeatures(input, "ST_AsGeobuf", name);
   return data;
-}
-
-idx_t StateSize(AggregateStateInput&) { return sizeof(FeaturesState); }
-
-void StartStates(AggregateStateInput&, data_ptr_t* states, idx_t count) {
-  for (idx_t at = 0; at != count; ++at) {
-    new (states[at]) FeaturesState{.features = nullptr};
-  }
-}
-
-void DestroyStates(Vector& states_vector, AggregateInputData&, idx_t count) {
-  const auto states = states_vector.Values<FeaturesState*>();
-  for (idx_t at = 0; at != count; ++at) {
-    delete std::exchange(states[at].GetValue()->features, nullptr);
-  }
 }
 
 class PropertiesWriter {
@@ -222,20 +209,16 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
   const auto& columns = downCast<GeobufData>(*input.bind_data).columns;
   const auto keys = KeysOf(columns);
   const FeatureRows rows{inputs[0], columns};
-  const auto states = states_vector.Values<FeaturesState*>();
+  const auto states = states_vector.Values<State*>();
   StringHeap heap;
   irs::geo::ShapeWriter shape{heap};
   PropertiesWriter properties;
   for (idx_t row = 0; row != count; ++row) {
-    auto& state = *states[row].GetValue();
-    if (!state.features) {
-      state.features = new Features;
-    }
+    auto& features = states[row].GetValue()->Get();
     const auto at = rows.Find(row);
     if (!at) {
       continue;
     }
-    auto& features = *state.features;
     const auto geometry = rows.Geometry(*at);
     geometry.Read(shape);
     features.all_have_height &= HasZ(geometry.Shape().vertex);
@@ -245,43 +228,12 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
   }
 }
 
-void CombineStates(Vector& from_vector, Vector& to_vector,
-                   AggregateInputData& input, idx_t count) {
-  const auto from = from_vector.Values<FeaturesState*>();
-  const auto to = to_vector.Values<FeaturesState*>();
-  const bool may_take =
-    input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE;
-  for (idx_t at = 0; at != count; ++at) {
-    auto& source = *from[at].GetValue();
-    auto& target = *to[at].GetValue();
-    if (!source.features) {
-      continue;
-    }
-    if (!target.features && may_take) {
-      target.features = std::exchange(source.features, nullptr);
-      continue;
-    }
-    if (!target.features) {
-      target.features = new Features;
-    }
-    target.features->Append(*source.features);
-  }
-}
-
-struct BlobShape {
-  template<typename Sink>
-  void Read(Sink& sink) const {
-    irs::geo::BlobStream{blob, sink}.Read();
-  }
-
-  string_t blob;
-};
-
 struct PrecisionSink {
   static constexpr int kMost = 6;
+  static constexpr double kFarthest = 0x1p62 / 1e6;
 
   void Begin(GeometryShape shape, uint32_t) noexcept {
-    points = shape.type == POINT || shape.type == MULTIPOINT;
+    points = IsPointLike(shape.type);
   }
 
   void Part(const Vertices& vertices) {
@@ -291,7 +243,7 @@ struct PrecisionSink {
       }
       for (size_t axis = 0; axis != axes; ++axis) {
         const auto value = vertices.At(axis, at);
-        if (!std::isfinite(value)) {
+        if (!(std::abs(value) < kFarthest)) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG("ST_AsGeobuf can't write the coordinate ", value));
@@ -318,7 +270,7 @@ class GeobufWriter {
   GeobufWriter(size_t axes, double scale) noexcept
     : _scale{scale}, _axes{axes} {}
 
-  void Write(Message& feature, const BlobShape& shape) {
+  void Write(Message& feature, const irs::geo::GeometryRow& shape) {
     _tree.Read(shape);
     Message geometry{feature, Tag(FeatureField::Geometry)};
     Shape(geometry, _tree.Root());
@@ -417,7 +369,7 @@ void WriteGeobuf(const Features& features, const FeatureColumns& columns,
                  std::string& bytes) {
   const auto shape = [&](size_t at) {
     const auto blob = features.shapes[at];
-    return BlobShape{{blob.data(), static_cast<uint32_t>(blob.size())}};
+    return irs::geo::GeometryRow{string_t{blob}};
   };
   const auto count = features.shapes.size();
   const size_t axes = count != 0 && features.all_have_height ? 3 : 2;
@@ -449,39 +401,27 @@ void WriteGeobuf(const Features& features, const FeatureColumns& columns,
   }
 }
 
-void FinishGeobuf(Vector& states_vector, AggregateFinalizeInputData& input,
+void FinishGeobuf(Vector& states, AggregateFinalizeInputData& input,
                   Vector& result, idx_t count, idx_t offset) {
   const auto& columns = downCast<GeobufData>(*input.bind_data).columns;
-  const auto states = states_vector.Values<FeaturesState*>();
-  auto* out = FlatVector::GetDataMutable<string_t>(result);
   std::string bytes;
-  for (idx_t at = 0; at != count; ++at) {
-    const auto* features = states[at].GetValue()->features;
-    if (!features) {
-      FlatVector::SetNull(result, offset + at, true);
-      continue;
-    }
-    bytes.clear();
-    WriteGeobuf(*features, columns, bytes);
-    out[offset + at] =
-      StringVector::AddStringOrBlob(result, bytes.data(), bytes.size());
-  }
+  State::Finish(
+    states, result, count, offset,
+    [&](const Features* features, StringHeap& heap) -> std::optional<string_t> {
+      if (!features) {
+        return std::nullopt;
+      }
+      bytes.clear();
+      WriteGeobuf(*features, columns, bytes);
+      return heap.AddBlob(bytes);
+    });
 }
 
 }  // namespace
 
 AggregateFunctionSet StAsgeobufFun::GetFunctions() {
-  AggregateFunction function{{},           LogicalType::BLOB, StateSize,
-                             StartStates,  AddFeatures,       CombineStates,
-                             FinishGeobuf, nullptr,           BindGeobuf};
-  function.SetStateDestructorCallback(DestroyStates);
-  function.SetFallible();
-  function.GetSignature().AddParameter("row", LogicalType::ANY);
-  AggregateFunctionSet set;
-  set.AddFunction(function);
-  function.GetSignature().AddParameter("geom_name", LogicalType::VARCHAR);
-  set.AddFunction(function);
-  return set;
+  return State::OfRows(AddFeatures, FinishGeobuf, BindGeobuf,
+                       {Text("geom_name")});
 }
 
 }  // namespace duckdb

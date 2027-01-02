@@ -20,16 +20,22 @@
 
 #include "iresearch/utils/geo/clusters.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
-#include <array>
+#include <cmath>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
@@ -38,20 +44,20 @@
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/list_aggregate.hpp"
 #include "server/function/spatial/types.hpp"
+#include "server/function/spatial/window.hpp"
 #include "server/function/window/partition.hpp"
 
 namespace duckdb {
 namespace {
 
+using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryRows;
 using irs::geo::ShapeWriter;
 
-double RequireDistance(double distance, std::string_view function) {
+double RequireDistance(double distance) {
   if (!(distance >= 0)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(function, " takes no negative distance, not ", distance));
+    irs::geo::ThrowNegativeDistance();
   }
   return distance;
 }
@@ -99,7 +105,7 @@ class NearPartition {
       }
     }
     if (_distance) {
-      RequireDistance(*_distance, kName);
+      RequireDistance(*_distance);
     }
   }
 
@@ -201,20 +207,15 @@ class CenterPartition {
   double _max_radius = 0;
 };
 
-class AxesSink {
- public:
-  AxesSink(ShapeWriter& writer, VertexType axes) noexcept
-    : _writer{writer}, _axes{axes} {}
-
+struct AxesSink {
   void Begin(GeometryShape shape, uint32_t parts) {
-    _writer.Begin({shape.type, _axes}, parts);
+    writer.Begin({shape.type, axes}, parts);
   }
-  void Part(const irs::geo::Vertices& vertices) { _writer.Part(vertices); }
+  void Part(const irs::geo::Vertices& vertices) { writer.Part(vertices); }
   void End() noexcept {}
 
- private:
-  ShapeWriter& _writer;
-  VertexType _axes;
+  ShapeWriter& writer;
+  VertexType axes;
 };
 
 class ClusterLister {
@@ -222,98 +223,95 @@ class ClusterLister {
   ClusterLister(ClientContext& context, const Vector& lists, Vector& result)
     : _context{context},
       _rows{ListVector::GetChild(lists)},
-      _lists{lists},
-      _result{result} {}
+      _result{result},
+      _shapes{ListVector::GetChildMutable(result)},
+      _writer{StringVector::GetStringHeap(_shapes)} {}
 
-  void List(idx_t row, const std::optional<double>& distance) {
-    _shapes.Clear();
+  std::optional<list_entry_t> List(const list_entry_t& list, double distance) {
+    _near.Clear();
     _members.clear();
-    const auto lists = _lists.Values<list_entry_t>();
-    const auto entry = lists[row];
-    if (entry.IsValid() && distance) {
-      const auto [offset, length] = entry.GetValue();
-      for (auto at = offset; at != offset + length; ++at) {
-        if (_rows.IsValid(at)) {
-          _shapes.Add({_rows, at});
-          _members.push_back(at);
-        }
+    for (auto at = list.offset; at != list.offset + list.length; ++at) {
+      if (_rows.IsValid(at)) {
+        _near.Add({_rows, at});
+        _members.push_back(at);
       }
     }
-    const auto listed = ListVector::GetListSize(_result);
-    auto& own = FlatVector::GetDataMutableUnsafe<list_entry_t>(_result)[row];
-    own = {listed, 0};
     if (_members.empty()) {
-      FlatVector::SetNull(_result, row, true);
-      return;
+      return std::nullopt;
     }
-    const auto parts = Write(_shapes.Cluster(_context, *distance, 1), listed);
-    own.length = parts;
-    ListVector::SetListSize(_result, listed + parts);
+    SortByCluster(_near.Cluster(_context, distance, 1));
+    const auto clusters = ListVector::Extend(_result, _ends.size());
+    auto* to =
+      FlatVector::GetDataMutableUnsafe<string_t>(_shapes) + clusters.offset;
+    const std::span sorted{_sorted};
+    size_t first = 0;
+    for (const auto end : _ends) {
+      *to++ = Collect(sorted.subspan(first, end - first));
+      first = end;
+    }
+    return clusters;
   }
 
  private:
-  idx_t Write(std::span<const int32_t> numbers, idx_t listed) {
-    std::vector<std::vector<idx_t>> clusters;
+  void SortByCluster(std::span<const int32_t> numbers) {
+    _ends.assign(*absl::c_max_element(numbers) + 1, 0);
+    for (const auto number : numbers) {
+      ++_ends[number];
+    }
+    size_t first = 0;
+    for (auto& end : _ends) {
+      first += std::exchange(end, first);
+    }
+    _sorted.resize(numbers.size());
     for (size_t at = 0; at != numbers.size(); ++at) {
-      const auto number = numbers[at];
-      if (static_cast<size_t>(number) == clusters.size()) {
-        clusters.emplace_back();
-      }
-      clusters[number].push_back(_members[at]);
+      _sorted[_ends[numbers[at]]++] = _members[at];
     }
-    ListVector::Reserve(_result, listed + clusters.size());
-    auto& shapes = ListVector::GetChildMutable(_result);
-    ShapeWriter writer{StringVector::GetStringHeap(shapes)};
-    auto* out = FlatVector::GetDataMutableUnsafe<string_t>(shapes) + listed;
-    for (const auto& cluster : clusters) {
-      bool has_z = false;
-      bool has_m = false;
-      for (const auto member : cluster) {
-        const auto axes = GeometryRow{_rows, member}.Shape().vertex;
-        has_z = has_z || HasZ(axes);
-        has_m = has_m || HasM(axes);
-      }
-      const auto axes = has_z && has_m ? VertexType::XYZM
-                        : has_z        ? VertexType::XYZ
-                        : has_m        ? VertexType::XYM
-                                       : VertexType::XY;
-      writer.Begin({GeometryType::GEOMETRYCOLLECTION, axes},
-                   static_cast<uint32_t>(cluster.size()));
-      for (const auto member : cluster) {
-        GeometryRow{_rows, member}.Read(AxesSink{writer, axes});
-      }
-      writer.End();
-      *out++ = writer.Finish();
+  }
+
+  string_t Collect(std::span<const idx_t> members) {
+    auto axes = std::to_underlying(VertexType::XY);
+    for (const auto member : members) {
+      axes |= std::to_underlying(GeometryRow{_rows, member}.Shape().vertex);
     }
-    return clusters.size();
+    const VertexType own{axes};
+    _writer.Begin({GeometryType::GEOMETRYCOLLECTION, own},
+                  static_cast<uint32_t>(members.size()));
+    for (const auto member : members) {
+      const GeometryRow row{_rows, member};
+      if (const auto blob = row.Blob(); blob && row.Shape().vertex == own) {
+        _writer.Append(*blob);
+      } else {
+        row.Read(AxesSink{_writer, own});
+      }
+    }
+    return _writer.Finish();
   }
 
   ClientContext& _context;
   GeometryRows _rows;
-  const Vector& _lists;
   Vector& _result;
-  irs::geo::NearShapes _shapes;
+  Vector& _shapes;
+  ShapeWriter _writer;
+  irs::geo::NearShapes _near;
   std::vector<idx_t> _members;
+  std::vector<size_t> _ends;
+  std::vector<idx_t> _sorted;
 };
 
 void ListIntersecting(DataChunk& args, ExpressionState& state, Vector& result) {
   ClusterLister lister{state.GetContext(), args.data[0], result};
-  for (idx_t row = 0; row != args.size(); ++row) {
-    lister.List(row, 0);
-  }
-  FlatVector::SetSize(result, args.size());
+  Evaluate<list_entry_t, list_entry_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const list_entry_t& list) { return lister.List(list, 0); });
 }
 
 void ListWithin(DataChunk& args, ExpressionState& state, Vector& result) {
   ClusterLister lister{state.GetContext(), args.data[0], result};
-  for (idx_t row = 0; row != args.size(); ++row) {
-    auto distance = ArgumentAt<double>(args, 1, row);
-    if (distance) {
-      RequireDistance(*distance, "ST_ClusterWithin");
-    }
-    lister.List(row, distance);
-  }
-  FlatVector::SetSize(result, args.size());
+  Evaluate<list_entry_t, list_entry_t, double>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const list_entry_t& list, double distance) {
+      return lister.List(list, RequireDistance(distance));
+    });
 }
 
 struct ClusterData final : FunctionData {
@@ -336,80 +334,67 @@ void AggregateClusters(const Vector& lists, idx_t count, Vector& result,
                        const FunctionData* data) {
   const auto& own = downCast<ClusterData>(*data);
   ClusterLister lister{own.context, lists, result};
-  for (idx_t row = 0; row != count; ++row) {
-    lister.List(row, own.distance);
-  }
-  FlatVector::SetSize(result, count);
+  Evaluate<list_entry_t, list_entry_t>(
+    {&lists, 1}, count, result,
+    [&](const list_entry_t& list) { return lister.List(list, own.distance); });
 }
 
-LogicalType ShapeList() { return LogicalType::LIST(LogicalType::GEOMETRY()); }
+std::unique_ptr<FunctionData> BindIntersecting(
+  BindAggregateFunctionInput& input) {
+  GeoTypes::PropagateCRS(input);
+  return std::make_unique<ClusterData>(input.GetClientContext(), 0);
+}
 
-template<typename Partition>
-WindowFunction OverShapes(const std::vector<GeoParameter>& others) {
-  auto function = PartitionWindow<Partition>::Function(LogicalType::INTEGER);
-  auto& signature = function.GetSignature();
-  signature.AddParameter("geom", LogicalType::GEOMETRY());
-  for (const auto& [name, type, value] : others) {
-    signature.AddParameter(name, type, value);
-  }
-  return function;
+std::unique_ptr<FunctionData> BindWithin(BindAggregateFunctionInput& input) {
+  GeoTypes::PropagateCRS(input);
+  return std::make_unique<ClusterData>(
+    input.GetClientContext(),
+    RequireDistance(input.GetNonNullConstant(1).GetValue<double>()));
 }
 
 }  // namespace
 
 WindowFunction StClusterdbscanFun::GetFunction() {
-  return OverShapes<NearPartition<Nearness::Density>>(
-    {{"eps", LogicalType::DOUBLE}, {"minpoints", LogicalType::INTEGER}});
+  return GeoWindow<NearPartition<Nearness::Density>>(
+    LogicalType::INTEGER, {Geom(), Number("eps"), Integer("minpoints")});
 }
 
 WindowFunction StClusterwithinwinFun::GetFunction() {
-  return OverShapes<NearPartition<Nearness::Distance>>(
-    {{"distance", LogicalType::DOUBLE}});
+  return GeoWindow<NearPartition<Nearness::Distance>>(
+    LogicalType::INTEGER, {Geom(), Number("distance")});
 }
 
 WindowFunction StClusterintersectingwinFun::GetFunction() {
-  return OverShapes<NearPartition<Nearness::Intersection>>({});
+  return GeoWindow<NearPartition<Nearness::Intersection>>(LogicalType::INTEGER,
+                                                          {Geom()});
 }
 
 WindowFunction StClusterkmeansFun::GetFunction() {
-  return OverShapes<CenterPartition>(
-    {{"k", LogicalType::INTEGER},
-     {"max_radius", LogicalType::DOUBLE, Value{LogicalType::DOUBLE}}});
+  return GeoWindow<CenterPartition>(
+    LogicalType::INTEGER, {Geom(), Integer("k"),
+                           GeoParameter{"max_radius", LogicalType::DOUBLE,
+                                        Value{LogicalType::DOUBLE}}});
 }
 
 ScalarFunction StClusterintersectingFun::GetFunction() {
-  return MakeGeoFunction(std::array{GeoParameter{"geoms", ShapeList()}},
-                         ShapeList(), ListIntersecting, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kAllAxes, {Geoms()}, Geoms().type, ListIntersecting);
 }
 
 AggregateFunction ClusterIntersectingAggregateFun::GetFunction() {
   return GeoListAggregate<AggregateClusters>(
-    [](BindAggregateFunctionInput& input) -> std::unique_ptr<FunctionData> {
-      GeoTypes::PropagateCRS(input);
-      return std::make_unique<ClusterData>(input.GetClientContext(), 0);
-    },
-    ShapeList());
+    kAllAxes, {.bind = BindIntersecting, .result = Geoms().type});
 }
 
 ScalarFunction StClusterwithinFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"geoms", ShapeList()},
-               GeoParameter{"distance", LogicalType::DOUBLE}},
-    ShapeList(), ListWithin, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kAllAxes, {Geoms(), Number("distance")}, Geoms().type,
+                         ListWithin);
 }
 
 AggregateFunction ClusterWithinAggregateFun::GetFunction() {
-  auto function = GeoListAggregate<AggregateClusters>(
-    [](BindAggregateFunctionInput& input) -> std::unique_ptr<FunctionData> {
-      GeoTypes::PropagateCRS(input);
-      return std::make_unique<ClusterData>(
-        input.GetClientContext(),
-        RequireDistance(input.GetNonNullConstant(1).GetValue<double>(),
-                        "ST_ClusterWithin"));
-    },
-    ShapeList());
-  function.GetSignature().AddParameter("distance", LogicalType::DOUBLE);
-  return function;
+  return GeoListAggregate<AggregateClusters>(kAllAxes,
+                                             {.bind = BindWithin,
+                                              .result = Geoms().type,
+                                              .others = {Number("distance")}});
 }
 
 }  // namespace duckdb

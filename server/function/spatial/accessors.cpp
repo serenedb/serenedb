@@ -21,17 +21,20 @@
 #include "iresearch/utils/geo/accessors.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/edit.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/statistics.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,6 +45,7 @@ using irs::geo::GeometryTree;
 using irs::geo::Member;
 using irs::geo::ShapeWriter;
 using irs::geo::Slice;
+using irs::geo::Vertex;
 using irs::geo::Vertices;
 using enum GeometryType;
 
@@ -51,63 +55,32 @@ void OfRow(DataChunk& args, Vector& result, Function&& function) {
                                 std::forward<Function>(function));
 }
 
-template<typename Function>
-void PartOfRow(DataChunk& args, Vector& result, Function&& function) {
-  GeometryTree tree;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row) -> std::optional<string_t> {
-      tree.Read(row);
-      return function(tree, writer) ? std::optional{writer.Finish()}
-                                    : std::nullopt;
-    });
-}
-
-template<typename Function>
-void NumberedPartOfRow(DataChunk& args, Vector& result, Function&& function) {
-  GeometryTree tree;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, int32_t>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, int32_t n) -> std::optional<string_t> {
-      tree.Read(row);
-      return function(tree, n, writer) ? std::optional{writer.Finish()}
-                                       : std::nullopt;
-    });
-}
-
-std::string_view NameOf(GeometryType type) {
-  constexpr std::array<std::string_view, 8> kNames{
-    "GEOMETRY",   "POINT",           "LINESTRING",   "POLYGON",
-    "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION"};
-  return kNames[static_cast<size_t>(type)];
-}
-
-std::string_view StandardNameOf(GeometryType type) {
-  constexpr std::array<std::string_view, 8> kNames{
-    "ST_Geometry",     "ST_Point",
-    "ST_LineString",   "ST_Polygon",
-    "ST_MultiPoint",   "ST_MultiLineString",
-    "ST_MultiPolygon", "ST_GeometryCollection"};
-  return kNames[static_cast<size_t>(type)];
+template<typename Result, typename Function>
+void OfShape(DataChunk& args, Vector& result, Function&& function) {
+  if (const auto only = irs::geo::GeometryRows{args.data[0]}.ShapeOfAll()) {
+    irs::geo::ResultColumn<Result> out{result, VectorType::CONSTANT_VECTOR, 1};
+    out.Set(0, function(*only));
+    out.Finish(args.size());
+    return;
+  }
+  OfRow<Result>(args, result, [&](const GeometryRow& row) -> Result {
+    return function(row.Shape());
+  });
 }
 
 void TypeName(DataChunk& args, ExpressionState&, Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
-  OfRow<string_t>(args, result, [&](const GeometryRow& row) {
-    const auto [type, vertex] = row.Shape();
-    if (vertex != VertexType::XYM) {
-      return heap.AddString(NameOf(type));
-    }
-    return heap.AddString(std::string{NameOf(type)} + "M");
+  OfShape<string_t>(args, result, [&](GeometryShape shape) {
+    const auto name = NameOf(shape.type);
+    return shape.vertex == VertexType::XYM
+             ? heap.AddString(absl::StrCat(name, "M"))
+             : string_t{name};
   });
 }
 
 void StandardTypeName(DataChunk& args, ExpressionState&, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  OfRow<string_t>(args, result, [&](const GeometryRow& row) {
-    return heap.AddString(StandardNameOf(row.Shape().type));
+  OfShape<string_t>(args, result, [](GeometryShape shape) {
+    return string_t{StandardNameOf(shape.type)};
   });
 }
 
@@ -135,6 +108,12 @@ struct DimensionSink {
 };
 
 void Dimension(DataChunk& args, ExpressionState&, Vector& result) {
+  if (irs::geo::GeometryRows{args.data[0]}.ShapeOfAll()) {
+    OfShape<int32_t>(args, result, [](GeometryShape shape) {
+      return DimensionOf(shape.type);
+    });
+    return;
+  }
   OfRow<int32_t>(args, result, [](const GeometryRow& row) {
     const auto type = row.Shape().type;
     if (type != GEOMETRYCOLLECTION) {
@@ -147,23 +126,22 @@ void Dimension(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void AxisCount(DataChunk& args, ExpressionState&, Vector& result) {
-  OfRow<int16_t>(args, result, [](const GeometryRow& row) {
-    return static_cast<int16_t>(GetDimensions(row.Shape().vertex));
+  OfShape<int16_t>(args, result, [](GeometryShape shape) {
+    return static_cast<int16_t>(GetDimensions(shape.vertex));
   });
 }
 
 template<size_t Axis>
 void HasAxis(DataChunk& args, ExpressionState&, Vector& result) {
-  OfRow<bool>(args, result, [](const GeometryRow& row) {
-    return irs::geo::HasAxis(row.Shape().vertex, Axis);
+  OfShape<bool>(args, result, [](GeometryShape shape) {
+    return irs::geo::HasAxis(shape.vertex, Axis);
   });
 }
 
 void AxisFlags(DataChunk& args, ExpressionState&, Vector& result) {
-  OfRow<int16_t>(args, result, [](const GeometryRow& row) {
-    const auto vertex = row.Shape().vertex;
-    return static_cast<int16_t>((HasZ(vertex) ? 2 : 0) +
-                                (HasM(vertex) ? 1 : 0));
+  OfShape<int16_t>(args, result, [](GeometryShape shape) {
+    return static_cast<int16_t>((HasZ(shape.vertex) ? 2 : 0) +
+                                (HasM(shape.vertex) ? 1 : 0));
   });
 }
 
@@ -253,9 +231,8 @@ void IsEmpty(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void IsCollectionRow(DataChunk& args, ExpressionState&, Vector& result) {
-  OfRow<bool>(args, result, [](const GeometryRow& row) {
-    return IsCollection(row.Shape().type);
-  });
+  OfShape<bool>(args, result,
+                [](GeometryShape shape) { return IsCollection(shape.type); });
 }
 
 struct ClosedSink {
@@ -298,14 +275,6 @@ void Ordinate(DataChunk& args, ExpressionState&, Vector& result) {
                               kNames[Axis]);
 }
 
-bool WritePoint(const Vertices& vertices, idx_t at, VertexType axes,
-                ShapeWriter& writer) {
-  writer.Begin({POINT, axes}, 1);
-  writer.Part(Slice(vertices, at, 1));
-  writer.End();
-  return true;
-}
-
 bool WriteLine(const Vertices& vertices, VertexType axes, ShapeWriter& writer) {
   writer.Begin({LINESTRING, axes}, 1);
   writer.Part(vertices);
@@ -313,47 +282,62 @@ bool WriteLine(const Vertices& vertices, VertexType axes, ShapeWriter& writer) {
   return true;
 }
 
-bool WriteStart(const GeometryTree& tree, ShapeWriter& writer) {
+std::optional<Vertex> StartOf(const GeometryTree& tree) {
   const auto nodes = tree.Nodes();
   const auto first = absl::c_find_if(nodes, [](const GeometryTree::Node& node) {
     return node.Type() < MULTIPOLYGON || node.parts == 0;
   });
   const auto runs = tree.RunsOf(*first);
-  const bool points = first->Type() == POINT || first->Type() == MULTIPOINT;
-  return !runs.empty() && runs[0].size() != 0 &&
-         !(points && runs[0].IsEmpty(0)) &&
-         WritePoint(runs[0], 0, first->shape.vertex, writer);
+  if (runs.empty() || runs[0].size() == 0 ||
+      (IsPointLike(first->Type()) && runs[0].IsEmpty(0))) {
+    return std::nullopt;
+  }
+  return Vertex::Of(runs[0], 0, first->shape.vertex);
 }
 
-bool WritePointN(const GeometryTree& tree, int64_t n, ShapeWriter& writer) {
+std::optional<Vertex> PointOf(const GeometryTree& tree, int64_t n) {
   const auto& root = tree.Root();
   if (root.Type() != LINESTRING) {
-    return false;
+    return std::nullopt;
   }
   const auto& line = tree.RunsOf(root)[0];
   const auto count = static_cast<int64_t>(line.size());
   const auto at = n < 0 ? count + n : n - 1;
-  return at >= 0 && at < count &&
-         WritePoint(line, static_cast<idx_t>(at), root.shape.vertex, writer);
+  return at >= 0 && at < count
+           ? std::optional{Vertex::Of(line, static_cast<idx_t>(at),
+                                      root.shape.vertex)}
+           : std::nullopt;
 }
 
 void StartPoint(DataChunk& args, ExpressionState&, Vector& result) {
-  PartOfRow(args, result, WriteStart);
+  GeometryTree tree;
+  OfRow<Vertex>(args, result, [&](const GeometryRow& row) {
+    tree.Read(row);
+    return StartOf(tree);
+  });
 }
 
 void EndPoint(DataChunk& args, ExpressionState&, Vector& result) {
-  PartOfRow(args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
-    return WritePointN(tree, -1, writer);
+  GeometryTree tree;
+  OfRow<Vertex>(args, result, [&](const GeometryRow& row) {
+    tree.Read(row);
+    return PointOf(tree, -1);
   });
 }
 
 void PointN(DataChunk& args, ExpressionState&, Vector& result) {
-  NumberedPartOfRow(args, result, WritePointN);
+  GeometryTree tree;
+  Evaluate<Vertex, GeometryRow, int32_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, int32_t n) {
+      tree.Read(row);
+      return PointOf(tree, n);
+    });
 }
 
 void GeometryN(DataChunk& args, ExpressionState&, Vector& result) {
-  NumberedPartOfRow(
-    args, result, [](const GeometryTree& tree, int32_t n, ShapeWriter& writer) {
+  WriteFromTrees<int32_t>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer, int32_t n) {
       const auto& root = tree.Root();
       if (tree.IsEmpty(root)) {
         return false;
@@ -369,20 +353,22 @@ void GeometryN(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void ExteriorRing(DataChunk& args, ExpressionState&, Vector& result) {
-  PartOfRow(args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
-    const auto& root = tree.Root();
-    if (root.Type() != POLYGON) {
-      return false;
-    }
-    const auto rings = tree.RunsOf(root);
-    return WriteLine(rings.empty() ? Vertices{{}, sizeof(double), 0} : rings[0],
-                     root.shape.vertex, writer);
-  });
+  WriteFromTrees<>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
+      const auto& root = tree.Root();
+      if (root.Type() != POLYGON) {
+        return false;
+      }
+      const auto rings = tree.RunsOf(root);
+      return WriteLine(
+        rings.empty() ? Vertices{{}, sizeof(double), 0} : rings[0],
+        root.shape.vertex, writer);
+    });
 }
 
 void InteriorRingN(DataChunk& args, ExpressionState&, Vector& result) {
-  NumberedPartOfRow(
-    args, result, [](const GeometryTree& tree, int32_t n, ShapeWriter& writer) {
+  WriteFromTrees<int32_t>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer, int32_t n) {
       const auto& root = tree.Root();
       if (root.Type() != POLYGON) {
         return false;
@@ -395,26 +381,26 @@ void InteriorRingN(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void Points(DataChunk& args, ExpressionState&, Vector& result) {
-  PartOfRow(args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
-    const auto for_each_point = [&](auto&& on_point) {
-      for (const auto& node : tree.Nodes()) {
-        const bool points = node.Type() == POINT || node.Type() == MULTIPOINT;
-        for (const auto& run : tree.RunsOf(node)) {
-          for (idx_t at = 0; at != run.size(); ++at) {
-            if (!points || !run.IsEmpty(at)) {
-              on_point(Slice(run, at, 1));
+  WriteFromTrees<>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
+      const auto for_each_point = [&](auto&& on_point) {
+        for (const auto& node : tree.Nodes()) {
+          const bool points = IsPointLike(node.Type());
+          for (const auto& run : tree.RunsOf(node)) {
+            for (idx_t at = 0; at != run.size(); ++at) {
+              if (!points || !run.IsEmpty(at)) {
+                on_point(Slice(run, at, 1));
+              }
             }
           }
         }
-      }
-    };
-    uint32_t count = 0;
-    for_each_point([&](const Vertices&) { ++count; });
-    writer.Begin({MULTIPOINT, tree.Root().shape.vertex}, count);
-    for_each_point([&](const Vertices& point) { writer.Part(point); });
-    writer.End();
-    return true;
-  });
+      };
+      uint32_t count = 0;
+      for_each_point([&](const Vertices&) { ++count; });
+      writer.Begin({MULTIPOINT, tree.Root().shape.vertex}, count);
+      for_each_point([&](const Vertices& point) { writer.Part(point); });
+      writer.End();
+    });
 }
 
 struct OrientationSink {
@@ -450,38 +436,38 @@ void AreRingsOriented(DataChunk& args, ExpressionState&, Vector& result) {
   });
 }
 
-ScalarFunction OfGeometry(const LogicalType& type, scalar_function_t execute) {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"geom", LogicalType::GEOMETRY()}}}, type,
-    execute, GeoTypes::PropagateCRS);
-}
-
-ScalarFunction NumberedOfGeometry(scalar_function_t execute) {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 2>{
-      {{"geom", LogicalType::GEOMETRY()}, {"n", LogicalType::INTEGER}}},
-    LogicalType::GEOMETRY(), execute, GeoTypes::PropagateCRS);
-}
-
-ScalarFunction OfStructure(const LogicalType& type, scalar_function_t execute) {
-  return ReadsOnly(GeometryAxes::None(),
-                   NeverFailing(OfGeometry(type, execute)));
+ScalarFunction OfStructure(const LogicalType& result, scalar_function_t execute,
+                           GeoParameter of = Geom()) {
+  return MakeGeoFunction(kNoAxes, {std::move(of)}, result, execute,
+                         {.never_fails = true});
 }
 
 ScalarFunctionSet OfStructures(const LogicalType& result,
                                scalar_function_t execute) {
-  return ForEachGeoType([&](const LogicalType& type) {
-    return ReadsOnly(GeometryAxes::None(),
-                     NeverFailing(MakeGeoFunction(
-                       std::array<GeoParameter, 1>{{{"geom", type}}}, result,
-                       execute, GeoTypes::PropagateCRS)));
+  return Overloads({
+    OfStructure(result, execute),
+    OfStructure(result, execute, Geog("geom")),
   });
+}
+
+ScalarFunction Part(scalar_function_t execute) {
+  return MakeGeoFunction(kAllAxes, {Geom()}, LogicalType::GEOMETRY(), execute);
+}
+
+ScalarFunction PartOfNumber(scalar_function_t execute) {
+  return MakeGeoFunction(kAllAxes, {Geom(), Integer("n")},
+                         LogicalType::GEOMETRY(), execute);
+}
+
+ScalarFunction OfRings(scalar_function_t execute) {
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::BOOLEAN, execute);
 }
 
 template<size_t Axis>
 ScalarFunction OfAxis() {
-  return ReadsOnly(GeometryAxes::Of(Axis),
-                   OfGeometry(LogicalType::DOUBLE, Ordinate<Axis>));
+  return MakeGeoFunction(GeometryAxes::Of(Axis), {Geom()}, LogicalType::DOUBLE,
+                         Ordinate<Axis>,
+                         {.statistics = OrdinateStatistics<Axis>});
 }
 
 }  // namespace
@@ -543,15 +529,16 @@ ScalarFunction StIscollectionFun::GetFunction() {
 }
 
 ScalarFunction StIsclosedFun::GetFunction() {
-  return NeverFailing(OfGeometry(LogicalType::BOOLEAN, IsClosed));
+  return MakeGeoFunction(kSpaceAxes, {Geom()}, LogicalType::BOOLEAN, IsClosed,
+                         {.never_fails = true});
 }
 
 ScalarFunction StIspolygoncwFun::GetFunction() {
-  return OfGeometry(LogicalType::BOOLEAN, AreRingsOriented<false>);
+  return OfRings(AreRingsOriented<false>);
 }
 
 ScalarFunction StIspolygonccwFun::GetFunction() {
-  return OfGeometry(LogicalType::BOOLEAN, AreRingsOriented<true>);
+  return OfRings(AreRingsOriented<true>);
 }
 
 ScalarFunction StXFun::GetFunction() { return OfAxis<0>(); }
@@ -562,30 +549,20 @@ ScalarFunction StZFun::GetFunction() { return OfAxis<2>(); }
 
 ScalarFunction StMFun::GetFunction() { return OfAxis<3>(); }
 
-ScalarFunction StStartpointFun::GetFunction() {
-  return OfGeometry(LogicalType::GEOMETRY(), StartPoint);
-}
+ScalarFunction StStartpointFun::GetFunction() { return Part(StartPoint); }
 
-ScalarFunction StEndpointFun::GetFunction() {
-  return OfGeometry(LogicalType::GEOMETRY(), EndPoint);
-}
+ScalarFunction StEndpointFun::GetFunction() { return Part(EndPoint); }
 
-ScalarFunction StPointnFun::GetFunction() { return NumberedOfGeometry(PointN); }
+ScalarFunction StPointnFun::GetFunction() { return PartOfNumber(PointN); }
 
-ScalarFunction StGeometrynFun::GetFunction() {
-  return NumberedOfGeometry(GeometryN);
-}
+ScalarFunction StGeometrynFun::GetFunction() { return PartOfNumber(GeometryN); }
 
-ScalarFunction StExteriorringFun::GetFunction() {
-  return OfGeometry(LogicalType::GEOMETRY(), ExteriorRing);
-}
+ScalarFunction StExteriorringFun::GetFunction() { return Part(ExteriorRing); }
 
 ScalarFunction StInteriorringnFun::GetFunction() {
-  return NumberedOfGeometry(InteriorRingN);
+  return PartOfNumber(InteriorRingN);
 }
 
-ScalarFunction StPointsFun::GetFunction() {
-  return OfGeometry(LogicalType::GEOMETRY(), Points);
-}
+ScalarFunction StPointsFun::GetFunction() { return Part(Points); }
 
 }  // namespace duckdb

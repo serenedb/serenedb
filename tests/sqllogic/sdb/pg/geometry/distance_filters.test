@@ -131,13 +131,8 @@ query
 EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 0
 ----
 QUERY PLAN
-╭─ IRESEARCH_SCAN ──────────────────────────────╮
-│ Table: a                                      │
-│ Projections: id                               │
-│ Column Filter:                                │
-│ st_distance(geom, 'POINT(0 0)'::GEOMETRY) < 0 │
-│ ~20 rows                                      │
-╰───────────────────────────────────────────────╯
+╭─ EMPTY_RESULT ─╮
+╰────────────────╯
 
 
 query
@@ -157,20 +152,20 @@ query
 EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 5 OR id = 7
 ----
 QUERY PLAN
-╭─ PROJECTION ────────────────────────────────────────────────╮
-│ Projections: #1                                             │
-│ ~20 rows                                                    │
-╰──────────────────────────────┬──────────────────────────────╯
-╭─ FILTER ─────────────────────┴──────────────────────────────╮
-│ Expression:                                                 │
-│ (id = 7) OR (st_distance(geom, 'POINT(0 0)'::GEOMETRY) < 5) │
-│ ~20 rows                                                    │
-╰──────────────────────────────┬──────────────────────────────╯
-╭─ IRESEARCH_SCAN ─────────────┴──────────────────────────────╮
-│ Table: a                                                    │
-│ Projections: geom (x, y), id                                │
-│ ~103 rows                                                   │
-╰─────────────────────────────────────────────────────────────╯
+╭─ PROJECTION ────────────────────────────────────────────────────────────╮
+│ Projections: #1                                                         │
+│ ~20 rows                                                                │
+╰────────────────────────────────────┬────────────────────────────────────╯
+╭─ FILTER ───────────────────────────┴────────────────────────────────────╮
+│ Expression:                                                             │
+│ (id = 7) OR st_dwithin(geom, 'POINT(0 0)'::GEOMETRY, 4.999999999999999) │
+│ ~20 rows                                                                │
+╰────────────────────────────────────┬────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────┴────────────────────────────────────╮
+│ Table: a                                                                │
+│ Projections: geom (x, y), id                                            │
+│ ~103 rows                                                               │
+╰─────────────────────────────────────────────────────────────────────────╯
 
 
 # The same rows as the comparison finds in a FILTER, at the distance itself, just
@@ -232,12 +227,12 @@ QUERY PLAN
 │ st_dwithin(geom, geom, 0.5999999999999999) │
 │ ~103 rows                                  │
 ╰──────────────────────┬─────────────────────╯
-                       ├──────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─────┴─────────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Table: a                                   │  │ Table: b          │
-│ Projections: geom                          │  │ Projections: geom │
-│ ~103 rows                                  │  │ ~13 rows          │
-╰────────────────────────────────────────────╯  ╰───────────────────╯
+                       ├──────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─────┴─────────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: a                                   │  │ Table: b                 │
+│ Projections: geom (x, y)                   │  │ Projections: geom (x, y) │
+│ ~103 rows                                  │  │ ~13 rows                 │
+╰────────────────────────────────────────────╯  ╰──────────────────────────╯
 
 
 query
@@ -277,7 +272,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 1e16
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=20) Table: a; Projections: id; Column Filter: (st_distance(geom, 'POINT(0 0)'::GEOMETRY) < 1e+16)
+IRESEARCH_SCAN (est=20) Table: a; Projections: id; Column Filter: constant_or_null(true, st_distance(geom, 'POINT(0 0)'::GEOMETRY), 1e+16)
 
 
 query

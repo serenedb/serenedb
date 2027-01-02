@@ -20,20 +20,14 @@
 
 #include "server/function/spatial/binding.hpp"
 
-#include <absl/strings/str_cat.h>
-
-#include <algorithm>
-#include <cmath>
 #include <utility>
 
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/types/statistics/base.hpp"
-#include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/spatial/statistics.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -78,27 +72,99 @@ ScalarFunctionSet AsOperator(ScalarFunctionSet functions) {
   return functions;
 }
 
-ScalarFunction MakeGeoFunction(std::span<const GeoParameter> parameters,
-                               LogicalType result, scalar_function_t execute,
-                               bind_scalar_function_t bind) {
-  ScalarFunction function({}, std::move(result), execute, bind);
-  for (const auto& [name, type, value] : parameters) {
-    function.GetSignature().AddParameter(name, type, value);
+ScalarFunctionSet Overloads(std::vector<ScalarFunction> functions) {
+  ScalarFunctionSet set;
+  for (auto& function : functions) {
+    set.AddFunction(std::move(function));
   }
-  function.SetFallible();
+  return set;
+}
+
+void AddParameters(FunctionSignature& signature,
+                   std::vector<GeoParameter> parameters) {
+  for (auto& [name, type, value] : parameters) {
+    signature.AddParameter(name, std::move(type), std::move(value));
+  }
+}
+
+ScalarFunction MakeGeoFunction(GeometryAxes reads,
+                               std::vector<GeoParameter> parameters,
+                               LogicalType result, scalar_function_t execute,
+                               const GeoTraits& traits) {
+  ScalarFunction function({}, std::move(result), execute, traits.bind);
+  AddParameters(function.GetSignature(), std::move(parameters));
+  function.SetReadAxes(reads);
+  function.SetErrorMode(traits.never_fails
+                          ? FunctionErrors::CANNOT_ERROR
+                          : FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  if (traits.takes_null) {
+    function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  }
+  if (traits.state) {
+    function.SetInitStateCallback(traits.state);
+  }
+  if (traits.statistics) {
+    function.SetStatisticsCallback(traits.statistics);
+  }
+  if (const auto* const pairs = traits.pairs) {
+    function.SetPairRule(pairs);
+    if (pairs->answer == irs::geo::PairRule::Answer::Distance) {
+      function.SetStatisticsCallback(DistanceStatistics);
+    } else {
+      function.SetFilterPruneCallback(PruneByPairs);
+    }
+  }
   return function;
 }
 
-ScalarFunction NeverFailing(ScalarFunction function) {
-  function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-  return function;
+GeoParameter Text(std::string_view name,
+                  std::optional<std::string_view> value) {
+  return {name, LogicalType::VARCHAR,
+          value.transform(
+            [](std::string_view text) { return Value{std::string{text}}; })};
 }
 
 GeoParameter OriginParameter() {
   StringHeap heap;
   irs::geo::ShapeWriter writer{heap};
   return {"origin", LogicalType::GEOMETRY(),
-          Value::GEO(writer.Point({0, 0}).AsView(), LogicalType::GEOMETRY())};
+          Value::GEO(writer.Point(irs::geo::Point{0, 0}).AsView(),
+                     LogicalType::GEOMETRY())};
+}
+
+void RequireType(const irs::geo::GeometryRow& row, GeometryType type,
+                 std::string_view function) {
+  if (const auto own = row.Shape().type; own != type) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes a ", CamelNameOf(type),
+                            ", not a ", CamelNameOf(own)));
+  }
+}
+
+void RequireLines(const irs::geo::GeometryRow& row, std::string_view function) {
+  using enum GeometryType;
+  if (const auto own = row.Shape().type;
+      own != LINESTRING && own != MULTILINESTRING) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, " takes a ", CamelNameOf(LINESTRING), " or ",
+              CamelNameOf(MULTILINESTRING), ", not a ", CamelNameOf(own)));
+  }
+}
+
+irs::geo::Vertex RequirePoint(const irs::geo::GeometryRow& row,
+                              std::string_view function) {
+  RequireType(row, GeometryType::POINT, function);
+  return PointOf(row);
+}
+
+double RequireFraction(double fraction, std::string_view function) {
+  if (!(fraction >= 0 && fraction <= 1)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, " takes a fraction from 0 to 1, not ", fraction));
+  }
+  return fraction;
 }
 
 irs::geo::Spheroid SpheroidOf(const LogicalType& type) {
@@ -107,8 +173,6 @@ irs::geo::Spheroid SpheroidOf(const LogicalType& type) {
     (crs ? *crs : CoordinateReferenceSystem::Wgs84()).GetEllipsoid();
   return {radius, inverse == 0 ? 0 : 1 / inverse};
 }
-
-namespace {
 
 Value ConstantArgument(BindScalarFunctionInput& input, idx_t argument) {
   const auto& expression = *input.GetArguments()[argument];
@@ -123,13 +187,6 @@ Value ConstantArgument(BindScalarFunctionInput& input, idx_t argument) {
            : Value{};
 }
 
-LogicalType WithSrid(const LogicalType& type, int64_t srid) {
-  return srid <= 0 ? LogicalType{type.id()}
-                   : GeoType::WithCRS(type.id(), absl::StrCat("EPSG:", srid));
-}
-
-}  // namespace
-
 std::optional<int32_t> ConstantInteger(BindScalarFunctionInput& input,
                                        idx_t argument) {
   const auto value = ConstantArgument(input, argument);
@@ -137,13 +194,9 @@ std::optional<int32_t> ConstantInteger(BindScalarFunctionInput& input,
                         : std::optional{value.GetValue<int32_t>()};
 }
 
-LogicalType GeometryOfSrid(int32_t srid) {
-  return WithSrid(LogicalType::GEOMETRY(), srid);
-}
-
 std::unique_ptr<FunctionData> BindSrid(BindScalarFunctionInput& input) {
   auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
+  const auto& arguments = input.GetArguments();
   const auto srid = ConstantInteger(input, arguments.size() - 1);
   if (!srid) {
     THROW_SQL_ERROR(
@@ -154,7 +207,7 @@ std::unique_ptr<FunctionData> BindSrid(BindScalarFunctionInput& input) {
   if (GeoType::IsGeo(arguments[0]->GetReturnType())) {
     function.GetArguments()[0] = arguments[0]->GetReturnType();
   }
-  function.SetReturnType(WithSrid(function.GetReturnType(), *srid));
+  function.SetReturnType(GeoType::WithSrid(function.GetReturnType(), *srid));
   return nullptr;
 }
 
@@ -165,7 +218,8 @@ std::unique_ptr<FunctionData> BindSridOfInput(
   if (!value.IsNull()) {
     if (const auto srid = srid_of(StringValue::Get(value))) {
       auto& function = input.GetBoundFunction();
-      function.SetReturnType(WithSrid(function.GetReturnType(), *srid));
+      function.SetReturnType(
+        GeoType::WithSrid(function.GetReturnType(), *srid));
     }
   }
   return nullptr;
@@ -192,155 +246,6 @@ const irs::geo::Globe& GlobeData::Get(const ExpressionState& state) {
   return downCast<GlobeData>(
            *downCast<BoundFunctionExpression>(state.expr).BindInfo())
     .globe;
-}
-
-namespace {
-
-struct BoxOperands {
-  const BaseStatistics& column;
-  GeometryExtent constant;
-  bool column_is_first;
-};
-
-std::optional<BoxOperands> OperandsOf(
-  const FunctionStatisticsPruneInput& input) {
-  const auto& children = input.function.GetChildren();
-  const bool first_is_constant =
-    children[0]->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  const bool second_is_constant =
-    children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  if (first_is_constant == second_is_constant) {
-    return std::nullopt;
-  }
-  const auto* column = input.ChildStats(first_is_constant ? 1 : 0);
-  const auto* constant = input.ChildStats(first_is_constant ? 0 : 1);
-  const auto has_box = [](const BaseStatistics* stats) {
-    return stats && stats->GetStatsType() == StatisticsType::GEOMETRY_STATS;
-  };
-  if (!has_box(column) || !has_box(constant)) {
-    return std::nullopt;
-  }
-  return BoxOperands{.column = *column,
-                     .constant = GeometryStats::GetExtent(*constant),
-                     .column_is_first = second_is_constant};
-}
-
-GeometryExtent Grown(GeometryExtent extent, double distance,
-                     GeometryModel model) {
-  if (model == GeometryModel::PLANE) {
-    extent.x_min -= distance;
-    extent.x_max += distance;
-    extent.y_min -= distance;
-    extent.y_max += distance;
-    return extent;
-  }
-  using irs::geo::kPole;
-  using irs::geo::kRadian;
-  constexpr double kShortestRadius = 6.3e6;
-  const auto turn = distance / kShortestRadius;
-  const auto degrees = turn / kRadian;
-  const auto highest = std::max(std::abs(extent.y_min), std::abs(extent.y_max));
-  const auto sideways = std::sin(turn) / std::cos(highest * kRadian);
-  if (highest + degrees >= kPole || !(sideways < 1)) {
-    extent.SetLongitudes(irs::geo::Longitudes::All());
-  } else {
-    const auto width = std::asin(sideways) / kRadian;
-    const irs::geo::Longitudes longitudes{extent.x_min, extent.x_max};
-    if (longitudes.Width() + 2 * width >= irs::geo::kFullCircle) {
-      extent.SetLongitudes(irs::geo::Longitudes::All());
-    } else {
-      const auto wrap = [](double longitude) {
-        return std::remainder(longitude, irs::geo::kFullCircle);
-      };
-      extent.x_min = wrap(extent.x_min - width);
-      extent.x_max = wrap(extent.x_max + width);
-    }
-  }
-  extent.y_min = std::max(extent.y_min - degrees, -kPole);
-  extent.y_max = std::min(extent.y_max + degrees, kPole);
-  return extent;
-}
-
-FilterPropagateResult PruneColumn(const BaseStatistics& column,
-                                  const GeometryExtent& constant,
-                                  bool column_covers) {
-  if (!column.CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  const auto& extent = GeometryStats::GetExtent(column);
-  const auto model = ModelOf(column.GetType());
-  const bool possible = column_covers && extent.HasXY() && constant.HasXY()
-                          ? extent.ContainsXY(constant, model)
-                          : extent.IntersectsXY(constant, model);
-  return possible ? FilterPropagateResult::NO_PRUNING_POSSIBLE
-                  : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-}
-
-}  // namespace
-
-FilterPropagateResult PruneByBoxes(const FunctionStatisticsPruneInput& input,
-                                   BoxRule rule) {
-  const auto operands = OperandsOf(input);
-  if (!operands) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const auto& [column, constant, column_is_first] = *operands;
-  if (constant.IsEmptyXY()) {
-    return rule == BoxRule::Same ? FilterPropagateResult::NO_PRUNING_POSSIBLE
-                                 : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  const bool column_covers =
-    rule == BoxRule::Same ||
-    rule == (column_is_first ? BoxRule::FirstCovers : BoxRule::SecondCovers);
-  return PruneColumn(column, constant, column_covers);
-}
-
-FilterPropagateResult PruneByBoxOperator(
-  const FunctionStatisticsPruneInput& input, BoxRule rule) {
-  const auto operands = OperandsOf(input);
-  if (!operands || operands->constant.IsEmptyXY()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const bool column_is_covered =
-    rule ==
-    (operands->column_is_first ? BoxRule::SecondCovers : BoxRule::FirstCovers);
-  if (column_is_covered &&
-      GeometryStats::GetFlags(operands->column).HasEmptyGeometry()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return PruneByBoxes(input, rule);
-}
-
-std::optional<double> ConstantDistance(
-  const BoundFunctionExpression& function) {
-  const auto& children = function.GetChildren();
-  if (children.size() < 3 ||
-      children[2]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return std::nullopt;
-  }
-  const auto& value =
-    downCast<BoundConstantExpression>(*children[2]).GetValue();
-  return value.IsNull() ? std::nullopt
-                        : std::optional{value.GetValue<double>()};
-}
-
-FilterPropagateResult PruneByDistance(
-  const FunctionStatisticsPruneInput& input) {
-  const auto distance = ConstantDistance(input.function);
-  const auto operands = OperandsOf(input);
-  if (!distance || !(*distance >= 0) || !operands) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  const auto& [column, constant, _] = *operands;
-  if (constant.IsEmptyXY()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (!constant.HasXY()) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return PruneColumn(column,
-                     Grown(constant, *distance, ModelOf(column.GetType())),
-                     /*column_covers=*/false);
 }
 
 }  // namespace duckdb

@@ -18,17 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
-#include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
+#include <span>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -42,7 +40,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/options.hpp"
 
 namespace duckdb {
 namespace {
@@ -59,111 +57,61 @@ using irs::geo::PlaneResult;
 using irs::geo::PlaneShape;
 using irs::geo::ShapeWriter;
 
-struct Style {
-  Style(std::string_view options, std::string_view function,
-        bool has_ends = true)
-    : function{function}, has_ends{has_ends} {
-    for (const auto option :
-         absl::StrSplit(options, absl::ByAnyChar(" \t\n"), absl::SkipEmpty())) {
-      const auto at = option.find('=');
-      if (at == std::string_view::npos) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG(function, " takes options as name=value, not \"", option,
-                  "\""));
-      }
-      Set(option.substr(0, at), option.substr(at + 1));
-    }
+template<typename T>
+T NumberIn(std::string_view function, std::string_view name,
+           std::string_view value) {
+  T number{};
+  const auto* end = value.data() + value.size();
+  const auto [at, error] = fast_float::from_chars(value.data(), end, number);
+  if (error != std::errc{} || at != end) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, ": ", name, " is a number, not \"", value, "\""));
   }
+  return number;
+}
 
-  void Set(std::string_view name, std::string_view value) {
-    const auto is = [&](std::string_view known) {
-      return absl::EqualsIgnoreCase(name, known);
+BufferStyle StyleOf(std::string_view function, std::string_view options,
+                    bool has_ends) {
+  BufferStyle style;
+  const std::vector<std::string_view> known{"quad_segs", "join", "mitre_limit",
+                                            "endcap", "side"};
+  const auto set = [&](std::string_view name, std::string_view value) {
+    const auto is = [&](std::string_view option) {
+      return absl::EqualsIgnoreCase(name, option);
     };
     if (is("quad_segs")) {
-      buffer.quadrant_segments = Number<int32_t>(name, value);
+      style.quadrant_segments = NumberIn<int32_t>(function, name, value);
     } else if (is("mitre_limit") || is("miter_limit")) {
-      buffer.mitre_limit = Number<double>(name, value);
-    } else if (has_ends && is("endcap")) {
-      buffer.cap = CapOf(value);
+      style.mitre_limit = NumberIn<double>(function, name, value);
     } else if (is("join")) {
-      buffer.join = JoinOf(value);
+      style.join = OneOf<LineJoin>(function, name, value,
+                                   {{"round", LineJoin::Round},
+                                    {"mitre", LineJoin::Mitre},
+                                    {"miter", LineJoin::Mitre, true},
+                                    {"bevel", LineJoin::Bevel}});
+    } else if (has_ends && is("endcap")) {
+      style.cap = OneOf<EndCap>(function, name, value,
+                                {{"round", EndCap::Round},
+                                 {"flat", EndCap::Flat},
+                                 {"butt", EndCap::Flat, true},
+                                 {"square", EndCap::Square}});
     } else if (has_ends && is("side")) {
-      buffer.side = SideOf(value);
+      style.side = OneOf<BufferSide>(function, name, value,
+                                     {{"both", BufferSide::Both},
+                                      {"left", BufferSide::Left},
+                                      {"right", BufferSide::Right}});
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(function, " has no option \"", name, "\""),
-                      ERR_HINT("Its options are quad_segs, join",
-                               has_ends ? ", mitre_limit, endcap and side."
-                                        : " and mitre_limit."));
+      return false;
     }
-  }
-
-  EndCap CapOf(std::string_view value) const {
-    if (absl::EqualsIgnoreCase(value, "round")) {
-      return EndCap::Round;
-    }
-    if (absl::EqualsIgnoreCase(value, "flat") ||
-        absl::EqualsIgnoreCase(value, "butt")) {
-      return EndCap::Flat;
-    }
-    if (!absl::EqualsIgnoreCase(value, "square")) {
-      Refuse("endcap", value, "round, flat and square");
-    }
-    return EndCap::Square;
-  }
-
-  BufferSide SideOf(std::string_view value) const {
-    if (absl::EqualsIgnoreCase(value, "both")) {
-      return BufferSide::Both;
-    }
-    if (absl::EqualsIgnoreCase(value, "left")) {
-      return BufferSide::Left;
-    }
-    if (!absl::EqualsIgnoreCase(value, "right")) {
-      Refuse("side", value, "both, left and right");
-    }
-    return BufferSide::Right;
-  }
-
-  LineJoin JoinOf(std::string_view value) const {
-    if (absl::EqualsIgnoreCase(value, "round")) {
-      return LineJoin::Round;
-    }
-    if (absl::EqualsIgnoreCase(value, "mitre") ||
-        absl::EqualsIgnoreCase(value, "miter")) {
-      return LineJoin::Mitre;
-    }
-    if (!absl::EqualsIgnoreCase(value, "bevel")) {
-      Refuse("join", value, "round, mitre and bevel");
-    }
-    return LineJoin::Bevel;
-  }
-
-  template<typename T>
-  T Number(std::string_view name, std::string_view value) const {
-    T number{};
-    const auto* end = value.data() + value.size();
-    const auto [at, error] = fast_float::from_chars(value.data(), end, number);
-    if (error != std::errc{} || at != end) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(function, ": ", name, " is a number, not \"", value, "\""));
-    }
-    return number;
-  }
-
-  [[noreturn]] void Refuse(std::string_view name, std::string_view value,
-                           std::string_view known) const {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(function, " has no ", name, " \"", value, "\""),
-                    ERR_HINT("There are ", known, "."));
-  }
-
-  std::string_view function;
-  bool has_ends;
-  BufferStyle buffer;
-};
+    return true;
+  };
+  constexpr size_t kOfEnds = 2;
+  ForEachOption(function, options,
+                std::span{known}.first(known.size() - (has_ends ? 0 : kOfEnds)),
+                set);
+  return style;
+}
 
 void CheckDistance(double distance, std::string_view function) {
   if (!std::isfinite(distance)) {
@@ -176,8 +124,8 @@ void CheckDistance(double distance, std::string_view function) {
 class PointBuffers {
  public:
   std::optional<string_t> Around(const GeometryRow& row, double distance,
-                                 const irs::geo::BufferStyle& style,
-                                 Buffer& buffer, ShapeWriter& writer) {
+                                 const BufferStyle& style, Buffer& buffer,
+                                 ShapeWriter& writer) {
     if (!row.IsPoint()) {
       return std::nullopt;
     }
@@ -188,7 +136,7 @@ class PointBuffers {
     if (distance != _distance || style != _style) {
       Draw(distance, style, buffer);
     }
-    const auto [x, y] = std::pair{point.at[0], point.at[1]};
+    const auto [x, y] = point.Place();
     if (!(std::max(std::abs(x), std::abs(y)) <= _farthest)) {
       return std::nullopt;
     }
@@ -201,8 +149,7 @@ class PointBuffers {
   }
 
  private:
-  void Draw(double distance, const irs::geo::BufferStyle& style,
-            Buffer& buffer) {
+  void Draw(double distance, const BufferStyle& style, Buffer& buffer) {
     _distance = distance;
     _style = style;
     _farthest = -1;
@@ -227,7 +174,7 @@ class PointBuffers {
                          irs::geo::kLargestCoordinate);
   }
 
-  irs::geo::BufferStyle _style;
+  BufferStyle _style;
   double _distance = 0;
   double _farthest = -1;
   std::vector<irs::geo::Point> _offsets;
@@ -240,15 +187,15 @@ class Buffers {
     : _writer{StringVector::GetStringHeap(result)} {}
 
   string_t Compute(const GeometryRow& row, double distance,
-                   const Style& style) {
+                   const BufferStyle& style) {
     CheckDistance(distance, kName);
     if (const auto circle =
-          _points.Around(row, distance, style.buffer, _buffer, _writer)) {
+          _points.Around(row, distance, style, _buffer, _writer)) {
       return *circle;
     }
     _shape.Read(row);
     _shape.CheckCoordinates(kName);
-    _buffer.Compute(_shape, distance, style.buffer, _result);
+    _buffer.Compute(_shape, distance, style, _result);
     if (_result.IsEmpty()) {
       _writer.Empty({GeometryType::POLYGON, VertexType::XY});
     } else {
@@ -274,9 +221,9 @@ class GlobeBuffers {
       _writer{StringVector::GetStringHeap(result)} {}
 
   string_t Compute(const GeometryRow& row, double distance,
-                   const Style& style) {
+                   const BufferStyle& style) {
     CheckDistance(distance, Buffers::kName);
-    return _buffer.Compute(row, distance, style.buffer, _spheroid, _writer);
+    return _buffer.Compute(row, distance, style, _spheroid, _writer);
   }
 
  private:
@@ -289,7 +236,7 @@ template<typename Own>
 void BufferStyled(DataChunk& args, ExpressionState& state, Vector& result) {
   Own buffers{state, result};
   auto style_of = OncePerValue<string_t>([](const string_t& options) {
-    return Style{options.AsView(), Buffers::kName};
+    return StyleOf(Buffers::kName, options.AsView(), /*has_ends=*/true);
   });
   Evaluate<string_t, GeometryRow, double, string_t>(
     ArgumentsOf(args), args.size(), result,
@@ -301,11 +248,11 @@ void BufferStyled(DataChunk& args, ExpressionState& state, Vector& result) {
 template<typename Own>
 void BufferSegments(DataChunk& args, ExpressionState& state, Vector& result) {
   Own buffers{state, result};
-  Style style{{}, Buffers::kName};
+  BufferStyle style;
   Evaluate<string_t, GeometryRow, double, int32_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double distance, int32_t segments) {
-      style.buffer.quadrant_segments = segments;
+      style.quadrant_segments = segments;
       return buffers.Compute(row, distance, style);
     });
 }
@@ -346,7 +293,7 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::OffsetLine offset;
   auto style_of = OncePerValue<string_t>([&](const string_t& options) {
-    return Style{options.AsView(), kName, /*has_ends=*/false};
+    return StyleOf(kName, options.AsView(), /*has_ends=*/false);
   });
   PlaneResult curves;
   LineSink sink;
@@ -359,7 +306,7 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
       row.Read(sink);
       curves.Clear(/*has_z=*/false);
       for (const auto& line : sink.lines) {
-        offset.Compute(line, distance, style.buffer, curves.Lines());
+        offset.Compute(line, distance, style, curves.Lines());
       }
       if (curves.IsEmpty()) {
         const auto type = row.Shape().type;
@@ -378,31 +325,26 @@ void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
 }  // namespace
 
 ScalarFunction StOffsetcurveFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"line", LogicalType::GEOMETRY()},
-               GeoParameter{"distance", LogicalType::DOUBLE},
-               GeoParameter{"params", LogicalType::VARCHAR, Value{""}}},
-    LogicalType::GEOMETRY(), OffsetCurve, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kPlaneAxes,
+                         {Geom("line"), Number("distance"), Text("params", "")},
+                         LogicalType::GEOMETRY(), OffsetCurve);
 }
 
 ScalarFunctionSet StBufferFun::GetFunctions() {
-  ScalarFunctionSet set;
-  const auto add = [&]<typename Own>(const GeoParameter& shape,
-                                     bind_scalar_function_t bind) {
-    const GeoParameter radius{"radius", LogicalType::DOUBLE};
-    set.AddFunction(MakeGeoFunction(
-      std::array{shape, radius,
-                 GeoParameter{"options", LogicalType::VARCHAR, Value{""}}},
-      shape.type, BufferStyled<Own>, bind));
-    set.AddFunction(MakeGeoFunction(
-      std::array{shape, radius, GeoParameter{"quadsegs", LogicalType::INTEGER}},
-      shape.type, BufferSegments<Own>, bind));
-  };
-  add.operator()<Buffers>({"geom", LogicalType::GEOMETRY()},
-                          GeoTypes::PropagateCRS);
-  add.operator()<GlobeBuffers>({"geog", LogicalType::GEOGRAPHY()},
-                               GlobeData::Bind);
-  return set;
+  const auto geometry = LogicalType::GEOMETRY();
+  const auto geography = LogicalType::GEOGRAPHY();
+  const GeoTraits on_globe{.bind = GlobeData::Bind};
+  const auto radius = Number("radius");
+  return Overloads({
+    MakeGeoFunction(kPlaneAxes, {Geom(), radius, Text("options", "")}, geometry,
+                    BufferStyled<Buffers>),
+    MakeGeoFunction(kPlaneAxes, {Geom(), radius, Integer("quadsegs")}, geometry,
+                    BufferSegments<Buffers>),
+    MakeGeoFunction(kPlaneAxes, {Geog(), radius, Text("options", "")},
+                    geography, BufferStyled<GlobeBuffers>, on_globe),
+    MakeGeoFunction(kPlaneAxes, {Geog(), radius, Integer("quadsegs")},
+                    geography, BufferSegments<GlobeBuffers>, on_globe),
+  });
 }
 
 }  // namespace duckdb

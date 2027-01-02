@@ -20,7 +20,8 @@
 
 #include "server/function/spatial/features.hpp"
 
-#include <memory>
+#include <absl/algorithm/container.h>
+
 #include <utility>
 
 #include "iresearch/types/name/lookup.hpp"
@@ -57,50 +58,15 @@ std::optional<PropertyKind> KindOf(const LogicalType& type) {
   }
 }
 
-bool IsInteger(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-      return true;
-    default:
-      return false;
-  }
-}
-
-idx_t FindGeometry(const child_list_t<LogicalType>& fields,
-                   const LogicalType& row, const Value& name,
-                   std::string_view function) {
-  if (name.IsNull()) {
-    for (idx_t at = 0; at != fields.size(); ++at) {
-      if (fields[at].second.id() == LogicalTypeId::GEOMETRY) {
-        return at;
-      }
-    }
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-      ERR_MSG("the rows of ", function, " have no geometry column"));
-  }
-  const auto& written = StringValue::Get(name);
-  const auto match = FindField(row, written);
-  if (!match || fields[match.position].second.id() != LogicalTypeId::GEOMETRY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("the rows of ", function,
-                            " have no geometry column \"", written, "\""));
-  }
-  return match.position;
-}
-
-std::optional<idx_t> FindId(const child_list_t<LogicalType>& fields,
-                            const LogicalType& row, const Value& name,
+std::optional<idx_t> FindId(const LogicalType& row, const Value& name,
                             std::string_view function) {
   if (name.IsNull()) {
     return std::nullopt;
   }
+  const auto& fields = StructType::GetChildTypes(row);
   const auto& written = StringValue::Get(name);
   const auto match = FindField(row, written);
-  if (!match || !IsInteger(fields[match.position].second)) {
+  if (!match || !fields[match.position].second.IsIntegral()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                     ERR_MSG("the rows of ", function,
                             " have no integer column \"", written, "\""));
@@ -110,8 +76,38 @@ std::optional<idx_t> FindId(const child_list_t<LogicalType>& fields,
 
 }  // namespace
 
+idx_t FindShapeColumn(const LogicalType& row, const Value& name,
+                      std::string_view function) {
+  const auto& fields = StructType::GetChildTypes(row);
+  if (name.IsNull()) {
+    const auto first = absl::c_find_if(
+      fields, [](const auto& field) { return GeoType::IsGeo(field.second); });
+    if (first == fields.end()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("the rows of ", function, " have no geometry column"));
+    }
+    return static_cast<idx_t>(first - fields.begin());
+  }
+  const auto& written = StringValue::Get(name);
+  const auto match = FindField(row, written);
+  if (!match || !GeoType::IsGeo(fields[match.position].second)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("the rows of ", function,
+                            " have no geometry column \"", written, "\""));
+  }
+  return match.position;
+}
+
 LogicalType TypeOfProperty(const LogicalType& type) {
-  return KindOf(type) ? type : LogicalType{LogicalType::VARCHAR};
+  switch (type.id()) {
+    case LogicalTypeId::UTINYINT:
+    case LogicalTypeId::USMALLINT:
+    case LogicalTypeId::UINTEGER:
+      return LogicalType::BIGINT;
+    default:
+      return KindOf(type) ? type : LogicalType{LogicalType::VARCHAR};
+  }
 }
 
 FeatureColumns BindFeatures(BindAggregateFunctionInput& input,
@@ -127,8 +123,8 @@ FeatureColumns BindFeatures(BindAggregateFunctionInput& input,
       ERR_HINT("Write ", function, "(q) FROM (SELECT ...) AS q."));
   }
   auto fields = StructType::GetChildTypes(row);
-  const auto geometry = FindGeometry(fields, row, geometry_name, function);
-  const auto id = FindId(fields, row, id_name, function);
+  const auto geometry = FindShapeColumn(row, geometry_name, function);
+  const auto id = FindId(row, id_name, function);
   FeatureColumns columns;
   bool casts = false;
   for (idx_t at = 0; at != fields.size(); ++at) {

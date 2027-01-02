@@ -22,25 +22,25 @@ LINESTRING(1 0,2 0,3 0,4 0,5 0,6 0,7 0)	POINT(8 0)
 statement error
 SELECT ST_LineInterpolatePoint(ST_Point(3, 4), 0.5);
 ----
-db error: ERROR: ST_LineInterpolatePoint takes only lines
+db error: ERROR: ST_LineInterpolatePoint takes a LineString, not a Point
 
 
 statement error
 SELECT ST_LineInterpolatePoints(ST_Point(3, 4), 0.5, true);
 ----
-db error: ERROR: ST_LineInterpolatePoints takes only lines
+db error: ERROR: ST_LineInterpolatePoints takes a LineString, not a Point
 
 
 statement error
 SELECT ST_LineSubstring(ST_Point(3, 4), 0.25, 0.75);
 ----
-db error: ERROR: ST_LineSubstring takes only lines
+db error: ERROR: ST_LineSubstring takes a LineString or MultiLineString, not a Point
 
 
 statement error
 SELECT ST_LineLocatePoint(ST_Point(3, 4), ST_Point(3, 4));
 ----
-db error: ERROR: ST_LineLocatePoint takes only lines
+db error: ERROR: ST_LineLocatePoint takes a LineString, not a Point
 
 
 query
@@ -53,7 +53,7 @@ NULL
 statement error
 SELECT ST_LineLocatePoint('LINESTRING (0 0, 6 8)'::GEOMETRY, 'LINESTRING EMPTY'::GEOMETRY);
 ----
-db error: ERROR: ST_LineLocatePoint: the second argument must be a point
+db error: ERROR: ST_LineLocatePoint takes a Point, not a LineString
 
 
 query
@@ -66,13 +66,13 @@ NULL
 statement error
 SELECT ST_InterpolatePoint(ST_Point(3, 4), ST_Point(3, 4));
 ----
-db error: ERROR: ST_InterpolatePoint takes only lines
+db error: ERROR: ST_InterpolatePoint takes a LineString, not a Point
 
 
 statement error
 SELECT ST_InterpolatePoint('LINESTRING M (0 0 0, 6 8 644)'::GEOMETRY, 'LINESTRING (0 0, 6 8)'::GEOMETRY);
 ----
-db error: ERROR: ST_InterpolatePoint: the second argument must be a point
+db error: ERROR: ST_InterpolatePoint takes a Point, not a LineString
 
 
 statement error

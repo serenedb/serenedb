@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <array>
 #include <optional>
 #include <span>
@@ -33,8 +31,10 @@
 #include "iresearch/utils/geo/globe_overlay.hpp"
 #include "iresearch/utils/geo/overlay.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
+#include "iresearch/utils/geo/row_writer.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
@@ -49,6 +49,7 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Overlay;
 using irs::geo::OverlayKind;
+using irs::geo::RowWriter;
 using irs::geo::ShapeLayers;
 using irs::geo::ShapeWriter;
 
@@ -87,21 +88,13 @@ void OverlayShapes(DataChunk& args, ExpressionState& state, Vector& result) {
     irs::geo::kByShape);
 }
 
-GeoParameter GridSize() {
-  return {"gridsize", LogicalType::DOUBLE, Value::DOUBLE(-1)};
-}
+GeoParameter GridSize() { return Number("gridsize", -1); }
 
 template<OverlayKind Kind>
 ScalarFunction OverlayFunction() {
-  const std::array parameters{
-    GeoParameter{"geom1", LogicalType::GEOMETRY()},
-    GeoParameter{"geom2", LogicalType::GEOMETRY()},
-    GridSize(),
-  };
-  auto function = MakeGeoFunction(parameters, LogicalType::GEOMETRY(),
-                                  OverlayShapes<Kind>, GeoTypes::PropagateCRS);
-  function.SetInitStateCallback(InitGeoState<OverlayState<Kind>>);
-  return function;
+  return MakeGeoFunction(kAllAxes, {Geom("geom1"), Geom("geom2"), GridSize()},
+                         LogicalType::GEOMETRY(), OverlayShapes<Kind>,
+                         {.state = InitGeoState<OverlayState<Kind>>});
 }
 
 void IntersectOnGlobe(DataChunk& args, ExpressionState&, Vector& result) {
@@ -115,7 +108,7 @@ void IntersectOnGlobe(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void UniteShapes(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  RowWriter writer{ArgumentsOf(args), result};
   Overlay overlay{"ST_UnaryUnion"};
   ShapeLayers shapes;
   Evaluate<string_t, GeometryRow, double>(
@@ -123,11 +116,8 @@ void UniteShapes(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& row, double grid_size) {
       shapes.Clear();
       row.Read(shapes);
-      if (shapes.IsEmpty()) {
-        row.Read(writer);
-        return writer.Finish();
-      }
-      return overlay.Unite(shapes, grid_size, writer);
+      return shapes.IsEmpty() ? writer.Same(row)
+                              : overlay.Unite(shapes, grid_size, writer);
     });
 }
 
@@ -157,8 +147,8 @@ class ShiftedSink {
 
 class Wrapper {
  public:
-  explicit Wrapper(Vector& result)
-    : _writer{StringVector::GetStringHeap(result)} {}
+  Wrapper(std::span<const Vector> args, Vector& result)
+    : _writer{args, result} {}
 
   string_t Wrap(const GeometryRow& row, double at, double by) {
     _shapes.Clear();
@@ -175,8 +165,7 @@ class Wrapper {
       return moves_left ? x < at : x > at;
     };
     if (by == 0 || _shapes.IsEmpty() || !is_moved(nearest)) {
-      row.Read(_writer);
-      return _writer.Finish();
+      return _writer.Same(row);
     }
     if (is_moved(farthest)) {
       row.Read(ShiftedSink{_writer, by});
@@ -226,7 +215,7 @@ class Wrapper {
     }
   }
 
-  ShapeWriter _writer;
+  RowWriter _writer;
   Overlay _overlay{kName};
   ShapeLayers _shapes;
   ShapeLayers _wrapped;
@@ -235,7 +224,7 @@ class Wrapper {
 };
 
 void WrapShapes(DataChunk& args, ExpressionState&, Vector& result) {
-  Wrapper wrapper{result};
+  Wrapper wrapper{ArgumentsOf(args), result};
   Evaluate<string_t, GeometryRow, double, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double at, double by) {
@@ -265,32 +254,28 @@ void UniteLists(const Vector& lists, idx_t count, Vector& result,
   const auto parallel = irs::On(own ? own->context : nullptr);
   const auto grid_size = own ? own->grid_size : -1;
   const irs::geo::GeometryRows rows{ListVector::GetChild(lists)};
-  const auto entries = lists.Values<list_entry_t>();
-  irs::geo::ResultColumn<string_t> out{result};
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Overlay overlay{NameOf(OverlayKind::Union)};
   ShapeLayers shapes;
-  for (idx_t row = 0; row != count; ++row) {
-    const auto entry = entries[row];
-    const auto [offset, length] =
-      entry.IsValid() ? entry.GetValue() : list_entry_t{};
-    auto first = offset;
-    while (first != offset + length && !rows.IsValid(first)) {
-      ++first;
-    }
-    if (first == offset + length) {
-      out.SetNull(row);
-      continue;
-    }
-    shapes.Clear();
-    shapes.Read(offset + length - first, parallel,
-                [&](ShapeLayers& part, size_t at) {
-                  if (rows.IsValid(first + at)) {
-                    GeometryRow{rows, first + at}.Read(part);
-                  }
-                });
-    out.Set(row, overlay.Unite(shapes, grid_size, writer, parallel));
-  }
+  Evaluate<string_t, list_entry_t>(
+    {&lists, 1}, count, result,
+    [&](const list_entry_t& list) -> std::optional<string_t> {
+      const auto end = list.offset + list.length;
+      auto first = list.offset;
+      while (first != end && !rows.IsValid(first)) {
+        ++first;
+      }
+      if (first == end) {
+        return std::nullopt;
+      }
+      shapes.Clear();
+      shapes.Read(end - first, parallel, [&](ShapeLayers& part, size_t at) {
+        if (rows.IsValid(first + at)) {
+          GeometryRow{rows, first + at}.Read(part);
+        }
+      });
+      return overlay.Unite(shapes, grid_size, writer, parallel);
+    });
 }
 
 void IntersectLists(const Vector& lists, idx_t count, Vector& result,
@@ -298,46 +283,47 @@ void IntersectLists(const Vector& lists, idx_t count, Vector& result,
   const auto& shapes = ListVector::GetChild(lists);
   const irs::geo::GeometryRows rows{shapes};
   const auto blobs = shapes.Values<string_t>();
-  const auto entries = lists.Values<list_entry_t>();
-  irs::geo::ResultColumn<string_t> out{result};
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Overlay overlay{NameOf(OverlayKind::Intersection)};
   ShapeLayers left;
   ShapeLayers right;
   std::vector<idx_t> smallest_first;
-  for (idx_t row = 0; row != count; ++row) {
-    smallest_first.clear();
-    if (const auto entry = entries[row]; entry.IsValid()) {
-      const auto [offset, length] = entry.GetValue();
-      for (auto at = offset; at != offset + length; ++at) {
+  Evaluate<string_t, list_entry_t>(
+    {&lists, 1}, count, result,
+    [&](const list_entry_t& list) -> std::optional<string_t> {
+      smallest_first.clear();
+      for (auto at = list.offset; at != list.offset + list.length; ++at) {
         if (rows.IsValid(at)) {
           smallest_first.push_back(at);
         }
       }
-    }
-    if (smallest_first.empty()) {
-      out.SetNull(row);
-      continue;
-    }
-    absl::c_sort(smallest_first, [&](idx_t left_row, idx_t right_row) {
-      const auto& left = blobs[left_row].GetValueUnsafe();
-      const auto& right = blobs[right_row].GetValueUnsafe();
-      return left.GetSize() != right.GetSize()
-               ? left.GetSize() < right.GetSize()
-               : left < right;
+      if (smallest_first.empty()) {
+        return std::nullopt;
+      }
+      irs::ordering::UnstableSort(
+        std::span{smallest_first}, [&](idx_t left_row, idx_t right_row) {
+          const auto& own = blobs[left_row].GetValueUnsafe();
+          const auto& other = blobs[right_row].GetValueUnsafe();
+          return own.GetSize() != other.GetSize()
+                   ? own.GetSize() < other.GetSize()
+                   : own < other;
+        });
+      GeometryRow{rows, smallest_first.front()}.Read(writer);
+      auto common = writer.Finish();
+      left.Read(GeometryRow{common});
+      for (const auto at : std::span{smallest_first}.subspan(1)) {
+        if (left.IsEmpty()) {
+          break;
+        }
+        const GeometryRow next{rows, at};
+        right.Read(next);
+        common = overlay.Compute(OverlayKind::Intersection,
+                                 {GeometryRow{common}, left}, {next, right}, -1,
+                                 writer);
+        left.Read(GeometryRow{common});
+      }
+      return common;
     });
-    GeometryRow{rows, smallest_first.front()}.Read(writer);
-    auto common = writer.Finish();
-    for (const auto at : std::span{smallest_first}.subspan(1)) {
-      const GeometryRow before{common};
-      const GeometryRow next{rows, at};
-      left.Read(before);
-      right.Read(next);
-      common = overlay.Compute(OverlayKind::Intersection, {before, left},
-                               {next, right}, -1, writer);
-    }
-    out.Set(row, common);
-  }
 }
 
 std::unique_ptr<FunctionData> BindUnion(BindAggregateFunctionInput& input) {
@@ -355,55 +341,41 @@ std::unique_ptr<FunctionData> BindGrid(BindAggregateFunctionInput& input) {
 }  // namespace
 
 ScalarFunctionSet StIntersectionFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OverlayFunction<OverlayKind::Intersection>());
-  set.AddFunction(MakeGeoFunction(
-    std::array{GeoParameter{"geog1", LogicalType::GEOGRAPHY()},
-               GeoParameter{"geog2", LogicalType::GEOGRAPHY()}},
-    LogicalType::GEOGRAPHY(), IntersectOnGlobe, GeoTypes::PropagateCRS));
-  return set;
+  return Overloads({
+    OverlayFunction<OverlayKind::Intersection>(),
+    MakeGeoFunction(kAllAxes, {Geog("geog1"), Geog("geog2")},
+                    LogicalType::GEOGRAPHY(), IntersectOnGlobe),
+  });
 }
 
 AggregateFunction IntersectionAggregateFun::GetFunction() {
-  return GeoListAggregate<IntersectLists>();
+  return GeoListAggregate<IntersectLists>(kAllAxes);
 }
 
 ScalarFunctionSet StUnionFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OverlayFunction<OverlayKind::Union>());
-  set.AddFunction(
-    MakeGeoFunction(std::array{GeoParameter{
-                      "geoms", LogicalType::LIST(LogicalType::GEOMETRY())}},
-                    LogicalType::GEOMETRY(), ExecuteGeoLists<UniteLists>,
-                    GeoTypes::PropagateCRS));
-  return set;
+  return Overloads({
+    OverlayFunction<OverlayKind::Union>(),
+    MakeGeoFunction(kAllAxes, {Geoms()}, LogicalType::GEOMETRY(),
+                    ExecuteGeoLists<UniteLists>),
+  });
 }
 
 AggregateFunctionSet UnionAggregateFun::GetFunctions() {
   AggregateFunctionSet set;
-  set.AddFunction(GeoListAggregate<UniteLists>(BindUnion));
-  auto on_grid = GeoListAggregate<UniteLists>(BindGrid);
-  on_grid.GetSignature().AddParameter("gridsize", LogicalType::DOUBLE);
-  set.AddFunction(std::move(on_grid));
+  set.AddFunction(GeoListAggregate<UniteLists>(kAllAxes, {.bind = BindUnion}));
+  set.AddFunction(GeoListAggregate<UniteLists>(
+    kAllAxes, {.bind = BindGrid, .others = {Number("gridsize")}}));
   return set;
 }
 
-AggregateFunction StMemunionFun::GetFunction() {
-  return GeoListAggregate<UniteLists>(BindUnion);
-}
-
 ScalarFunction StUnaryunionFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()}, GridSize()},
-    LogicalType::GEOMETRY(), UniteShapes, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kAllAxes, {Geom(), GridSize()},
+                         LogicalType::GEOMETRY(), UniteShapes);
 }
 
 ScalarFunction StWrapxFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()},
-               GeoParameter{"wrap", LogicalType::DOUBLE},
-               GeoParameter{"move", LogicalType::DOUBLE}},
-    LogicalType::GEOMETRY(), WrapShapes, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kAllAxes, {Geom(), Number("wrap"), Number("move")},
+                         LogicalType::GEOMETRY(), WrapShapes);
 }
 
 ScalarFunction StDifferenceFun::GetFunction() {

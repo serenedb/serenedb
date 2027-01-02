@@ -48,6 +48,8 @@
 #include "server/function/binder.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/function/scalar/json/functions.hpp"
+#include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/features.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/parameter.hpp"
@@ -132,12 +134,14 @@ struct JSONCopyToJSONFunctionData : public TableFunctionData {
   std::unique_ptr<Expression> timestamptz_ns_format_expression;
 };
 
-struct FeatureColumns {
-  bool operator==(const FeatureColumns&) const = default;
+namespace {
 
-  static FeatureColumns Of(const LogicalType& row, optional_idx geometry,
+struct GeoJSONColumns {
+  bool operator==(const GeoJSONColumns&) const = default;
+
+  static GeoJSONColumns Of(const LogicalType& row, optional_idx geometry,
                            optional_idx id) {
-    FeatureColumns columns{.geometry = geometry, .id = id};
+    GeoJSONColumns columns{.geometry = geometry, .id = id};
     for (idx_t at = 0; at != StructType::GetChildCount(row); ++at) {
       if (geometry != at && id != at) {
         columns.properties.push_back(at);
@@ -155,16 +159,18 @@ struct JSONCopyToGeoJSONFunctionData : public TableFunctionData {
  public:
   JSONCopyToGeoJSONFunctionData(
     std::unique_ptr<JSONCopyToJSONFunctionData> formats_p,
-    FeatureColumns columns_p, bool write_bbox_p)
+    GeoJSONColumns columns_p, bool write_bbox_p)
     : formats(std::move(formats_p)),
       columns(std::move(columns_p)),
       write_bbox(write_bbox_p) {}
 
  public:
   std::unique_ptr<JSONCopyToJSONFunctionData> formats;
-  FeatureColumns columns;
+  GeoJSONColumns columns;
   bool write_bbox;
 };
+
+}  // namespace
 
 static bool HasOwnJSONCast(const CastFunctionSet& casts,
                            const LogicalType& type) {
@@ -1284,8 +1290,10 @@ static void ToJSONFunction(DataChunk& args, ExpressionState& state,
   ToJSONFunctionInternal(args.data[0], args.size(), result, lstate, options);
 }
 
-static JSONTexts EncodeBoxes(JSONEncodeContext& ctx, const Vector& shapes,
-                             idx_t count) {
+namespace {
+
+JSONTexts EncodeBoxes(JSONEncodeContext& ctx, const Vector& shapes,
+                      idx_t count) {
   const irs::geo::GeometryRows rows{shapes};
   JSONTextsWriter texts(ctx.arena, ctx.arena, count, count * 64);
   std::string box;
@@ -1301,7 +1309,7 @@ static JSONTexts EncodeBoxes(JSONEncodeContext& ctx, const Vector& shapes,
 
 class FeatureWriter {
  public:
-  FeatureWriter(JSONEncodeContext& ctx, const FeatureColumns& columns,
+  FeatureWriter(JSONEncodeContext& ctx, const GeoJSONColumns& columns,
                 Vector& rows, idx_t count, int decimals, bool with_boxes) {
     rows.ToUnifiedFormat(_rows);
     auto& entries = StructVector::GetEntries(rows);
@@ -1375,6 +1383,8 @@ class FeatureWriter {
   JSONTexts _properties;
 };
 
+}  // namespace
+
 void JSONFunctions::WriteGeoJSONCopyRows(ClientContext& context,
                                          const FunctionData& geojson,
                                          JSONFunctionLocalState& lstate,
@@ -1426,7 +1436,7 @@ struct RowAsGeoJSONData final : FunctionData {
            pretty == data.pretty;
   }
 
-  FeatureColumns columns;
+  GeoJSONColumns columns;
   int32_t decimals = 0;
   bool pretty = false;
 };
@@ -1475,16 +1485,12 @@ void RowAsGeoJSON(DataChunk& args, ExpressionState& state, Vector& result) {
 
 Value ConstantOption(BindScalarFunctionInput& input, idx_t argument) {
   const auto& expression = *input.GetArguments()[argument];
-  if (expression.HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
-  if (!expression.IsFoldable()) {
+  if (!expression.HasParameter() && !expression.IsFoldable()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), CURSOR_POS(expression),
       ERR_MSG("ST_AsGeoJSON: only the row can change from row to row"));
   }
-  return ExpressionExecutor::EvaluateScalar(input.GetClientContext(),
-                                            expression);
+  return ConstantArgument(input, argument);
 }
 
 std::unique_ptr<FunctionData> BindRowAsGeoJSON(BindScalarFunctionInput& input) {
@@ -1499,36 +1505,23 @@ std::unique_ptr<FunctionData> BindRowAsGeoJSON(BindScalarFunctionInput& input) {
   }
   NameFields(input);
   const auto& type = row->GetReturnType();
-  const auto column_named = [&](idx_t argument,
-                                const char* what) -> optional_idx {
-    const auto name = ConstantOption(input, argument);
-    if (name.IsNull() || StringValue::Get(name).empty()) {
-      return {};
-    }
+  const auto name_in = [&](idx_t argument) {
+    auto name = ConstantOption(input, argument);
+    return name.IsNull() || StringValue::Get(name).empty() ? Value{} : name;
+  };
+  const auto geometry = FindShapeColumn(type, name_in(1), "ST_AsGeoJSON");
+  optional_idx id;
+  if (const auto name = name_in(4); !name.IsNull()) {
     const auto found = FindField(type, StringValue::Get(name));
     if (!found) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("ST_AsGeoJSON: the row has no ", what,
-                              " column \"", StringValue::Get(name), "\""));
+                      ERR_MSG("the rows of ST_AsGeoJSON have no id column \"",
+                              StringValue::Get(name), "\""));
     }
-    return found.position;
-  };
-  auto geometry = column_named(1, "geometry");
-  const auto& fields = StructType::GetChildTypes(type);
-  if (!geometry.IsValid()) {
-    const auto first = absl::c_find_if(
-      fields, [](const auto& field) { return GeoType::IsGeo(field.second); });
-    if (first != fields.end()) {
-      geometry = static_cast<idx_t>(first - fields.begin());
-    }
-  }
-  if (!geometry.IsValid() ||
-      !GeoType::IsGeo(fields[geometry.GetIndex()].second)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), CURSOR_POS(*row),
-                    ERR_MSG("ST_AsGeoJSON: the row has no geometry column"));
+    id = found.position;
   }
   auto data = std::make_unique<RowAsGeoJSONData>();
-  data->columns = FeatureColumns::Of(type, geometry, column_named(4, "id"));
+  data->columns = GeoJSONColumns::Of(type, geometry, id);
   data->decimals = std::max(ConstantOption(input, 2).GetValue<int32_t>(), 0);
   data->pretty = ConstantOption(input, 3).GetValue<bool>();
   return data;
@@ -1538,18 +1531,15 @@ std::unique_ptr<FunctionData> BindRowAsGeoJSON(BindScalarFunctionInput& input) {
 
 ScalarFunction JSONFunctions::GetRowAsGeoJSONFunction() {
   constexpr int32_t kDecimals = 9;
-  ScalarFunction function({}, LogicalType::JSON(), RowAsGeoJSON,
-                          BindRowAsGeoJSON, nullptr,
-                          JSONFunctionLocalState::Init);
-  function.GetSignature()
-    .AddParameter("r", LogicalType::ANY)
-    .AddParameter("geom_column", LogicalType::VARCHAR, Value{""})
-    .AddParameter("maxdecimaldigits", LogicalType::INTEGER,
-                  Value::INTEGER(kDecimals))
-    .AddParameter("pretty_bool", LogicalType::BOOLEAN, Value::BOOLEAN(false))
-    .AddParameter("id_column", LogicalType::VARCHAR, Value{""});
-  function.SetFallible();
-  return function;
+  return MakeGeoFunction(
+    kAllAxes,
+    {{"r", LogicalType::ANY},
+     Text("geom_column", ""),
+     DecimalDigits(kDecimals),
+     Flag("pretty_bool", false),
+     Text("id_column", "")},
+    LogicalType::JSON(), RowAsGeoJSON,
+    {.bind = BindRowAsGeoJSON, .state = JSONFunctionLocalState::Init});
 }
 
 //! Look up a column that the user named in a COPY option
@@ -1632,7 +1622,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
 
   return std::make_unique<JSONCopyToGeoJSONFunctionData>(
     CreateJSONCopyFormats(context, date_format, timestamp_format),
-    FeatureColumns::Of(payload_type, geometry_index, id_index), write_bbox);
+    GeoJSONColumns::Of(payload_type, geometry_index, id_index), write_bbox);
 }
 
 LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType& type) {

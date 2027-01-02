@@ -125,10 +125,11 @@ duckdb::LogicalType Builtin(const irs::pg::BuiltinType& builtin,
 }
 
 duckdb::LogicalType Geo(duckdb::LogicalTypeId id, int32_t modifier) {
-  const auto srid =
-    modifier > 0 ? (static_cast<uint32_t>(modifier) & 0x0FFFFF00U) >> 8 : 0;
-  return srid == 0 ? duckdb::LogicalType{id}
-                   : duckdb::GeoType::WithCRS(id, absl::StrCat("EPSG:", srid));
+  using duckdb::GeoType;
+  const auto type = GeoType::WithSrid(id, GeoType::SridOfTypmod(modifier));
+  return modifier > 0
+           ? GeoType::WithShape(type, GeoType::ShapeOfTypmod(modifier))
+           : type;
 }
 
 duckdb::LogicalType Array(const PostgresTypeRow& row,

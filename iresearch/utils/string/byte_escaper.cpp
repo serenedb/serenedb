@@ -46,6 +46,10 @@ static std::string_view EntityText(char byte, std::string_view apostrophe) {
       return apostrophe;
     case '\r':
       return "&#x0d;";
+    case '\n':
+      return "&#x0a;";
+    case '\t':
+      return "&#x09;";
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("No entity is known for the byte ",
@@ -66,6 +70,11 @@ EntityEscaper::EntityEscaper(std::string_view bytes,
 
 const EntityEscaper& EntityEscaper::Xml() {
   static const EntityEscaper escaper("&<>\r");
+  return escaper;
+}
+
+const EntityEscaper& EntityEscaper::XmlAttribute() {
+  static const EntityEscaper escaper("&<>\"\r\n\t");
   return escaper;
 }
 

@@ -18,19 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
@@ -54,16 +54,9 @@ struct Meeting {
 class Trajectory {
  public:
   void Read(const GeometryRow& row) {
-    const auto [type, axes] = row.Shape();
-    if (type != GeometryType::LINESTRING) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("A trajectory is a LINESTRING"));
-    }
-    if (!HasM(axes)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("A trajectory needs M, the time at each vertex"));
-    }
     _places.clear();
+    _first = std::numeric_limits<double>::infinity();
+    _last = -_first;
     row.Read(*this);
   }
 
@@ -71,21 +64,18 @@ class Trajectory {
   void End() noexcept {}
   void Part(const Vertices& vertices) {
     for (idx_t at = 0; at != vertices.size(); ++at) {
+      const auto time = vertices.At(3, at);
       _places.push_back({vertices.X(at), vertices.Y(at),
-                         vertices.Has(2) ? vertices.At(2, at) : 0,
-                         vertices.At(3, at)});
+                         vertices.Has(2) ? vertices.At(2, at) : 0, time});
+      _first = std::min(_first, time);
+      _last = std::max(_last, time);
     }
   }
 
-  bool IsEmpty() const noexcept { return _places.empty(); }
   const std::vector<Place>& Places() const noexcept { return _places; }
 
-  double FirstTime() const noexcept {
-    return absl::c_min_element(_places, IsEarlier)->time;
-  }
-  double LastTime() const noexcept {
-    return absl::c_max_element(_places, IsEarlier)->time;
-  }
+  double FirstTime() const noexcept { return _first; }
+  double LastTime() const noexcept { return _last; }
 
   Place At(double time, size_t& from) const noexcept {
     for (size_t step = 1; step < _places.size(); ++step) {
@@ -106,37 +96,34 @@ class Trajectory {
   }
 
  private:
-  static bool IsEarlier(const Place& left, const Place& right) noexcept {
-    return left.time < right.time;
-  }
-
   std::vector<Place> _places;
+  double _first = 0;
+  double _last = 0;
 };
 
 class Approach {
  public:
+  explicit Approach(std::string_view function) noexcept : _function{function} {}
+
   std::optional<Meeting> Find(const GeometryRow& left_row,
                               const GeometryRow& right_row) {
-    _left.Read(left_row);
-    _right.Read(right_row);
-    if (_left.IsEmpty() || _right.IsEmpty()) {
-      return std::nullopt;
-    }
-    const auto start = std::max(_left.FirstTime(), _right.FirstTime());
-    const auto end = std::min(_left.LastTime(), _right.LastTime());
+    const auto& left = TrackOf(_lefts, left_row);
+    const auto& right = TrackOf(_rights, right_row);
+    const auto start = std::max(left.FirstTime(), right.FirstTime());
+    const auto end = std::min(left.LastTime(), right.LastTime());
     if (!(start <= end)) {
       return std::nullopt;
     }
     _times.clear();
-    for (const auto* line : {&_left, &_right}) {
-      for (const auto& place : line->Places()) {
+    for (const auto* track : {&left, &right}) {
+      for (const auto& place : track->Places()) {
         if (place.time >= start && place.time <= end) {
           _times.push_back(place.time);
         }
       }
     }
-    absl::c_sort(_times);
-    return Closest();
+    irs::ordering::UnstableSort(std::span{_times});
+    return Closest(left, right);
   }
 
  private:
@@ -148,17 +135,27 @@ class Approach {
     double z;
   };
 
-  Gap GapAt(double time) noexcept {
-    const auto left = _left.At(time, _left_from);
-    const auto right = _right.At(time, _right_from);
-    return {right.x - left.x, right.y - left.y, right.z - left.z};
+  const Trajectory& TrackOf(ShapeArgument<Trajectory>& tracks,
+                            const GeometryRow& row) const {
+    RequireType(row, GeometryType::LINESTRING, _function);
+    if (!HasM(row.Shape().vertex)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(_function, " needs M, the time at each vertex of a track"));
+    }
+    return tracks.Of(row);
   }
 
-  Meeting Closest() noexcept {
-    _left_from = 0;
-    _right_from = 0;
+  Meeting Closest(const Trajectory& left, const Trajectory& right) const {
+    size_t left_from = 0;
+    size_t right_from = 0;
+    const auto gap_at = [&](double time) -> Gap {
+      const auto from = left.At(time, left_from);
+      const auto to = right.At(time, right_from);
+      return {to.x - from.x, to.y - from.y, to.z - from.z};
+    };
     auto before = _times.front();
-    auto from = GapAt(before);
+    auto from = gap_at(before);
     Meeting best{before, from.Squared()};
     const auto offer = [&](double time, const Gap& gap) {
       if (const auto squared = gap.Squared(); squared < best.distance) {
@@ -169,7 +166,7 @@ class Approach {
       if (time == before) {
         continue;
       }
-      const auto to = GapAt(time);
+      const auto to = gap_at(time);
       const Gap change{to.x - from.x, to.y - from.y, to.z - from.z};
       const auto squared = change.Squared();
       const auto part =
@@ -189,15 +186,14 @@ class Approach {
     return {best.time, std::sqrt(best.distance)};
   }
 
-  Trajectory _left;
-  Trajectory _right;
+  std::string_view _function;
+  ShapeArgument<Trajectory> _lefts;
+  ShapeArgument<Trajectory> _rights;
   std::vector<double> _times;
-  size_t _left_from = 0;
-  size_t _right_from = 0;
 };
 
 void ClosestTime(DataChunk& args, ExpressionState&, Vector& result) {
-  Approach approach;
+  Approach approach{"ST_ClosestPointOfApproach"};
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left,
@@ -208,7 +204,7 @@ void ClosestTime(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void ClosestDistance(DataChunk& args, ExpressionState&, Vector& result) {
-  Approach approach;
+  Approach approach{"ST_DistanceCPA"};
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left,
@@ -219,7 +215,7 @@ void ClosestDistance(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void ComeWithin(DataChunk& args, ExpressionState&, Vector& result) {
-  Approach approach;
+  Approach approach{"ST_CPAWithin"};
   Evaluate<bool, GeometryRow, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right, double distance) {
@@ -253,24 +249,16 @@ void AreTrajectories(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-using TrackParameters = std::vector<GeoParameter>;
-
-ScalarFunction OfTracks(const TrackParameters& others,
-                        const LogicalType& result, scalar_function_t execute) {
-  TrackParameters parameters{{"track1", LogicalType::GEOMETRY()},
-                             {"track2", LogicalType::GEOMETRY()}};
-  parameters.append_range(others);
-  return MakeGeoFunction(parameters, result, execute, GeoTypes::PropagateCRS);
-}
-
 }  // namespace
 
 ScalarFunction StClosestpointofapproachFun::GetFunction() {
-  return OfTracks({}, LogicalType::DOUBLE, ClosestTime);
+  return MakeGeoFunction(kAllAxes, {Geom("track1"), Geom("track2")},
+                         LogicalType::DOUBLE, ClosestTime);
 }
 
 ScalarFunction StDistancecpaFun::GetFunction() {
-  return OfTracks({}, LogicalType::DOUBLE, ClosestDistance);
+  return MakeGeoFunction(kAllAxes, {Geom("track1"), Geom("track2")},
+                         LogicalType::DOUBLE, ClosestDistance);
 }
 
 ScalarFunctionSet GeoTrackDistanceFun::GetFunctions() {
@@ -278,14 +266,16 @@ ScalarFunctionSet GeoTrackDistanceFun::GetFunctions() {
 }
 
 ScalarFunction StCpawithinFun::GetFunction() {
-  return OfTracks({{"maxdist", LogicalType::DOUBLE}}, LogicalType::BOOLEAN,
-                  ComeWithin);
+  return MakeGeoFunction(kAllAxes,
+                         {Geom("track1"), Geom("track2"), Number("maxdist")},
+                         LogicalType::BOOLEAN, ComeWithin);
 }
 
 ScalarFunction StIsvalidtrajectoryFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"line", LogicalType::GEOMETRY()}},
-    LogicalType::BOOLEAN, AreTrajectories);
+  constexpr size_t kMeasure = 3;
+  return MakeGeoFunction(GeometryAxes::Of(kMeasure), {Geom("line")},
+                         LogicalType::BOOLEAN, AreTrajectories,
+                         {.never_fails = true});
 }
 
 }  // namespace duckdb

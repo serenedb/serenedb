@@ -48,44 +48,38 @@ namespace {
 using irs::geo::Circle;
 using irs::geo::Circles;
 using irs::geo::Evaluate;
+using irs::geo::Extent;
+using irs::geo::Fields;
 using irs::geo::GeometryRow;
+using irs::geo::PairRule;
 using irs::geo::PlaneShape;
 using irs::geo::Point;
 using irs::geo::ShapeWriter;
+using irs::geo::Vertex;
 
-class CircleColumns {
+ShapeWriter WriterOf(Vector& result, size_t field) {
+  return ShapeWriter{
+    StringVector::GetStringHeap(StructVector::GetEntries(result)[field])};
+}
+
+class CircleWriter {
  public:
-  CircleColumns(Vector& result, bool has_nearest)
-    : _result{result},
-      _fields{StructVector::GetEntries(result)},
-      _has_nearest{has_nearest} {}
+  using Row = Fields<string_t, string_t, double>;
 
-  void SetNull(idx_t row) { FlatVector::SetNull(_result, row, true); }
+  explicit CircleWriter(Vector& result)
+    : _center{WriterOf(result, 0)}, _nearest{WriterOf(result, 1)} {}
 
-  void Set(idx_t row, const std::optional<Circle>& circle) {
-    SetPoint(0, row, circle ? std::optional{circle->center} : std::nullopt);
-    if (_has_nearest) {
-      SetPoint(1, row, circle ? std::optional{circle->nearest} : std::nullopt);
+  Row Write(const std::optional<Circle>& circle) {
+    if (!circle) {
+      return {{_center.Point(Vertex{}), _nearest.Point(Vertex{}), 0}};
     }
-    FlatVector::GetDataMutable<double>(_fields[_has_nearest ? 2 : 1])[row] =
-      circle ? circle->radius : 0;
+    return {{_center.Point(circle->center), _nearest.Point(circle->nearest),
+             circle->radius}};
   }
 
  private:
-  void SetPoint(size_t field, idx_t row, const std::optional<Point>& point) {
-    ShapeWriter writer{StringVector::GetStringHeap(_fields[field])};
-    auto& out = FlatVector::GetDataMutable<string_t>(_fields[field])[row];
-    if (point) {
-      out = writer.Point(*point);
-    } else {
-      writer.Empty({GeometryType::POINT, VertexType::XY});
-      out = writer.Finish();
-    }
-  }
-
-  Vector& _result;
-  std::vector<Vector>& _fields;
-  bool _has_nearest;
+  ShapeWriter _center;
+  ShapeWriter _nearest;
 };
 
 void AddHull(const PlaneShape& shape, PlaneShape& region) {
@@ -122,43 +116,24 @@ std::optional<Circle> EmptyCircle(Circles& circles, const PlaneShape& shape,
   return circle ? circle : Circle{first, first, 0};
 }
 
-template<typename... Arguments, typename CircleOf>
-void EvaluateCircles(DataChunk& args, Vector& result, bool has_nearest,
-                     CircleOf&& circle_of) {
-  CircleColumns out{result, has_nearest};
-  const auto count = args.size();
-  [&]<size_t... I>(std::index_sequence<I...>) {
-    const std::tuple<irs::geo::Argument<Arguments>...> arguments{
-      args.data[I]...};
-    for (idx_t row = 0; row != count; ++row) {
-      if ((std::get<I>(arguments).IsValid(row) && ...)) {
-        out.Set(row, circle_of(std::get<I>(arguments)[row]...));
-      } else {
-        out.SetNull(row);
-      }
-    }
-  }(std::index_sequence_for<Arguments...>{});
-  FlatVector::SetSize(result, count);
-}
-
 void InscribedCircles(DataChunk& args, ExpressionState&, Vector& result) {
   Circles circles;
   PlaneShape shape;
   const PlaneShape nothing;
-  EvaluateCircles<GeometryRow>(
-    args, result, /*has_nearest=*/true,
-    [&](const GeometryRow& row) -> std::optional<Circle> {
+  CircleWriter writer{result};
+  Evaluate<CircleWriter::Row, GeometryRow>(
+    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
       shape.Read(row);
       shape.CheckCoordinates("ST_MaximumInscribedCircle");
       const auto type = row.Shape().type;
       const bool is_area =
         type == GeometryType::POLYGON || type == GeometryType::MULTIPOLYGON;
       if (!is_area || shape.IsEmpty()) {
-        return EmptyCircle(circles, shape, nothing, 0);
+        return writer.Write(EmptyCircle(circles, shape, nothing, 0));
       }
       const auto circle = circles.Inside(shape);
       const auto first = shape.At(0);
-      return circle ? circle : Circle{first, first, 0};
+      return writer.Write(circle ? circle : Circle{first, first, 0});
     });
 }
 
@@ -166,62 +141,78 @@ void EmptyCircles(DataChunk& args, ExpressionState&, Vector& result) {
   Circles circles;
   PlaneShape shape;
   PlaneShape region;
-  EvaluateCircles<GeometryRow, double, GeometryRow>(
-    args, result, /*has_nearest=*/true,
+  CircleWriter writer{result};
+  Evaluate<CircleWriter::Row, GeometryRow, double, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double tolerance, const GeometryRow& boundary) {
       shape.Read(row);
       shape.CheckCoordinates("ST_LargestEmptyCircle");
       region.Read(boundary);
       region.CheckCoordinates("ST_LargestEmptyCircle");
-      return EmptyCircle(circles, shape, region, tolerance);
+      return writer.Write(EmptyCircle(circles, shape, region, tolerance));
     });
 }
 
 void BoundingRadius(DataChunk& args, ExpressionState&, Vector& result) {
   Circles circles;
   PlaneShape shape;
-  EvaluateCircles<GeometryRow>(
-    args, result, /*has_nearest=*/false, [&](const GeometryRow& row) {
+  auto center = WriterOf(result, 0);
+  using Found = Fields<string_t, double>;
+  Evaluate<Found, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row) -> Found {
       shape.Read(row);
       shape.CheckCoordinates("ST_MinimumBoundingRadius");
-      return circles.Around(shape);
+      const auto circle = circles.Around(shape);
+      return circle ? Found{{center.Point(circle->center), circle->radius}}
+                    : Found{{center.Point(Vertex{}), 0}};
     });
 }
 
-void BoundingCircles(DataChunk& args, ExpressionState&, Vector& result) {
+std::vector<Point> UnitCircle(int32_t segments) {
   constexpr int32_t kMostSegments = 15000;
+  if (segments < 1 || segments > kMostSegments) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("ST_MinimumBoundingCircle takes from 1 to ", kMostSegments,
+              " segments for a quarter of a circle"));
+  }
+  const auto step = std::numbers::pi / 2 / segments;
+  const auto vertices = 4 * segments;
+  std::vector<Point> ring;
+  ring.reserve(vertices + 1);
+  for (int32_t at = 0; at != vertices; ++at) {
+    ring.push_back({std::sin(at * step), std::cos(at * step)});
+  }
+  ring.push_back(ring.front());
+  return ring;
+}
+
+void BoundingCircles(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Circles circles;
   PlaneShape shape;
+  auto unit_of = OncePerValue<int32_t>(UnitCircle);
   std::vector<Point> ring;
   Evaluate<string_t, GeometryRow, int32_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, int32_t segments) {
-      if (segments < 1 || segments > kMostSegments) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("ST_MinimumBoundingCircle takes from 1 to ", kMostSegments,
-                  " segments for a quarter of a circle"));
-      }
+      const auto& unit = unit_of(segments);
       shape.Read(row);
       shape.CheckCoordinates("ST_MinimumBoundingCircle");
       const auto circle = circles.Around(shape);
       if (!circle) {
-        writer.Empty({GeometryType::POINT, VertexType::XY});
-        return writer.Finish();
+        return writer.Point(Vertex{});
       }
-      if (circle->radius == 0) {
-        return writer.Point(circle->center);
+      const auto& [center, _, least] = *circle;
+      if (least == 0) {
+        return writer.Point(center);
       }
-      const auto step = std::numbers::pi / 2 / segments;
-      const auto radius = circle->radius / std::cos(step / 2);
-      const auto vertices = 4 * segments;
+      const auto radius = least / std::cos(std::numbers::pi / 4 / segments);
       ring.clear();
-      for (int32_t at = 0; at != vertices; ++at) {
-        ring.push_back({circle->center.x + radius * std::sin(at * step),
-                        circle->center.y + radius * std::cos(at * step)});
+      for (const auto& [x, y] : unit) {
+        ring.push_back({center.x + radius * x, center.y + radius * y});
       }
-      ring.push_back(ring.front());
       writer.Begin({GeometryType::POLYGON, VertexType::XY}, 1);
       writer.Part(irs::geo::VerticesOf(ring));
       writer.End();
@@ -328,7 +319,7 @@ void FrechetDistances(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row,
         double fraction) {
       constexpr double kFinest = 1e-3;
-      if (fraction > 0) {
+      if (!(fraction <= 0)) {
         CheckFraction("ST_FrechetDistance", fraction, kFinest);
       }
       left.Read(left_row);
@@ -346,8 +337,7 @@ void FullyWithin(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row,
         double distance) {
       if (distance < 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Tolerance cannot be less than zero"));
+        irs::geo::ThrowNegativeDistance();
       }
       left.Read(left_row);
       right.Read(right_row);
@@ -356,41 +346,17 @@ void FullyWithin(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void Medians(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::Median median;
-  const irs::geo::Argument<GeometryRow> rows{args.data[0]};
-  const auto tolerances = args.data[1].Values<double>();
-  const auto iterations = args.data[2].Values<int32_t>();
-  const auto strict = args.data[3].Values<bool>();
-  const bool is_constant = irs::geo::AreConstant(ArgumentsOf(args));
-  result.SetVectorType(is_constant ? VectorType::CONSTANT_VECTOR
-                                   : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
-  for (idx_t row = 0; row != (is_constant ? 1 : args.size()); ++row) {
-    if (!rows.IsValid(row) || !iterations[row].IsValid() ||
-        !strict[row].IsValid()) {
-      out.SetNull(row);
-      continue;
-    }
-    const auto tolerance = tolerances[row];
-    if (rows[row].IsPoint()) {
-      rows[row].Read(writer);
-      out.Set(row, writer.Finish());
-      continue;
-    }
-    median.Read(rows[row]);
-    out.Set(row, median.Compute(
-                   tolerance.IsValid() ? std::optional{tolerance.GetValue()}
-                                       : std::nullopt,
-                   iterations[row].GetValue(), strict[row].GetValue(), writer));
-  }
-  FlatVector::SetSize(result, args.size());
-}
-
-using ParameterList = std::vector<GeoParameter>;
-
-GeoParameter Shape(std::string_view name = "geom") {
-  return {name, LogicalType::GEOMETRY()};
+  Evaluate<Vertex, GeometryRow, std::optional<double>, int32_t, bool>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, const std::optional<double>& tolerance,
+        int32_t iterations, bool strict) {
+      if (row.IsPoint()) {
+        return PointOf(row);
+      }
+      median.Read(row);
+      return median.Compute(tolerance, iterations, strict);
+    });
 }
 
 LogicalType CircleType(bool has_nearest) {
@@ -402,88 +368,88 @@ LogicalType CircleType(bool has_nearest) {
   return LogicalType::STRUCT(std::move(fields));
 }
 
-ScalarFunction OfShapes(const ParameterList& parameters,
-                        const LogicalType& result, scalar_function_t execute) {
-  return MakeGeoFunction(parameters, result, execute, GeoTypes::PropagateCRS);
-}
-
-Value EmptyPoint() {
+GeoParameter Nowhere(std::string_view name) {
   StringHeap heap;
   ShapeWriter writer{heap};
-  writer.Empty({GeometryType::POINT, VertexType::XY});
-  return Value::GEO(writer.Finish().AsView(), LogicalType::GEOMETRY());
+  return {name, LogicalType::GEOMETRY(),
+          Value::GEO(writer.Point(Vertex{}).AsView(), LogicalType::GEOMETRY())};
 }
+
+constexpr PairRule kOfVertices{
+  .answer = PairRule::Answer::Distance,
+  .extent = Extent::Vertex,
+};
+constexpr PairRule kFullyWithin{.farthest = 2};
 
 }  // namespace
 
 ScalarFunction StMinimumboundingradiusFun::GetFunction() {
-  return OfShapes({Shape()}, CircleType(/*has_nearest=*/false), BoundingRadius);
+  return MakeGeoFunction(kPlaneAxes, {Geom()},
+                         CircleType(/*has_nearest=*/false), BoundingRadius);
 }
 
 ScalarFunction StMinimumboundingcircleFun::GetFunction() {
-  return OfShapes(
-    {Shape("inputgeom"),
-     {"segs_per_quarter", LogicalType::INTEGER, Value::INTEGER(48)}},
-    LogicalType::GEOMETRY(), BoundingCircles);
+  return MakeGeoFunction(kPlaneAxes,
+                         {Geom("inputgeom"), Integer("segs_per_quarter", 48)},
+                         LogicalType::GEOMETRY(), BoundingCircles);
 }
 
 ScalarFunction StMaximuminscribedcircleFun::GetFunction() {
-  return OfShapes({Shape()}, CircleType(/*has_nearest=*/true),
-                  InscribedCircles);
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, CircleType(/*has_nearest=*/true),
+                         InscribedCircles);
 }
 
 ScalarFunction StLargestemptycircleFun::GetFunction() {
-  return OfShapes({Shape(),
-                   {"tolerance", LogicalType::DOUBLE, Value::DOUBLE(0)},
-                   {"boundary", LogicalType::GEOMETRY(), EmptyPoint()}},
-                  CircleType(/*has_nearest=*/true), EmptyCircles);
+  return MakeGeoFunction(kPlaneAxes,
+                         {Geom(), Number("tolerance", 0), Nowhere("boundary")},
+                         CircleType(/*has_nearest=*/true), EmptyCircles);
 }
 
 ScalarFunction StOrientedenvelopeFun::GetFunction() {
-  return OfShapes({Shape()}, LogicalType::GEOMETRY(), OrientedEnvelopes);
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::GEOMETRY(),
+                         OrientedEnvelopes);
 }
 
 ScalarFunction StMinimumclearanceFun::GetFunction() {
-  return OfShapes({Shape()}, LogicalType::DOUBLE, Clearances);
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::DOUBLE, Clearances);
 }
 
 ScalarFunction StMinimumclearancelineFun::GetFunction() {
-  return OfShapes({Shape()}, LogicalType::GEOMETRY(), ClearanceLines);
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::GEOMETRY(),
+                         ClearanceLines);
 }
 
 ScalarFunctionSet StHausdorffdistanceFun::GetFunctions() {
-  ScalarFunctionSet set;
-  ParameterList parameters{Shape("geom1"), Shape("geom2")};
-  set.AddFunction(
-    OfShapes(parameters, LogicalType::DOUBLE, HausdorffDistances));
-  parameters.push_back({"densifyfrac", LogicalType::DOUBLE});
-  set.AddFunction(
-    OfShapes(parameters, LogicalType::DOUBLE, HausdorffDistances));
-  return set;
+  return Overloads({
+    MakeGeoFunction(kPlaneAxes, {Geom("geom1"), Geom("geom2")},
+                    LogicalType::DOUBLE, HausdorffDistances,
+                    {.pairs = &kOfVertices}),
+    MakeGeoFunction(
+      kPlaneAxes, {Geom("geom1"), Geom("geom2"), Number("densifyfrac")},
+      LogicalType::DOUBLE, HausdorffDistances, {.pairs = &kOfVertices}),
+  });
 }
 
 ScalarFunction StFrechetdistanceFun::GetFunction() {
-  return OfShapes({Shape("geom1"),
-                   Shape("geom2"),
-                   {"densifyfrac", LogicalType::DOUBLE, Value::DOUBLE(-1)}},
-                  LogicalType::DOUBLE, FrechetDistances);
+  return MakeGeoFunction(
+    kPlaneAxes, {Geom("geom1"), Geom("geom2"), Number("densifyfrac", -1)},
+    LogicalType::DOUBLE, FrechetDistances, {.pairs = &kOfVertices});
 }
 
 ScalarFunction StDfullywithinFun::GetFunction() {
-  return OfShapes(
-    {Shape("geom1"), Shape("geom2"), {"distance", LogicalType::DOUBLE}},
-    LogicalType::BOOLEAN, FullyWithin);
+  return MakeGeoFunction(
+    kPlaneAxes, {Geom("geom1"), Geom("geom2"), Number("distance")},
+    LogicalType::BOOLEAN, FullyWithin, {.pairs = &kFullyWithin});
 }
 
 ScalarFunction StGeometricmedianFun::GetFunction() {
-  auto function = OfShapes(
-    {Shape(),
+  return MakeGeoFunction(
+    kAllAxes,
+    {Geom(),
      {"tolerance", LogicalType::DOUBLE, Value{LogicalType::DOUBLE}},
-     {"max_iter", LogicalType::INTEGER, Value::INTEGER(10000)},
-     {"fail_if_not_converged", LogicalType::BOOLEAN, Value::BOOLEAN(false)}},
-    LogicalType::GEOMETRY(), Medians);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+     Integer("max_iter", 10000),
+     Flag("fail_if_not_converged", false)},
+    LogicalType::GEOMETRY(), Medians, {.takes_null = true});
 }
 
 }  // namespace duckdb

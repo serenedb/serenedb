@@ -37,6 +37,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 #include "server/planner/operator/visitor.hpp"
 
 namespace sdb::optimizer {
@@ -127,6 +128,8 @@ class ReadAxesPlanner {
         Visit(*op.expressions[column],
               AxesOf({table, duckdb::ProjectionIndex{column}}));
       }
+    } else if (op.type == LOGICAL_SPATIAL_JOIN) {
+      Visit(downCast<duckdb::LogicalSpatialJoin>(op).conditions);
     } else {
       duckdb::LogicalOperatorVisitor::EnumerateExpressions(
         op, [&](const std::unique_ptr<Expression>* expression) {
@@ -166,6 +169,21 @@ class ReadAxesPlanner {
   GeometryAxes AxesOf(duckdb::ColumnBinding column) const {
     const auto* read = irs::FindIn(_read, column);
     return read ? *read : GeometryAxes{};
+  }
+
+  void Visit(const duckdb::SpatialJoinConditions& conditions) {
+    for (const auto* side : {&conditions.left, &conditions.right}) {
+      Visit(*side->shape, GeometryAxes::Of(duckdb::VertexType::XY));
+      if (side->distance) {
+        Visit(*side->distance, GeometryAxes{});
+      }
+    }
+    for (const auto* parts :
+         {&conditions.cheap, &conditions.costly, &conditions.counted}) {
+      for (const auto& part : *parts) {
+        Visit(*part, GeometryAxes{});
+      }
+    }
   }
 
   void Visit(const Expression& expression, GeometryAxes axes) {

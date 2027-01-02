@@ -18,11 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
-
-#include <algorithm>
-#include <array>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <span>
@@ -32,6 +29,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
@@ -40,6 +38,7 @@
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/tile.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/formats/protobuf.hpp"
@@ -47,7 +46,7 @@
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/features.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
+#include "server/function/spatial/owned_state.hpp"
 #include "server/function/types/geometric.hpp"
 
 namespace duckdb {
@@ -133,26 +132,28 @@ using Message = ProtobufWriter<Bytes>;
 class Dictionary {
  public:
   uint32_t Add(std::string_view text) {
-    const auto [at, is_new] =
-      _places.try_emplace(text, static_cast<uint32_t>(_places.size()));
-    if (is_new) {
-      _ends.push_back(_ends.empty() ? text.size() : _ends.back() + text.size());
-      _bytes.append(text);
+    if (const auto known = _places.find(text); known != _places.end()) {
+      return known->second;
     }
-    return at->second;
+    auto* const copy = _bytes.Allocate(text.size());
+    std::memcpy(copy, text.data(), text.size());
+    const std::string_view own{const_char_ptr_cast(copy), text.size()};
+    const auto place = size();
+    _places.emplace(own, place);
+    _texts.push_back(own);
+    return place;
   }
 
-  uint32_t size() const noexcept { return static_cast<uint32_t>(_ends.size()); }
-
-  std::string_view operator[](uint32_t at) const noexcept {
-    const auto first = at == 0 ? 0 : _ends[at - 1];
-    return std::string_view{_bytes}.substr(first, _ends[at] - first);
+  uint32_t size() const noexcept {
+    return static_cast<uint32_t>(_texts.size());
   }
+
+  std::string_view operator[](uint32_t at) const noexcept { return _texts[at]; }
 
  private:
-  irs::containers::FlatHashMap<std::string, uint32_t> _places;
-  std::string _bytes;
-  std::vector<size_t> _ends;
+  ArenaAllocator _bytes{Allocator::DefaultAllocator()};
+  irs::containers::FlatHashMap<std::string_view, uint32_t> _places;
+  std::vector<std::string_view> _texts;
 };
 
 struct Tag {
@@ -238,24 +239,7 @@ std::unique_ptr<FunctionData> BindTile(BindAggregateFunctionInput& input) {
   return data;
 }
 
-struct TileState {
-  TileLayer* layer;
-};
-
-idx_t TileStateSize(AggregateStateInput&) { return sizeof(TileState); }
-
-void StartTiles(AggregateStateInput&, data_ptr_t* states, idx_t count) {
-  for (idx_t at = 0; at != count; ++at) {
-    new (states[at]) TileState{.layer = nullptr};
-  }
-}
-
-void DestroyTiles(Vector& states_vector, AggregateInputData&, idx_t count) {
-  const auto states = states_vector.Values<TileState*>();
-  for (idx_t at = 0; at != count; ++at) {
-    delete std::exchange(states[at].GetValue()->layer, nullptr);
-  }
-}
+using State = OwnedState<TileLayer>;
 
 class PropertyWriter {
  public:
@@ -348,7 +332,7 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
                  Vector& states_vector, idx_t count) {
   const auto& data = downCast<TileData>(*input.bind_data);
   const FeatureRows rows{inputs[0], data.columns};
-  const auto states = states_vector.Values<TileState*>();
+  const auto states = states_vector.Values<State*>();
   PropertyWriter writer;
   TileCommands shape;
   for (idx_t row = 0; row != count; ++row) {
@@ -361,11 +345,7 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
     if (shape.Commands().empty()) {
       continue;
     }
-    auto& state = *states[row].GetValue();
-    if (!state.layer) {
-      state.layer = new TileLayer;
-    }
-    auto& layer = *state.layer;
+    auto& layer = states[row].GetValue()->Get();
     const auto first_tag = layer.tags.size();
     for (const auto& property : rows.Properties()) {
       property.Visit(*at, [&](const auto& value) {
@@ -396,29 +376,6 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
        .tags = static_cast<uint32_t>(layer.tags.size() - first_tag),
        .commands = static_cast<uint32_t>(shape.Commands().size()),
        .type = shape.OfType()});
-  }
-}
-
-void CombineTiles(Vector& from_vector, Vector& to_vector,
-                  AggregateInputData& input, idx_t count) {
-  const auto from = from_vector.Values<TileState*>();
-  const auto to = to_vector.Values<TileState*>();
-  const bool may_take =
-    input.combine_type == AggregateCombineType::ALLOW_DESTRUCTIVE;
-  for (idx_t at = 0; at != count; ++at) {
-    auto& source = *from[at].GetValue();
-    auto& target = *to[at].GetValue();
-    if (!source.layer) {
-      continue;
-    }
-    if (!target.layer && may_take) {
-      target.layer = std::exchange(source.layer, nullptr);
-      continue;
-    }
-    if (!target.layer) {
-      target.layer = new TileLayer;
-    }
-    target.layer->Append(*source.layer);
   }
 }
 
@@ -466,55 +423,37 @@ void WriteLayer(const TileLayer& layer, const TileData& data, Bytes& bytes) {
   out.AddUint32(std::to_underlying(LayerField::Version), 2);
 }
 
-void FinishTiles(Vector& states_vector, AggregateFinalizeInputData& input,
+void FinishTiles(Vector& states, AggregateFinalizeInputData& input,
                  Vector& result, idx_t count, idx_t offset) {
   const auto& data = downCast<TileData>(*input.bind_data);
-  const auto states = states_vector.Values<TileState*>();
-  auto* out = FlatVector::GetDataMutable<string_t>(result);
   Bytes bytes;
-  for (idx_t at = 0; at != count; ++at) {
-    bytes.clear();
-    if (const auto* layer = states[at].GetValue()->layer) {
-      WriteLayer(*layer, data, bytes);
-    }
-    out[offset + at] =
-      StringVector::AddStringOrBlob(result, bytes.data(), bytes.size());
-  }
+  State::Finish(states, result, count, offset,
+                [&](const TileLayer* layer, StringHeap& heap) {
+                  bytes.clear();
+                  if (layer) {
+                    WriteLayer(*layer, data, bytes);
+                  }
+                  return heap.AddBlob(bytes);
+                });
 }
 
 }  // namespace
 
 ScalarFunction StAsmvtgeomFun::GetFunction() {
-  return ReadsOnly(
-    kPlaneAxes,
-    MakeGeoFunction(
-      std::array{
-        GeoParameter{"geom", LogicalType::GEOMETRY()},
-        GeoParameter{"bounds", irs::pg::BOX2D()},
-        GeoParameter{"extent", LogicalType::INTEGER, Value::INTEGER(kExtent)},
-        GeoParameter{"buffer", LogicalType::INTEGER, Value::INTEGER(256)},
-        GeoParameter{"clip_geom", LogicalType::BOOLEAN, Value::BOOLEAN(true)}},
-      LogicalType::GEOMETRY(), ShapeForTile, GeoTypes::PropagateCRS));
+  constexpr int32_t kBuffer = 256;
+  return MakeGeoFunction(kPlaneAxes,
+                         {Geom(),
+                          {"bounds", irs::pg::BOX2D()},
+                          Integer("extent", kExtent),
+                          Integer("buffer", kBuffer),
+                          Flag("clip_geom", true)},
+                         LogicalType::GEOMETRY(), ShapeForTile);
 }
 
 AggregateFunctionSet StAsmvtFun::GetFunctions() {
-  AggregateFunction function{{},          LogicalType::BLOB, TileStateSize,
-                             StartTiles,  AddFeatures,       CombineTiles,
-                             FinishTiles, nullptr,           BindTile};
-  function.SetStateDestructorCallback(DestroyTiles);
-  function.SetFallible();
-  function.GetSignature().AddParameter("row", LogicalType::ANY);
-  AggregateFunctionSet set;
-  set.AddFunction(function);
-  for (const auto& [name, type] :
-       {std::pair{"name", LogicalType::VARCHAR},
-        std::pair{"extent", LogicalType::INTEGER},
-        std::pair{"geom_name", LogicalType::VARCHAR},
-        std::pair{"feature_id_name", LogicalType::VARCHAR}}) {
-    function.GetSignature().AddParameter(name, type);
-    set.AddFunction(function);
-  }
-  return set;
+  return State::OfRows(AddFeatures, FinishTiles, BindTile,
+                       {Text("name"), Integer("extent"), Text("geom_name"),
+                        Text("feature_id_name")});
 }
 
 }  // namespace duckdb

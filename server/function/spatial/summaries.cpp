@@ -18,15 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <array>
 #include <string>
 #include <string_view>
 
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
-#include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/geo/row_writer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -41,28 +43,14 @@ using irs::geo::GeometryRow;
 using irs::geo::Vertices;
 using enum GeometryType;
 
-std::string_view NameOf(GeometryType type) noexcept {
-  switch (type) {
-    case POINT:
-      return "Point";
-    case LINESTRING:
-      return "LineString";
-    case POLYGON:
-      return "Polygon";
-    case MULTIPOINT:
-      return "MultiPoint";
-    case MULTILINESTRING:
-      return "MultiLineString";
-    case MULTIPOLYGON:
-      return "MultiPolygon";
-    default:
-      return "GeometryCollection";
-  }
-}
-
 class Summary {
  public:
   explicit Summary(std::string_view flags) noexcept : _flags{flags} {}
+
+  void Clear() noexcept {
+    _text.clear();
+    _depth = 0;
+  }
 
   void Begin(GeometryShape shape, uint32_t parts) {
     _shape = shape;
@@ -119,7 +107,8 @@ class Summary {
       _text += '\n';
     }
     _text.append(2 * _depth, ' ');
-    absl::StrAppend(&_text, NameOf(type), "[", HasZ(_shape.vertex) ? "Z" : "",
+    absl::StrAppend(&_text, CamelNameOf(type), "[",
+                    HasZ(_shape.vertex) ? "Z" : "",
                     HasM(_shape.vertex) ? "M" : "", _flags, "]");
   }
 
@@ -142,28 +131,67 @@ void Summarize(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto flags =
     absl::StrCat(type.id() == LogicalTypeId::GEOGRAPHY ? "G" : "",
                  GeoType::GetCRS(type) ? "S" : "");
-  Evaluate<string_t, GeometryRow>(
-    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
-      Summary summary{flags};
-      row.Read(summary);
-      return StringVector::AddString(result, summary.Text());
-    });
+  auto& heap = StringVector::GetStringHeap(result);
+  Summary summary{flags};
+  Evaluate<string_t, GeometryRow>(ArgumentsOf(args), args.size(), result,
+                                  [&](const GeometryRow& row) {
+                                    summary.Clear();
+                                    row.Read(summary);
+                                    return heap.AddString(summary.Text());
+                                  });
 }
+
+struct SizeSink {
+  void Begin(GeometryShape own, uint32_t) noexcept {
+    shape = own;
+    size += WKBTypeCode::HEADER_SIZE;
+    size += shape.type == POINT || shape.type == LINESTRING ? 0 : kCount;
+  }
+  void Part(const Vertices& vertices) noexcept {
+    const auto count = vertices.size();
+    size += count * GetDimensions(shape.vertex) * sizeof(double);
+    if (shape.type == MULTIPOINT) {
+      size += count * WKBTypeCode::HEADER_SIZE;
+    } else if (shape.type == MULTILINESTRING) {
+      size += WKBTypeCode::HEADER_SIZE + kCount;
+    } else if (shape.type != POINT) {
+      size += kCount;
+    }
+  }
+  void End() noexcept {}
+
+  static constexpr size_t kCount = sizeof(uint32_t);
+
+  size_t size = 0;
+  GeometryShape shape;
+};
 
 void MeasureMemory(DataChunk& args, ExpressionState&, Vector& result) {
-  StringHeap heap;
-  irs::geo::ShapeWriter writer{heap};
   Evaluate<int32_t, GeometryRow>(
-    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
-      row.Read(writer);
-      const auto size = static_cast<int32_t>(writer.View().size());
-      writer.Clear();
-      return size;
+    ArgumentsOf(args), args.size(), result, [](const GeometryRow& row) {
+      if (const auto blob = row.Blob()) {
+        return static_cast<int32_t>(blob->GetSize());
+      }
+      SizeSink sink;
+      row.Read(sink);
+      return static_cast<int32_t>(sink.size);
     });
 }
 
+template<typename... Others>
 void ReturnShapes(DataChunk& args, ExpressionState&, Vector& result) {
-  result.Reference(args.data[0]);
+  const auto own = ArgumentsOf(args);
+  if (absl::c_all_of(own.subspan(1), [](const Vector& other) {
+        return other.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+               !ConstantVector::IsNull(other);
+      })) {
+    result.Reference(own.front());
+    return;
+  }
+  irs::geo::RowWriter writer{own, result};
+  Evaluate<string_t, GeometryRow, Others...>(
+    own, args.size(), result,
+    [&](const GeometryRow& row, const Others&...) { return writer.Same(row); });
 }
 
 void HaveArcs(DataChunk& args, ExpressionState&, Vector& result) {
@@ -175,38 +203,31 @@ void HaveArcs(DataChunk& args, ExpressionState&, Vector& result) {
 
 ScalarFunctionSet StSummaryFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    return MakeGeoFunction(std::array{GeoParameter{"geom", type}},
-                           LogicalType::VARCHAR, Summarize);
+    return MakeGeoFunction(kNoAxes, {{"geom", type}}, LogicalType::VARCHAR,
+                           Summarize);
   });
 }
 
 ScalarFunction StMemsizeFun::GetFunction() {
-  return ReadsOnly(
-    GeometryAxes::None(),
-    MakeGeoFunction(std::array{GeoParameter{"geom", LogicalType::GEOMETRY()}},
-                    LogicalType::INTEGER, MeasureMemory));
+  return MakeGeoFunction(kNoAxes, {Geom()}, LogicalType::INTEGER, MeasureMemory,
+                         {.never_fails = true});
 }
 
 ScalarFunction StHasarcFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()}},
-    LogicalType::BOOLEAN, HaveArcs);
+  return MakeGeoFunction(kNoAxes, {Geom()}, LogicalType::BOOLEAN, HaveArcs,
+                         {.never_fails = true});
 }
 
 ScalarFunction StCurvetolineFun::GetFunction() {
   return MakeGeoFunction(
-    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()},
-               GeoParameter{"tol", LogicalType::DOUBLE, Value::DOUBLE(32)},
-               GeoParameter{"toltype", LogicalType::INTEGER, Value::INTEGER(0)},
-               GeoParameter{"flags", LogicalType::INTEGER, Value::INTEGER(0)}},
-    LogicalType::GEOMETRY(), ReturnShapes, GeoTypes::PropagateCRS);
+    kAllAxes,
+    {Geom(), Number("tol", 32), Integer("toltype", 0), Integer("flags", 0)},
+    LogicalType::GEOMETRY(), ReturnShapes<double, int32_t, int32_t>);
 }
 
 ScalarFunction StForcesfsFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{GeoParameter{"geom", LogicalType::GEOMETRY()},
-               GeoParameter{"version", LogicalType::VARCHAR, Value{"1.1"}}},
-    LogicalType::GEOMETRY(), ReturnShapes, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kAllAxes, {Geom(), Text("version", "1.1")},
+                         LogicalType::GEOMETRY(), ReturnShapes<string_t>);
 }
 
 }  // namespace duckdb

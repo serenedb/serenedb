@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 
 namespace irs::geo {

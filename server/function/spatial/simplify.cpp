@@ -20,20 +20,19 @@
 
 #include "iresearch/utils/geo/simplify.hpp"
 
-#include <array>
-#include <cmath>
 #include <optional>
+#include <span>
 #include <vector>
 
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/plane_distance.hpp"
+#include "iresearch/utils/geo/row_writer.hpp"
 #include "iresearch/utils/geo/shape_filter.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
@@ -43,6 +42,7 @@ using irs::geo::EmptyMembers;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Path;
+using irs::geo::RowWriter;
 using irs::geo::ShapeFilter;
 using irs::geo::ShapeWriter;
 using irs::geo::TopologySimplifier;
@@ -51,8 +51,8 @@ using enum GeometryType;
 
 class DistanceSimplifier {
  public:
-  explicit DistanceSimplifier(Vector& result)
-    : _writer{StringVector::GetStringHeap(result)} {}
+  DistanceSimplifier(std::span<const Vector> args, Vector& result)
+    : _writer{args, result} {}
 
   std::optional<string_t> Simplify(const GeometryRow& row, double tolerance,
                                    bool keeps_collapsed) {
@@ -68,10 +68,9 @@ class DistanceSimplifier {
       return std::nullopt;
     }
     if (_filter.WasEmpty()) {
-      row.Read(_writer);
-    } else {
-      _filter.Write(_writer);
+      return _writer.Same(row);
     }
+    _filter.Write(_writer);
     return _writer.Finish();
   }
 
@@ -79,7 +78,7 @@ class DistanceSimplifier {
   void Filter(GeometryType type, const Vertices& vertices, double tolerance,
               uint32_t least, bool keeps_collapsed, Columns& kept) {
     const auto count = static_cast<uint32_t>(vertices.size());
-    if (type == POINT || type == MULTIPOINT || count < 3) {
+    if (IsPointLike(type) || count < 3) {
       kept.Add(vertices);
       return;
     }
@@ -103,14 +102,14 @@ class DistanceSimplifier {
     }
   }
 
-  ShapeWriter _writer;
+  RowWriter _writer;
   ShapeFilter _filter;
   Columns _line;
   irs::geo::FarVertices _far;
 };
 
 void Simplify(DataChunk& args, ExpressionState&, Vector& result) {
-  DistanceSimplifier simplifier{result};
+  DistanceSimplifier simplifier{ArgumentsOf(args), result};
   Evaluate<string_t, GeometryRow, double, bool>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double tolerance, bool keeps_collapsed) {
@@ -129,7 +128,7 @@ class PathReader {
   void End() noexcept {}
 
   void Part(const Vertices& part) {
-    if (part.size() < 2 || _type == POINT || _type == MULTIPOINT) {
+    if (part.size() < 2 || IsPointLike(_type)) {
       return;
     }
     const auto first = static_cast<uint32_t>(vertices.size());
@@ -159,7 +158,7 @@ class PathWriter {
   void End() { _writer.End(); }
 
   void Part(const Vertices& part) {
-    if (part.size() < 2 || _type == POINT || _type == MULTIPOINT) {
+    if (part.size() < 2 || IsPointLike(_type)) {
       _writer.Part(part);
       return;
     }
@@ -197,9 +196,7 @@ void SimplifyWithTopology(DataChunk& args, ExpressionState&, Vector& result) {
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double tolerance) {
       if (!(tolerance >= 0)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("ST_SimplifyPreserveTopology takes no negative tolerance"));
+        irs::geo::ThrowNegativeDistance();
       }
       reader.Clear();
       row.Read(reader);
@@ -210,24 +207,17 @@ void SimplifyWithTopology(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-GeoParameter Shape() { return {"geom", LogicalType::GEOMETRY()}; }
-
-GeoParameter Tolerance() { return {"tolerance", LogicalType::DOUBLE}; }
-
 }  // namespace
 
 ScalarFunction StSimplifyFun::GetFunction() {
   return MakeGeoFunction(
-    std::array{Shape(), Tolerance(),
-               GeoParameter{"preservecollapsed", LogicalType::BOOLEAN,
-                            Value::BOOLEAN(false)}},
-    LogicalType::GEOMETRY(), Simplify, GeoTypes::PropagateCRS);
+    kAllAxes, {Geom(), Number("tolerance"), Flag("preservecollapsed", false)},
+    LogicalType::GEOMETRY(), Simplify);
 }
 
 ScalarFunction StSimplifypreservetopologyFun::GetFunction() {
-  return MakeGeoFunction(std::array{Shape(), Tolerance()},
-                         LogicalType::GEOMETRY(), SimplifyWithTopology,
-                         GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kAllAxes, {Geom(), Number("tolerance")},
+                         LogicalType::GEOMETRY(), SimplifyWithTopology);
 }
 
 }  // namespace duckdb

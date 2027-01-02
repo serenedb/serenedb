@@ -82,7 +82,7 @@ skipif postgres
 statement error
 SELECT ST_MakeBox2D('POINT(0 0)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
 ----
-db error: ERROR: ST_MakeBox2D takes only points
+db error: ERROR: ST_MakeBox2D takes a Point, not a LineString
 
 
 query

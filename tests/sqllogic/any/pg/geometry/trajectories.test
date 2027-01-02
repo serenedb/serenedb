@@ -43,7 +43,7 @@ skipif postgres
 statement error
 SELECT ST_ClosestPointOfApproach('LINESTRING(0 0, 10 0)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry);
 ----
-db error: ERROR: A trajectory needs M, the time at each vertex
+db error: ERROR: ST_ClosestPointOfApproach needs M, the time at each vertex of a track
 
 
 
@@ -59,7 +59,7 @@ skipif postgres
 statement error
 SELECT ST_ClosestPointOfApproach('POINT M (0 0 0)'::geometry, 'LINESTRING M (0 1 11, 10 1 20)'::geometry);
 ----
-db error: ERROR: A trajectory is a LINESTRING
+db error: ERROR: ST_ClosestPointOfApproach takes a LineString, not a Point
 
 
 
@@ -110,7 +110,7 @@ skipif postgres
 statement error
 SELECT ST_LineCrossingDirection('LINESTRING(0 0, 10 0)'::geometry, 'MULTILINESTRING((5 5, 5 -5))'::geometry);
 ----
-db error: ERROR: ST_LineCrossingDirection takes only lines
+db error: ERROR: ST_LineCrossingDirection takes a LineString, not a MultiLineString
 
 
 

@@ -41,6 +41,7 @@ namespace {
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Heights;
+using irs::geo::PairRule;
 using irs::geo::PlaneDistance;
 using irs::geo::PlaneShape;
 using irs::geo::Point;
@@ -48,8 +49,8 @@ using irs::geo::ShapeWriter;
 using irs::geo::SpaceAxes;
 using irs::geo::SpaceDistance;
 using irs::geo::SpaceNearest;
-using irs::geo::SpacePoint;
 using irs::geo::SpaceShape;
+using irs::geo::Vertex;
 
 class SpaceArgument {
  public:
@@ -206,8 +207,7 @@ void SpaceWithin(DataChunk& args, ExpressionState& state, Vector& result) {
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right, double limit) {
       if (limit < 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Tolerance cannot be less than zero"));
+        irs::geo::ThrowNegativeDistance();
       }
       const auto nearest = own.Measure(left, right, Farthest, limit);
       return nearest && nearest->distance <= limit;
@@ -226,80 +226,101 @@ void SpaceIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
 
 template<bool IsLine, bool Farthest>
 void SpaceEnds(DataChunk& args, ExpressionState& state, Vector& result) {
+  using Ends = std::conditional_t<IsLine, string_t, Vertex>;
   auto& own = BeginChunk<SpaceState>(args, state);
   ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, GeometryRow>(
+  Evaluate<Ends, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left,
-        const GeometryRow& right) -> std::optional<string_t> {
+        const GeometryRow& right) -> std::optional<Ends> {
       const auto nearest = own.Measure(left, right, Farthest);
       if (!nearest) {
         return std::nullopt;
       }
-      const std::array ends{nearest->left, nearest->right};
-      const auto* first = const_data_ptr_cast(ends.data());
-      writer.Begin(
-        {IsLine ? GeometryType::LINESTRING : GeometryType::POINT, own.Axes()},
-        1);
-      writer.Part(
-        {{first, first + sizeof(double), first + 2 * sizeof(double), nullptr},
-         sizeof(SpacePoint),
-         IsLine ? idx_t{2} : idx_t{1}});
-      writer.End();
-      return writer.Finish();
+      if constexpr (IsLine) {
+        writer.Begin({GeometryType::LINESTRING, own.Axes()}, 1);
+        writer.Part(
+          irs::geo::VerticesOf(std::array{nearest->left, nearest->right}));
+        writer.End();
+        return writer.Finish();
+      } else {
+        const auto& [x, y, z] = nearest->left;
+        return Vertex{.at = {x, y, z}, .axes = own.Axes(), .empty = false};
+      }
     });
 }
 
-ScalarFunction OfSpace(const LogicalType& result, scalar_function_t execute,
-                       bool takes_distance = false) {
-  std::vector<GeoParameter> parameters{{"geom1", LogicalType::GEOMETRY()},
-                                       {"geom2", LogicalType::GEOMETRY()}};
-  if (takes_distance) {
-    parameters.push_back({"distance", LogicalType::DOUBLE});
+ScalarFunction OfSpace(GeometryAxes reads, const LogicalType& result,
+                       scalar_function_t execute, const PairRule* pairs) {
+  std::vector<GeoParameter> parameters{Geom("geom1"), Geom("geom2")};
+  if (pairs && pairs->farthest != 0) {
+    parameters.push_back(Number("distance"));
   }
-  auto function =
-    MakeGeoFunction(parameters, result, execute, GeoTypes::PropagateCRS);
-  function.SetInitStateCallback(InitGeoState<SpaceState>);
-  return function;
+  return MakeGeoFunction(reads, std::move(parameters), result, execute,
+                         {.state = InitGeoState<SpaceState>, .pairs = pairs});
 }
+
+constexpr PairRule kDistance{
+  .within = "st_3ddwithin",
+  .answer = PairRule::Answer::Distance,
+  .is_flat = false,
+};
+constexpr PairRule kDistanceOfSharedAxes{
+  .answer = PairRule::Answer::Distance,
+  .is_flat = false,
+};
+constexpr PairRule kFarthest{
+  .answer = PairRule::Answer::Distance,
+  .extent = irs::geo::Extent::Farthest,
+  .is_flat = false,
+};
+constexpr PairRule kWithin{.farthest = 2, .is_flat = false};
+constexpr PairRule kMeet{.is_flat = false};
 
 }  // namespace
 
 ScalarFunction St3DdistanceFun::GetFunction() {
-  return OfSpace(LogicalType::DOUBLE, SpaceDistances<false>);
+  return OfSpace(kSpaceAxes, LogicalType::DOUBLE, SpaceDistances<false>,
+                 &kDistance);
 }
 
 ScalarFunctionSet GeoDistanceNdFun::GetFunctions() {
   return AsOperator(
-    ScalarFunctionSet{OfSpace(LogicalType::DOUBLE, SharedAxesDistances)});
+    Overloads({OfSpace(kAllAxes, LogicalType::DOUBLE, SharedAxesDistances,
+                       &kDistanceOfSharedAxes)}));
 }
 
 ScalarFunction St3DmaxdistanceFun::GetFunction() {
-  return OfSpace(LogicalType::DOUBLE, SpaceDistances<true>);
+  return OfSpace(kSpaceAxes, LogicalType::DOUBLE, SpaceDistances<true>,
+                 &kFarthest);
 }
 
 ScalarFunction St3DdwithinFun::GetFunction() {
-  return OfSpace(LogicalType::BOOLEAN, SpaceWithin<false>, true);
+  return OfSpace(kSpaceAxes, LogicalType::BOOLEAN, SpaceWithin<false>,
+                 &kWithin);
 }
 
 ScalarFunction St3DdfullywithinFun::GetFunction() {
-  return OfSpace(LogicalType::BOOLEAN, SpaceWithin<true>, true);
+  return OfSpace(kSpaceAxes, LogicalType::BOOLEAN, SpaceWithin<true>, &kWithin);
 }
 
 ScalarFunction St3DintersectsFun::GetFunction() {
-  return OfSpace(LogicalType::BOOLEAN, SpaceIntersects);
+  return OfSpace(kSpaceAxes, LogicalType::BOOLEAN, SpaceIntersects, &kMeet);
 }
 
 ScalarFunction St3DclosestpointFun::GetFunction() {
-  return OfSpace(LogicalType::GEOMETRY(), SpaceEnds<false, false>);
+  return OfSpace(kSpaceAxes, LogicalType::GEOMETRY(), SpaceEnds<false, false>,
+                 nullptr);
 }
 
 ScalarFunction St3DshortestlineFun::GetFunction() {
-  return OfSpace(LogicalType::GEOMETRY(), SpaceEnds<true, false>);
+  return OfSpace(kSpaceAxes, LogicalType::GEOMETRY(), SpaceEnds<true, false>,
+                 nullptr);
 }
 
 ScalarFunction St3DlongestlineFun::GetFunction() {
-  return OfSpace(LogicalType::GEOMETRY(), SpaceEnds<true, true>);
+  return OfSpace(kSpaceAxes, LogicalType::GEOMETRY(), SpaceEnds<true, true>,
+                 nullptr);
 }
 
 }  // namespace duckdb

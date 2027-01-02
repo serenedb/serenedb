@@ -166,7 +166,7 @@ skipif duckdb
 statement error
 SELECT ST_MakeBox2D(ST_Point(0, 0), ST_GeomFromText('LINESTRING(0 0, 1 1)'));
 ----
-db error: ERROR: ST_MakeBox2D takes only points
+db error: ERROR: ST_MakeBox2D takes a Point, not a LineString
 
 
 onlyif duckdb
@@ -214,7 +214,7 @@ skipif duckdb
 statement error
 SELECT ST_AsText(ST_LineInterpolatePoints(ST_GeomFromText('LINESTRING(0 0, 1 1)'), 1.5, true)) AS points_beyond_end;
 ----
-db error: ERROR: ST_LineInterpolatePoints: a fraction is between 0 and 1
+db error: ERROR: ST_LineInterpolatePoints takes a fraction from 0 to 1, not 1.5
 
 
 skipif duckdb

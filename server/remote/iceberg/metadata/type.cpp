@@ -136,10 +136,10 @@ LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
         return GeoType::WithCRS(id, system);
       }
     }
-    return GeoType::WithCRS(id, crs);
+    return GeoType::WithCRS(id, CoordinateReferenceSystem{crs});
   }
   const auto known = CoordinateReferenceSystem::Identify(crs);
-  return known ? GeoType::WithCRS(id, *known) : GeoType::WithCRS(id, crs);
+  return GeoType::WithCRS(id, known ? *known : CoordinateReferenceSystem{crs});
 }
 
 }  // namespace

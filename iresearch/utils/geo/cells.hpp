@@ -39,6 +39,7 @@
 #include "iresearch/utils/geo/geo_options.hpp"
 #include "iresearch/utils/geo/globe_distance.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 
@@ -49,6 +50,8 @@ struct PlaneCells {
   static S2CellId At(int scale, const Point& point) noexcept;
   static Box BoxOf(S2CellId cell) noexcept;
 };
+
+Box Reaching(const Box& box, Extent extent) noexcept;
 
 struct NumberRange {
   static constexpr NumberRange Of(uint64_t number) noexcept {
@@ -124,18 +127,6 @@ class StoredCells {
   GlobeShape _shape;
   std::vector<S2CellId> _cells;
   std::vector<uint64_t> _numbers;
-};
-
-enum class Extent : uint8_t {
-  Shape,
-  Centroid,
-  Vertex,
-  Box,
-  Left,
-  Right,
-  Below,
-  Above,
-  Farthest,
 };
 
 struct SearchedRows {

@@ -384,10 +384,14 @@ double Globe::LongestPerRadian(bool use_spheroid,
          std::sqrt(1 - (1 - polar * polar) * sine * sine);
 }
 
+double Globe::TurnOf(double distance, bool use_spheroid,
+                     const R1Interval& latitudes) const noexcept {
+  return distance / ShortestPerRadian(use_spheroid, latitudes) + kReachSlack;
+}
+
 S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid,
                             const R1Interval& latitudes) const {
-  const auto farthest =
-    distance / ShortestPerRadian(use_spheroid, latitudes) + kReachSlack;
+  const auto farthest = TurnOf(distance, use_spheroid, latitudes);
   return farthest < std::numbers::pi
            ? S1ChordAngle(S1Angle::Radians(farthest)).Successor()
            : S1ChordAngle::Infinity();

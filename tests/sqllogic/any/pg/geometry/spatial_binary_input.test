@@ -202,7 +202,7 @@ skipif postgres
 statement error
 SELECT encode(ST_AsBinary('POINT(1 2)'::geometry, 'big'), 'hex') AS little_endian;
 ----
-db error: ERROR: The byte order is NDR (little-endian) or XDR (big-endian), not 'big'
+db error: ERROR: ST_AsBinary: byte_order is NDR or XDR, not "big"
 
 
 

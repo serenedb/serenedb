@@ -18,24 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <array>
-#include <span>
+#include <absl/algorithm/container.h>
+
+#include <type_traits>
 #include <vector>
 
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
 
+using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
-using irs::geo::GeometryRows;
 using irs::geo::GeometryTree;
 using irs::geo::Member;
 using irs::geo::ShapeWriter;
@@ -44,10 +47,6 @@ using irs::geo::Vertices;
 using enum GeometryType;
 
 using Path = std::vector<int32_t>;
-
-constexpr bool IsPointLike(GeometryType type) noexcept {
-  return type == POINT || type == MULTIPOINT;
-}
 
 struct Members {
   template<typename OnItem>
@@ -154,10 +153,6 @@ struct Rings {
   template<typename OnItem>
   static void ForEach(const GeometryTree& tree, Path& path, OnItem&& on_item) {
     const auto& root = tree.Root();
-    if (root.Type() != POLYGON) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_DumpRings takes only polygons"));
-    }
     path.push_back(-1);
     for (const auto& ring : tree.RunsOf(root)) {
       ++path.back();
@@ -169,71 +164,53 @@ struct Rings {
 
 template<typename Pieces>
 void Dump(DataChunk& args, ExpressionState&, Vector& result) {
-  const GeometryRows rows{args.data[0]};
-  const bool constant = irs::geo::AreConstant(ArgumentsOf(args));
-  const auto count = constant ? idx_t{1} : args.size();
+  auto& fields = StructVector::GetEntries(ListVector::GetChildMutable(result));
+  auto& paths = fields[0];
+  auto& shapes = fields[1];
+  ShapeWriter writer{StringVector::GetStringHeap(shapes)};
   GeometryTree tree;
   Path path;
-  idx_t pieces = 0;
-  idx_t steps = 0;
-  for (idx_t row = 0; row != count; ++row) {
-    if (rows.IsValid(row)) {
-      tree.Read({rows, row});
+  Evaluate<list_entry_t, GeometryRow>(
+    ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
+      if constexpr (std::is_same_v<Pieces, Rings>) {
+        RequireType(row, POLYGON, "ST_DumpRings");
+      }
+      tree.Read(row);
+      idx_t pieces = 0;
+      idx_t steps = 0;
       Pieces::ForEach(tree, path, [&](const Member&) {
         ++pieces;
         steps += path.size();
       });
-    }
-  }
-  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
-                                : VectorType::FLAT_VECTOR);
-  ListVector::Reserve(result, pieces);
-  auto& fields = StructVector::GetEntries(ListVector::GetChildMutable(result));
-  auto& paths = fields[0];
-  ListVector::Reserve(paths, steps);
-  auto* own = FlatVector::GetDataMutableUnsafe<list_entry_t>(result);
-  auto* own_paths = FlatVector::GetDataMutableUnsafe<list_entry_t>(paths);
-  auto* own_steps = FlatVector::GetDataMutableUnsafe<int32_t>(
-    ListVector::GetChildMutable(paths));
-  auto* shapes = FlatVector::GetDataMutableUnsafe<string_t>(fields[1]);
-  ShapeWriter writer{StringVector::GetStringHeap(fields[1])};
-  auto& valid = result.BufferMutable().GetValidityMask();
-  idx_t piece = 0;
-  idx_t step = 0;
-  for (idx_t row = 0; row != count; ++row) {
-    const auto first = piece;
-    if (rows.IsValid(row)) {
-      tree.Read({rows, row});
+      const auto list = ListVector::Extend(result, pieces);
+      auto own_path = ListVector::Extend(paths, steps);
+      auto* to_path =
+        FlatVector::GetDataMutableUnsafe<list_entry_t>(paths) + list.offset;
+      auto* to_shape =
+        FlatVector::GetDataMutableUnsafe<string_t>(shapes) + list.offset;
+      auto* to_step = FlatVector::GetDataMutableUnsafe<int32_t>(
+                        ListVector::GetChildMutable(paths)) +
+                      own_path.offset;
+      own_path.length = 0;
       Pieces::ForEach(tree, path, [&](const Member& member) {
-        absl::c_copy(path, own_steps + step);
-        own_paths[piece] = {step, path.size()};
-        step += path.size();
+        own_path.offset += own_path.length;
+        own_path.length = path.size();
+        *to_path++ = own_path;
+        to_step = absl::c_copy(path, to_step);
         Write(tree, member, writer);
-        shapes[piece++] = writer.Finish();
+        *to_shape++ = writer.Finish();
       });
-    } else {
-      valid.SetInvalid(row);
-    }
-    own[row] = {first, piece - first};
-  }
-  ListVector::SetListSize(paths, step);
-  ListVector::SetListSize(result, piece);
-  FlatVector::SetSize(result, args.size());
-}
-
-std::unique_ptr<FunctionData> BindDump(BindScalarFunctionInput& input) {
-  GeoTypes::PropagateCRS(input);
-  return nullptr;
+      return list;
+    });
 }
 
 template<typename Pieces>
 ScalarFunction Of() {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"geom", LogicalType::GEOMETRY()}}},
-    LogicalType::LIST(
-      LogicalType::STRUCT({{"path", LogicalType::LIST(LogicalType::INTEGER)},
-                           {"geom", LogicalType::GEOMETRY()}})),
-    Dump<Pieces>, BindDump);
+  return MakeGeoFunction(kAllAxes, {Geom()},
+                         LogicalType::LIST(LogicalType::STRUCT(
+                           {{"path", LogicalType::LIST(LogicalType::INTEGER)},
+                            {"geom", LogicalType::GEOMETRY()}})),
+                         Dump<Pieces>);
 }
 
 }  // namespace

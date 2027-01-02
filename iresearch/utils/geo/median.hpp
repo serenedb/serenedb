@@ -24,10 +24,9 @@
 #include <optional>
 #include <vector>
 
-#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
-#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/space_distance.hpp"
+#include "iresearch/utils/geo/vertex.hpp"
 
 namespace irs::geo {
 
@@ -39,8 +38,8 @@ class Median {
   void Part(const Vertices& vertices);
   void End() noexcept {}
 
-  duckdb::string_t Compute(std::optional<double> tolerance, int32_t iterations,
-                           bool strict, ShapeWriter& writer) const;
+  Vertex Compute(std::optional<double> tolerance, int32_t iterations,
+                 bool strict) const;
 
  private:
   struct Place {

@@ -75,6 +75,9 @@ class Globe {
   double LongestPerRadian(
     bool use_spheroid,
     const R1Interval& latitudes = S2LatLngRect::FullLat()) const noexcept;
+  double TurnOf(
+    double distance, bool use_spheroid,
+    const R1Interval& latitudes = S2LatLngRect::FullLat()) const noexcept;
   S1ChordAngle ReachOf(
     double distance, bool use_spheroid,
     const R1Interval& latitudes = S2LatLngRect::FullLat()) const;

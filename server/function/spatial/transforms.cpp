@@ -52,7 +52,6 @@
 namespace duckdb {
 namespace {
 
-using irs::geo::Columns;
 using irs::geo::ProjectionSpec;
 using irs::geo::Reprojection;
 
@@ -86,13 +85,17 @@ struct TransformData final : FunctionData {
 };
 
 struct Transformed : VertexEditing {
-  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
-                              const irs::geo::Vertices& vertices) {
-    Reproject(reprojection, vertices, columns, kName);
-    return columns.View();
+  irs::geo::VertexMap MapOf(VertexType axes) const noexcept {
+    return {.axes = axes,
+            .changed =
+              GeometryAxes::Of(HasZ(axes) ? VertexType::XYZ : VertexType::XY)};
   }
 
-  Columns& columns;
+  void Change(const irs::geo::VertexColumns& from,
+              const irs::geo::AxisValues& to, GeometryType) const {
+    Reproject(reprojection, from.View(), to, kName);
+  }
+
   const Reprojection& reprojection;
 };
 
@@ -103,10 +106,8 @@ const TransformData& DataOf(const ExpressionState& state) {
 
 void Transform(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& reprojection = *DataOf(state).reprojection;
-  Columns columns;
-  EditShapes<>(args, result, [&](irs::geo::ShapeWriter&) {
-    return Transformed{.columns = columns, .reprojection = reprojection};
-  });
+  EditShapes<>(args, result,
+               [&] { return Transformed{.reprojection = reprojection}; });
 }
 
 ProjectionSpec SpecOf(std::string_view text) {
@@ -193,17 +194,13 @@ void TransformRows(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& data = DataOf(state);
   auto& systems =
     downCast<RowSystems>(*ExecuteFunctionState::GetFunctionState(state));
-  Columns columns;
   const auto edit = [&](const auto& from, const To& to) {
-    return Transformed{.columns = columns,
-                       .reprojection = systems.Find(data, from, to)};
+    return Transformed{.reprojection = systems.Find(data, from, to)};
   };
   if constexpr (FromText) {
-    EditShapes<string_t, To>(args, result,
-                             [&](irs::geo::ShapeWriter&, const string_t& from,
-                                 const To& to) { return edit(from, to); });
+    EditShapes<string_t, To>(args, result, edit);
   } else {
-    EditShapes<To>(args, result, [&](irs::geo::ShapeWriter&, const To& to) {
+    EditShapes<To>(args, result, [&](const To& to) {
       return edit(RowSystems::Constant{}, to);
     });
   }
@@ -248,7 +245,7 @@ std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput& input) {
       const auto srid = to->GetValue<int32_t>();
       data->to_key = absl::StrCat(srid);
       data->to = SpecOf(srid);
-      function.SetReturnType(GeometryOfSrid(srid));
+      function.SetReturnType(GeoType::WithSrid(LogicalType::GEOMETRY(), srid));
     }
   }
   if (data->from && data->to) {
@@ -263,14 +260,14 @@ std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput& input) {
 
 template<bool FromText, bool ToText>
 ScalarFunction OfSystems() {
-  std::vector<GeoParameter> parameters{{"geom", LogicalType::GEOMETRY()}};
+  std::vector<GeoParameter> parameters{Geom()};
   if (FromText) {
-    parameters.push_back({"from_proj", LogicalType::VARCHAR});
+    parameters.push_back(Text("from_proj"));
   }
-  parameters.push_back(ToText ? GeoParameter{"to_proj", LogicalType::VARCHAR}
-                              : GeoParameter{"to_srid", LogicalType::INTEGER});
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), Transform,
-                         BindTransform<FromText, ToText>);
+  parameters.push_back(ToText ? Text("to_proj") : Integer("to_srid"));
+  return MakeGeoFunction(kAllAxes, std::move(parameters),
+                         LogicalType::GEOMETRY(), Transform,
+                         {.bind = BindTransform<FromText, ToText>});
 }
 
 }  // namespace
@@ -305,15 +302,16 @@ ProjectionSpec ProjectionOfInput(const BindScalarFunctionInput& input,
 }
 
 void Reproject(const Reprojection& reprojection,
-               const irs::geo::Vertices& vertices, Columns& into,
-               std::string_view function) {
-  constexpr size_t kZ = 2;
-  into.Clear();
-  into.Add(vertices);
+               const irs::geo::Vertices& vertices,
+               const irs::geo::AxisValues& into, std::string_view function) {
+  const auto [xs, ys, zs, _] = into;
+  for (const auto axis : {0, 1, 2}) {
+    if (into[axis]) {
+      irs::geo::CopyAxis(vertices, axis, into[axis]);
+    }
+  }
   const auto count = vertices.size();
-  auto* xs = into.Axis(0);
-  auto* ys = into.Axis(1);
-  reprojection.Apply(xs, ys, vertices.Has(kZ) ? into.Axis(kZ) : nullptr, count);
+  reprojection.Apply(xs, ys, zs, count);
   for (idx_t at = 0; at != count; ++at) {
     if (std::isfinite(xs[at] + ys[at])) {
       continue;
@@ -331,12 +329,12 @@ void Reproject(const Reprojection& reprojection,
 }
 
 ScalarFunctionSet StTransformFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OfSystems<false, false>());
-  set.AddFunction(OfSystems<false, true>());
-  set.AddFunction(OfSystems<true, true>());
-  set.AddFunction(OfSystems<true, false>());
-  return set;
+  return Overloads({
+    OfSystems<false, false>(),
+    OfSystems<false, true>(),
+    OfSystems<true, true>(),
+    OfSystems<true, false>(),
+  });
 }
 
 }  // namespace duckdb

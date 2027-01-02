@@ -89,7 +89,7 @@ skipif duckdb
 statement error
 SELECT ST_MakeBox2D(ST_GeomFromText('LINESTRING(0 0, 1 1)'), ST_Point(2,2))
 ----
-db error: ERROR: ST_MakeBox2D takes only points
+db error: ERROR: ST_MakeBox2D takes a Point, not a LineString
 
 
 # Test ST_MakeBox2D with 3D points, whose Z is ignored

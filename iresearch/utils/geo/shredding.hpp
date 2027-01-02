@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -67,9 +68,9 @@ constexpr bool HasAxis(duckdb::VertexType vertex, size_t axis) noexcept {
   return axis < 2 || (axis == 2 ? duckdb::HasZ(vertex) : duckdb::HasM(vertex));
 }
 
-duckdb::LogicalType ShapeType(uint8_t lists, duckdb::GeometryAxes axes);
+const duckdb::LogicalType& ShapeType(uint8_t lists, duckdb::GeometryAxes axes);
 
-inline duckdb::LogicalType ShapeType(duckdb::GeometryLayout layout) {
+inline const duckdb::LogicalType& ShapeType(duckdb::GeometryLayout layout) {
   return ShapeType(layout.lists, duckdb::GeometryAxes::Of(layout.vertex));
 }
 
@@ -79,8 +80,10 @@ std::string NamesOf(duckdb::GeometryAxes axes);
 
 bool IsLayoutOf(duckdb::GeometryLayout layout, uint8_t shape_code) noexcept;
 
-duckdb::LogicalType ShreddedType(const duckdb::LogicalType& type,
-                                 const duckdb::LogicalType& shape_type);
+const duckdb::LogicalType& ShreddedType(const duckdb::LogicalType& type,
+                                        const duckdb::LogicalType& shape_type);
+
+bool IsShapeType(const duckdb::LogicalType& type);
 
 bool IsShredded(const duckdb::LogicalType& type);
 
@@ -131,6 +134,13 @@ void ShredVector(duckdb::Vector& rows, duckdb::idx_t count);
 
 void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
                 duckdb::idx_t count, duckdb::Vector& result);
+
+duckdb::Vector StructOfAxes(duckdb::GeometryAxes axes,
+                            std::vector<duckdb::Vector> values,
+                            duckdb::ValidityMask valid, duckdb::idx_t count);
+
+duckdb::Vector ListsOver(const duckdb::Vector& lists,
+                         const duckdb::Vector& elements);
 
 void MakeShapes(duckdb::GeometryType type, duckdb::Vector shapes,
                 duckdb::idx_t count, duckdb::Vector& result);

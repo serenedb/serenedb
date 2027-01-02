@@ -179,8 +179,7 @@ skipif postgres
 statement error
 SELECT ST_Buffer('POINT(0 0)'::geometry, 1, 'endcap=other');
 ----
-db error: ERROR: ST_Buffer has no endcap "other"
-HINT: There are round, flat and square.
+db error: ERROR: ST_Buffer: endcap is round, flat or square, not "other"
 
 
 

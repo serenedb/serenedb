@@ -44,29 +44,25 @@ void OnGlobe(DataChunk& args, ExpressionState& state, Vector& result) {
                            ArgumentsOf(args), args.size(), result);
 }
 
-ScalarFunction OfGeometry(scalar_function_t execute, VertexType axes) {
-  return ReadsOnly(
-    GeometryAxes::Of(axes),
-    NeverFailing(MakeGeoFunction(
-      std::array<GeoParameter, 1>{{{"geom", LogicalType::GEOMETRY()}}},
-      LogicalType::DOUBLE, execute)));
-}
-
 template<Measure M>
 ScalarFunction OnPlaneOnly() {
-  return OfGeometry(OnPlane<M>, VertexType::XY);
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::DOUBLE, OnPlane<M>,
+                         {.never_fails = true});
 }
 
 template<Measure M>
 ScalarFunctionSet OfBoth() {
-  ScalarFunctionSet set;
-  set.AddFunction(OnPlaneOnly<M>());
-  set.AddFunction(ReadsOnly(
-    kPlaneAxes, NeverFailing(MakeGeoFunction(
-                  std::array<GeoParameter, 2>{
-                    {{"geog", LogicalType::GEOGRAPHY()}, UseSpheroid()}},
-                  LogicalType::DOUBLE, OnGlobe<M>, GlobeData::Bind))));
-  return set;
+  return Overloads({
+    OnPlaneOnly<M>(),
+    MakeGeoFunction(kPlaneAxes, {Geog(), UseSpheroid()}, LogicalType::DOUBLE,
+                    OnGlobe<M>, {.bind = GlobeData::Bind, .never_fails = true}),
+  });
+}
+
+template<Measure M>
+ScalarFunction InSpaceOnly() {
+  return MakeGeoFunction(kSpaceAxes, {Geom()}, LogicalType::DOUBLE, InSpace<M>,
+                         {.never_fails = true});
 }
 
 }  // namespace
@@ -90,11 +86,11 @@ ScalarFunction StPerimeter2dFun::GetFunction() {
 }
 
 ScalarFunction St3dlengthFun::GetFunction() {
-  return OfGeometry(InSpace<Measure::Length>, VertexType::XYZ);
+  return InSpaceOnly<Measure::Length>();
 }
 
 ScalarFunction St3dperimeterFun::GetFunction() {
-  return OfGeometry(InSpace<Measure::Perimeter>, VertexType::XYZ);
+  return InSpaceOnly<Measure::Perimeter>();
 }
 
 }  // namespace duckdb

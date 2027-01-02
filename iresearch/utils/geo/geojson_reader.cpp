@@ -41,11 +41,13 @@ namespace {
 using enum duckdb::GeometryType;
 
 duckdb::GeometryType TypeNamed(std::string_view name) noexcept {
-  const auto& names = kGeoJsonNames;
-  const auto found = absl::c_find(names, name);
-  return found == names.end()
-           ? INVALID
-           : duckdb::GeometryType{static_cast<uint8_t>(found - names.begin())};
+  for (const auto type : {POINT, LINESTRING, POLYGON, MULTIPOINT,
+                          MULTILINESTRING, MULTIPOLYGON, GEOMETRYCOLLECTION}) {
+    if (name == CamelNameOf(type)) {
+      return type;
+    }
+  }
+  return INVALID;
 }
 
 std::string_view ListOf(duckdb::GeometryType type) noexcept {
@@ -123,7 +125,7 @@ bool PlainGeoJson::TakeType() noexcept {
   for (_type = POINT; _type != GEOMETRYCOLLECTION;
        _type = duckdb::GeometryType{
          static_cast<uint8_t>(std::to_underlying(_type) + 1)}) {
-    const auto name = kGeoJsonNames[std::to_underlying(_type)];
+    const auto name = CamelNameOf(_type);
     const std::string_view rest{_at, _end};
     if (rest.starts_with(name) && rest.size() > name.size() &&
         rest[name.size()] == '"') {

@@ -20,10 +20,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
-#include <vector>
 
-#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 
@@ -31,20 +30,16 @@ namespace irs::geo {
 
 class ShapeJoiner {
  public:
-  ShapeJoiner() : _writer{_heap} {}
-
-  void Clear();
+  explicit ShapeJoiner(ShapeWriter& writer) noexcept : _writer{writer} {}
 
   void Add(const GeometryRow& row);
 
-  std::optional<duckdb::string_t> Finish(ShapeWriter& writer) const;
+  std::optional<duckdb::string_t> Finish();
 
  private:
-  void Start(duckdb::GeometryShape shape);
-
-  duckdb::StringHeap _heap;
-  ShapeWriter _writer;
-  std::vector<duckdb::string_t> _parts;
+  ShapeWriter& _writer;
+  size_t _at = 0;
+  uint32_t _parts = 0;
   duckdb::GeometryShape _shape;
   bool _same_type = true;
 };

@@ -18,22 +18,25 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
@@ -125,7 +128,7 @@ class SvgSink {
 
   void Part(const Vertices& vertices) {
     const auto count = vertices.size();
-    if (_type == POINT || _type == MULTIPOINT) {
+    if (IsPointLike(_type)) {
       for (idx_t at = 0; at != count; ++at) {
         if (_type == POINT && vertices.IsEmpty(at)) {
           return;
@@ -288,11 +291,9 @@ class DegreesFormat {
         continue;
       }
       const auto& unit = _units[level];
-      if (level == 0 && minus && !_has_side) {
-        out.push_back('-');
-      }
+      const bool has_sign = level == 0 && minus && !_has_side;
       absl::StrAppendFormat(&out, "%*.*f", unit.width, unit.decimals,
-                            values[level]);
+                            has_sign ? -values[level] : values[level]);
       at += static_cast<size_t>(unit.width) +
             (unit.decimals == 0 ? 0 : 1 + static_cast<size_t>(unit.decimals));
     }
@@ -318,45 +319,42 @@ class DegreesFormat {
 };
 
 void AsLatLonText(DataChunk& args, ExpressionState&, Vector& result) {
+  static constexpr std::string_view kName = "ST_AsLatLonText";
   auto& heap = StringVector::GetStringHeap(result);
   std::string text;
-  const auto write = [&](const GeometryRow& row, const DegreesFormat& format) {
-    if (!row.IsPoint()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_AsLatLonText takes only points"));
-    }
-    const auto point = PointOf(row);
-    if (point.empty) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_AsLatLonText: the point is empty"));
-    }
-    auto longitude = point.at[0];
-    auto latitude = std::remainder(point.at[1], 360);
-    if (std::abs(latitude) > 90) {
-      latitude = std::copysign(180, latitude) - latitude;
-      longitude += 180;
-    }
-    if (longitude < -180 || longitude > 180) {
-      longitude = std::remainder(longitude, 360);
-    }
-    text.clear();
-    format.Write(latitude, 'N', 'S', text);
-    text.push_back(' ');
-    format.Write(longitude, 'E', 'W', text);
-    return heap.AddString(text);
-  };
-  std::string last;
-  std::optional<DegreesFormat> format;
+  auto format_of = OncePerValue<string_t>(
+    [](const string_t& format) { return DegreesFormat{format.AsView()}; });
   Evaluate<string_t, GeometryRow, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, const string_t& own) {
-      if (!format || last != own.AsView()) {
-        last = own.AsView();
-        format.emplace(last);
+      const auto point = RequirePoint(row, kName);
+      if (point.empty) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(kName, ": the point is empty"));
       }
-      return write(row, *format);
+      auto [longitude, latitude] = point.Place();
+      if (!std::isfinite(longitude) || !std::isfinite(latitude)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(kName, " takes only finite coordinates"));
+      }
+      latitude = std::remainder(latitude, 360);
+      if (std::abs(latitude) > 90) {
+        latitude = std::copysign(180, latitude) - latitude;
+        longitude += 180;
+      }
+      if (longitude < -180 || longitude > 180) {
+        longitude = std::remainder(longitude, 360);
+      }
+      const auto& format = format_of(own);
+      text.clear();
+      format.Write(latitude, 'N', 'S', text);
+      text.push_back(' ');
+      format.Write(longitude, 'E', 'W', text);
+      return heap.AddString(text);
     });
 }
+
+constexpr double kMostUnits = 0x1p61;
 
 double UnitsOf(int32_t decimals) {
   if (decimals < 0 || decimals > kDecimals) {
@@ -381,17 +379,10 @@ void Encode(int64_t delta, std::string& out) {
 }
 
 void AsPolyline(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto srid = GeoType::GetSrid(args.data[0].GetType());
-  if (srid != 0 && srid != CoordinateReferenceSystem::kWgs84) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ST_AsEncodedPolyline takes only longitudes and "
-                            "latitudes (SRID 4326)"));
-  }
   auto& heap = StringVector::GetStringHeap(result);
   GeometryTree tree;
   std::string text;
   const auto write = [&](const GeometryRow& row, int32_t decimals) {
-    constexpr double kMost = 0x1p61;
     const auto units = UnitsOf(decimals);
     const auto type = row.Shape().type;
     if (type != LINESTRING && type != MULTIPOINT) {
@@ -409,7 +400,7 @@ void AsPolyline(DataChunk& args, ExpressionState&, Vector& result) {
         }
         for (const size_t axis : {1, 0}) {
           const auto scaled = run.At(axis, at) * units;
-          if (!(std::abs(scaled) < kMost)) {
+          if (!(std::abs(scaled) < kMostUnits)) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
               ERR_MSG("ST_AsEncodedPolyline can't write the coordinate ",
@@ -435,17 +426,19 @@ void FromPolyline(DataChunk& args, ExpressionState&, Vector& result) {
     const auto text = polyline.AsView();
     line.Clear();
     size_t at = 0;
-    const auto next = [&] {
+    const auto fail = [&] [[noreturn]] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("ST_LineFromEncodedPolyline: the polyline is broken at offset ",
+                at));
+    };
+    const auto move = [&](int64_t& value) {
       uint64_t bits = 0;
       uint32_t shift = 0;
       while (true) {
         if (at == text.size() || text[at] < '?' || text[at] > '~' ||
             shift > 60) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-            ERR_MSG(
-              "ST_LineFromEncodedPolyline: the polyline is broken at offset ",
-              at));
+          fail();
         }
         const auto digit = static_cast<uint64_t>(text[at++] - '?');
         bits |= (digit & 0x1f) << shift;
@@ -454,14 +447,17 @@ void FromPolyline(DataChunk& args, ExpressionState&, Vector& result) {
           break;
         }
       }
-      const auto value = static_cast<int64_t>(bits >> 1);
-      return bits & 1 ? ~value : value;
+      const auto step = static_cast<int64_t>(bits >> 1);
+      value += bits & 1 ? ~step : step;
+      if (!(std::abs(static_cast<double>(value)) < kMostUnits)) {
+        fail();
+      }
     };
     int64_t x = 0;
     int64_t y = 0;
     while (at != text.size()) {
-      y += next();
-      x += next();
+      move(y);
+      move(x);
       line.Add(
         {static_cast<double>(x) / units, static_cast<double>(y) / units, 0, 0});
     }
@@ -474,42 +470,43 @@ void FromPolyline(DataChunk& args, ExpressionState&, Vector& result) {
                                         read);
 }
 
-using More = std::vector<GeoParameter>;
-
-GeoParameter MaxDecimalDigits() {
-  return {"maxdecimaldigits", LogicalType::INTEGER, Value::INTEGER(kDecimals)};
-}
-
 GeoParameter PolylineDecimals() {
   constexpr int32_t kPolylineDecimals = 5;
-  return {"nprecision", LogicalType::INTEGER,
-          Value::INTEGER(kPolylineDecimals)};
+  return Integer("nprecision", kPolylineDecimals);
 }
 
 template<WktForm Form>
 ScalarFunctionSet TextOf() {
   return ForEachGeoType([](const LogicalType& type) {
-    return MakeGeoFunction(More{{"geom", type}, MaxDecimalDigits()},
-                           LogicalType::VARCHAR, AsText<Form>,
-                           GeoTypes::PropagateCRS);
+    return MakeGeoFunction(kAllAxes, {{"geom", type}, DecimalDigits(kDecimals)},
+                           LogicalType::VARCHAR, AsText<Form>);
   });
 }
 
 template<GeometryType Wanted>
 ScalarFunctionSet ShapeOfText() {
-  const GeoParameter text{"text", LogicalType::VARCHAR};
-  const GeoParameter srid{"srid", LogicalType::INTEGER};
-  ScalarFunctionSet set;
-  set.AddFunction(MakeGeoFunction(More{text}, LogicalType::GEOMETRY(),
-                                  FromText<Wanted>, BindSridOfInput));
-  set.AddFunction(MakeGeoFunction(More{text, srid}, LogicalType::GEOMETRY(),
-                                  FromText<Wanted>, BindSrid));
-  return set;
+  const auto geometry = LogicalType::GEOMETRY();
+  return Overloads({
+    MakeGeoFunction(kNoAxes, {Text("text")}, geometry, FromText<Wanted>,
+                    {.bind = BindSridOfInput}),
+    MakeGeoFunction(kNoAxes, {Text("text"), Integer("srid")}, geometry,
+                    FromText<Wanted>, {.bind = BindSrid}),
+  });
+}
+
+std::unique_ptr<FunctionData> BindPolyline(BindScalarFunctionInput& input) {
+  const auto srid = GeoType::GetSrid(input.GetArguments()[0]->GetReturnType());
+  if (srid != 0 && srid != CoordinateReferenceSystem::kWgs84) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_AsEncodedPolyline takes only longitudes and "
+                            "latitudes (SRID 4326)"));
+  }
+  return GeoTypes::PropagateCRS(input);
 }
 
 std::unique_ptr<FunctionData> BindLonLat(BindScalarFunctionInput& input) {
-  input.GetBoundFunction().SetReturnType(
-    GeometryOfSrid(CoordinateReferenceSystem::kWgs84));
+  input.GetBoundFunction().SetReturnType(GeoType::WithSrid(
+    LogicalType::GEOMETRY(), CoordinateReferenceSystem::kWgs84));
   return nullptr;
 }
 
@@ -528,15 +525,13 @@ ScalarFunctionSet StGeomfromtextFun::GetFunctions() {
 }
 
 ScalarFunction StGeomfromewktFun::GetFunction() {
-  return MakeGeoFunction(More{{"text", LogicalType::VARCHAR}},
-                         LogicalType::GEOMETRY(), FromText<INVALID>,
-                         BindSridOfInput);
+  return MakeGeoFunction(kNoAxes, {Text("text")}, LogicalType::GEOMETRY(),
+                         FromText<INVALID>, {.bind = BindSridOfInput});
 }
 
 ScalarFunction StGeogfromtextFun::GetFunction() {
-  return MakeGeoFunction(More{{"text", LogicalType::VARCHAR}},
-                         LogicalType::GEOGRAPHY(), GeographyFromText,
-                         BindSridOfInput);
+  return MakeGeoFunction(kNoAxes, {Text("text")}, LogicalType::GEOGRAPHY(),
+                         GeographyFromText, {.bind = BindSridOfInput});
 }
 
 ScalarFunctionSet StPointfromtextFun::GetFunctions() {
@@ -570,30 +565,26 @@ ScalarFunctionSet StGeomcollfromtextFun::GetFunctions() {
 ScalarFunctionSet StAssvgFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
     return MakeGeoFunction(
-      More{{"geom", type},
-           {"rel", LogicalType::INTEGER, Value::INTEGER(0)},
-           MaxDecimalDigits()},
-      LogicalType::VARCHAR, AsSvg, GeoTypes::PropagateCRS);
+      kPlaneAxes, {{"geom", type}, Integer("rel", 0), DecimalDigits(kDecimals)},
+      LogicalType::VARCHAR, AsSvg);
   });
 }
 
 ScalarFunction StAslatlontextFun::GetFunction() {
-  return MakeGeoFunction(More{{"geom", LogicalType::GEOMETRY()},
-                              {"tmpl", LogicalType::VARCHAR, Value{""}}},
-                         LogicalType::VARCHAR, AsLatLonText,
-                         GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kPlaneAxes, {Geom(), Text("tmpl", "")},
+                         LogicalType::VARCHAR, AsLatLonText);
 }
 
 ScalarFunction StAsencodedpolylineFun::GetFunction() {
-  return MakeGeoFunction(
-    More{{"geom", LogicalType::GEOMETRY()}, PolylineDecimals()},
-    LogicalType::VARCHAR, AsPolyline, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kPlaneAxes, {Geom(), PolylineDecimals()},
+                         LogicalType::VARCHAR, AsPolyline,
+                         {.bind = BindPolyline});
 }
 
 ScalarFunction StLinefromencodedpolylineFun::GetFunction() {
-  return MakeGeoFunction(
-    More{{"txtin", LogicalType::VARCHAR}, PolylineDecimals()},
-    LogicalType::GEOMETRY(), FromPolyline, BindLonLat);
+  return MakeGeoFunction(kNoAxes, {Text("txtin"), PolylineDecimals()},
+                         LogicalType::GEOMETRY(), FromPolyline,
+                         {.bind = BindLonLat});
 }
 
 }  // namespace duckdb

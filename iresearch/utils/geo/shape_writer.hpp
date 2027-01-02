@@ -29,15 +29,23 @@
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/vertex.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
-inline Vertices VerticesOf(std::span<const Point> points) noexcept {
-  const auto* first = duckdb::const_data_ptr_cast(points.data());
-  return {{first, first + sizeof(double), nullptr, nullptr},
-          sizeof(Point),
-          points.size()};
+template<typename Corners>
+  requires requires(const Corners& corners) { std::span{corners}; }
+Vertices VerticesOf(const Corners& corners) noexcept {
+  const std::span own{corners};
+  constexpr auto kWidth = sizeof(double);
+  constexpr auto kStride = sizeof(own[0]);
+  static_assert(kStride == 2 * kWidth || kStride == 3 * kWidth);
+  const auto* first = duckdb::const_data_ptr_cast(own.data());
+  return {{first, first + kWidth,
+           kStride == 3 * kWidth ? first + 2 * kWidth : nullptr, nullptr},
+          kStride,
+          own.size()};
 }
 
 class ShapeWriter {
@@ -53,6 +61,9 @@ class ShapeWriter {
   void Append(const duckdb::string_t& shape);
   void Empty(duckdb::GeometryShape shape);
 
+  size_t BeginParts();
+  void EndParts(size_t at, duckdb::GeometryShape shape, uint32_t count);
+
   void SetMissing(double z, double m) noexcept { _missing = {0, 0, z, m}; }
 
   std::string_view View() const noexcept {
@@ -63,6 +74,7 @@ class ShapeWriter {
   duckdb::string_t Finish();
 
   duckdb::string_t Point(const geo::Point& point);
+  duckdb::string_t Point(const Vertex& vertex);
   duckdb::string_t Line(std::span<const geo::Point> points);
   duckdb::string_t Rectangle(const Box& box);
   duckdb::string_t Collection(duckdb::GeometryShape shape,

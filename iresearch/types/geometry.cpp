@@ -124,9 +124,8 @@ class GeometryTextParser {
   }
 
  private:
-  static constexpr idx_t POINT_HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
   static constexpr idx_t LIST_HEADER_SIZE =
-    POINT_HEADER_SIZE + sizeof(uint32_t);
+    WKBTypeCode::HEADER_SIZE + sizeof(uint32_t);
 
   struct Enclosing {
     bool has_tag = false;
@@ -164,9 +163,10 @@ class GeometryTextParser {
   }
 
   GeometryType ReadType() {
-    for (size_t type = 1; type < irs::geo::kTypeNames.size(); type++) {
-      if (TryMatch(irs::geo::kTypeNames[type])) {
-        return static_cast<GeometryType>(type);
+    for (uint8_t at = 1; at != kStandardShapeNames.size(); ++at) {
+      if (const auto type = static_cast<GeometryType>(at);
+          TryMatch(NameOf(type))) {
+        return type;
       }
     }
     return GeometryType::INVALID;
@@ -181,7 +181,7 @@ class GeometryTextParser {
   bool ReadPoint(bool is_part, Enclosing enclosing, VertexType& own_type) {
     const auto begin = pos;
     const auto header = size;
-    Reserve(POINT_HEADER_SIZE);
+    Reserve(WKBTypeCode::HEADER_SIZE);
     const auto has_parenthesis = TryMatch('(');
     if ((is_part || !has_parenthesis) && TryMatch("EMPTY")) {
       if (!MatchEmpty(enclosing, begin)) {
@@ -215,7 +215,7 @@ class GeometryTextParser {
       return false;
     }
     WriteHeader(header, type);
-    WriteCount(header + POINT_HEADER_SIZE, count);
+    WriteCount(header + WKBTypeCode::HEADER_SIZE, count);
     return true;
   }
 
@@ -720,7 +720,7 @@ class WKBParser {
 
 struct WKBMeasure {
   void WriteHeader(const WKBHeader& header) {
-    size += sizeof(uint8_t) + sizeof(uint32_t);
+    size += WKBTypeCode::HEADER_SIZE;
     is_normalized &= header.is_normalized;
   }
   void WriteCount(uint32_t) { size += sizeof(uint32_t); }
@@ -926,11 +926,6 @@ bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
     return false;
   }
   return true;
-}
-
-void Geometry::ToBinary(const Vector& source, Vector& result) {
-  // We are currently using WKB internally, so just copy as-is!
-  result.Reinterpret(source);
 }
 
 void Geometry::WriteExtended(const string_t& geom, uint32_t srid, char* out) {

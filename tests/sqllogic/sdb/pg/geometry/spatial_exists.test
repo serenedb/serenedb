@@ -37,12 +37,12 @@ QUERY PLAN
 │ Conditions: st_contains(geom, geom) │
 │ ~5,004 rows                         │
 ╰──────────────────┬──────────────────╯
-                   ├───────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Table: stops                        │  │ Table: zones      │
-│ Projections: geom, id               │  │ Projections: geom │
-│ ~5,004 rows                         │  │ ~203 rows         │
-╰─────────────────────────────────────╯  ╰───────────────────╯
+                   ├───────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: stops                        │  │ Table: zones             │
+│ Projections: geom (x, y), id        │  │ Projections: geom (x, y) │
+│ ~5,004 rows                         │  │ ~203 rows                │
+╰─────────────────────────────────────╯  ╰──────────────────────────╯
 
 
 query
@@ -58,13 +58,13 @@ QUERY PLAN
 │ Conditions: st_contains(geom, geom) │
 │ ~1,000 rows                         │
 ╰──────────────────┬──────────────────╯
-                   ├──────────────────────────────────╮
-╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ────────╮
-│ Table: stops                        │  │ Table: zones            │
-│ Projections: geom, id               │  │ Projections: geom       │
-│ Column Filter: id < 1000            │  │ Column Filter: kind > 2 │
-│ ~1,000 rows                         │  │ ~40 rows                │
-╰─────────────────────────────────────╯  ╰─────────────────────────╯
+                   ├───────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─┴──────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: stops                        │  │ Table: zones             │
+│ Projections: geom (x, y), id        │  │ Projections: geom (x, y) │
+│ Column Filter: id < 1000            │  │ Column Filter: kind > 2  │
+│ ~1,000 rows                         │  │ ~40 rows                 │
+╰─────────────────────────────────────╯  ╰──────────────────────────╯
 
 
 query

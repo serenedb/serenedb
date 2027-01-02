@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <utility>
 
 namespace duckdb {
@@ -27,6 +29,33 @@ enum class GeometryType : uint8_t {
   MULTIPOLYGON = 6,
   GEOMETRYCOLLECTION = 7,
 };
+
+inline constexpr std::array<std::string_view, 8> kStandardShapeNames{
+  "ST_Geometry",     "ST_Point",
+  "ST_LineString",   "ST_Polygon",
+  "ST_MultiPoint",   "ST_MultiLineString",
+  "ST_MultiPolygon", "ST_GeometryCollection",
+};
+
+constexpr std::string_view StandardNameOf(GeometryType type) noexcept {
+  return kStandardShapeNames[std::to_underlying(type)];
+}
+
+constexpr std::string_view CamelNameOf(GeometryType type) noexcept {
+  return StandardNameOf(type).substr(std::string_view{"ST_"}.size());
+}
+
+constexpr std::string_view NameOf(GeometryType type) noexcept {
+  constexpr std::array<std::string_view, kStandardShapeNames.size()> kNames{
+    "GEOMETRY",   "POINT",           "LINESTRING",   "POLYGON",
+    "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION",
+  };
+  return kNames[std::to_underlying(type)];
+}
+
+constexpr bool IsPointLike(GeometryType type) noexcept {
+  return type == GeometryType::POINT || type == GeometryType::MULTIPOINT;
+}
 
 enum class VertexType : uint8_t {
   XY = 0,
@@ -76,6 +105,9 @@ class GeometryAxes {
   constexpr GeometryAxes() noexcept = default;
 
   static constexpr GeometryAxes None() noexcept { return GeometryAxes{0}; }
+  static constexpr GeometryAxes OfBits(uint8_t bits) noexcept {
+    return GeometryAxes{bits};
+  }
   static constexpr GeometryAxes Of(size_t axis) noexcept {
     return GeometryAxes{static_cast<uint8_t>(1 << axis)};
   }

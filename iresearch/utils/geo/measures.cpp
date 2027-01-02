@@ -424,8 +424,7 @@ void MeasureRows(Measure measure, const Of& of, const duckdb::Vector& rows,
 template<bool kHasHoles, typename OfLine>
 void SumOverLines(const LineColumns& columns, idx_t count,
                   duckdb::Vector& result, OfLine&& of) {
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  ResultColumn<double> out{result};
+  ResultColumn<double> out{result, duckdb::VectorType::FLAT_VECTOR, count};
   for (idx_t row = 0; row != count; ++row) {
     const auto at = columns.rows.sel->get_index(row);
     if (!columns.rows.validity.RowIsValid(at)) {

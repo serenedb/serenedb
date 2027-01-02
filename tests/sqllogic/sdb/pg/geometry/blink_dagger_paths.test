@@ -71,7 +71,7 @@ cx="3" cy="-4"	cx="3" cy="-4"
 statement error
 SELECT ST_QuadKey('LINESTRING (0 0, 3 4)'::GEOMETRY, 3);
 ----
-db error: ERROR: ST_QuadKey takes only points
+db error: ERROR: ST_QuadKey takes a Point, not a LineString
 
 
 query

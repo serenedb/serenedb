@@ -23,6 +23,9 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <optional>
+#include <string>
+#include <string_view>
 
 #include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/geometry_crs.hpp"
@@ -30,11 +33,9 @@
 #include "iresearch/utils/geo/geojson_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/spatial/binding.hpp"
-#include "server/function/spatial/types.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -114,17 +115,21 @@ std::optional<CrsForm> CrsFormOf(int32_t options, uint32_t srid) noexcept {
 void AsGeoJSON(DataChunk& args, ExpressionState&, Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
   const auto srid = GeoType::GetSrid(args.data[0].GetType());
+  auto crs_of = OncePerValue<int32_t>([&](int32_t options) {
+    std::string crs;
+    if (const auto name = CrsFormOf(options, srid)) {
+      irs::geo::AppendCrs(srid, *name, crs);
+      crs.push_back(',');
+    }
+    return crs;
+  });
   irs::geo::GrowingText text;
   std::string members;
   Evaluate<string_t, GeometryRow, int32_t, int32_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, int32_t decimals, int32_t options) {
       decimals = std::max(decimals, 0);
-      members.clear();
-      if (const auto name = CrsFormOf(options, srid)) {
-        irs::geo::AppendCrs(srid, *name, members);
-        members.push_back(',');
-      }
+      members = crs_of(options);
       if ((options & kWithBox) != 0 &&
           irs::geo::AppendBox(row, decimals, members)) {
         members.push_back(',');
@@ -152,34 +157,25 @@ void GeometryFromGeoJSON(DataChunk& args, ExpressionState& state,
 
 std::unique_ptr<FunctionData> BindGeometryFromGeoJSON(
   BindScalarFunctionInput& input) {
-  uint32_t srid = CoordinateReferenceSystem::kWgs84;
-  const auto& argument = *input.GetArguments()[0];
-  Value value;
-  if (argument.IsFoldable() &&
-      ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(),
-                                              argument, value) &&
-      !value.IsNull()) {
-    JSONTreeParser parser;
-    JSONParseError error;
-    const auto& text = StringValue::Get(value);
-    if (const auto* root = parser.Parse(text.data(), text.size(), error)) {
-      srid = irs::geo::GeoJsonReader::SridOf(*root).value_or(srid);
-    }
-  }
-  input.GetBoundFunction().SetReturnType(
-    GeometryOfSrid(static_cast<int32_t>(srid)));
-  return nullptr;
+  auto& function = input.GetBoundFunction();
+  function.SetReturnType(GeoType::WithSrid(function.GetReturnType(),
+                                           CoordinateReferenceSystem::kWgs84));
+  return BindSridOfInput(
+    input, [](std::string_view text) -> std::optional<uint32_t> {
+      JSONTreeParser parser;
+      JSONParseError error;
+      const auto* root = parser.Parse(text.data(), text.size(), error);
+      return root ? irs::geo::GeoJsonReader::SridOf(*root) : std::nullopt;
+    });
 }
 
 ScalarFunction ShapeAsGeoJSON(const char* name, const LogicalType& type,
                               int32_t options) {
   constexpr int32_t kDecimals = 9;
   return MakeGeoFunction(
-    std::array<GeoParameter, 3>{
-      {{name, type},
-       {"maxdecimaldigits", LogicalType::INTEGER, Value::INTEGER(kDecimals)},
-       {"options", LogicalType::INTEGER, Value::INTEGER(options)}}},
-    LogicalType::JSON(), AsGeoJSON, GeoTypes::PropagateCRS);
+    kSpaceAxes,
+    {{name, type}, DecimalDigits(kDecimals), Integer("options", options)},
+    LogicalType::JSON(), AsGeoJSON);
 }
 
 ScalarFunction TextAsGeoJSON(const LogicalType& type) {
@@ -213,11 +209,11 @@ ScalarFunctionSet JSONFunctions::GetGeomFromGeoJSONFunction() {
   ScalarFunctionSet set("st_geomfromgeojson");
   for (const auto& type :
        {LogicalType{LogicalType::VARCHAR}, LogicalType::JSON()}) {
-    auto function = MakeGeoFunction(
-      std::array<GeoParameter, 1>{{{"geojson", type}}}, LogicalType::GEOMETRY(),
-      GeometryFromGeoJSON, BindGeometryFromGeoJSON);
-    function.SetInitStateCallback(JSONFunctionLocalState::Init);
-    set.AddFunction(std::move(function));
+    set.AddFunction(MakeGeoFunction(kNoAxes, {{"geojson", type}},
+                                    LogicalType::GEOMETRY(),
+                                    GeometryFromGeoJSON,
+                                    {.bind = BindGeometryFromGeoJSON,
+                                     .state = JSONFunctionLocalState::Init}));
   }
   return set;
 }

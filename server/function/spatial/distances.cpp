@@ -42,14 +42,17 @@ namespace duckdb {
 namespace {
 
 using irs::geo::Evaluate;
+using irs::geo::Extent;
 using irs::geo::GeometryRow;
 using irs::geo::Globe;
 using irs::geo::GlobeShape;
 using irs::geo::Nearest;
+using irs::geo::PairRule;
 using irs::geo::PlaneShape;
 using irs::geo::PointColumn;
 using irs::geo::ShapeWriter;
 using irs::geo::ThrowNegativeDistance;
+using irs::geo::Vertex;
 
 struct PlaneState final : FunctionLocalState {
   double Between(const GeometryRow& left_row, const GeometryRow& right_row,
@@ -61,7 +64,7 @@ struct PlaneState final : FunctionLocalState {
       if (point.empty) {
         return std::numeric_limits<double>::infinity();
       }
-      const irs::geo::Point at{point.at[0], point.at[1]};
+      const auto at = point.Place();
       const auto& other = from_left ? right_row : left_row;
       auto& argument = from_left ? right : left;
       if (at.IsFinite()) {
@@ -253,21 +256,27 @@ enum class Ends : uint8_t {
   Line,
 };
 
-string_t Write(ShapeWriter& writer, Ends ends, const irs::geo::Point& left,
-               const irs::geo::Point& right) {
-  return ends == Ends::Point
-           ? writer.Point(left)
-           : writer.Line(std::array<irs::geo::Point, 2>{left, right});
+template<Ends E>
+using EndsOf = std::conditional_t<E == Ends::Point, Vertex, string_t>;
+
+template<Ends E>
+EndsOf<E> Write(ShapeWriter& writer, const irs::geo::Point& left,
+                const irs::geo::Point& right) {
+  if constexpr (E == Ends::Point) {
+    return Vertex::Of(left);
+  } else {
+    return writer.Line(std::array{left, right});
+  }
 }
 
 template<Ends E, bool Farthest>
 void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& own = BeginChunk<PlaneState>(args, state);
   ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, GeometryRow>(
+  Evaluate<EndsOf<E>, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left_row,
-        const GeometryRow& right_row) -> std::optional<string_t> {
+        const GeometryRow& right_row) -> std::optional<EndsOf<E>> {
       const auto& left = own.left.Of(left_row);
       const auto& right = own.right.Of(right_row);
       const auto nearest = Farthest ? own.distance.Farthest(left, right)
@@ -275,7 +284,7 @@ void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
       if (nearest.IsNothing()) {
         return std::nullopt;
       }
-      return Write(writer, E, nearest.left, nearest.right);
+      return Write<E>(writer, nearest.left, nearest.right);
     },
     irs::geo::kByShape);
 }
@@ -293,8 +302,7 @@ std::optional<double> MetersBetween(GlobeState& own,
     if (left.empty || right.empty) {
       return std::nullopt;
     }
-    return meter.Distance({left.at[0], left.at[1]}, {right.at[0], right.at[1]},
-                          use_spheroid);
+    return meter.Distance(left.Place(), right.Place(), use_spheroid);
   }
   const auto nearest =
     own.distance.Between(meter.OfGlobe(), own.left.Of(left_row),
@@ -369,8 +377,7 @@ std::optional<irs::geo::Point> CentroidOf(
     return irs::geo::CentroidOnGlobe(argument.Of(row));
   }
   const auto point = PointOf(row);
-  return point.empty ? std::nullopt
-                     : std::optional{irs::geo::Point{point.at[0], point.at[1]}};
+  return point.empty ? std::nullopt : std::optional{point.Place()};
 }
 
 std::optional<double> DistanceOfCentroids(irs::geo::GlobeMeter& meter,
@@ -445,14 +452,14 @@ void GlobeEnds(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
   auto& own = BeginChunk<GlobeState>(args, state);
   ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, GeometryRow, bool>(
+  Evaluate<EndsOf<E>, GeometryRow, GeometryRow, bool>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right,
-        bool use_spheroid) -> std::optional<string_t> {
+        bool use_spheroid) -> std::optional<EndsOf<E>> {
       const auto nearest = own.distance.Between(
         globe, own.left.Of(left), own.right.Of(right), use_spheroid);
       return nearest
-               ? std::optional{Write(writer, E, nearest->left, nearest->right)}
+               ? std::optional{Write<E>(writer, nearest->left, nearest->right)}
                : std::nullopt;
     });
 }
@@ -488,41 +495,33 @@ void LengthSpheroid(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-using MoreParameters = std::vector<GeoParameter>;
-
 template<bool WithHeights>
 ScalarFunction OfSpheroidLength() {
-  return MakeGeoFunction(MoreParameters{{"geog", LogicalType::GEOGRAPHY()},
-                                        {"spheroid", LogicalType::VARCHAR}},
-                         LogicalType::DOUBLE, LengthSpheroid<WithHeights>);
-}
-
-GeometryAxes AxesFor(const LogicalType& result) {
-  return GeoType::IsGeo(result) ? GeometryAxes{} : kPlaneAxes;
+  return MakeGeoFunction(WithHeights ? kSpaceAxes : kPlaneAxes,
+                         {Geog(), Text("spheroid")}, LogicalType::DOUBLE,
+                         LengthSpheroid<WithHeights>);
 }
 
 ScalarFunction OfPlane(LogicalType result, scalar_function_t execute,
-                       const MoreParameters& more = {}) {
-  MoreParameters parameters{{"geom1", LogicalType::GEOMETRY()},
-                            {"geom2", LogicalType::GEOMETRY()}};
-  parameters.append_range(more);
-  const auto axes = AxesFor(result);
-  auto function = MakeGeoFunction(parameters, std::move(result), execute,
-                                  GeoTypes::PropagateCRS);
-  function.SetInitStateCallback(InitGeoState<PlaneState>);
-  return ReadsOnly(axes, std::move(function));
+                       const PairRule* pairs, bool never_fails = false) {
+  return MakeGeoFunction(kPlaneAxes, {Geom("geom1"), Geom("geom2")},
+                         std::move(result), execute,
+                         {.state = InitGeoState<PlaneState>,
+                          .pairs = pairs,
+                          .never_fails = never_fails});
 }
 
 ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
-                       const MoreParameters& more = {}) {
-  MoreParameters parameters{{"geog1", LogicalType::GEOGRAPHY()},
-                            {"geog2", LogicalType::GEOGRAPHY()}};
-  parameters.append_range(more);
-  const auto axes = AxesFor(result);
-  auto function =
-    MakeGeoFunction(parameters, std::move(result), execute, GlobeData::Bind);
-  function.SetInitStateCallback(InitGeoState<GlobeState>);
-  return ReadsOnly(axes, std::move(function));
+                       std::vector<GeoParameter> more, const PairRule* pairs,
+                       bool never_fails = false) {
+  std::vector<GeoParameter> parameters{Geog("geog1"), Geog("geog2")};
+  parameters.append_range(std::move(more));
+  return MakeGeoFunction(kPlaneAxes, std::move(parameters), std::move(result),
+                         execute,
+                         {.bind = GlobeData::Bind,
+                          .state = InitGeoState<GlobeState>,
+                          .pairs = pairs,
+                          .never_fails = never_fails});
 }
 
 std::unique_ptr<FunctionData> BindPlaneWithin(BindScalarFunctionInput& input) {
@@ -538,15 +537,67 @@ std::unique_ptr<FunctionData> BindPlaneWithin(BindScalarFunctionInput& input) {
 
 template<Ends E>
 ScalarFunctionSet NearestEnds() {
-  ScalarFunctionSet set;
-  set.AddFunction(OfPlane(LogicalType::GEOMETRY(), PlaneEnds<E, false>));
-  set.AddFunction(
-    OfGlobe(LogicalType::GEOGRAPHY(), GlobeEnds<E>, {UseSpheroid()}));
-  return set;
+  return Overloads({
+    OfPlane(LogicalType::GEOMETRY(), PlaneEnds<E, false>, nullptr),
+    OfGlobe(LogicalType::GEOGRAPHY(), GlobeEnds<E>, {UseSpheroid()}, nullptr),
+  });
 }
 
+constexpr std::string_view kWithinName = "st_dwithin";
+
+constexpr PairRule kDistance{
+  .within = kWithinName,
+  .answer = PairRule::Answer::Distance,
+  .holds_inside = true,
+};
+constexpr PairRule kDistanceOnGlobe{
+  .within = kWithinName,
+  .answer = PairRule::Answer::Distance,
+  .use_spheroid = 2,
+  .holds_inside = true,
+  .is_rounded = true,
+};
+constexpr PairRule kDistanceOnSphere{
+  .within = kWithinName,
+  .answer = PairRule::Answer::Distance,
+  .holds_inside = true,
+  .is_rounded = true,
+};
+constexpr PairRule kDistanceOnSphereOf{
+  .answer = PairRule::Answer::Distance,
+  .radius = 2,
+  .holds_inside = true,
+};
+constexpr PairRule kDistanceOnSpheroid{
+  .within = kWithinName,
+  .answer = PairRule::Answer::Distance,
+  .holds_inside = true,
+  .is_on_spheroid = true,
+};
+constexpr PairRule kFarthest{
+  .answer = PairRule::Answer::Distance,
+  .extent = Extent::Farthest,
+  .holds_inside = true,
+};
+constexpr PairRule kDistanceOfCentroids{
+  .answer = PairRule::Answer::Distance,
+  .extent = Extent::Centroid,
+  .holds_inside = true,
+};
+constexpr PairRule kWithin{.farthest = 2, .holds_inside = true};
+constexpr PairRule kWithinOnGlobe{
+  .farthest = 2,
+  .use_spheroid = 3,
+  .holds_inside = true,
+};
+constexpr PairRule kCentroidsBetween{
+  .extent = Extent::Centroid,
+  .farthest = 3,
+};
+
 ScalarFunction DistanceOnPlane() {
-  auto function = NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneDistances));
+  auto function = OfPlane(LogicalType::DOUBLE, PlaneDistances, &kDistance,
+                          /*never_fails=*/true);
   function.SetDefinedByCallbacks();
   return function;
 }
@@ -554,51 +605,51 @@ ScalarFunction DistanceOnPlane() {
 }  // namespace
 
 ScalarFunctionSet StDistanceFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(DistanceOnPlane());
-  set.AddFunction(NeverFailing(
-    OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()})));
-  return set;
+  return Overloads({
+    DistanceOnPlane(),
+    OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()},
+            &kDistanceOnGlobe, /*never_fails=*/true),
+  });
 }
 
 ScalarFunctionSet GeoDistanceFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(DistanceOnPlane());
-  set.AddFunction(NeverFailing(
+  return AsOperator(Overloads({
+    DistanceOnPlane(),
     OfGlobe(LogicalType::DOUBLE,
-            DistancesOnOwnGlobe</*UseSpheroid=*/false, Unrounded>)));
-  return AsOperator(std::move(set));
+            DistancesOnOwnGlobe</*UseSpheroid=*/false, Unrounded>, {},
+            &kDistance, /*never_fails=*/true),
+  }));
 }
 
 ScalarFunctionSet StDwithinFun::GetFunctions() {
-  const GeoParameter tolerance{"tolerance", LogicalType::DOUBLE};
-  ScalarFunctionSet set;
-  const auto add = [&](ScalarFunction function) {
-    function.SetFilterPruneCallback(PruneByDistance);
-    set.AddFunction(std::move(function));
-  };
-  auto on_plane = OfPlane(LogicalType::BOOLEAN, PlaneWithin, {tolerance});
-  on_plane.SetBindCallback(BindPlaneWithin);
-  add(std::move(on_plane));
-  add(NeverFailing(
-    OfGlobe(LogicalType::BOOLEAN, GlobeWithin, {tolerance, UseSpheroid()})));
-  return set;
+  return Overloads({
+    MakeGeoFunction(kPlaneAxes,
+                    {Geom("geom1"), Geom("geom2"), Number("tolerance")},
+                    LogicalType::BOOLEAN, PlaneWithin,
+                    {.bind = BindPlaneWithin,
+                     .state = InitGeoState<PlaneState>,
+                     .pairs = &kWithin}),
+    OfGlobe(LogicalType::BOOLEAN, GlobeWithin,
+            {Number("tolerance"), UseSpheroid()}, &kWithinOnGlobe,
+            /*never_fails=*/true),
+  });
 }
 
 ScalarFunction StDistanceCentroidFun::GetFunction() {
-  return OfGlobe(LogicalType::DOUBLE, DistancesOfCentroids);
+  return OfGlobe(LogicalType::DOUBLE, DistancesOfCentroids, {},
+                 &kDistanceOfCentroids);
 }
 
 ScalarFunction StDistanceBetweenFun::GetFunction() {
   return OfGlobe(LogicalType::BOOLEAN, AreCentroidsBetween,
-                 {{"min", LogicalType::DOUBLE},
-                  {"max", LogicalType::DOUBLE},
-                  {"incl_min", LogicalType::BOOLEAN, Value::BOOLEAN(true)},
-                  {"incl_max", LogicalType::BOOLEAN, Value::BOOLEAN(true)}});
+                 {Number("min"), Number("max"), Flag("incl_min", true),
+                  Flag("incl_max", true)},
+                 &kCentroidsBetween);
 }
 
 ScalarFunction StMaxdistanceFun::GetFunction() {
-  return NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneFarthest));
+  return OfPlane(LogicalType::DOUBLE, PlaneFarthest, &kFarthest,
+                 /*never_fails=*/true);
 }
 
 ScalarFunctionSet StClosestpointFun::GetFunctions() {
@@ -610,26 +661,27 @@ ScalarFunctionSet StShortestlineFun::GetFunctions() {
 }
 
 ScalarFunction StLongestlineFun::GetFunction() {
-  return OfPlane(LogicalType::GEOMETRY(), PlaneEnds<Ends::Line, true>);
+  return OfPlane(LogicalType::GEOMETRY(), PlaneEnds<Ends::Line, true>, nullptr);
 }
 
 ScalarFunctionSet StDistancesphereFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(NeverFailing(
+  return Overloads({
     OfGlobe(LogicalType::DOUBLE,
-            DistancesOnOwnGlobe</*UseSpheroid=*/false, Globe::Rounded>)));
-  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistancesOnSphereOf,
-                          {{"radius", LogicalType::DOUBLE}}));
-  return set;
+            DistancesOnOwnGlobe</*UseSpheroid=*/false, Globe::Rounded>, {},
+            &kDistanceOnSphere, /*never_fails=*/true),
+    OfGlobe(LogicalType::DOUBLE, DistancesOnSphereOf, {Number("radius")},
+            &kDistanceOnSphereOf),
+  });
 }
 
 ScalarFunctionSet StDistancespheroidFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(OfGlobe(
-    LogicalType::DOUBLE, DistancesOnOwnGlobe</*UseSpheroid=*/true, Unrounded>));
-  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistancesOnSpheroidOf,
-                          {{"spheroid", LogicalType::VARCHAR}}));
-  return set;
+  return Overloads({
+    OfGlobe(LogicalType::DOUBLE,
+            DistancesOnOwnGlobe</*UseSpheroid=*/true, Unrounded>, {},
+            &kDistanceOnSpheroid),
+    OfGlobe(LogicalType::DOUBLE, DistancesOnSpheroidOf, {Text("spheroid")},
+            nullptr),
+  });
 }
 
 ScalarFunction StLengthspheroidFun::GetFunction() {

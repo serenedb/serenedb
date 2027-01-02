@@ -50,7 +50,7 @@ char* ShapeWriter::Reserve(size_t bytes) {
 }
 
 void ShapeWriter::Header(GeometryShape shape) {
-  auto* to = Reserve(sizeof(uint8_t) + sizeof(uint32_t));
+  auto* to = Reserve(duckdb::WKBTypeCode::HEADER_SIZE);
   *to = 1;
   absl::little_endian::Store32(
     to + 1, duckdb::WKBTypeCode::Encode(shape.type, shape.vertex));
@@ -68,7 +68,7 @@ void ShapeWriter::Coordinates(const Vertices& vertices, bool has_headers) {
       axes[width++] = axis;
     }
   }
-  constexpr size_t kHeader = sizeof(uint8_t) + sizeof(uint32_t);
+  constexpr auto kHeader = duckdb::WKBTypeCode::HEADER_SIZE;
   const auto before = has_headers ? kHeader : 0;
   const auto stride = before + width * sizeof(double);
   const auto count = vertices.size();
@@ -142,6 +142,20 @@ void ShapeWriter::Part(const Vertices& vertices) {
   }
 }
 
+size_t ShapeWriter::BeginParts() {
+  const auto at = _bytes.size();
+  Reserve(duckdb::WKBTypeCode::HEADER_SIZE + sizeof(uint32_t));
+  return at;
+}
+
+void ShapeWriter::EndParts(size_t at, GeometryShape shape, uint32_t count) {
+  auto* const to = _bytes.data() + at;
+  *to = 1;
+  absl::little_endian::Store32(
+    to + 1, duckdb::WKBTypeCode::Encode(shape.type, shape.vertex));
+  absl::little_endian::Store32(to + duckdb::WKBTypeCode::HEADER_SIZE, count);
+}
+
 void ShapeWriter::Empty(GeometryShape shape) {
   Begin(shape, 0);
   if (shape.type == GeometryType::POINT) {
@@ -164,7 +178,18 @@ duckdb::string_t ShapeWriter::Finish() {
 
 duckdb::string_t ShapeWriter::Point(const geo::Point& point) {
   Begin({GeometryType::POINT, duckdb::VertexType::XY}, 1);
-  Part(VerticesOf({&point, 1}));
+  Part(VerticesOf(std::span{&point, 1}));
+  return Finish();
+}
+
+duckdb::string_t ShapeWriter::Point(const Vertex& vertex) {
+  const GeometryShape shape{GeometryType::POINT, vertex.axes};
+  if (vertex.empty) {
+    Empty(shape);
+  } else {
+    Begin(shape, 1);
+    Part(VerticesOf(vertex));
+  }
   return Finish();
 }
 

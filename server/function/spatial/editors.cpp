@@ -27,9 +27,11 @@
 #include <bit>
 #include <cmath>
 #include <compare>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -50,67 +52,88 @@
 namespace duckdb {
 namespace {
 
+using irs::geo::AxisValues;
 using irs::geo::Columns;
 using irs::geo::EmptyMembers;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryTree;
+using irs::geo::HasAxis;
 using irs::geo::kAxes;
 using irs::geo::Member;
 using irs::geo::ShapeFilter;
 using irs::geo::ShapeWriter;
-using irs::geo::Vertex;
+using irs::geo::VertexColumns;
+using irs::geo::VertexMap;
 using irs::geo::Vertices;
 using enum GeometryType;
 
-template<VertexType Axes>
-struct Forced : Editing {
-  static VertexType AxesOf(VertexType) noexcept { return Axes; }
-  static const irs::geo::Vertices& Vertices(
-    GeometryShape, uint32_t, const irs::geo::Vertices& vertices) noexcept {
-    return vertices;
+struct Forced : VertexEditing {
+  static constexpr bool kNeedsType = true;
+
+  VertexMap MapOf(VertexType from) const noexcept {
+    VertexMap map{.axes = axes};
+    for (size_t axis = 0; axis != kAxes; ++axis) {
+      if (HasAxis(axes, axis) && !HasAxis(from, axis)) {
+        map.changed |= GeometryAxes::Of(axis);
+      }
+    }
+    return map;
   }
+
+  void Change(const VertexColumns& from, const AxisValues& to,
+              GeometryType type) const {
+    for (size_t axis = 2; axis != kAxes; ++axis) {
+      if (!to[axis]) {
+        continue;
+      }
+      const auto value = values[axis];
+      for (idx_t at = 0; at != from.size; ++at) {
+        const bool is_empty = IsPointLike(type) && IsNowhere(from, at);
+        to[axis][at] =
+          is_empty ? std::numeric_limits<double>::quiet_NaN() : value;
+      }
+    }
+  }
+
+  static bool IsNowhere(const VertexColumns& from, idx_t at) noexcept {
+    return absl::c_all_of(from.axes, [&](const double* axis) {
+      return !axis || std::isnan(axis[at]);
+    });
+  }
+
+  VertexType axes;
+  std::array<double, kAxes> values{};
 };
 
 void Force2d(DataChunk& args, ExpressionState&, Vector& result) {
-  EditShapes<>(args, result,
-               [](ShapeWriter&) { return Forced<VertexType::XY>{}; });
+  EditShapes<>(args, result, [] { return Forced{.axes = VertexType::XY}; });
 }
 
 template<VertexType Axes>
 void Force3d(DataChunk& args, ExpressionState&, Vector& result) {
-  EditShapes<double>(args, result, [](ShapeWriter& writer, double value) {
-    writer.SetMissing(value, value);
-    return Forced<Axes>{};
+  EditShapes<double>(args, result, [](double value) {
+    return Forced{.axes = Axes, .values = {0, 0, value, value}};
   });
 }
 
 void Force4d(DataChunk& args, ExpressionState&, Vector& result) {
-  EditShapes<double, double>(args, result,
-                             [](ShapeWriter& writer, double z, double m) {
-                               writer.SetMissing(z, m);
-                               return Forced<VertexType::XYZM>{};
-                             });
+  EditShapes<double, double>(args, result, [](double z, double m) {
+    return Forced{.axes = VertexType::XYZM, .values = {0, 0, z, m}};
+  });
 }
 
 struct Permuted : VertexEditing {
-  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
-                              const irs::geo::Vertices& vertices) const {
-    std::array<const_data_ptr_t, kAxes> axes{};
-    for (size_t axis = 0; axis != kAxes; ++axis) {
-      if (vertices.Has(axis)) {
-        axes[axis] = vertices.DataAt(order[axis], 0);
-      }
-    }
-    return {axes, vertices.Stride(), vertices.size()};
+  VertexMap MapOf(VertexType axes) const noexcept {
+    return {.axes = axes, .order = order};
   }
+  static void Change(const VertexColumns&, const AxisValues&, GeometryType) {}
 
   std::array<size_t, kAxes> order;
 };
 
 void FlipCoordinates(DataChunk& args, ExpressionState&, Vector& result) {
-  EditShapes<>(args, result,
-               [](ShapeWriter&) { return Permuted{.order = {1, 0, 2, 3}}; });
+  EditShapes<>(args, result, [] { return Permuted{.order = {1, 0, 2, 3}}; });
 }
 
 size_t AxisOf(char name) {
@@ -124,29 +147,33 @@ size_t AxisOf(char name) {
   return axis;
 }
 
+struct Swapped : VertexEditing {
+  VertexMap MapOf(VertexType axes) const {
+    if (!HasAxis(axes, left) || !HasAxis(axes, right)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_SwapOrdinates: the geometry has no such ordinate"));
+    }
+    VertexMap map{.axes = axes};
+    std::swap(map.order[left], map.order[right]);
+    return map;
+  }
+  static void Change(const VertexColumns&, const AxisValues&, GeometryType) {}
+
+  size_t left;
+  size_t right;
+};
+
 void SwapOrdinates(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, string_t>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, const string_t& names) {
-      if (names.GetSize() != 2) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("ST_SwapOrdinates takes the names of two ordinates"));
-      }
-      Permuted edit{.order = {0, 1, 2, 3}};
-      const auto left = AxisOf(names.GetData()[0]);
-      const auto right = AxisOf(names.GetData()[1]);
-      const auto axes = row.Shape().vertex;
-      if (!irs::geo::HasAxis(axes, left) || !irs::geo::HasAxis(axes, right)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-          ERR_MSG("ST_SwapOrdinates: the geometry has no such ordinate"));
-      }
-      std::swap(edit.order[left], edit.order[right]);
-      row.Read(EditSink{writer, edit});
-      return writer.Finish();
-    });
+  EditShapes<string_t>(args, result, [](const string_t& names) {
+    if (names.GetSize() != 2) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("ST_SwapOrdinates takes the names of two ordinates"));
+    }
+    return Swapped{.left = AxisOf(names.GetData()[0]),
+                   .right = AxisOf(names.GetData()[1])};
+  });
 }
 
 struct Reversed : Editing {
@@ -172,8 +199,7 @@ struct Reversed : Editing {
 
 void Reverse(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
-  EditShapes<>(args, result,
-               [&](ShapeWriter&) { return Reversed{.columns = columns}; });
+  EditShapes<>(args, result, [&] { return Reversed{.columns = columns}; });
 }
 
 struct Oriented : Editing {
@@ -194,7 +220,7 @@ struct Oriented : Editing {
 template<bool ShellsCounterClockwise>
 void OrientRings(DataChunk& args, ExpressionState&, Vector& result) {
   Columns columns;
-  EditShapes<>(args, result, [&](ShapeWriter&) {
+  EditShapes<>(args, result, [&] {
     return Oriented{.columns = columns,
                     .shells_counter_clockwise = ShellsCounterClockwise};
   });
@@ -216,58 +242,58 @@ struct Matrix {
     return moved;
   }
 
+  bool Keeps(size_t row) const noexcept {
+    return rows[row] == Identity().rows[row] && offset[row] == 0;
+  }
+
   std::array<std::array<double, 3>, 3> rows;
   std::array<double, 3> offset;
 };
 
 struct Moved : VertexEditing {
-  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
-                              const irs::geo::Vertices& vertices) {
-    columns.Clear();
-    columns.Add(vertices);
-    const auto count = vertices.size();
-    auto* __restrict xs = columns.Axis(0);
-    auto* __restrict ys = columns.Axis(1);
-    auto* __restrict zs = columns.Axis(2);
-    const auto [rows, offset] = matrix;
-    const auto to = [&](size_t row, double x, double y, double z) {
-      return rows[row][0] * x + rows[row][1] * y + rows[row][2] * z +
-             offset[row];
-    };
-    const bool is_tilted = rows[0][2] != 0 || rows[1][2] != 0;
-    if (vertices.Has(2) && is_tilted) {
-      for (idx_t at = 0; at != count; ++at) {
-        const auto x = xs[at];
-        const auto y = ys[at];
-        const auto z = zs[at];
-        xs[at] = to(0, x, y, z);
-        ys[at] = to(1, x, y, z);
-        zs[at] = to(2, x, y, z);
-      }
-    } else {
-      for (idx_t at = 0; vertices.Has(2) && at != count; ++at) {
-        zs[at] = to(2, xs[at], ys[at], zs[at]);
-      }
-      for (idx_t at = 0; at != count; ++at) {
-        const auto x = xs[at];
-        const auto y = ys[at];
-        xs[at] = rows[0][0] * x + rows[0][1] * y + offset[0];
-        ys[at] = rows[1][0] * x + rows[1][1] * y + offset[1];
+  VertexMap MapOf(VertexType axes) const noexcept {
+    VertexMap map{.axes = axes};
+    for (size_t axis = 0; axis != 3; ++axis) {
+      if (HasAxis(axes, axis) && !matrix.Keeps(axis)) {
+        map.changed |= GeometryAxes::Of(axis);
       }
     }
-    return columns.View();
+    return map;
+  }
+
+  void Change(const VertexColumns& from, const AxisValues& to,
+              GeometryType) const {
+    const auto* const xs = from.axes[0];
+    const auto* const ys = from.axes[1];
+    const auto* const zs = from.axes[2];
+    for (size_t axis = 0; axis != 3; ++axis) {
+      auto* const __restrict out = to[axis];
+      if (!out) {
+        continue;
+      }
+      const auto [of_x, of_y, of_z] = matrix.rows[axis];
+      const auto offset = matrix.offset[axis];
+      if (!zs || of_z == 0) {
+        for (idx_t at = 0; at != from.size; ++at) {
+          out[at] = of_x * xs[at] + of_y * ys[at] + offset;
+        }
+      } else {
+        for (idx_t at = 0; at != from.size; ++at) {
+          out[at] = of_x * xs[at] + of_y * ys[at] + of_z * zs[at] + offset;
+        }
+      }
+    }
   }
 
   Matrix matrix;
-  Columns& columns;
 };
 
 template<typename... Arguments, typename MakeMatrix>
 void Move(DataChunk& args, Vector& result, MakeMatrix&& make_matrix) {
-  Columns columns;
   EditShapes<Arguments...>(
-    args, result, [&](ShapeWriter&, const Arguments&... arguments) {
-      return Moved{.matrix = make_matrix(arguments...), .columns = columns};
+    args, result, [&](const Arguments&... arguments) -> std::optional<Moved> {
+      const std::optional<Matrix> matrix = make_matrix(arguments...);
+      return matrix ? std::optional{Moved{.matrix = *matrix}} : std::nullopt;
     });
 }
 
@@ -303,29 +329,22 @@ Matrix Scaled(double x, double y, double z) noexcept {
   return {.rows = {{{x, 0, 0}, {0, y, 0}, {0, 0, z}}}, .offset = {0, 0, 0}};
 }
 
-Vertex RequirePoint(const GeometryRow& row, std::string_view function) {
-  if (!row.IsPoint()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(function, " takes a point there"));
-  }
-  return PointOf(row);
-}
-
-std::array<double, 3> OriginOf(const Vertex& vertex) noexcept {
-  return {vertex.at[0], vertex.at[1], vertex.at[2]};
-}
-
 void ScaleBy(DataChunk& args, ExpressionState&, Vector& result) {
   Move<double, double, double>(args, result, Scaled);
 }
 
 void ScaleByPoint(DataChunk& args, ExpressionState&, Vector& result) {
   Move<GeometryRow, GeometryRow>(
-    args, result, [](const GeometryRow& factor, const GeometryRow& origin) {
-      const auto vertex = RequirePoint(factor, "ST_Scale");
-      return Scaled(vertex.at[0], vertex.at[1],
-                    HasZ(vertex.axes) ? vertex.at[2] : 1)
-        .Around(OriginOf(RequirePoint(origin, "ST_Scale")));
+    args, result,
+    [](const GeometryRow& factor,
+       const GeometryRow& origin) -> std::optional<Matrix> {
+      const auto by = RequirePoint(factor, "ST_Scale");
+      const auto around = RequirePoint(origin, "ST_Scale");
+      if (by.empty || around.empty) {
+        return std::nullopt;
+      }
+      return Scaled(by.at[0], by.at[1], HasZ(by.axes) ? by.at[2] : 1)
+        .Around({around.at[0], around.at[1], around.at[2]});
     });
 }
 
@@ -364,31 +383,32 @@ void RotateAroundXY(DataChunk& args, ExpressionState&, Vector& result) {
 
 void RotateAroundPoint(DataChunk& args, ExpressionState&, Vector& result) {
   Move<double, GeometryRow>(
-    args, result, [](double radians, const GeometryRow& origin) {
-      const auto at = RequirePoint(origin, "ST_Rotate").at;
-      return Rotated<0, 1>(radians).Around({at[0], at[1], 0});
+    args, result,
+    [](double radians, const GeometryRow& origin) -> std::optional<Matrix> {
+      const auto around = RequirePoint(origin, "ST_Rotate");
+      if (around.empty) {
+        return std::nullopt;
+      }
+      return Rotated<0, 1>(radians).Around({around.at[0], around.at[1], 0});
     });
 }
 
 struct Shifted : VertexEditing {
-  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
-                              const irs::geo::Vertices& vertices) {
-    columns.Clear();
-    columns.Add(vertices);
-    auto* xs = columns.Axis(0);
-    for (idx_t at = 0; at != vertices.size(); ++at) {
-      xs[at] += xs[at] < 0 ? 360 : (xs[at] > 180 ? -360 : 0);
-    }
-    return columns.View();
+  static VertexMap MapOf(VertexType axes) noexcept {
+    return {.axes = axes, .changed = GeometryAxes::Of(size_t{0})};
   }
-
-  Columns& columns;
+  static void Change(const VertexColumns& from, const AxisValues& to,
+                     GeometryType) {
+    const auto* const xs = from.axes[0];
+    auto* const __restrict out = to[0];
+    for (idx_t at = 0; at != from.size; ++at) {
+      out[at] = xs[at] + (xs[at] < 0 ? 360 : (xs[at] > 180 ? -360 : 0));
+    }
+  }
 };
 
 void ShiftLongitude(DataChunk& args, ExpressionState&, Vector& result) {
-  Columns columns;
-  EditShapes<>(args, result,
-               [&](ShapeWriter&) { return Shifted{.columns = columns}; });
+  EditShapes<>(args, result, [] { return Shifted{}; });
 }
 
 struct Grid {
@@ -421,21 +441,26 @@ struct Grid {
 };
 
 struct Snapped : VertexEditing {
-  irs::geo::Vertices Vertices(GeometryShape, uint32_t,
-                              const irs::geo::Vertices& vertices) {
-    columns.Clear();
-    columns.Add(vertices);
+  VertexMap MapOf(VertexType axes) const noexcept {
+    VertexMap map{.axes = axes};
     for (size_t axis = 0; axis != kAxes; ++axis) {
-      auto* const values = columns.Axis(axis);
-      for (idx_t at = 0; grid.size[axis] > 0 && at != vertices.size(); ++at) {
-        values[at] = grid.Snap(axis, values[at]);
+      if (HasAxis(axes, axis) && grid.size[axis] > 0) {
+        map.changed |= GeometryAxes::Of(axis);
       }
     }
-    return columns.View();
+    return map;
+  }
+
+  void Change(const VertexColumns& from, const AxisValues& to,
+              GeometryType) const {
+    for (size_t axis = 0; axis != kAxes; ++axis) {
+      for (idx_t at = 0; to[axis] && at != from.size; ++at) {
+        to[axis][at] = grid.Snap(axis, from.axes[axis][at]);
+      }
+    }
   }
 
   Grid grid;
-  Columns& columns;
 };
 
 template<typename... Arguments, typename MakeThin>
@@ -445,11 +470,15 @@ void ThinShapes(DataChunk& args, Vector& result, EmptyMembers empty_members,
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Evaluate<string_t, GeometryRow, Arguments...>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, const Arguments&... arguments) {
-      auto&& thin = make_thin(arguments...);
+    [&](const GeometryRow& row,
+        const Arguments&... arguments) -> std::optional<string_t> {
+      auto* const thin = make_thin(arguments...);
+      if (!thin) {
+        return std::nullopt;
+      }
       filter.Read(row, empty_members,
                   [&](GeometryType type, uint32_t, const Vertices& vertices,
-                      Columns& kept) { thin(type, vertices, kept); });
+                      Columns& kept) { (*thin)(type, vertices, kept); });
       filter.Write(writer);
       return writer.Finish();
     });
@@ -457,15 +486,25 @@ void ThinShapes(DataChunk& args, Vector& result, EmptyMembers empty_members,
 
 template<typename... Arguments, typename MakeGrid>
 void SnapTo(DataChunk& args, Vector& result, MakeGrid&& make_grid) {
+  const auto grid_of =
+    [&](const Arguments&... arguments) -> std::optional<Grid> {
+    return make_grid(arguments...);
+  };
   if (irs::geo::PointColumn{args.data[0], args.size()}.IsReadable()) {
-    Columns columns;
     EditShapes<Arguments...>(
-      args, result, [&](ShapeWriter&, const Arguments&... arguments) {
-        return Snapped{.grid = make_grid(arguments...), .columns = columns};
+      args, result,
+      [&](const Arguments&... arguments) -> std::optional<Snapped> {
+        const auto grid = grid_of(arguments...);
+        return grid ? std::optional{Snapped{.grid = *grid}} : std::nullopt;
       });
     return;
   }
-  ThinShapes<Arguments...>(args, result, EmptyMembers::Drop, make_grid);
+  std::optional<Grid> grid;
+  ThinShapes<Arguments...>(args, result, EmptyMembers::Drop,
+                           [&](const Arguments&... arguments) {
+                             grid = grid_of(arguments...);
+                             return grid ? &*grid : nullptr;
+                           });
 }
 
 void SnapToGrid(DataChunk& args, ExpressionState&, Vector& result) {
@@ -491,9 +530,12 @@ void SnapToGrid(DataChunk& args, ExpressionState&, Vector& result) {
 void SnapToPointGrid(DataChunk& args, ExpressionState&, Vector& result) {
   SnapTo<GeometryRow, double, double, double, double>(
     args, result,
-    [](const GeometryRow& origin, double x, double y, double z, double m) {
-      return Grid{.origin = RequirePoint(origin, "ST_SnapToGrid").at,
-                  .size = {x, y, z, m}};
+    [](const GeometryRow& origin, double x, double y, double z,
+       double m) -> std::optional<Grid> {
+      const auto at = RequirePoint(origin, "ST_SnapToGrid");
+      return at.empty
+               ? std::nullopt
+               : std::optional{Grid{.origin = at.at, .size = {x, y, z, m}}};
     });
 }
 
@@ -592,9 +634,9 @@ class Repeated {
 
 void RemoveRepeatedPoints(DataChunk& args, ExpressionState&, Vector& result) {
   Repeated repeated;
-  ThinShapes<double>(
-    args, result, EmptyMembers::Keep,
-    [&](double tolerance) -> Repeated& { return repeated.Within(tolerance); });
+  ThinShapes<double>(args, result, EmptyMembers::Keep, [&](double tolerance) {
+    return &repeated.Within(tolerance);
+  });
 }
 
 struct PlaneSegment {
@@ -690,7 +732,7 @@ template<typename Segment>
 void Segmentize(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto unit = Segment::UnitOf(state);
   Columns columns;
-  EditShapes<double>(args, result, [&](ShapeWriter&, double longest) {
+  EditShapes<double>(args, result, [&](double longest) {
     if (!(longest > 0)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -706,11 +748,8 @@ class LineEditor {
     : _writer{StringVector::GetStringHeap(result)} {}
 
   const Vertices& Read(const GeometryRow& row, std::string_view function) {
+    RequireType(row, LINESTRING, function);
     _axes = row.Shape().vertex;
-    if (row.Shape().type != LINESTRING) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG(function, " takes only lines"));
-    }
     _tree.Read(row);
     line.Clear();
     return _tree.RunsOf(_tree.Root())[0];
@@ -741,9 +780,13 @@ void AddPoint(DataChunk& args, ExpressionState&, Vector& result) {
   LineEditor editor{result};
   Evaluate<string_t, GeometryRow, GeometryRow, int32_t>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, const GeometryRow& point, int32_t position) {
+    [&](const GeometryRow& row, const GeometryRow& point,
+        int32_t position) -> std::optional<string_t> {
       const auto& line = editor.Read(row, "ST_AddPoint");
-      const auto vertex = RequirePoint(point, "ST_AddPoint").at;
+      const auto added = RequirePoint(point, "ST_AddPoint");
+      if (added.empty) {
+        return std::nullopt;
+      }
       const auto count = line.size();
       const auto before = position == -1 ? count : static_cast<idx_t>(position);
       if (position < -1 || before > count) {
@@ -751,7 +794,7 @@ void AddPoint(DataChunk& args, ExpressionState&, Vector& result) {
       }
       for (idx_t at = 0; at <= count; ++at) {
         if (at == before) {
-          editor.line.Add(vertex);
+          editor.line.Add(added.at);
         }
         if (at != count) {
           editor.line.Add(line, at);
@@ -789,16 +832,20 @@ void SetPoint(DataChunk& args, ExpressionState&, Vector& result) {
   LineEditor editor{result};
   Evaluate<string_t, GeometryRow, int32_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, int32_t position, const GeometryRow& point) {
+    [&](const GeometryRow& row, int32_t position,
+        const GeometryRow& point) -> std::optional<string_t> {
       const auto& line = editor.Read(row, "ST_SetPoint");
-      const auto vertex = RequirePoint(point, "ST_SetPoint").at;
+      const auto moved = RequirePoint(point, "ST_SetPoint");
+      if (moved.empty) {
+        return std::nullopt;
+      }
       const auto count = static_cast<int64_t>(line.size());
       const auto to = position < 0 ? count + position : position;
       if (to < 0 || to >= count) {
         ThrowNoSuchPoint(position, line.size());
       }
       for (idx_t at = 0; at != line.size(); ++at) {
-        editor.line.Add(at == static_cast<idx_t>(to) ? vertex
+        editor.line.Add(at == static_cast<idx_t>(to) ? moved.at
                                                      : Columns::At(line, at));
       }
       return editor.Write();
@@ -809,16 +856,20 @@ void Scroll(DataChunk& args, ExpressionState&, Vector& result) {
   LineEditor editor{result};
   Evaluate<string_t, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, const GeometryRow& point) {
+    [&](const GeometryRow& row,
+        const GeometryRow& point) -> std::optional<string_t> {
       const auto& line = editor.Read(row, "ST_Scroll");
-      const auto start = RequirePoint(point, "ST_Scroll").at;
+      const auto start = RequirePoint(point, "ST_Scroll");
+      if (start.empty) {
+        return std::nullopt;
+      }
       const auto count = line.size();
       if (count == 0 || Columns::At(line, 0) != Columns::At(line, count - 1)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("ST_Scroll takes only closed lines"));
       }
       idx_t first = 0;
-      while (first != count && Columns::At(line, first) != start) {
+      while (first != count && Columns::At(line, first) != start.at) {
         ++first;
       }
       if (first == count) {
@@ -878,46 +929,36 @@ void LineExtend(DataChunk& args, ExpressionState&, Vector& result) {
                                                   args.size(), result, extend);
 }
 
-template<typename Function>
-void RewriteTree(DataChunk& args, Vector& result, Function&& function) {
-  GeometryTree tree;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow>(ArgumentsOf(args), args.size(), result,
-                                  [&](const GeometryRow& row) {
-                                    tree.Read(row);
-                                    function(tree, writer);
-                                    return writer.Finish();
-                                  });
-}
-
 void Multi(DataChunk& args, ExpressionState&, Vector& result) {
-  RewriteTree(args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
-    const auto& root = tree.Root();
-    if (root.Type() >= MULTIPOINT) {
-      tree.Write(root, writer);
-      return;
-    }
-    const GeometryType type{
-      static_cast<uint8_t>(std::to_underlying(root.Type()) + 3)};
-    const bool empty = tree.IsEmpty(root);
-    writer.Begin({type, root.shape.vertex}, empty ? 0 : 1);
-    if (!empty) {
-      tree.Write(root, writer);
-    }
-    writer.End();
-  });
+  WriteFromTrees<>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
+      const auto& root = tree.Root();
+      if (root.Type() >= MULTIPOINT) {
+        tree.Write(root, writer);
+        return;
+      }
+      const GeometryType type{
+        static_cast<uint8_t>(std::to_underlying(root.Type()) + 3)};
+      const bool empty = tree.IsEmpty(root);
+      writer.Begin({type, root.shape.vertex}, empty ? 0 : 1);
+      if (!empty) {
+        tree.Write(root, writer);
+      }
+      writer.End();
+    });
 }
 
 void ForceCollection(DataChunk& args, ExpressionState&, Vector& result) {
-  RewriteTree(args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
-    const auto& root = tree.Root();
-    uint32_t members = 0;
-    tree.ForEachMember(root, [&](const Member&) { ++members; });
-    writer.Begin({GEOMETRYCOLLECTION, root.shape.vertex}, members);
-    tree.ForEachMember(
-      root, [&](const Member& member) { Write(tree, member, writer); });
-    writer.End();
-  });
+  WriteFromTrees<>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
+      const auto& root = tree.Root();
+      uint32_t members = 0;
+      tree.ForEachMember(root, [&](const Member&) { ++members; });
+      writer.Begin({GEOMETRYCOLLECTION, root.shape.vertex}, members);
+      tree.ForEachMember(
+        root, [&](const Member& member) { Write(tree, member, writer); });
+      writer.End();
+    });
 }
 
 GeometryType SimpleOf(GeometryType type) noexcept {
@@ -959,232 +1000,206 @@ void Extract(const GeometryTree& tree, GeometryType wanted,
   writer.End();
 }
 
-void CollectionExtract(DataChunk& args, ExpressionState&, Vector& result) {
-  if (args.ColumnCount() == 1) {
-    RewriteTree(
-      args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
-        auto highest = INVALID;
-        for (const auto& node : tree.Nodes()) {
-          if (node.Type() != GEOMETRYCOLLECTION &&
-              node.Type() != MULTIPOLYGON && node.parts != 0) {
-            highest = std::max(highest, SimpleOf(node.Type()));
-          }
-          if (node.Type() == POLYGON) {
-            highest = POLYGON;
-          }
+void ExtractHighest(DataChunk& args, ExpressionState&, Vector& result) {
+  WriteFromTrees<>(
+    args, result, [](const GeometryTree& tree, ShapeWriter& writer) {
+      auto highest = INVALID;
+      for (const auto& node : tree.Nodes()) {
+        if (node.Type() != GEOMETRYCOLLECTION && node.Type() != MULTIPOLYGON &&
+            node.parts != 0) {
+          highest = std::max(highest, SimpleOf(node.Type()));
         }
-        if (tree.Root().Type() < MULTIPOINT) {
-          tree.Write(tree.Root(), writer);
-        } else if (highest == INVALID) {
-          writer.Empty({GEOMETRYCOLLECTION, tree.Root().shape.vertex});
-        } else {
-          Extract(tree, highest, writer);
+        if (node.Type() == POLYGON) {
+          highest = POLYGON;
         }
-      });
-    return;
-  }
-  GeometryTree tree;
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  Evaluate<string_t, GeometryRow, int32_t>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& row, int32_t type) {
+      }
+      if (tree.Root().Type() < MULTIPOINT) {
+        tree.Write(tree.Root(), writer);
+      } else if (highest == INVALID) {
+        writer.Empty({GEOMETRYCOLLECTION, tree.Root().shape.vertex});
+      } else {
+        Extract(tree, highest, writer);
+      }
+    });
+}
+
+void ExtractType(DataChunk& args, ExpressionState&, Vector& result) {
+  WriteFromTrees<int32_t>(
+    args, result,
+    [](const GeometryTree& tree, ShapeWriter& writer, int32_t type) {
       if (type < 1 || type > 3) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("ST_CollectionExtract: the type is 1 for "
                                 "points, 2 for lines or 3 for polygons"));
       }
-      tree.Read(row);
       Extract(tree, GeometryType{static_cast<uint8_t>(type)}, writer);
-      return writer.Finish();
     });
 }
 
-ScalarFunction OfGeometry(std::span<const GeoParameter> more,
-                          scalar_function_t execute) {
-  std::vector<GeoParameter> parameters{{"geom", LogicalType::GEOMETRY()}};
-  parameters.append_range(more);
-  return MakeGeoFunction(parameters, LogicalType::GEOMETRY(), execute,
-                         GeoTypes::PropagateCRS);
+ScalarFunction Editor(std::vector<GeoParameter> more, scalar_function_t execute,
+                      GeometryAxes reads = kAllAxes) {
+  more.insert(more.begin(), Geom());
+  return MakeGeoFunction(reads, std::move(more), LogicalType::GEOMETRY(),
+                         execute);
 }
 
-ScalarFunction WithDoubles(std::initializer_list<std::string_view> names,
-                           scalar_function_t execute) {
-  std::vector<GeoParameter> more;
+std::vector<GeoParameter> Numbers(const std::vector<std::string_view>& names) {
+  std::vector<GeoParameter> numbers;
+  numbers.reserve(names.size());
   for (const auto name : names) {
-    more.push_back({name, LogicalType::DOUBLE});
+    numbers.push_back(Number(name));
   }
-  return OfGeometry(more, execute);
+  return numbers;
 }
-
-ScalarFunctionSet Overloads(std::initializer_list<ScalarFunction> functions) {
-  ScalarFunctionSet set;
-  for (const auto& function : functions) {
-    set.AddFunction(function);
-  }
-  return set;
-}
-
-GeoParameter OfPoint(std::string_view name) {
-  return {name, LogicalType::GEOMETRY()};
-}
-
-GeoParameter OfInteger(std::string_view name) {
-  return {name, LogicalType::INTEGER};
-}
-
-GeoParameter OfDouble(std::string_view name) {
-  return {name, LogicalType::DOUBLE};
-}
-
-GeoParameter OfDouble(std::string_view name, double value) {
-  return {name, LogicalType::DOUBLE, Value::DOUBLE(value)};
-}
-
-using More = std::vector<GeoParameter>;
 
 }  // namespace
 
-ScalarFunction StForce2dFun::GetFunction() { return OfGeometry({}, Force2d); }
+ScalarFunction StForce2dFun::GetFunction() {
+  return Editor({}, Force2d, kPlaneAxes);
+}
 
 ScalarFunction StForce3dFun::GetFunction() {
-  return OfGeometry(More{OfDouble("zvalue", 0)}, Force3d<VertexType::XYZ>);
+  return Editor({Number("zvalue", 0)}, Force3d<VertexType::XYZ>, kSpaceAxes);
 }
 
 ScalarFunction StForce3dmFun::GetFunction() {
-  return OfGeometry(More{OfDouble("mvalue", 0)}, Force3d<VertexType::XYM>);
+  return Editor({Number("mvalue", 0)}, Force3d<VertexType::XYM>,
+                GeometryAxes::Of(VertexType::XYM));
 }
 
 ScalarFunction StForce4dFun::GetFunction() {
-  return OfGeometry(More{OfDouble("zvalue", 0), OfDouble("mvalue", 0)},
-                    Force4d);
+  return Editor({Number("zvalue", 0), Number("mvalue", 0)}, Force4d);
 }
 
 ScalarFunction StForcecollectionFun::GetFunction() {
-  return OfGeometry({}, ForceCollection);
+  return Editor({}, ForceCollection);
 }
 
 ScalarFunction StFlipcoordinatesFun::GetFunction() {
-  return OfGeometry({}, FlipCoordinates);
+  return Editor({}, FlipCoordinates);
 }
 
 ScalarFunction StSwapordinatesFun::GetFunction() {
-  return OfGeometry(More{{"ordinates", LogicalType::VARCHAR}}, SwapOrdinates);
+  return Editor({Text("ordinates")}, SwapOrdinates);
 }
 
-ScalarFunction StReverseFun::GetFunction() { return OfGeometry({}, Reverse); }
+ScalarFunction StReverseFun::GetFunction() { return Editor({}, Reverse); }
 
 ScalarFunction StForcepolygoncwFun::GetFunction() {
-  return OfGeometry({}, OrientRings<false>);
+  return Editor({}, OrientRings<false>);
 }
 
 ScalarFunction StForcepolygonccwFun::GetFunction() {
-  return OfGeometry({}, OrientRings<true>);
+  return Editor({}, OrientRings<true>);
 }
 
 ScalarFunctionSet StAffineFun::GetFunctions() {
-  return Overloads(
-    {WithDoubles({"a", "b", "d", "e", "xoff", "yoff"}, AffineOnPlane),
-     WithDoubles(
-       {"a", "b", "c", "d", "e", "f", "g", "h", "i", "xoff", "yoff", "zoff"},
-       Affine)});
+  return Overloads({
+    Editor(Numbers({"a", "b", "d", "e", "xoff", "yoff"}), AffineOnPlane),
+    Editor(Numbers({"a", "b", "c", "d", "e", "f", "g", "h", "i", "xoff", "yoff",
+                    "zoff"}),
+           Affine),
+  });
 }
 
 ScalarFunction StTranslateFun::GetFunction() {
-  return OfGeometry(
-    More{OfDouble("deltax"), OfDouble("deltay"), OfDouble("deltaz", 0)},
-    Translate);
+  return Editor({Number("deltax"), Number("deltay"), Number("deltaz", 0)},
+                Translate);
 }
 
 ScalarFunctionSet StScaleFun::GetFunctions() {
-  return Overloads(
-    {OfGeometry(
-       More{OfDouble("xfactor"), OfDouble("yfactor"), OfDouble("zfactor", 1)},
-       ScaleBy),
-     OfGeometry(More{OfPoint("factor"), OriginParameter()}, ScaleByPoint)});
+  return Overloads({
+    Editor({Number("xfactor"), Number("yfactor"), Number("zfactor", 1)},
+           ScaleBy),
+    Editor({Geom("factor"), OriginParameter()}, ScaleByPoint),
+  });
 }
 
 ScalarFunction StTransscaleFun::GetFunction() {
-  return WithDoubles({"deltax", "deltay", "xfactor", "yfactor"}, TransScale);
+  return Editor(
+    {Number("deltax"), Number("deltay"), Number("xfactor"), Number("yfactor")},
+    TransScale);
 }
 
 ScalarFunctionSet StRotateFun::GetFunctions() {
-  return Overloads({WithDoubles({"radians"}, Rotate<0, 1>),
-                    WithDoubles({"radians", "x0", "y0"}, RotateAroundXY),
-                    OfGeometry(More{OfDouble("radians"), OfPoint("origin")},
-                               RotateAroundPoint)});
+  return Overloads({
+    Editor({Number("radians")}, Rotate<0, 1>),
+    Editor({Number("radians"), Number("x0"), Number("y0")}, RotateAroundXY),
+    Editor({Number("radians"), Geom("origin")}, RotateAroundPoint),
+  });
 }
 
 ScalarFunction StRotatezFun::GetFunction() {
-  return WithDoubles({"radians"}, Rotate<0, 1>);
+  return Editor({Number("radians")}, Rotate<0, 1>);
 }
 
 ScalarFunction StRotatexFun::GetFunction() {
-  return WithDoubles({"radians"}, Rotate<1, 2>);
+  return Editor({Number("radians")}, Rotate<1, 2>);
 }
 
 ScalarFunction StRotateyFun::GetFunction() {
-  return WithDoubles({"radians"}, Rotate<2, 0>);
+  return Editor({Number("radians")}, Rotate<2, 0>);
 }
 
 ScalarFunction StShiftlongitudeFun::GetFunction() {
-  return OfGeometry({}, ShiftLongitude);
+  return Editor({}, ShiftLongitude);
 }
 
 ScalarFunctionSet StSnaptogridFun::GetFunctions() {
-  return Overloads(
-    {WithDoubles({"size"}, SnapToGrid),
-     WithDoubles({"sizex", "sizey"}, SnapToGrid),
-     WithDoubles({"originx", "originy", "sizex", "sizey"}, SnapToGrid),
-     OfGeometry(More{OfPoint("origin"), OfDouble("sizex"), OfDouble("sizey"),
-                     OfDouble("sizez"), OfDouble("sizem")},
-                SnapToPointGrid)});
+  return Overloads({
+    Editor({Number("size")}, SnapToGrid),
+    Editor({Number("sizex"), Number("sizey")}, SnapToGrid),
+    Editor(
+      {Number("originx"), Number("originy"), Number("sizex"), Number("sizey")},
+      SnapToGrid),
+    Editor({Geom("origin"), Number("sizex"), Number("sizey"), Number("sizez"),
+            Number("sizem")},
+           SnapToPointGrid),
+  });
 }
 
 ScalarFunction StRemoverepeatedpointsFun::GetFunction() {
-  return OfGeometry(More{OfDouble("tolerance", 0)}, RemoveRepeatedPoints);
+  return Editor({Number("tolerance", 0)}, RemoveRepeatedPoints);
 }
 
 ScalarFunctionSet StSegmentizeFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(WithDoubles({"max_length"}, Segmentize<PlaneSegment>));
-  set.AddFunction(MakeGeoFunction(
-    std::array<GeoParameter, 2>{{{"geog", LogicalType::GEOGRAPHY()},
-                                 {"max_length", LogicalType::DOUBLE}}},
-    LogicalType::GEOGRAPHY(), Segmentize<GlobeSegment>, GlobeData::Bind));
-  return set;
+  return Overloads({
+    Editor({Number("max_length")}, Segmentize<PlaneSegment>),
+    MakeGeoFunction(kAllAxes, {Geog(), Number("max_length")},
+                    LogicalType::GEOGRAPHY(), Segmentize<GlobeSegment>,
+                    {.bind = GlobeData::Bind}),
+  });
 }
 
 ScalarFunction StAddpointFun::GetFunction() {
   constexpr int32_t kLast = -1;
-  return OfGeometry(
-    More{OfPoint("point"),
-         {"position", LogicalType::INTEGER, Value::INTEGER(kLast)}},
-    AddPoint);
+  return Editor({Geom("point"), Integer("position", kLast)}, AddPoint);
 }
 
 ScalarFunction StRemovepointFun::GetFunction() {
-  return OfGeometry(More{OfInteger("position")}, RemovePoint);
+  return Editor({Integer("position")}, RemovePoint);
 }
 
 ScalarFunction StSetpointFun::GetFunction() {
-  return OfGeometry(More{OfInteger("position"), OfPoint("point")}, SetPoint);
+  return Editor({Integer("position"), Geom("point")}, SetPoint);
 }
 
 ScalarFunction StScrollFun::GetFunction() {
-  return OfGeometry(More{OfPoint("point")}, Scroll);
+  return Editor({Geom("point")}, Scroll);
 }
 
 ScalarFunction StLineextendFun::GetFunction() {
-  return OfGeometry(
-    More{OfDouble("distance_forward"), OfDouble("distance_backward", 0)},
-    LineExtend);
+  return Editor({Number("distance_forward"), Number("distance_backward", 0)},
+                LineExtend);
 }
 
-ScalarFunction StMultiFun::GetFunction() { return OfGeometry({}, Multi); }
+ScalarFunction StMultiFun::GetFunction() { return Editor({}, Multi); }
 
 ScalarFunctionSet StCollectionextractFun::GetFunctions() {
-  return Overloads({OfGeometry({}, CollectionExtract),
-                    OfGeometry(More{OfInteger("type")}, CollectionExtract)});
+  return Overloads({
+    Editor({}, ExtractHighest),
+    Editor({Integer("type")}, ExtractType),
+  });
 }
 
 }  // namespace duckdb

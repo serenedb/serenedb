@@ -466,8 +466,7 @@ std::unique_ptr<GlobalTableFunctionState> StartMetadata(
 std::string ShapeName(const fgb::Header& header) {
   const std::string_view type =
     header.type <= fgb::ShapeType::GeometryCollection
-      ? irs::geo::NameOf(
-          static_cast<GeometryType>(std::to_underlying(header.type)))
+      ? NameOf(static_cast<GeometryType>(std::to_underlying(header.type)))
       : "UNKNOWN";
   const std::string_view axes =
     header.has_z ? (header.has_m ? " ZM" : " Z") : (header.has_m ? " M" : "");

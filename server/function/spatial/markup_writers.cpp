@@ -27,14 +27,19 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
+#include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -50,21 +55,15 @@
 namespace duckdb {
 namespace {
 
-using irs::geo::Argument;
 using irs::geo::Columns;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryTree;
 using irs::geo::GrowingText;
-using irs::geo::ValueOr;
 using irs::geo::Vertices;
 using enum GeometryType;
 
 constexpr int32_t kDecimals = 15;
-
-GeoParameter DecimalsParameter() {
-  return {"maxdecimaldigits", LogicalType::INTEGER, Value::INTEGER(kDecimals)};
-}
 
 enum class Dialect : uint8_t {
   Gml2,
@@ -85,15 +84,20 @@ struct MarkupStyle {
 
 class MarkupSink {
  public:
-  MarkupSink(GrowingText& text, const MarkupStyle& style) noexcept
-    : _text{text}, _style{style} {}
+  explicit MarkupSink(GrowingText& text) noexcept : _text{text} {}
+
+  void Start(const MarkupStyle& style) noexcept {
+    _style = &style;
+    _levels.clear();
+    _has_vertices = false;
+  }
 
   void Begin(GeometryShape shape, uint32_t parts) {
     OpenMember();
     _heights = HasZ(shape.vertex);
     _in_shell = true;
     const bool listed = shape.type != POINT && shape.type != LINESTRING;
-    const bool open = listed && (parts != 0 || _style.dialect == Dialect::Kml);
+    const bool open = listed && (parts != 0 || _style->dialect == Dialect::Kml);
     if (open) {
       Open(NameOf(shape.type), Attributes());
     } else if (listed) {
@@ -136,17 +140,17 @@ class MarkupSink {
   }
 
   void Box(const GeometryRow& row) {
-    const bool gml3 = _style.dialect == Dialect::Gml3;
+    const bool gml3 = _style->dialect == Dialect::Gml3;
     const std::string_view name = gml3 ? "Envelope" : "Box";
     const auto ranges = irs::geo::RangesOf<3>(row);
     const auto box = irs::geo::BoxOf(ranges);
     if (!box) {
-      Alone(name, _style.outermost);
+      Alone(name, _style->outermost);
       return;
     }
     _heights = HasZ(ranges.vertex);
     if (gml3) {
-      Open(name, absl::StrCat(_style.outermost, Dimension()));
+      Open(name, absl::StrCat(_style->outermost, Dimension()));
       Open("lowerCorner");
       Corner(box->low, ' ');
       Close("lowerCorner");
@@ -154,7 +158,7 @@ class MarkupSink {
       Corner(box->high, ' ');
       Close("upperCorner");
     } else {
-      Open(name, _style.outermost);
+      Open(name, _style->outermost);
       Open("coordinates");
       Corner(box->low, ',');
       _text.Write(" ");
@@ -173,20 +177,27 @@ class MarkupSink {
   };
 
   std::string_view NameOf(GeometryType type) const noexcept {
-    constexpr std::array<std::string_view, 8> kGml2{
-      "",           "Point",           "LineString",   "Polygon",
-      "MultiPoint", "MultiLineString", "MultiPolygon", "MultiGeometry"};
-    constexpr std::array<std::string_view, 8> kGml3{
-      "",           "Point",      "Curve",        "Polygon",
-      "MultiPoint", "MultiCurve", "MultiSurface", "MultiGeometry"};
-    const auto at = static_cast<size_t>(type);
-    if (_style.dialect == Dialect::Kml && at > static_cast<size_t>(POLYGON)) {
-      return "MultiGeometry";
+    constexpr std::string_view kCollection = "MultiGeometry";
+    if (type == GEOMETRYCOLLECTION ||
+        (type > POLYGON && _style->dialect == Dialect::Kml)) {
+      return kCollection;
     }
-    return _style.dialect != Dialect::Gml3 ||
-               (type == LINESTRING && _style.line_strings)
-             ? kGml2[at]
-             : kGml3[at];
+    if (_style->dialect == Dialect::Gml3) {
+      switch (type) {
+        case LINESTRING:
+          if (!_style->line_strings) {
+            return "Curve";
+          }
+          break;
+        case MULTILINESTRING:
+          return "MultiCurve";
+        case MULTIPOLYGON:
+          return "MultiSurface";
+        default:
+          break;
+      }
+    }
+    return CamelNameOf(type);
   }
 
   std::string_view MemberName() const noexcept {
@@ -194,12 +205,12 @@ class MarkupSink {
       "pointMember", "lineStringMember", "polygonMember", "geometryMember"};
     constexpr std::array<std::string_view, 4> kGml3{
       "pointMember", "curveMember", "surfaceMember", "geometryMember"};
-    if (_levels.empty() || _style.dialect == Dialect::Kml) {
+    if (_levels.empty() || _style->dialect == Dialect::Kml) {
       return {};
     }
     const auto at = static_cast<size_t>(_levels.back().type) -
                     static_cast<size_t>(MULTIPOINT);
-    return _style.dialect == Dialect::Gml2 ? kGml2[at] : kGml3[at];
+    return _style->dialect == Dialect::Gml2 ? kGml2[at] : kGml3[at];
   }
 
   void OpenMember() {
@@ -226,39 +237,39 @@ class MarkupSink {
 
   void Start(std::string_view name, std::string_view attributes) {
     _text.Write("<");
-    _text.Write(_style.prefix);
+    _text.Write(_style->prefix);
     _text.Write(name);
     _text.Write(attributes);
   }
 
   void Close(std::string_view name) {
     _text.Write("</");
-    _text.Write(_style.prefix);
+    _text.Write(_style->prefix);
     _text.Write(name);
     _text.Write(">");
   }
 
   std::string_view Attributes() const noexcept {
-    return _levels.empty() ? _style.outermost : _style.inner;
+    return _levels.empty() ? _style->outermost : _style->inner;
   }
 
   std::string_view ElementAttributes() const noexcept {
     const auto& level = _levels.back();
     return _levels.size() == 1 &&
                (level.type == POINT || level.type == LINESTRING)
-             ? _style.outermost
-             : _style.inner;
+             ? _style->outermost
+             : _style->inner;
   }
 
   std::string_view Dimension() const noexcept {
-    if (!_style.with_dimension) {
+    if (!_style->with_dimension) {
       return {};
     }
     return _heights ? " srsDimension=\"3\"" : " srsDimension=\"2\"";
   }
 
   void Nothing(std::string_view name) {
-    if (_style.dialect != Dialect::Kml) {
+    if (_style->dialect != Dialect::Kml) {
       Alone(name, ElementAttributes());
       return;
     }
@@ -301,7 +312,7 @@ class MarkupSink {
 
   void Ring(const Vertices& vertices) {
     const std::string_view side =
-      _style.dialect == Dialect::Gml3
+      _style->dialect == Dialect::Gml3
         ? (_in_shell ? "exterior" : "interior")
         : (_in_shell ? "outerBoundaryIs" : "innerBoundaryIs");
     _in_shell = false;
@@ -314,7 +325,7 @@ class MarkupSink {
 
   void Positions(const Vertices& vertices, std::string_view name) {
     _has_vertices = true;
-    const bool gml3 = _style.dialect == Dialect::Gml3;
+    const bool gml3 = _style->dialect == Dialect::Gml3;
     if (gml3) {
       Open(name, Dimension());
     } else {
@@ -333,18 +344,19 @@ class MarkupSink {
   template<size_t Axes>
   void Corner(const std::array<double, Axes>& at, char separator) {
     const std::string_view between{&separator, 1};
-    const bool swapped = _style.north_first && _style.dialect == Dialect::Gml3;
-    _text.Write(at[swapped ? 1 : 0], _style.decimals);
+    const bool swapped =
+      _style->north_first && _style->dialect == Dialect::Gml3;
+    _text.Write(at[swapped ? 1 : 0], _style->decimals);
     _text.Write(between);
-    _text.Write(at[swapped ? 0 : 1], _style.decimals);
+    _text.Write(at[swapped ? 0 : 1], _style->decimals);
     if (_heights) {
       _text.Write(between);
-      _text.Write(at[2], _style.decimals);
+      _text.Write(at[2], _style->decimals);
     }
   }
 
   GrowingText& _text;
-  const MarkupStyle& _style;
+  const MarkupStyle* _style = nullptr;
   std::vector<Level> _levels;
   bool _heights = false;
   bool _in_shell = true;
@@ -400,10 +412,11 @@ class GmlStyle {
     _style.with_dimension = (options & kNoDimension) == 0;
     _style.line_strings = (options & kLineStrings) != 0;
     _style.north_first = (options & _swaps) != 0;
-    _style.inner = id.empty() || IsBox()
-                     ? std::string{}
-                     : absl::StrCat(" ", _style.prefix, "id=\"",
-                                    EntityEscaper::Xml().Escaped(id), "\"");
+    _style.inner =
+      id.empty() || IsBox()
+        ? std::string{}
+        : absl::StrCat(" ", _style.prefix, "id=\"",
+                       EntityEscaper::XmlAttribute().Escaped(id), "\"");
     _style.outermost =
       _srid == 0
         ? _style.inner
@@ -427,67 +440,76 @@ class GmlStyle {
   int32_t _options = 0;
 };
 
-template<bool WithVersion>
-void AsGml(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr int32_t kUnknownVersion = 0;
-  constexpr std::string_view kPrefix = "gml";
-  constexpr size_t kShape = WithVersion ? 1 : 0;
-  const auto arguments = ArgumentsOf(args);
-  const bool constant = irs::geo::AreConstant(arguments);
-  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
-                                : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
-  auto& heap = StringVector::GetStringHeap(result);
-  const Argument<int32_t> versions{arguments[WithVersion ? 0 : 1]};
-  const Argument<GeometryRow> shapes{arguments[kShape]};
-  const Argument<int32_t> decimals{arguments[kShape + 1]};
-  const Argument<int32_t> options{arguments[kShape + 2]};
-  const Argument<string_t> prefixes{arguments[kShape + 3]};
-  const Argument<string_t> ids{arguments[kShape + 4]};
-  GmlStyle style{arguments[kShape].GetType()};
-  GrowingText text;
-  const auto rows = constant ? idx_t{1} : args.size();
-  for (idx_t row = 0; row != rows; ++row) {
-    if (!shapes.IsValid(row)) {
-      out.SetNull(row);
-      continue;
-    }
-    const auto prefix = ValueOr(prefixes, row, string_t{kPrefix});
-    const auto id = ValueOr(ids, row, string_t{});
-    style.Set(WithVersion ? ValueOr(versions, row, kUnknownVersion) : 2,
-              ValueOr(decimals, row, kDecimals), ValueOr(options, row, 0),
-              prefix.AsView(), id.AsView());
-    MarkupSink sink{text, style.Get()};
-    if (style.IsBox()) {
-      sink.Box(shapes[row]);
+using MaybeNumber = std::optional<int32_t>;
+using MaybeText = std::optional<string_t>;
+
+class GmlWriter {
+ public:
+  GmlWriter(const LogicalType& type, Vector& result)
+    : _heap{StringVector::GetStringHeap(result)}, _style{type} {}
+
+  std::optional<string_t> Write(int32_t version, const GeometryRow& row,
+                                MaybeNumber decimals, MaybeNumber options,
+                                const MaybeText& prefix, const MaybeText& id) {
+    _style.Set(version, decimals.value_or(kDecimals), options.value_or(0),
+               prefix ? prefix->AsView() : "gml", id ? id->AsView() : "");
+    _sink.Start(_style.Get());
+    if (_style.IsBox()) {
+      _sink.Box(row);
     } else {
-      shapes[row].Read(sink);
-      if (!sink.HasVertices()) {
-        text.Clear();
-        out.SetNull(row);
-        continue;
+      row.Read(_sink);
+      if (!_sink.HasVertices()) {
+        _text.Clear();
+        return std::nullopt;
       }
     }
-    out.Set(row, text.Finish(heap));
+    return _text.Finish(_heap);
   }
-  FlatVector::SetSize(result, args.size());
+
+ private:
+  StringHeap& _heap;
+  GmlStyle _style;
+  GrowingText _text;
+  MarkupSink _sink{_text};
+};
+
+void AsGml2(DataChunk& args, ExpressionState&, Vector& result) {
+  GmlWriter writer{args.data[0].GetType(), result};
+  Evaluate<string_t, GeometryRow, MaybeNumber, MaybeNumber, MaybeText,
+           MaybeText>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, MaybeNumber decimals, MaybeNumber options,
+        const MaybeText& prefix, const MaybeText& id) {
+      return writer.Write(2, row, decimals, options, prefix, id);
+    });
 }
 
-template<bool WithVersion>
-ScalarFunction GmlOf(const LogicalType& type) {
+void AsGmlOfVersion(DataChunk& args, ExpressionState&, Vector& result) {
+  constexpr int32_t kUnknownVersion = 0;
+  GmlWriter writer{args.data[1].GetType(), result};
+  Evaluate<string_t, MaybeNumber, GeometryRow, MaybeNumber, MaybeNumber,
+           MaybeText, MaybeText>(
+    ArgumentsOf(args), args.size(), result,
+    [&](MaybeNumber version, const GeometryRow& row, MaybeNumber decimals,
+        MaybeNumber options, const MaybeText& prefix, const MaybeText& id) {
+      return writer.Write(version.value_or(kUnknownVersion), row, decimals,
+                          options, prefix, id);
+    });
+}
+
+ScalarFunction GmlOf(const LogicalType& type, bool with_version) {
   std::vector<GeoParameter> parameters;
-  if (WithVersion) {
-    parameters.push_back({"version", LogicalType::INTEGER});
+  if (with_version) {
+    parameters.push_back(Integer("version"));
   }
-  parameters.push_back({"geom", type});
-  parameters.push_back(DecimalsParameter());
-  parameters.push_back({"options", LogicalType::INTEGER, Value::INTEGER(0)});
-  parameters.push_back({"nprefix", LogicalType::VARCHAR, Value{"gml"}});
-  parameters.push_back({"id", LogicalType::VARCHAR, Value{""}});
-  auto function = MakeGeoFunction(parameters, LogicalType::VARCHAR,
-                                  AsGml<WithVersion>, GeoTypes::PropagateCRS);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+  parameters.append_range(std::vector<GeoParameter>{{"geom", type},
+                                                    DecimalDigits(kDecimals),
+                                                    Integer("options", 0),
+                                                    Text("nprefix", "gml"),
+                                                    Text("id", "")});
+  return MakeGeoFunction(
+    kSpaceAxes, std::move(parameters), LogicalType::VARCHAR,
+    with_version ? AsGmlOfVersion : AsGml2, {.takes_null = true});
 }
 
 struct KmlData final : FunctionData {
@@ -505,25 +527,26 @@ struct KmlData final : FunctionData {
 
 constexpr std::string_view kAsKml = "ST_AsKML";
 
-class ReprojectedSink {
- public:
-  ReprojectedSink(MarkupSink& sink, const irs::geo::Reprojection& reprojection,
-                  Columns& columns) noexcept
-    : _sink{sink}, _reprojection{reprojection}, _columns{columns} {}
-
-  void Begin(GeometryShape shape, uint32_t parts) { _sink.Begin(shape, parts); }
+struct ReprojectedSink {
+  void Begin(GeometryShape shape, uint32_t parts) { sink.Begin(shape, parts); }
 
   void Part(const Vertices& vertices) {
-    Reproject(_reprojection, vertices, _columns, kAsKml);
-    _sink.Part(_columns.View());
+    const auto count = vertices.size();
+    columns.Resize(count);
+    const irs::geo::AxisValues into{columns.Axis(0), columns.Axis(1),
+                                    vertices.Has(2) ? columns.Axis(2) : nullptr,
+                                    nullptr};
+    Reproject(reprojection, vertices, into, kAsKml);
+    sink.Part(
+      irs::geo::VertexColumns{{into[0], into[1], into[2], into[3]}, count}
+        .View());
   }
 
-  void End() { _sink.End(); }
+  void End() { sink.End(); }
 
- private:
-  MarkupSink& _sink;
-  const irs::geo::Reprojection& _reprojection;
-  Columns& _columns;
+  MarkupSink& sink;
+  const irs::geo::Reprojection& reprojection;
+  Columns& columns;
 };
 
 void AsKml(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -532,19 +555,19 @@ void AsKml(DataChunk& args, ExpressionState& state, Vector& result) {
       .reprojection;
   auto& heap = StringVector::GetStringHeap(result);
   GrowingText text;
+  MarkupSink sink{text};
   Columns columns;
-  MarkupStyle style{.dialect = Dialect::Kml};
-  std::string last;
+  auto style_of = OncePerValue<string_t>([](const string_t& prefix) {
+    return MarkupStyle{.dialect = Dialect::Kml,
+                       .prefix = PrefixOf(prefix.AsView())};
+  });
   Evaluate<string_t, GeometryRow, int32_t, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, int32_t decimals,
         const string_t& prefix) -> std::optional<string_t> {
+      auto& style = style_of(prefix);
       style.decimals = std::max(decimals, 0);
-      if (last != prefix.AsView()) {
-        last = prefix.AsView();
-        style.prefix = PrefixOf(last);
-      }
-      MarkupSink sink{text, style};
+      sink.Start(style);
       if (reprojection) {
         row.Read(ReprojectedSink{sink, *reprojection, columns});
       } else {
@@ -732,38 +755,27 @@ class X3dWriter {
 };
 
 void AsX3d(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto arguments = ArgumentsOf(args);
-  const bool constant = irs::geo::AreConstant(arguments);
-  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
-                                : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
   auto& heap = StringVector::GetStringHeap(result);
-  const auto srid = GeoType::GetSrid(arguments[0].GetType());
-  const Argument<GeometryRow> shapes{arguments[0]};
-  const Argument<int32_t> decimals{arguments[1]};
-  const Argument<int32_t> options{arguments[2]};
+  const auto srid = GeoType::GetSrid(args.data[0].GetType());
   GrowingText text;
   GeometryTree tree;
-  const auto rows = constant ? idx_t{1} : args.size();
-  for (idx_t row = 0; row != rows; ++row) {
-    if (!shapes.IsValid(row)) {
-      out.SetNull(row);
-      continue;
-    }
-    const auto chosen = ValueOr(options, row, 0);
-    if ((chosen & X3dWriter::kGeographic) != 0 &&
-        srid != CoordinateReferenceSystem::kWgs84) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_AsX3D writes geographic coordinates only for "
-                              "SRID 4326, not for ",
-                              srid));
-    }
-    tree.Read(shapes[row]);
-    X3dWriter{text, ValueOr(decimals, row, kDecimals), chosen}.Write(
-      tree, tree.Root());
-    out.Set(row, text.Finish(heap));
-  }
-  FlatVector::SetSize(result, args.size());
+  Evaluate<string_t, GeometryRow, MaybeNumber, MaybeNumber>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, MaybeNumber decimals, MaybeNumber options) {
+      const auto chosen = options.value_or(0);
+      if ((chosen & X3dWriter::kGeographic) != 0 &&
+          srid != CoordinateReferenceSystem::kWgs84) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_AsX3D writes geographic coordinates only for "
+                  "SRID 4326, not for ",
+                  srid));
+      }
+      tree.Read(row);
+      X3dWriter{text, decimals.value_or(kDecimals), chosen}.Write(tree,
+                                                                  tree.Root());
+      return text.Finish(heap);
+    });
 }
 
 class MarcFormat {
@@ -882,28 +894,18 @@ class MarcWriter {
 };
 
 void AsMarc21(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto& type = args.data[0].GetType();
-  if (GeoType::GetSrid(type) == 0 || GeoType::GetCRS(type)->IsProjected()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ST_AsMARC21 takes only longitudes and latitudes"),
-                    ERR_HINT("ST_SetSRID sets the coordinate system, "
-                             "ST_Transform changes it."));
-  }
   auto& heap = StringVector::GetStringHeap(result);
   GrowingText text;
   GeometryTree tree;
-  std::string last;
-  std::optional<MarcFormat> format;
+  auto format_of = OncePerValue<string_t>(
+    [](const string_t& format) { return MarcFormat{format.AsView()}; });
   Evaluate<string_t, GeometryRow, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row,
         const string_t& own) -> std::optional<string_t> {
-      if (!format || last != own.AsView()) {
-        last = own.AsView();
-        format.emplace(last);
-      }
+      const auto& format = format_of(own);
       tree.Read(row);
-      if (!MarcWriter{text}.Write(tree, *format)) {
+      if (!MarcWriter{text}.Write(tree, format)) {
         text.Clear();
         return std::nullopt;
       }
@@ -911,44 +913,48 @@ void AsMarc21(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
+std::unique_ptr<FunctionData> BindMarc21(BindScalarFunctionInput& input) {
+  const auto& type = input.GetArguments()[0]->GetReturnType();
+  if (GeoType::GetSrid(type) == 0 || GeoType::GetCRS(type)->IsProjected()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_AsMARC21 takes only longitudes and latitudes"),
+                    ERR_HINT("ST_SetSRID sets the coordinate system, "
+                             "ST_Transform changes it."));
+  }
+  return GeoTypes::PropagateCRS(input);
+}
+
 }  // namespace
 
 ScalarFunctionSet StAsgmlFun::GetFunctions() {
-  auto set = ForEachGeoType(GmlOf<false>);
-  for (const auto& type : {LogicalType::GEOMETRY(), LogicalType::GEOGRAPHY()}) {
-    set.AddFunction(GmlOf<true>(type));
+  std::vector<ScalarFunction> functions;
+  for (const bool with_version : {false, true}) {
+    for (const auto& type :
+         {LogicalType::GEOMETRY(), LogicalType::GEOGRAPHY()}) {
+      functions.push_back(GmlOf(type, with_version));
+    }
   }
-  return set;
+  return Overloads(std::move(functions));
 }
 
 ScalarFunctionSet StAskmlFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
     return MakeGeoFunction(
-      std::array<GeoParameter, 3>{
-        {{"geom", type},
-         DecimalsParameter(),
-         {"nprefix", LogicalType::VARCHAR, Value{""}}}},
-      LogicalType::VARCHAR, AsKml, BindKml);
+      kSpaceAxes,
+      {{"geom", type}, DecimalDigits(kDecimals), Text("nprefix", "")},
+      LogicalType::VARCHAR, AsKml, {.bind = BindKml});
   });
 }
 
 ScalarFunction StAsx3DFun::GetFunction() {
-  auto function = MakeGeoFunction(
-    std::array<GeoParameter, 3>{
-      {{"geom", LogicalType::GEOMETRY()},
-       DecimalsParameter(),
-       {"options", LogicalType::INTEGER, Value::INTEGER(0)}}},
-    LogicalType::VARCHAR, AsX3d, GeoTypes::PropagateCRS);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+  return MakeGeoFunction(
+    kSpaceAxes, {Geom(), DecimalDigits(kDecimals), Integer("options", 0)},
+    LogicalType::VARCHAR, AsX3d, {.takes_null = true});
 }
 
 ScalarFunction StAsmarc21Fun::GetFunction() {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 2>{
-      {{"geom", LogicalType::GEOMETRY()},
-       {"format", LogicalType::VARCHAR, Value{"hdddmmss"}}}},
-    LogicalType::VARCHAR, AsMarc21, GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kPlaneAxes, {Geom(), Text("format", "hdddmmss")},
+                         LogicalType::VARCHAR, AsMarc21, {.bind = BindMarc21});
 }
 
 }  // namespace duckdb

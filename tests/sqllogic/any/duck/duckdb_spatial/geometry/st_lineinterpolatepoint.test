@@ -32,7 +32,7 @@ SELECT ST_LineInterpolatePoint(
   13
 );
 ----
-db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not 13
 
 
 onlyif duckdb
@@ -53,7 +53,7 @@ SELECT ST_LineInterpolatePoint(
   -20
 );
 ----
-db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+db error: ERROR: ST_LineInterpolatePoint takes a fraction from 0 to 1, not -20
 
 
 onlyif duckdb

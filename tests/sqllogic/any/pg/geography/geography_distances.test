@@ -111,7 +111,7 @@ skipif postgres
 statement error
 SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geography, 'POINT(1 1)'::geography);
 ----
-db error: ERROR: ST_Azimuth takes only points
+db error: ERROR: ST_Azimuth takes a Point, not a LineString
 
 
 # The distance on a sphere of any radius.

@@ -30,10 +30,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/globe_distance.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -42,6 +44,7 @@
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
+#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 
@@ -51,27 +54,69 @@ struct GeoParameter {
   std::optional<Value> value = std::nullopt;
 };
 
-inline GeoParameter UseSpheroid() {
-  return {"use_spheroid", LogicalType::BOOLEAN, Value::BOOLEAN(true)};
+inline GeoParameter Geom(std::string_view name = "geom") {
+  return {name, LogicalType::GEOMETRY()};
+}
+
+inline GeoParameter Geog(std::string_view name = "geog") {
+  return {name, LogicalType::GEOGRAPHY()};
+}
+
+inline GeoParameter Geoms(std::string_view name = "geoms") {
+  return {name, LogicalType::LIST(LogicalType::GEOMETRY())};
+}
+
+inline GeoParameter Number(std::string_view name,
+                           std::optional<double> value = std::nullopt) {
+  return {name, LogicalType::DOUBLE, value.transform(Value::DOUBLE)};
+}
+
+inline GeoParameter Integer(std::string_view name,
+                            std::optional<int32_t> value = std::nullopt) {
+  return {name, LogicalType::INTEGER, value.transform(Value::INTEGER)};
+}
+
+inline GeoParameter Flag(std::string_view name,
+                         std::optional<bool> value = std::nullopt) {
+  return {name, LogicalType::BOOLEAN, value.transform(Value::BOOLEAN)};
+}
+
+GeoParameter Text(std::string_view name,
+                  std::optional<std::string_view> value = std::nullopt);
+
+inline GeoParameter UseSpheroid() { return Flag("use_spheroid", true); }
+
+inline GeoParameter DecimalDigits(int32_t digits) {
+  return Integer("maxdecimaldigits", digits);
 }
 
 GeoParameter OriginParameter();
 
-ScalarFunction MakeGeoFunction(std::span<const GeoParameter> parameters,
+struct GeoTraits {
+  bind_scalar_function_t bind = GeoTypes::PropagateCRS;
+  init_local_state_t state = nullptr;
+  const irs::geo::PairRule* pairs = nullptr;
+  function_statistics_t statistics = nullptr;
+  bool never_fails = false;
+  bool takes_null = false;
+};
+
+void AddParameters(FunctionSignature& signature,
+                   std::vector<GeoParameter> parameters);
+
+ScalarFunction MakeGeoFunction(GeometryAxes reads,
+                               std::vector<GeoParameter> parameters,
                                LogicalType result, scalar_function_t execute,
-                               bind_scalar_function_t bind = nullptr);
+                               const GeoTraits& traits = {});
 
-ScalarFunction NeverFailing(ScalarFunction function);
-
-template<typename Function>
-Function ReadsOnly(GeometryAxes axes, Function function) {
-  function.SetReadAxes(axes);
-  return function;
-}
-
+inline constexpr auto kNoAxes = GeometryAxes::None();
 inline constexpr auto kPlaneAxes = GeometryAxes::Of(VertexType::XY);
+inline constexpr auto kSpaceAxes = GeometryAxes::Of(VertexType::XYZ);
+inline constexpr GeometryAxes kAllAxes;
 
 ScalarFunctionSet AsOperator(ScalarFunctionSet functions);
+
+ScalarFunctionSet Overloads(std::vector<ScalarFunction> functions);
 
 template<typename MakeFunction>
 ScalarFunctionSet ForEachGeoType(MakeFunction&& make_function) {
@@ -86,12 +131,22 @@ inline std::span<const Vector> ArgumentsOf(const DataChunk& args) {
   return args.data;
 }
 
+void RequireType(const irs::geo::GeometryRow& row, GeometryType type,
+                 std::string_view function);
+
+void RequireLines(const irs::geo::GeometryRow& row, std::string_view function);
+
+irs::geo::Vertex RequirePoint(const irs::geo::GeometryRow& row,
+                              std::string_view function);
+
+double RequireFraction(double fraction, std::string_view function);
+
 irs::geo::Spheroid SpheroidOf(const LogicalType& type);
+
+Value ConstantArgument(BindScalarFunctionInput& input, idx_t argument);
 
 std::optional<int32_t> ConstantInteger(BindScalarFunctionInput& input,
                                        idx_t argument);
-
-LogicalType GeometryOfSrid(int32_t srid);
 
 std::unique_ptr<FunctionData> BindSrid(BindScalarFunctionInput& input);
 
@@ -120,35 +175,6 @@ struct GlobeData final : FunctionData {
 
   irs::geo::Globe globe;
 };
-
-enum class BoxRule : uint8_t {
-  Meet,
-  FirstCovers,
-  SecondCovers,
-  Same,
-};
-
-FilterPropagateResult PruneByBoxes(const FunctionStatisticsPruneInput& input,
-                                   BoxRule rule);
-
-template<BoxRule Rule>
-FilterPropagateResult PruneByBoxes(const FunctionStatisticsPruneInput& input) {
-  return PruneByBoxes(input, Rule);
-}
-
-FilterPropagateResult PruneByBoxOperator(
-  const FunctionStatisticsPruneInput& input, BoxRule rule);
-
-template<BoxRule Rule>
-FilterPropagateResult PruneByBoxOperator(
-  const FunctionStatisticsPruneInput& input) {
-  return PruneByBoxOperator(input, Rule);
-}
-
-std::optional<double> ConstantDistance(const BoundFunctionExpression& function);
-
-FilterPropagateResult PruneByDistance(
-  const FunctionStatisticsPruneInput& input);
 
 template<typename Shape>
 class ShapeArgument {

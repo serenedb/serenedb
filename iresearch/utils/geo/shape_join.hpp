@@ -36,6 +36,12 @@
 
 namespace irs::geo {
 
+enum class EmptyShapes : uint8_t {
+  MatchNothing,
+  MatchEachOther,
+  MatchAnything,
+};
+
 struct ShapeRule {
   std::optional<Globe> globe;
   std::optional<Relation> relation;
@@ -44,6 +50,7 @@ struct ShapeRule {
   bool wants_all_ties = false;
   bool use_spheroid = false;
   bool decides = true;
+  EmptyShapes empty_shapes = EmptyShapes::MatchNothing;
 };
 
 class ShapeJoin {

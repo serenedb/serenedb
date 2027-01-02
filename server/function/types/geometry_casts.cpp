@@ -59,6 +59,7 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Range;
 using irs::geo::ShapeWriter;
+using irs::geo::Vertex;
 using irs::geo::Vertices;
 
 template<size_t Axes>
@@ -132,7 +133,7 @@ class ShapeSource {
     const auto type = row.Shape().type;
     if (type != _wanted) {
       duckdb::HandleCastError::AssignError(
-        absl::StrCat("Cannot cast a ", irs::geo::NameOf(type), " to ",
+        absl::StrCat("Cannot cast a ", duckdb::NameOf(type), " to ",
                      _target.ToString()),
         _parameters, ERRCODE_INVALID_PARAMETER_VALUE);
       _converted = false;
@@ -215,10 +216,9 @@ bool GeometryToPoints(Vector& source, Vector& result, idx_t count,
 
 bool PointToGeometry(Vector& source, Vector& result, idx_t count,
                      CastParameters&) {
-  ShapeWriter writer{duckdb::StringVector::GetStringHeap(result)};
-  Evaluate<string_t, BoxRow<1>>(
-    {&source, 1}, count, result, [&](const BoxRow<1>& point) {
-      return writer.Point({point.low[0], point.high[0]});
+  Evaluate<Vertex, BoxRow<1>>(
+    {&source, 1}, count, result, [](const BoxRow<1>& point) {
+      return Vertex::Of(irs::geo::Point{point.low[0], point.high[0]});
     });
   return true;
 }

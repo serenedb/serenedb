@@ -21,33 +21,13 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <vector>
 
-#include "iresearch/types/value.hpp"
-#include "iresearch/utils/geo/relate.hpp"
 #include "server/planner/expression/expression.hpp"
-#include "server/planner/expression/function.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/spatial_join.hpp"
 
 namespace sdb::optimizer {
-
-struct ShapeQuestion {
-  static std::optional<ShapeQuestion> Of(const duckdb::Expression& condition);
-
-  const duckdb::Expression* first;
-  const duckdb::Expression* second;
-  const duckdb::Expression* distance = nullptr;
-  const duckdb::Expression* use_spheroid = nullptr;
-  std::optional<irs::geo::Relation> relation;
-  bool decides = false;
-};
-
-const duckdb::BoundFunctionExpression* AsCall(
-  const duckdb::Expression& expression);
-
-const duckdb::Value* ConstantOf(const duckdb::Expression& expression);
 
 bool IsBetterByKeys(duckdb::ClientContext& context,
                     duckdb::LogicalComparisonJoin& join);

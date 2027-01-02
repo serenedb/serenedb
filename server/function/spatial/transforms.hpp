@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <string_view>
 
-#include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/projection.hpp"
 #include "server/function/scalar_function.hpp"
@@ -36,7 +35,7 @@ irs::geo::ProjectionSpec ProjectionOfInput(const BindScalarFunctionInput& input,
                                            std::string_view function);
 
 void Reproject(const irs::geo::Reprojection& reprojection,
-               const irs::geo::Vertices& vertices, irs::geo::Columns& into,
-               std::string_view function);
+               const irs::geo::Vertices& vertices,
+               const irs::geo::AxisValues& into, std::string_view function);
 
 }  // namespace duckdb

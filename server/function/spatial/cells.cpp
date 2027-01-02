@@ -18,20 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/ascii.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <memory>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/geo/vertex.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -49,9 +55,9 @@ using irs::geo::GeometryRow;
 using irs::geo::Point;
 using irs::geo::RangesOf;
 using irs::geo::ShapeWriter;
+using irs::geo::Vertex;
 
-using More = std::vector<GeoParameter>;
-
+constexpr Box kWorld{{-180, -90}, {180, 90}};
 constexpr std::string_view kGeoHashDigits = "0123456789bcdefghjkmnpqrstuvwxyz";
 constexpr int32_t kDigitBits = 5;
 constexpr int32_t kLongestGeoHash = 20;
@@ -61,38 +67,29 @@ class HashCell {
   bool Holds(const Box& box) const noexcept {
     const auto axis = Axis();
     const auto middle = Middle();
-    return Low(box, axis) > middle || High(box, axis) < middle;
+    return box.low.*axis > middle || box.high.*axis < middle;
   }
 
-  bool Halve(double value) noexcept {
-    const bool upper = value >= Middle();
+  bool Halve(const Point& point) noexcept {
+    const bool upper = point.*Axis() >= Middle();
     Halve(upper);
     return upper;
   }
 
   void Halve(bool upper) noexcept {
-    const auto axis = Axis();
-    (upper ? _low : _high)[axis] = Middle();
+    (upper ? _area.low : _area.high).*Axis() = Middle();
     ++_depth;
   }
 
-  size_t Axis() const noexcept { return _depth % 2; }
-
-  Box Area() const noexcept {
-    return {{_low[0], _low[1]}, {_high[0], _high[1]}};
-  }
+  const Box& Area() const noexcept { return _area; }
 
  private:
-  static double Low(const Box& box, size_t axis) noexcept {
-    return axis == 0 ? box.low.x : box.low.y;
+  double Point::* Axis() const noexcept { return Point::kAxes[_depth % 2]; }
+  double Middle() const noexcept {
+    return (_area.low.*Axis() + _area.high.*Axis()) / 2;
   }
-  static double High(const Box& box, size_t axis) noexcept {
-    return axis == 0 ? box.high.x : box.high.y;
-  }
-  double Middle() const noexcept { return (_low[Axis()] + _high[Axis()]) / 2; }
 
-  std::array<double, 2> _low{-180, -90};
-  std::array<double, 2> _high{180, 90};
+  Box _area = kWorld;
   uint32_t _depth = 0;
 };
 
@@ -103,7 +100,7 @@ int32_t DigitsOf(const Box& box) noexcept {
   HashCell cell;
   int32_t bits = 0;
   while (bits != kLongestGeoHash * kDigitBits && cell.Holds(box)) {
-    cell.Halve(cell.Axis() == 0 ? box.low.x : box.low.y);
+    cell.Halve(box.low);
     ++bits;
   }
   return bits / kDigitBits;
@@ -120,7 +117,7 @@ void GeoHash(DataChunk& args, ExpressionState&, Vector& result) {
     }
     const Box box{{bounds->low[0], bounds->low[1]},
                   {bounds->high[0], bounds->high[1]}};
-    if (!Box{{-180, -90}, {180, 90}}.Covers(box)) {
+    if (!kWorld.Covers(box)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ST_GeoHash takes only longitudes and latitudes"));
@@ -128,14 +125,14 @@ void GeoHash(DataChunk& args, ExpressionState&, Vector& result) {
     if (digits <= 0) {
       digits = DigitsOf(box);
     }
-    const auto x = (box.low.x + box.high.x) / 2;
-    const auto y = (box.low.y + box.high.y) / 2;
+    const Point center{(box.low.x + box.high.x) / 2,
+                       (box.low.y + box.high.y) / 2};
     text.clear();
     HashCell cell;
     for (int32_t at = 0; at != digits; ++at) {
       size_t digit = 0;
       for (int32_t bit = 0; bit != kDigitBits; ++bit) {
-        digit = 2 * digit + cell.Halve(cell.Axis() == 0 ? x : y);
+        digit = 2 * digit + cell.Halve(center);
       }
       text.push_back(kGeoHashDigits[digit]);
     }
@@ -179,10 +176,9 @@ void PolygonOfGeoHash(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void PointOfGeoHash(DataChunk& args, ExpressionState&, Vector& result) {
-  ShapeWriter writer{StringVector::GetStringHeap(result)};
-  FromGeoHash<string_t>(args, result, [&](const Box& cell) {
-    return writer.Point(
-      {(cell.low.x + cell.high.x) / 2, (cell.low.y + cell.high.y) / 2});
+  FromGeoHash<Vertex>(args, result, [](const Box& cell) {
+    return Vertex::Of(
+      Point{(cell.low.x + cell.high.x) / 2, (cell.low.y + cell.high.y) / 2});
   });
 }
 
@@ -201,6 +197,10 @@ string_t QuadKeyOf(double longitude, double latitude, int32_t level,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("ST_QuadKey: the level is between 1 and ", kLevels));
+  }
+  if (std::isnan(longitude) || std::isnan(latitude)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("ST_QuadKey takes only numbers, not NaN"));
   }
   const auto x = (std::clamp(longitude, -180.0, 180.0) + 180) / 360;
   const auto angle = std::clamp(latitude, -kMercatorEdge, kMercatorEdge) *
@@ -235,11 +235,7 @@ void QuadKeyOfPoint(DataChunk& args, ExpressionState&, Vector& result) {
   Evaluate<string_t, GeometryRow, int32_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, int32_t level) -> std::optional<string_t> {
-      if (!row.IsPoint()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("ST_QuadKey takes only points"));
-      }
-      const auto point = PointOf(row);
+      const auto point = RequirePoint(row, "ST_QuadKey");
       if (point.empty) {
         return std::nullopt;
       }
@@ -358,33 +354,30 @@ Value WebMercatorWorld() {
   ShapeWriter writer{heap};
   const auto world =
     writer.Rectangle({{-kHalfWorld, -kHalfWorld}, {kHalfWorld, kHalfWorld}});
-  return Value::GEO(world.AsView(), GeometryOfSrid(kWebMercator));
+  return Value::GEO(world.AsView(),
+                    GeoType::WithSrid(LogicalType::GEOMETRY(), kWebMercator));
 }
 
 std::unique_ptr<FunctionData> BindLonLat(BindScalarFunctionInput& input) {
-  input.GetBoundFunction().SetReturnType(
-    GeometryOfSrid(CoordinateReferenceSystem::kWgs84));
+  input.GetBoundFunction().SetReturnType(GeoType::WithSrid(
+    LogicalType::GEOMETRY(), CoordinateReferenceSystem::kWgs84));
   return nullptr;
 }
 
 ScalarFunction OfGeoHash(const LogicalType& result, scalar_function_t execute) {
   constexpr int32_t kEveryDigit = -1;
   return MakeGeoFunction(
-    More{{"geohash", LogicalType::VARCHAR},
-         {"precision", LogicalType::INTEGER, Value::INTEGER(kEveryDigit)}},
-    result, execute,
-    result.id() == LogicalTypeId::GEOMETRY ? BindLonLat : nullptr);
+    kNoAxes, {Text("geohash"), Integer("precision", kEveryDigit)}, result,
+    execute,
+    {.bind = result.id() == LogicalTypeId::GEOMETRY ? BindLonLat : nullptr});
 }
 
 }  // namespace
 
 ScalarFunctionSet StGeohashFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    return ReadsOnly(
-      kPlaneAxes, MakeGeoFunction(
-                    More{{"geom", type},
-                         {"maxchars", LogicalType::INTEGER, Value::INTEGER(0)}},
-                    LogicalType::VARCHAR, GeoHash, GeoTypes::PropagateCRS));
+    return MakeGeoFunction(kPlaneAxes, {{"geom", type}, Integer("maxchars", 0)},
+                           LogicalType::VARCHAR, GeoHash);
   });
 }
 
@@ -401,45 +394,37 @@ ScalarFunction StBox2dfromgeohashFun::GetFunction() {
 }
 
 ScalarFunctionSet StQuadkeyFun::GetFunctions() {
-  const GeoParameter level{"level", LogicalType::INTEGER};
-  ScalarFunctionSet set;
-  set.AddFunction(MakeGeoFunction(More{{"longitude", LogicalType::DOUBLE},
-                                       {"latitude", LogicalType::DOUBLE},
-                                       level},
-                                  LogicalType::VARCHAR, QuadKey));
-  set.AddFunction(ReadsOnly(
-    kPlaneAxes, MakeGeoFunction(More{{"point", LogicalType::GEOMETRY()}, level},
-                                LogicalType::VARCHAR, QuadKeyOfPoint,
-                                GeoTypes::PropagateCRS)));
-  return set;
+  return Overloads({
+    MakeGeoFunction(kNoAxes,
+                    {Number("longitude"), Number("latitude"), Integer("level")},
+                    LogicalType::VARCHAR, QuadKey, {.bind = nullptr}),
+    MakeGeoFunction(kPlaneAxes, {Geom("point"), Integer("level")},
+                    LogicalType::VARCHAR, QuadKeyOfPoint),
+  });
 }
 
 ScalarFunctionSet StHilbertFun::GetFunctions() {
   const GeoParameter bounds{"bounds", irs::pg::BOX2D()};
-  const GeoParameter geom{"geom", LogicalType::GEOMETRY()};
-  ScalarFunctionSet set;
-  set.AddFunction(MakeGeoFunction(
-    More{{"x", LogicalType::DOUBLE}, {"y", LogicalType::DOUBLE}, bounds},
-    LogicalType::UINTEGER, Hilbert));
-  set.AddFunction(ReadsOnly(
-    kPlaneAxes, MakeGeoFunction(More{geom, bounds}, LogicalType::UINTEGER,
-                                HilbertInBounds, GeoTypes::PropagateCRS)));
-  set.AddFunction(ReadsOnly(
-    kPlaneAxes, MakeGeoFunction(More{geom}, LogicalType::UINTEGER,
-                                HilbertOfShape, GeoTypes::PropagateCRS)));
-  set.AddFunction(MakeGeoFunction(More{{"box", irs::pg::BOX2D()}, bounds},
-                                  LogicalType::UINTEGER, HilbertOfBox));
-  return set;
+  const GeoTraits no_shape{.bind = nullptr};
+  return Overloads({
+    MakeGeoFunction(kNoAxes, {Number("x"), Number("y"), bounds},
+                    LogicalType::UINTEGER, Hilbert, no_shape),
+    MakeGeoFunction(kPlaneAxes, {Geom(), bounds}, LogicalType::UINTEGER,
+                    HilbertInBounds),
+    MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::UINTEGER,
+                    HilbertOfShape),
+    MakeGeoFunction(kNoAxes, {{"box", irs::pg::BOX2D()}, bounds},
+                    LogicalType::UINTEGER, HilbertOfBox, no_shape),
+  });
 }
 
 ScalarFunction StTileenvelopeFun::GetFunction() {
   return MakeGeoFunction(
-    More{{"zoom", LogicalType::INTEGER},
-         {"x", LogicalType::INTEGER},
-         {"y", LogicalType::INTEGER},
-         {"bounds", LogicalType::GEOMETRY(), WebMercatorWorld()},
-         {"margin", LogicalType::DOUBLE, Value::DOUBLE(0)}},
-    LogicalType::GEOMETRY(), TileEnvelope, GeoTypes::PropagateCRS);
+    kPlaneAxes,
+    {Integer("zoom"), Integer("x"), Integer("y"),
+     GeoParameter{"bounds", LogicalType::GEOMETRY(), WebMercatorWorld()},
+     Number("margin", 0)},
+    LogicalType::GEOMETRY(), TileEnvelope);
 }
 
 }  // namespace duckdb

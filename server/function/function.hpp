@@ -38,6 +38,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -354,6 +355,7 @@ struct FunctionProperties {
 
   bool operator==(const FunctionProperties&) const = default;
 
+  const irs::geo::PairRule* pair_rule = nullptr;
   FunctionStability stability = FunctionStability::CONSISTENT;
   FunctionNullHandling null_handling =
     FunctionNullHandling::DEFAULT_NULL_HANDLING;
@@ -412,6 +414,13 @@ class WithProperties {
   GeometryAxes GetReadAxes() const noexcept { return properties.read_axes; }
   void SetReadAxes(GeometryAxes value) noexcept {
     properties.read_axes = value;
+  }
+
+  const irs::geo::PairRule* GetPairRule() const noexcept {
+    return properties.pair_rule;
+  }
+  void SetPairRule(const irs::geo::PairRule* value) noexcept {
+    properties.pair_rule = value;
   }
 
   FunctionCollationHandling GetCollationHandling() const noexcept {

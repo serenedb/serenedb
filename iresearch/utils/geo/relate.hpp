@@ -20,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/geo/pair_rule.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 
 namespace irs::geo {
@@ -47,6 +48,7 @@ class IntersectionMatrix {
   }
 
   bool Matches(const IntersectionMatrix& pattern) const noexcept;
+  bool AsksToMeet() const noexcept;
 
   std::string ToString() const;
 
@@ -57,40 +59,6 @@ class IntersectionMatrix {
 
   std::array<int8_t, 9> _cells;
 };
-
-enum class Relation : uint8_t {
-  Intersects,
-  Disjoint,
-  Contains,
-  Within,
-  Covers,
-  CoveredBy,
-  Crosses,
-  Equals,
-  Overlaps,
-  Touches,
-  ContainsProperly,
-  WithinProperly,
-};
-
-constexpr Relation Mirrored(Relation relation) noexcept {
-  switch (relation) {
-    case Relation::Contains:
-      return Relation::Within;
-    case Relation::Within:
-      return Relation::Contains;
-    case Relation::Covers:
-      return Relation::CoveredBy;
-    case Relation::CoveredBy:
-      return Relation::Covers;
-    case Relation::ContainsProperly:
-      return Relation::WithinProperly;
-    case Relation::WithinProperly:
-      return Relation::ContainsProperly;
-    default:
-      return relation;
-  }
-}
 
 class PointPlaces {
  public:

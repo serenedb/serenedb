@@ -21,6 +21,7 @@
 #include "server/formats/flatgeobuf/output.hpp"
 
 #include <bit>
+#include <limits>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -35,6 +36,16 @@ void SetSystem(const duckdb::LogicalType& type, Header& header) {
       crs->GetType() == duckdb::CoordinateReferenceSystemType::WKT2_2019) {
     header.wkt = crs->GetDefinition();
   }
+}
+
+uint16_t CountColumns(size_t columns) {
+  constexpr size_t kMost = std::numeric_limits<uint16_t>::max();
+  if (columns > kMost) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("a FlatGeobuf file has at most ", kMost,
+                            " columns, not ", columns));
+  }
+  return static_cast<uint16_t>(columns);
 }
 
 void WriteStart(Header header, const Output& output, bool with_index,

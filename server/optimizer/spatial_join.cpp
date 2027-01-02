@@ -20,33 +20,26 @@
 
 #include "server/optimizer/spatial_join.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/strip.h>
-
-#include <magic_enum/magic_enum.hpp>
+#include <algorithm>
+#include <memory>
 #include <optional>
-#include <string>
-#include <string_view>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/geo/relate.hpp"
+#include "iresearch/utils/geo/pair_rule.hpp"
+#include "iresearch/utils/geo/shape_join.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
-#include "server/function/spatial/binding.hpp"
-#include "server/optimizer/distance_filters.hpp"
 #include "server/optimizer/join_filter_pushdown.hpp"
 #include "server/optimizer/nearest_join.hpp"
+#include "server/optimizer/shape_condition.hpp"
 #include "server/optimizer/spatial_conditions.hpp"
-#include "server/planner/expression/between.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
-#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -62,9 +55,7 @@
 namespace sdb::optimizer {
 namespace {
 
-using duckdb::BoundBetweenExpression;
 using duckdb::BoundCastExpression;
-using duckdb::BoundComparisonExpression;
 using duckdb::BoundFunctionExpression;
 using duckdb::Expression;
 using duckdb::ExpressionClass;
@@ -74,28 +65,35 @@ using duckdb::JoinType;
 using duckdb::LogicalOperatorType;
 using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
+using irs::geo::Extent;
 using irs::geo::Relation;
 using irs::utils::downCast;
-
-template<typename OnConjunct>
-void ForEachConjunct(const Expression& condition, OnConjunct&& on_conjunct) {
-  if (condition.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
-    on_conjunct(condition);
-    return;
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    condition,
-    [&](const Expression& child) { ForEachConjunct(child, on_conjunct); });
-}
 
 struct Key {
   int Rank() const noexcept {
     return !conditions.rule.decides ? 2 : conditions.rule.relation ? 0 : 1;
   }
 
+  bool HasOwnDistances() const noexcept {
+    return conditions.left.distance || conditions.right.distance;
+  }
+
   duckdb::SpatialJoinConditions conditions;
   const Expression* condition;
 };
+
+irs::geo::EmptyShapes EmptyShapesOf(const irs::geo::PairRule& rule) noexcept {
+  using enum irs::geo::EmptyShapes;
+  switch (rule.boxes) {
+    case irs::geo::BoxRule::Same:
+      return MatchEachOther;
+    case irs::geo::BoxRule::FirstCovers:
+    case irs::geo::BoxRule::SecondCovers:
+      return rule.IsAboutBoxes() ? MatchAnything : MatchNothing;
+    default:
+      return MatchNothing;
+  }
+}
 
 class KeyFinder {
  public:
@@ -107,12 +105,10 @@ class KeyFinder {
   }
 
   void Look(const Expression& condition) {
-    ForEachConjunct(condition, [&](const Expression& conjunct) {
-      auto key = KeyOf(conjunct);
-      if (key && (!_best || key->Rank() < _best->Rank())) {
-        _best = std::move(key);
-      }
-    });
+    auto key = KeyOf(condition, /*is_negated=*/false);
+    if (key && (!_best || key->Rank() < _best->Rank())) {
+      _best = std::move(key);
+    }
   }
 
   std::optional<Key>& Best() noexcept { return _best; }
@@ -129,31 +125,110 @@ class KeyFinder {
            (side == JoinSide::RIGHT && other == JoinSide::LEFT);
   }
 
-  std::optional<Key> KeyOf(const Expression& condition) const {
-    const auto asked = ShapeQuestion::Of(condition);
-    if (!asked || !AreApart(*asked->first, *asked->second)) {
+  std::optional<Key> KeyOf(const Expression& condition, bool is_negated) const {
+    if (condition.IsVolatile()) {
+      return std::nullopt;
+    }
+    const auto parts = [&]() -> std::span<const std::unique_ptr<Expression>> {
+      return downCast<duckdb::BoundConjunctionExpression>(condition)
+        .GetChildren();
+    };
+    switch (condition.GetExpressionType()) {
+      case ExpressionType::OPERATOR_NOT:
+        return KeyOf(*downCast<duckdb::BoundOperatorExpression>(condition)
+                        .GetChildren()[0],
+                     !is_negated);
+      case ExpressionType::CONJUNCTION_AND:
+        return is_negated ? KeyOfAll(parts(), is_negated)
+                          : KeyOfAny(parts(), is_negated);
+      case ExpressionType::CONJUNCTION_OR:
+        return is_negated ? KeyOfAny(parts(), is_negated)
+                          : KeyOfAll(parts(), is_negated);
+      default:
+        break;
+    }
+    const auto asked = ShapeCondition::Of(condition);
+    return asked && asked->is_near_when_true != is_negated
+             ? KeyOf(*asked, condition)
+             : std::nullopt;
+  }
+
+  using Parts = std::span<const std::unique_ptr<Expression>>;
+
+  std::optional<Key> KeyOfAny(Parts parts, bool is_negated) const {
+    std::optional<Key> best;
+    for (const auto& part : parts) {
+      auto key = KeyOf(*part, is_negated);
+      if (key && (!best || key->Rank() < best->Rank())) {
+        best = std::move(key);
+      }
+    }
+    return best;
+  }
+
+  std::optional<Key> KeyOfAll(Parts parts, bool is_negated) const {
+    std::optional<Key> widest;
+    for (const auto& part : parts) {
+      auto key = KeyOf(*part, is_negated);
+      if (!key || key->HasOwnDistances()) {
+        return std::nullopt;
+      }
+      auto& rule = key->conditions.rule;
+      if (rule.relation) {
+        rule.distance = rule.globe ? 2 * irs::geo::Globe::kTouching : 0;
+        rule.relation.reset();
+      }
+      rule.decides = false;
+      if (!widest) {
+        widest = std::move(key);
+        continue;
+      }
+      auto& [left, right, own, cheap, costly, counted, text] =
+        widest->conditions;
+      if (!left.shape->Equals(*key->conditions.left.shape) ||
+          !right.shape->Equals(*key->conditions.right.shape) ||
+          own.globe.has_value() != rule.globe.has_value() ||
+          (own.globe && own.globe->OfSpheroid() != rule.globe->OfSpheroid())) {
+        return std::nullopt;
+      }
+      own.distance = std::max(own.distance, rule.distance);
+      own.use_spheroid |= rule.use_spheroid;
+      own.empty_shapes = std::max(own.empty_shapes, rule.empty_shapes);
+    }
+    return widest;
+  }
+
+  std::optional<Key> KeyOf(const ShapeCondition& asked,
+                           const Expression& condition) const {
+    const bool on_globe = asked.IsOnGlobe();
+    const bool is_beside = asked.rule.extent > Extent::Box;
+    if (is_beside || (on_globe && asked.rule.extent == Extent::Centroid) ||
+        !AreApart(asked.First(), asked.Second())) {
       return std::nullopt;
     }
     Key key{.condition = &condition};
     auto& [left, right, rule, cheap, costly, counted, text] = key.conditions;
-    const bool in_order = SideOf(*asked->first) == JoinSide::LEFT;
-    left.shape = (in_order ? asked->first : asked->second)->Copy();
-    right.shape = (in_order ? asked->second : asked->first)->Copy();
-    rule.decides = asked->decides;
-    if (asked->relation) {
-      rule.relation =
-        in_order ? *asked->relation : irs::geo::Mirrored(*asked->relation);
+    const bool in_order = SideOf(asked.First()) == JoinSide::LEFT;
+    left.shape = (in_order ? asked.First() : asked.Second()).Copy();
+    right.shape = (in_order ? asked.Second() : asked.First()).Copy();
+    rule.decides = asked.Decides();
+    rule.empty_shapes = EmptyShapesOf(asked.rule);
+    if (const auto& relation = asked.rule.relation;
+        relation && asked.rule.answer == irs::geo::PairRule::Answer::AreNear) {
+      rule.relation = in_order ? *relation : irs::geo::Mirrored(*relation);
+    } else if (relation) {
+      rule.relation = Relation::Intersects;
     }
-    const auto& type = asked->first->GetReturnType();
-    if (type.id() == LogicalTypeId::GEOGRAPHY) {
-      rule.globe.emplace(duckdb::SpheroidOf(type));
-      const auto* const use_spheroid =
-        asked->use_spheroid ? ConstantOf(*asked->use_spheroid) : nullptr;
-      rule.use_spheroid = use_spheroid ? use_spheroid->GetValue<bool>()
-                                       : asked->use_spheroid != nullptr;
-      rule.decides &= !asked->use_spheroid || use_spheroid;
+    if (on_globe) {
+      rule.globe = asked.OwnGlobe();
+      const auto use_spheroid = asked.UseSpheroid();
+      rule.use_spheroid = use_spheroid.value_or(true);
+      rule.decides &= use_spheroid.has_value();
+      if (!rule.globe) {
+        return std::nullopt;
+      }
     }
-    if (asked->distance && !AddDistance(*asked->distance, key.conditions)) {
+    if (asked.farthest && !AddDistance(*asked.farthest, key.conditions)) {
       return std::nullopt;
     }
     return key;
@@ -162,7 +237,8 @@ class KeyFinder {
   bool AddDistance(const Expression& distance,
                    duckdb::SpatialJoinConditions& key) const {
     if (distance.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      const auto* const value = ConstantOf(distance);
+      const auto* const value =
+        duckdb::BoundConstantExpression::TryGetNotNull(distance);
       if (value) {
         key.rule.distance = value->GetValue<double>();
       }
@@ -173,15 +249,19 @@ class KeyFinder {
         AsDouble(distance);
       return true;
     }
-    const auto* const call = AsCall(BoundCastExpression::BelowCasts(distance));
-    if (!call || call->Function().GetPrimaryName() != "+" ||
-        call->GetChildren().size() != 2 ||
-        !AreApart(*call->GetChildren()[0], *call->GetChildren()[1])) {
+    const auto& sum = BoundCastExpression::BelowCasts(distance);
+    if (sum.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
       return false;
     }
-    const bool is_exact = call->GetReturnType().id() == LogicalTypeId::DOUBLE;
+    const auto& call = downCast<BoundFunctionExpression>(sum);
+    const auto& terms = call.GetChildren();
+    if (call.Function().GetPrimaryName() != "+" || terms.size() != 2 ||
+        !AreApart(*terms[0], *terms[1])) {
+      return false;
+    }
+    const bool is_exact = call.GetReturnType().id() == LogicalTypeId::DOUBLE;
     key.rule.decides &= is_exact;
-    for (const auto& part : call->GetChildren()) {
+    for (const auto& part : terms) {
       auto& side = SideOf(*part) == JoinSide::LEFT ? key.left : key.right;
       side.distance = is_exact ? part->Copy() : Widened(AsDouble(*part));
     }

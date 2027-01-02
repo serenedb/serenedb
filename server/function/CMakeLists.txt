@@ -121,12 +121,14 @@ target_sources(
         spatial/markup_readers.cpp
         spatial/markup_writers.cpp
         spatial/measures.cpp
+        spatial/options.cpp
         spatial/overlays.cpp
         spatial/reducers.cpp
         spatial/relations.cpp
         spatial/shapes.cpp
         spatial/simplify.cpp
         spatial/space.cpp
+        spatial/statistics.cpp
         spatial/summaries.cpp
         spatial/texts.cpp
         spatial/tiles.cpp

@@ -37,14 +37,6 @@
 
 namespace irs::geo {
 
-inline constexpr std::array<std::string_view, 8> kTypeNames{
-  "GEOMETRY",   "POINT",           "LINESTRING",   "POLYGON",
-  "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION"};
-
-constexpr std::string_view NameOf(duckdb::GeometryType type) noexcept {
-  return kTypeNames[static_cast<size_t>(type)];
-}
-
 inline char* Put(char* at, std::string_view text) noexcept {
   std::memcpy(at, text.data(), text.size());
   return at + text.size();

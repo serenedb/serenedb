@@ -22,7 +22,9 @@
 
 #include <absl/strings/str_format.h>
 
-#include <array>
+#include <magic_enum/magic_enum.hpp>
+#include <optional>
+#include <string>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -31,7 +33,6 @@
 #include "iresearch/vector/struct.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
-#include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 namespace {
@@ -72,37 +73,20 @@ void IsValidReason(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void IsValidDetail(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto count = args.size();
-  const irs::geo::GeometryRows rows{args.data[0]};
-  const auto flags = args.data[1].Values<int32_t>();
-  auto& fields = StructVector::GetEntries(result);
-  irs::geo::ResultColumn<bool> valid{fields[0]};
-  irs::geo::ResultColumn<string_t> reason{fields[1]};
-  irs::geo::ResultColumn<string_t> location{fields[2]};
-  auto& nulls = FlatVector::ValidityMutable(result);
-  ShapeWriter writer{StringVector::GetStringHeap(fields[2])};
+  using Detail = irs::geo::Fields<bool, string_t, string_t>;
+  ShapeWriter writer{
+    StringVector::GetStringHeap(StructVector::GetEntries(result)[2])};
   Validity validity;
-  for (idx_t row = 0; row != count; ++row) {
-    const auto flag = flags[row];
-    if (!rows.IsValid(row) || !flag.IsValid()) {
-      nulls.SetInvalid(row);
-      valid.SetNull(row);
-      reason.SetNull(row);
-      location.SetNull(row);
-      continue;
-    }
-    const auto flaw =
-      validity.FindFlaw({rows, row}, AllowsInverted(flag.GetValue()));
-    valid.Set(row, !flaw);
-    if (flaw) {
-      reason.Set(row, string_t{magic_enum::enum_name(flaw->flaw)});
-      location.Set(row, writer.Point(flaw->at));
-    } else {
-      reason.SetNull(row);
-      location.SetNull(row);
-    }
-  }
-  FlatVector::SetSize(result, count);
+  Evaluate<Detail, GeometryRow, int32_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, int32_t flags) -> Detail {
+      const auto flaw = validity.FindFlaw(row, AllowsInverted(flags));
+      if (!flaw) {
+        return {{true, std::nullopt, std::nullopt}};
+      }
+      return {{false, string_t{magic_enum::enum_name(flaw->flaw)},
+               writer.Point(flaw->at)}};
+    });
 }
 
 void IsSimple(DataChunk& args, ExpressionState&, Vector& result) {
@@ -140,47 +124,33 @@ void IsRing(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-GeoParameter Shape() { return {"geom", LogicalType::GEOMETRY()}; }
-
-GeoParameter Flags() {
-  return {"flags", LogicalType::INTEGER, Value::INTEGER(0)};
-}
-
-std::unique_ptr<FunctionData> BindDetail(BindScalarFunctionInput& input) {
-  GeoTypes::PropagateCRS(input);
-  return nullptr;
-}
-
 }  // namespace
 
 ScalarFunction StIsvalidFun::GetFunction() {
-  return ReadsOnly(kPlaneAxes, MakeGeoFunction(std::array{Shape(), Flags()},
-                                               LogicalType::BOOLEAN, IsValid));
+  return MakeGeoFunction(kPlaneAxes, {Geom(), Integer("flags", 0)},
+                         LogicalType::BOOLEAN, IsValid);
 }
 
 ScalarFunction StIsvalidreasonFun::GetFunction() {
-  return ReadsOnly(kPlaneAxes,
-                   MakeGeoFunction(std::array{Shape(), Flags()},
-                                   LogicalType::VARCHAR, IsValidReason));
+  return MakeGeoFunction(kPlaneAxes, {Geom(), Integer("flags", 0)},
+                         LogicalType::VARCHAR, IsValidReason);
 }
 
 ScalarFunction StIsvaliddetailFun::GetFunction() {
   return MakeGeoFunction(
-    std::array{Shape(), Flags()},
+    kPlaneAxes, {Geom(), Integer("flags", 0)},
     LogicalType::STRUCT({{"valid", LogicalType::BOOLEAN},
                          {"reason", LogicalType::VARCHAR},
                          {"location", LogicalType::GEOMETRY()}}),
-    IsValidDetail, BindDetail);
+    IsValidDetail);
 }
 
 ScalarFunction StIssimpleFun::GetFunction() {
-  return ReadsOnly(kPlaneAxes, MakeGeoFunction(std::array{Shape()},
-                                               LogicalType::BOOLEAN, IsSimple));
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::BOOLEAN, IsSimple);
 }
 
 ScalarFunction StIsringFun::GetFunction() {
-  return ReadsOnly(kPlaneAxes, MakeGeoFunction(std::array{Shape()},
-                                               LogicalType::BOOLEAN, IsRing));
+  return MakeGeoFunction(kPlaneAxes, {Geom()}, LogicalType::BOOLEAN, IsRing);
 }
 
 }  // namespace duckdb

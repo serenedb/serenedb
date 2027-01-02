@@ -73,13 +73,13 @@ QUERY PLAN
                                         │ Conditions: nearest 3 by (geom <-> geom) │
                                         │ ~2,256 rows                              │
                                         ╰─────────────────────┬────────────────────╯
-                                                              ├──────────────────────────────────╮
-                                        ╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╭─ IRESEARCH_SCAN ───╮
-                                        │ Groups: #0                               │  │ Table: shops       │
-                                        │ ~752 rows                                │  │ Projections: id,   │
-                                        ╰─────────────────────┬────────────────────╯  │              geom  │
-                                        ╭─ PROJECTION ────────┴────────────────────╮  │ ~703 rows          │
-                                        │ Projections: #[0.0]                      │  ╰────────────────────╯
+                                                              ├─────────────────────────────────────╮
+                                        ╭─ HASH_GROUP_BY ─────┴────────────────────╮  ╭─ IRESEARCH_SCAN ──────────╮
+                                        │ Groups: #0                               │  │ Table: shops              │
+                                        │ ~752 rows                                │  │ Projections: id,          │
+                                        ╰─────────────────────┬────────────────────╯  │              geom (x, y)  │
+                                        ╭─ PROJECTION ────────┴────────────────────╮  │ ~703 rows                 │
+                                        │ Projections: #[0.0]                      │  ╰───────────────────────────╯
                                         │ ~1,504 rows                              │
                                         ╰─────────────────────┬────────────────────╯
                                         ╭─ CTE_SCAN ──────────┴────────────────────╮
@@ -114,12 +114,12 @@ QUERY PLAN
 │ nearest 1 by st_distance(geom, geom)  │
 │ ~1,504 rows                           │
 ╰───────────────────┬───────────────────╯
-                    ├────────────────────────────────╮
-╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ IRESEARCH_SCAN ──╮
-│ Table: people                         │  │ Table: shops      │
-│ Projections: id, geom                 │  │ Projections: geom │
-│ ~1,504 rows                           │  │ ~703 rows         │
-╰───────────────────────────────────────╯  ╰───────────────────╯
+                    ├────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ──┴───────────────────╮  ╭─ IRESEARCH_SCAN ─────────╮
+│ Table: people                         │  │ Table: shops             │
+│ Projections: id, geom (x, y)          │  │ Projections: geom (x, y) │
+│ ~1,504 rows                           │  │ ~703 rows                │
+╰───────────────────────────────────────╯  ╰──────────────────────────╯
 
 
 query
@@ -144,13 +144,13 @@ QUERY PLAN
 │ Conditions: nearest 2 by (geom <-> geom)                                                       │
 │ ~3,008 rows                                                                                    │
 ╰────────────────────────────────────────────────┬───────────────────────────────────────────────╯
-                                                 ├─────────────────────────────────────────────────────────────╮
-╭─ IRESEARCH_SCAN ───────────────────────────────┴───────────────────────────────────────────────╮  ╭─ IRESEARCH_SCAN ───╮
-│ Table: people                                                                                  │  │ Table: shops       │
-│ Projections: id, geom                                                                          │  │ Projections: id,   │
-│ ~1,504 rows                                                                                    │  │              geom  │
-╰────────────────────────────────────────────────────────────────────────────────────────────────╯  │ ~703 rows          │
-                                                                                                    ╰────────────────────╯
+                                                 ├────────────────────────────────────────────────────────────────╮
+╭─ IRESEARCH_SCAN ───────────────────────────────┴───────────────────────────────────────────────╮  ╭─ IRESEARCH_SCAN ──────────╮
+│ Table: people                                                                                  │  │ Table: shops              │
+│ Projections: id, geom (x, y)                                                                   │  │ Projections: id,          │
+│ ~1,504 rows                                                                                    │  │              geom (x, y)  │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯  │ ~703 rows                 │
+                                                                                                    ╰───────────────────────────╯
 
 
 statement ok
@@ -420,7 +420,7 @@ CTE (est=140) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: P
                 HASH_GROUP_BY (est=0) Groups: #0
                   PROJECTION (est=1) Projections: #[1.2]
                     CTE_SCAN (est=1) CTE Index: 24
-                IRESEARCH_SCAN (est=703) Table: shops; Projections: id, geom
+                IRESEARCH_SCAN (est=703) Table: shops; Projections: id, geom (x, y)
       PROJECTION (est=1) Projections: #0, #1, CAST(#0 AS INTEGER)
         PROJECTION (est=1) Projections: CAST(#0 AS SMALLINT), #1
           CTE_SCAN (est=1) CTE Index: 24

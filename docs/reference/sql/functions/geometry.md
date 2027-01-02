@@ -275,7 +275,7 @@ Creates a geometry from a GeoJSON object, in EPSG:4326 unless it names another c
 
 #### `ST_GeomFromGML(gml[, srid])` {#st_geomfromgml-function}
 
-Creates a geometry from GML 2 or GML 3, in the coordinate reference system that `srsName` gives, or else `srid`. Coordinates are read as X, Y, except with an `srsName` in the form `urn:ogc:def:crs:EPSG::4326`, which has them in the order of that system. Curves are not supported. Alias: `ST_GMLToSQL`. `ST_GeomFromKML(kml)` creates a geometry from KML, which always has longitudes and latitudes, and closes a ring that isn't closed.
+Creates a geometry from GML 2 or GML 3, in the coordinate reference system that `srsName` gives. A `srid` other than 0 names another one instead, without a change of the coordinates, and is needed for a column of documents, whose systems aren't known in advance. Coordinates are read as X, Y, except with an `srsName` in the form `urn:ogc:def:crs:EPSG::4326`, which has them in the order of that system. Curves are not supported. Alias: `ST_GMLToSQL`. `ST_GeomFromKML(kml)` creates a geometry from KML, which always has longitudes and latitudes, and closes a ring that isn't closed.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromgml" />
 
@@ -384,7 +384,7 @@ Returns the bounding box of a geometry, or of each member of a collection, as th
 
 #### `ST_AsTWKB(geom[, prec, prec_z, prec_m, with_sizes, with_boxes])` {#st_astwkb-function}
 
-Returns the geometry in [Tiny Well-Known Binary](https://github.com/TWKB/Specification/blob/master/twkb.md), which is much smaller than WKB: X and Y are rounded to `prec` digits after the decimal point, 0 by default, Z to `prec_z` and M to `prec_m`. `with_sizes` and `with_boxes` add the size and the bounding box. `ST_AsTWKB(geoms, ids, ...)` writes a list of geometries together with a list of numbers. `ST_GeomFromTWKB(twkb)` reads it.
+Returns the geometry in [Tiny Well-Known Binary](https://github.com/TWKB/Specification/blob/master/twkb.md), which is much smaller than WKB: X and Y are rounded to `prec` digits after the decimal point, by default 5 for longitudes and latitudes and 0 otherwise, Z to `prec_z` and M to `prec_m`. `with_sizes` and `with_boxes` add the size and the bounding box. `ST_AsTWKB(geoms, ids, ...)` writes a list of geometries together with a list of numbers. `ST_GeomFromTWKB(twkb)` reads it.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_astwkb" />
 
@@ -1340,7 +1340,7 @@ Makes a closed line start at another one of its vertices. `ST_LineExtend(line, f
 
 Rounds the coordinates to multiples of `size` and drops what collapses. The result need not be valid; [`ST_ReducePrecision`](#st_reduceprecision-function) keeps it so. `ST_SnapToGrid(geom, size_x, size_y)` has two sizes, `ST_SnapToGrid(geom, x, y, size_x, size_y)` a grid through the point `x`, `y`, and `ST_SnapToGrid(geom, origin, size_x, size_y, size_z, size_m)` sizes for all four axes.
 
-`ST_QuantizeCoordinates(geom, prec_x)` keeps `prec_x` digits after the decimal point exact and clears the bits after them, so that a table with the result compresses better.
+`ST_QuantizeCoordinates(geom, prec_x)` clears the bits that a coordinate with `prec_x` digits after the decimal point doesn't need, so that a table with the result compresses better. Rounded to that many digits, the result is the original.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_snaptogrid" />
 

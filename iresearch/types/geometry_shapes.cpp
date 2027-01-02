@@ -258,7 +258,7 @@ GeometryType Geometry::TypeOfEncoding(std::string_view encoding) {
   for (auto type = GeometryType::POINT; type <= GeometryType::MULTIPOLYGON;
        type =
          GeometryType{static_cast<uint8_t>(std::to_underlying(type) + 1)}) {
-    if (absl::EqualsIgnoreCase(encoding, irs::geo::NameOf(type))) {
+    if (absl::EqualsIgnoreCase(encoding, NameOf(type))) {
       return type;
     }
   }

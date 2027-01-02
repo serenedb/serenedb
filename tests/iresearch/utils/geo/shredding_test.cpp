@@ -697,7 +697,7 @@ TEST(GeometryShreddingTests, OnlyStructsOfShapesAreShreddedTypes) {
   for (const auto& shape :
        {four_lists, swapped, unknown_axis, LogicalType{LogicalType::DOUBLE}}) {
     SCOPED_TRACE(shape.ToString());
-    EXPECT_FALSE(irs::geo::IsShredded(irs::geo::ShreddedType(geometry, shape)));
+    EXPECT_FALSE(irs::geo::IsShapeType(shape));
   }
   EXPECT_FALSE(irs::geo::IsShredded(geometry));
   EXPECT_FALSE(irs::geo::IsShredded(swapped));

@@ -18,10 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
-
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -38,7 +37,9 @@
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/list_aggregate.hpp"
+#include "server/function/spatial/options.hpp"
 #include "server/function/spatial/types.hpp"
+#include "server/function/spatial/window.hpp"
 #include "server/function/window/partition.hpp"
 
 namespace duckdb {
@@ -161,25 +162,12 @@ class SimplifiedCoverage {
 };
 
 OverlapMerge MergeOf(std::string_view name) {
-  struct Named {
-    std::string_view name;
-    OverlapMerge merge;
-  };
-  constexpr std::array kMerges{
-    Named{"MERGE_LONGEST_BORDER", OverlapMerge::LongestBorder},
-    Named{"MERGE_MAX_AREA", OverlapMerge::MaxArea},
-    Named{"MERGE_MIN_AREA", OverlapMerge::MinArea},
-    Named{"MERGE_MIN_INDEX", OverlapMerge::MinIndex}};
-  for (const auto& merge : kMerges) {
-    if (absl::EqualsIgnoreCase(merge.name, name)) {
-      return merge.merge;
-    }
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("ST_CoverageClean has no merge strategy \"", name, "\""),
-    ERR_HINT("Its strategies are MERGE_LONGEST_BORDER, MERGE_MAX_AREA, "
-             "MERGE_MIN_AREA and MERGE_MIN_INDEX."));
+  return OneOf<OverlapMerge>(
+    "ST_CoverageClean", "overlapmergestrategy", name,
+    {{"MERGE_LONGEST_BORDER", OverlapMerge::LongestBorder},
+     {"MERGE_MAX_AREA", OverlapMerge::MaxArea},
+     {"MERGE_MIN_AREA", OverlapMerge::MinArea},
+     {"MERGE_MIN_INDEX", OverlapMerge::MinIndex}});
 }
 
 class CleanCoverage {
@@ -229,29 +217,18 @@ void UniteCoverages(const Vector& lists, idx_t count, Vector& result,
                     const FunctionData*) {
   static constexpr std::string_view kName = "ST_CoverageUnion";
   const GeometryRows rows{ListVector::GetChild(lists)};
-  const auto entries = lists.Values<list_entry_t>();
-  irs::geo::ResultColumn<string_t> out{result};
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::Overlay overlay{kName};
   irs::geo::ShapeLayers shapes;
   Coverage coverage;
   PlaneResult united;
-  for (idx_t row = 0; row != count; ++row) {
-    const auto entry = entries[row];
-    coverage.Clear();
-    shapes.Clear();
-    bool found = false;
-    bool are_areas = true;
-    const auto for_each = [&](auto&& on_shape) {
-      const auto [offset, length] = entry.GetValue();
-      for (auto at = offset; at != offset + length; ++at) {
-        if (rows.IsValid(at)) {
-          on_shape(GeometryRow{rows, at});
-        }
-      }
-    };
-    if (entry.IsValid()) {
-      for_each([&](const GeometryRow& shape) {
+  irs::geo::Evaluate<string_t, list_entry_t>(
+    {&lists, 1}, count, result,
+    [&](const list_entry_t& list) -> std::optional<string_t> {
+      coverage.Clear();
+      bool found = false;
+      bool are_areas = true;
+      ForEachShape(rows, list, [&](const GeometryRow& shape) {
         found = true;
         const auto type = shape.Shape().type;
         are_areas = are_areas && (type == GeometryType::POLYGON ||
@@ -260,72 +237,57 @@ void UniteCoverages(const Vector& lists, idx_t count, Vector& result,
           coverage.Add(shape);
         }
       });
-    }
-    if (!found) {
-      out.SetNull(row);
-      continue;
-    }
-    if (are_areas) {
-      coverage.Shape().CheckCoordinates(kName);
-      coverage.Finish();
-      if (coverage.Unite(united)) {
-        if (united.IsEmpty()) {
-          out.SetNull(row);
-        } else {
-          united.WritePolygons(writer, Grouping::Many);
-          out.Set(row, writer.Finish());
-        }
-        continue;
+      if (!found) {
+        return std::nullopt;
       }
-    }
-    for_each([&](const GeometryRow& shape) { shape.Read(shapes); });
-    out.Set(row, overlay.Unite(shapes, -1, writer));
-  }
+      if (are_areas) {
+        coverage.Shape().CheckCoordinates(kName);
+        coverage.Finish();
+        if (coverage.Unite(united)) {
+          if (united.IsEmpty()) {
+            return std::nullopt;
+          }
+          united.WritePolygons(writer, Grouping::Many);
+          return writer.Finish();
+        }
+      }
+      shapes.Clear();
+      ForEachShape(rows, list,
+                   [&](const GeometryRow& shape) { shape.Read(shapes); });
+      return overlay.Unite(shapes, -1, writer);
+    });
 }
 
 template<typename Work>
-WindowFunction OverCoverage(const std::vector<GeoParameter>& others) {
-  auto function = PartitionWindow<CoveragePartition<Work>>::Function(
-    LogicalType::GEOMETRY(), GeoTypes::PropagateCRS);
-  auto& signature = function.GetSignature();
-  signature.AddParameter("geom", LogicalType::GEOMETRY());
-  for (const auto& [name, type, value] : others) {
-    signature.AddParameter(name, type, value);
-  }
-  return function;
+WindowFunction OverCoverage(std::vector<GeoParameter> parameters) {
+  return GeoWindow<CoveragePartition<Work>>(
+    LogicalType::GEOMETRY(), std::move(parameters), GeoTypes::PropagateCRS);
 }
 
 }  // namespace
 
 ScalarFunction StCoverageunionFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array{
-      GeoParameter{"geoms", LogicalType::LIST(LogicalType::GEOMETRY())}},
-    LogicalType::GEOMETRY(), ExecuteGeoLists<UniteCoverages>,
-    GeoTypes::PropagateCRS);
+  return MakeGeoFunction(kSpaceAxes, {Geoms()}, LogicalType::GEOMETRY(),
+                         ExecuteGeoLists<UniteCoverages>);
 }
 
 AggregateFunction CoverageUnionAggregateFun::GetFunction() {
-  return GeoListAggregate<UniteCoverages>();
+  return GeoListAggregate<UniteCoverages>(kSpaceAxes);
 }
 
 WindowFunction StCoverageinvalidedgesFun::GetFunction() {
-  return OverCoverage<InvalidEdges>(
-    {{"tolerance", LogicalType::DOUBLE, Value::DOUBLE(0)}});
+  return OverCoverage<InvalidEdges>({Geom(), Number("tolerance", 0)});
 }
 
 WindowFunction StCoveragesimplifyFun::GetFunction() {
   return OverCoverage<SimplifiedCoverage>(
-    {{"tolerance", LogicalType::DOUBLE},
-     {"simplifyboundary", LogicalType::BOOLEAN, Value::BOOLEAN(true)}});
+    {Geom(), Number("tolerance"), Flag("simplifyboundary", true)});
 }
 
 WindowFunction StCoveragecleanFun::GetFunction() {
   return OverCoverage<CleanCoverage>(
-    {{"gapmaximumwidth", LogicalType::DOUBLE, Value::DOUBLE(0)},
-     {"snappingdistance", LogicalType::DOUBLE, Value::DOUBLE(-1)},
-     {"overlapmergestrategy", LogicalType::VARCHAR,
-      Value{"MERGE_LONGEST_BORDER"}}});
+    {Geom(), Number("gapmaximumwidth", 0), Number("snappingdistance", -1),
+     Text("overlapmergestrategy", "MERGE_LONGEST_BORDER")});
 }
 
 }  // namespace duckdb

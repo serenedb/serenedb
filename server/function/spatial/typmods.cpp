@@ -47,21 +47,19 @@ void SridOfTypmod(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void DimensionsOfTypmod(DataChunk& args, ExpressionState&, Vector& result) {
-  Evaluate<int32_t, int32_t>(
-    ArgumentsOf(args), args.size(), result,
-    [](int32_t typmod) -> std::optional<int32_t> {
-      if (typmod < 0) {
-        return std::nullopt;
-      }
-      const auto axes = GeoType::ShapeOfTypmod(typmod).vertex;
-      return 2 + int32_t{HasZ(axes)} + int32_t{HasM(axes)};
-    });
+  Evaluate<int32_t, int32_t>(ArgumentsOf(args), args.size(), result,
+                             [](int32_t typmod) -> std::optional<int32_t> {
+                               if (typmod < 0) {
+                                 return std::nullopt;
+                               }
+                               return static_cast<int32_t>(GetDimensions(
+                                 GeoType::ShapeOfTypmod(typmod).vertex));
+                             });
 }
 
 ScalarFunction OfTypmod(LogicalType result, scalar_function_t execute) {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"typmod", LogicalType::INTEGER}}},
-    std::move(result), execute);
+  return MakeGeoFunction(kNoAxes, {Integer("typmod")}, std::move(result),
+                         execute);
 }
 
 }  // namespace

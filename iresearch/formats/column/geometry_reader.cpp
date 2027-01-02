@@ -129,10 +129,10 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
       continue;
     }
     parts.shredded = Make(*rg.shredded, cache_id);
-    shredded_type = geo::ShreddedType(_type, parts.shredded->Type());
-    if (!geo::IsShredded(shredded_type)) {
+    if (!geo::IsShapeType(parts.shredded->Type())) {
       codecs::ThrowCorrupted("geometry", "shapes of unknown type");
     }
+    shredded_type = geo::ShreddedType(_type, parts.shredded->Type());
     if (rg.kinds) {
       parts.kinds = Make(*rg.kinds, cache_id);
     } else if (!geo::IsLayoutOf(geo::LayoutOf(parts.shredded->Type()),

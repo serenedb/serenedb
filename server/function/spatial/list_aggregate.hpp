@@ -23,17 +23,30 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate_function.hpp"
+#include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
 
 using geo_lists_t = void (*)(const Vector& lists, idx_t count, Vector& result,
                              const FunctionData* data);
+
+template<typename Function>
+void ForEachShape(const irs::geo::GeometryRows& rows, const list_entry_t& list,
+                  Function&& function) {
+  for (auto at = list.offset; at != list.offset + list.length; ++at) {
+    if (rows.IsValid(at)) {
+      function(irs::geo::GeometryRow{rows, at});
+    }
+  }
+}
 
 template<geo_lists_t OfLists>
 void ExecuteGeoLists(DataChunk& args, ExpressionState&, Vector& result) {
@@ -70,22 +83,29 @@ void FinalizeGeoLists(Vector& states_vector, AggregateFinalizeInputData& input,
   VectorOperations::Copy(rows, result, count, 0, offset);
 }
 
+struct GeoAggregateTraits {
+  bind_aggregate_function_t bind = GeoTypes::PropagateCRS;
+  LogicalType result = LogicalType::GEOMETRY();
+  std::vector<GeoParameter> others;
+};
+
 template<geo_lists_t OfLists>
-AggregateFunction GeoListAggregate(
-  bind_aggregate_function_t bind = GeoTypes::PropagateCRS,
-  LogicalType result = LogicalType::GEOMETRY()) {
+AggregateFunction GeoListAggregate(GeometryAxes reads,
+                                   GeoAggregateTraits traits = {}) {
   AggregateFunction function{
     {},
-    std::move(result),
+    std::move(traits.result),
     AggregateFunction::StateSize<ListAggState>,
     AggregateFunction::StateInitialize<ListAggState, GeoListState>,
     ListUpdateFunction<true>,
     ListCombineFunction<GeoListState>,
     FinalizeGeoLists<OfLists>,
     ListClusterUpdate<true>,
-    bind};
-  function.GetSignature().AddParameter("geom", LogicalType::GEOMETRY());
+    traits.bind};
+  AddParameters(function.GetSignature(), {Geom()});
+  AddParameters(function.GetSignature(), std::move(traits.others));
   function.SetFallible();
+  function.SetReadAxes(reads);
   return function;
 }
 

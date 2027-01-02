@@ -32,12 +32,12 @@
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/spatial/binding.hpp"
-#include "server/optimizer/distance_filters.hpp"
+#include "server/optimizer/shape_condition.hpp"
 #include "server/optimizer/spatial_conditions.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
@@ -64,6 +64,7 @@ using duckdb::JoinType;
 using duckdb::LogicalOperator;
 using duckdb::LogicalOperatorType;
 using duckdb::LogicalProjection;
+using irs::geo::Extent;
 using irs::utils::downCast;
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
@@ -137,7 +138,8 @@ struct NearestRows {
 };
 
 std::optional<uint32_t> CountOf(const Expression& expression) {
-  const auto* const value = ConstantOf(expression);
+  const auto* const value =
+    duckdb::BoundConstantExpression::TryGetNotNull(expression);
   if (!value || !value->type().IsIntegral()) {
     return std::nullopt;
   }
@@ -268,15 +270,15 @@ class NearestPlanner {
   }
 
   void Plan() {
-    const auto shapes = ShapeDistance::Of(*_wanted.distance);
+    const auto wanted = ShapeCondition::OfDistance(*_wanted.distance);
     const auto asking = SideThatAsks();
-    if (!shapes || !asking || !IsWorthIt()) {
+    if (!wanted || !wanted->rule.IsAboutShapes() || !asking || !IsWorthIt()) {
       return;
     }
-    const auto& mine =
-      SideOf(shapes->first) == *asking ? shapes->first : shapes->second;
-    const auto& other =
-      &mine == &shapes->first ? shapes->second : shapes->first;
+    const auto& first = wanted->First();
+    const auto& second = wanted->Second();
+    const auto& mine = SideOf(first) == *asking ? first : second;
+    const auto& other = &mine == &first ? second : first;
     if (SideOf(mine) != *asking || SideOf(other) != Opposite(*asking)) {
       return;
     }
@@ -284,15 +286,13 @@ class NearestPlanner {
     auto& rule = conditions.rule;
     conditions.left.shape = mine.Copy();
     conditions.right.shape = other.Copy();
-    if (shapes->on_globe) {
-      rule.globe.emplace(duckdb::SpheroidOf(mine.GetReturnType()));
-      if (shapes->use_spheroid) {
-        const auto* const use_spheroid = ConstantOf(*shapes->use_spheroid);
-        if (!use_spheroid) {
-          return;
-        }
-        rule.use_spheroid = use_spheroid->GetValue<bool>();
+    if (wanted->IsOnGlobe()) {
+      const auto use_spheroid = wanted->UseSpheroid();
+      if (!use_spheroid) {
+        return;
       }
+      rule.globe = wanted->OwnGlobe();
+      rule.use_spheroid = *use_spheroid;
     }
     rule.nearest = _wanted.count;
     rule.wants_all_ties = _wanted.wants_all_ties;
@@ -348,16 +348,20 @@ class NearestPlanner {
 
   void Limit(const Expression& condition,
              duckdb::SpatialJoinConditions& conditions) const {
-    const auto asked = ShapeQuestion::Of(condition);
-    if (!asked || !asked->distance || conditions.rule.globe) {
+    const auto asked = ShapeCondition::Of(condition);
+    if (!asked || !asked->farthest || !asked->is_near_when_true ||
+        asked->rule.IsAboutBoxes() || asked->rule.extent == Extent::Centroid ||
+        conditions.rule.globe) {
       return;
     }
-    const auto* const distance = ConstantOf(*asked->distance);
+    const auto* const distance =
+      duckdb::BoundConstantExpression::TryGetNotNull(*asked->farthest);
+    const auto& first = asked->First();
+    const auto& second = asked->Second();
     const auto& left = *conditions.left.shape;
     const auto& right = *conditions.right.shape;
-    if (distance &&
-        ((asked->first->Equals(left) && asked->second->Equals(right)) ||
-         (asked->first->Equals(right) && asked->second->Equals(left)))) {
+    if (distance && ((first.Equals(left) && second.Equals(right)) ||
+                     (first.Equals(right) && second.Equals(left)))) {
       conditions.rule.distance = std::min(
         conditions.rule.distance, std::max(0., distance->GetValue<double>()));
     }

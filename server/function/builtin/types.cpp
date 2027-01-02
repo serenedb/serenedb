@@ -297,12 +297,10 @@ LogicalType BindShape(BindLogicalTypeInput& input) {
     ThrowInvalidShape(input, text);
   }
   const auto srid = IntegerOf(input, 1);
-  if (srid > int64_t{GeoType::kMostSrid}) {
-    ThrowInvalidModifier(input.GetLocation(1), "SRID ", srid,
-                         " is above the largest one, ", GeoType::kMostSrid);
+  if (const auto flaw = GeoType::FlawOfSrid(srid); !flaw.empty()) {
+    ThrowInvalidModifier(input.GetLocation(1), flaw);
   }
-  return GeoType::WithShape(
-    GeoType::WithCRS(ID, srid > 0 ? absl::StrCat("EPSG:", srid) : ""), shape);
+  return GeoType::WithShape(GeoType::WithSrid(ID, srid), shape);
 }
 
 template<LogicalTypeId ID>
@@ -315,7 +313,7 @@ LogicalType BindGeo(BindLogicalTypeInput& input) {
     ThrowInvalidShape(input, text);
   }
   if (const auto crs = CoordinateReferenceSystem::Identify(text)) {
-    return GeoType::WithCRS(ID, crs->GetDefinition());
+    return GeoType::WithCRS(ID, *crs);
   }
   if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
     return ID;

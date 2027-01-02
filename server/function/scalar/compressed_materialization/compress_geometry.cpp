@@ -29,9 +29,9 @@ namespace {
 // An internally stored non-empty POINT-XY geometry is always exactly these
 // sizes: 1 byte little-endian byte order + 4 byte WKB type/meta (= 1) + 2
 // doubles (X, Y)
-constexpr auto POINT_XY_HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
 constexpr auto POINT_XY_COORD_SIZE = sizeof(double) + sizeof(double);
-constexpr auto POINT_XY_BLOB_SIZE = POINT_XY_HEADER_SIZE + POINT_XY_COORD_SIZE;
+constexpr auto POINT_XY_BLOB_SIZE =
+  WKBTypeCode::HEADER_SIZE + POINT_XY_COORD_SIZE;
 
 [[noreturn]] IRS_NO_INLINE void ThrowNoPoint() {
   THROW_SQL_ERROR(
@@ -51,7 +51,7 @@ uhugeint_t GeometryPointCompress(const string_t& input) {
   // The 16 coordinate bytes (X, Y) follow the fixed 5-byte WKB header (byte
   // order + type)
   const auto coords =
-    const_data_ptr_cast(input.GetData()) + POINT_XY_HEADER_SIZE;
+    const_data_ptr_cast(input.GetData()) + WKBTypeCode::HEADER_SIZE;
 
   // Pack the coordinates into a UHUGEINT, reversing the byte order so that an
   // unsigned integer comparison of the result matches the lexicographic
@@ -76,7 +76,7 @@ void GeometryPointDecompress(const uhugeint_t& input, const data_ptr_t output) {
 
   // Restore the coordinate bytes (inverse of the byte reversal in
   // GeometryPointCompress)
-  const auto coords = output + POINT_XY_HEADER_SIZE;
+  const auto coords = output + WKBTypeCode::HEADER_SIZE;
   absl::big_endian::Store64(coords, input.upper);
   absl::big_endian::Store64(coords + sizeof(uint64_t), input.lower);
 }

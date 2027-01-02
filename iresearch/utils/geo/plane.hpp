@@ -238,6 +238,13 @@ struct AxisBox {
             EachAxis<P>([&](auto axis) { return high.*axis + margin; })};
   }
 
+  constexpr AxisBox Widened(double distance) const noexcept {
+    constexpr auto kRounding = 4 * std::numeric_limits<double>::epsilon();
+    return distance == 0
+             ? *this
+             : Grown(distance + kRounding * (distance + Magnitude()));
+  }
+
   constexpr double Reach() const noexcept {
     return SumOfAxes<P>([&](auto axis) { return high.*axis - low.*axis; });
   }

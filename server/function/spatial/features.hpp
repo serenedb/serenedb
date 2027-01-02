@@ -56,6 +56,9 @@ struct FeatureColumns {
   std::vector<std::string> names;
 };
 
+idx_t FindShapeColumn(const LogicalType& row, const Value& name,
+                      std::string_view function);
+
 LogicalType TypeOfProperty(const LogicalType& type);
 
 FeatureColumns BindFeatures(

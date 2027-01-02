@@ -1054,6 +1054,18 @@ bool IntersectionMatrix::Matches(
   return true;
 }
 
+bool IntersectionMatrix::AsksToMeet() const noexcept {
+  using enum Location;
+  for (const auto left : {Interior, Boundary}) {
+    for (const auto right : {Interior, Boundary}) {
+      if (const auto cell = At(left, right); cell >= 0 || cell == kAny) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 std::string IntersectionMatrix::ToString() const {
   std::string text;
   text.reserve(_cells.size());

@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/iceberg/metadata/type.hpp"
@@ -39,7 +40,8 @@ struct NamedType {
 };
 
 LogicalType Globe(std::string_view crs) {
-  return duckdb::GeoType::WithCRS(LogicalType::GEOGRAPHY(), crs);
+  return duckdb::GeoType::WithCRS(LogicalType::GEOGRAPHY(),
+                                  duckdb::CoordinateReferenceSystem{crs});
 }
 
 TEST(IcebergTypeTest, APrimitiveTypeKeepsItsName) {

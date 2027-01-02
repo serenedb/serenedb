@@ -22,6 +22,11 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry.hpp"
@@ -36,6 +41,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/options.hpp"
 #include "server/function/spatial/types.hpp"
 #include "server/planner/expression/function.hpp"
 
@@ -96,28 +102,23 @@ class BigEndian {
   char* _at;
 };
 
-bool IsBigEndian(const string_t& name) {
-  const auto text = name.AsView();
-  if (absl::EqualsIgnoreCase(text, "XDR")) {
-    return true;
-  }
-  if (absl::EqualsIgnoreCase(text, "NDR")) {
-    return false;
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("The byte order is NDR (little-endian) or XDR (big-endian), not '",
-            text, "'"));
-}
-
 template<typename Write>
-void WriteWkb(DataChunk& args, Vector& result, Write&& write) {
+void WriteWkb(DataChunk& args, Vector& result, std::string_view function,
+              Write&& write) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
+  auto is_big_endian = OncePerValue<string_t>([&](const string_t& order) {
+    return OneOf<bool>(function, "byte_order", order.AsView(),
+                       {{"NDR", false}, {"XDR", true}});
+  });
   Evaluate<string_t, GeometryRow, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, const string_t& order) {
-      row.Read(writer);
-      const auto written = write(string_t{writer.View()}, IsBigEndian(order));
+      const auto blob = row.Blob();
+      if (!blob) {
+        row.Read(writer);
+      }
+      const auto written =
+        write(blob ? *blob : string_t{writer.View()}, is_big_endian(order));
       writer.Clear();
       return written;
     });
@@ -127,52 +128,56 @@ void AsWkb(DataChunk& args, ExpressionState&, Vector& result) {
   const auto& order = args.data[1];
   if (order.GetVectorType() == VectorType::CONSTANT_VECTOR &&
       !ConstantVector::IsNull(order) &&
-      !IsBigEndian(*ConstantVector::GetData<string_t>(order))) {
-    Geometry::ToBinary(args.data[0], result);
+      absl::EqualsIgnoreCase(ConstantVector::GetData<string_t>(order)->AsView(),
+                             "NDR")) {
+    result.Reinterpret(args.data[0]);
     return;
   }
   auto& heap = StringVector::GetStringHeap(result);
-  WriteWkb(args, result, [&](const string_t& wkb, bool big_endian) {
-    auto copy = heap.CopyBlob(wkb);
-    if (big_endian) {
-      BigEndian{copy.GetDataWriteable()}.Shape();
-      copy.Finalize();
-    }
-    return copy;
-  });
+  WriteWkb(args, result, "ST_AsBinary",
+           [&](const string_t& wkb, bool big_endian) {
+             auto copy = heap.CopyBlob(wkb);
+             if (big_endian) {
+               BigEndian{copy.GetDataWriteable()}.Shape();
+               copy.Finalize();
+             }
+             return copy;
+           });
 }
 
 void AsEwkb(DataChunk& args, ExpressionState&, Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
   const auto srid = GeoType::GetSrid(args.data[0].GetType());
-  WriteWkb(args, result, [&](const string_t& wkb, bool big_endian) {
-    auto extended = heap.EmptyString(Geometry::ExtendedSize(wkb, srid));
-    Geometry::WriteExtended(wkb, srid, extended.GetDataWriteable());
-    if (big_endian) {
-      BigEndian{extended.GetDataWriteable()}.Shape();
-    }
-    extended.Finalize();
-    return extended;
-  });
+  WriteWkb(
+    args, result, "ST_AsEWKB", [&](const string_t& wkb, bool big_endian) {
+      auto extended = heap.EmptyString(Geometry::ExtendedSize(wkb, srid));
+      Geometry::WriteExtended(wkb, srid, extended.GetDataWriteable());
+      if (big_endian) {
+        BigEndian{extended.GetDataWriteable()}.Shape();
+      }
+      extended.Finalize();
+      return extended;
+    });
 }
 
 void AsHexEwkb(DataChunk& args, ExpressionState&, Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
   const auto srid = GeoType::GetSrid(args.data[0].GetType());
   irs::ScratchVector<char> extended;
-  WriteWkb(args, result, [&](const string_t& wkb, bool big_endian) {
-    extended.resize(Geometry::ExtendedSize(wkb, srid));
-    Geometry::WriteExtended(wkb, srid, extended.data());
-    if (big_endian) {
-      BigEndian{extended.data()}.Shape();
-    }
-    auto hex = heap.EmptyString(2 * extended.size());
-    absl::BytesToHexStringInternal<true>(
-      reinterpret_cast<const unsigned char*>(extended.data()),
-      hex.GetDataWriteable(), extended.size());
-    hex.Finalize();
-    return hex;
-  });
+  WriteWkb(args, result, "ST_AsHEXEWKB",
+           [&](const string_t& wkb, bool big_endian) {
+             extended.resize(Geometry::ExtendedSize(wkb, srid));
+             Geometry::WriteExtended(wkb, srid, extended.data());
+             if (big_endian) {
+               BigEndian{extended.data()}.Shape();
+             }
+             auto hex = heap.EmptyString(2 * extended.size());
+             absl::BytesToHexStringInternal<true>(
+               reinterpret_cast<const unsigned char*>(extended.data()),
+               hex.GetDataWriteable(), extended.size());
+             hex.Finalize();
+             return hex;
+           });
 }
 
 template<GeometryType Wanted>
@@ -203,7 +208,7 @@ void GeographyFromWkb(DataChunk& args, ExpressionState&, Vector& result) {
 
 std::unique_ptr<BaseStatistics> StatisticsOfWkb(
   ClientContext&, FunctionStatisticsInput& input) {
-  constexpr idx_t kHeader = sizeof(uint8_t) + sizeof(uint32_t);
+  constexpr auto kHeader = WKBTypeCode::HEADER_SIZE;
   const auto& blobs = input.child_stats[0];
   auto result = GeometryStats::CreateUnknown(input.expr.GetReturnType());
   result.CopyValidity(blobs);
@@ -247,35 +252,30 @@ void SetSrid(DataChunk& args, ExpressionState&, Vector& result) {
   result.Reinterpret(args.data[0]);
 }
 
-using More = std::vector<GeoParameter>;
-
 ScalarFunctionSet WithByteOrder(const LogicalType& result,
                                 scalar_function_t execute) {
   return ForEachGeoType([&](const LogicalType& type) {
     return MakeGeoFunction(
-      More{{"geom", type}, {"byte_order", LogicalType::VARCHAR, Value{"NDR"}}},
-      result, execute, GeoTypes::PropagateCRS);
+      kAllAxes, {{"geom", type}, Text("byte_order", "NDR")}, result, execute);
   });
 }
 
 template<GeometryType Wanted>
-ScalarFunction ShapeOfWkb(const More& parameters, bind_scalar_function_t bind) {
-  auto function =
-    MakeGeoFunction(parameters, LogicalType::GEOMETRY(), FromWkb<Wanted>, bind);
-  if (Wanted == INVALID) {
-    function.SetStatisticsCallback(StatisticsOfWkb);
-  }
-  return function;
+ScalarFunction ShapeOfWkb(std::vector<GeoParameter> parameters,
+                          bind_scalar_function_t bind) {
+  return MakeGeoFunction(
+    kNoAxes, std::move(parameters), LogicalType::GEOMETRY(), FromWkb<Wanted>,
+    {.bind = bind,
+     .statistics = Wanted == INVALID ? StatisticsOfWkb : nullptr});
 }
 
 template<GeometryType Wanted>
 ScalarFunctionSet ShapeOfWkb() {
   const GeoParameter wkb{"wkb", LogicalType::BLOB};
-  const GeoParameter srid{"srid", LogicalType::INTEGER};
-  ScalarFunctionSet set;
-  set.AddFunction(ShapeOfWkb<Wanted>({wkb}, BindSridOfInput));
-  set.AddFunction(ShapeOfWkb<Wanted>({wkb, srid}, BindSrid));
-  return set;
+  return Overloads({
+    ShapeOfWkb<Wanted>({wkb}, BindSridOfInput),
+    ShapeOfWkb<Wanted>({wkb, Integer("srid")}, BindSrid),
+  });
 }
 
 }  // namespace
@@ -301,11 +301,9 @@ ScalarFunction StGeomfromewkbFun::GetFunction() {
 }
 
 ScalarFunction StGeogfromwkbFun::GetFunction() {
-  auto function =
-    MakeGeoFunction(More{{"wkb", LogicalType::BLOB}}, LogicalType::GEOGRAPHY(),
-                    GeographyFromWkb, BindSridOfInput);
-  function.SetStatisticsCallback(StatisticsOfWkb);
-  return function;
+  return MakeGeoFunction(
+    kNoAxes, {{"wkb", LogicalType::BLOB}}, LogicalType::GEOGRAPHY(),
+    GeographyFromWkb, {.bind = BindSridOfInput, .statistics = StatisticsOfWkb});
 }
 
 ScalarFunctionSet StPointfromwkbFun::GetFunctions() {
@@ -338,15 +336,15 @@ ScalarFunctionSet StGeomcollfromwkbFun::GetFunctions() {
 
 ScalarFunctionSet StSridFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    return MakeGeoFunction(More{{"geom", type}}, LogicalType::INTEGER, Srid,
-                           GeoTypes::PropagateCRS);
+    return MakeGeoFunction(kNoAxes, {{"geom", type}}, LogicalType::INTEGER,
+                           Srid, {.never_fails = true});
   });
 }
 
 ScalarFunctionSet StSetsridFun::GetFunctions() {
   return ForEachGeoType([](const LogicalType& type) {
-    return MakeGeoFunction(More{{"geom", type}, {"srid", LogicalType::INTEGER}},
-                           type, SetSrid, BindSrid);
+    return MakeGeoFunction(kAllAxes, {{"geom", type}, Integer("srid")}, type,
+                           SetSrid, {.bind = BindSrid, .never_fails = true});
   });
 }
 

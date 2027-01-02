@@ -27,12 +27,17 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_tree.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
@@ -51,7 +56,6 @@ using irs::geo::GeometryRow;
 using irs::geo::GeometryTree;
 using irs::geo::kAxes;
 using irs::geo::ShapeWriter;
-using irs::geo::ValueOr;
 using irs::geo::Vertices;
 using enum GeometryType;
 
@@ -82,6 +86,9 @@ struct TwkbItem {
 class TwkbWriter {
  public:
   void SetStyle(const TwkbStyle& style) {
+    if (style == _style) {
+      return;
+    }
     constexpr int32_t kMost = 7;
     if (std::abs(int64_t{style.decimals[0]}) > kMost) {
       THROW_SQL_ERROR(
@@ -389,118 +396,81 @@ class TwkbWriter {
   std::string _out;
   std::vector<Position> _line;
   TwkbStyle _style;
-  std::array<double, kAxes> _scale{};
+  std::array<double, kAxes> _scale{1, 1, 1, 1};
   std::array<bool, kAxes> _axes{};
   Position _last{};
   Box _box;
 };
 
-class TwkbStyles {
- public:
-  explicit TwkbStyles(std::span<const Vector> args, const LogicalType& shape)
-    : _plane{args[0]},
-      _z{args[1]},
-      _m{args[2]},
-      _sizes{args[3]},
-      _boxes{args[4]} {
-    const auto* crs = GeoType::GetCRS(shape);
-    constexpr int32_t kForDegrees = 5;
-    _of_plane =
-      crs && crs->GetSrid() != 0 && !crs->IsProjected() ? kForDegrees : 0;
-  }
+int32_t DecimalsOfPlane(const LogicalType& type) {
+  constexpr int32_t kForDegrees = 5;
+  const auto* crs = GeoType::GetCRS(type);
+  return crs && crs->GetSrid() != 0 && !crs->IsProjected() ? kForDegrees : 0;
+}
 
-  TwkbStyle operator[](idx_t row) const {
-    return {.decimals = {ValueOr(_plane, row, _of_plane), ValueOr(_z, row, 0),
-                         ValueOr(_m, row, 0)},
-            .sizes = ValueOr(_sizes, row, false),
-            .boxes = ValueOr(_boxes, row, false)};
-  }
+using MaybeDecimals = std::optional<int32_t>;
+using MaybeFlag = std::optional<bool>;
 
- private:
-  Argument<int32_t> _plane;
-  Argument<int32_t> _z;
-  Argument<int32_t> _m;
-  Argument<bool> _sizes;
-  Argument<bool> _boxes;
-  int32_t _of_plane;
-};
-
-template<typename OnRow>
-void WriteRows(DataChunk& args, Vector& result, OnRow&& on_row) {
-  const bool constant = irs::geo::AreConstant(ArgumentsOf(args));
-  result.SetVectorType(constant ? VectorType::CONSTANT_VECTOR
-                                : VectorType::FLAT_VECTOR);
-  irs::geo::ResultColumn<string_t> out{result};
+template<typename... Shapes, typename Write>
+void WriteTwkb(DataChunk& args, Vector& result, const LogicalType& type,
+               Write&& write) {
   auto& heap = StringVector::GetStringHeap(result);
-  const auto rows = constant ? idx_t{1} : args.size();
-  for (idx_t row = 0; row != rows; ++row) {
-    const std::optional<std::string_view> bytes = on_row(row);
-    if (bytes) {
-      out.Set(row, heap.AddBlob({bytes->data(), bytes->size()}));
-    } else {
-      out.SetNull(row);
-    }
-  }
-  FlatVector::SetSize(result, args.size());
+  const auto of_plane = DecimalsOfPlane(type);
+  TwkbWriter writer;
+  Evaluate<string_t, Shapes..., MaybeDecimals, MaybeDecimals, MaybeDecimals,
+           MaybeFlag, MaybeFlag>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const Shapes&... shapes, MaybeDecimals plane, MaybeDecimals z,
+        MaybeDecimals m, MaybeFlag sizes,
+        MaybeFlag boxes) -> std::optional<string_t> {
+      writer.SetStyle(
+        {.decimals = {plane.value_or(of_plane), z.value_or(0), m.value_or(0)},
+         .sizes = sizes.value_or(false),
+         .boxes = boxes.value_or(false)});
+      const std::string_view bytes = write(writer, shapes...);
+      return bytes.empty() ? std::nullopt : std::optional{heap.AddBlob(bytes)};
+    });
 }
 
 void AsTwkb(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto arguments = ArgumentsOf(args);
-  const Argument<GeometryRow> shapes{arguments[0]};
-  const TwkbStyles styles{arguments.subspan(1), arguments[0].GetType()};
-  TwkbWriter writer;
   GeometryTree tree;
-  WriteRows(args, result, [&](idx_t row) -> std::optional<std::string_view> {
-    if (!shapes.IsValid(row)) {
-      return std::nullopt;
-    }
-    writer.SetStyle(styles[row]);
-    tree.Read(shapes[row]);
-    return writer.Write(tree);
-  });
+  WriteTwkb<GeometryRow>(args, result, args.data[0].GetType(),
+                         [&](TwkbWriter& writer, const GeometryRow& row) {
+                           tree.Read(row);
+                           return writer.Write(tree);
+                         });
 }
 
 void ListAsTwkb(DataChunk& args, ExpressionState&, Vector& result) {
-  const auto arguments = ArgumentsOf(args);
-  const Argument<list_entry_t> shape_lists{arguments[0]};
-  const Argument<list_entry_t> id_lists{arguments[1]};
-  const auto& children = ListVector::GetChild(arguments[0]);
+  const auto& children = ListVector::GetChild(args.data[0]);
   const Argument<GeometryRow> shapes{children};
-  const Argument<int64_t> ids{ListVector::GetChild(arguments[1])};
-  const TwkbStyles styles{arguments.subspan(2), children.GetType()};
-  TwkbWriter writer;
+  const Argument<int64_t> ids{ListVector::GetChild(args.data[1])};
   std::vector<GeometryTree> trees;
   std::vector<TwkbItem> items;
-  WriteRows(args, result, [&](idx_t row) -> std::optional<std::string_view> {
-    if (!shape_lists.IsValid(row) || !id_lists.IsValid(row)) {
-      return std::nullopt;
-    }
-    const auto shape_list = shape_lists[row];
-    const auto id_list = id_lists[row];
-    if (shape_list.length != id_list.length) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ST_AsTWKB has ", shape_list.length,
-                              " shapes and ", id_list.length, " ids"));
-    }
-    if (trees.size() < shape_list.length) {
-      trees.resize(shape_list.length);
-    }
-    items.clear();
-    for (idx_t at = 0; at != shape_list.length; ++at) {
-      const auto shape = shape_list.offset + at;
-      const auto id = id_list.offset + at;
-      if (shapes.IsValid(shape) && ids.IsValid(id)) {
-        auto& tree = trees[at];
-        tree.Read(shapes[shape]);
-        items.push_back({.tree = &tree, .id = ids[id]});
+  WriteTwkb<list_entry_t, list_entry_t>(
+    args, result, children.GetType(),
+    [&](TwkbWriter& writer, const list_entry_t& shape_list,
+        const list_entry_t& id_list) {
+      if (shape_list.length != id_list.length) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("ST_AsTWKB has ", shape_list.length,
+                                " shapes and ", id_list.length, " ids"));
       }
-    }
-    if (items.empty()) {
-      return std::nullopt;
-    }
-    writer.SetStyle(styles[row]);
-    return writer.Write(items);
-  });
+      if (trees.size() < shape_list.length) {
+        trees.resize(shape_list.length);
+      }
+      items.clear();
+      for (idx_t at = 0; at != shape_list.length; ++at) {
+        const auto shape = shape_list.offset + at;
+        const auto id = id_list.offset + at;
+        if (shapes.IsValid(shape) && ids.IsValid(id)) {
+          auto& tree = trees[at];
+          tree.Read(shapes[shape]);
+          items.push_back({.tree = &tree, .id = ids[id]});
+        }
+      }
+      return items.empty() ? std::string_view{} : writer.Write(items);
+    });
 }
 
 struct TwkbErrors {
@@ -710,28 +680,23 @@ ScalarFunction WriterOf(std::vector<GeoParameter> parameters,
     parameters.push_back(
       {name, LogicalType::BOOLEAN, Value{LogicalType::BOOLEAN}});
   }
-  auto function = MakeGeoFunction(parameters, LogicalType::BLOB, execute,
-                                  GeoTypes::PropagateCRS);
-  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  return function;
+  return MakeGeoFunction(kAllAxes, std::move(parameters), LogicalType::BLOB,
+                         execute, {.takes_null = true});
 }
 
 }  // namespace
 
 ScalarFunctionSet StAstwkbFun::GetFunctions() {
-  ScalarFunctionSet set;
-  set.AddFunction(WriterOf({{"geom", LogicalType::GEOMETRY()}}, AsTwkb));
-  set.AddFunction(
-    WriterOf({{"geoms", LogicalType::LIST(LogicalType::GEOMETRY())},
-              {"ids", LogicalType::LIST(LogicalType::BIGINT)}},
-             ListAsTwkb));
-  return set;
+  return Overloads({
+    WriterOf({Geom()}, AsTwkb),
+    WriterOf({Geoms(), {"ids", LogicalType::LIST(LogicalType::BIGINT)}},
+             ListAsTwkb),
+  });
 }
 
 ScalarFunction StGeomfromtwkbFun::GetFunction() {
-  return MakeGeoFunction(
-    std::array<GeoParameter, 1>{{{"twkb", LogicalType::BLOB}}},
-    LogicalType::GEOMETRY(), FromTwkb);
+  return MakeGeoFunction(kNoAxes, {{"twkb", LogicalType::BLOB}},
+                         LogicalType::GEOMETRY(), FromTwkb, {.bind = nullptr});
 }
 
 }  // namespace duckdb

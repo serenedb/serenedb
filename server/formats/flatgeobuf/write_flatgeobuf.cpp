@@ -80,7 +80,8 @@ std::unique_ptr<FunctionData> BindWriter(
     }
   }
   size_t geometries = 0;
-  for (uint16_t at = 0; at != types.size(); ++at) {
+  const auto count = fgb::CountColumns(types.size());
+  for (uint16_t at = 0; at != count; ++at) {
     if (GeoType::IsGeo(types[at])) {
       ++geometries;
       data->geometry = at;

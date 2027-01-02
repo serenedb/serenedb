@@ -181,7 +181,7 @@ std::unique_ptr<ArrowType> ReadShapes(const ArrowSchema& schema,
                         ? VertexOf(*vertices, *field, known_vertex)
                         : std::nullopt;
   if (!vertex) {
-    ThrowStorage(irs::geo::NameOf(shape), stored);
+    ThrowStorage(NameOf(shape), stored);
   }
   result->SetShapes(
     std::move(type),

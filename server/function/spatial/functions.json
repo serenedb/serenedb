@@ -538,15 +538,8 @@
     "description": "Returns everything that is in one of the geometries, without borders between those that touch",
     "example": "ST_Union(geom)",
     "categories": ["geometry"],
-    "type": "aggregate_function_set"
-  },
-  {
-    "name": "st_memunion",
-    "parameters": "geom",
-    "description": "Returns the same as the aggregate ST_Union",
-    "example": "ST_MemUnion(geom)",
-    "categories": ["geometry"],
-    "type": "aggregate_function"
+    "type": "aggregate_function_set",
+    "aliases": ["st_memunion"]
   },
   {
     "name": "st_intersection",
@@ -582,15 +575,8 @@
     "description": "Collects all geometries into one",
     "example": "ST_Collect(geom)",
     "categories": ["geometry"],
-    "type": "aggregate_function"
-  },
-  {
-    "name": "st_memcollect",
-    "parameters": "geom",
-    "description": "Returns the same as the aggregate ST_Collect",
-    "example": "ST_MemCollect(geom)",
-    "categories": ["geometry"],
-    "type": "aggregate_function"
+    "type": "aggregate_function",
+    "aliases": ["st_memcollect"]
   },
   {
     "name": "geometry_left",

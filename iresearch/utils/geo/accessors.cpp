@@ -74,8 +74,7 @@ bool EvaluateRuns(const GeometryRows& rows, size_t axis, idx_t count,
   if (!columns || !columns->axes[axis]) {
     return false;
   }
-  result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  ResultColumn<double> out{result};
+  ResultColumn<double> out{result, duckdb::VectorType::FLAT_VECTOR, count};
   const auto* values = columns->axes[axis];
   uint32_t first = 0;
   for (idx_t row = 0; row != count; ++row) {

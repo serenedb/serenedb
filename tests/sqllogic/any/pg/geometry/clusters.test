@@ -116,7 +116,7 @@ skipif postgres
 statement error
 SELECT ST_ClusterDBSCAN(geom, -1, 2) OVER () FROM shapes;
 ----
-db error: ERROR: ST_ClusterDBSCAN takes no negative distance, not -1
+db error: ERROR: Tolerance cannot be less than zero
 
 
 
@@ -189,7 +189,7 @@ skipif postgres
 statement error
 SELECT ST_ClusterWithin(geom, -1) FROM shapes;
 ----
-db error: ERROR: ST_ClusterWithin takes no negative distance, not -1
+db error: ERROR: Tolerance cannot be less than zero
 
 
 

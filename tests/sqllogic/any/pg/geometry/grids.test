@@ -75,7 +75,7 @@ skipif postgres
 statement error
 SELECT ST_Square(1, 0, 0, 'POINT EMPTY'::geometry);
 ----
-db error: ERROR: The origin of a grid is not empty
+db error: ERROR: ST_Square: the origin of a grid is not empty
 
 
 
@@ -103,4 +103,4 @@ skipif postgres
 statement error
 SELECT ST_Square(1, 0, 0, 'LINESTRING(0 0, 1 1)'::geometry);
 ----
-db error: ERROR: The origin of a grid is a point
+db error: ERROR: ST_Square takes a Point, not a LineString

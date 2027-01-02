@@ -808,10 +808,10 @@ struct GeoType {
     return id == LogicalTypeId::GEOMETRY || id == LogicalTypeId::GEOGRAPHY;
   }
   static bool IsGeo(const LogicalType& type) { return IsGeo(type.id()); }
-  static LogicalType WithCRS(const LogicalType& type, std::string_view crs);
   static LogicalType WithCRS(const LogicalType& type,
                              const CoordinateReferenceSystem& crs);
-  static LogicalType WithSrid(const LogicalType& type, uint32_t srid);
+  static std::string FlawOfSrid(int64_t srid);
+  static LogicalType WithSrid(const LogicalType& type, int64_t srid);
   static bool NamesCRS(const LogicalType& type);
   static const CoordinateReferenceSystem* GetCRS(const LogicalType& type);
   static uint32_t GetSrid(const LogicalType& type);

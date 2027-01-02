@@ -246,7 +246,8 @@ class Argument<BoxRow<Axes>> {
 template<size_t Axes>
 class ResultColumn<BoxRow<Axes>> {
  public:
-  explicit ResultColumn(duckdb::Vector& result) : _result{result} {
+  ResultColumn(duckdb::Vector& result, duckdb::VectorType type, duckdb::idx_t)
+    : _result{OfType(type, result)} {
     auto& entries = duckdb::StructVector::GetEntries(result);
     for (size_t field = 0; field != _fields.size(); ++field) {
       _fields[field] =
@@ -266,6 +267,10 @@ class ResultColumn<BoxRow<Axes>> {
     for (auto& entry : duckdb::StructVector::GetEntries(_result)) {
       entry.BufferMutable().GetValidityMask().SetInvalid(row);
     }
+  }
+
+  void Finish(duckdb::idx_t count) {
+    duckdb::FlatVector::SetSize(_result, count);
   }
 
  private:

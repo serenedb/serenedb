@@ -13,6 +13,7 @@
 
 #include "server/function/partition_stats.hpp"
 #include "server/remote/iceberg/planning/delete_planner.hpp"
+#include "server/remote/iceberg/planning/file_pruner.hpp"
 #include "server/remote/iceberg/planning/scan_order.hpp"
 #include "server/remote/iceberg/planning/scan_plan_provider.hpp"
 #include "server/remote/iceberg/planning/scan_plan_state.hpp"
@@ -101,18 +102,25 @@ class IcebergScanPlanner {
   void StartDataManifestScan(absl::MutexLock& guard) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
   std::vector<IcebergDeleteFile> ResolveApplicableDeleteFiles(
+    const IcebergDeletePlanningContext& delete_context,
     const BoundIcebergManifestEntry& data_manifest_entry) const;
+  bool MatchesDeleteFilters(const IcebergDeletePlanningContext& delete_context,
+                            IcebergDeleteFileReference file) const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
 
  private:
   std::shared_ptr<IcebergScanPlanState> shared_state;
   ClientContext& context;
   FileSystem& fs;
   IcebergTableFilters table_filters;
+  mutable IcebergFilePruner pruner ABSL_GUARDED_BY(shared_state->lock){
+    context, GetMetadata(), GetSchema(), table_filters};
 
   mutable bool view_initialized ABSL_GUARDED_BY(shared_state->lock) = false;
   bool sort_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
   mutable bool sorted_by_path ABSL_GUARDED_BY(shared_state->lock) = false;
-  mutable std::atomic<bool> has_matching_delete_manifests{true};
+  mutable bool has_matching_delete_manifests
+    ABSL_GUARDED_BY(shared_state->lock) = false;
   mutable std::vector<BoundIcebergManifestListEntry> delete_manifests
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<bool> delete_manifest_matches

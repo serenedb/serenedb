@@ -81,6 +81,7 @@ class Optimizer {
   std::unique_ptr<LogicalOperator> plan;
   //! Value of the enable_optimizer setting, read once per optimizer
   bool enable_optimizer;
+  bool has_grouping_sets = false;
   bool becomes_sql = false;
 };
 

@@ -89,6 +89,9 @@ class Session final {
     return _objects;
   }
   void OwnObjects();
+  //! These objects with the labels that shared types have in `stored`. A type
+  //! whose labels are laid out in another way stays as it was
+  VersionPtr WithLabelsOf(const CatalogVersion& stored, VersionPtr objects);
   void Discard(duckdb::ClientContext& context);
   SequenceCache& Sequences() noexcept { return _sequences; }
 
@@ -142,6 +145,11 @@ class Session final {
   bool _aborted = false;
   bool _starting = false;
   std::shared_ptr<SessionObjects> _objects;
+  struct Labeled {
+    uint64_t stored = 0;
+    uint64_t objects = 0;
+    VersionPtr labeled;
+  } _labeled;
   SequenceCache _sequences;
   std::optional<Transaction> _transaction;
   TransactionModes _ended;

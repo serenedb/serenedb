@@ -303,12 +303,12 @@ class FullScanner::Distinct {
   size_t _active = 0;
   bool _has_runs = false;
   bool _has_deleted = false;
+  bool _runs_pay = false;
   uint64_t _blocks_begin = 0;
   uint64_t _blocks_end = 0;
   irs::RunWindow _window;
   uint64_t _resume_at = 0;
   WindowPause _pause;
-  bool _runs_pay = false;
 };
 
 FullScanner::~FullScanner() = default;
@@ -374,7 +374,7 @@ FullScanner::FullScanner(
     if (projection.IsExtract()) {
       b.extract = std::make_unique<irs::ExtractBinding>();
       b.extract->Bind(*column_reader, *_ctx, projection.extract_path,
-                      projection.extract_scan_type, context);
+                      projection.type, context);
       continue;
     }
     const auto type_id = column_reader->Type().id();

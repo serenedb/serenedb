@@ -1,0 +1,166 @@
+# A temporary table of another session takes part in ALTER TYPE ... ADD VALUE and RENAME VALUE
+
+statement ok
+CREATE TYPE evt_state AS ENUM ('new', 'run', 'done');
+
+
+statement ok
+CREATE TABLE evt_kept (s evt_state);
+
+
+connection evt_other
+statement ok
+CREATE TEMP TABLE evt_mine (s evt_state, l evt_state[], d evt_state DEFAULT 'new');
+
+
+connection evt_other
+statement ok
+INSERT INTO evt_mine VALUES ('new', ARRAY['run', 'done']::evt_state[]), ('run', NULL);
+
+
+connection evt_other
+statement ok
+CREATE TEMP VIEW evt_view AS SELECT s, count(*) AS n FROM evt_mine GROUP BY s;
+
+
+connection evt_other
+statement ok
+PREPARE evt_insert AS INSERT INTO evt_mine (s) VALUES ($1);
+
+
+connection evt_other
+statement ok
+PREPARE evt_select AS SELECT s, l FROM evt_mine ORDER BY s, l;
+
+
+connection evt_other
+statement ok
+EXECUTE evt_insert('done');
+
+
+statement ok
+ALTER TYPE evt_state RENAME VALUE 'run' TO 'running';
+
+
+statement ok
+ALTER TYPE evt_state ADD VALUE 'failed';
+
+
+connection evt_other
+query
+EXECUTE evt_select;
+----
+s	l
+new	{running,done}
+running	NULL
+done	NULL
+
+
+connection evt_other
+statement ok
+EXECUTE evt_insert('failed');
+
+
+connection evt_other
+statement ok
+INSERT INTO evt_mine VALUES ('failed', ARRAY['failed', 'running']::evt_state[]);
+
+
+connection evt_other
+query
+SELECT s, l, d FROM evt_mine WHERE s >= 'running' ORDER BY s, l NULLS LAST;
+----
+s	l	d
+running	NULL	new
+done	NULL	new
+failed	{failed,running}	new
+failed	NULL	new
+
+
+connection evt_other
+query
+SELECT * FROM evt_view ORDER BY s;
+----
+s	n
+new	1
+running	1
+done	1
+failed	2
+
+
+connection evt_other
+statement error
+SELECT * FROM evt_mine WHERE s = 'run'::evt_state;
+----
+<REGEX>:(?s).*(invalid input value for enum evt_state: "run"|Could not convert string 'run' to evt_state).*
+
+
+# Rows move between it and a lasting table
+connection evt_other
+statement ok
+INSERT INTO evt_kept SELECT s FROM evt_mine;
+
+
+connection evt_other
+query
+SELECT k.s, count(*) AS n FROM evt_kept k JOIN evt_mine m ON k.s = m.s GROUP BY k.s ORDER BY k.s;
+----
+s	n
+new	1
+running	1
+done	1
+failed	4
+
+
+statement ok
+ALTER TYPE evt_state ADD VALUE 'lost';
+
+
+statement ok
+INSERT INTO evt_kept VALUES ('lost');
+
+
+connection evt_other
+statement ok
+INSERT INTO evt_mine (s) SELECT s FROM evt_kept WHERE s = 'lost';
+
+
+connection evt_other
+query
+SELECT s FROM evt_mine WHERE s > 'done' ORDER BY s;
+----
+s
+failed
+failed
+lost
+
+
+# Inside a transaction too
+connection evt_other
+statement ok
+BEGIN;
+
+
+connection evt_other
+statement ok
+UPDATE evt_mine SET s = 'done' WHERE s = 'lost';
+
+
+statement ok
+ALTER TYPE evt_state RENAME VALUE 'done' TO 'finished';
+
+
+connection evt_other
+statement ok
+COMMIT;
+
+
+connection evt_other
+query
+SELECT s, count(*) AS n FROM evt_mine GROUP BY s ORDER BY s;
+----
+s	n
+new	1
+running	1
+finished	2
+failed	2

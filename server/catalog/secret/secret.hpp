@@ -73,8 +73,12 @@ class SecretValues final : public Running {
             const duckdb::KeyValueSecret& seen) ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
+  Ptr Fetched(const duckdb::KeyValueSecret* seen,
+              absl::FunctionRef<Ptr()> fetch) ABSL_LOCKS_EXCLUDED(_mutex);
+
   mutable absl::Mutex _mutex;
   Ptr _values ABSL_GUARDED_BY(_mutex);
+  bool _fetching ABSL_GUARDED_BY(_mutex) = false;
 };
 
 SecretValues::Ptr RenewInTime(

@@ -99,6 +99,7 @@ class RecursiveCTEFinalizedValues {
  private:
   Allocator& allocator;
   bool enabled = false;
+  bool has_materialized_varchar = false;
   idx_t region_width = 0;
   idx_t region_offset = 0;
   //! Offset of each materialized aggregate's value slot relative to the region
@@ -120,7 +121,6 @@ class RecursiveCTEFinalizedValues {
   //! Per aggregate, the column of its first input in the evaluated payload
   //! chunk; empty unless the candidate-reuse paths are eligible
   std::vector<idx_t> candidate_source_columns;
-  bool has_materialized_varchar = false;
   //! Shared-ownership storage for non-inlined finalized strings; emitted
   //! vectors hold references to it
   std::shared_ptr<AuxiliaryDataSet> string_arena;

@@ -25,8 +25,8 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-      PROJECTION (est=4000, rows=31) Projections: CAST(#0 AS INTEGER)
-        PERFECT_HASH_GROUP_BY (est=4000, rows=31) Groups: #0
+      PROJECTION (est=8000, rows=31) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=8000, rows=31) Groups: #0
           PROJECTION (est=8000, rows=6792) Projections: CAST(v AS TINYINT)
             TABLE_SCAN (est=8000, rows=6792) Table: rep_prep; Projections: v
               Index Filter Prepare: Segments: 1 of 1
@@ -40,8 +40,8 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-      PROJECTION (est=4000, rows=31) Projections: CAST(#0 AS INTEGER)
-        PERFECT_HASH_GROUP_BY (est=4000, rows=31) Groups: #0
+      PROJECTION (est=8000, rows=31) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=8000, rows=31) Groups: #0
           PROJECTION (est=8000, rows=6792) Projections: CAST(v AS TINYINT)
             TABLE_SCAN (est=8000, rows=6792) Table: rep_prep; Projections: v
               Index Filter Prepare: Segments: 1 of 1
@@ -74,7 +74,7 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) AS n FROM rep_prep WHERE f >= 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  HASH_GROUP_BY (est=4000) Groups: #0; Counted Groups: #0
+  HASH_GROUP_BY (est=8000) Groups: #0; Counted Groups: #0
     IRESEARCH_SCAN (est=8000) Table: rep_prep; Projections: x; Column Filter: (f >= 10)
 
 query
@@ -83,7 +83,7 @@ EXPLAIN (FORMAT compact) EXECUTE rep_prep_hashes(10)
 QUERY PLAN
 EXECUTE
   UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-    HASH_GROUP_BY (est=4000) Groups: #0; Counted Groups: #0
+    HASH_GROUP_BY (est=8000) Groups: #0; Counted Groups: #0
       IRESEARCH_SCAN (est=8000) Table: rep_prep; Projections: x; Column Filter: (f >= 10)
 
 query
@@ -129,8 +129,8 @@ RESULT_COLLECTOR (rows=0)
           Column {Field: f; Check: f >= 10}
       CROSS_PRODUCT (rows=1)
         UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-          PROJECTION (est=4000, rows=40) Projections: 42
-            PERFECT_HASH_GROUP_BY (est=4000, rows=40) Groups: #0
+          PROJECTION (est=8000, rows=40) Projections: 42
+            PERFECT_HASH_GROUP_BY (est=8000, rows=40) Groups: #0
               PROJECTION (est=8000, rows=6859) Projections: CAST(k AS TINYINT)
                 CTE_SCAN (est=8000, rows=6859) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
         UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
@@ -177,8 +177,8 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
       CROSS_PRODUCT (rows=1)
         UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-          PROJECTION (est=20000, rows=31) Projections: CAST(#0 AS INTEGER)
-            PERFECT_HASH_GROUP_BY (est=20000, rows=31) Groups: #0
+          PROJECTION (est=40000, rows=31) Projections: CAST(#0 AS INTEGER)
+            PERFECT_HASH_GROUP_BY (est=40000, rows=31) Groups: #0
               PROJECTION (est=40000, rows=803) Projections: CAST(v AS TINYINT)
                 CTE_SCAN (est=40000, rows=803) CTE Index: 7; CTE Mode: DIRECT; Consumer: 0
         UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)

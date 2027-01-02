@@ -213,13 +213,12 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
                 PERFECT_HASH_GROUP_BY (est=49999) Groups: #0; Aggregates: count_star()
                   PROJECTION (est=99999) Projections: dim_id
                     HASH_GROUP_BY (est=99999) Groups: #0, #1
-                      HASH_GROUP_BY (est=100000) Groups: #0, #1
-                        HASH_JOIN (est=100000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
-                          IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id, id; Column Filter: (id = 40007)
-                          CROSS_PRODUCT
-                            IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id
-                            FILTER (est=5) Expression: (dim_id = 40007)
-                              CTE_SCAN (est=5) CTE Index: 37
+                      HASH_JOIN (est=100000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
+                        IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id, id; Column Filter: (id = 40007)
+                        CROSS_PRODUCT
+                          IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id
+                          FILTER (est=5) Expression: (dim_id = 40007)
+                            CTE_SCAN (est=5) CTE Index: 37
                 CTE_SCAN (est=5) CTE Index: 37
               UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
                 EMPTY_RESULT
@@ -470,23 +469,21 @@ CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
   PERFECT_HASH_GROUP_BY (est=8646) Groups: #0
     IRESEARCH_SCAN (est=20000) Table: fpp_fact; Projections: k; Column Filter: (k <= 99)
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-    CTE (est=3) CTE Name: __correlated_rows_27; Table Index: 27; Execution Mode: PIPELINE_DEPENDENT
+    CTE (est=0) CTE Name: __correlated_rows_27; Table Index: 27; Execution Mode: PIPELINE_DEPENDENT
       HASH_JOIN (est=86) Join Type: INNER; Conditions: k = k
         CTE_SCAN (est=8646) CTE Index: 0
         IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
-      PROJECTION (est=3) Projections: 42
-        HASH_JOIN (est=3) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, g < max(v)
-          FILTER (est=86) Expression: (g <= 6)
-            CTE_SCAN (est=86) CTE Index: 27
-          PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: max(#1)
-            PROJECTION (est=8) Projections: k, v
-              HASH_JOIN (est=8) Join Type: INNER; Conditions: id = k
-                IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
-                  Index Filter:
-                    Granular Range {Field: id(numeric); Range: <=99}
-                PERFECT_HASH_GROUP_BY (est=43) Groups: #0
-                  PROJECTION (est=86) Projections: #[9.0]
-                    CTE_SCAN (est=86) CTE Index: 27
+      PROJECTION (est=0) Projections: 42
+        HASH_JOIN (est=0) Join Type: INNER; Conditions: id = k, max(v) > g
+          IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+            Index Filter:
+              Granular Range {Field: id(numeric); Range: <=99}
+          HASH_JOIN (est=3) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
+            FILTER (est=86) Expression: (g <= 6)
+              CTE_SCAN (est=86) CTE Index: 27
+            PERFECT_HASH_GROUP_BY (est=43) Groups: #0
+              PROJECTION (est=86) Projections: #[9.0]
+                CTE_SCAN (est=86) CTE Index: 27
 
 
 query
@@ -498,23 +495,21 @@ CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
   PERFECT_HASH_GROUP_BY (est=8646) Groups: #0
     IRESEARCH_SCAN (est=20000) Table: fpp_fact; Projections: k; Column Filter: (k <= 99)
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-    PROJECTION (est=3) Projections: 42
-      CTE (est=3) CTE Name: __correlated_rows_33; Table Index: 33; Execution Mode: PIPELINE_DEPENDENT
+    PROJECTION (est=0) Projections: 42
+      CTE (est=0) CTE Name: __correlated_rows_33; Table Index: 33; Execution Mode: PIPELINE_DEPENDENT
         HASH_JOIN (est=86) Join Type: INNER; Conditions: k = k
           CTE_SCAN (est=8646) CTE Index: 0
           IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
-        PROJECTION (est=3) Projections: 42
-          HASH_JOIN (est=3) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, g >= max(v)
-            CTE_SCAN (est=86) CTE Index: 33
-            PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: max(#1)
-              PROJECTION (est=8) Projections: k, v
-                HASH_JOIN (est=8) Join Type: INNER; Conditions: id = k
-                  IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
-                    Index Filter:
-                      Granular Range {Field: id(numeric); Range: <=99}
-                  PERFECT_HASH_GROUP_BY (est=43) Groups: #0
-                    PROJECTION (est=86) Projections: #[9.0]
-                      CTE_SCAN (est=86) CTE Index: 33
+        PROJECTION (est=0) Projections: 42
+          HASH_JOIN (est=0) Join Type: INNER; Conditions: id = k, max(v) <= g
+            IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+              Index Filter:
+                Granular Range {Field: id(numeric); Range: <=99}
+            HASH_JOIN (est=3) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
+              CTE_SCAN (est=86) CTE Index: 33
+              PERFECT_HASH_GROUP_BY (est=43) Groups: #0
+                PROJECTION (est=86) Projections: #[9.0]
+                  CTE_SCAN (est=86) CTE Index: 33
 
 
 query

@@ -248,6 +248,7 @@ class ListIngest {
   void Store(const duckdb::Vector& child);
 
   duckdb::LogicalType _child_type;
+  uint32_t _source_number = 0;
   bool _borrow;
   bool _dedup = true;
   bool _sequence = true;
@@ -271,7 +272,6 @@ class ListIngest {
   std::optional<duckdb::Vector> _hashes;
   std::vector<duckdb::sel_t> _lookups;
   std::string _source;
-  uint32_t _source_number = 0;
   std::vector<SourceCode> _source_codes;
 };
 

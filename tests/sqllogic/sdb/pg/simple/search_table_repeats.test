@@ -73,8 +73,8 @@ RESULT_COLLECTOR (rows=0)
     UNION (rows=0)
       PROJECTION (est=1, rows=1) Projections: count(DISTINCT a)
         UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-          PROJECTION (est=50000, rows=2703) Projections: 42
-            HASH_GROUP_BY (est=50000, rows=2703) Groups: #0; Counted Groups: #0
+          PROJECTION (est=100000, rows=2703) Projections: 42
+            HASH_GROUP_BY (est=100000, rows=2703) Groups: #0; Counted Groups: #0
               PROJECTION (est=100000, rows=2709) Projections: CAST(a AS UINTEGER)
                 TABLE_SCAN (est=100000, rows=2709) Table: rep_runs; Projections: a
                   Index Filter Prepare: Segments: 1 of 1
@@ -100,7 +100,7 @@ RESULT_COLLECTOR (rows=0)
                   Index Filter Prepare: Segments: 1 of 1
       PROJECTION (est=1, rows=1) Projections: count(DISTINCT CASE  WHEN ((a >= CAST(0 AS BIGINT))) THEN (gen_random_uuid()) ELSE CAST(NULL AS UUID) END)
         UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-          HASH_GROUP_BY (est=50000, rows=100000) Groups: #0
+          HASH_GROUP_BY (est=100000, rows=100000) Groups: #0
             PROJECTION (est=100000, rows=100000) Projections: CASE  WHEN (true) THEN (gen_random_uuid()) ELSE NULL::UUID END
               TABLE_SCAN (est=100000, rows=100000) Table: rep_runs; Output: row-count only
                 Index Filter Prepare: Segments: 1 of 1

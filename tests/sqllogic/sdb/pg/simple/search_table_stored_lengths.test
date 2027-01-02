@@ -125,8 +125,8 @@ EXPLAIN (FORMAT compact) SELECT sum(DISTINCT length(a)) FROM stl
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-  PROJECTION (est=4000) Projections: CAST(#0 AS BIGINT)
-    PERFECT_HASH_GROUP_BY (est=4000) Groups: #0
+  PROJECTION (est=8000) Projections: CAST(#0 AS BIGINT)
+    PERFECT_HASH_GROUP_BY (est=8000) Groups: #0
       PROJECTION (est=8000) Projections: CAST(length(a) AS TINYINT)
         IRESEARCH_SCAN (est=8000) Table: stl; Projections: length(a)
 

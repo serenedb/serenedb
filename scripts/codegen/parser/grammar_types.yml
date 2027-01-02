@@ -240,6 +240,7 @@ AlterInfo:
     - AlterDatabaseStmt
     - AlterDefaultPrivilegesStmt
     - AlterDomainStmt
+    - AlterTypeStmt
     - AlterFunctionStmt
     - AlterGroupStmt
     - AlterIndexStmt
@@ -264,6 +265,9 @@ AlterInfo:
     - AlterJobSetSchedule
     - AlterJobSuspend
     - AlterDomainAction
+    - AlterTypeAction
+    - AddEnumValue
+    - RenameEnumValue
     - AddDomainConstraint
     - DomainDropConstraint
     - DomainDropDefault
@@ -1039,7 +1043,7 @@ GenericCopyOption:
     - EscapeAsOption
     - ExplainOption
     - BinaryOption: '{"format", Value("binary")}'
-    - FreezeOption: '{"freeze", Value()}'
+    - FreezeOption: '{"freeze", Value(true)}'
     - OidsOption: '{"oids", Value()}'
     - CsvOption: '{"format", Value("csv")}'
     - HeaderOption: '{"header", Value(true)}'
@@ -1596,6 +1600,13 @@ ConstraintAttribute:
     - NotDeferrableAttribute: ConstraintAttribute::NotDeferrable
     - InitiallyDeferred: ConstraintAttribute::InitiallyDeferred
     - InitiallyImmediate: ConstraintAttribute::InitiallyImmediate
+
+EnumNeighbor:
+  type: "AlterEnumInfo::Neighbor"
+  rules:
+    - EnumNeighbor
+    - EnumBefore
+    - EnumAfter
 
 TriggerTiming:
   type: "TriggerTiming"

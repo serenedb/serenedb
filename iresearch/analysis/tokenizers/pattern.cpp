@@ -20,15 +20,12 @@
 
 #include "iresearch/analysis/tokenizers/pattern.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <re2/re2.h>
 #include <re2/regexp.h>
 
 #include <algorithm>
 #include <memory>
-#include <span>
 #include <utility>
 #include <vector>
 
@@ -36,6 +33,7 @@
 #include "iresearch/analysis/delim/split.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
@@ -116,35 +114,18 @@ class PatternRegexTokenizer final
   std::vector<re2::StringPiece> _matches;
 };
 
-namespace {
-
-bool MatchesAnyByte(re2::Regexp& re) {
-  if (re.op() == re2::kRegexpAnyByte) {
-    return true;
-  }
-  return absl::c_any_of(std::span{re.sub(), static_cast<size_t>(re.nsub())},
-                        [](re2::Regexp* sub) { return MatchesAnyByte(*sub); });
-}
-
-}  // namespace
-
 duckdb::LogicalTypeId PatternTokenizer::ResolveTermType(
   const Options& options, const duckdb::LogicalType& input) {
   const auto type = TextOrBytes(type_name(), input);
   if (!absl::StrContains(options.pattern, "\\C")) {
     return type;
   }
-  re2::RegexpStatus status;
-  auto* regexp =
-    re2::Regexp::Parse(options.pattern,
-                       static_cast<re2::Regexp::ParseFlags>(
-                         delim::RegexOptions(options.group).ParseFlags()),
-                       &status);
-  if (!regexp) {
-    return type;
-  }
-  absl::Cleanup release = [regexp] { regexp->Decref(); };
-  return MatchesAnyByte(*regexp) ? duckdb::LogicalTypeId::BLOB : type;
+  const auto regexp =
+    ParseRegexp(options.pattern, delim::RegexOptions(options.group));
+  const bool any_byte = regexp && regexp->AnyOp([](re2::RegexpOp op) {
+    return op == re2::kRegexpAnyByte;
+  });
+  return any_byte ? duckdb::LogicalTypeId::BLOB : type;
 }
 
 Tokenizer::ptr PatternTokenizer::Make(const Options& opts,

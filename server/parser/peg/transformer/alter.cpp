@@ -572,6 +572,46 @@ QualifiedName PEGTransformerFactory::TransformQualifiedSequenceName(
   return QualifiedName::FromParts(std::move(parts));
 }
 
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterTypeStmt(
+  PEGTransformer& transformer, const QualifiedName& name,
+  std::unique_ptr<AlterInfo> action) {
+  downCast<AlterEnumInfo>(*action).target =
+    TargetOf(ObjectType::Type, false, name);
+  return action;
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAddEnumValue(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const std::string& value,
+  const std::optional<AlterEnumInfo::Neighbor>& neighbor) {
+  auto info = std::make_unique<AlterEnumInfo>();
+  info->action = AlterEnumInfo::AddValue{
+    .value = value,
+    .if_not_exists = if_not_exists.value_or(false),
+    .neighbor = neighbor,
+  };
+  return info;
+}
+
+AlterEnumInfo::Neighbor PEGTransformerFactory::TransformEnumBefore(
+  PEGTransformer& transformer, const std::string& value) {
+  return {.place = AlterEnumInfo::Place::Before, .value = value};
+}
+
+AlterEnumInfo::Neighbor PEGTransformerFactory::TransformEnumAfter(
+  PEGTransformer& transformer, const std::string& value) {
+  return {.place = AlterEnumInfo::Place::After, .value = value};
+}
+
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRenameEnumValue(
+  PEGTransformer& transformer, const std::string& value,
+  const std::string& new_value) {
+  auto info = std::make_unique<AlterEnumInfo>();
+  info->action =
+    AlterEnumInfo::RenameValue{.value = value, .new_value = new_value};
+  return info;
+}
+
 std::unique_ptr<AlterInfo> PEGTransformerFactory::DomainChange(
   AlterDomainInfo::Action action) {
   auto info = std::make_unique<AlterDomainInfo>();

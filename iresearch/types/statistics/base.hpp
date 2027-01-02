@@ -139,6 +139,7 @@ class BaseStatistics {
     const StorageIndex& index) const;
   BaseStatistics Copy() const;
   std::unique_ptr<BaseStatistics> ToUnique() const;
+  void TakeType(const LogicalType& other);
   void CopyBase(const BaseStatistics& orig);
 
   void Serialize(Serializer& serializer) const;

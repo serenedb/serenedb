@@ -213,8 +213,10 @@ TEST_P(LengthScanTest, LengthsAndEmptinessNeverReadTheTexts) {
     const auto filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       duckdb::ExpressionType::COMPARE_NOTEQUAL, duckdb::Value{""});
     const auto split = irs::ScanFilter::Of(*filter->expr);
-    const irs::ColFilterSpec spec{
-      .field = kS, .filter = filter.get(), .split = &*split};
+    const irs::ColFilterSpec spec{.field = kS,
+                                  .filter = filter.get(),
+                                  .type = &col.Type(),
+                                  .split = &*split};
     irs::ColFilterStateCache states;
     irs::ColFilterChain chain;
     chain.Bind(segment, ctx, {&spec, 1}, *con.context, states);

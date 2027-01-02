@@ -1,7 +1,7 @@
 control comparemode duckdb
 control substitution on
 
-# description: DISTINCT aggregates run as GROUP BYs, whichever rules are switched off
+# description: DISTINCT aggregates and grouping sets run as GROUP BYs, whichever rules are switched off
 
 statement ok
 SET threads = 4;

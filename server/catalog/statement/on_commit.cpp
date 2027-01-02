@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
@@ -81,12 +82,11 @@ void EndTemporaryTables(duckdb::ClientContext& context,
     transaction.Writes().Discard(table->RunningAs<search::Store>());
   }
   std::vector<Dropped> dropped;
+  irs::containers::FlatHashSet<Oid> found;
   transaction.ForEachMade([&](Oid oid) {
     const auto* table =
       TemporaryTable(transaction, oid, duckdb::OnCommit::Drop);
-    if (table && absl::c_none_of(dropped, [&](const Dropped& other) {
-          return other.object == table;
-        })) {
+    if (table && found.insert(oid).second) {
       dropped.push_back({.object = table});
     }
   });

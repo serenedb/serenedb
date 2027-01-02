@@ -105,7 +105,6 @@ inline constexpr uint32_t kMaxAuthToken = 65535;
 inline constexpr uint32_t kMaxSaslMessage = 1024;
 
 inline constexpr uint32_t kLongKeyMinor = 2;
-inline constexpr size_t kMaxCancelSecret = 256;
 
 inline constexpr char kTlsHandshakeRecord = 0x16;
 
@@ -2898,10 +2897,10 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
       irs::pg::WireReader request{frame.payload};
       request.Take(irs::pg::kInt32);
       const auto pid = request.Read<uint32_t>();
-      if (request.Ok()) {
-        Cancel(pid, request.Rest());
-      } else {
-        SDB_INFO(GENERAL, "invalid length of cancel request packet");
+      const auto secret = request.Rest();
+      if (_cancel && request.Ok()) {
+        _cancel->Cancel(pid, {reinterpret_cast<const uint8_t*>(secret.data()),
+                              secret.size()});
       }
       co_return StartupOutcome::Close;
     }
@@ -2937,29 +2936,6 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
         startup.unrecognized_pq);
     }
     co_return StartupOutcome::Proceed;
-  }
-}
-
-void PgWireSession::Cancel(uint32_t pid, std::string_view secret) {
-  if (secret.empty() || secret.size() > kMaxCancelSecret) {
-    SDB_INFO(GENERAL, "invalid length of cancel key in cancel request packet");
-    return;
-  }
-  if (!_cancel) {
-    return;
-  }
-  switch (_cancel->Cancel(
-    pid, {reinterpret_cast<const uint8_t*>(secret.data()), secret.size()})) {
-    case CancelOutcome::Sent:
-      return;
-    case CancelOutcome::WrongKey:
-      SDB_INFO(GENERAL, "wrong key in cancel request for process ",
-               static_cast<int32_t>(pid));
-      return;
-    case CancelOutcome::NoProcess:
-      SDB_INFO(GENERAL, "PID ", static_cast<int32_t>(pid),
-               " in cancel request did not match any process");
-      return;
   }
 }
 

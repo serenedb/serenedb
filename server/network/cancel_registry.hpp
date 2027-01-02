@@ -139,12 +139,6 @@ class CancelToken final {
   std::atomic<size_t> _revealed = 0;
 };
 
-enum class CancelOutcome : uint8_t {
-  Sent,
-  WrongKey,
-  NoProcess,
-};
-
 class CancelRegistry {
  public:
   uint32_t Register(const std::shared_ptr<CancelToken>& token) {
@@ -184,18 +178,13 @@ class CancelRegistry {
     _tokens.erase(pid);
   }
 
-  CancelOutcome Cancel(uint32_t pid, std::span<const uint8_t> secret) {
+  void Cancel(uint32_t pid, std::span<const uint8_t> secret) {
     // Never hold the registry lock across Interrupt(): the token keeps the
     // target alive for the duration of the call.
     const auto token = FindByPid(pid);
-    if (!token) {
-      return CancelOutcome::NoProcess;
+    if (token && token->IsSecret(secret)) {
+      token->Cancel();
     }
-    if (!token->IsSecret(secret)) {
-      return CancelOutcome::WrongKey;
-    }
-    token->Cancel();
-    return CancelOutcome::Sent;
   }
 
   // Server shutdown: terminate every session. Latches, so a session

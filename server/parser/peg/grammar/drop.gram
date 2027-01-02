@@ -1,4 +1,4 @@
-DropStatement <- 'DROP' DropEntries cascade:DropBehavior?
+DropInfo <- 'DROP' DropEntries cascade:DropBehavior?
 
 DropEntries <-
 	DropTable /
@@ -46,5 +46,6 @@ RestrictDropBehavior <- 'RESTRICT'
 
 IfExists <- 'IF' 'EXISTS'
 
-DropOwnedStatement <- 'DROP' 'OWNED' 'BY' roles:List(OwnerRoleSpec) cascade:DropBehavior?
-ReassignOwnedStatement <- 'REASSIGN' 'OWNED' 'BY' roles:List(OwnerRoleSpec) 'TO' new_owner:OwnerRoleSpec
+AlterOwnedInfo <- ReassignOwned / DropOwned
+DropOwned <- 'DROP' 'OWNED' 'BY' roles:List(OwnerRoleSpec) cascade:DropBehavior?
+ReassignOwned <- 'REASSIGN' 'OWNED' 'BY' roles:List(OwnerRoleSpec) 'TO' new_owner:OwnerRoleSpec

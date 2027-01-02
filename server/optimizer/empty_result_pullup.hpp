@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
+#include "server/planner/column_binding.hpp"
 
 namespace duckdb {
 
@@ -23,7 +26,8 @@ class EmptyResultPullup : LogicalOperatorVisitor {
   EmptyResultPullup() {}
 
   std::unique_ptr<LogicalOperator> Optimize(
-    std::unique_ptr<LogicalOperator> op);
+    std::unique_ptr<LogicalOperator> op,
+    std::span<const ColumnBinding> bounds = {});
 
  private:
   std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(

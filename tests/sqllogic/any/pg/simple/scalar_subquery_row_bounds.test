@@ -1,0 +1,158 @@
+statement ok
+CREATE TABLE bids (id INTEGER);
+
+statement count 4
+INSERT INTO bids VALUES (1), (2), (3), (4);
+
+statement ok
+CREATE SEQUENCE requests;
+
+query
+SELECT id FROM bids ORDER BY id DESC
+LIMIT nextval('requests') + (SELECT min(id) FROM bids);
+----
+id
+4
+3
+
+query
+SELECT currval('requests') AS calls;
+----
+calls
+1
+
+query
+SELECT id FROM bids ORDER BY id
+OFFSET (SELECT max(id) FROM bids) - nextval('requests');
+----
+id
+3
+4
+
+query
+SELECT currval('requests') AS calls;
+----
+calls
+2
+
+query
+SELECT (SELECT nextval('requests')) AS ticket FROM bids WHERE false
+LIMIT nextval('requests') + (SELECT min(id) FROM bids);
+----
+ticket
+
+query
+SELECT currval('requests') AS calls;
+----
+calls
+3
+
+query
+SELECT (SELECT nextval('requests')) AS ticket FROM bids WHERE false
+LIMIT (SELECT max(id) FROM bids);
+----
+ticket
+
+query
+SELECT currval('requests') AS calls;
+----
+calls
+3
+
+statement ok
+CREATE SEQUENCE pages;
+
+query
+SELECT DISTINCT id % 3 AS lot FROM bids ORDER BY lot DESC
+LIMIT nextval('pages') + (SELECT min(id) FROM bids);
+----
+lot
+2
+1
+
+query
+SELECT currval('pages') AS calls;
+----
+calls
+1
+
+query
+SELECT id % 3 AS lot, count(*) AS offers FROM bids GROUP BY lot ORDER BY lot
+OFFSET (SELECT max(id) FROM bids) - nextval('pages');
+----
+lot	offers
+2	1
+
+query
+SELECT currval('pages') AS calls;
+----
+calls
+2
+
+query
+SELECT DISTINCT id % 3 AS lot FROM bids WHERE false ORDER BY lot DESC
+LIMIT nextval('pages') + (SELECT min(id) FROM bids);
+----
+lot
+
+query
+SELECT currval('pages') AS calls;
+----
+calls
+3
+
+query
+SELECT id FROM bids WHERE false
+LIMIT (SELECT max(id) + nextval('pages') FROM bids);
+----
+id
+
+query
+SELECT currval('pages') AS calls;
+----
+calls
+4
+
+statement ok
+CREATE SEQUENCE turns;
+
+query
+SELECT id FROM bids ORDER BY id
+LIMIT nextval('turns') + (SELECT min(id) FROM bids) - 1
+OFFSET nextval('turns');
+----
+id
+2
+3
+
+query
+SELECT currval('turns') AS calls;
+----
+calls
+2
+
+query
+SELECT id FROM bids ORDER BY id
+LIMIT nextval('turns') - 2 OFFSET nextval('turns') - 2;
+----
+id
+2
+3
+
+query
+SELECT currval('turns') AS calls;
+----
+calls
+4
+
+statement ok
+DROP SEQUENCE turns;
+
+statement ok
+DROP SEQUENCE pages;
+
+statement ok
+DROP SEQUENCE requests;
+
+statement ok
+DROP TABLE bids;

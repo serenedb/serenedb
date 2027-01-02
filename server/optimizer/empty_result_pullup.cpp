@@ -13,7 +13,10 @@
 
 #include <absl/algorithm/container.h>
 
+#include <vector>
+
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -21,6 +24,7 @@
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/type.hpp"
 
 namespace duckdb {
@@ -95,9 +99,30 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::PullUpEmptyJoinChildren(
 }
 
 std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(
-  std::unique_ptr<LogicalOperator> op) {
+  std::unique_ptr<LogicalOperator> op, std::span<const ColumnBinding> bounds) {
+  std::vector<ColumnBinding> inputs;
+  if (op->type == LogicalOperatorType::LOGICAL_LIMIT) {
+    EnumerateExpressions(*op, [&](std::unique_ptr<Expression>* expr) {
+      CollectColumns(**expr, inputs);
+    });
+  } else if (!bounds.empty() &&
+             (op->type == LogicalOperatorType::LOGICAL_PROJECTION ||
+              op->type ==
+                LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY)) {
+    const auto table = op->type == LogicalOperatorType::LOGICAL_PROJECTION
+                         ? downCast<LogicalProjection>(*op).table_index
+                         : downCast<LogicalAggregate>(*op).aggregate_index;
+    for (const auto& bound : bounds) {
+      if (bound.table_index == table) {
+        CollectColumns(*op->expressions[bound.column_index], inputs);
+      }
+    }
+  }
+  if (!inputs.empty()) {
+    bounds = inputs;
+  }
   for (idx_t i = 0; i < op->children.size(); i++) {
-    op->children[i] = Optimize(std::move(op->children[i]));
+    op->children[i] = Optimize(std::move(op->children[i]), bounds);
     if (i == 0 && op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
         op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
       empty_ctes.insert(downCast<LogicalMaterializedCTE>(*op).table_index);
@@ -119,8 +144,20 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(
     case LogicalOperatorType::LOGICAL_INTERSECT:
     case LogicalOperatorType::LOGICAL_PIVOT:
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
-      for (auto& child : op->children) {
-        if (child->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+      for (idx_t i = 0; i < op->children.size(); ++i) {
+        if (op->children[i]->type ==
+            LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+          if (op->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
+              !bounds.empty()) {
+            auto& other = *op->children[1 - i];
+            if (absl::c_any_of(other.GetColumnBindings(),
+                               [&](const auto& column) {
+                                 return absl::c_linear_search(bounds, column);
+                               }) &&
+                other.HasVolatileExpressions()) {
+              return op;
+            }
+          }
           op = std::make_unique<LogicalEmptyResult>(std::move(op));
           break;
         }

@@ -1019,7 +1019,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   BoundLimitNode BindLimitValue(OrderBinder& order_binder,
                                 std::unique_ptr<ParsedExpression> limit_val,
-                                LimitValueType value_type, bool is_offset);
+                                LimitValueType value_type,
+                                optional_ptr<const BoundLimitNode> limit);
   void PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
                         BoundQueryNode& result);
   std::vector<std::unique_ptr<Expression>> BindDistinctColumns(

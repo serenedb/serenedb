@@ -31,6 +31,27 @@ calls
 2
 
 query
+SELECT hero FROM draft ORDER BY votes DESC
+LIMIT nextval('pick_round') - (SELECT min(votes) FROM draft);
+----
+hero
+Pudge
+Chinchopa
+
+query
+SELECT hero FROM draft ORDER BY votes DESC
+OFFSET nextval('pick_round') - (SELECT min(votes) FROM draft);
+----
+hero
+Riki
+
+query
+SELECT currval('pick_round') AS calls;
+----
+calls
+4
+
+query
 SELECT slot, hero FROM unnest(['Pudge', 'Chinchopa', 'Techies', 'Riki']) WITH ORDINALITY AS pool(hero, slot)
 ORDER BY slot DESC LIMIT (SELECT max(votes) * 25 - 25 FROM draft) %;
 ----

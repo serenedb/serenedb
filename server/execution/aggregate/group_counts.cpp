@@ -442,12 +442,17 @@ void GroupCounts::ChooseFirstBins() {
   const uint64_t upper = quartile(3);
   const uint64_t spread = std::max(upper - typical, typical - lower);
   _usual_load = typical + kSpreadsToStandOut * spread;
+  uint64_t taken = _rows;
   if (most > _usual_load) {
-    _rounds.Start(_loads, _places, _usual_load, typical + 2 * spread);
-    PlanPasses(TakeBins());
-  } else {
-    PlanPasses(_rows);
+    _rounds.Start(_loads, _places, _usual_load,
+                  typical + kSpreadsToStandOut / 2 * spread);
+    taken = TakeBins();
+    if (!_rounds.TakesAll() && taken > _rows / 2) {
+      _rounds.TakeAll();
+      taken = TakeBins();
+    }
   }
+  PlanPasses(taken);
   _first_pass = std::make_unique<Pass>(0, _parts, _searchers);
 }
 

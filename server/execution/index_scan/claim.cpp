@@ -756,7 +756,7 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   auto& top = *g.top_groups;
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
   const size_t least = top.LeastRows(threads);
-  const bool expects_few = top.MostRowsExpected() < least;
+  const bool expects_few = top.RowsExpected() < least;
   if (rows < least || (expects_few && live < kUnitsPerLook)) {
     return;
   }

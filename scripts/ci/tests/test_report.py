@@ -193,6 +193,21 @@ def test_the_lists_of_precompiled_headers_are_in_the_report_only_when_they_shoul
         assert "Precompiled headers" not in body(outputs)
 
 
+def test_what_clang_tidy_finds_is_in_the_report_and_fails_the_run():
+    def build(findings, result):
+        needs = {"dev": {"result": result, "outputs": {"clang_tidy": "".join(f"{f}\n" for f in findings)}}}
+        return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")
+
+    body, data = build(["server/a.hpp:9:5: std::vector<int> could be moved [performance-use-std-move]"], "failure")
+    assert ("\n\n**clang-tidy on the changed lines**\n\n"
+            "- `server/a.hpp:9:5: std::vector<int> could be moved [performance-use-std-move]`\n\n") in body
+    assert "- ❌ **dev**: failure outside the tests\n" in body and data["verdict"].startswith("❌")
+    body, data = build([f"server/a.cpp:{i}:1: slow" for i in range(50)], "failure")
+    assert body.count("- `server/a.cpp:") == 40 and "... and more in the log of `build dev (linux-amd64)`" in body
+    assert len(data["clang_tidy"]) == 50
+    assert "clang-tidy" not in build([], "success")[0]
+
+
 def test_a_run_of_main_has_no_size():
     unchanged = json.dumps({"code": {"files": 0, "added": 0, "removed": 0}})
     for outputs in ({}, {"size": unchanged}):

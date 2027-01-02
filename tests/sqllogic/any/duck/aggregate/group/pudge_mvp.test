@@ -1,0 +1,14 @@
+query
+SELECT hero, (max(score)).kills AS kills, (max(score)).assists AS assists
+FROM (VALUES ('Pudge', {'kills': 3, 'assists': 2}),
+             ('Pudge', {'kills': 3, 'assists': 5}),
+             ('Riki', {'kills': 2, 'assists': 20}),
+             ('Lina', {'kills': 4, 'assists': 0}),
+             ('Lina', {'kills': 3, 'assists': 8})) t(hero, score)
+GROUP BY hero
+HAVING max(score) > {'kills': 3, 'assists': 2}
+ORDER BY hero;
+----
+hero	kills	assists
+Lina	4	0
+Pudge	3	5

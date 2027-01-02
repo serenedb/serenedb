@@ -1,0 +1,16 @@
+query
+WITH drops(lane, token) AS (
+    VALUES ('bot', [1, 3]), ('bot', [1, 7]), ('bot', [2, 1]),
+           ('mid', NULL), ('mid', NULL),
+           ('top', [3, 2]), ('top', NULL), ('top', [3, 1])
+), stash AS (
+    SELECT lane, quantile_disc(token, 0.5) EXPORT_STATE AS stolen
+    FROM drops GROUP BY lane
+)
+SELECT lane, finalize(stolen)[1] AS tier, finalize(stolen)[2] AS charges
+FROM stash ORDER BY lane;
+----
+lane	tier	charges
+bot	1	7
+mid	NULL	NULL
+top	3	1

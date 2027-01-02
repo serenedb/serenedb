@@ -135,7 +135,7 @@ void ValidityMask::SetInvalidRange(idx_t from, idx_t to) {
 }
 
 void ValidityMask::IntersectWith(const ValidityMask& other, idx_t count) {
-  if (other.CheckAllValid(count)) {
+  if (validity_mask == other.validity_mask || other.CheckAllValid(count)) {
     return;
   }
   EnsureWritable();

@@ -1,0 +1,37 @@
+statement ok
+CREATE TABLE courier(hero VARCHAR, stash VARCHAR);
+
+statement count 3
+INSERT INTO courier VALUES ('Pudge', 'hook'), ('Rubick', 'boots'), ('Riki', NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT hero, item FROM courier c CROSS JOIN LATERAL
+    (VALUES ((SELECT union_extract(union_value(stolen := c.stash), 'stolen'))),
+            ('boots')) t(item)
+ORDER BY hero, item NULLS LAST;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT hero, item FROM courier c CROSS JOIN LATERAL
+    (VALUES ((SELECT union_extract(union_value(stolen := c.stash), 'stolen'))),
+            ('boots')) t(item)
+ORDER BY hero, item NULLS LAST;
+----
+hero	item
+Pudge	boots
+Pudge	hook
+Riki	boots
+Riki	NULL
+Rubick	boots
+Rubick	boots
+
+statement ok
+DROP TABLE courier;

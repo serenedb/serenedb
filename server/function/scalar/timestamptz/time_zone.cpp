@@ -618,6 +618,12 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
   }
 };
 
+void ThrowZoneOfDays(interval_t zone) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("interval time zone \"", Interval::ToString(zone),
+                          "\" must not include months or days"));
+}
+
 void RegisterICUTimeZoneFunctions(BuiltinFunctions& loader) {
   // Table functions
   TableFunction tz_names("pg_timezone_names", {}, ICUTimeZoneFunction,

@@ -20,6 +20,9 @@
 
 #include "server/parser/query_node/update.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -237,20 +240,34 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   if (captures) {
     update->old_row_columns = BindOldRow(target, get, projected);
   }
-  BindRowId(get, projected);
+  std::vector<std::unique_ptr<Expression>> row_id;
+  BindRowId(get, row_id);
+  const auto index = update->table_index;
+  BoundStatement result;
+  if (!node.returning_list.empty()) {
+    auto returned = target.RowColumns();
+    result = BindReturning(node.TakeReturning(), {.node = node,
+                                                  .target = target,
+                                                  .index = index,
+                                                  .columns = returned,
+                                                  .scan = &get});
+    for (auto& column : PassColumns(*update, result)) {
+      update->expressions.push_back(std::make_unique<BoundColumnRefExpression>(
+        column->GetReturnType(),
+        ColumnBinding(assigned.projection, ProjectionIndex(projected.size()))));
+      projected.push_back(std::move(column));
+    }
+  }
+  absl::c_move(row_id, std::back_inserter(projected));
   auto rows = std::make_unique<LogicalProjection>(assigned.projection,
                                                   std::move(projected));
   rows->AddChild(std::move(root));
   EvaluateOnce(*rows);
   update->AddChild(std::move(rows));
 
-  if (node.returning_list.empty()) {
+  if (!result.plan) {
     return CountOf(std::move(update));
   }
-  const auto index = update->table_index;
-  auto returned = target.RowColumns();
-  auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
   if (captures) {
     for (size_t i = 0; i < target.rows.size(); ++i) {
       const auto& column = target.columns[target.rows[i]];
@@ -258,7 +275,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
                    {index, ProjectionIndex(target.rows.size() + i)});
     }
   }
-  result.plan->AddChild(std::move(update));
+  ReturnFrom(std::move(update), result);
   return result;
 }
 

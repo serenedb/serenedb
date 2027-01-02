@@ -1,0 +1,32 @@
+query
+SELECT split_text_icu('Riki', 'en__POSIX-DOTA2.UTF_8@game2=Captains_Mode') AS captain,
+       collate_tokens('Rubick', 'en-US@calendar=gregorian') = collate_tokens('Rubick', 'en') AS same_order;
+----
+captain	same_order
+{Riki}	t
+
+statement error
+SELECT split_text_icu('Invoker', 'en-US-u-ca-gregory@calendar=gregorian');
+----
+db error: ERROR: Invalid locale "en-US-u-ca-gregory@calendar=gregorian" for option "locale"
+DETAIL: it has unexpected text after the identifier
+
+
+statement error
+SELECT split_text_icu('Pudge', 'en-US-POSIX-x-dota@game=turbo');
+----
+db error: ERROR: Invalid locale "en-US-POSIX-x-dota@game=turbo" for option "locale"
+DETAIL: it has unexpected text after the identifier
+
+
+statement error
+SELECT split_text_icu('Chinchopa', 'en@ss=standard;=turbo');
+----
+db error: ERROR: Invalid locale "en@ss=standard;=turbo" for option "locale"
+DETAIL: it is not a locale identifier
+
+
+statement error
+SELECT collate_tokens('Rubick', 'en-US@maxvariable=space');
+----
+db error: ERROR: collate_tokens: there is no collation for locale "en_US@maxvariable=space"

@@ -1,0 +1,24 @@
+query
+WITH images AS (
+    SELECT CASE i % 4 WHEN 0 THEN 'Naga!' WHEN 1 THEN 'naga_' ELSE 'Naga_' END || i::text AS hero
+    FROM generate_series(1, 100) AS copies(i)
+)
+SELECT spell,
+       count(*) FILTER (WHERE hero LIKE mask ESCAPE esc) AS exact_hits,
+       count(*) FILTER (WHERE hero NOT LIKE mask ESCAPE esc) AS misses,
+       count(*) FILTER (WHERE hero ILIKE mask ESCAPE esc) AS folded_hits
+FROM images CROSS JOIN (VALUES
+    (1, 'Naga!_%', '!'),
+    (2, 'Naga!_%', '#'),
+    (3, 'Naga!_%', NULL),
+    (4, NULL, '!'),
+    (5, 'Naga!_%', '!')
+) AS spells(spell, mask, esc)
+GROUP BY spell ORDER BY spell
+----
+spell	exact_hits	misses	folded_hits
+1	50	50	75
+2	25	75	25
+3	0	0	0
+4	0	0	0
+5	50	50	75

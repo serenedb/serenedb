@@ -1,0 +1,30 @@
+# A parameter that is stored into columns of several types is read by each of them, where PostgreSQL refuses the statement
+
+statement ok
+CREATE TABLE opc (n DOUBLE PRECISION, t TEXT, iv INTERVAL, b BIGINT);
+
+
+statement ok
+PREPARE opc_all AS INSERT INTO opc (n, t, iv) SELECT $1, $1, $1 RETURNING n, t, iv;
+
+
+query
+EXECUTE opc_all('007');
+----
+n	t	iv
+7	007	00:00:07
+
+
+statement ok
+PREPARE opc_known AS INSERT INTO opc (n, b) SELECT $1 * 1.5::numeric(4, 2), $1 RETURNING n, b;
+
+
+query
+EXECUTE opc_known('3');
+----
+n	b
+4.5	3
+
+
+statement ok
+DROP TABLE opc;

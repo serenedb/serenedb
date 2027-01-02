@@ -1,1 +1,1 @@
-CheckpointStatement <- ForceKeyword? 'CHECKPOINT' CatalogName?
+CheckpointStatement <- ForceKeyword? 'CHECKPOINT' database:CatalogName?

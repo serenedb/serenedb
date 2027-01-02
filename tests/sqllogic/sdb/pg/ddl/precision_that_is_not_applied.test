@@ -1,0 +1,57 @@
+# A precision of time, timetz and interval and a length of varbit are accepted and not applied, as for timestamptz and varchar
+
+query
+SELECT '03:04:05.678901'::time(2) AS a, '03:04:05.678901+01'::timetz(0) AS b, '1 day 03:04:05.678901'::interval(3) AS c, '03:04:05.678901'::interval hour to second(1) AS d, '1011'::varbit(3) AS e;
+----
+a	b	c	d	e
+03:04:05.678901	03:04:05.678901+01	1 day 03:04:05.678901	03:04:05.678901	1011
+
+
+# Nine digits are a type of their own, as for timestamp(9)
+query
+SELECT typeof('03:04:05'::time(6)) AS micros, typeof('03:04:05'::time(9)) AS nanos, '03:04:05.123456789'::time(9)::text AS value;
+----
+micros	nanos	value
+TIME	TIME_NS	03:04:05.123456789
+
+
+statement error
+SELECT '03:04:05'::time(-1);
+----
+db error: ERROR: TIME precision should be between 0 and 10 (inclusive)
+
+
+statement error
+SELECT '03:04:05'::time(11);
+----
+db error: ERROR: TIME only supports until nano-second precision (9)
+
+
+statement error
+SELECT '03:04:05'::time(1, 2) with time zone;
+----
+db error: ERROR: TIME only supports a single modifier
+
+
+statement error
+SELECT '1 day'::interval(1, 2);
+----
+db error: ERROR: INTERVAL only supports a single modifier
+
+
+statement error
+SELECT '1 day'::interval('a');
+----
+db error: ERROR: INTERVAL precision must be an integral type
+
+
+statement error
+SELECT '2024-01-01'::timestamp(1, 2);
+----
+db error: ERROR: TIMESTAMP only supports a single modifier
+
+
+statement error
+SELECT '1011'::varbit(0);
+----
+<REGEX>:.*length for type .* must be at least 1.*

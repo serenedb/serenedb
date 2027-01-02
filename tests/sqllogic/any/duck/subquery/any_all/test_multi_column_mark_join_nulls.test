@@ -197,9 +197,20 @@ SELECT * FROM r ORDER BY i
 2	0
 3	0
 
-# Multi-column correlated MARK joins remain deliberately unsupported.
+# Multi-column correlated MARK joins remain deliberately unsupported in DuckDB.
+onlyif duckdb
 statement error not yet supported
 SELECT a, row(a, b) IN (
     SELECT x, y FROM (VALUES (1, 1), (2, 2)) rhs(x, y) WHERE x = a
 )
 FROM (VALUES (1, 1), (2, 3)) lhs(a, b);
+
+skipif duckdb
+query rowsort
+SELECT a, row(a, b) IN (
+    SELECT x, y FROM (VALUES (1, 1), (2, 2)) rhs(x, y) WHERE x = a
+)
+FROM (VALUES (1, 1), (2, 3)) lhs(a, b);
+----
+1	t
+2	f

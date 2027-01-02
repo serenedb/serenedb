@@ -1,0 +1,24 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+query
+SELECT count(*) AS shots FROM ST_GeneratePoints(
+    {min_x: 0, min_y: 0, max_x: 1, max_y: 1}::BOX_2D, 0, 322);
+----
+shots
+0
+
+query error
+SELECT count(*) FROM ST_GeneratePoints(
+    {min_x: 0, min_y: 0, max_x: 1, max_y: 1}::BOX_2D, -1, 322);
+----
+<REGEX>:(db error: ERROR: |Binder Error: )Count must be a non-negative integer.*
+
+
+query
+SELECT count(*) AS shots, min(ST_X(point)) AS aim_x, max(ST_Y(point)) AS aim_y
+FROM ST_GeneratePoints({min_x: 3, min_y: 2, max_x: 3, max_y: 2}::BOX_2D, 2049, 322);
+----
+shots	aim_x	aim_y
+2049	3	2

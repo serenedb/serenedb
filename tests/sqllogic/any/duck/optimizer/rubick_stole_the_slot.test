@@ -1,0 +1,33 @@
+statement ok
+CREATE TABLE abilities(slot INTEGER, spell STRUCT(name VARCHAR, mana INTEGER), banned BOOLEAN);
+
+statement count 4
+INSERT INTO abilities VALUES
+    (1, {'name': 'Hook', 'mana': 110}, false),
+    (2, {'name': 'Rot', 'mana': 0}, true),
+    (3, {'name': 'Tether', 'mana': 40}, false),
+    (4, {'name': 'Chinchopa', 'mana': NULL}, false);
+
+onlyif serenedb
+statement ok
+CREATE SECURE VIEW stolen AS SELECT slot, spell FROM abilities WHERE NOT banned;
+
+onlyif duckdb
+statement ok
+CREATE VIEW stolen AS SELECT slot, spell FROM abilities WHERE NOT banned;
+
+query
+SELECT slot, spell.name AS ability, struct_extract_at(spell, 1) AS copied,
+       spell.mana + struct_extract_at(spell, 2) AS double_cast
+FROM stolen ORDER BY slot;
+----
+slot	ability	copied	double_cast
+1	Hook	Hook	220
+3	Tether	Tether	80
+4	Chinchopa	Chinchopa	NULL
+
+statement ok
+DROP VIEW stolen;
+
+statement ok
+DROP TABLE abilities;

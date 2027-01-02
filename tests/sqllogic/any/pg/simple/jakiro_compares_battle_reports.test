@@ -1,0 +1,26 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;
+
+query
+SELECT hero, levenshtein(repeat('Dire ', 7) || repeat('🔥', 24) || repeat(' GG!', 9),
+                         repeat('Dire ', 7) || spell || repeat(' GG!', 9)) AS edits
+FROM (VALUES ('Crystal Maiden', repeat('❄', 24)),
+             ('Jakiro', repeat('🔥', 23) || '❄'),
+             ('Lina', repeat('🔥', 24))) AS reports(hero, spell)
+ORDER BY hero;
+----
+hero	edits
+Crystal Maiden	24
+Jakiro	1
+Lina	0
+
+query
+SELECT hero, levenshtein_less_equal(before_spell || repeat('mid ', 34) || '!',
+                                    after_spell || repeat('mid ', 34) || '?', 40) AS edits
+FROM (VALUES ('Jakiro', '🔥', '❄❄'), ('Lina', '火', '炎')) AS chat(hero, before_spell, after_spell)
+ORDER BY hero;
+----
+hero	edits
+Jakiro	3
+Lina	2

@@ -179,13 +179,15 @@ PhysicalMergeInto::PhysicalMergeInto(
            std::vector<std::unique_ptr<MergeIntoOperator>>>
     actions_p,
   idx_t row_id_index, optional_idx source_marker, bool parallel_p,
-  bool return_chunk_p, bool serialize_actions_p, sdb::catalog::Oid table)
+  bool return_chunk_p, idx_t passed_columns_p, bool serialize_actions_p,
+  sdb::catalog::Oid table)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_INTO,
                      std::move(types), 1),
     table(table),
     parallel(parallel_p),
     return_chunk(return_chunk_p),
     serialize_actions(serialize_actions_p),
+    passed_columns(passed_columns_p),
     row_id_index(row_id_index),
     source_marker(source_marker) {
   children.push_back(child);
@@ -234,13 +236,16 @@ void PhysicalMergeInto::PlanAction(PhysicalPlan& physical_plan,
   }
   // for RETURNING the action operator emits the modified rows - project them
   // together with the merge action
+  const auto& returned = action.op->GetTypes();
   std::vector<std::unique_ptr<Expression>> select_list;
-  for (idx_t c = 0; c + 1 < types.size(); c++) {
+  select_list.reserve(types.size());
+  for (idx_t c = 0; c < returned.size(); c++) {
     select_list.push_back(
-      std::make_unique<BoundReferenceExpression>(types[c], c));
+      std::make_unique<BoundReferenceExpression>(returned[c], c));
   }
-  select_list.push_back(std::make_unique<BoundConstantExpression>(
-    Value(MergeActionName(action.action_type))));
+  select_list.insert(select_list.end() - passed_columns,
+                     std::make_unique<BoundConstantExpression>(
+                       Value(MergeActionName(action.action_type))));
   auto& returning_projection = physical_plan.Make<PhysicalProjection>(
     types, std::move(select_list), input.estimated_cardinality);
   returning_projection.children.push_back(*action.op);

@@ -128,10 +128,6 @@ BindResult TableFunctionBinder::BindExpression(
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(clause, " cannot contain subqueries"),
                       CURSOR_POS(expr));
-    case ExpressionClass::DEFAULT:
-      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                        ERR_MSG(clause, " cannot contain DEFAULT clause"),
-                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BIND_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                         ERR_MSG(clause, " cannot contain window functions!"),

@@ -229,6 +229,7 @@ function(sdb_server_codegen)
             ${generated}/parser/peg/matcher/factory_packrat.gen.inc
             ${generated}/parser/peg/transformer/declarations.gen.inc
             ${generated}/parser/peg/transformer/generated.cpp
+            ${generated}/parser/peg/transformer/to_string.cpp
         DEPENDS ${grammar} ${parser_scripts} ${transforms}
     )
 

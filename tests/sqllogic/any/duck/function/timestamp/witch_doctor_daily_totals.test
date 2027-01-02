@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE voodoo_heals(cast_at TIMESTAMP, restored INTEGER);
+
+statement count 5
+INSERT INTO voodoo_heals VALUES
+    ('2024-02-28 23:59:59.999999', 300),
+    ('2024-02-29 00:00:00', 22),
+    ('2024-02-29 23:59:59.999999', 300),
+    ('2024-03-01 00:00:00', 32),
+    ('2024-03-01 00:00:00.000001', 290);
+
+query
+SELECT date_trunc('day', cast_at)::DATE::TIMESTAMP_NS::TIMESTAMP AS midnight,
+       sum(restored) AS health
+FROM voodoo_heals
+GROUP BY 1 ORDER BY 1;
+----
+midnight	health
+2024-02-28 00:00:00	300
+2024-02-29 00:00:00	322
+2024-03-01 00:00:00	322
+
+query
+SELECT date_trunc('month', cast_at)::DATE::TIMESTAMP_S AS month_start,
+       sum(restored) AS health
+FROM voodoo_heals
+GROUP BY 1 ORDER BY 1;
+----
+month_start	health
+2024-02-01 00:00:00	622
+2024-03-01 00:00:00	322

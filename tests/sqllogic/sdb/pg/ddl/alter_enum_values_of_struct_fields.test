@@ -1,0 +1,85 @@
+control substitution on
+
+statement ok
+CREATE TYPE lane AS ENUM ('mid', 'top', 'bot');
+
+statement ok
+CREATE TABLE heroes (id INT PRIMARY KEY, s STRUCT(l lane, n INT, sub STRUCT(l lane, t TEXT), ls lane[]));
+
+statement ok
+CREATE INDEX heroes_idx ON heroes USING inverted(id) INCLUDE (s);
+
+statement count 3000
+INSERT INTO heroes SELECT i, {
+	'l': (CASE i % 3 WHEN 0 THEN 'mid' WHEN 1 THEN 'top' ELSE 'bot' END)::lane,
+	'n': i,
+	'sub': {'l': (CASE i % 2 WHEN 0 THEN 'mid' ELSE 'top' END)::lane, 't': 't' || i},
+	'ls': ['mid'::lane, 'top'::lane]}
+FROM range(3000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) heroes;
+
+statement ok
+ALTER TYPE lane RENAME VALUE 'top' TO 'safe';
+
+statement ok
+ALTER TYPE lane ADD VALUE 'roam';
+
+statement ok
+INSERT INTO heroes VALUES (3000, {'l': 'roam', 'n': NULL, 'sub': {'l': 'safe', 't': 'x'}, 'ls': ['roam', NULL]});
+
+foreach stored twice once
+
+foreach relation heroes heroes_idx
+
+query
+SELECT s.l, s.sub.l AS sub, s.ls, s.l::TEXT AS l_text, s.sub.l::TEXT AS sub_l_text, s.ls::TEXT AS ls_text, s.sub::TEXT AS sub_text
+FROM ${relation} WHERE id IN (0, 1, 2999, 3000) ORDER BY id;
+----
+l	sub	ls	l_text	sub_l_text	ls_text	sub_text
+mid	mid	{mid,safe}	mid	mid	[mid, safe]	{'l': mid, 't': t0}
+safe	safe	{mid,safe}	safe	safe	[mid, safe]	{'l': safe, 't': t1}
+bot	safe	{mid,safe}	bot	safe	[mid, safe]	{'l': safe, 't': t2999}
+roam	safe	{roam,NULL}	roam	safe	[roam, NULL]	{'l': safe, 't': x}
+
+query
+SELECT s.l, count(*) AS n, min(s.sub.l) AS first, max(s.sub.l) AS last FROM ${relation} GROUP BY s.l ORDER BY s.l;
+----
+l	n	first	last
+mid	1000	mid	safe
+safe	1000	mid	safe
+bot	1000	mid	safe
+roam	1	safe	safe
+
+query
+SELECT count(*) FILTER (WHERE s.l = 'safe') AS l, count(*) FILTER (WHERE s.l::TEXT = 'safe') AS l_text, count(*) FILTER (WHERE s.sub::TEXT LIKE '%safe%') AS sub_text, count(*) FILTER (WHERE s.l::TEXT = 'top') AS renamed
+FROM ${relation};
+----
+l	l_text	sub_text	renamed
+1000	1000	1501	0
+
+query
+SELECT count(*) AS n FROM ${relation} WHERE s.l = 'safe' AND s.sub.l::TEXT = 'safe';
+----
+n
+500
+
+query
+SELECT count(*) AS n FROM ${relation} WHERE s.sub.l > 'mid' AND s.l >= 'bot';
+----
+n
+501
+
+endloop
+
+statement ok
+VACUUM (COMPACT_TABLE) heroes;
+
+endloop
+
+statement ok
+DROP TABLE heroes;
+
+statement ok
+DROP TYPE lane;

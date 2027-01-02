@@ -1,0 +1,21 @@
+statement ok
+SET SESSION TimeZone = 'Asia/Tokyo';
+
+query
+SELECT hero, landed::DATE AS match_day, landed::TIMESTAMP_NS::VARCHAR AS replay_clock
+FROM (VALUES
+    ('Weaver', TIMESTAMPTZ_NS '1899-12-31 14:59:59.999999999+00'),
+    ('Pudge', TIMESTAMPTZ_NS '1899-12-31 15:00:00+00'),
+    ('Chinchopa', TIMESTAMPTZ_NS '1900-01-01 14:59:59.999999999+00'),
+    ('Riki', TIMESTAMPTZ_NS '1900-01-01 15:00:00+00')
+) hooks(hero, landed)
+ORDER BY landed;
+----
+hero	match_day	replay_clock
+Weaver	1899-12-31	1899-12-31 23:59:59.999999999
+Pudge	1900-01-01	1900-01-01 00:00:00
+Chinchopa	1900-01-01	1900-01-01 23:59:59.999999999
+Riki	1900-01-02	1900-01-02 00:00:00
+
+statement ok
+RESET TimeZone;

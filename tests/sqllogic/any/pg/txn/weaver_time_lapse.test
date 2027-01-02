@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+SELECT pg_replication_origin_create('weaver_${__DATABASE__}');
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_replication_origin_advance('weaver_${__DATABASE__}', '0/FACE');
+
+query
+SELECT pg_replication_origin_progress('weaver_${__DATABASE__}', false) AS before_lapse;
+----
+before_lapse
+0/FACE
+
+statement ok
+SELECT pg_replication_origin_drop('weaver_${__DATABASE__}');
+
+statement ok
+COMMIT;
+
+query
+SELECT pg_replication_origin_oid('weaver_${__DATABASE__}') IS NULL AS gone;
+----
+gone
+t
+
+statement ok
+SELECT pg_replication_origin_create('weaver_${__DATABASE__}');
+
+query
+SELECT pg_replication_origin_progress('weaver_${__DATABASE__}', false) IS NULL AS fresh;
+----
+fresh
+t
+
+statement ok
+SELECT pg_replication_origin_drop('weaver_${__DATABASE__}');

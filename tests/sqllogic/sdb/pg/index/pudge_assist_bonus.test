@@ -1,0 +1,49 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY assist_words AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE assists (hero TEXT PRIMARY KEY, plays TEXT NOT NULL);
+
+statement count 5
+INSERT INTO assists VALUES
+    ('Axe', 'team push'),
+    ('Lina', 'team push stun'),
+    ('Pudge', 'team push hook hook'),
+    ('Riki', 'team smoke'),
+    ('Zeus', 'team smoke stun');
+
+statement ok
+CREATE INDEX assist_idx ON assists USING inverted (hero, plays assist_words);
+
+query
+SELECT hero, bm25(assist_idx.tableoid) AS bonus FROM assist_idx
+WHERE (plays @@ 'push')::score(NULL)
+  AND ((plays @@ 'team')::score(NULL) OR (plays @@ 'hook')::score('raw_tf()'))
+ORDER BY hero;
+----
+hero	bonus
+Axe	0
+Lina	0
+Pudge	2
+
+query
+SELECT hero, bm25(assist_idx.tableoid) AS bonus FROM assist_idx
+WHERE (plays @@ 'push')::score(NULL)
+  AND ((plays @@ 'team')::score('constant(3)') OR (plays @@ 'hook')::score('raw_tf()'))
+ORDER BY hero;
+----
+hero	bonus
+Axe	3
+Lina	3
+Pudge	5
+
+query
+SELECT hero, bm25(assist_idx.tableoid) AS bonus FROM assist_idx
+WHERE (plays @@ 'push')::score('constant(3)')
+  AND ((plays @@ 'team')::score(NULL) OR (plays @@ 'hook')::score(NULL))
+ORDER BY hero;
+----
+hero	bonus
+Axe	3
+Lina	3
+Pudge	3

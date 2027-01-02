@@ -1,0 +1,30 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        ('Meepo', 'mid', 1, 11), ('Meepo', 'mid', 2, 20),
+        ('Meepo', 'top', 1, 31), ('Meepo', 'top', 3, 7),
+        ('Pudge', 'mid', 1, 5), ('Pudge', 'mid', 4, NULL),
+        ('Pudge', 'top', 2, 7)
+    ) farm(hero, lane, tick, gold)
+) TO '${__TEST_DIR__}/farm' (FORMAT PARQUET, PARTITION_BY (hero, lane));
+
+query
+SELECT hero, lane, tick,
+       sum(gold) OVER (PARTITION BY hero) AS hero_gold,
+       sum(gold) OVER (PARTITION BY lane) AS lane_gold,
+       sum(gold) OVER (PARTITION BY hero, lane ORDER BY tick
+                       ROWS BETWEEN 0 PRECEDING AND tick FOLLOWING) AS next_gold,
+       count(*) OVER (PARTITION BY hero, lane) AS visits
+FROM read_parquet('${__TEST_DIR__}/farm/*/*/*.parquet', hive_partitioning = true)
+ORDER BY hero, lane, tick;
+----
+hero	lane	tick	hero_gold	lane_gold	next_gold	visits
+Meepo	mid	1	69	36	31	2
+Meepo	mid	2	69	36	20	2
+Meepo	top	1	69	45	38	2
+Meepo	top	3	69	45	7	2
+Pudge	mid	1	12	36	5	2
+Pudge	mid	4	12	36	NULL	2
+Pudge	top	2	12	45	7	1

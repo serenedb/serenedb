@@ -1,0 +1,29 @@
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'projection_pullup';
+
+query
+WITH RECURSIVE brood(wave, damage, trail) AS (
+    VALUES (0, 0, 'Broodmother')
+    UNION ALL
+    SELECT wave + 1, damage + bite, trail || ' > spiderling'
+    FROM brood CROSS JOIN (
+        VALUES (10, 1), (10, 2)
+        UNION ALL
+        VALUES (25, 1), (25, 1)
+        EXCEPT ALL
+        VALUES (10, 2), (25, 1)
+    ) AS survivors(bite, spawn_id)
+    WHERE wave < 2
+)
+SELECT wave, count(*) AS spiders, sum(damage) AS total, max(damage) AS worst_bite
+FROM brood GROUP BY wave ORDER BY wave;
+----
+wave	spiders	total	worst_bite
+0	1	0	0
+1	2	35	25
+2	4	140	50
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

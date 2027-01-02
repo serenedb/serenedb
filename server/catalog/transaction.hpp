@@ -126,6 +126,12 @@ class Transaction final {
   bool HasMade(Oid oid) const noexcept {
     return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
   }
+  template<typename Each>
+  void ForEachMade(Each&& each) const {
+    for (const auto& made : _made) {
+      each(made->header.oid);
+    }
+  }
   VersionPtr SecretsNow() const;
   const Object* Newest(Oid oid) const noexcept {
     return NewestVersionOf(oid).Find(oid).get();

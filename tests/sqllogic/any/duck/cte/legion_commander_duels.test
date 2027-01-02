@@ -1,0 +1,46 @@
+query
+WITH RECURSIVE duel(hero, arena, damage) USING KEY (hero, arena) AS (
+    SELECT hero COLLATE nocase, arena, damage
+    FROM (VALUES ('Pudge', 1, 0), ('Pudge', 2, 10), ('Riki', 1, 20)) AS draft(hero, arena, damage)
+    UNION ALL
+    SELECT d.hero, d.arena, score.damage + 10
+    FROM (SELECT upper(hero) AS hero, arena, damage FROM duel) AS d
+    JOIN recurring.duel AS score
+        ON score.arena = d.arena AND score.hero IS NOT DISTINCT FROM d.hero
+    WHERE d.damage < 20
+)
+SELECT lower(hero) AS winner, arena, damage FROM duel ORDER BY winner, arena;
+----
+winner	arena	damage
+pudge	1	20
+pudge	2	20
+riki	1	20
+
+query
+WITH RECURSIVE playoffs(hero, arena, damage) USING KEY (hero, arena) AS (
+    VALUES ('Axe', 1, 0), ('Pudge', 2, 1), ('Riki', 3, 2), ('Tiny', 4, 3)
+    UNION ALL (
+        SELECT d.hero, d.arena, score.damage + 10
+        FROM playoffs d JOIN recurring.playoffs score ON score.hero = d.hero
+        WHERE d.damage = 0
+        UNION ALL
+        SELECT d.hero, d.arena, score.damage + 20
+        FROM playoffs d JOIN recurring.playoffs score ON score.arena = d.arena
+        WHERE d.damage = 1
+        UNION ALL
+        SELECT d.hero, d.arena, score.damage + 30
+        FROM playoffs d JOIN recurring.playoffs score ON score.hero = d.hero
+        WHERE d.damage = 2
+        UNION ALL
+        SELECT d.hero, d.arena, score.damage + 40
+        FROM playoffs d JOIN recurring.playoffs score ON score.arena = d.arena
+        WHERE d.damage = 3
+    )
+)
+SELECT hero, arena, damage FROM playoffs ORDER BY arena;
+----
+hero	arena	damage
+Axe	1	10
+Pudge	2	21
+Riki	3	32
+Tiny	4	43

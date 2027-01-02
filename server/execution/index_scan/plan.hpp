@@ -21,10 +21,9 @@
 #pragma once
 
 #include <optional>
-#include <string_view>
-#include <vector>
 
 #include "iresearch/formats/column/output.hpp"
+#include "iresearch/index/column_extract.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -46,9 +45,7 @@ bool AnswersFilter(const irs::ScanColumn& output,
 
 float StaticScoreFloor(const duckdb::Expression& expr, bool& exact);
 
-void DecodeExtractPath(const duckdb::ColumnIndex& column_index,
-                       const duckdb::LogicalType& root_type,
-                       std::vector<std::string_view>& out);
+irs::ExtractPath ExtractPathOf(const duckdb::ColumnIndex& column_index);
 
 void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
                    const ScanBindData& bind_data,

@@ -1,7 +1,7 @@
-CreateIndexStmt <- UniqueIndex? 'INDEX' IndexConcurrently? IfNotExists? Identifier? 'ON' BaseTableName IndexType? IndexColumns WithList? TablespaceClause? WhereClause?
+CreateIndexStmt <- unique:UniqueIndex? 'INDEX' _:IndexConcurrently? on_conflict=IGNORE_ON_CONFLICT:IfNotExists? name:Identifier? 'ON' relation:BaseTableName method:IndexType? IndexColumns options:WithList? tablespace:TablespaceClause? predicate:WhereClause?
 
-IndexColumns <- IndexKeyColumns / IncludeClause
-IndexKeyColumns <- Parens(List(IndexElement)) IncludeClause?
+IndexColumns <- IndexKeyColumns / included:IncludeClause
+IndexKeyColumns <- keys:Parens(List(IndexElement)) included:IncludeClause?
 IncludeClause <- 'INCLUDE' Parens(List(IncludedColumn))
 IncludedColumn <- ColId IndexOpclass?
 

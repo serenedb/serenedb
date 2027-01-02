@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Pudge' AS hero, 322 AS gold)
+TO '${__TEST_DIR__}/replay.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW replays AS
+SELECT to_json(draft) AS replay FROM read_parquet('${__TEST_DIR__}/replay.parquet') AS draft;
+
+query
+SELECT replay FROM replays;
+----
+replay
+{"hero":"Pudge","gold":322}
+
+statement ok
+COPY (SELECT 123::BIGINT AS gold, 'Riki' AS hidden, 'Rubick' AS hero)
+TO '${__TEST_DIR__}/replay.parquet' (FORMAT parquet);
+
+query
+SELECT json_extract_string(replay, 'hero') AS hero, json_extract_string(replay, 'gold') AS gold
+FROM replays;
+----
+hero	gold
+Rubick	123
+
+onlyif serenedb
+query
+SELECT replay FROM replays;
+----
+replay
+{"hero":"Rubick","gold":123}
+
+query
+SELECT hidden FROM read_parquet('${__TEST_DIR__}/replay.parquet');
+----
+hidden
+Riki
+
+statement ok
+DROP VIEW replays;

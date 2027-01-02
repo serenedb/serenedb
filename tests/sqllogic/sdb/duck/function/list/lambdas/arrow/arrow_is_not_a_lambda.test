@@ -95,7 +95,7 @@ SELECT list_transform([1, 2, 3], '{"a": 1}'::JSON -> 'a');
 ----
 db error: ERROR: No function matches the given name and argument types 'list_transform(INTEGER[], JSON)'. You might need to add explicit type casts.
 	Candidate functions:
-	list_transform(list ANY[], "lambda" LAMBDA) -> ANY[]
+	list_transform(list ANY[], lambda LAMBDA) -> ANY[]
 
 
 statement error

@@ -1,0 +1,79 @@
+# A subquery, DISTINCT ON and any_value return a domain over NUMERIC as any other type
+
+statement ok
+CREATE DOMAIN don_amount AS NUMERIC(10,2);
+
+statement ok
+CREATE DOMAIN don_positive AS don_amount CHECK (VALUE > 0);
+
+statement ok
+CREATE TABLE don (k INT, a don_amount, p don_positive, i INT);
+
+statement ok
+INSERT INTO don SELECT i % 3, i, i * 1.25, i FROM generate_series(1, 9) g(i);
+
+query
+SELECT (SELECT a FROM don WHERE i = 8) AS a, (SELECT p FROM don WHERE i = 8) AS p, (SELECT a FROM don WHERE i = 99) AS missing,
+       pg_typeof((SELECT a FROM don WHERE i = 8)) AS type;
+----
+a	p	missing	type
+8.00	10.00	NULL	don_amount
+
+query
+SELECT count(*) AS above, count(*) FILTER (WHERE p = (SELECT p FROM don WHERE i = 3)) AS same FROM don WHERE a > (SELECT a FROM don WHERE i = 2);
+----
+above	same
+7	1
+
+query
+SELECT i, (SELECT y.a FROM don y WHERE y.i < x.i ORDER BY y.i DESC LIMIT 1) AS before, coalesce((SELECT y.p FROM don y WHERE y.i = x.i + 7), 0.00) AS later
+FROM don x WHERE i < 4 ORDER BY i;
+----
+i	before	later
+1	NULL	10.00
+2	1.00	11.25
+3	2.00	0.00
+
+query
+SELECT DISTINCT ON (k) k, a, p FROM don ORDER BY k, i DESC;
+----
+k	a	p
+0	9.00	11.25
+1	7.00	8.75
+2	8.00	10.00
+
+query
+SELECT k, any_value(a) AS a, pg_typeof(any_value(p)) AS type FROM don WHERE i < 4 GROUP BY k ORDER BY k;
+----
+k	a	type
+0	3.00	don_positive
+1	1.00	don_positive
+2	2.00	don_positive
+
+query
+SELECT mode() WITHIN GROUP (ORDER BY a DESC) AS largest, pg_typeof(mode() WITHIN GROUP (ORDER BY p)) AS type FROM don;
+----
+largest	type
+9.00	don_positive
+
+statement ok
+UPDATE don SET a = (SELECT d.a FROM don d WHERE d.i = 2), p = (SELECT max(d.p) FROM don d) WHERE i = 1;
+
+statement ok
+INSERT INTO don VALUES (0, (SELECT a FROM don WHERE i = 3), (SELECT p FROM don WHERE i = 3), 10);
+
+query
+SELECT * FROM don WHERE i IN (1, 10) ORDER BY i;
+----
+k	a	p	i
+1	2.00	11.25	1
+0	3.00	3.75	10
+
+statement ok
+DROP TABLE don;
+
+statement ok
+DROP DOMAIN don_positive;
+
+statement ok
+DROP DOMAIN don_amount;

@@ -1,0 +1,91 @@
+# bit_count of bytea, AT LOCAL, and to_timestamp of an infinite number of seconds
+
+query
+SELECT bit_count('\xdeadbeef'::bytea) AS a, bit_count(''::bytea) AS b, bit_count('\xff00ff'::bytea) AS c, bit_count(NULL::bytea) AS d, bit_count(sha256('a'::bytea)) AS e, bit_count(B'1011') AS f;
+----
+a	b	c	d	e	f
+24	0	16	NULL	134	3
+
+
+query
+SELECT sum(bit_count(b)) AS bits, max(bit_count(b)) AS most FROM (SELECT sha256(CAST(i AS text)::bytea) AS b FROM generate_series(1, 5000) AS t(i)) AS s;
+----
+bits	most
+639889	162
+
+
+query
+SELECT to_timestamp('Infinity'::float8) AS later, to_timestamp('-Infinity'::float8) AS earlier, isfinite(to_timestamp(0)) AS finite;
+----
+later	earlier	finite
+infinity	-infinity	t
+
+
+statement error
+SELECT to_timestamp('NaN'::float8);
+
+
+statement ok
+SET timezone = 'America/New_York';
+
+
+query
+SELECT TIMESTAMP '2024-07-01 12:00:00' AT LOCAL AS moment, TIMESTAMPTZ '2024-07-01 12:00:00+00' AT LOCAL AS clock, TIMESTAMPTZ '2024-07-01 12:00:00+00' AT TIME ZONE 'UTC' AT LOCAL AS twice, (TIMESTAMP '2024-07-01 12:00:00' AT LOCAL) = TIMESTAMP '2024-07-01 12:00:00' AT TIME ZONE 'America/New_York' AS same;
+----
+moment	clock	twice	same
+2024-07-01 12:00:00-04	2024-07-01 08:00:00	2024-07-01 12:00:00-04	t
+
+
+statement ok
+CREATE TABLE bl_events (id INT, at TIMESTAMPTZ);
+
+
+statement ok
+INSERT INTO bl_events VALUES (1, '2024-07-01 12:00:00+00'), (2, '2024-01-01 12:00:00+00'), (3, NULL);
+
+
+statement ok
+CREATE VIEW bl_local AS SELECT id, at AT LOCAL AS local FROM bl_events;
+
+
+query
+SELECT * FROM bl_local ORDER BY id;
+----
+id	local
+1	2024-07-01 08:00:00
+2	2024-01-01 07:00:00
+3	NULL
+
+
+# A view follows the session's time zone
+statement ok
+SET timezone = 'Asia/Kolkata';
+
+
+query
+SELECT * FROM bl_local ORDER BY id;
+----
+id	local
+1	2024-07-01 17:30:00
+2	2024-01-01 17:30:00
+3	NULL
+
+
+# The word stays free as a name
+query
+SELECT id AS local, id at FROM bl_events ORDER BY local LIMIT 1;
+----
+local	at
+1	1
+
+
+statement ok
+RESET timezone;
+
+
+statement ok
+DROP VIEW bl_local;
+
+
+statement ok
+DROP TABLE bl_events;

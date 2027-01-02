@@ -1,0 +1,70 @@
+control substitution on
+
+foreach threshold 0 100
+
+statement ok
+SET asof_loop_join_threshold = ${threshold};
+
+query
+SELECT l.t, r.x
+FROM (VALUES (1), (10)) l(t)
+ASOF LEFT JOIN (VALUES (2), (4)) r(x)
+  ON l.t >= 20 / COALESCE(r.x, 0)
+ORDER BY l.t;
+----
+t	x
+1	NULL
+10	2
+
+query
+SELECT l.t, r.x
+FROM (VALUES (1), (10)) l(t)
+ASOF LEFT JOIN (VALUES (2), (4)) r(x)
+  ON l.t < 20 / COALESCE(r.x, 0)
+ORDER BY l.t;
+----
+t	x
+1	4
+10	NULL
+
+endloop
+
+query
+EXPLAIN (FORMAT compact)
+SELECT l.t, r.x
+FROM (VALUES (1), (10)) l(t)
+ASOF LEFT JOIN (VALUES (2), (4)) r(x)
+  ON l.t >= 20 / COALESCE(r.x, 0);
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: #1, #2
+  HASH_GROUP_BY (est=2) Groups: #3; Aggregates: first(#2), arg_max_null(#0, #1)
+    NESTED_LOOP_JOIN (est=2) Join Type: RIGHT; Conditions: #1 <= t
+      PROJECTION (est=2) Projections: #0, (20 // COALESCE(x, 0))
+        COLUMN_DATA_SCAN (est=2)
+      STREAMING_WINDOW (est=2) Projections: row_number
+        COLUMN_DATA_SCAN (est=2)
+
+query
+SELECT l.t, r.x
+FROM (VALUES (1, 4), (10, 2), (11, 2)) l(t, skip)
+ASOF LEFT JOIN (VALUES (2), (4)) r(x)
+  ON l.t >= 20 / COALESCE(r.x, 0) AND l.skip <> r.x AND l.t + r.x <> 15
+ORDER BY l.t;
+----
+t	x
+1	NULL
+10	4
+11	NULL
+
+query
+SELECT l.t, r.payload
+FROM (VALUES (5), (10), (11), (11)) l(t)
+ASOF JOIN (VALUES (2, 'two'), (4, 'four')) r(x, payload)
+  ON l.t > 20 / r.x
+ORDER BY l.t;
+----
+t	payload
+10	four
+11	two
+11	two

@@ -273,6 +273,7 @@ class PhysicalPlanGenerator {
   optional_ptr<PhysicalOperator> PlanAsOfLoopJoin(LogicalComparisonJoin& op,
                                                   PhysicalOperator& probe,
                                                   PhysicalOperator& build,
+                                                  idx_t asof_idx,
                                                   idx_t join_cardinality);
   optional_ptr<PhysicalOperator> PlanAsOfInequalityJoin(
     LogicalComparisonJoin& op, PhysicalOperator& probe, PhysicalOperator& build,

@@ -86,4 +86,4 @@ INSERT INTO nested_columns VALUES ({'a': 1, 'b': 0}), ({'a': 3, 'b': 2});
 query
 EXPLAIN SELECT s.a FROM nested_columns WHERE s.a = 3 AND s.b = 2 AND rowid >= 1;
 ----
-physical_plan	<REGEX>:.*FILTER.*rowid >= 1.*IRESEARCH_SCAN.*Column Filter:.*struct_extract\(s, 'a'\) = 3.*struct_extract\(s, 'b'\) = 2.*
+physical_plan	<REGEX>:.*FILTER.*rowid >= 1.*IRESEARCH_SCAN.*Column Filter:.*s[.]a = 3.*s[.]b = 2.*

@@ -20,7 +20,6 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
-#include "iresearch/utils/system/thread.hpp"
 #include "server/formats/arrow/table_schema.hpp"
 #include "server/formats/arrow/wrapper.hpp"
 #include "server/formats/pushed_filters.hpp"

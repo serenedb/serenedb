@@ -25,11 +25,10 @@ NULL	NULL
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened's table scan reads the whole column, and pushes a field path only into an inverted index's scan: https://github.com/serenedb/serenedb/issues/3716
 query
 EXPLAIN SELECT s."a'b",s.y.z FROM column_paths;
 ----
-physical_plan	<REGEX>:.*struct_extract[(]struct_extract[(]s, 'y'[)], 'z'[)].*IRESEARCH_SCAN[^╰]*Projections: s .*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections:[^╰]*s[.]y[.]z.*
 
 query rowsort
 SELECT v.x.y::INTEGER FROM column_paths;
@@ -38,7 +37,7 @@ SELECT v.x.y::INTEGER FROM column_paths;
 4
 NULL
 
-# serened's table scan reads the whole column, and pushes a field path only into an inverted index's scan: https://github.com/serenedb/serenedb/issues/3716
+# serened's table scan reads a VARIANT as a whole, and pushes its field paths only into an inverted index's scan: https://github.com/serenedb/serenedb/issues/3716
 query
 EXPLAIN SELECT v.x.y::INTEGER FROM column_paths;
 ----
@@ -50,11 +49,10 @@ SELECT s.y.z,s.y.z::VARCHAR FROM column_paths WHERE s."a'b" IS NULL;
 NULL	NULL
 NULL	NULL
 
-# serened's table scan reads the whole column, and pushes a field path only into an inverted index's scan: https://github.com/serenedb/serenedb/issues/3716
 query
 EXPLAIN SELECT s.y.z,s.y.z::VARCHAR FROM column_paths WHERE s."a'b" IS NULL;
 ----
-physical_plan	<REGEX>:.*struct_extract[(]struct_extract[(]s, 'y'[)], 'z'[)].*IRESEARCH_SCAN[^╰]*Projections: s .*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections:[^╰]*s[.]y[.]z.*
 
 statement ok
 COPY column_paths TO '${__TEST_DIR__}/sql_export_migration_paths.parquet' (FORMAT parquet);

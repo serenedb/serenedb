@@ -50,6 +50,12 @@ class GuardedMemory {
 
   ~GuardedMemory() { munmap(_base, _size); }
 
+  void ForbidWrites() {
+    SDB_VERIFY(
+      mprotect(_begin, static_cast<size_t>(_end - _begin), PROT_READ) == 0,
+      "mprotect");
+  }
+
   template<typename T = irs::byte_type>
   T* First() {
     return reinterpret_cast<T*>(_begin);

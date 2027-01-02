@@ -107,6 +107,7 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f,
         query);
     }
   }
+  const auto layout = h.Layout();
   return Resolve(h.doc, [&]<typename Input> {
     using Leaf = PostingPos<Input, Offs>;
     const auto build = [&]<bool HasBoost> {
@@ -118,8 +119,12 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f,
             HasBoost ? std::span{state.boosts.data(), state.boosts.size()}
                      : std::span<const score_t>{};
           return f.template operator()<PhraseSlots<Matcher, Leaf, 0, Slot>>(
-            metas, positions, offsets, boosts, intervals, h.doc, h.Layout(),
-            h.bounds, *h.pos, h.pay, std::forward<decltype(args)>(args)...);
+            metas, offsets, boosts, intervals,
+            [&](size_t i) {
+              return std::forward_as_tuple(metas[i], positions[i], h.doc,
+                                           layout, h.bounds, *h.pos, h.pay);
+            },
+            std::forward<decltype(args)>(args)...);
         });
     };
     if constexpr (Boosts) {

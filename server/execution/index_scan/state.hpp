@@ -552,7 +552,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
     std::optional<irs::ScanFilter> split;
-    std::vector<std::string_view> extract_path;
+    irs::ExtractPath extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;

@@ -40,6 +40,28 @@ Fields can be extracted from nested `VARIANT` values using dot notation or the `
 
 <SqlLogicTest id="reference/sql/types/variant/example_004" />
 
+## Casting
+
+A `VARIANT` casts to every type but a [`UNION`](./union.md). Each row converts by the type of its own value, so a column of numbers and strings can be read as one type. A row that doesn't convert ends the statement with an error, and with `TRY_CAST` only this row is `NULL`:
+
+<SqlLogicTest id="reference/sql/types/variant/cast_rows" />
+
+Objects and arrays convert to nested types:
+
+| Value | Type | Result |
+|---|---|---|
+| Object | `STRUCT` | Each field takes the value with its name, or, when there is none, the one whose name differs only in case. A field that the object lacks is `NULL`. An object with none of the fields doesn't convert |
+| Object | `MAP` | One entry for every key, in the order of the keys |
+| Array | A list, or a fixed-size array of the same length | Each element converts by its own type |
+| Array | `TUPLE` | The first elements, one for each field |
+| Array of objects with a `key` and a `value` | `MAP` | One entry for every object |
+
+<SqlLogicTest id="reference/sql/types/variant/cast_objects" />
+
+Every value casts to `JSON` and to `TEXT`. A string stays a string in `JSON`, also when it holds a JSON document. A cast to a nested type reads the string as [text of this type](../expressions/casting.md#lists-arrays-and-maps):
+
+<SqlLogicTest id="reference/sql/types/variant/cast_strings" />
+
 ## Comparing and Sorting
 
 Numbers compare by value, whatever their types are. An `INTEGER`, a `DECIMAL` and a `DOUBLE` that hold the same number are equal in conditions, in joins and in `GROUP BY`, also inside arrays and objects. `ORDER BY` sorts them together:

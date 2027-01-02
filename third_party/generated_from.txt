@@ -1,7 +1,7 @@
 scripts/generate_pg_catalog.py
   upstream 724edf9bde9d356724ad384a2e196edc3c9f80f7
-  scripts  fa45c5fc41d94709
-  files    0988d6793c375267
+  scripts  f1619837173b7061
+  files    ad2dae03b9fae050
 
 scripts/generate_tpch_text_checkpoints.py
   upstream 5fbd681b59717598

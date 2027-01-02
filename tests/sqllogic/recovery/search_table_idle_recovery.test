@@ -4,7 +4,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 CREATE TABLE gc_active (a INTEGER, b TEXT);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 # Idle table: written + published once, then never touched again.
 statement ok
@@ -36,7 +36,7 @@ statement ok
 VACUUM (FLUSH_TABLE) gc_active;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO gc_active VALUES (3, 'three'), (4, 'four');

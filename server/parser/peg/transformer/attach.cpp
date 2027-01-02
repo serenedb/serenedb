@@ -115,12 +115,6 @@ QualifiedName PEGTransformerFactory::TransformUseSchema(
   return QualifiedName::FromParts(std::move(parts));
 }
 
-QualifiedName PEGTransformerFactory::TransformUsePlace(
-  PEGTransformer& transformer, std::string name) {
-  RequireName(name);
-  return QualifiedName{Identifier{std::move(name)}};
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
   PEGTransformer& transformer, const std::optional<QualifiedName>& database,
   std::string directory,

@@ -79,37 +79,29 @@ std::optional<FoundScan> FindScan(duckdb::ClientContext& context,
 std::optional<uint32_t> ColumnOf(const duckdb::Expression& expression,
                                  duckdb::LogicalOperator& child,
                                  const duckdb::LogicalGet& get) {
-  std::reference_wrapper<const duckdb::Expression> key = expression;
-  std::reference_wrapper<duckdb::LogicalOperator> current = child;
-  for (;;) {
-    if (key.get().GetExpressionClass() !=
-        duckdb::ExpressionClass::BOUND_COLUMN_REF) {
-      return std::nullopt;
-    }
-    const auto& column =
-      irs::utils::downCast<duckdb::BoundColumnRefExpression>(key.get());
-    if (column.Depth() > 0) {
-      return std::nullopt;
-    }
-    const auto& binding = column.Binding();
-    if (current.get().type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
-      auto& projection =
-        irs::utils::downCast<duckdb::LogicalProjection>(current.get());
-      if (binding.table_index != projection.table_index) {
-        return std::nullopt;
-      }
-      key = *projection.expressions[binding.column_index];
-      current = *projection.children.front();
-      continue;
-    }
-    if (binding.table_index != get.table_index) {
-      return std::nullopt;
-    }
-    const auto& index = get.GetColumnIndex(binding);
-    return index.IsVirtualColumn() || index.HasChildren()
-             ? std::nullopt
-             : std::optional{static_cast<uint32_t>(index.GetPrimaryIndex())};
+  if (expression.GetExpressionClass() !=
+      duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+    return std::nullopt;
   }
+  auto binding =
+    irs::utils::downCast<duckdb::BoundColumnRefExpression>(expression)
+      .Binding();
+  std::reference_wrapper<duckdb::LogicalOperator> current = child;
+  while (current.get().type ==
+         duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
+    if (!irs::utils::downCast<duckdb::LogicalProjection>(current.get())
+           .RebindToInput(binding)) {
+      return std::nullopt;
+    }
+    current = *current.get().children.front();
+  }
+  if (binding.table_index != get.table_index) {
+    return std::nullopt;
+  }
+  const auto& index = get.GetColumnIndex(binding);
+  return index.IsVirtualColumn() || index.HasChildren()
+           ? std::nullopt
+           : std::optional{static_cast<uint32_t>(index.GetPrimaryIndex())};
 }
 
 std::optional<std::vector<catalog::RemoteOrder>> OrderOf(
@@ -125,8 +117,8 @@ std::optional<std::vector<catalog::RemoteOrder>> OrderOf(
     }
     const auto& key = result.emplace_back(catalog::RemoteOrder{
       .column = *column,
-      .descending = order.type == duckdb::OrderType::DESCENDING,
-      .nulls_first = order.null_order == duckdb::OrderByNullType::NULLS_FIRST,
+      .direction = order.type,
+      .nulls = order.null_order,
     });
     if (!AppendOrder(scan.dialect, text, *scan.data.object, key)) {
       return std::nullopt;

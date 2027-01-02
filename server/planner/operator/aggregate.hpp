@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/execution/collection/tuple_data_layout_enums.hpp"
 #include "server/parser/group_by_node.hpp"
 #include "server/planner/column_binding.hpp"
@@ -39,9 +41,6 @@ class LogicalAggregate : public LogicalOperator {
       group_index(group_index),
       aggregate_index(aggregate_index) {}
 
-  //! Whether the inputs to all expression are non-NULL
-  TupleDataValidityType distinct_validity{
-    TupleDataValidityType::CAN_HAVE_NULL_VALUES};
   //! The table index for the groups of the LogicalAggregate
   TableIndex group_index;
   //! The table index for the aggregates of the LogicalAggregate
@@ -57,6 +56,7 @@ class LogicalAggregate : public LogicalOperator {
   //! Group statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
   GroupLimit group_limit;
+  std::vector<bool> unread_groups;
   bool removes_duplicates = false;
 
  public:
@@ -82,6 +82,8 @@ class LogicalAggregate : public LogicalOperator {
   }
   bool IgnoresDuplicates() const;
   bool KeepsAnyRow() const;
+  optional_ptr<const Expression> BoundedInput(ColumnBinding output,
+                                              ExpressionType comparison) const;
 
  protected:
   void ResolveTypes() override;

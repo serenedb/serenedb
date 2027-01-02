@@ -157,31 +157,16 @@ template struct ElementStats<ArrayType>;
 void ListStats::Verify(const BaseStatistics& stats, const Vector& vector,
                        const SelectionVector& sel, idx_t count) {
   auto& child_stats = ListStats::GetChildStats(stats);
-  const auto& child_entry = ListVector::GetChild(vector);
-  auto entries = vector.Values<list_entry_t>();
+  const Vector selected(vector, sel, count);
+  UnifiedVectorFormat lists;
+  selected.ToUnifiedFormat(lists);
 
-  idx_t total_list_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = sel.get_index(i);
-    auto entry = entries[idx];
-    if (entry.IsValid()) {
-      total_list_count += entry.GetValue().length;
-    }
-  }
-  SelectionVector list_sel(total_list_count);
-  idx_t list_count = 0;
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = sel.get_index(i);
-    auto entry = entries[idx];
-    if (entry.IsValid()) {
-      auto list = entry.GetValue();
-      for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-        list_sel.set_index(list_count++, list.offset + list_idx);
-      }
-    }
-  }
-
-  child_stats.Verify(child_entry, list_sel, list_count);
+  const auto elements =
+    ListVector::ElementsOf(ListVector::GetChild(vector),
+                           UnifiedVectorFormat::GetData<list_entry_t>(lists),
+                           VectorRows(lists), 0, count);
+  child_stats.Verify(elements, *FlatVector::IncrementalSelectionVector(),
+                     elements.size());
 }
 
 }  // namespace duckdb

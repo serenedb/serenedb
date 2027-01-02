@@ -226,6 +226,7 @@ struct Header {
 };
 
 static_assert(sizeof(Header) == kHeaderSize);
+static_assert(kHeaderSize <= kMostHeaderBytes);
 static_assert(offsetof(Header, version) == 0);
 static_assert(offsetof(Header, codes) == 1);
 static_assert(offsetof(Header, reserved2) == 2);

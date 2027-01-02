@@ -9,8 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/str_cat.h>
+#include <absl/strings/match.h>
 
+#include <optional>
+#include <string_view>
+
+#include "iresearch/utils/string/url.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/writer.hpp"
@@ -22,29 +26,43 @@ namespace {
 
 void HivePartitionComponentFunction(DataChunk& args, ExpressionState& state,
                                     Vector& result) {
+  using irs::url::kUnreserved;
+  constexpr std::string_view kNullName =
+    HivePartitioning::DEFAULT_PARTITION_NAME;
   const auto count = args.size();
-  Vector value_text(LogicalType::VARCHAR, count);
-  VectorOperations::DefaultCast(args.data[1], value_text, count);
-  auto names = args.data[0].Values<string_t>();
-  auto values = value_text.Values<string_t>();
+  auto& input = args.data[1];
+  std::optional<Vector> cast;
+  if (input.GetType() != LogicalType::VARCHAR) {
+    cast.emplace(LogicalType::VARCHAR, count);
+    VectorOperations::DefaultCast(input, *cast, count);
+  }
+  const auto names = args.data[0].Values<string_t>();
+  const auto values = (cast ? *cast : input).Values<string_t>();
   auto writer = FlatVector::Writer<string_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
-    auto name = names[row];
+    const auto name = names[row];
     if (!name.IsValid()) {
       writer.WriteNull();
       continue;
     }
-    auto value = values[row];
-    // the name and the value are escaped the same way url_encode does
-    const auto escaped_name =
-      HivePartitioning::Escape(name.GetValue().AsView());
-    const auto component =
-      value.IsValid()
-        ? absl::StrCat(escaped_name, "=",
-                       HivePartitioning::EscapeValue(value.GetValue().AsView()))
-        : absl::StrCat(escaped_name, "=",
-                       HivePartitioning::DEFAULT_PARTITION_NAME);
-    writer.WriteValue(string_t::Safe(component));
+    const auto key = name.GetValue().AsView();
+    const auto value = values[row];
+    auto text = value.IsValid() ? value.GetValue().AsView() : kNullName;
+    const bool reserved =
+      value.IsValid() && (HivePartitioning::IsNull(text) ||
+                          absl::EqualsIgnoreCase(text, kNullName));
+    auto& component = writer.WriteEmptyString(
+      irs::url::EncodedSize(key, kUnreserved) + 1 +
+      irs::url::EncodedSize(text, kUnreserved) + (reserved ? 2 : 0));
+    auto* out =
+      irs::url::Encode(key, kUnreserved, component.GetDataWriteable());
+    *out++ = '=';
+    if (reserved) {
+      out = irs::url::Encode(text.substr(0, 1), {}, out);
+      text.remove_prefix(1);
+    }
+    irs::url::Encode(text, kUnreserved, out);
+    component.Finalize();
   }
 }
 

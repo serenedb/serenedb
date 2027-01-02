@@ -94,15 +94,8 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding,
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
       auto& projection = downCast<LogicalProjection>(op);
-      if (projection.table_index != binding.table_index) {
-        return {};
-      }
-      const auto& expression = projection.GetExpression(binding);
-      return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
-               ? FindBaseColumn(
-                   *projection.children[0],
-                   downCast<BoundColumnRefExpression>(expression).Binding(),
-                   ctes)
+      return projection.RebindToInput(binding)
+               ? FindBaseColumn(*projection.children[0], binding, ctes)
                : BaseColumn{};
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {

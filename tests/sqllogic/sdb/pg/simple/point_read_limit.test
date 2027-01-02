@@ -31,6 +31,35 @@ count
 statement ok
 DEALLOCATE prl_by_parent
 
+query
+EXPLAIN (FORMAT compact) SELECT id, pid FROM prl_child WHERE id = 2
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: prl_child; Projections: id, pid
+  Index Filter:
+    Term {Field: id(numeric); Value: 2}
+
+statement ok
+PREPARE prl_by_id(INT) AS SELECT id, pid, pid IS NULL AS missing FROM prl_child WHERE id = $1
+
+query
+EXECUTE prl_by_id(2)
+----
+id	pid	missing
+2	1	f
+
+statement ok
+INSERT INTO prl_child VALUES (11, NULL)
+
+query
+EXECUTE prl_by_id(11)
+----
+id	pid	missing
+11	NULL	t
+
+statement ok
+DEALLOCATE prl_by_id
+
 statement ok
 CREATE TABLE prl_deferred (id INT, k INT UNIQUE DEFERRED)
 
@@ -48,3 +77,111 @@ count
 
 statement ok
 ROLLBACK
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY prl_words AS split_text() WITH (frequency, position, offset)
+
+statement ok
+CREATE TABLE prl_docs (id INT PRIMARY KEY, body TEXT, emb FLOAT[2], note INT)
+
+statement ok
+CREATE INDEX prl_docs_idx ON prl_docs
+USING inverted (id, body prl_words, emb hnsw (metric = 'l2', quant = 'none'))
+
+statement ok
+INSERT INTO prl_docs VALUES
+    (1, 'red fox', [1, 0], 10),
+    (2, 'a fox and a fox', [2, 0], 20),
+    (3, 'no match', [3, 0], 30)
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id, ts_offsets(body) AS places, note IS NULL AS missing
+FROM (SELECT * FROM prl_docs WHERE id = 2) s WHERE body @@ 'fox'
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: id, places, false
+  IRESEARCH_SCAN (est=1) Table: prl_docs; Offsets: body; Projections: id, note, sdb_inverted_index_offsets$body
+    Index Filter:
+      And
+        Terms {Field: id(numeric); Values: 2}
+        Terms {Field: body(string); Values: 'fox'}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id, emb <-> [2.5, 0]::FLOAT[2] AS distance, note IS NULL AS missing
+FROM prl_docs WHERE id = 2
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: id, distance, false
+  IRESEARCH_SCAN (est=1) Table: prl_docs; Index or Column Filter: (id = 2); Score: l2_distance(emb, FLOAT[2]); Exact: brute force over the stored vectors; Projections: id, note, sdb_inverted_index_score
+    Index Filter:
+      Term {Field: id(numeric); Value: 2}
+
+statement ok
+PREPARE prl_places(INT) AS
+SELECT id, ts_offsets(body) AS places, note IS NULL AS missing
+FROM (SELECT * FROM prl_docs WHERE id = $1) s WHERE body @@ 'fox'
+
+statement ok
+PREPARE prl_distance(INT) AS
+SELECT id, emb <-> [2.5, 0]::FLOAT[2] AS distance, note IS NULL AS missing
+FROM prl_docs WHERE id = $1
+
+query
+EXECUTE prl_places(2)
+----
+id	places	missing
+2	{2,5,12,15}	f
+
+query
+EXECUTE prl_distance(2)
+----
+id	distance	missing
+2	0.5	f
+
+statement ok
+INSERT INTO prl_docs VALUES (4, 'the fox', [4, 0], NULL)
+
+query
+EXECUTE prl_places(4)
+----
+id	places	missing
+4	{4,7}	t
+
+query
+EXECUTE prl_distance(4)
+----
+id	distance	missing
+4	1.5	t
+
+statement ok
+DEALLOCATE prl_places
+
+statement ok
+DEALLOCATE prl_distance
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id, bm25(prl_docs.tableoid) AS score FROM prl_docs
+WHERE id = 2 AND body @@ 'fox' ORDER BY score DESC LIMIT 1
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: prl_docs; Score: bm25(k1=1.2, b=0.75); Top: 1; Projections: id, sdb_inverted_index_score
+  Index Filter:
+    And
+      Terms {Field: id(numeric); Values: 2}
+      Terms {Field: body(string); Values: 'fox'}
+
+query
+SELECT id, note FROM prl_docs
+WHERE id = 2 AND body @@ 'fox' ORDER BY bm25(prl_docs.tableoid) DESC LIMIT 1
+----
+id	note
+2	20
+
+query
+SELECT list_sort(ts_dict_agg(body)) AS terms FROM prl_docs WHERE id = 4
+----
+terms
+{fox,the}

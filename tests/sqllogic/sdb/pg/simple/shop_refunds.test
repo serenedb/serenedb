@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+CREATE MACRO receipts(last_item) AS
+    unhex('0000000100000000000008c900000002000000010000002d000000020000001900000015')
+    || encode('Pudge bought no boots') || unhex('000000170000000400000142') || unhex(last_item);
+
+statement count 1
+COPY (SELECT receipts('0000001800000002000000190000000452696b6900000017ffffffff'))
+TO '${__TEST_DIR__}/shop.bin' (FORMAT binary);
+
+query
+SELECT cardinality(refunds) AS purchases, refunds['Pudge bought no boots'] AS gold,
+       map_contains(refunds, 'Riki') AS visible, refunds['Riki'] AS refund
+FROM read_binary('${__TEST_DIR__}/shop.bin', columns := {refunds: 'MAP(TEXT, INTEGER)'});
+----
+purchases	gold	visible	refund
+2	322	t	NULL
+
+foreach tail '' 'ffffffff' '00000004' '0000000400000002' '0000000c000000020000001900000004'
+
+statement count 1
+COPY (SELECT receipts(${tail})) TO '${__TEST_DIR__}/scam.bin' (FORMAT binary);
+
+statement error
+SELECT * FROM read_binary('${__TEST_DIR__}/scam.bin', columns := {refunds: 'MAP(TEXT, INTEGER)'});
+----
+db error: ERROR: incorrect binary data format
+
+
+endloop
+
+statement ok
+DROP MACRO receipts;

@@ -21,7 +21,9 @@
 #include "server/remote/files/store.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -155,16 +157,18 @@ bool Store::CreateMarker(Call& call, std::string_view id_header) {
 
 void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
-  const auto display = Display(call.key);
+  const auto address = http::RedactUrl(failure.Received() || failure.url.empty()
+                                         ? Display(call.key)
+                                         : failure.url);
   if (!failure.Received()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
-                    ERR_MSG(failure.error, " for HTTP ", method, " to '",
-                            failure.url.empty() ? display : failure.url, "'"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+      ERR_MSG(failure.error, " for HTTP ", method, " to '", address, "'"));
   }
-  THROW_SQL_ERROR(ERR_REMOTE(),
+  THROW_SQL_ERROR(ERR_REMOTE(), ERR_HTTP_STATUS(failure.status),
                   ERR_CODE(sdb::network::http::ErrcodeOf(failure.status)),
                   ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '",
-                          display, "' (HTTP ", failure.status, " ",
+                          address, "' (HTTP ", failure.status, " ",
                           sdb::network::http::ReasonPhrase(failure.status), ")",
                           Explain(call, failure)));
 }
@@ -275,6 +279,12 @@ void ReadMeta(const http::Head& head, ObjectMeta& meta) {
     meta.ranges =
       absl::EqualsIgnoreCase(absl::StripAsciiWhitespace(*ranges), "bytes");
   }
+}
+
+std::string Base64BigEndian(uint32_t value) {
+  char bytes[sizeof(value)];
+  absl::big_endian::Store32(bytes, value);
+  return absl::Base64Escape({bytes, sizeof(bytes)});
 }
 
 }  // namespace irs::httpfs

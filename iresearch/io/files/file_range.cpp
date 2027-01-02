@@ -20,16 +20,17 @@
 
 #include "iresearch/io/files/file_range.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
+#include <span>
+
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace duckdb {
 
 void JoinRanges(std::vector<FileRange>& ranges, idx_t gap) {
-  absl::c_sort(ranges, [](const FileRange& a, const FileRange& b) {
-    return a.offset < b.offset;
-  });
+  irs::ordering::UnstableSort(
+    std::span{ranges},
+    [](const FileRange& a, const FileRange& b) { return a.offset < b.offset; });
   size_t joined = 0;
   for (const auto& range : ranges) {
     if (joined != 0) {

@@ -1,5 +1,5 @@
 statement ok
-SET sdb_faults = 'cancel_registry_reuse_pid';
+SET GLOBAL sdb_faults = 'cancel_registry_reuse_pid';
 
 
 connection crup_a
@@ -35,4 +35,4 @@ t
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

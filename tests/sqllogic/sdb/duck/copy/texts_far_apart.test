@@ -1,0 +1,55 @@
+control substitution on
+
+# description: COPY and the JSON functions read long texts that lie far apart in memory: a join picks them out of a table of 10 MB in any order, and some are NULL or short.
+
+statement ok
+CREATE TABLE texts AS
+SELECT
+  i,
+  CASE
+    WHEN i % 97 = 0 THEN NULL
+    WHEN i % 89 = 0 THEN 'short'
+    ELSE 'text "' || i || '", with a comma' || repeat(chr(97 + (i % 26)::INTEGER), 400 + (i % 200)::INTEGER)
+  END AS t
+FROM range(20000) r(i);
+
+statement ok
+CREATE TABLE picks AS SELECT i, (i * 7919 + 13) % 20000 AS k FROM range(20000) r(i);
+
+statement ok
+CREATE VIEW far_apart AS SELECT p.i, x.t FROM picks p JOIN texts x ON p.k = x.i;
+
+foreach format csv text json
+
+statement ok
+CREATE TABLE back (i BIGINT, t VARCHAR);
+
+statement ok
+COPY (SELECT * FROM far_apart) TO '${__TEST_DIR__}/far_apart.${format}' (FORMAT ${format});
+
+statement ok
+COPY back FROM '${__TEST_DIR__}/far_apart.${format}' (FORMAT ${format});
+
+query
+SELECT
+  (SELECT count(*) FROM back) AS rows,
+  (SELECT count(t) FROM back) AS texts,
+  (SELECT count(*) FROM back b JOIN far_apart f ON b.i = f.i WHERE b.t IS DISTINCT FROM f.t) AS wrong;
+----
+rows	texts	wrong
+20000	19793	0
+
+statement ok
+DROP TABLE back;
+
+endloop
+
+query
+SELECT
+  count(*) AS rows,
+  count(*) FILTER (WHERE to_json(t) #>> '{}' IS DISTINCT FROM t) AS wrong_to_json,
+  count(*) FILTER (WHERE json_object('t', t) ->> 't' IS DISTINCT FROM t) AS wrong_json_object
+FROM far_apart;
+----
+rows	wrong_to_json	wrong_json_object
+20000	0	0

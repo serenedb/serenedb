@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT 'dire' AS team, 1 AS wave, i::SMALLINT AS tick, 'Pudge' AS hero, [i, i + 1] AS damage
+    FROM range(4096) t(i)
+) TO '${__TEST_DIR__}/old' (FORMAT PARQUET, PARTITION_BY (team, wave), ROW_GROUP_SIZE 2048);
+
+statement ok
+COPY (
+    SELECT 'radiant' AS team, 2 AS wave, 'Chinchopa' AS hero, i AS tick, 25 AS bounty
+    FROM range(40000, 40003) t(i)
+) TO '${__TEST_DIR__}/new' (FORMAT PARQUET, PARTITION_BY (team, wave));
+
+statement ok
+CREATE VIEW waves AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/*/*/*/*.parquet',
+    hive_partitioning = true, hive_types = {wave: 'INTEGER'}, union_by_name = true);
+
+query
+SELECT team, wave, tick, hero, damage[2] AS hit, bounty
+FROM waves WHERE tick IN (3, 322, 40001, 50000)
+ORDER BY tick;
+----
+team	wave	tick	hero	hit	bounty
+dire	1	3	Pudge	4	NULL
+dire	1	322	Pudge	323	NULL
+radiant	2	40001	Chinchopa	NULL	25
+
+query
+SELECT w.wave, w.hero, w.tick, w.bounty
+FROM waves w JOIN (VALUES (7::BIGINT), (644), (40000), (65535)) clips(tick) USING (tick)
+ORDER BY w.tick;
+----
+wave	hero	tick	bounty
+1	Pudge	7	NULL
+1	Pudge	644	NULL
+2	Chinchopa	40000	25
+
+query
+SELECT team, wave, count(*) AS clips, sum(bounty) AS gold
+FROM waves WHERE wave = 2 AND damage IS NULL
+GROUP BY team, wave;
+----
+team	wave	clips	gold
+radiant	2	3	75

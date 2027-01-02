@@ -43,10 +43,8 @@ class PostgresDecoder final : public duckdb::ValueDecoder {
     : _context{context},
       _type{type},
       _decode{
-        pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Text)} {
-    pg::FillDeserializeContext(context, _dctx);
-    _dctx.string_t_fields = true;
-  }
+        pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Text)},
+      _dctx{.client = &context, .string_t_fields = true} {}
 
   bool Decode(duckdb::Vector& text, duckdb::Vector& out, duckdb::idx_t offset,
               duckdb::idx_t count, SqlErrorData& error) final {

@@ -12,7 +12,6 @@
 #pragma once
 
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
 #include "server/parser/tableref/join_ref_type.hpp"
 #include "server/planner/operator/join.hpp"
@@ -67,9 +66,7 @@ class LogicalComparisonJoin : public LogicalJoin {
   static void ExtractJoinConditions(
     ClientContext& context, JoinType type, JoinRefType ref_type,
     std::unique_ptr<LogicalOperator>& left_child,
-    std::unique_ptr<LogicalOperator>& right_child,
-    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
-    const irs::containers::FlatHashSet<TableIndex>& right_bindings,
+    std::unique_ptr<LogicalOperator>& right_child, const JoinTables& tables,
     std::vector<std::unique_ptr<Expression>>& expressions,
     std::vector<JoinCondition>& conditions);
   static void ExtractJoinConditions(

@@ -28,7 +28,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "iresearch/io/buffer/storage_block_prefetch.hpp"
 #include "iresearch/io/cache/validation_mode.hpp"
 #include "iresearch/io/files/sync_mode.hpp"
 #include "iresearch/parallel/thread_pin_mode.hpp"
@@ -52,6 +51,8 @@ struct Settings {
     if constexpr (std::is_same_v<Type, std::string>) {
       return stored.value.IsNull() ? std::string{Setting::DefaultValue}
                                    : StringValue::Get(stored.value);
+    } else if constexpr (std::is_same_v<Type, double>) {
+      return std::bit_cast<double>(stored.number);
     } else {
       return static_cast<Type>(stored.number);
     }

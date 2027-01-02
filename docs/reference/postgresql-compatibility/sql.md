@@ -123,7 +123,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | DELETE       | Yes           |    |
 | MERGE        | Yes           | [`MERGE INTO`](../sql/statements/merge-into.md) |
 | TRUNCATE     | Yes          |  |
-| RETURNING    | Partial       | A subquery reads the returned row, but no column of a joined table or of the other version of the row. On a table with statement triggers, it reads the written row alone |
+| RETURNING    | Partial       | On a table with statement triggers, it reads the written row alone |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
 | ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |

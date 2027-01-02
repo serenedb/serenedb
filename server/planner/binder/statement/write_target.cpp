@@ -44,6 +44,7 @@
 #include "server/catalog/names.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/function/types/domain.hpp"
+#include "server/optimizer/column_binding_replacer.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/query_node/merge.hpp"
@@ -148,26 +149,6 @@ bool MayDelete(const MergeQueryNode& merge) {
       return action->action_type == MergeActionType::MERGE_DELETE;
     });
   });
-}
-
-void CheckSubqueries(std::span<const std::unique_ptr<Expression>> values,
-                     TableIndex returned) {
-  const auto reads_other_rows = [&](const CorrelatedColumnInfo& column) {
-    return column.depth == 1 && column.binding.table_index != returned;
-  };
-  for (const auto& value : values) {
-    ExpressionIterator::VisitExpression<BoundSubqueryExpression>(
-      *value, [&](const BoundSubqueryExpression& subquery) {
-        if (absl::c_any_of(subquery.GetBinder()->correlated_columns,
-                           reads_other_rows)) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("a subquery in RETURNING can read the returned row, but no "
-                    "column of a joined table or of the other version of the "
-                    "row"));
-        }
-      });
-  }
 }
 
 }  // namespace
@@ -806,7 +787,6 @@ BoundStatement Binder::BindReturning(ReturningClause returning,
     values.push_back(values_binder.Bind(items[i], &type));
     result.types.push_back(std::move(type));
   }
-  CheckSubqueries(values, returned.index);
   result.plan = std::make_unique<LogicalProjection>(GenerateTableIndex(),
                                                     std::move(values));
 
@@ -836,23 +816,40 @@ std::vector<std::unique_ptr<Expression>> Binder::PassColumns(
   LogicalWrite& write, BoundStatement& result) {
   std::vector<std::unique_ptr<Expression>> passed;
   const auto first = write.GetColumnBindings().size();
-  column_binding_map_t<idx_t> places;
-  for (auto& value : result.plan->expressions) {
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      value,
-      [&](BoundColumnRefExpression& reference, std::unique_ptr<Expression>&) {
-        const auto column = reference.Binding();
-        if (column.table_index == write.table_index || reference.Depth() > 0) {
-          return;
+  column_binding_set_t known;
+  CorrelatedColumnBindingReplacer replacer;
+  const auto pass = [&](const Identifier& name, const LogicalType& type,
+                        ColumnBinding column) {
+    if (column.table_index == write.table_index ||
+        !known.insert(column).second) {
+      return;
+    }
+    replacer.replacement_bindings.emplace_back(
+      column,
+      ColumnBinding{write.table_index, ProjectionIndex(first + passed.size())});
+    write.passed.push_back(type);
+    passed.push_back(
+      std::make_unique<BoundColumnRefExpression>(name, type, column));
+  };
+  auto& values = result.plan->expressions;
+  for (const auto& value : values) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      *value, [&](const BoundColumnRefExpression& column) {
+        if (column.Depth() == 0) {
+          pass(column.GetName(), column.GetReturnType(), column.Binding());
         }
-        const auto [place, is_new] = places.try_emplace(column, passed.size());
-        if (is_new) {
-          write.passed.push_back(reference.GetReturnType());
-          passed.push_back(reference.Copy());
-        }
-        reference.BindingMutable() = {write.table_index,
-                                      ProjectionIndex(first + place->second)};
       });
+    ExpressionIterator::VisitExpression<BoundSubqueryExpression>(
+      *value, [&](const BoundSubqueryExpression& subquery) {
+        for (const auto& column : subquery.GetBinder()->correlated_columns) {
+          if (column.depth == 1) {
+            pass(column.name, column.type, column.binding);
+          }
+        }
+      });
+  }
+  for (auto& value : values) {
+    replacer.VisitExpression(&value);
   }
   return passed;
 }

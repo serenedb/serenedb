@@ -21,7 +21,6 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -38,8 +37,8 @@
 
 namespace sdb::connector {
 
-std::optional<std::string> WithCurrentLabels(std::string_view bytes,
-                                             duckdb::ClientContext& context);
+std::string WithCurrentLabels(std::string_view bytes,
+                              duckdb::ClientContext& context);
 
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);

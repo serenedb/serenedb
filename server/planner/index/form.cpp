@@ -639,10 +639,9 @@ std::shared_ptr<const search::IndexForm> WithLabelsOf(
     if (expression.empty()) {
       return;
     }
-    if (auto now = WithCurrentLabels(expression, context)) {
-      expression = *std::move(now);
-      holds = true;
-    }
+    auto now = WithCurrentLabels(expression, context);
+    holds |= now != expression;
+    expression = std::move(now);
   };
   for (auto& key : after->keys) {
     if (catalog::HoldsType(key.type, type.Oid())) {

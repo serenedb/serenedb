@@ -43,6 +43,7 @@
 #include "server/catalog/kind.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/function/types/domain.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/tableref/base_table.hpp"
@@ -155,7 +156,7 @@ StoredDefault FindDefault(const sdb::catalog::CatalogView& view,
   if (!type.IsDomain()) {
     return {};
   }
-  const auto& domain = view.Get(type.Oid());
+  const auto& domain = sdb::pg::DomainOf(view, type);
   return {
     .value =
       domain.As<sdb::catalog::TypeDefinition>().domain->default_value.get(),

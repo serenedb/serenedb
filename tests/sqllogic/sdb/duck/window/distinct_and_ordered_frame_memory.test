@@ -91,7 +91,7 @@ statement ok
 SET memory_limit = '100MB';
 
 query
-SELECT sum(v) AS total, count(v) AS rows FROM (SELECT reservoir_quantile(DISTINCT i, 0.5) OVER (ORDER BY i ROWS BETWEEN 1023 PRECEDING AND CURRENT ROW) AS v FROM range(4000) AS t(i)) AS q;
+SELECT sum(v) AS total, count(v) AS rows FROM (SELECT reservoir_quantile(DISTINCT i % 4000, 0.5) OVER (ORDER BY i ROWS BETWEEN 1023 PRECEDING AND CURRENT ROW) AS v FROM range(4000) AS t(i)) AS q;
 ----
 total	rows
 6212144	4000

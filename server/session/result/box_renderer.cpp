@@ -119,10 +119,10 @@ struct BoxRenderValue {
   std::string text;
   ResultRenderType render_mode;
   ValueRenderAlignment alignment;
+  bool decomposed = false;
   std::vector<HighlightingAnnotation> annotations;
   optional_idx column_idx;
   optional_idx render_width;
-  bool decomposed = false;
 };
 
 enum class RenderRowType {

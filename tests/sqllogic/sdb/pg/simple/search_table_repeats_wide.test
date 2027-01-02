@@ -56,27 +56,27 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=20000, rows=300) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=40000, rows=300) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=40000, rows=900) Table: rep_wide_dict; Projections: price
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=20000, rows=700) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=20000, rows=700) Groups: #0
+        PROJECTION (est=40000, rows=700) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=40000, rows=700) Groups: #0
             PROJECTION (est=40000, rows=2100) Projections: __internal_compress_integral_usmallint(high, 170141183460469231731687303715884105028)
               TABLE_SCAN (est=40000, rows=2100) Table: rep_wide_dict_lz4; Projections: high
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=20000, rows=91) Groups: #0
+        HASH_GROUP_BY (est=40000, rows=91) Groups: #0
           TABLE_SCAN (est=40000, rows=273) Table: rep_wide_dict_zstd; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=4000, rows=4) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=8000, rows=4) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=8000, rows=12) Table: rep_wide_dict; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: price; Check: price < -9.0000000000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=20000, rows=3000) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=40000, rows=3000) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_dict; Projections: many
             Index Filter Prepare: Segments: 1 of 1
 
@@ -199,27 +199,27 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=20000, rows=700) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=40000, rows=700) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=40000, rows=1336) Table: rep_wide_runs_rle; Projections: price
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=20000, rows=2000) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=20000, rows=2000) Groups: #0
+        PROJECTION (est=40000, rows=2000) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=40000, rows=2000) Groups: #0
             PROJECTION (est=40000, rows=4447) Projections: __internal_compress_integral_usmallint(high, 170141183460469231731687303715884103728)
               TABLE_SCAN (est=40000, rows=4447) Table: rep_wide_runs_rle_lz4; Projections: high
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=20000, rows=91) Groups: #0
+        HASH_GROUP_BY (est=40000, rows=91) Groups: #0
           TABLE_SCAN (est=40000, rows=914) Table: rep_wide_runs_rle_zstd; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=4000, rows=4) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=8000, rows=4) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=8000, rows=8) Table: rep_wide_runs_rle; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: price; Check: price < -9.0000000000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        HASH_GROUP_BY (est=20000, rows=40) Groups: #0; Unread Groups: #0
+        HASH_GROUP_BY (est=40000, rows=40) Groups: #0; Unread Groups: #0
           TABLE_SCAN (est=40000, rows=40000) Table: rep_wide_runs_rle; Projections: u
             Index Filter Prepare: Segments: 1 of 1
 

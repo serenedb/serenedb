@@ -231,7 +231,7 @@ SELECT count(*), min(k), max(k) FROM (SELECT k, count(*) FROM stored_in_order GR
 200000	800000	999999
 
 query
-SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k LIMIT 110000) q
+SELECT count(*), count(DISTINCT -k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k LIMIT 110000) q
 ----
 110000	110000	1	1
 
@@ -257,12 +257,12 @@ EXPLAIN SELECT k, count(*) FROM long_out_of_order GROUP BY k LIMIT 1200000
 physical_plan	<REGEX>:.*Group Limit: 1200000.*Dynamic Filter.*
 
 query
-SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_in_order GROUP BY k LIMIT 1200000) q
+SELECT count(*), count(DISTINCT -k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_in_order GROUP BY k LIMIT 1200000) q
 ----
 1200000	1200000	1	1
 
 query
-SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_out_of_order GROUP BY k LIMIT 1200000) q
+SELECT count(*), count(DISTINCT -k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_out_of_order GROUP BY k LIMIT 1200000) q
 ----
 1200000	1200000	1	1
 

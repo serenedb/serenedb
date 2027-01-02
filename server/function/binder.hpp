@@ -194,8 +194,7 @@ class FunctionBinder {
 
   static void BindSortedAggregate(
     ClientContext& context, BoundAggregateExpression& expr,
-    std::span<const std::unique_ptr<Expression>> groups,
-    optional_ptr<std::vector<GroupingSet>> grouping_sets);
+    std::span<const std::unique_ptr<Expression>> groups);
   static void BindSortedAggregate(ClientContext& context,
                                   BoundWindowExpression& expr);
   static LogicalType SortedAggregateBufferType(

@@ -53,8 +53,10 @@ class LogicalAggregate : public LogicalOperator {
   std::vector<GroupingSet> grouping_sets;
   //! The list of grouping function calls (optional)
   std::vector<std::vector<ProjectionIndex>> grouping_functions;
-  //! Group statistics (optional)
+  //! Statistics of the values that are grouped (optional). In the output a
+  //! group is also NULL where a grouping set leaves it out
   std::vector<std::unique_ptr<BaseStatistics>> group_stats;
+  optional_idx max_input_rows;
   GroupLimit group_limit;
   std::vector<bool> unread_groups;
   bool removes_duplicates = false;
@@ -80,6 +82,8 @@ class LogicalAggregate : public LogicalOperator {
     return grouping_sets.empty() || (grouping_sets.size() == 1 &&
                                      grouping_sets[0].size() == groups.size());
   }
+  bool GroupsOnce() const { return HasOneGrouping() && GroupsByAll(); }
+  bool LeavesOut(ProjectionIndex group) const;
   bool IgnoresDuplicates() const;
   bool KeepsAnyRow() const;
   optional_ptr<const Expression> BoundedInput(ColumnBinding output,

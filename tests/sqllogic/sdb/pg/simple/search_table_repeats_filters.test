@@ -65,40 +65,40 @@ RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=1457) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=1457) Groups: #0
+        PROJECTION (est=19660, rows=1457) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19660, rows=1457) Groups: #0
             PROJECTION (est=19660, rows=1459) Projections: CAST(r AS SMALLINT)
               TABLE_SCAN (est=19660, rows=1459) Table: rep_filter_runs; Projections: r
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: r; Check: r > 1000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=11) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=11) Groups: #0
+        PROJECTION (est=19660, rows=11) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19660, rows=11) Groups: #0
             PROJECTION (est=19660, rows=66) Projections: CAST(d AS UTINYINT)
               TABLE_SCAN (est=19660, rows=66) Table: rep_filter_runs; Projections: d
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: d; Check: (d >= 100) AND (d <= 200)}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=112) Projections: 42
-          HASH_GROUP_BY (est=9830, rows=112) Groups: #0; Counted Groups: #0
+        PROJECTION (est=19660, rows=112) Projections: 42
+          HASH_GROUP_BY (est=19660, rows=112) Groups: #0; Counted Groups: #0
             PROJECTION (est=19660, rows=672) Projections: __internal_compress_string_ubigint(k)
               TABLE_SCAN (est=19660, rows=672) Table: rep_filter_runs; Projections: k
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: k; Check: k < 'key 2'}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=6) Projections: 42
-          HASH_GROUP_BY (est=9830, rows=6) Groups: #0; Unread Groups: #0
+        PROJECTION (est=19660, rows=6) Projections: 42
+          HASH_GROUP_BY (est=19660, rows=6) Groups: #0; Unread Groups: #0
             PROJECTION (est=19660, rows=36) Projections: __internal_compress_string_uhugeint(z)
               TABLE_SCAN (est=19660, rows=36) Table: rep_filter_runs; Projections: z
                 Index Filter Prepare: Segments: 1 of 1
                 Column Filter:
                   Column {Field: z; Check: suffix(z, '77')}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=1500) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=1500) Groups: #0
+        PROJECTION (est=19660, rows=1500) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19660, rows=1500) Groups: #0
             PROJECTION (est=19660, rows=15394) Projections: CAST(u AS SMALLINT)
               TABLE_SCAN (est=19660, rows=15394) Table: rep_filter_runs; Projections: u
                 Index Filter Prepare: Segments: 1 of 1
@@ -113,8 +113,8 @@ RESULT_COLLECTOR (rows=0)
                 Column Filter:
                   Column {Field: day; Check: day >= '2026-01-05'::DATE}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=0, rows=1500) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=0, rows=1500) Groups: #0
+        PROJECTION (est=1, rows=1500) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=1, rows=1500) Groups: #0
             PROJECTION (est=1, rows=49152) Projections: CAST(u AS SMALLINT)
               TABLE_SCAN (est=1, rows=49152) Table: rep_filter_runs; Projections: u
                 Index Filter Prepare: Segments: 1 of 1

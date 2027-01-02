@@ -88,7 +88,7 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
         PROJECTION (est=300) Projections: g
           CTE_SCAN (est=300) CTE Index: 7
       UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-        PERFECT_HASH_GROUP_BY (est=150) Groups: #0
+        PERFECT_HASH_GROUP_BY (est=300) Groups: #0
           PROJECTION (est=300) Projections: v
             CTE_SCAN (est=300) CTE Index: 7
 
@@ -106,18 +106,18 @@ query
 EXPLAIN (FORMAT compact) SELECT g, count(DISTINCT v) FILTER (WHERE f = 1) AS n, sum(DISTINCT v) FILTER (WHERE f = 1) AS s FROM afo GROUP BY g;
 ----
 QUERY PLAN
-CTE (est=25312) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=4) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=900) Table: afo; Projections: g, f, v
-  PROJECTION (est=25312) Projections: #0, COALESCE(#1, 0), #2
-    HASH_JOIN (est=25312) Join Type: LEFT; Conditions: #0 IS NOT DISTINCT FROM #0
-      PERFECT_HASH_GROUP_BY (est=450) Groups: #0
-        PROJECTION (est=900) Projections: g
-          CTE_SCAN (est=900) CTE Index: 7
-      PERFECT_HASH_GROUP_BY (est=225) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
-        PERFECT_HASH_GROUP_BY (est=450) Groups: #0, #1
+  PROJECTION (est=4) Projections: #2, COALESCE(#0, 0), #1
+    HASH_JOIN (est=4) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM #0
+      PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+        PERFECT_HASH_GROUP_BY (est=900) Groups: #0, #1
           PROJECTION (est=900) Projections: #0, #2
             FILTER (est=900) Expression: (f = 1)
               CTE_SCAN (est=900) CTE Index: 7
+      PERFECT_HASH_GROUP_BY (est=4) Groups: #0
+        PROJECTION (est=900) Projections: g
+          CTE_SCAN (est=900) CTE Index: 7
 
 
 query

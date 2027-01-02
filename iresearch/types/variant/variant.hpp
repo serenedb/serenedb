@@ -253,6 +253,7 @@ class PlainVariantNode {
   }
   const UnifiedVariantVectorData& Variants() const { return *variant; }
   uint32_t Row() const { return row; }
+  uint32_t ValueIndex() const { return value_index; }
 
   static constexpr bool IsNull() { return false; }
   static constexpr bool IsMissing() { return false; }

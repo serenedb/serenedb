@@ -187,18 +187,16 @@ size_t TopGroups::LeastRows(size_t threads) const {
 
 void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
                            size_t rows, size_t threads) {
-  static constexpr size_t kRowsPerRead = 500;
+  static constexpr size_t kRowsPerRead = 200;
   static constexpr size_t kMostWindows = 8;
-  static constexpr size_t kRowsPerKey = 200;
-  static constexpr size_t kMostKeys = 1024;
+  static constexpr size_t kRunsPerLook = 1024;
   _rows = rows;
   _threads = threads;
   _most_read_per_look =
     std::clamp<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE,
                        kMostWindows * STANDARD_VECTOR_SIZE);
-  _sampler = std::make_unique<KeySampler>(
-    context, _keys, looks,
-    std::clamp<size_t>(rows / (kRowsPerKey * looks), 1, kMostKeys));
+  _sampler =
+    std::make_unique<KeySampler>(context, _keys, looks, kRunsPerLook);
 }
 
 bool TopGroups::Weigh() {

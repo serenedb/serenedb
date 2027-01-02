@@ -151,12 +151,14 @@ KeySample KeySampler::Summarize(size_t limit) const {
   const auto different = static_cast<double>(-keys_in[0]);
   const auto fit_into_table = static_cast<double>(
     duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));
+  const bool has_many_groups =
+    LeastGroups(different, met, looked_at) >= fit_into_table;
+  const double rarer =
+    places == _looks.size() ? RarerThanTwice(met, looked_at) : 0;
   KeySample sample{
     .rows = looked_at.in_one,
     .runs = static_cast<double>(runs),
-    .rare_keys = LeastGroups(different, met, looked_at) >= fit_into_table
-                   ? met.once
-                   : RarerThanTwice(met, looked_at),
+    .rare_keys = has_many_groups ? met.once : rarer,
     .most_rare_keys = met.once,
     .passing =
       static_cast<double>(passed_rows) / static_cast<double>(read_rows),

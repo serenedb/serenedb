@@ -304,9 +304,11 @@ bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
     UseRole(table.owner);
     auto prepared = _conn->Prepare(std::move(statement));
     prepared->ThrowIfError();
-    _connection_ctx->pending_copy_command = sdb::pg::ProgressCommand::CopyFrom;
-    _connection_ctx->pending_copy_io = sdb::pg::ProgressIoType::Pipe;
-    _connection_ctx->pending_copy_relid = table.local;
+    const auto shown = _connection_ctx->ShowNextQueryAs({
+      .command = sdb::pg::ProgressCommand::CopyFrom,
+      .io = sdb::pg::ProgressIoType::Pipe,
+      .relid = table.local,
+    });
     RunPrepared(*prepared);
     return true;
   } catch (const std::exception& ex) {

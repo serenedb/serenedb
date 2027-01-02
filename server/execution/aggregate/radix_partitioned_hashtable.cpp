@@ -1920,6 +1920,7 @@ static bool CountStoredRows(RadixHTGlobalSinkState& gstate,
       (Way().first_table && least_rows != 0 && lstate.table_count > 1)) {
     return false;
   }
+  ++six::asks_made;
   gstate.stored_rows.fetch_add(rows - std::exchange(lstate.stored_rows, rows),
                                std::memory_order_relaxed);
   return true;
@@ -2362,6 +2363,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     "combine", static_cast<int64_t>(lstate.ht->GetMaterializedCount())};
   absl::Cleanup note_blocks = [] {
     six::Note("blocks", 2, std::exchange(six::blocks_made, 0));
+    six::Note("asks", 2, std::exchange(six::asks_made, 0));
   };
   if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
     pruning->Sample(*lstate.ht);

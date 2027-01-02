@@ -136,3 +136,57 @@ ORDER BY 1, 2;
 ----
 aid	bid
 1	10
+
+query
+SELECT aid, bid FROM a FULL JOIN b USING (v)
+WHERE v IS NOT NULL
+ORDER BY 1, 2;
+----
+aid	bid
+1	10
+2	NULL
+NULL	20
+
+query
+SELECT x.id AS lid, y.id AS rid
+FROM (SELECT id, k = 1 AS flag FROM l) x
+FULL JOIN (SELECT id, k = 1 AS flag FROM r) y USING (flag)
+WHERE flag;
+----
+lid	rid
+1	10
+
+query
+SELECT k FROM (SELECT k FROM l INTERSECT SELECT k FROM r WHERE abs(k) = 1) s;
+----
+k
+1
+
+query
+SELECT k FROM (SELECT k FROM l INTERSECT SELECT k FROM r) s WHERE abs(k) = 1;
+----
+k
+1
+
+query
+SELECT s FROM (
+    SELECT span::text AS s FROM a
+    INTERSECT SELECT span::text FROM b
+) names WHERE length(s) > 2;
+----
+s
+
+statement ok
+PREPARE show_join(boolean) AS SELECT count(*) AS n FROM l FULL JOIN r USING (k) WHERE $1;
+
+query
+EXECUTE show_join(true);
+----
+n
+5
+
+query
+EXECUTE show_join(NULL);
+----
+n
+0

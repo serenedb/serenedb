@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
 #include <utility>
 
@@ -36,9 +34,7 @@ class UseStatement final
   UseStatement(QualifiedName target, bool with_schema)
     : target{std::move(target)}, with_schema{with_schema} {}
 
-  std::string ToString() const final {
-    return absl::StrCat("USE ", target.ToString(), ";");
-  }
+  std::string ToString() const final;
 
   QualifiedName target;
   bool with_schema;

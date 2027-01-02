@@ -53,7 +53,6 @@ sdb_unity_sources(
     info/copy.cpp
     info/create.cpp
     info/create_function.cpp
-    info/drop.cpp
     info/object_name.cpp
     info/pragma.cpp
     info/sample_options.cpp
@@ -87,9 +86,9 @@ sdb_unity_sources(
     sereneserver
     parser_peg_transformer
     ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/generated.cpp
+    ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/to_string.cpp
     peg/transformer/alter.cpp
     peg/transformer/attach.cpp
-    peg/transformer/call.cpp
     peg/transformer/comment.cpp
     peg/transformer/common.cpp
     peg/transformer/copy.cpp
@@ -105,7 +104,6 @@ sdb_unity_sources(
     peg/transformer/create_type.cpp
     peg/transformer/create_view.cpp
     peg/transformer/cursor.cpp
-    peg/transformer/deallocate.cpp
     peg/transformer/delete.cpp
     peg/transformer/describe.cpp
     peg/transformer/drop.cpp

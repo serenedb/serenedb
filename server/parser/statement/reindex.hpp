@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <cstdint>
-#include <magic_enum/magic_enum.hpp>
 #include <string>
 #include <utility>
 
@@ -48,12 +45,7 @@ class ReindexStatement final
                    bool concurrently = false)
     : scope{scope}, concurrently{concurrently}, name{std::move(name)} {}
 
-  std::string ToString() const final {
-    const auto written = name.ToString();
-    return absl::StrCat("REINDEX ", magic_enum::enum_name(scope),
-                        concurrently ? " CONCURRENTLY" : "",
-                        written.empty() ? "" : " ", written, ";");
-  }
+  std::string ToString() const final;
 
   ReindexScope scope;
   bool concurrently;

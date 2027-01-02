@@ -1,3 +1,4 @@
+import re
 import sys
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -9,6 +10,10 @@ from python_helpers import codegen_args, write_if_changed
 PEG = 'server/parser/peg'
 KEYWORDS = 'iresearch/types/name/keywords'
 IMPLICIT_RULES = {'%whitespace', 'EndOfInput'}
+
+# The member of a node that a part of a rule holds (`cursor:ColId`) or sets (`binary=true:'BINARY'`),
+# see "Nodes" in grammar_types.yml. The parser itself doesn't need it.
+PART_NAME = re.compile(r"(?<![\w'])([a-z_]\w*(?:=\w+)?):(?=[\w'(])")
 
 # Maps filenames to string categories.
 FILENAME_TO_CATEGORY = {
@@ -38,6 +43,7 @@ class PEGTokenType(Enum):
     FUNCTION_CALL = auto()
     REGEX = auto()
     OPERATOR = auto()
+    NAME = auto()
 
     def __str__(self):
         return self.value
@@ -177,7 +183,11 @@ def parse_peg_grammar(contents):
                 parse_state = ParseState.RULE_DEFINITION
         elif parse_state == ParseState.RULE_DEFINITION:
             in_or_clause = False
-            if contents[c] == "'":
+            part_name = PART_NAME.match(contents, c)
+            if part_name:
+                current_rule.tokens.append(PEGToken(part_name[1], PEGTokenType.NAME))
+                c = part_name.end()
+            elif contents[c] == "'":
                 # literal
                 c += 1
                 literal_start = c
@@ -275,6 +285,10 @@ def check_undefined_rules(all_rules):
         exit(1)
 
 
+def without_names(contents):
+    return PART_NAME.sub("", contents)
+
+
 def get_grammar_bytes(contents):
     # one array row per grammar line, so a grammar change only touches the rows of the lines it changes
     lines = []
@@ -324,7 +338,7 @@ def load_grammar(statements_dir, keywords_dir):
             update_rules(rules, parse_peg_grammar(file_content), "common.gram")
         except Exception as e:
             raise Exception(f"common.gram: {e}") from None
-        contents += file_content + "\n"
+        contents += without_names(file_content) + "\n"
 
     for filepath in sorted(keywords_dir.iterdir()):
         if filepath.suffix != '.list':
@@ -349,7 +363,7 @@ def load_grammar(statements_dir, keywords_dir):
                     update_rules(rules, parse_peg_grammar(file_content), filepath.name)
                 except Exception as e:
                     raise Exception(f"{filepath.name}: {e}") from None
-                contents += file_content + "\n"
+                contents += without_names(file_content) + "\n"
 
     check_unused_rules(rules)
     check_undefined_rules(rules)

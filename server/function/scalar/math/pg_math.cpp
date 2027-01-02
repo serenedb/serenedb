@@ -954,13 +954,12 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
   auto value_keys = local.keys.data[0].Values<duckdb::string_t>();
   auto min_keys = local.keys.data[1].Values<duckdb::string_t>();
   auto max_keys = local.keys.data[2].Values<duckdb::string_t>();
-  auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto valid = absl::c_all_of(formats, [&](const auto& format) {
       return format.validity.RowIsValid(format.sel->get_index(row));
     });
     if (!valid) {
-      result_mask.SetInvalid(row);
+      duckdb::FlatVector::SetNull(result, row, true);
       continue;
     }
     const auto min = min_keys[row].GetValue();

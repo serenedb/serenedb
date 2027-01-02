@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -52,7 +53,6 @@ struct ServerDirectory {
   std::string SnapshotPath() const;
   std::string StoreDir() const;
   std::string BackupsDir() const;
-  std::string_view KindOf(std::string_view path) const;
 
   std::string directory;
   std::string wal;
@@ -115,7 +115,25 @@ std::vector<UnreleasedLocation> UnreleasedLocations();
 bool AddDroppedStores(std::vector<std::string>& stores);
 void ReleaseDroppedLocations();
 
-inline constexpr size_t kLocationOwnerBytes = UniqueId::kBytes + sizeof(Oid);
+struct DirectoryOwner {
+  enum class Use : uint8_t {
+    Server,
+    Wal,
+    Temporary,
+    Tablespace,
+  };
+
+  static std::optional<DirectoryOwner> Parse(std::string_view content);
+  std::string ToString() const;
+  std::string_view What() const noexcept;
+
+  bool operator==(const DirectoryOwner&) const = default;
+
+  Use use = Use::Server;
+  UniqueId server;
+  UniqueId wal;
+  Oid tablespace = 0;
+};
 
 struct LockedOwner {
   std::string path;

@@ -23,7 +23,6 @@
 
 #include "iresearch/index/file_names.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
@@ -118,28 +117,6 @@ bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {
   }
   id = *parsed;
   return true;
-}
-
-void AddUsedFiles(const SegmentFiles& files, UsedFiles& used) {
-  for (uint8_t kinds = files.kinds; kinds != 0; kinds &= kinds - 1) {
-    const auto kind = LowestKind(kinds);
-    used[files.Id(kind)] |= kind;
-  }
-}
-
-bool IsUsedFile(std::string_view name, const UsedFiles& used) noexcept {
-  uint64_t id = 0;
-  if (!ParseSegmentId(name, id)) {
-    return false;
-  }
-  const auto it = used.find(id);
-  if (it == used.end()) {
-    return false;
-  }
-  const auto ext = name.substr(name.find('.') + 1);
-  return absl::c_any_of(kSegmentFileKinds, [&](const SegmentFileKind& kind) {
-    return (it->second & kind.kind) != 0 && kind.ext == ext;
-  });
 }
 
 }  // namespace irs

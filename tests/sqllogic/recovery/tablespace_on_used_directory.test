@@ -13,7 +13,9 @@ foreach location ${SDB_DATADIR} ${__TEST_DIR__}/tud_link
 statement error
 CREATE TABLESPACE tud_refused LOCATION '${location}';
 ----
-db error: ERROR: tablespace location "<slt:ignore>" is the directory of a server
+db error: ERROR: tablespace location "<slt:ignore>" is the directory of this server
+DETAIL: Its OWNER file names the server <slt:ignore>.
+HINT: Use another location.
 
 
 endloop

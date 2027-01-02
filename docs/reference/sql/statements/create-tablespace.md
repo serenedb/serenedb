@@ -53,10 +53,12 @@ A location is kept in normal form, with backslashes read as slashes, repeated an
 ERROR:  tablespace location "/mnt/nvme/serenedb" is already used by tablespace "fast"
 ```
 
-The directory of a server, this one or another, is refused as well, whichever path or URL leads to it, and so are this server's WAL directory and temporary directory:
+The directory of a server, this one or another, is refused as well, whichever path or URL leads to it, and so are WAL directories and temporary directories. Their [`OWNER` files](../../../operate/upgrades.md#owner-files) say what they are for:
 
 ```text
-ERROR:  tablespace location "/mnt/nvme/link" is the directory of a server
+ERROR:  tablespace location "/mnt/nvme/link" is the directory of this server
+DETAIL:  Its OWNER file names the server 019adf3b6c5e4f0a2b1c3d4e5f607182.
+HINT:  Use another location.
 ```
 
 The directory is created when it does not exist, on an object store as an empty object named after the location with a trailing slash, and with it `segments` inside it, the directory that holds the index files of everything placed in the tablespace. On a local disk both are created with mode `700`, which lets only the operating-system user of `serened` open them; a location that exists keeps the permissions it has. A flush into a tablespace whose `segments` directory was removed fails until the directory is there again. The server reads and writes nothing above the location, so a secret whose scope is the location is enough; `CREATE TABLESPACE` fails when the store cannot be reached or the credentials do not allow reading, listing and writing the location. A location with a `segments` directory in its path, such as one inside the files of another tablespace or of the server directory, is refused:

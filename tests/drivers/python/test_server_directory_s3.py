@@ -110,10 +110,14 @@ def _count(server: _Server) -> int:
         return conn.execute("SELECT count(*) FROM t").fetchone()[0]
 
 
-def _wal_owner(node: Path) -> tuple[bytes, bytes]:
-    owner = (node / "wal" / "OWNER").read_bytes()
-    assert len(owner) == 32, owner
-    return owner[:16], owner[16:]
+def _wal_owner(node: Path) -> tuple[str, str]:
+    use, server, wal = (node / "wal" / "OWNER").read_text().split(" ")
+    assert use == "wal"
+    return server, wal
+
+
+def _server_owner(node: Path) -> bytes:
+    return " ".join(("server", *_wal_owner(node))).encode()
 
 
 def _wait_parked(conn: psycopg.Connection, point: str) -> None:
@@ -139,8 +143,8 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         first = _Server(url, tmp_path / "a", env)
         try:
             assert first.wait_ready(), first.output()
-            _, first_wal = _wal_owner(tmp_path / "a")
-            assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
+            assert fake.objects[("bucket", f"{prefix}/OWNER")].data == \
+                _server_owner(tmp_path / "a")
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
@@ -164,9 +168,10 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
         finally:
             second.kill()
         first_server, _ = _wal_owner(tmp_path / "a")
-        second_server, second_wal = _wal_owner(tmp_path / "b")
+        second_server, _ = _wal_owner(tmp_path / "b")
         assert second_server == first_server
-        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == \
+            _server_owner(tmp_path / "b")
 
         refused = _Server(url, tmp_path / "a", env, "--require_existing")
         try:
@@ -242,8 +247,8 @@ def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
             code = first.stop()
             fake.put_error = None
         assert code != 0, first.output()
-        _, first_wal = _wal_owner(tmp_path / "a")
-        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == \
+            _server_owner(tmp_path / "a")
 
         again = _Server(url, tmp_path / "a", env, "--require_existing")
         try:
@@ -281,8 +286,8 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
             code = first.stop()
         assert code != 0, first.output()
         assert "the stop did not hand the server over" in first.output()
-        _, first_wal = _wal_owner(tmp_path / "a")
-        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == \
+            _server_owner(tmp_path / "a")
 
         again = _Server(url, tmp_path / "a", env, "--require_existing")
         try:
@@ -308,7 +313,7 @@ def test_a_lost_wal_directory_is_abandoned_by_name(tmp_path: Path) -> None:
                 conn.execute("INSERT INTO t VALUES (2)")
         finally:
             lost.kill()
-        lost_id = _wal_owner(tmp_path / "a")[1].hex()
+        lost_id = _wal_owner(tmp_path / "a")[1]
 
         wrong = _Server(url, tmp_path / "b", env, "--abandon_wal=0123")
         try:
@@ -327,7 +332,7 @@ def test_a_lost_wal_directory_is_abandoned_by_name(tmp_path: Path) -> None:
         finally:
             taken.kill()
         assert fake.objects[("bucket", f"lost-{tmp_path.name}/OWNER")].data == \
-            _wal_owner(tmp_path / "b")[1]
+            _server_owner(tmp_path / "b")
 
         again = _Server(url, tmp_path / "b", env)
         try:
@@ -385,7 +390,7 @@ def test_a_wal_directory_of_another_server_is_refused(tmp_path: Path) -> None:
             assert not other.wait_ready(timeout=30)
             assert other.proc.wait(timeout=30) != 0
             assert f"the WAL directory '{wal}' belongs to the server " \
-                f"{_wal_owner(tmp_path / 'a')[0].hex()}" in other.output()
+                f"{_wal_owner(tmp_path / 'a')[0]}" in other.output()
         finally:
             other.kill()
         assert {p.name: p.read_bytes() for p in wal.iterdir()} == before
@@ -401,8 +406,8 @@ def test_a_temporary_directory_keeps_the_copies_of_its_server_only(
         server = _Server(url, tmp_path / "a", env)
         try:
             assert server.wait_ready(), server.output()
-            owner = (temp / "OWNER").read_bytes()
-            assert owner == _wal_owner(tmp_path / "a")[0]
+            assert (temp / "OWNER").read_text() == \
+                f"temporary {_wal_owner(tmp_path / 'a')[0]}"
             busy = _Server(f"s3://bucket/busy-{tmp_path.name}",
                            tmp_path / "b", env, f"--temp_directory={temp}")
             try:
@@ -438,7 +443,8 @@ def test_a_temporary_directory_keeps_the_copies_of_its_server_only(
             assert not spill.exists()
             assert not copy.parent.exists()
             assert (temp / "notes").read_text() == "mine"
-            assert (temp / "OWNER").read_bytes() == _wal_owner(tmp_path / "c")[0]
+            assert (temp / "OWNER").read_text() == \
+                f"temporary {_wal_owner(tmp_path / 'c')[0]}"
         finally:
             assert other.stop() == 0, other.output()
 
@@ -641,7 +647,8 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
         finally:
             assert second.stop() == 0, second.output()
         _, second_wal = _wal_owner(tmp_path / "b")
-        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
+        second_owner = _server_owner(tmp_path / "b")
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_owner
         wal = tmp_path / "b" / "wal"
         if case == "damaged":
             chunk = min(path for path in wal.iterdir() if path.name != "OWNER")
@@ -664,7 +671,7 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
             finally:
                 assert taken.stop() == 0, taken.output()
             assert fake.objects[("bucket", f"{prefix}/OWNER")].data == \
-                second_wal
+                second_owner
             return
 
         refused = _Server(url, tmp_path / "b", env, "--require_existing")
@@ -678,25 +685,24 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
         else:
             assert f"the WAL directory '{wal}' holds commits past its " \
                 "snapshot" in refused.output()
-        assert f"--abandon_wal={second_wal.hex()}" in refused.output()
+        assert f"--abandon_wal={second_wal}" in refused.output()
         assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
         assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
 
         keep = case == "keep"
         if keep:
-            fake.replace("bucket", f"{prefix}/OWNER", second_wal.hex().encode())
+            fake.replace("bucket", f"{prefix}/OWNER", second_wal.encode())
             damaged = _Server(url, tmp_path / "b", env, "--require_existing")
             try:
                 assert not damaged.wait_ready(), damaged.output()
             finally:
                 assert damaged.stop() != 0, damaged.output()
-            assert "is damaged: it must hold the last 16 bytes of the OWNER " \
-                "file of a WAL directory" in damaged.output()
-            fake.replace("bucket", f"{prefix}/OWNER",
-                         (wal / "OWNER").read_bytes()[-16:])
+            assert "is damaged: it must hold the line of the OWNER file of " \
+                "the WAL directory" in damaged.output()
+            fake.replace("bucket", f"{prefix}/OWNER", second_owner + b"\n")
             args = ["--require_existing"]
         else:
-            args = ["--require_existing", f"--abandon_wal={second_wal.hex()}"]
+            args = ["--require_existing", f"--abandon_wal={second_wal}"]
         again = _Server(url, tmp_path / "b", env, *args)
         try:
             assert again.wait_ready(), again.output()
@@ -707,7 +713,8 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
                     "WHERE table_name = 'u'").fetchone()[0] == (1 if keep else 0)
         finally:
             assert again.stop() == 0, again.output()
-        assert fake.objects[("bucket", f"{prefix}/OWNER")].data == second_wal
+        assert fake.objects[("bucket", f"{prefix}/OWNER")].data.strip() == \
+            second_owner
         assert ("is cleared, with any commits it holds past the snapshot" in
                 again.output()) != keep
 
@@ -833,7 +840,7 @@ def test_a_backup_on_an_object_store_restores_in_another_prefix(
         assert f"{copy_prefix}/backup_label.old" in keys
         assert not fake.keys("bucket", f"{copy_prefix}/backups/p")
         assert fake.objects[("bucket", f"{copy_prefix}/OWNER")].data == \
-            _wal_owner(tmp_path / "b")[1]
+            _server_owner(tmp_path / "b")
 
 
 def test_a_tablespace_is_refused_where_a_server_or_another_is(tmp_path: Path) -> None:
@@ -853,7 +860,7 @@ def test_a_tablespace_is_refused_where_a_server_or_another_is(tmp_path: Path) ->
                     f"CREATE TABLESPACE placed LOCATION 's3://bucket/{placed}'")
                 for scheme in ("s3", "s3a", "s3n"):
                     with pytest.raises(psycopg.errors.ObjectInUse,
-                                       match="is the directory of a server"):
+                                       match="is the directory of this server"):
                         conn.execute("CREATE TABLESPACE refused LOCATION "
                                      f"'{scheme}://bucket/{home}'")
                     with pytest.raises(
@@ -863,6 +870,38 @@ def test_a_tablespace_is_refused_where_a_server_or_another_is(tmp_path: Path) ->
                                      f"'{scheme}://bucket/{placed}'")
         finally:
             assert server.stop() == 0, server.output()
+
+
+@pytest.mark.faults
+def test_a_server_that_handed_over_keeps_its_directory(tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        home = f"handed-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        first = _Server(f"s3://bucket/{home}", tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
+        finally:
+            assert first.stop() == 0, first.output()
+        assert f"{home}/OWNER" not in fake.keys("bucket", home)
+
+        other = _Server(f"s3://bucket/other-{tmp_path.name}", tmp_path / "b", env)
+        try:
+            assert other.wait_ready(), other.output()
+            with other.connect() as conn:
+                conn.execute(
+                    "CREATE PERSISTENT SECRET store (TYPE s3, KEY_ID 'key', "
+                    f"SECRET 'secret', ENDPOINT '{fake.endpoint}', "
+                    "URL_STYLE 'path', USE_SSL false)")
+                with pytest.raises(psycopg.errors.ObjectInUse,
+                                   match="is the directory of another server"):
+                    conn.execute(
+                        f"CREATE TABLESPACE t LOCATION 's3://bucket/{home}'")
+        finally:
+            assert other.stop() == 0, other.output()
+        assert f"{home}/OWNER" not in fake.keys("bucket", home)
 
 
 def test_an_object_store_server_directory_needs_local_directories(

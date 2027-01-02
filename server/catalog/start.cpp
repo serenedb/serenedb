@@ -66,32 +66,39 @@
 namespace sdb::catalog {
 namespace {
 
-std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
-                                        const ServerDirectory& layout) {
+std::optional<DirectoryOwner> ReadServerOwner(duckdb::FileSystem& fs,
+                                              const ServerDirectory& layout) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
   const auto content =
     irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
   if (!content) {
     return std::nullopt;
   }
-  auto owner = UniqueId::FromBytes(*content);
-  if (!owner) {
-    SDB_FATAL(STARTUP, "'", path,
-              "' is damaged: it must hold the last 16 bytes of the ",
-              kOwnerFile, " file of a WAL directory, the id of that directory");
+  auto owner = DirectoryOwner::Parse(*content);
+  if (owner && owner->use != DirectoryOwner::Use::Server) {
+    SDB_FATAL(STARTUP, "'", layout.directory, "' is ", owner->What(),
+              " of the server ", owner->server.Hex(),
+              ": refusing to start a server in it");
+  }
+  if (!owner || (layout.Remote() && !owner->wal)) {
+    SDB_FATAL(STARTUP, "'", path, "' is damaged: it must hold the line of the ",
+              kOwnerFile,
+              " file of the WAL directory, with 'server' instead of 'wal'");
   }
   return owner;
 }
 
 void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
-                     const UniqueId& wal_id, bool replace) {
+                     const UniqueId& server, const UniqueId& wal_id,
+                     bool replace) {
   const auto path = fs.JoinPath(layout.directory, kOwnerFile);
-  const auto bytes = wal_id.Bytes();
+  const auto content =
+    DirectoryOwner{.server = server, .wal = wal_id}.ToString();
   try {
     if (replace) {
-      irs::WriteWhole(fs, path, bytes, true);
+      irs::WriteWhole(fs, path, content, true);
     } else {
-      irs::CreateWhole(fs, path, bytes);
+      irs::CreateWhole(fs, path, content);
     }
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "could not take the server directory '",
@@ -100,36 +107,24 @@ void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
   }
 }
 
-struct WalOwner {
-  UniqueId server;
-  UniqueId wal;
-
-  bool operator==(const WalOwner&) const = default;
-};
-
-std::optional<WalOwner> ReadWalOwner(const LockedOwner& owner) {
-  const std::string_view content{owner.content};
-  if (content.empty()) {
+std::optional<DirectoryOwner> ReadWalOwner(const LockedOwner& locked,
+                                           const ServerDirectory& layout) {
+  if (locked.content.empty()) {
     return std::nullopt;
   }
-  const auto server = UniqueId::FromBytes(content.substr(0, UniqueId::kBytes));
-  if (server && (content.size() == UniqueId::kBytes ||
-                 content.size() == kLocationOwnerBytes)) {
-    SDB_FATAL(STARTUP, "'", owner.path,
-              "' names a server and no WAL directory, as the ", kOwnerFile,
-              " of a tablespace location or a temporary directory does: "
-              "give --wal_directory a directory of its own");
+  auto owner = DirectoryOwner::Parse(locked.content);
+  if (!owner) {
+    SDB_FATAL(STARTUP, "'", locked.path, "' is damaged");
   }
-  const auto wal = content.size() == 2 * UniqueId::kBytes
-                     ? UniqueId::FromBytes(content.substr(UniqueId::kBytes))
-                     : std::nullopt;
-  if (!server || !wal) {
-    SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
+  if (owner->use != DirectoryOwner::Use::Wal) {
+    SDB_FATAL(STARTUP, "'", layout.wal, "' is ", owner->What(),
+              " of the server ", owner->server.Hex(),
+              ": give --wal_directory a directory of its own");
   }
-  return WalOwner{.server = *server, .wal = *wal};
+  return owner;
 }
 
-[[noreturn]] void RefuseWal(const WalOwner& owner,
+[[noreturn]] void RefuseWal(const DirectoryOwner& owner,
                             const ServerDirectory& layout,
                             std::string_view held) {
   SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
@@ -139,13 +134,15 @@ std::optional<WalOwner> ReadWalOwner(const LockedOwner& owner) {
 
 void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
                const UniqueId& server_id) {
-  if (owner.content.size() == kLocationOwnerBytes) {
-    SDB_FATAL(STARTUP, "the tablespace location '", layout.temp,
-              "' is also the temporary directory of this server: give "
-              "--wal_directory and --temp_directory directories of their own");
+  using Use = DirectoryOwner::Use;
+  const auto named = DirectoryOwner::Parse(owner.content);
+  if (named && named->use != Use::Temporary) {
+    SDB_FATAL(STARTUP, "'", layout.temp, "' is ", named->What(),
+              " of the server ", named->server.Hex(),
+              ": give --temp_directory a directory of its own");
   }
-  const auto self = server_id.Bytes();
-  const bool own = owner.content == self;
+  const DirectoryOwner self{.use = Use::Temporary, .server = server_id};
+  const bool own = named == self;
   if (!own && !owner.content.empty()) {
     SDB_INFO(STARTUP,
              "removing what another server left in the temporary "
@@ -154,7 +151,7 @@ void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
   }
   duckdb::TemporaryDirectoryHandle::RemoveLeftovers(layout.temp, own);
   if (!own) {
-    WriteOwner(owner, self);
+    WriteOwner(owner, self.ToString());
   }
 }
 
@@ -179,9 +176,10 @@ void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
     SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
               kOwnerFile,
               ", and its snapshot needs the WAL directory that wrote it: "
-              "write the last 16 bytes of the ",
+              "write the line of the ",
               kOwnerFile, " file of that WAL directory to '", owner_path,
-              "' and start the server with that WAL directory");
+              "', with 'server' instead of 'wal', and start the server with "
+              "that WAL directory");
   }
   if (wal_id == start.abandon_wal) {
     SDB_WARN(STARTUP, "starting '", layout.directory,
@@ -203,8 +201,8 @@ void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
       STARTUP, "the server directory '", layout.directory, "' has no ",
       kOwnerFile, ", and the WAL directory '", layout.wal,
       "' holds commits past its snapshot: when they are this "
-      "server's, write the last 16 bytes of '",
-      fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
+      "server's, write 'server ",
+      stored.identity.server_id.Hex(), " ", wal_id, "' to '", owner_path,
       "' and start again; to drop them, start with --abandon_wal=", wal_id);
   }
 }
@@ -273,11 +271,13 @@ void MakeFirstObjects(LogContents& contents, bool default_database) {
                                std::make_shared<DatabaseDefinition>()));
 }
 
-bool IsTablespaceLocation(duckdb::FileSystem& fs,
-                          const std::string& directory) {
-  const auto owner = irs::TryReadWhole<std::string>(
-    duckdb::QueryContext{}, fs, fs.JoinPath(directory, kOwnerFile));
-  return owner && owner->size() == kLocationOwnerBytes;
+void OwnDirectory(duckdb::FileSystem& fs, const ServerDirectory& layout,
+                  const UniqueId& server) {
+  if (!layout.Remote()) {
+    ReadServerOwner(fs, layout);
+    irs::WriteWhole(fs, fs.JoinPath(layout.directory, kOwnerFile),
+                    DirectoryOwner{.server = server}.ToString(), true);
+  }
 }
 
 Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
@@ -292,13 +292,9 @@ Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
               "' holds segments but no snapshot: refusing to start an "
               "empty server over them");
   }
-  if (!layout.Remote() && IsTablespaceLocation(fs, layout.directory)) {
-    SDB_FATAL(STARTUP, "'", layout.directory,
-              "' is the location of a tablespace: refusing to create a server "
-              "in it");
-  }
   const Log::Identity identity{.server_id = UniqueId::New(),
                                .mock_nonce = backup::NewMockNonce()};
+  OwnDirectory(fs, layout, identity.server_id);
   LogContents contents;
   MakeFirstObjects(contents, start.default_database);
   fs.CreateDirectoryExtended(layout.StoreDir(),
@@ -323,7 +319,7 @@ UniqueId IdOfCopy(const UniqueId& server) {
 }
 
 bool MayRestoreOver(duckdb::FileSystem& fs, const CatalogStart& start,
-                    const WalOwner& claimed, const UniqueId& source) {
+                    const DirectoryOwner& claimed, const UniqueId& source) {
   const auto& layout = start.directory;
   if (claimed.wal.Hex() == start.abandon_wal) {
     return true;
@@ -348,7 +344,7 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   const auto stored =
     restore ? std::optional{Log::Head{.identity = restore->identity}}
             : Log::ReadHead(fs, layout.SnapshotPath());
-  const auto claimed = ReadWalOwner(*start.wal_owner);
+  const auto claimed = ReadWalOwner(*start.wal_owner, layout);
   if (claimed && !stored) {
     RefuseWal(*claimed, layout, "no server");
   }
@@ -379,9 +375,9 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
         RequireNothingPast(fs, start, *stored, opened.wal_id.Hex());
       }
       opened.owner = OwnerStart::Taken;
-    } else if (*owner != opened.wal_id) {
+    } else if (owner->wal != opened.wal_id) {
       if (!restore) {
-        RequireAbandoned(start, owner->Hex());
+        RequireAbandoned(start, owner->wal.Hex());
       }
       opened.owner = OwnerStart::Replaced;
     }
@@ -389,6 +385,7 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   if (restore) {
     opened.identity = {.server_id = IdOfCopy(restore->identity.server_id),
                        .mock_nonce = restore->identity.mock_nonce};
+    OwnDirectory(fs, layout, opened.identity.server_id);
     backup::Restore(layout, *restore, opened.identity);
   } else if (stored) {
     opened.identity = stored->identity;
@@ -399,9 +396,10 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
     opened.identity = CreateServer(fs, start);
   }
   const auto& server = opened.identity.server_id;
-  if (claimed != WalOwner{.server = server, .wal = opened.wal_id}) {
-    WriteOwner(*start.wal_owner,
-               absl::StrCat(server.Bytes(), opened.wal_id.Bytes()));
+  const DirectoryOwner wal_owner{
+    .use = DirectoryOwner::Use::Wal, .server = server, .wal = opened.wal_id};
+  if (claimed != wal_owner) {
+    WriteOwner(*start.wal_owner, wal_owner.ToString());
   }
   if (start.temp_owner) {
     ClaimTemp(*start.temp_owner, layout, server);
@@ -508,7 +506,7 @@ void RequirePresent(const StoresByPath& stores) {
 
 bool RemoveOrphans(std::span<const StoreListing> listings,
                    std::span<const std::shared_ptr<search::Store>> stores) {
-  irs::UsedFiles used;
+  irs::containers::FlatHashSet<std::string> used;
   for (const auto& store : stores) {
     store->CollectFiles(used);
   }
@@ -518,7 +516,7 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
       uint64_t id = 0;
-      if (irs::IsUsedFile(file, used) ||
+      if (used.contains(file) ||
           (irs::ParseSegmentId(file, id) &&
            pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
         continue;
@@ -532,8 +530,7 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
   return removed;
 }
 
-void ClaimLocation(const ServerDirectory& directory, const Location& location,
-                   bool clean) {
+void ClaimLocation(const Location& location, bool clean) {
   const auto& path = location.Path();
   const bool remote = duckdb::Path::IsRemote(path);
   if (clean && remote) {
@@ -546,11 +543,6 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
              "until it does: mount it, or create it with an empty directory '",
              kStoreDir, "' in it");
     return;
-  }
-  if (const auto kind = directory.KindOf(path); !kind.empty()) {
-    SDB_FATAL(STARTUP, "the tablespace location '", path, "' is also ", kind,
-              " of this server: give --wal_directory and --temp_directory "
-              "directories of their own");
   }
   try {
     location.Claim();
@@ -618,7 +610,7 @@ void StartCatalog(const CatalogStart& start) {
   const bool clean = stopped && opened.owner != OwnerStart::Replaced;
   log->SetIdentity(opened.identity);
   if (opened.owner != OwnerStart::Kept) {
-    TakeServerOwner(fs, directory, opened.wal_id,
+    TakeServerOwner(fs, directory, opened.identity.server_id, opened.wal_id,
                     opened.owner == OwnerStart::Replaced);
   }
   if (!directory.Remote()) {
@@ -657,7 +649,7 @@ void StartCatalog(const CatalogStart& start) {
   for (const auto& [_, object] : contents.objects) {
     if (object->header.kind == Kind::Tablespace) {
       const auto& location = object->RunningAs<Location>();
-      ClaimLocation(directory, location, clean);
+      ClaimLocation(location, clean);
       directories.push_back(StoreDirOf(location.Path()));
     }
   }

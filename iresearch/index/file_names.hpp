@@ -29,7 +29,6 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
 #include "iresearch/utils/string/string.hpp"
 
@@ -105,11 +104,5 @@ std::string FileName(std::string_view name, std::string_view ext);
 std::string FileName(std::string_view name, uint8_t kind);
 
 bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept;
-
-using UsedFiles = containers::FlatHashMap<uint64_t, uint8_t>;
-
-void AddUsedFiles(const SegmentFiles& files, UsedFiles& used);
-
-bool IsUsedFile(std::string_view name, const UsedFiles& used) noexcept;
 
 }  // namespace irs

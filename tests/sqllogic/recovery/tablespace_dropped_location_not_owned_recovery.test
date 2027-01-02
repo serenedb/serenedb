@@ -41,7 +41,7 @@ rmdir $__TEST_DIR__/not_owned_removed/segments $__TEST_DIR__/not_owned_removed
 
 
 system ok
-printf 0123456789abcdef > $__TEST_DIR__/not_owned_claimed/OWNER && touch $__TEST_DIR__/not_owned_claimed/segments/0000000000000001.seg $__TEST_DIR__/not_owned_released/segments/0000000000000001.seg
+printf 'tablespace 30313233343536373839616263646566 7' > $__TEST_DIR__/not_owned_claimed/OWNER && touch $__TEST_DIR__/not_owned_claimed/segments/0000000000000001.seg $__TEST_DIR__/not_owned_released/segments/0000000000000001.seg
 
 
 statement ok
@@ -68,4 +68,4 @@ query
 SELECT content FROM read_text('${__TEST_DIR__}/not_owned_claimed/OWNER');
 ----
 content
-0123456789abcdef
+tablespace 30313233343536373839616263646566 7

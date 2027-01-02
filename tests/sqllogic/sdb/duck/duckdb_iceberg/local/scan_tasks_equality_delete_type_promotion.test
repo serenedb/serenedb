@@ -1,0 +1,233 @@
+control substitution on
+
+# description: Equality deletes on type-promoted fields read with the newest type, whatever the schemas' order
+
+# F1 was written under schema 0 (k int, f float, m decimal(9,2)), F2 under schema 1 (k long, f double,
+# m decimal(18,2)). The equality delete files were written under schema 1, so they hold the promoted types:
+# k = 3 and k = 2^33 (which no INT32 holds), f = 0.1 as a double, m = 1.25 as a decimal(18,2).
+statement ok
+copy (select * from (values
+    (0, 0::integer, 0.5::float, 0.00::decimal(9,2)),
+    (1, 1, 1.5, 1.25),
+    (2, 2, 2.5, 2.00),
+    (3, 3, 0.1::float, 3.00),
+    (4, 4, 4.5, 4.00)) t(id, k, f, m))
+to '${__TEST_DIR__}/promotion_f1.parquet' (format parquet, field_ids {id: 1, k: 2, f: 3, m: 4});
+
+statement ok
+copy (select * from (values
+    (10, 8589934592::bigint, 0.1::double, 10.00::decimal(18,2)),
+    (11, 11, 11.5, 11.00),
+    (12, 12, 12.5, 1.25)) t(id, k, f, m))
+to '${__TEST_DIR__}/promotion_f2.parquet' (format parquet, field_ids {id: 1, k: 2, f: 3, m: 4});
+
+statement ok
+copy (select * from (values (3::bigint), (8589934592::bigint)) t(k))
+to '${__TEST_DIR__}/promotion_delete_k.parquet' (format parquet, field_ids {k: 2});
+
+statement ok
+copy (select * from (values (0.1::double)) t(f))
+to '${__TEST_DIR__}/promotion_delete_f.parquet' (format parquet, field_ids {f: 3});
+
+statement ok
+copy (select * from (values (1.25::decimal(18,2))) t(m))
+to '${__TEST_DIR__}/promotion_delete_m.parquet' (format parquet, field_ids {m: 4});
+
+# A double that a float holds exactly, to delete a row of F1 when it is read at schema 0.
+statement ok
+copy (select * from (values (1.5::double)) t(f))
+to '${__TEST_DIR__}/promotion_delete_f15.parquet' (format parquet, field_ids {f: 3});
+
+# V3 also allows DATE to be promoted to a timestamp. The older file contains a date one nanosecond away from a delete key.
+statement ok
+copy (select * from (values (1, date '1700-01-01'), (2, date '2000-01-01'),
+    (3, date '2000-01-02'), (4, NULL)) t(id, d))
+to '${__TEST_DIR__}/promotion_dates.parquet' (format parquet, field_ids {id: 1, d: 2});
+
+statement ok
+copy (select * from (values (NULL::timestamp_ns), (timestamp_ns '2000-01-01 00:00:00.000000001'),
+    (timestamp_ns '2000-01-02')) t(d))
+to '${__TEST_DIR__}/promotion_delete_d.parquet' (format parquet, field_ids {d: 2});
+
+# An exactly representable delete file spanning several vectors exercises a converted hash key.
+statement ok
+copy (select (date '2000-01-01' + i::int)::timestamp_ns as d from range(5000) t(i))
+to '${__TEST_DIR__}/promotion_delete_midnights.parquet' (format parquet, row_group_size 2048, field_ids {d: 2});
+
+statement ok
+create temp table promotion_sizes as select filename, size::bigint size from read_blob('${__TEST_DIR__}/promotion_*.parquet');
+
+statement ok
+create temp macro promotion_delete(name, field_id, records) as {
+    'file_path': '${__TEST_DIR__}/promotion_delete_' || name || '.parquet', 'file_format': 'PARQUET', 'content': 2,
+    'file_size_in_bytes': (select size from promotion_sizes where filename = '${__TEST_DIR__}/promotion_delete_' || name || '.parquet'),
+    'record_count': records::bigint, 'equality_ids': [field_id], 'referenced_data_file': NULL::varchar,
+    'content_offset': NULL::bigint, 'content_size_in_bytes': NULL::bigint};
+
+# The metadata of the table, its schemas listed in the order given.
+statement ok
+create temp macro promotion_metadata(schemas, version := 2, current_id := 1) as ('{"format-version": ' || version || ', "table-uuid": "00000000-0000-0000-0000-0000000000a7", "location": "${__TEST_DIR__}", "last-updated-ms": 0, "last-column-id": 5, "last-sequence-number": 3, "current-schema-id": ' || current_id || ', "schemas": [' || schemas || '], "partition-specs": [{"spec-id": 0, "fields": []}], "default-spec-id": 0, "last-partition-id": 999, "sort-orders": [{"order-id": 0, "fields": []}], "default-sort-order-id": 0}')::json::variant;
+
+statement ok
+set variable schema_0 = '{"schema-id": 0, "type": "struct", "fields": [{"id": 1, "name": "id", "required": false, "type": "int"}, {"id": 2, "name": "k", "required": false, "type": "int"}, {"id": 3, "name": "f", "required": false, "type": "float"}, {"id": 4, "name": "m", "required": false, "type": "decimal(9, 2)"}]}';
+
+statement ok
+set variable schema_1 = '{"schema-id": 1, "type": "struct", "fields": [{"id": 1, "name": "id", "required": false, "type": "int"}, {"id": 2, "name": "k", "required": false, "type": "long"}, {"id": 3, "name": "f", "required": false, "type": "double"}, {"id": 4, "name": "m", "required": false, "type": "decimal(18, 2)"}]}';
+
+statement ok
+create temp macro promotion_task(f, n, seq, deletes, read_id, meta, read_schema) as {
+    'file_path': '${__TEST_DIR__}/promotion_' || f || '.parquet', 'file_format': 'PARQUET',
+    'file_size_in_bytes': (select size from promotion_sizes where filename = '${__TEST_DIR__}/promotion_' || f || '.parquet'),
+    'record_count': n::bigint, 'sequence_number': seq::bigint, 'first_row_id': NULL::bigint,
+    'partition_spec_id': 0, 'partition_constants': {'1': NULL::integer}, 'delete_files': deletes,
+    'snapshot_id': NULL::bigint, 'schema_id': read_id, 'metadata': meta, 'schema': read_schema};
+
+foreach schema_order oldest_first newest_first
+
+statement ok
+set variable promotion_schemas = case '${schema_order}'
+    when 'oldest_first' then getvariable('schema_0') || ', ' || getvariable('schema_1')
+    else getvariable('schema_1') || ', ' || getvariable('schema_0') end;
+
+statement ok
+create or replace temp table promotion_tasks as select task.* from (select promotion_task(f, n, seq,
+    [promotion_delete('k', 2, 2), promotion_delete('f', 3, 1), promotion_delete('m', 4, 1)],
+    1, promotion_metadata(getvariable('promotion_schemas')), NULL::struct(id integer, k bigint, f double, m decimal(18,2))) as task
+from (values ('f1', 5, 1), ('f2', 3, 2)) t(f, n, seq)) q;
+
+statement ok
+set variable promotion_task_list = (select list(t order by file_path) from promotion_tasks t);
+
+# Deleted: id 3 (k = 3), id 10 (k = 2^33, and f = 0.1), id 1 and id 12 (m = 1.25).
+query
+select id, k, f, m from iceberg_scan_tasks(getvariable('promotion_task_list')) order by id;
+----
+id	k	f	m
+0	0	0.5	0.00
+2	2	2.5	2.00
+4	4	4.5	4.00
+11	11	11.5	11.00
+
+# Each delete alone, so one promotion cannot hide another's failure.
+statement ok
+set variable promotion_k_only = (select list(t order by file_path)
+    from (select * replace ([promotion_delete('k', 2, 2)] as delete_files) from promotion_tasks) t);
+
+query
+select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_k_only'));
+----
+list
+{0,1,2,4,11,12}
+
+statement ok
+set variable promotion_f_only = (select list(t order by file_path)
+    from (select * replace ([promotion_delete('f', 3, 1)] as delete_files) from promotion_tasks) t);
+
+query
+select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_f_only'));
+----
+list
+{0,1,2,3,4,11,12}
+
+statement ok
+set variable promotion_m_only = (select list(t order by file_path)
+    from (select * replace ([promotion_delete('m', 4, 1)] as delete_files) from promotion_tasks) t);
+
+query
+select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_m_only'));
+----
+list
+{0,2,3,4,10,11}
+
+# Read at schema 0, as a scan of a snapshot from before the promotion does: F1 alone, with its own types, and the
+# same delete values in the promoted types. k = 2^33 matches nothing. The float nearest to double 0.1
+# survives, while double 1.5 matches float 1.5 exactly.
+statement ok
+set variable promotion_old_schema = (select list(t) from (select * replace (
+        0::integer as schema_id,
+        [promotion_delete('k', 2, 2), promotion_delete('f', 3, 1), promotion_delete('m', 4, 1)] as delete_files,
+        NULL::struct(id integer, k integer, f float, m decimal(9,2)) as schema)
+    from promotion_tasks where file_path like '%promotion_f1.parquet') t);
+
+query
+select id, k, f, m from iceberg_scan_tasks(getvariable('promotion_old_schema')) order by id;
+----
+id	k	f	m
+0	0	0.5	0.00
+2	2	2.5	2.00
+4	4	4.5	4.00
+
+statement ok
+set variable promotion_old_schema_f = (select list(t) from (select * replace (
+        0::integer as schema_id, [promotion_delete('f', 3, 1), promotion_delete('f15', 3, 1)] as delete_files,
+        NULL::struct(id integer, k integer, f float, m decimal(9,2)) as schema)
+    from promotion_tasks where file_path like '%promotion_f1.parquet') t);
+
+query
+select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_old_schema_f'));
+----
+list
+{0,2,3,4}
+
+endloop
+
+# The selected schema dropped the promoted field and reused its name under a new ID.
+statement ok
+set variable promotion_after_drop = (select list(t) from (select * replace (
+    2 as schema_id, NULL::struct(id integer, k varchar) as schema,
+    promotion_metadata(getvariable('promotion_schemas') || ', {"schema-id": 2, "type": "struct", "fields": [{"id": 1, "name": "id", "required": false, "type": "int"}, {"id": 5, "name": "k", "required": false, "type": "string"}]}', current_id := 2) as metadata,
+    [promotion_delete('k', 2, 2)] as delete_files) from promotion_tasks) t);
+
+query
+select list(id order by id), count(k) from iceberg_scan_tasks(getvariable('promotion_after_drop'));
+----
+list	count
+{0,1,2,4,11,12}	0
+
+# Compare DATE rows with promoted delete keys using both filtering paths. Only midnight
+# on January 2 and the NULL key match. January 1 and the older date survive.
+statement ok
+create temp macro date_schema(schema_id, iceberg_type) as to_json({
+    'schema-id': schema_id, 'type': 'struct', 'fields': [
+        {'id': 1, 'name': 'id', 'required': false, 'type': 'int'},
+        {'id': 2, 'name': 'd', 'required': false, 'type': iceberg_type}]});
+
+statement ok
+create temp macro date_tasks(deletes) as [promotion_task('dates', 4, 1, deletes, 0,
+    promotion_metadata(date_schema(0, 'date') || ',' || date_schema(1, 'timestamp_ns'), version := 3),
+    NULL::struct(id integer, d date))];
+
+statement ok
+set variable promotion_date_tasks = date_tasks([promotion_delete('d', 2, 3)]);
+
+foreach fast_filter true false
+
+statement ok
+set iceberg_equality_delete_fast_filter = ${fast_filter};
+
+query
+select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_date_tasks'));
+----
+list
+{1,2}
+
+endloop
+
+statement ok
+set iceberg_equality_delete_fast_filter = true;
+
+statement ok
+set variable promotion_many_dates = date_tasks([promotion_delete('midnights', 2, 5000)]);
+
+query
+select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_many_dates'));
+----
+list
+{1,4}
+
+# A delete descriptor whose field is absent from the entire schema history is invalid.
+statement ok
+set variable unknown_delete_key = date_tasks([promotion_delete('d', 99, 3)]);
+
+statement error references field id 99, but no table schema contains that field
+select * from iceberg_scan_tasks(getvariable('unknown_delete_key'));

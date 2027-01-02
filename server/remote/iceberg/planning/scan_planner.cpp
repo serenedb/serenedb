@@ -179,10 +179,10 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
       auto& manifest_entry =
         batch.entries[data_view_cursor.current_batch_offset];
       auto& data_file = manifest_entry.data_file;
-      auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
         continue;
       }
+      auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if ((!only_files.empty() && !only_files.contains(data_file.file_path)) ||
           (pending && pending->Replaces({data_file.file_path}))) {
         continue;

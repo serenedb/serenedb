@@ -1,0 +1,62 @@
+control substitution on
+
+# description: Identity partitions of UTC nanoseconds, as Java Iceberg writes them
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE moments AS SELECT id, ts::TIMESTAMPTZ_NS AS ts FROM (VALUES (1, '2026-10-09 10:00:00.123456789+00'), (2, '2026-10-09 10:00:00.123456790+00'), (3, '1969-12-31 23:59:59.999999999+00'), (4, NULL)) t(id, ts);
+
+
+foreach id 1 2 3 4
+
+statement ok
+COPY (SELECT * FROM moments WHERE id = ${id}) TO '${__TEST_DIR__}/data_${id}.parquet' (FORMAT parquet, FIELD_IDS {id: 1, ts: 2});
+
+
+endloop
+
+
+statement ok
+COPY (SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number, {content: 0::INTEGER, file_path: filename, file_format: 'PARQUET', partition: {ts: ts}, record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT} AS data_file FROM moments JOIN read_blob('${__TEST_DIR__}/data_*.parquet') ON filename LIKE '%data_' || id || '.parquet') TO '${__TEST_DIR__}/manifest.avro' (FORMAT avro, METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '3', 'content': 'data'}, FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4, data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101, partition: {__duckdb_field_id: 102, ts: 1000}, record_count: 103, file_size_in_bytes: 104}});
+
+
+statement ok
+COPY (SELECT '${__TEST_DIR__}/manifest.avro' AS manifest_path, (SELECT size FROM read_blob('${__TEST_DIR__}/manifest.avro'))::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id, 0::INTEGER AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id) TO '${__TEST_DIR__}/list.avro' (FORMAT avro, FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503});
+
+
+statement ok
+COPY (SELECT '{"format-version": 3, "next-row-id": 4, "table-uuid": "bb588b10-22c8-4976-b3d9-25410fa402c5", "location": "${__TEST_DIR__}", "last-sequence-number": 1, "last-updated-ms": 1700000000000, "last-column-id": 2, "current-schema-id": 0, "schemas": [{"type": "struct", "schema-id": 0, "fields": [{"id": 1, "name": "id", "required": false, "type": "int"}, {"id": 2, "name": "ts", "required": false, "type": "timestamptz_ns"}]}], "default-spec-id": 0, "partition-specs": [{"spec-id": 0, "fields": [{"source-id": 2, "field-id": 1000, "name": "ts", "transform": "identity"}]}], "last-partition-id": 1000, "default-sort-order-id": 0, "sort-orders": [{"order-id": 0, "fields": []}], "current-snapshot-id": 1, "snapshots": [{"snapshot-id": 1, "sequence-number": 1, "timestamp-ms": 1700000000000, "manifest-list": "${__TEST_DIR__}/list.avro", "schema-id": 0, "summary": {"operation": "append"}}]}') TO '${__TEST_DIR__}/ns.metadata.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+
+query
+SELECT id, typeof(ts) AS type, ts::VARCHAR AS ts FROM iceberg_scan('${__TEST_DIR__}/ns.metadata.json') ORDER BY id;
+----
+id	type	ts
+1	TIMESTAMPTZ_NS	2026-10-09 10:00:00.123456789+00
+2	TIMESTAMPTZ_NS	2026-10-09 10:00:00.12345679+00
+3	TIMESTAMPTZ_NS	1969-12-31 23:59:59.999999999+00
+4	TIMESTAMPTZ_NS	NULL
+
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/ns.metadata.json') WHERE ts = '2026-10-09 12:00:00.123456790+02'::TIMESTAMPTZ_NS;
+----
+id
+2
+
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/ns.metadata.json') WHERE ts < '1970-01-01 00:00:00+00'::TIMESTAMPTZ_NS;
+----
+id
+3
+
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/ns.metadata.json') WHERE ts IS NULL;
+----
+id
+4

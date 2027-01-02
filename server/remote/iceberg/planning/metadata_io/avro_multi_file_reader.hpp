@@ -35,12 +35,6 @@ struct IcebergAvroMultiFileReader : public MultiFileReader {
     const std::vector<ColumnIndex>& global_column_ids,
     optional_ptr<TableFilterSet> table_filters, ClientContext& context,
     MultiFileGlobalState& gstate) override;
-  void FinalizeChunk(
-    ClientContext& context, const MultiFileBindData& bind_data,
-    BaseFileReader& reader, const MultiFileReaderData& reader_data,
-    DataChunk& input_chunk, DataChunk& output_chunk,
-    ExpressionExecutor& executor,
-    optional_ptr<MultiFileReaderGlobalState> global_state) override;
 
  public:
   static std::unique_ptr<MultiFileReader> CreateInstance(

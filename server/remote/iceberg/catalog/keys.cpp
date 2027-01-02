@@ -187,7 +187,6 @@ void AddS3(const duckdb::ClientContext& context,
                               "') for 's3.path-style-access' in 'config' "
                               "property"));
     }
-    values.insert_or_assign("use_ssl", duckdb::Value::BOOLEAN(!by_path));
     if (by_path) {
       values.insert_or_assign("url_style", duckdb::Value{"path"});
     }

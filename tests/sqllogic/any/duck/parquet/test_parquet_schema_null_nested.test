@@ -63,3 +63,54 @@ query
 SELECT count(*) FROM mapped WHERE nested.s.a = 42;
 ----
 0
+
+# A cast pushed into the extract of an explicitly NULL field takes the cast type.
+statement ok
+COPY (SELECT {'x': NULL} AS s, {'inner': {'x': NULL}} AS n) TO '${__TEST_DIR__}/schema_null_cast.parquet';
+
+query
+SELECT s.x::VARCHAR, typeof(s.x::VARCHAR) FROM read_parquet('${__TEST_DIR__}/schema_null_cast.parquet');
+----
+NULL	VARCHAR
+
+query
+SELECT n.inner.x::INTEGER, typeof(n.inner.x::INTEGER) FROM read_parquet('${__TEST_DIR__}/schema_null_cast.parquet');
+----
+NULL	INTEGER
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/schema_null_cast.parquet') WHERE s.x::VARCHAR IS NULL;
+----
+1
+
+# So does the implicit cast of a comparison with an explicitly NULL field.
+statement ok
+COPY (SELECT range AS k, {'x': NULL, 'y': 'y'} AS s, {'inner': {'x': NULL}} AS n FROM range(10)) TO '${__TEST_DIR__}/schema_null_compare.parquet';
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/schema_null_compare.parquet') WHERE s.x < -1;
+----
+0
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/schema_null_compare.parquet') WHERE s.x <> 1;
+----
+0
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/schema_null_compare.parquet') WHERE n.inner.x = 1;
+----
+0
+
+query
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/schema_null_compare.parquet') WHERE k IN (1, 2) OR s.x < 0;
+----
+2
+
+statement ok
+SET disabled_optimizers = 'unused_columns';
+
+query
+SELECT s.x::VARCHAR, n.inner.x::INTEGER FROM read_parquet('${__TEST_DIR__}/schema_null_cast.parquet');
+----
+NULL	NULL

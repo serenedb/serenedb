@@ -104,8 +104,7 @@ class IcebergEqualityDeleteFastFilterCache {
     std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
     const irs::containers::FlatHashMap<int32_t, idx_t>& field_indexes,
-    std::span<const LogicalType> target_types,
-    const std::set<int32_t>& local_field_ids, ClientContext& context,
+    std::span<const LogicalType> target_types, ClientContext& context,
     Allocator& allocator);
 
  private:

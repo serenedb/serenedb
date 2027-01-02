@@ -60,10 +60,19 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
     NumericCast<int32_t>(table_metadata.iceberg_version), content);
 }
 
+int32_t IcebergManifestMetadata::WriterSchemaId() const {
+  if (!schema_id) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Cannot rewrite a V1 manifest whose writer schema "
+                            "is absent from the table's schema history"));
+  }
+  return *schema_id;
+}
+
 child_list_t<Value> GetManifestMetadata(
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata) {
-  const auto schema_id = manifest_metadata.schema_id;
+  const auto schema_id = manifest_metadata.WriterSchemaId();
   const auto partition_spec_id = manifest_metadata.partition_spec_id;
 
   JSONStringWriter writer(JSONWriteFlags::ALLOW_INF_AND_NAN);
@@ -195,7 +204,7 @@ static IcebergManifestListEntry CreateManifestListEntry(
     table_metadata.GetPartitionSpecById(manifest_partition_spec_id);
   if (partition_spec.IsPartitioned()) {
     auto& target_schema =
-      table_metadata.GetSchemaFromId(manifest_metadata.schema_id);
+      table_metadata.GetSchemaFromId(manifest_metadata.WriterSchemaId());
     manifest_file.SetPartitionsFromEntries(table_metadata, target_schema,
                                            partition_spec, manifest_entries);
   }

@@ -99,7 +99,17 @@ SELECT hero FROM iceberg_scan('${__TEST_DIR__}/rubick.metadata.json');
 db error: ERROR: Manifest '<slt:ignore>/rubick.avro' has invalid Avro key-value metadata content 'stolen'
 
 
+onlyif duckdb
 statement error
 SELECT hero FROM iceberg_scan('${__TEST_DIR__}/silencer.metadata.json');
 ----
-<REGEX>:^(db error: ERROR: |Invalid Configuration Error: )Manifest '[^\n]+/silencer\.avro' has invalid Avro key-value metadata, content is missing\n$
+<REGEX>:^Invalid Configuration Error: Manifest '[^\n]+/silencer\.avro' has invalid Avro key-value metadata, content is missing\n$
+
+
+# The manifest list says what the manifest is
+skipif duckdb
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/silencer.metadata.json');
+----
+hero
+Pudge

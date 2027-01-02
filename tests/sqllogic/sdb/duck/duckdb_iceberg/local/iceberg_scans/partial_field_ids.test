@@ -1,0 +1,70 @@
+control substitution on
+
+# description: File-level name mapping in iceberg_scan projections and filters
+
+# In the legacy file, the mapping omits a field ID for code and gives field 2 to old_code.
+statement ok
+COPY (SELECT 'ignored' AS code, 1 AS old_id, 'legacy' AS old_code) TO '${__TEST_DIR__}/field_ids_legacy.parquet' (FORMAT PARQUET);
+
+
+statement ok
+COPY (SELECT 'mixed' AS old_code, 2 AS c1) TO '${__TEST_DIR__}/field_ids_mixed.parquet' (FORMAT PARQUET, FIELD_IDS {c1: 1});
+
+
+# These files each carry a single ID in a column that the queries never select.
+statement ok
+COPY (SELECT 'list' AS old_code, [3] AS extras) TO '${__TEST_DIR__}/field_ids_list.parquet' (FORMAT PARQUET, FIELD_IDS {extras: {element: 3}});
+
+
+statement ok
+COPY (SELECT 'map' AS old_code, MAP {'k': 4} AS extras) TO '${__TEST_DIR__}/field_ids_map.parquet' (FORMAT PARQUET, FIELD_IDS {extras: {value: 4}});
+
+
+statement ok
+COPY (
+  SELECT 1 AS status, 1::BIGINT AS snapshot_id,
+         {file_path: filename, file_format: 'PARQUET', partition: {}, record_count: 1::BIGINT, file_size_in_bytes: size, block_size_in_bytes: 1024::BIGINT} AS data_file
+  FROM read_blob('${__TEST_DIR__}/field_ids_*.parquet')
+) TO '${__TEST_DIR__}/field_ids_manifest.avro' (FORMAT AVRO,
+  METADATA {'schema': '{"type":"struct","schema-id":0,"fields":[{"id":1,"name":"id","type":"int","required":false},{"id":2,"name":"code","type":"string","required":false}]}', 'partition-spec': '[]', 'format-version': '1'},
+  FIELD_IDS {status: 0, snapshot_id: 1, data_file: {__duckdb_field_id: 2, file_path: 100, file_format: 101, partition: 102, record_count: 103, file_size_in_bytes: 104, block_size_in_bytes: 105}});
+
+
+foreach mapping with without
+
+statement ok
+COPY (SELECT to_json({'format-version': 1, 'table-uuid': '026ab2cd-6cab-4022-97ce-cc72b07ef99c', location: '${__TEST_DIR__}', 'last-updated-ms': 1, 'last-column-id': 4,
+  schema: '{"type":"struct","schema-id":0,"fields":[{"id":1,"name":"id","type":"int","required":false},{"id":2,"name":"code","type":"string","required":false}]}'::JSON,
+  'partition-spec': []::JSON[],
+  properties: CASE WHEN '${mapping}' = 'with' THEN MAP {'schema.name-mapping.default': '[{"names":["code"]},{"field-id":1,"names":["old_id"]},{"field-id":2,"names":["old_code"]}]'} ELSE MAP() END,
+  'current-snapshot-id': 1, snapshots: [{'snapshot-id': 1, 'timestamp-ms': 1, manifests: ['${__TEST_DIR__}/field_ids_manifest.avro'], summary: {operation: 'append'}}]}))
+TO '${__TEST_DIR__}/field_ids_${mapping}.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+endloop
+
+
+query
+SELECT parse_filename(filename) AS file, id, code FROM iceberg_scan('${__TEST_DIR__}/field_ids_with.metadata.json') ORDER BY filename;
+----
+file	id	code
+field_ids_legacy.parquet	1	legacy
+field_ids_list.parquet	NULL	NULL
+field_ids_map.parquet	NULL	NULL
+field_ids_mixed.parquet	2	NULL
+
+
+query
+SELECT parse_filename(filename) AS file FROM iceberg_scan('${__TEST_DIR__}/field_ids_with.metadata.json') WHERE code IS NULL ORDER BY filename;
+----
+file
+field_ids_list.parquet
+field_ids_map.parquet
+field_ids_mixed.parquet
+
+
+# Without a name mapping, only the explicit ID in the mixed file supplies a projected value.
+query
+SELECT id, code FROM iceberg_scan('${__TEST_DIR__}/field_ids_without.metadata.json') WHERE id IS NOT NULL OR code IS NOT NULL;
+----
+id	code
+2	NULL

@@ -16,6 +16,7 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/types/uuid.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 #include "server/remote/iceberg/logging.hpp"
 
@@ -103,6 +104,32 @@ IcebergPredicateStats IcebergPredicateStats::DeserializeBounds(
     }
   }
   return result;
+}
+
+IcebergPredicateStats IcebergPredicateStats::DeserializeBoundsForPruning(
+  ClientContext& context, const Value& lower_bound, const Value& upper_bound,
+  const std::string& name, const LogicalType& type) {
+  auto stats = DeserializeBounds(context, lower_bound, upper_bound, name, type);
+  if (type.id() != LogicalTypeId::UUID) {
+    return stats;
+  }
+  if (!stats.lower_bound || !stats.upper_bound) {
+    return {};
+  }
+  auto lower =
+    BaseUUID::ToUHugeint(stats.lower_bound->GetValueUnsafe<hugeint_t>());
+  auto upper =
+    BaseUUID::ToUHugeint(stats.upper_bound->GetValueUnsafe<hugeint_t>());
+  if (lower.upper > upper.upper) {
+    return {};
+  }
+  if (lower.upper != upper.upper || lower.lower > upper.lower) {
+    lower.lower = 0;
+    upper.lower = NumericLimits<uint64_t>::Maximum();
+    stats.SetLowerBound(Value::UUID(BaseUUID::FromUHugeint(lower)));
+    stats.SetUpperBound(Value::UUID(BaseUUID::FromUHugeint(upper)));
+  }
+  return stats;
 }
 
 }  // namespace duckdb

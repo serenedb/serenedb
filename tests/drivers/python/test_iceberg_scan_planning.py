@@ -72,6 +72,27 @@ def test_sends_the_filter(shell, tmp_path, files):
         assert sorted(by_type["in"]["values"]) == ["buy", "view"]
 
 
+@pytest.mark.parametrize("condition", [
+    "u = '{wanted}'", "u IN ('{wanted}', '01234567-89ab-cdef-8123-456789abcdef')", "u >= '{wanted}'",
+])
+def test_leaves_the_order_of_uuids_to_itself(shell, tmp_path, files, condition):
+    wanted = "fedcba98-7654-3210-8fed-cba987654321"
+    with Catalog(tmp_path, "server") as catalog:
+        schema, spec = catalog.metadata["schemas"][0], catalog.metadata["partition-specs"][0]
+        schema["fields"].append({"id": 3, "name": "u", "required": False, "type": "uuid"})
+        spec["fields"].append({"source-id": 3, "field-id": 1000, "name": "u", "transform": "identity"})
+        catalog.metadata |= {"last-column-id": 3, "last-partition-id": 1000}
+        tasks = [files.task("one", 3), files.task("two", 3)]
+        for task, value in zip(tasks, (wanted, None)):
+            task["data-file"]["partition"] = [value]
+        catalog.reply("POST", f"{TABLE}/plan", (200, {"status": "completed", "file-scan-tasks": tasks}))
+        assert rows(query(shell, catalog, "SELECT id, u FROM lake.db.events ORDER BY id")) == [
+            f"1,{wanted}", f"2,{wanted}", f"3,{wanted}", "4,NULL", "5,NULL", "6,NULL"]
+        found = query(shell, catalog, f"SELECT id FROM lake.db.events WHERE {condition.format(wanted=wanted)} ORDER BY id")
+        assert rows(found) == ["1", "2", "3"]
+        assert catalog.bodies("POST", f"{TABLE}/plan")[-1]["filter"] == {"type": "not-null", "term": "u"}
+
+
 def test_waits_for_a_submitted_plan_and_fetches_its_tasks(shell, tmp_path, files):
     with Catalog(tmp_path, "server") as catalog:
         catalog.reply("POST", f"{TABLE}/plan", (200, {"status": "submitted", "plan-id": "p1"}))

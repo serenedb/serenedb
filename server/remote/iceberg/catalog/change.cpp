@@ -136,8 +136,9 @@ bool IcebergChange::Deletes() const noexcept {
 bool IcebergChange::CanRepeat() const noexcept {
   return absl::c_all_of(_steps, [](const Step& step) {
     const auto* rows = RowsIn(step);
-    return rows && (rows->operation == IcebergSnapshotOperationType::APPEND ||
-                    rows->operation == IcebergSnapshotOperationType::DELETE);
+    return rows && !rows->in_merge &&
+           (rows->operation == IcebergSnapshotOperationType::APPEND ||
+            rows->operation == IcebergSnapshotOperationType::DELETE);
   });
 }
 
@@ -394,6 +395,7 @@ void IcebergChange::AddRows(std::shared_ptr<IcebergPending> pending,
   _keeps_schema |= bool{metadata.current_snapshot_id};
   auto rows = std::make_shared<IcebergRows>(IcebergRows{
     .operation = operation,
+    .in_merge = files.in_merge,
     .schema_id = metadata.GetCurrentSchemaId(),
   });
   rows->manifests.reserve(files.deletes.size() + 1);

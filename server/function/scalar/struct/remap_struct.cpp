@@ -406,9 +406,10 @@ struct RemapEntry {
     const bool target_is_whole =
       target_type.IsNested() && !HasMappedChildren(target_type);
     if (struct_val.IsNull() &&
-        (source_type.id() == LogicalTypeId::SQLNULL || target_is_whole)) {
-      // NULL can be cast directly to a nested type without remapping its
-      // children.
+        (source_type.id() == LogicalTypeId::SQLNULL ||
+         source_type.id() == LogicalTypeId::VARCHAR || target_is_whole)) {
+      // NULL and a text can be cast directly to a nested type without remapping
+      // its children.
       result.emplace(remap_target, std::move(remap));
       return;
     }

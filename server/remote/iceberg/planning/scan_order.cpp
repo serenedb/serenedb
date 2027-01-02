@@ -88,7 +88,7 @@ void IcebergScanOrder::Apply(
         upper_it == data_file.upper_bounds.end()) {
       return;
     }
-    auto stats = IcebergPredicateStats::DeserializeBounds(
+    auto stats = IcebergPredicateStats::DeserializeBoundsForPruning(
       context, lower_it->second, upper_it->second, order_column.name,
       order_column.type);
     if (!stats.lower_bound || !stats.upper_bound ||
@@ -99,7 +99,14 @@ void IcebergScanOrder::Apply(
     if (null_it == data_file.null_value_counts.end() || null_it->second > 0) {
       can_prune = false;
     }
-    order_entries.push_back({i, *stats.lower_bound, *stats.upper_bound,
+    auto upper_bound = *stats.upper_bound;
+    if (order_column.type.IsFloating()) {
+      const auto nan_it = data_file.nan_value_counts.find(field_id);
+      if (nan_it == data_file.nan_value_counts.end() || nan_it->second != 0) {
+        upper_bound = Value("nan").DefaultCastAs(order_column.type);
+      }
+    }
+    order_entries.push_back({i, *stats.lower_bound, std::move(upper_bound),
                              NumericCast<idx_t>(data_file.record_count)});
   }
 
@@ -130,8 +137,7 @@ void IcebergScanOrder::Apply(
       const auto& frontier = primary(order_entries[k]);
       idx_t guaranteed = 0;
       for (idx_t j = 0; j < k; j++) {
-        if (!ScanOrderCompare(opposite(order_entries[j]), frontier,
-                              stat_type)) {
+        if (ScanOrderCompare(frontier, opposite(order_entries[j]), stat_type)) {
           guaranteed += order_entries[j].count;
         }
         if (guaranteed >= row_limit) {

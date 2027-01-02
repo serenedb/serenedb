@@ -103,3 +103,52 @@ id	y	missing
 
 statement ok
 DROP VIEW field_reads;
+
+
+# A field that the file lacks has its default only where its struct isn't NULL, also when it is read alone.
+statement ok
+COPY (SELECT 1 AS id, {'n': 1, 'deep': {'a': 5}} AS s UNION ALL SELECT 2, NULL UNION ALL SELECT 3, {'n': 3, 'deep': NULL}) TO '${__TEST_DIR__}/psfr_missing.parquet' (FIELD_IDS {id: 0, s: {__duckdb_field_id: 1, n: 2, deep: {__duckdb_field_id: 4, a: 5}}});
+
+
+statement ok
+CREATE MACRO psfr_missing() AS TABLE FROM read_parquet('${__TEST_DIR__}/psfr_missing.parquet', schema = MAP {
+  0: {name: 'id', type: 'INTEGER', default_value: NULL},
+  1: {name: 's', type: 'STRUCT(n INTEGER, added INTEGER, deep STRUCT(a INTEGER, b INTEGER))', default_value: NULL, children: MAP {
+     2: {name: 'n', type: 'INTEGER', default_value: NULL},
+     3: {name: 'added', type: 'INTEGER', default_value: 42},
+     4: {name: 'deep', type: 'STRUCT(a INTEGER, b INTEGER)', default_value: NULL, children: MAP {
+        5: {name: 'a', type: 'INTEGER', default_value: NULL},
+        6: {name: 'b', type: 'INTEGER', default_value: 7}}}}}});
+
+
+query
+SELECT id, s.added AS added FROM psfr_missing() ORDER BY id;
+----
+id	added
+1	42
+2	NULL
+3	42
+
+
+query
+SELECT id, (s).deep.b AS b FROM psfr_missing() ORDER BY id;
+----
+id	b
+1	7
+2	NULL
+3	NULL
+
+
+query
+SELECT id, s.added::VARCHAR AS added FROM psfr_missing() WHERE s.added = 42 ORDER BY id;
+----
+id	added
+1	42
+3	42
+
+
+query
+SELECT (SELECT count(*) FROM psfr_missing() WHERE s.added IS NULL) AS no_field, (SELECT count(*) FROM psfr_missing() WHERE (s).deep.b IS NOT NULL) AS deep_fields, (SELECT count(s.added) FROM psfr_missing()) AS counted;
+----
+no_field	deep_fields	counted
+1	1	2

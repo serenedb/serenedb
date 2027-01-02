@@ -46,6 +46,7 @@ struct IcebergColumnDefinition {
   std::unique_ptr<IcebergColumnDefinition> Copy() const;
   bool Equals(const IcebergColumnDefinition& other) const;
   void SetWriteDefault(const Value& default_value, idx_t iceberg_version);
+  Value GetInitialDefault() const { return GetDefault(false); }
   Value GetWriteDefault() const { return GetDefault(true); }
 
  public:

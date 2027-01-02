@@ -89,10 +89,12 @@ class IcebergHash {
   static T TruncateInteger(int64_t width, T value) {
     using UNSIGNED = std::make_unsigned_t<T>;
     const T w = TruncateWidth(width);
-    const auto shifted = static_cast<T>(static_cast<UNSIGNED>(value % w) +
-                                        static_cast<UNSIGNED>(w));
+    T remainder = value % w;
+    if (remainder < 0) {
+      remainder += w;
+    }
     return static_cast<T>(static_cast<UNSIGNED>(value) -
-                          static_cast<UNSIGNED>(shifted % w));
+                          static_cast<UNSIGNED>(remainder));
   }
 
   template<typename T>

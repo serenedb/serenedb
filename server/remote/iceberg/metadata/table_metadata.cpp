@@ -13,14 +13,20 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include <optional>
 #include <ranges>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -37,20 +43,22 @@
 
 namespace duckdb {
 
-optional_ptr<const IcebergColumnDefinition>
-IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
-  optional_ptr<const IcebergColumnDefinition> newest;
-  int32_t newest_id = 0;
+optional_ptr<const IcebergTableSchema>
+IcebergTableMetadataSchemas::FindSchemaWithFieldId(int32_t field_id) const {
+  optional_ptr<const IcebergTableSchema> newest;
   for (const auto& [schema_id, schema] : schemas) {
-    if (newest && schema_id < newest_id) {
-      continue;
-    }
-    if (const auto column = schema->TryGetColumnByFieldId(field_id)) {
-      newest = column;
-      newest_id = schema_id;
+    if ((!newest || schema_id > newest->schema_id) &&
+        schema->GetSourceIdMap().contains(field_id)) {
+      newest = schema.get();
     }
   }
   return newest;
+}
+
+optional_ptr<const IcebergColumnDefinition>
+IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
+  const auto schema = FindSchemaWithFieldId(field_id);
+  return schema ? schema->TryGetColumnByFieldId(field_id) : nullptr;
 }
 
 const IcebergTableSchema& IcebergTableMetadataSchemas::GetSchemaFromId(
@@ -265,22 +273,46 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
 std::string IcebergTableMetadata::GetTableVersionFromHint(
   std::string_view meta_path, FileSystem& fs,
   const std::string& version_file = DEFAULT_VERSION_HINT_FILE) {
-  return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs,
-                                    CachingMode::NO_CACHING);
+  auto version = IcebergUtils::FileToString(
+    fs.JoinPath(meta_path, version_file), fs, CachingMode::NO_CACHING);
+  absl::StripAsciiWhitespace(&version);
+  return version;
+}
+
+static std::optional<int64_t> VersionInName(std::string_view name,
+                                            std::string_view pattern) {
+  const auto wildcard = pattern.find('*');
+  if (wildcard == std::string_view::npos ||
+      !absl::ConsumePrefix(&name, pattern.substr(0, wildcard)) ||
+      !absl::ConsumeSuffix(&name, pattern.substr(wildcard + 1))) {
+    return std::nullopt;
+  }
+  name = name.substr(0, name.find('-'));
+  int64_t version;
+  if (!absl::c_all_of(name, absl::ascii_isdigit) ||
+      !absl::SimpleAtoi(name, &version)) {
+    return std::nullopt;
+  }
+  return version;
 }
 
 std::string IcebergTableMetadata::GuessTableVersion(
   std::string_view meta_path, FileSystem& fs, const IcebergOptions& options) {
   // TODO: Different "table_version" strings could customize the pattern. For
-  // now: any version, and the largest of those that are there
+  // now: any version, and the newest of those that are there
   for (const auto& pattern : MetadataFileNames(options, "*")) {
     const auto found = fs.Glob(fs.JoinPath(meta_path, pattern));
-    if (!found.empty()) {
-      return absl::c_max_element(
-               found, [](const OpenFileInfo& a,
-                         const OpenFileInfo& b) { return a.path < b.path; })
-        ->path;
+    if (found.empty()) {
+      continue;
     }
+    const auto age = [&](const OpenFileInfo& file) {
+      return std::pair{VersionInName(fs.ExtractName(file.path), pattern),
+                       std::string_view{file.path}};
+    };
+    return absl::c_max_element(
+             found, [&](const OpenFileInfo& a,
+                        const OpenFileInfo& b) { return age(a) < age(b); })
+      ->path;
   }
 
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),

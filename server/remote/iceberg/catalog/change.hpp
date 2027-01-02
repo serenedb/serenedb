@@ -52,6 +52,7 @@ struct IcebergFiles {
   std::vector<duckdb::IcebergManifestEntry> data;
   duckdb::partitioned_manifest_entry_map_t deletes;
   std::vector<duckdb::IcebergFileIdentity> replaced;
+  bool in_merge = false;
 };
 
 struct IcebergVector {

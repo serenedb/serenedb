@@ -119,6 +119,28 @@ select column_type from (describe (from read_avro('${__TEST_DIR__}/timestamp_ns.
 ----
 TIMESTAMP_NS
 
+# Test Timestamp NS with a time zone
+
+statement ok
+COPY (
+    FROM VALUES ('1992-01-01 11:30:00.123456789+01'::TIMESTAMPTZ_NS), ('infinity'::TIMESTAMPTZ_NS), (NULL) t(a)
+) TO '${__TEST_DIR__}/timestamptz_ns.avro' (FORMAT AVRO);
+
+query
+SELECT typeof(a), epoch_ns(a), a = '1992-01-01 10:30:00.123456789+00'::TIMESTAMPTZ_NS FROM read_avro('${__TEST_DIR__}/timestamptz_ns.avro') WHERE isfinite(a);
+----
+TIMESTAMPTZ_NS	694261800123456789	t
+
+query
+SELECT count(*), count(a) FROM read_avro('${__TEST_DIR__}/timestamptz_ns.avro');
+----
+3	2
+
+query
+SELECT convert_from(value, 'UTF8') LIKE '%"logicalType":"timestamp-nanos","adjust-to-utc":true%' FROM avro_metadata('${__TEST_DIR__}/timestamptz_ns.avro') WHERE key = 'avro.schema';
+----
+t
+
 # ---- All temporal types together, including NULLs ----
 
 statement ok

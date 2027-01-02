@@ -328,6 +328,9 @@ struct MultiFileReader {
   FileGlobInput GetGlobInput(TableFunctionMultiFileWrapper& interface);
 
  protected:
+  static std::vector<ColumnIndex> ColumnsToRead(
+    const MultiFileBindData& bind_data, std::vector<ColumnIndex> column_ids);
+
   //! Used in errors to report which function is using this MultiFileReader
   Identifier function_name;
 };

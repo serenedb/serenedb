@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -67,6 +68,9 @@ struct IcebergTableMetadataSchemas {
   }
 
  public:
+  //! The newest schema with the field
+  optional_ptr<const IcebergTableSchema> FindSchemaWithFieldId(
+    int32_t field_id) const;
   optional_ptr<const IcebergColumnDefinition> FindColumnByFieldId(
     int32_t field_id) const;
   const IcebergTableSchema& GetSchemaFromId(int32_t schema_id) const;

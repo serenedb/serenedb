@@ -228,7 +228,7 @@ bool IcebergFilePruner::FileMatchesFilter(
         stats.SetUpperBound(upper_variant);
       }
     } else {
-      stats = IcebergPredicateStats::DeserializeBounds(
+      stats = IcebergPredicateStats::DeserializeBoundsForPruning(
         context, lower_bound, upper_bound, column.name, column.type);
     }
 
@@ -320,7 +320,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
         IcebergValue::IsNaN(typed_partition_value)) {
       continue;
     }
-    auto stats = IcebergPredicateStats::DeserializeBounds(
+    auto stats = IcebergPredicateStats::DeserializeBoundsForPruning(
       context, field_summary.lower_bound, field_summary.upper_bound,
       source_column->name, partition_type);
     if (stats.lower_bound && typed_partition_value < *stats.lower_bound) {
@@ -374,10 +374,10 @@ bool IcebergFilePruner::EqualityDeleteMatchesDataFile(
     }
 
     try {
-      auto delete_stats = IcebergPredicateStats::DeserializeBounds(
+      auto delete_stats = IcebergPredicateStats::DeserializeBoundsForPruning(
         context, delete_lower->second, delete_upper->second, column.name,
         column.type);
-      auto data_stats = IcebergPredicateStats::DeserializeBounds(
+      auto data_stats = IcebergPredicateStats::DeserializeBoundsForPruning(
         context, data_lower->second, data_upper->second, column.name,
         column.type);
       if (!delete_stats.lower_bound || !delete_stats.upper_bound ||
@@ -501,7 +501,7 @@ bool IcebergFilePruner::ManifestMatchesFilter(
     auto& column =
       IcebergTableSchema::GetFromColumnIndex(schema.columns, column_id, 0);
     auto result_type = field.transform.GetSerializedType(column.type);
-    auto stats = IcebergPredicateStats::DeserializeBounds(
+    auto stats = IcebergPredicateStats::DeserializeBoundsForPruning(
       context, field_summary.lower_bound, field_summary.upper_bound,
       column.name, result_type);
     stats.has_nan = field_summary.contains_nan;

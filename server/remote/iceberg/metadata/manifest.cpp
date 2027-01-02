@@ -241,7 +241,7 @@ idx_t WriteToFile(const IcebergTableMetadata& table_metadata,
     manifest_entry.GetManifestEntries()};
   D_ASSERT(!entries.empty());
   const auto partition_fields = entries.front().data_file.GetPartitionFields(
-    table_metadata, table_metadata.GetSchemaFromId(metadata.schema_id));
+    table_metadata, table_metadata.GetSchemaFromId(metadata.WriterSchemaId()));
 
   return iceberg_avro_codec::WriteAvroFile(
     context, table_metadata, manifest_file.manifest_path, "manifest_entry",

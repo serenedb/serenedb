@@ -11,9 +11,11 @@
 
 #include "server/remote/iceberg/planning/delete_file_scanner.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <optional>
 #include <variant>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -29,12 +31,13 @@
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/context.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "server/execution/thread_context.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
 #include "server/remote/iceberg/file_scan.hpp"
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/metadata/puffin_metadata.hpp"
+#include "server/remote/iceberg/planning/equality_delete_columns.hpp"
 #include "server/remote/iceberg/planning/metadata_io/deletes_file_reader.hpp"
 #include "server/remote/iceberg/utils.hpp"
 #include "server/session/settings/settings.hpp"
@@ -197,58 +200,51 @@ void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext& context,
   }
 }
 
-void InitializeFromOtherChunk(DataChunk& target, DataChunk& other,
-                              std::span<const column_t> column_ids) {
-  std::vector<LogicalType> types;
-  types.reserve(column_ids.size());
-  for (auto id : column_ids) {
-    types.push_back(other.data[id].GetType());
-  }
-  target.InitializeEmpty(types);
-}
-
-void ColumnsReferencedByEqualityIds(
-  DataChunk& source, DataChunk& result,
-  std::span<const MultiFileColumnDefinition> global_columns,
-  std::span<const int32_t> equality_ids) {
-  D_ASSERT(source.ColumnCount() == global_columns.size());
-  irs::containers::FlatHashMap<int32_t, column_t> id_to_column;
-  for (column_t column_idx = 0; column_idx < global_columns.size();
-       column_idx++) {
-    auto& column = global_columns[column_idx];
-    D_ASSERT(!column.identifier.IsNull());
-    id_to_column[column.identifier.GetValue<int32_t>()] = column_idx;
-  }
-
-  std::vector<column_t> column_ids;
-  column_ids.reserve(equality_ids.size());
-  for (auto id : equality_ids) {
-    auto entry = id_to_column.find(id);
-    if (entry == id_to_column.end()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                      ERR_MSG("Equality-delete field id ", id,
-                              " is missing from the global delete schema"));
+class EqualityDeleteKeys {
+ public:
+  EqualityDeleteKeys(ClientContext& context,
+                     std::span<const MultiFileColumnDefinition> columns,
+                     std::span<const int32_t> field_ids)
+    : _field_ids{field_ids.begin(), field_ids.end()}, _executor{context} {
+    std::vector<LogicalType> types;
+    types.reserve(field_ids.size());
+    _fields.reserve(field_ids.size());
+    for (const auto id : field_ids) {
+      const auto& field = *_fields.emplace_back(
+        IcebergEqualityDeleteColumns::Read(context, columns, id));
+      types.push_back(field.GetReturnType());
+      _executor.AddExpression(field);
     }
-    column_ids.push_back(entry->second);
+    _keys.Initialize(context, types);
   }
-  InitializeFromOtherChunk(result, source, column_ids);
-  result.ReferenceColumns(source, column_ids);
-}
 
-void ScanEqualityDeleteFile(
-  const IcebergDeleteExecutionContext& context, IcebergDeleteFileLoad& load,
-  DataChunk& source,
-  std::span<const MultiFileColumnDefinition> global_columns) {
+  bool AreOf(std::span<const int32_t> field_ids) const {
+    return absl::c_equal(_field_ids, field_ids);
+  }
+
+  DataChunk& Read(DataChunk& source) {
+    _keys.Reset();
+    _executor.Execute(source, _keys);
+    return _keys;
+  }
+
+ private:
+  std::vector<int32_t> _field_ids;
+  std::vector<std::unique_ptr<Expression>> _fields;
+  ExpressionExecutor _executor;
+  DataChunk _keys;
+};
+
+void ScanEqualityDeleteFile(const IcebergDeleteExecutionContext& context,
+                            IcebergDeleteFileLoad& load, DataChunk& source,
+                            EqualityDeleteKeys& keys) {
   const auto& data_file = load.file;
   D_ASSERT(!data_file.equality_ids.empty());
-  D_ASSERT(source.ColumnCount() == global_columns.size());
   if (source.size() == 0) {
     return;
   }
 
-  DataChunk result;
-  ColumnsReferencedByEqualityIds(source, result, global_columns,
-                                 data_file.equality_ids);
+  auto& result = keys.Read(source);
   auto& equality_values = load.equality_delete->equality_values;
   if (data_file.record_count < 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
@@ -300,20 +296,27 @@ std::vector<MultiFileColumnDefinition> BuildEqualityDeleteSchema(
       if (!field_ids.insert(field_id).second) {
         continue;
       }
-      auto column = schemas.FindColumnByFieldId(field_id);
-      if (!column) {
+      const auto newest = schemas.FindSchemaWithFieldId(field_id);
+      if (!newest) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Equality-delete file '", data_file.file_path,
                                 "' references field id ", field_id,
                                 ", but no table schema contains that field"));
       }
-      auto schema_column = column->GetMultiFileColumnDefinition();
-      schema_column.name = Identifier(absl::StrCat("r", field_id));
-      schema_column.default_expression =
-        ConstantExpression::FromValue(Value(schema_column.type));
-      schema.push_back(std::move(schema_column));
+      const auto path = IcebergEqualityDeleteColumns::PathOf(*newest, field_id);
+      if (path.empty()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Equality-delete file '", data_file.file_path,
+                                "' references field id ", field_id,
+                                ", which is inside a list or a map"));
+      }
+      IcebergEqualityDeleteColumns::Add(schema, path);
+      if (path.size() > 1) {
+        IcebergEqualityDeleteColumns::Add(schema, std::span{path}.last(1));
+      }
     }
   }
+  absl::c_for_each(schema, IcebergEqualityDeleteColumns::Finish);
   return schema;
 }
 
@@ -374,6 +377,7 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
 
   const bool equality =
     content == IcebergManifestEntryContentType::EQUALITY_DELETES;
+  std::optional<EqualityDeleteKeys> keys;
   if (equality) {
     for (IcebergDeleteFileLoad& load : loads) {
       load.equality_delete = std::make_unique<IcebergEqualityDeleteFile>(
@@ -400,8 +404,12 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
     }
     auto& load = loads[file_idx].get();
     if (equality) {
-      ScanEqualityDeleteFile(context, load, result,
-                             multi_file_bind_data.reader_bind.schema);
+      const auto& field_ids = load.file.equality_ids;
+      if (!keys || !keys->AreOf(field_ids)) {
+        keys.emplace(context.context, multi_file_bind_data.reader_bind.schema,
+                     field_ids);
+      }
+      ScanEqualityDeleteFile(context, load, result, *keys);
     } else {
       ScanPositionalDeleteFile(context, load, result);
     }

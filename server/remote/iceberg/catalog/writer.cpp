@@ -146,7 +146,8 @@ class IcebergSink final : public catalog::RemoteSink {
                              *irs::utils::downCast<duckdb::MultiFileBindData>(
                                 *request.read)
                                 .file_list)
-                         : nullptr} {}
+                         : nullptr},
+      _files{.in_merge = request.in_merge} {}
 
   std::unique_ptr<catalog::RemoteSink> Another() final {
     return std::make_unique<Thread>(*this);

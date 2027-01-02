@@ -1023,23 +1023,29 @@ MultiFileReaderBindData MultiFileReader::BindReader(
   return bind_data;
 }
 
+std::vector<ColumnIndex> MultiFileReader::ColumnsToRead(
+  const MultiFileBindData& bind_data, std::vector<ColumnIndex> column_ids) {
+  // the file_row_number column is not a column of the file - it is read from
+  // the row number virtual column
+  if (const auto row_number = bind_data.reader_bind.file_row_number_idx;
+      row_number.IsValid()) {
+    absl::c_replace_if(
+      column_ids,
+      [&](const ColumnIndex& column) {
+        return column.GetPrimaryIndex() == row_number.GetIndex();
+      },
+      ColumnIndex(COLUMN_IDENTIFIER_FILE_ROW_NUMBER));
+  }
+  return column_ids;
+}
+
 ReaderInitializeType MultiFileReader::InitializeReader(
   MultiFileReaderData& reader_data, const MultiFileBindData& bind_data,
   const std::vector<MultiFileColumnDefinition>& global_columns,
   const std::vector<ColumnIndex>& global_column_ids,
   optional_ptr<TableFilterSet> table_filters, ClientContext& context,
   MultiFileGlobalState& gstate) {
-  // the file_row_number column is not a column of the file - it is read from
-  // the row number virtual column
-  auto column_ids = global_column_ids;
-  auto& file_row_number_idx = bind_data.reader_bind.file_row_number_idx;
-  if (file_row_number_idx.IsValid()) {
-    for (auto& column_id : column_ids) {
-      if (column_id.GetPrimaryIndex() == file_row_number_idx.GetIndex()) {
-        column_id = ColumnIndex(COLUMN_IDENTIFIER_FILE_ROW_NUMBER);
-      }
-    }
-  }
+  const auto column_ids = ColumnsToRead(bind_data, global_column_ids);
   FinalizeBind(reader_data, bind_data.file_options, bind_data.reader_bind,
                global_columns, column_ids, context,
                gstate.multi_file_reader_state.get());

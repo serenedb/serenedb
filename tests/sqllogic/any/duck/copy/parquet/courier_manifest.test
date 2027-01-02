@@ -55,3 +55,18 @@ FROM read_parquet('${__TEST_DIR__}/radiant.parquet', schema = MAP {
 ----
 wards
 4
+
+
+skipif duckdb
+query
+SELECT courier
+FROM read_parquet('${__TEST_DIR__}/radiant.parquet', schema = MAP {
+    'courier': {name: 'courier', type: 'STRUCT(hero VARCHAR, bag STRUCT(wards INTEGER, smokes INTEGER))',
+                default_value: NULL, children: MAP {
+        'hero': {name: 'hero', type: 'VARCHAR', default_value: NULL},
+        'bag': {name: 'bag', type: 'STRUCT(wards INTEGER, smokes INTEGER)', default_value: NULL}
+    }}
+});
+----
+courier
+(Pudge,"(4,2)")

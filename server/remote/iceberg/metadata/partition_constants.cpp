@@ -11,6 +11,8 @@
 
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -65,24 +67,18 @@ const LogicalType& IcebergPartitionConstants::GetSourceType(
 irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
-  auto& fields = metadata.GetPartitionSpecById(spec_id).fields;
-  irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
-  for (idx_t i = 0; i < fields.size(); i++) {
-    field_indexes[fields[i].source_id] = i;
-  }
   irs::containers::FlatHashMap<int32_t, Value> constants;
-  for (auto& item : field_indexes) {
-    auto& field = fields[item.second];
-    if (field.transform != IcebergTransformType::IDENTITY) {
+  for (const auto& field : metadata.GetPartitionSpecById(spec_id).fields) {
+    const auto source_id = static_cast<int32_t>(field.source_id);
+    if (field.transform != IcebergTransformType::IDENTITY ||
+        constants.contains(source_id)) {
       continue;
     }
-    auto type = GetType(item.first, schema, metadata.GetSchemas());
-    if (!type) {
-      continue;
-    }
-    if (const auto* value =
-          FindPartitionValue(partition_values, field.partition_field_id)) {
-      constants.emplace(item.first, value->DefaultCastAs(*type));
+    const auto type = GetType(source_id, schema, metadata.GetSchemas());
+    const auto* value =
+      FindPartitionValue(partition_values, field.partition_field_id);
+    if (type && value) {
+      constants.emplace(source_id, value->DefaultCastAs(*type));
     }
   }
   return constants;

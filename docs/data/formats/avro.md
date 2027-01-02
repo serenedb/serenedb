@@ -109,7 +109,7 @@ A logical type reads as the SQL type that holds its values:
 | `time-millis`                                      | `int`                              | `TIME`                                                                  |
 | `time-micros`                                      | `long`                             | `TIME`                                                                  |
 | `timestamp-millis`, `timestamp-micros`             | `long`                             | `TIMESTAMP`, or `TIMESTAMP WITH TIME ZONE` with `"adjust-to-utc": true` |
-| `timestamp-nanos`                                  | `long`                             | `TIMESTAMP_NS`                                                          |
+| `timestamp-nanos`                                  | `long`                             | `TIMESTAMP_NS`, or `TIMESTAMPTZ_NS` with `"adjust-to-utc": true`        |
 | `local-timestamp-millis`, `local-timestamp-micros` | `long`                             | `TIMESTAMP`                                                             |
 | `local-timestamp-nanos`                            | `long`                             | `TIMESTAMP_NS`                                                          |
 | `decimal`                                          | `bytes` or `fixed`                 | `DECIMAL(precision, scale)`                                             |
@@ -160,7 +160,7 @@ Every column, and every value nested in one, is written as a union of `null` and
 
 Over the PostgreSQL wire protocol, `COPY ... TO STDOUT (FORMAT avro)` sends the file to the client and `COPY ... FROM STDIN (FORMAT avro)` loads one from it: see [`STDIN` and `STDOUT`](../../reference/sql/statements/copy.md#stdin-and-stdout).
 
-These column types are written: `BOOLEAN`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `VARCHAR`, `BLOB`, `DATE`, `TIME`, `TIMESTAMP`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP WITH TIME ZONE`, `UUID` and `DECIMAL`, and `STRUCT`, `LIST` and `MAP` of them. A `STRUCT` is written as a record, a `LIST` as an array, and a `MAP` as an array of key-value records with the logical type `map`, so that its keys can be of any type. The temporal types, `UUID` and `DECIMAL` are written with their logical types, and `read_avro` reads each column back as the type it was written from, a `TIMESTAMP_MS` as a `TIMESTAMP`:
+These column types are written: `BOOLEAN`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `VARCHAR`, `BLOB`, `DATE`, `TIME`, `TIMESTAMP`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP WITH TIME ZONE`, `TIMESTAMPTZ_NS`, `UUID` and `DECIMAL`, and `STRUCT`, `LIST` and `MAP` of them. A `STRUCT` is written as a record, a `LIST` as an array, and a `MAP` as an array of key-value records with the logical type `map`, so that its keys can be of any type. The temporal types, `UUID` and `DECIMAL` are written with their logical types, and `read_avro` reads each column back as the type it was written from, a `TIMESTAMP_MS` as a `TIMESTAMP`:
 
 <SqlLogicTest id="data/formats/avro/write_types" />
 
@@ -186,7 +186,7 @@ The names of the columns and of their nested fields must be valid Avro names, wh
 
 ### Field IDs
 
-`FIELD_IDS` writes Iceberg field ids into the schema: the id of a column, or of a field nested in one, becomes the `field-id` of its field, and the id of the items of a `LIST` the `element-id` of its array. `FIELD_IDS` is a struct from column names to ids. In place of an id, it takes a struct that holds the id under `__duckdb_field_id`, optionally `__duckdb_nullable: false` to write the field as not nullable, and the ids of the nested fields by the same rules: the fields of a `STRUCT` by their names, the items of a `LIST` as `element`, and the keys and values of a `MAP` as `key` and `value`. `FIELD_IDS 'auto'` numbers the columns and their nested fields in order, from 0:
+`FIELD_IDS` writes Iceberg field ids into the schema: the id of a column, or of a field nested in one, becomes the `field-id` of its field, and the id of the items of a `LIST` the `element-id` of its array. `FIELD_IDS` is a struct from column names to ids. In place of an id, it takes a struct that holds the id under `__duckdb_field_id`, optionally `__duckdb_nullable: false` to write the field as not nullable, and the ids of the nested fields by the same rules: the fields of a `STRUCT` by their names, the items of a `LIST` as `list`, and the keys and values of a `MAP` as `key` and `value`. `FIELD_IDS 'auto'` numbers the columns and their nested fields in order, from 0:
 
 <SqlLogicTest id="data/formats/avro/field_ids" />
 

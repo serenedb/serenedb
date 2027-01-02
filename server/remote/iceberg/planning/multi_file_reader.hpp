@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <list>
@@ -38,12 +39,15 @@ struct IcebergEqualityDeleteReadColumn {
 };
 
 struct IcebergEqualityDeleteReadState {
-  explicit IcebergEqualityDeleteReadState(
-    std::vector<IcebergEqualityDeleteReadColumn> columns_p)
+  IcebergEqualityDeleteReadState(
+    std::vector<IcebergEqualityDeleteReadColumn> columns_p,
+    absl::FunctionRef<bool(int32_t field_id)> has_value)
     : columns(std::move(columns_p)) {
     irs::containers::ReserveMore(types, columns.size());
     for (idx_t i = 0; i < columns.size(); i++) {
-      field_indexes.emplace(columns[i].field_id, i);
+      if (has_value(columns[i].field_id)) {
+        field_indexes.emplace(columns[i].field_id, i);
+      }
       types.push_back(columns[i].type);
     }
   }
@@ -86,8 +90,7 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
   GetOrCreateEqualityDeleteFastFilter(
     std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
-    const IcebergEqualityDeleteReadState& read_state,
-    const std::set<int32_t>& local_field_ids, ClientContext& context,
+    const IcebergEqualityDeleteReadState& read_state, ClientContext& context,
     Allocator& allocator);
 
  private:
@@ -189,7 +192,6 @@ struct IcebergMultiFileReader : public MultiFileReader {
   static std::unique_ptr<Expression> CreateEqualityDeleteExpression(
     std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
-    std::span<const MultiFileColumnDefinition> local_columns,
     const IcebergEqualityDeleteReadState& read_state,
     const std::vector<bool>& accelerated_files);
   static std::vector<IcebergEqualityDeleteReadColumn> AddEqualityDeleteColumns(
@@ -201,20 +203,16 @@ struct IcebergMultiFileReader : public MultiFileReader {
     ClientContext& context);
   static IcebergEqualityDeleteReadColumn AddEqualityDeleteColumn(
     const IcebergTableMetadataSchemas& schemas, int32_t field_id,
+    const irs::containers::FlatHashMap<int32_t, std::vector<idx_t>>&
+      field_id_to_scan_column,
     std::vector<MultiFileColumnDefinition>& scan_columns,
     std::vector<ColumnIndex>& scan_column_ids, MultiFileReaderData& reader_data,
     ClientContext& context);
-  static void ApplyPartitionConstants(
-    const irs::containers::FlatHashMap<int32_t, Value>& constants,
-    MultiFileReaderData& reader_data,
-    std::span<const MultiFileColumnDefinition> global_columns,
-    std::span<const ColumnIndex> global_column_ids);
 
  public:
   std::shared_ptr<TableFunctionInfo> function_info;
 
  private:
-  std::unique_ptr<MultiFileColumnDefinition> row_id_column;
   std::unique_ptr<MultiFileColumnDefinition>
     last_updated_sequence_number_column;
 };

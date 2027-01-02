@@ -50,17 +50,6 @@ Illusion	64
 Meepo	322
 Meepo prime	11
 
-onlyif serenedb
-query
-SELECT hero, _row_id, _last_updated_sequence_number
-FROM iceberg_scan('${__TEST_DIR__}/squad.metadata.json') ORDER BY hero;
-----
-hero	_row_id	_last_updated_sequence_number
-Illusion	64	1
-Meepo	322	1
-Meepo prime	11	1
-
-onlyif duckdb
 query
 SELECT hero, _row_id, _last_updated_sequence_number
 FROM iceberg_scan('${__TEST_DIR__}/squad.metadata.json') ORDER BY hero;

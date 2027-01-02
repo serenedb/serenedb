@@ -1,0 +1,42 @@
+control substitution on
+
+# description: version guessing picks the metadata file with the highest version number, and a version hint may end with a newline
+
+# v1 has one snapshot, v2 has two
+
+system ok
+mkdir "$__TEST_DIR__/hadoop" && cp -r "${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg/metadata" "$__TEST_DIR__/hadoop/metadata" && cd "$__TEST_DIR__/hadoop/metadata" && rm version-hint.text && mv v1.metadata.json v9.metadata.json && mv v2.metadata.json v10.metadata.json
+
+system ok
+mkdir "$__TEST_DIR__/catalog" && cp -r "$__TEST_DIR__/hadoop/metadata" "$__TEST_DIR__/catalog/metadata" && cd "$__TEST_DIR__/catalog/metadata" && mv v9.metadata.json 99999-6f1c2a3e-4b5d-4e6f-8a7b-9c0d1e2f3a4b.metadata.json && mv v10.metadata.json 100000-0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d.metadata.json
+
+# A name without a version is older than every other, although it sorts last as a string
+system ok
+mkdir "$__TEST_DIR__/unversioned" && cp -r "$__TEST_DIR__/hadoop/metadata" "$__TEST_DIR__/unversioned/metadata" && cd "$__TEST_DIR__/unversioned/metadata" && mv v9.metadata.json vbackup.metadata.json
+
+system ok
+mkdir "$__TEST_DIR__/hint" && cp -r "$__TEST_DIR__/hadoop/metadata" "$__TEST_DIR__/hint/metadata" && echo 9 > "$__TEST_DIR__/hint/metadata/version-hint.text"
+
+
+statement error
+SELECT count(*) FROM iceberg_snapshots('${__TEST_DIR__}/hadoop');
+----
+<REGEX>:.*version guessing.*|.*unsafe_enable_version_guessing.*
+
+
+query
+SELECT count(*) AS snapshots FROM iceberg_snapshots('${__TEST_DIR__}/hint');
+----
+snapshots
+1
+
+
+statement ok
+SET unsafe_enable_version_guessing = true;
+
+
+query
+SELECT (SELECT count(*) FROM iceberg_snapshots('${__TEST_DIR__}/hadoop')) AS hadoop, (SELECT count(*) FROM iceberg_snapshots('${__TEST_DIR__}/catalog')) AS catalog, (SELECT count(*) FROM iceberg_snapshots('${__TEST_DIR__}/unversioned')) AS unversioned;
+----
+hadoop	catalog	unversioned
+2	2	2

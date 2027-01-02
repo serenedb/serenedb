@@ -1,0 +1,60 @@
+control substitution on
+
+# description: Equality deletes on a partition column whose values are only in the manifest, as in files taken over from Hive
+
+foreach region eu us
+
+statement ok
+COPY (SELECT id FROM (VALUES (1, 'eu'), (2, 'eu'), (3, 'us'), (4, 'us')) t(id, region) WHERE region = '${region}') TO '${__TEST_DIR__}/data_${region}.parquet' (FORMAT parquet, FIELD_IDS {id: 1});
+
+
+endloop
+
+
+# The first delete file removes all rows of eu, the second one row of us.
+statement ok
+COPY (SELECT 'eu' AS region) TO '${__TEST_DIR__}/delete_eu.parquet' (FORMAT parquet, FIELD_IDS {region: 2});
+
+
+statement ok
+COPY (SELECT 'us' AS region, 4 AS id) TO '${__TEST_DIR__}/delete_us.parquet' (FORMAT parquet, FIELD_IDS {region: 2, id: 1});
+
+
+foreach kind,content,sequence,manifest data,0,1,data delete,2,2,deletes
+
+statement ok
+COPY (SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, ${sequence}::BIGINT AS sequence_number, ${sequence}::BIGINT AS file_sequence_number, {content: ${content}::INTEGER, file_path: filename, file_format: 'PARQUET', partition: {region: regexp_extract(filename, '_(eu|us)[.]', 1)}, record_count: CASE WHEN ${content} = 0 THEN 2 ELSE 1 END::BIGINT, file_size_in_bytes: size::BIGINT, equality_ids: CASE WHEN ${content} = 0 THEN NULL WHEN filename LIKE '%_eu.%' THEN [2] ELSE [2, 1] END::INTEGER[]} AS data_file FROM read_blob('${__TEST_DIR__}/${kind}_*.parquet')) TO '${__TEST_DIR__}/manifest_${kind}.avro' (FORMAT avro, METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': '${manifest}'}, FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4, data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101, partition: {__duckdb_field_id: 102, region: 1000}, record_count: 103, file_size_in_bytes: 104, equality_ids: {__duckdb_field_id: 135, list: 136}}});
+
+
+endloop
+
+
+statement ok
+COPY (SELECT '${__TEST_DIR__}/manifest_' || kind || '.avro' AS manifest_path, 1000::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id, content::INTEGER AS content, content::BIGINT + 1 AS sequence_number, 1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id FROM (VALUES ('data', 0), ('delete', 1)) t(kind, content)) TO '${__TEST_DIR__}/list.avro' (FORMAT avro, FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503});
+
+
+statement ok
+COPY (SELECT '{"format-version": 2, "table-uuid": "bb588b10-22c8-4976-b3d9-25410fa402c5", "location": "${__TEST_DIR__}", "last-sequence-number": 2, "last-updated-ms": 1700000000000, "last-column-id": 2, "current-schema-id": 0, "schemas": [{"type": "struct", "schema-id": 0, "fields": [{"id": 1, "name": "id", "required": false, "type": "int"}, {"id": 2, "name": "region", "required": false, "type": "string"}]}], "default-spec-id": 0, "partition-specs": [{"spec-id": 0, "fields": [{"source-id": 2, "field-id": 1000, "name": "region", "transform": "identity"}]}], "last-partition-id": 1000, "default-sort-order-id": 0, "sort-orders": [{"order-id": 0, "fields": []}], "current-snapshot-id": 1, "snapshots": [{"snapshot-id": 1, "sequence-number": 2, "timestamp-ms": 1700000000000, "manifest-list": "${__TEST_DIR__}/list.avro", "schema-id": 0, "summary": {"operation": "overwrite"}}]}') TO '${__TEST_DIR__}/deleted.metadata.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
+
+
+foreach fast_filter true false
+
+statement ok
+SET iceberg_equality_delete_fast_filter = ${fast_filter};
+
+
+query
+SELECT id, region FROM iceberg_scan('${__TEST_DIR__}/deleted.metadata.json') ORDER BY id;
+----
+id	region
+3	us
+
+
+query
+SELECT count(*) AS n FROM iceberg_scan('${__TEST_DIR__}/deleted.metadata.json');
+----
+n
+1
+
+
+endloop

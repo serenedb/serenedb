@@ -405,6 +405,8 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
     return false;
   }
   auto& scan_state = *data_manifest_read_state;
+  auto& scan_info =
+    downCast<IcebergManifestFileScanInfo>(*scan_state.scan->scan_info);
   if (!prefetching) {
     auto& claims =
       downCast<MultiFileGlobalState>(*scan_state.scan->global_state);
@@ -416,6 +418,7 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
       const bool exhausted = claims.claim_budget != 0;
       claims.claim_budget = DConstants::INVALID_INDEX;
       scan_state.in_progress_tasks = 0;
+      scan_info.FlushBatches();
       if (read_state.TryReadBatch(cursor)) {
         return true;
       }
@@ -441,6 +444,7 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
     executor.WorkOnTasks();
     break;
   }
+  scan_info.FlushBatches();
   return read_state.TryReadBatch(cursor);
 }
 

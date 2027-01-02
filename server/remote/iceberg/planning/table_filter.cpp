@@ -29,20 +29,17 @@ std::unique_ptr<Expression> CreateReferenceExpression(const LogicalType& type) {
   return std::make_unique<BoundReferenceExpression>(type, 0ULL);
 }
 
-void AppendColumnPath(const ColumnIndex& column_index,
+bool TryGetColumnPath(const ColumnIndex& column_index,
                       std::vector<idx_t>& path) {
-  irs::containers::ReserveMore(path, column_index.GetChildIndexes().size());
-  for (auto& child_index : column_index.GetChildIndexes()) {
-    path.push_back(child_index.GetPrimaryIndex());
-    AppendColumnPath(child_index, path);
+  const auto& children = column_index.GetChildIndexes();
+  path.reserve(children.size());
+  for (const auto& child : children) {
+    if (!child.HasPrimaryIndex() || child.HasChildren()) {
+      return false;
+    }
+    path.push_back(child.GetPrimaryIndex());
   }
-}
-
-std::vector<idx_t> GetColumnPath(const ColumnIndex& column_index) {
-  column_index.VerifySinglePath();
-  std::vector<idx_t> path;
-  AppendColumnPath(column_index, path);
-  return path;
+  return column_index.HasPrimaryIndex();
 }
 
 bool TryGetFilterPath(const Expression& expr, std::vector<idx_t>& path) {
@@ -142,6 +139,10 @@ std::unique_ptr<Expression> ExtractFilterExpressionForPath(
 
 std::unique_ptr<ExpressionFilter> IcebergTableFilters::GetFilterForColumnIndex(
   const ColumnIndex& column_index) const {
+  std::vector<idx_t> path;
+  if (!TryGetColumnPath(column_index, path)) {
+    return nullptr;
+  }
   auto filter = TryGetFilterByColumnIndex(column_index);
   if (!filter && column_index.HasChildren()) {
     // Filters on struct fields can be registered for the top-level column. The
@@ -154,7 +155,6 @@ std::unique_ptr<ExpressionFilter> IcebergTableFilters::GetFilterForColumnIndex(
     return nullptr;
   }
 
-  auto path = GetColumnPath(column_index);
   if (path.empty()) {
     return filter->Copy();
   }

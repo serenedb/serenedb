@@ -206,13 +206,10 @@ AvroType SchemaParser::Primitive(std::string_view type,
       return Temporal(AvroKind::LONG, instant, AvroTimeUnit::MICROS);
     }
     if (logical == "timestamp-nanos") {
-      if (utc) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Avro timestamp-nanos with adjust_to_utc not supported"));
-      }
-      return Temporal(AvroKind::LONG, LogicalType::TIMESTAMP_NS,
-                      AvroTimeUnit::NANOS);
+      return Temporal(
+        AvroKind::LONG,
+        utc ? LogicalType::TIMESTAMP_TZ_NS : LogicalType::TIMESTAMP_NS,
+        AvroTimeUnit::NANOS);
     }
     if (logical == "local-timestamp-millis") {
       return Temporal(AvroKind::LONG, LogicalType::TIMESTAMP,

@@ -1,0 +1,60 @@
+control substitution on
+
+# description: the file_row_number option returns each row's position in its data file
+
+query
+SELECT list(file_row_number ORDER BY file_row_number)
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', allow_moved_paths := true, file_row_number := TRUE)
+WHERE file_row_number < 3;
+----
+list
+{0,1,2}
+
+# The option's column holds the same values as the file_row_number virtual column
+query
+SELECT count(*) FROM (
+	SELECT filename, file_row_number, l_orderkey, l_linenumber
+	FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', allow_moved_paths := true, file_row_number := TRUE)
+	EXCEPT
+	SELECT filename, file_row_number, l_orderkey, l_linenumber
+	FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', allow_moved_paths := true)
+);
+----
+count
+0
+
+# With equality deletes, the scan also reads the delete columns
+foreach fast_filter true false
+
+statement ok
+SET iceberg_equality_delete_fast_filter = ${fast_filter};
+
+query
+SELECT id, file_row_number
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths := true, file_row_number := TRUE)
+ORDER BY id;
+----
+id	file_row_number
+4	3
+5	0
+
+# The option adds file_row_number to the scan's columns, so SELECT * returns it
+query
+SELECT *
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths := true, file_row_number := TRUE)
+ORDER BY id;
+----
+id	name	bir	file_row_number
+4	d	2025-01-04	3
+5	e	2025-01-05	0
+
+query
+SELECT file_row_number
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths := true, file_row_number := TRUE)
+ORDER BY file_row_number;
+----
+file_row_number
+0
+3
+
+endloop

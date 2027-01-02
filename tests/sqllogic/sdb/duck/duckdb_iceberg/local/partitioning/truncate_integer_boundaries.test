@@ -1,0 +1,171 @@
+control substitution on
+
+# The partition of the lowest integers has the key that Iceberg's writers give it: it wraps to the highest integers, so the order of the keys isn't the order of the values.
+
+query
+SELECT iceberg_truncate(10, (-2147483648)::INTEGER) AS lowest_integer, iceberg_truncate(10, (-9223372036854775808)::BIGINT) AS lowest_bigint, iceberg_truncate(2147483647, 2147483646) AS wide;
+----
+lowest_integer	lowest_bigint	wide
+2147483646	9223372036854775806	0
+
+foreach type,iceberg,lowest,highest,wrapped,ten INTEGER,int,-2147483648,2147483647,FEFFFF7F,F6FFFFFF BIGINT,long,-9223372036854775808,9223372036854775807,FEFFFFFFFFFFFF7F,F6FFFFFFFFFFFFFF
+
+statement ok
+CREATE TABLE tib_${type} (id INTEGER, n ${type});
+
+statement ok
+INSERT INTO tib_${type} VALUES (1, ${lowest}), (2, (${lowest})::${type} + 1), (3, (${lowest})::${type} + 2), (4, -5), (5, ${highest});
+
+foreach id 1 2 3 4 5
+
+statement ok
+COPY (SELECT * FROM tib_${type} WHERE id = ${id}) TO '${__TEST_DIR__}/${type}_${id}.parquet' (FORMAT PARQUET, FIELD_IDS {id: 1, n: 2});
+
+endloop
+
+# The first manifest has the wrapped key only, the second has keys on either side of zero too.
+foreach manifest,first,last wrapped,1,2 mixed,3,5
+
+statement ok
+COPY (
+	SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+		{
+			content: 0::INTEGER, file_path: filename, file_format: 'PARQUET', partition: {n: iceberg_truncate(10, n)},
+			record_count: 1::BIGINT, file_size_in_bytes: size::BIGINT
+		} AS data_file
+	FROM tib_${type}
+	JOIN read_blob('${__TEST_DIR__}/${type}_*.parquet') ON regexp_extract(filename, '_([0-9]+)[.]parquet$', 1)::INTEGER = id
+	WHERE id BETWEEN ${first} AND ${last}
+) TO '${__TEST_DIR__}/${type}_${manifest}.avro' (
+	FORMAT AVRO,
+	METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+	FIELD_IDS {
+		status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+		data_file: {
+			__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+			partition: {__duckdb_field_id: 102, n: 1000}, record_count: 103, file_size_in_bytes: 104
+		}
+	}
+);
+
+endloop
+
+statement ok
+COPY (
+	SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id, 0::INTEGER AS content,
+		1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id,
+		[{contains_null: false, lower_bound: unhex(CASE WHEN filename LIKE '%wrapped%' THEN '${wrapped}' ELSE '${ten}' END), upper_bound: unhex('${wrapped}')}] AS partitions
+	FROM read_blob(['${__TEST_DIR__}/${type}_wrapped.avro', '${__TEST_DIR__}/${type}_mixed.avro'])
+) TO '${__TEST_DIR__}/${type}_list.avro' (
+	FORMAT AVRO,
+	FIELD_IDS {
+		manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503,
+		partitions: {__duckdb_field_id: 507, list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}
+	}
+);
+
+statement ok
+COPY (
+	SELECT to_json({
+		'format-version': 2, 'table-uuid': 'bb588b10-22c8-4976-b3d9-25410fa402c5', 'location': '${__TEST_DIR__}',
+		'last-sequence-number': 1, 'last-updated-ms': 1700000000000, 'last-column-id': 2, 'current-schema-id': 0,
+		'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+			{'id': 1, 'name': 'id', 'required': false, 'type': 'int'},
+			{'id': 2, 'name': 'n', 'required': false, 'type': '${iceberg}'}
+		]}],
+		'default-spec-id': 0,
+		'partition-specs': [{'spec-id': 0, 'fields': [{'source-id': 2, 'field-id': 1000, 'name': 'n', 'transform': 'truncate[10]'}]}],
+		'last-partition-id': 1000, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}], 'current-snapshot-id': 1,
+		'snapshots': [{
+			'snapshot-id': 1, 'sequence-number': 1, 'timestamp-ms': 1700000000000, 'manifest-list': '${__TEST_DIR__}/${type}_list.avro',
+			'schema-id': 0, 'summary': {'operation': 'append'}
+		}]
+	})
+) TO '${__TEST_DIR__}/${type}.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+query
+SELECT id, n = (SELECT t.n FROM tib_${type} t WHERE t.id = s.id) AS same FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') s ORDER BY id;
+----
+id	same
+1	t
+2	t
+3	t
+4	t
+5	t
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n <= -100 ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n < 0 ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n BETWEEN ${lowest} AND -100 ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n > (${lowest})::${type} + 1 ORDER BY id;
+----
+id
+3
+4
+5
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n >= (${lowest})::${type} + 1 ORDER BY id;
+----
+id
+2
+3
+4
+5
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n = ${lowest};
+----
+id
+1
+
+query
+SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n IN (${lowest}, ${highest}, 0) ORDER BY id;
+----
+id
+1
+5
+
+endloop
+
+statement ok
+SET explain_output_format = 'CLI';
+
+# The files of other partitions are still skipped.
+foreach type INTEGER BIGINT
+
+query
+EXPLAIN ANALYZE SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n <= -100;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 3.*
+
+query
+EXPLAIN ANALYZE SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n BETWEEN -9 AND 100;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:(?s).*Total Files Read: 1.*
+
+endloop

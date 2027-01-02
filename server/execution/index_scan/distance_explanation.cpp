@@ -178,11 +178,6 @@ DistanceExplainer::DistanceExplainer(const irs::SegmentView& segment,
   }
 }
 
-irs::explain::Node DistanceExplainer::Explain(
-  irs::doc_id_t doc, std::optional<irs::score_t> returned) {
-  return ExplainDistance(_vs, _text, returned, Stored(doc));
-}
-
 std::optional<irs::score_t> DistanceExplainer::Stored(irs::doc_id_t doc) {
   if (_validity && !_validity->ValidRow(static_cast<uint32_t>(doc), _scratch)) {
     return std::nullopt;

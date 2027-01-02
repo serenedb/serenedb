@@ -13,25 +13,11 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression_map.hpp"
 
 namespace duckdb {
-
-BoundResultModifier::BoundResultModifier(ResultModifierType type)
-  : type(type) {}
-
-BoundResultModifier::~BoundResultModifier() = default;
-
-BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order,
-                                   std::unique_ptr<Expression> expression)
-  : type(type), null_order(null_order), expression(std::move(expression)) {}
-BoundOrderByNode::BoundOrderByNode(OrderType type, OrderByNullType null_order,
-                                   std::unique_ptr<Expression> expression,
-                                   std::unique_ptr<BaseStatistics> stats)
-  : type(type),
-    null_order(null_order),
-    expression(std::move(expression)),
-    stats(std::move(stats)) {}
 
 BoundOrderByNode BoundOrderByNode::Copy() const {
   if (stats) {
@@ -42,15 +28,17 @@ BoundOrderByNode BoundOrderByNode::Copy() const {
   }
 }
 
-bool BoundOrderByNode::Equals(const BoundOrderByNode& other) const {
-  if (type != other.type || null_order != other.null_order) {
-    return false;
-  }
-  if (!expression->Equals(*other.expression)) {
-    return false;
-  }
+bool BoundOrderByNode::operator==(const BoundOrderByNode& other) const {
+  return type == other.type && null_order == other.null_order &&
+         expression->Equals(*other.expression);
+}
 
-  return true;
+void BoundOrderByNode::HashModifiers(
+  absl::Hasher& hasher, const std::vector<BoundOrderByNode>& orders) {
+  for (const auto& order : orders) {
+    hasher.Add(order.type, order.null_order);
+  }
+  hasher.Add(orders.size());
 }
 
 std::string BoundOrderByNode::GetOrderModifier() const {
@@ -60,60 +48,8 @@ std::string BoundOrderByNode::GetOrderModifier() const {
 }
 
 std::string BoundOrderByNode::ToString() const {
-  const auto order = [&]() -> std::string_view {
-    switch (type) {
-      case OrderType::ASCENDING:
-        return " ASC";
-      case OrderType::DESCENDING:
-        return " DESC";
-      default:
-        return {};
-    }
-  }();
-  const auto nulls = [&]() -> std::string_view {
-    switch (null_order) {
-      case OrderByNullType::NULLS_FIRST:
-        return " NULLS FIRST";
-      case OrderByNullType::NULLS_LAST:
-        return " NULLS LAST";
-      default:
-        return {};
-    }
-  }();
-  return absl::StrCat(expression->ToString(), order, nulls);
-}
-
-std::unique_ptr<BoundOrderModifier> BoundOrderModifier::Copy() const {
-  auto result = std::make_unique<BoundOrderModifier>();
-  for (auto& order : orders) {
-    result->orders.push_back(order.Copy());
-  }
-  return result;
-}
-
-bool BoundOrderModifier::Equals(const BoundOrderModifier& left,
-                                const BoundOrderModifier& right) {
-  if (left.orders.size() != right.orders.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < left.orders.size(); i++) {
-    if (!left.orders[i].Equals(right.orders[i])) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool BoundOrderModifier::Equals(
-  const std::unique_ptr<BoundOrderModifier>& left,
-  const std::unique_ptr<BoundOrderModifier>& right) {
-  if (left.get() == right.get()) {
-    return true;
-  }
-  if (!left || !right) {
-    return false;
-  }
-  return BoundOrderModifier::Equals(*left, *right);
+  return absl::StrCat(expression->ToString(), OrderSuffix(type),
+                      OrderSuffix(null_order));
 }
 
 bool BoundOrderModifier::Simplify(
@@ -128,27 +64,26 @@ bool BoundOrderModifier::Simplify(
   expression_set_t seen_expressions;
   ProjectionIndex group_idx(0);
   for (auto& target : groups) {
-    group_expressions.insert({*target, group_idx++});
+    group_expressions.try_emplace(ExpressionKey(*target), group_idx++);
   }
   std::vector<BoundOrderByNode> new_order_nodes;
   for (auto& order_node : orders) {
-    if (seen_expressions.find(*order_node.expression) !=
-        seen_expressions.end()) {
+    const ExpressionKey key(*order_node.expression);
+    if (!seen_expressions.insert(key).second) {
       // we do not need to order by this node
       continue;
     }
-    auto it = group_expressions.find(*order_node.expression);
+    auto it = group_expressions.find(key);
     bool add_to_new_order = it == group_expressions.end();
     if (!add_to_new_order && grouping_sets) {
       auto group_idx = it->second;
       for (auto& grouping_set : *grouping_sets) {
-        if (grouping_set.find(group_idx) == grouping_set.end()) {
+        if (!grouping_set.contains(group_idx)) {
           add_to_new_order = true;
           break;
         }
       }
     }
-    seen_expressions.insert(*order_node.expression);
     if (add_to_new_order) {
       new_order_nodes.push_back(std::move(order_node));
     }
@@ -158,97 +93,44 @@ bool BoundOrderModifier::Simplify(
   return orders.empty();  // NOLINT
 }
 
-bool BoundOrderModifier::Simplify(
-  std::span<const std::unique_ptr<Expression>> groups,
-  optional_ptr<std::vector<GroupingSet>> grouping_sets) {
-  return Simplify(orders, groups, grouping_sets);
-}
-
-BoundLimitNode::BoundLimitNode(LimitNodeType type, idx_t constant_integer,
-                               double constant_percentage,
-                               std::unique_ptr<Expression> expression_p)
-  : type(type),
-    constant_integer(constant_integer),
-    constant_percentage(constant_percentage),
-    expression(std::move(expression_p)) {}
-
-BoundLimitNode::BoundLimitNode() : type(LimitNodeType::UNSET) {}
-
 BoundLimitNode::BoundLimitNode(int64_t constant_value)
   : type(LimitNodeType::CONSTANT_VALUE),
     constant_integer(NumericCast<idx_t>(constant_value)) {}
 
-BoundLimitNode::BoundLimitNode(double percentage_value)
-  : type(LimitNodeType::CONSTANT_PERCENTAGE),
-    constant_percentage(percentage_value) {}
-
-BoundLimitNode::BoundLimitNode(std::unique_ptr<Expression> expression_p,
-                               bool is_percentage)
-  : type(is_percentage ? LimitNodeType::EXPRESSION_PERCENTAGE
-                       : LimitNodeType::EXPRESSION_VALUE),
-    expression(std::move(expression_p)) {}
-
-BoundLimitNode BoundLimitNode::ConstantValue(int64_t value) {
-  return BoundLimitNode(value);
-}
-
-BoundLimitNode BoundLimitNode::ConstantPercentage(double percentage) {
-  return BoundLimitNode(percentage);
-}
-
-BoundLimitNode BoundLimitNode::ExpressionValue(
-  std::unique_ptr<Expression> expression) {
-  return BoundLimitNode(std::move(expression), false);
-}
-
-BoundLimitNode BoundLimitNode::ExpressionPercentage(
-  std::unique_ptr<Expression> expression) {
-  return BoundLimitNode(std::move(expression), true);
-}
-
 idx_t BoundLimitNode::GetConstantValue() const {
   if (Type() != LimitNodeType::CONSTANT_VALUE) {
-    throw InternalException(
-      "BoundLimitNode::GetConstantValue called but limit is not a constant "
-      "value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetConstantValue called but limit "
+                            "is not a constant value"));
   }
   return constant_integer;
 }
 
 double BoundLimitNode::GetConstantPercentage() const {
   if (Type() != LimitNodeType::CONSTANT_PERCENTAGE) {
-    throw InternalException(
-      "BoundLimitNode::GetConstantPercentage called but limit is not a "
-      "constant percentage");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetConstantPercentage called but "
+                            "limit is not a constant percentage"));
   }
   return constant_percentage;
 }
 
 const Expression& BoundLimitNode::GetValueExpression() const {
   if (Type() != LimitNodeType::EXPRESSION_VALUE) {
-    throw InternalException(
-      "BoundLimitNode::GetValueExpression called but limit is not an "
-      "expression value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetValueExpression called but "
+                            "limit is not an expression value"));
   }
   return *expression;
 }
 
 const Expression& BoundLimitNode::GetPercentageExpression() const {
   if (Type() != LimitNodeType::EXPRESSION_PERCENTAGE) {
-    throw InternalException(
-      "BoundLimitNode::GetPercentageExpression called but limit is not an "
-      "expression percentage");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("BoundLimitNode::GetPercentageExpression called "
+                            "but limit is not an expression percentage"));
   }
   return *expression;
 }
-
-BoundLimitModifier::BoundLimitModifier()
-  : BoundResultModifier(ResultModifierType::LIMIT_MODIFIER) {}
-
-BoundOrderModifier::BoundOrderModifier()
-  : BoundResultModifier(ResultModifierType::ORDER_MODIFIER) {}
-
-BoundDistinctModifier::BoundDistinctModifier()
-  : BoundResultModifier(ResultModifierType::DISTINCT_MODIFIER) {}
 
 }  // namespace duckdb

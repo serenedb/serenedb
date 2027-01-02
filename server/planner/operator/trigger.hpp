@@ -47,14 +47,18 @@ class LogicalTrigger : public LogicalOperator {
     LogicalOperatorType::LOGICAL_TRIGGER;
 
  public:
-  explicit LogicalTrigger(CorrelatedColumns correlated_columns);
+  explicit LogicalTrigger(CorrelatedColumns correlated_columns_p)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_TRIGGER),
+      correlated_columns(std::move(correlated_columns_p)) {}
 
   //! The NEW.col references from child[1] that correlate with child[0]
   CorrelatedColumns correlated_columns;
 
  protected:
-  std::vector<ColumnBinding> GetColumnBindings() override;
-  void ResolveTypes() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
+  void ResolveTypes() override { types = children[0]->types; }
   optional_ptr<LogicalOperator> GetBindingChild() override {
     return children[0].get();
   }

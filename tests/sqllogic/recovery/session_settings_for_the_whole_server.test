@@ -1,0 +1,92 @@
+# SET GLOBAL changes the value that sessions start with, and a session keeps its own
+
+statement ok
+SET GLOBAL default_order = 'DESC';
+
+
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+2
+1
+0
+
+
+connection other
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+2
+1
+0
+
+
+connection other
+statement ok
+SET default_order = 'ASC';
+
+
+connection other
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+0
+1
+2
+
+
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+2
+1
+0
+
+
+connection other
+statement ok
+RESET default_order;
+
+
+connection other
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+2
+1
+0
+
+
+statement ok
+RESET GLOBAL default_order;
+
+
+connection other
+query
+SELECT i FROM range(3) t(i) ORDER BY i;
+----
+i
+0
+1
+2
+
+
+statement ok
+SET external_file_cache_remote_min_block_size = 65536;
+
+
+connection other
+query
+SHOW external_file_cache_remote_min_block_size;
+----
+external_file_cache_remote_min_block_size
+65536
+
+
+statement ok
+RESET external_file_cache_remote_min_block_size;

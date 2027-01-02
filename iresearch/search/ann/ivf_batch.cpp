@@ -39,13 +39,10 @@
 #include "iresearch/search/plan/resolve.hpp"
 #include "iresearch/search/top/score_filter.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::ann {
-
-IvfQueryScan::IvfQueryScan(std::unique_ptr<QuantizerReader> reader,
-                           score_t boost, float width)
-  : _reader{std::move(reader)}, _boost{boost}, _width{width} {}
 
 void IvfQueryScan::Score(const irs::detail::ScoreArgs& args,
                          const SegmentView& segment,
@@ -71,7 +68,7 @@ void IvfQueryScan::Collect(Collector& collector, std::span<const doc_id_t> docs,
   const auto n = static_cast<uint32_t>(docs.size());
   uint32_t kept = 0;
   if (!admitted) {
-    kept = Resolve(errors != nullptr, [&]<bool Errors>() IRS_FORCE_INLINE {
+    kept = Resolve(errors != nullptr, [&]<bool Errors> IRS_FORCE_INLINE {
       return irs::detail::FilterSpread<Errors>(docs.data(), scores, errors,
                                                _width, floor, n, _docs.data(),
                                                _kept.data(), _spreads.data());
@@ -142,7 +139,7 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
     std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
   const auto errors =
     std::make_unique_for_overwrite<score_t[]>(scans.size() * kRun);
-  Resolve(doc_in, [&]<typename InputType>() {
+  Resolve(doc_in, [&]<typename InputType> {
     for (const auto& cluster : clusters) {
       const auto group = probes.subspan(cluster.first, cluster.count);
       const auto& [meta, pos] = cluster.record;
@@ -219,17 +216,18 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   const auto beam =
     IvfSearchBeam(nprobe, opts.min_search_fanout, opts.max_search_fanout);
 
-  idx_in.Seek(tree.QuantStatsOffset());
-  const auto stats = ReadQuantizerStats(idx_in, opts.quant, d, opts.metric);
-  if (!stats) {
-    return;
-  }
   std::vector<IvfQueryScan> scans;
-  scans.reserve(batch.Size());
-  for (uint32_t q = 0; q < batch.Size(); ++q) {
-    scans.emplace_back(
-      MakeQuantizerReader(stats->MakeCodebook(queries.Query(q))), ctx.boost,
-      opts.rescore_width);
+  {
+    const auto stats = tree.Stats(idx_in, opts.quant);
+    if (!stats) {
+      return;
+    }
+    scans.reserve(batch.Size());
+    for (uint32_t q = 0; q < batch.Size(); ++q) {
+      scans.emplace_back(
+        MakeQuantizerReader(stats->MakeCodebook(queries.Query(q))), ctx.boost,
+        opts.rescore_width);
+    }
   }
   const bool centroids = QuantizerNeedsCentroid(opts.quant);
 

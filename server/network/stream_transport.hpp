@@ -48,6 +48,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/time_point.hpp"
+#include "iresearch/utils/system/user.hpp"
 #include "server/network/auth/ident_client.hpp"
 #include "server/network/auth/login.hpp"
 #include "server/network/auth/tls_peer.hpp"
@@ -132,8 +133,8 @@ class StreamTransport : public TransportBase {
       _task{MakeResumer()},
       _cancel{cancel},
       _sessions{sessions},
-      _timer{exec.Context()},
-      _query_timer{exec.Context()} {
+      _alarm{.timer = asio_ns::steady_timer{exec.Context()}},
+      _query_alarm{.timer = asio_ns::steady_timer{exec.Context()}} {
     _recv.UsePool(&_recv_chunks);
   }
 
@@ -142,7 +143,7 @@ class StreamTransport : public TransportBase {
     auto& self = *session;
     self._cancel_token = std::make_shared<CancelToken>(session);
     if (self._cancel) {
-      self._cancel_key = self._cancel->Register(self._cancel_token);
+      self._cancel_pid = self._cancel->Register(self._cancel_token);
     }
     self._sessions->template Consume<false>(self.Run(std::move(session)));
     self._task->Start();
@@ -154,13 +155,17 @@ class StreamTransport : public TransportBase {
     if (!IsLocal()) {
       co_return {};
     }
-    const auto uid = pg::PeerUid(_stream.Lowest().native_handle());
+    const auto uid = irs::PeerUid(_stream.Lowest().native_handle());
     if (!uid) {
       SDB_INFO(GENERAL, "could not get peer credentials: ", strerror(errno));
       co_return {};
     }
     duckdb::TaskScheduler::BlockingScope blocking;
-    co_return pg::LocalUserName(*uid);
+    auto name = irs::UserNameOf(*uid);
+    if (name.empty()) {
+      SDB_INFO(GENERAL, "local user with ID ", *uid, " does not exist");
+    }
+    co_return name;
   }
 
   yaclib::Task<std::string> QueryClientIdent(
@@ -194,8 +199,8 @@ class StreamTransport : public TransportBase {
     asio_ns::post(_stream.Lowest().get_executor(),
                   [this, pin = std::move(pin)] {
                     _stream.Cancel();
-                    _timer.cancel();
-                    _query_timer.cancel();
+                    _alarm.timer.cancel();
+                    _query_alarm.timer.cancel();
                   });
     Wake();
     if (_cancel_token) {
@@ -217,8 +222,8 @@ class StreamTransport : public TransportBase {
   auto CancelGuard() {
     return absl::Cleanup{[this] {
       _cancel_token->End();
-      if (_cancel && _cancel_key) {
-        _cancel->Unregister(_cancel_key);
+      if (_cancel && _cancel_pid) {
+        _cancel->Unregister(_cancel_pid);
       }
     }};
   }
@@ -319,8 +324,6 @@ class StreamTransport : public TransportBase {
     }
     co_return {};
   }
-
-  yaclib::Task<> DrainSendOnTask() { return Flush(); }
 
   yaclib::Task<> AwaitSendBelowHighWater() {
     Poll();
@@ -464,27 +467,22 @@ class StreamTransport : public TransportBase {
     co_return {};
   }
 
-  void SetDeadline(Clock::time_point at) {
-    const auto ticks = at.time_since_epoch().count();
-    _deadline.store(ticks, std::memory_order_seq_cst);
-    if (ticks < _timer_at.load(std::memory_order_seq_cst)) {
-      asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, pin = Pin()] { ArmTimer(); });
-    }
-  }
+  void SetDeadline(Clock::time_point at) { Set<&StreamTransport::_alarm>(at); }
 
-  void ClearDeadline() { _deadline.store(0, std::memory_order_relaxed); }
+  void ClearDeadline() { _alarm.deadline.store(0, std::memory_order_relaxed); }
 
   ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
-    if (context.query_deadline.IsValid()) [[unlikely]] {
-      SetQueryDeadline(static_cast<int64_t>(context.query_deadline.GetIndex()));
+    if (const auto deadline = context.Deadline(); deadline.IsValid())
+      [[unlikely]] {
+      SetQueryDeadline(static_cast<int64_t>(deadline.GetIndex()));
     }
     return Park();
   }
 
   void ClearQueryDeadline() {
-    if (_query_deadline.load(std::memory_order_relaxed) != 0) [[unlikely]] {
-      _query_deadline.store(0);
+    if (_query_alarm.deadline.load(std::memory_order_relaxed) != 0)
+      [[unlikely]] {
+      _query_alarm.deadline.store(0, std::memory_order_relaxed);
     }
   }
 
@@ -614,7 +612,7 @@ class StreamTransport : public TransportBase {
   CancelRegistry* _cancel = nullptr;
   yaclib::WaitGroup<>* _sessions = nullptr;
   std::shared_ptr<CancelToken> _cancel_token;
-  uint64_t _cancel_key = 0;
+  uint32_t _cancel_pid = 0;
 
  private:
   Session& Self() noexcept { return *static_cast<Session*>(this); }
@@ -841,8 +839,7 @@ class StreamTransport : public TransportBase {
     if (_stream.IsTls()) {
       _resume.store(true, std::memory_order_release);
       auto* writer = _writer_task.load(std::memory_order_acquire);
-      if (writer != nullptr &&
-          _sender.load(std::memory_order_relaxed) == Sender::Task) {
+      if (writer && _sender.load(std::memory_order_relaxed) == Sender::Task) {
         writer->RequestRun();
         return;
       }
@@ -904,76 +901,67 @@ class StreamTransport : public TransportBase {
   }
 
   void SetQueryDeadline(int64_t ticks) {
-    if (_query_deadline.load(std::memory_order_relaxed) != 0) {
+    if (_query_alarm.deadline.load(std::memory_order_relaxed) != 0) {
       return;
     }
     const auto left =
       duckdb::TimePoint::ToNanos(ticks - duckdb::TimePoint::Now());
-    const auto at = (Clock::now() + std::chrono::nanoseconds{left})
-                      .time_since_epoch()
-                      .count();
-    _query_deadline.store(at);
-    if (at < _query_timer_at.load()) {
+    Set<&StreamTransport::_query_alarm>(Clock::now() +
+                                        std::chrono::nanoseconds{left});
+  }
+
+  template<auto Which>
+  void Set(Clock::time_point at) {
+    auto& alarm = this->*Which;
+    const auto ticks = at.time_since_epoch().count();
+    alarm.deadline.store(ticks, std::memory_order_seq_cst);
+    if (ticks < alarm.armed_for.load(std::memory_order_seq_cst)) {
       asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, pin = Pin()] { ArmQueryTimer(); });
+                    [this, pin = Pin()] { Arm<Which>(); });
     }
   }
 
-  void ArmQueryTimer() {
+  template<auto Which>
+  void Arm() {
+    auto& alarm = this->*Which;
     int64_t at = 0;
     do {
-      at = _query_deadline.load();
-      _query_timer_at.store(at == 0 ? kNoTimer : at);
-    } while (_query_deadline.load() != at);
+      at = alarm.deadline.load(std::memory_order_relaxed);
+      alarm.armed_for.store(at == 0 ? kNoTimer : at, std::memory_order_seq_cst);
+    } while (alarm.deadline.load(std::memory_order_seq_cst) != at);
     if (at == 0 || SendBroken()) {
       return;
     }
-    _query_timer.expires_at(Clock::time_point{Clock::duration{at}});
-    _query_timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
+    alarm.timer.expires_at(Clock::time_point{Clock::duration{at}});
+    alarm.timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
       if (ec) {
         return;
       }
-      auto at = _query_deadline.load();
+      auto& deadline = (this->*Which).deadline;
+      auto at = deadline.load(std::memory_order_relaxed);
       if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
-          _query_deadline.compare_exchange_strong(at, 0)) {
-        _task->RequestRun();
+          deadline.compare_exchange_strong(at, 0, std::memory_order_acquire,
+                                           std::memory_order_relaxed)) {
+        if constexpr (Which == &StreamTransport::_alarm) {
+          Self().OnDeadline();
+        } else {
+          _task->RequestRun();
+        }
       }
-      ArmQueryTimer();
-    });
-  }
-
-  void ArmTimer() {
-    int64_t at = 0;
-    do {
-      at = _deadline.load(std::memory_order_relaxed);
-      _timer_at.store(at == 0 ? kNoTimer : at, std::memory_order_seq_cst);
-    } while (_deadline.load(std::memory_order_seq_cst) != at);
-    if (at == 0 || SendBroken()) {
-      return;
-    }
-    _timer.expires_at(Clock::time_point{Clock::duration{at}});
-    _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
-      if (ec) {
-        return;
-      }
-      auto at = _deadline.load(std::memory_order_relaxed);
-      if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
-          _deadline.compare_exchange_strong(at, 0, std::memory_order_acquire,
-                                            std::memory_order_relaxed)) {
-        Self().OnDeadline();
-      }
-      ArmTimer();
+      Arm<Which>();
     });
   }
 
   static constexpr int64_t kNoTimer = std::numeric_limits<int64_t>::max();
 
-  asio_ns::steady_timer _timer;
-  std::atomic<int64_t> _deadline{0};
-  std::atomic<int64_t> _timer_at{kNoTimer};
-  asio_ns::steady_timer _query_timer;
-  std::atomic<int64_t> _query_deadline{0};
-  std::atomic<int64_t> _query_timer_at{kNoTimer};
+  struct Alarm {
+    asio_ns::steady_timer timer;
+    std::atomic<int64_t> deadline{0};
+    std::atomic<int64_t> armed_for{kNoTimer};
+  };
+
+  Alarm _alarm;
+  Alarm _query_alarm;
   std::atomic<bool> _read_failed{false};
   std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};

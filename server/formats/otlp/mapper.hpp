@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <cstdint>
-#include <string>
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
-#include <vector>
 
+#include "iresearch/utils/json/document.hpp"
+#include "server/formats/arena_span.hpp"
 #include "server/formats/otlp/model.hpp"
 
 namespace sdb::otel {
@@ -33,23 +33,27 @@ namespace sdb::otel {
 inline constexpr std::string_view kServiceNameKey = "service.name";
 inline constexpr std::string_view kEventNameKey = "event.name";
 
-std::string AttributesToJson(const KeyValueList& attributes);
+void WriteAttributes(duckdb::JSONStringWriter& json,
+                     const KeyValueList& attributes);
 
-std::string BodyToText(const AnyValue* body);
+std::string_view BodyText(const AnyValue* body, duckdb::JSONStringWriter& json);
 
 const AnyValue* FindAttribute(const KeyValueList& attributes,
                               std::string_view key);
 
-std::string_view SpanKindName(SpanKind kind);
+template<typename E>
+std::string_view EnumeratorName(E value) {
+  const auto name = magic_enum::enum_name(value);
+  return name.empty() ? magic_enum::enum_name(E{}) : name;
+}
 
-std::string_view StatusCodeName(StatusCode code);
+void WriteEvents(duckdb::JSONStringWriter& json,
+                 const duckdb::ArenaSpan<SpanEvent>& events);
 
-std::string_view TemporalityName(AggregationTemporality temporality);
+void WriteLinks(duckdb::JSONStringWriter& json,
+                const duckdb::ArenaSpan<SpanLink>& links);
 
-std::string EventsToJson(const duckdb::ArenaSpan<SpanEvent>& events);
-
-std::string LinksToJson(const duckdb::ArenaSpan<SpanLink>& links);
-
-std::string ExemplarsToJson(const duckdb::ArenaSpan<Exemplar>& exemplars);
+void WriteExemplars(duckdb::JSONStringWriter& json,
+                    const duckdb::ArenaSpan<Exemplar>& exemplars);
 
 }  // namespace sdb::otel

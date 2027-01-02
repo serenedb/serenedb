@@ -14,7 +14,6 @@
 #include <cmath>
 #include <limits>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -74,20 +73,6 @@ struct ProductState {
 struct ProductFunction : public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    local.is_set = true;
-    local.Multiply(input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-
   template<typename STATE>
   static void Initialize(STATE& state) {
     state.mantissa = 1;
@@ -115,13 +100,8 @@ struct ProductFunction : public ClusteredStateCopy {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput&) {
-    UpdateClusteredLocal(state, input);
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput&, idx_t count) {
-    UpdateClusteredLocal(state, input, count);
+    state.is_set = true;
+    state.Multiply(input);
   }
 
   static bool IgnoreNull() { return true; }
@@ -130,11 +110,9 @@ struct ProductFunction : public ClusteredStateCopy {
 }  // namespace
 
 AggregateFunction ProductFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<ProductState, double, double,
-                                               ProductFunction>(
-    LogicalType(LogicalTypeId::DOUBLE), LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("arg");
-  return fun;
+  return AggregateFunction::UnaryAggregate<ProductState, double, double,
+                                           ProductFunction>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "arg");
 }
 
 }  // namespace duckdb

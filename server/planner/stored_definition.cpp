@@ -38,7 +38,9 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -67,10 +69,12 @@
 #include "server/planner/body_error.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/planner/expression_binder/row.hpp"
+#include "server/planner/operator/visitor.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/routine.hpp"
 #include "server/planner/routine_body.hpp"
@@ -84,7 +88,6 @@ using sdb::catalog::CatalogView;
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::LocalRelation;
-using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
 using sdb::catalog::TypeDefinition;
@@ -150,12 +153,9 @@ std::optional<BoundStatement> BindIfTyped(Binder& binder,
                                           RoutineBody body) {
   try {
     return binder.BindBody(function, std::move(body));
-  } catch (const Exception& error) {
-    if (ErrorData{error}.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
-      throw;
-    }
+  } catch (const irs::ParameterNotResolved&) {
+    return std::nullopt;
   }
-  return std::nullopt;
 }
 
 const Expression& InconsistentPart(const Expression& expression) {
@@ -302,9 +302,28 @@ class Creation final {
   Creation(const Creation&) = delete;
 
   template<typename Tree>
+  void Number(Tree& tree) {
+    recorder.Number(tree);
+    const auto note = [&](const ParsedExpression& node) {
+      if (node.GetExpressionClass() != ExpressionClass::CONSTANT ||
+          !node.GetQueryLocation().IsValid()) {
+        return;
+      }
+      const auto& literal = downCast<ConstantExpression>(node).GetLiteral();
+      if (literal.kind == LiteralKind::STRING) {
+        _texts.try_emplace(node.GetQueryLocation().Start(), literal.text,
+                           node.node);
+      }
+    };
+    VisitTree(std::as_const(tree), TreeReader{note, [](const TableRef&) {},
+                                              [](const QueryNode&) {}});
+  }
+
+  template<typename Tree>
   void BindBody(const std::shared_ptr<Tree>& tree) {
-    binder->BindBody(
+    const auto bound = binder->BindBody(
       in.holder, PlainBody(in.holder.As<FunctionDefinition>(), BodyOf(tree)));
+    MarkLabels(*bound.plan);
   }
 
   void BindQuery(const std::shared_ptr<QueryNode>& tree, StoredResult& result) {
@@ -315,7 +334,9 @@ class Creation final {
     const auto copy = tree->Copy();
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
-      TakeColumns(binder->Bind(*copy), result);
+      auto bound = binder->Bind(*copy);
+      MarkLabels(*bound.plan);
+      TakeColumns(std::move(bound), result);
       return;
     }
     const auto& table = view.Get(in.holder.header.parent);
@@ -323,10 +344,11 @@ class Creation final {
       .version = &view.VersionOf(table.header.oid),
       .object = &table,
     };
-    binder->BindTrigger(
+    const auto bound = binder->BindTrigger(
       in.holder, *copy,
       List(relation, sdb::connector::ColumnsOf(binder->context, relation)),
       rows);
+    MarkLabels(*bound.plan);
   }
 
   LogicalType BindValue(const ParsedExpression& tree) {
@@ -334,7 +356,8 @@ class Creation final {
     switch (in.place) {
       case StoredPlace::ColumnDefault:
       case StoredPlace::DomainDefault: {
-        ConstantBinder constant{*binder, binder->context, "DEFAULT value"};
+        ConstantBinder constant{*binder, binder->context, "DEFAULT value",
+                                ERRCODE_FEATURE_NOT_SUPPORTED};
         const auto bound = Bind(constant, copy);
         if (in.place == StoredPlace::DomainDefault && bound->IsFoldable()) {
           ExpressionExecutor::EvaluateScalar(binder->context, *bound);
@@ -429,6 +452,45 @@ class Creation final {
     return std::vector{std::move(tree)};
   }
 
+  void MarkLabels(const LogicalOperator& plan) {
+    LogicalOperatorVisitor::EnumerateExpressions(
+      plan, [&](const std::unique_ptr<Expression>* expression) {
+        MarkLabels(**expression);
+      });
+    for (const auto& child : plan.children) {
+      MarkLabels(*child);
+    }
+  }
+
+  void MarkLabels(const Expression& bound) {
+    if (bound.GetExpressionType() == ExpressionType::OPERATOR_CAST) {
+      const auto& cast = downCast<BoundFunctionExpression>(bound);
+      const auto& value = BoundCastExpression::Child(cast);
+      if (value.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+        MarkLabel(downCast<BoundConstantExpression>(value),
+                  cast.GetReturnType().Base());
+      }
+    }
+    ExpressionIterator::EnumerateChildren(
+      bound, [&](const Expression& child) { MarkLabels(child); });
+  }
+
+  void MarkLabel(const BoundConstantExpression& constant,
+                 const LogicalType& type) {
+    const auto& value = constant.GetValue();
+    const auto it = _texts.find(constant.GetQueryLocation().Start());
+    if (type.id() != LogicalTypeId::ENUM || it == _texts.end() ||
+        value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
+      return;
+    }
+    const auto& [text, node] = it->second;
+    const auto& object = view.Holding(type.Oid());
+    if (object && text == StringValue::Get(value) &&
+        EnumType::GetPos(type, string_t{text}) >= 0) {
+      recorder.Label(node, *object);
+    }
+  }
+
   static void TakeColumns(BoundStatement bound, StoredResult& result) {
     result.names = std::move(bound.names);
     result.types.reserve(bound.types.size());
@@ -456,6 +518,7 @@ class Creation final {
     const bool is_text = IsWrittenText(*tree);
     auto bound = expression.Bind(tree);
     if (in.target.id() == LogicalTypeId::ANY) {
+      MarkLabels(*bound);
       return bound;
     }
     const auto& type = bound->GetReturnType();
@@ -472,8 +535,10 @@ class Creation final {
     if (is_text) {
       RequireValue(*bound);
     }
-    return BoundCastExpression::AddCastToType(*binder, std::move(bound),
-                                              in.target);
+    bound =
+      BoundCastExpression::AddCastToType(*binder, std::move(bound), in.target);
+    MarkLabels(*bound);
+    return bound;
   }
 
   LogicalType BindDefault(const ParsedExpression& tree,
@@ -497,6 +562,8 @@ class Creation final {
     if (IsLiteral(tree)) {
       RequireValue(*bound);
     }
+    MarkLabels(*BoundCastExpression::AddCastToType(*binder, std::move(bound),
+                                                   in.target));
     return type;
   }
 
@@ -574,6 +641,13 @@ class Creation final {
                       ERR_MSG(kRefusal));
     }
   }
+
+  struct Text {
+    std::string_view text;
+    uint32_t node = 0;
+  };
+
+  irs::containers::FlatHashMap<uint32_t, Text> _texts;
 };
 
 std::string_view ColumnAt(const Object& relation, idx_t position) {
@@ -598,7 +672,8 @@ void NamePositions(const Object& relation,
       if (name.empty()) {
         return;
       }
-      auto column = std::make_unique<ColumnRefExpression>(Identifier{name});
+      auto column = std::make_unique<ColumnRefExpression>(
+        Identifier{name}, Identifier{relation.header.name});
       column->SetAlias(tree->GetAlias());
       column->SetQueryLocation(tree->GetQueryLocation());
       tree = std::move(column);
@@ -626,12 +701,25 @@ Result Written(Creation& creation, std::shared_ptr<Tree> tree, Result result) {
 StoredQueryTree Store(Binder& binder, const StoredIn& in,
                       const QueryNode& parsed) {
   CheckStorable(parsed, in.place == StoredPlace::FunctionBody);
-  Creation creation{binder, in};
-  std::shared_ptr<QueryNode> tree{parsed.Copy()};
-  creation.recorder.Number(*tree);
-  StoredQueryTree result;
-  creation.BindQuery(tree, result);
-  return Written(creation, std::move(tree), std::move(result));
+  const auto store = [&](bool leaves_text_bodies) {
+    Creation creation{binder, in};
+    if (leaves_text_bodies) {
+      creation.binder->LeaveTextBodies();
+    }
+    std::shared_ptr<QueryNode> tree{parsed.Copy()};
+    creation.Number(*tree);
+    StoredQueryTree result;
+    creation.BindQuery(tree, result);
+    return Written(creation, std::move(tree), std::move(result));
+  };
+  if (in.place == StoredPlace::ViewQuery) {
+    try {
+      return store(true);
+    } catch (const irs::ParameterNotResolved&) {
+      return store(false);
+    }
+  }
+  return store(false);
 }
 
 StoredExpressionTree Store(Binder& binder, const StoredIn& in,
@@ -642,7 +730,7 @@ StoredExpressionTree Store(Binder& binder, const StoredIn& in,
   if (const auto* relation = creation.RowSource()) {
     NamePositions(*relation, tree);
   }
-  creation.recorder.Number(*tree);
+  creation.Number(*tree);
   StoredExpressionTree result;
   if (in.place == StoredPlace::FunctionBody) {
     std::shared_ptr<ParsedExpression> body{std::move(tree)};

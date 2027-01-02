@@ -27,11 +27,12 @@ namespace {
 
 const std::array kFeatures{
   irs::HasAvx512(),     irs::HasAvx512Vbmi2(), irs::HasAvx512Vpopcntdq(),
-  irs::HasAvx512Vnni(), irs::HasAvx512Ifma(),  irs::HasDotprod(),
-  irs::HasI8mm(),       irs::HasSve(),         irs::HasSve2()};
+  irs::HasAvx512Vnni(), irs::HasAvx512Vaes(),  irs::HasAvx512Ifma(),
+  irs::HasDotprod(),    irs::HasI8mm(),        irs::HasSve(),
+  irs::HasSve2()};
 
 }  // namespace
 
-std::array<bool, 9> FeaturesAtStaticInit() noexcept { return kFeatures; }
+std::array<bool, 10> FeaturesAtStaticInit() noexcept { return kFeatures; }
 
 }  // namespace tests

@@ -49,6 +49,13 @@ def test_a_notification_is_plain_text_without_a_markdown_report(tmp_path):
     assert argv[-1].endswith("/sendMessage")
 
 
+def test_each_kind_of_warning_has_its_own_lines(tmp_path):
+    argv, _ = notify(tmp_path, COVERAGE_WARNINGS="⚠ all: lines 80.0%", BENCH_WARNINGS="tpch: 1 worse",
+                     HEADER_WARNINGS="⚠ server/CMakeLists.txt: remove server/a.hpp")
+    assert form(argv)["text"].endswith("/runs/9\nCoverage:\n⚠ all: lines 80.0%\nBenchmarks:\ntpch: 1 worse\n"
+                                       "Precompiled headers:\n⚠ server/CMakeLists.txt: remove server/a.hpp")
+
+
 def test_a_markdown_report_goes_below_the_escaped_lines_as_a_rich_message(tmp_path):
     report = "| benchmark | on | cost |\n| --- | --- | ---: |\n| tpch 10 | c6a.metal | $0.42 |\n"
     (tmp_path / "report.md").write_text(report)

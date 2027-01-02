@@ -45,6 +45,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/definition/current_names.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/rights/role_option.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -81,7 +82,7 @@
 #include "server/planner/sort_order.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -105,9 +106,6 @@ std::string NameOfPart(const Object& object, Oid part) {
   const auto& header = object.header;
   if (part == 0 || part == header.oid) {
     return header.name;
-  }
-  if (part == OwnTypesOf(object).array) {
-    return absl::StrCat("_", header.name);
   }
   if (const auto* table = object.If<TableDefinition>()) {
     const auto it =
@@ -188,46 +186,6 @@ std::shared_ptr<const Tree> Current(const Printer& printer,
                 : nullptr;
 }
 
-ObjectType ObjectTypeOf(Kind kind) noexcept {
-  switch (kind) {
-    using enum ObjectType;
-    case Kind::View:
-      return View;
-    case Kind::Sequence:
-      return Sequence;
-    case Kind::Index:
-      return Index;
-    case Kind::Type:
-      return Type;
-    case Kind::Function:
-      return Function;
-    case Kind::Dictionary:
-      return Dictionary;
-    case Kind::Job:
-      return Job;
-    case Kind::Trigger:
-      return Trigger;
-    case Kind::Schema:
-      return Schema;
-    case Kind::Database:
-      return Database;
-    case Kind::Server:
-      return Server;
-    case Kind::Wrapper:
-      return Wrapper;
-    case Kind::Tablespace:
-      return Tablespace;
-    case Kind::Role:
-      return Role;
-    case Kind::Secret:
-      return Secret;
-    case Kind::Subscription:
-      return Subscription;
-    default:
-      return Table;
-  }
-}
-
 ObjectType ObjectTypeOf(const Object& object) noexcept {
   if (const auto* type = object.If<TypeDefinition>()) {
     return type->domain ? ObjectType::Domain : ObjectType::Type;
@@ -245,7 +203,7 @@ ObjectType ObjectTypeOf(const Object& object) noexcept {
         return ObjectType::TableMacro;
     }
   }
-  return ObjectTypeOf(object.header.kind);
+  return duckdb::ObjectTypeOf(object.header.kind);
 }
 
 std::vector<duckdb::LogicalType> ArgumentsOf(const Printer& printer,
@@ -404,6 +362,29 @@ std::string LateConstraints(const Printer& printer, const Object& object,
   return text;
 }
 
+duckdb::SequenceOptions OptionsOf(const SequenceDefinition& sequence) {
+  duckdb::SequenceOptions options;
+  if (sequence.type.id() != duckdb::LogicalTypeId::BIGINT) {
+    options.type = sequence.type;
+  }
+  options.increment = sequence.increment;
+  options.min = sequence.min;
+  options.max = sequence.max;
+  options.start = sequence.start;
+  if (sequence.cache != 1) {
+    options.cache = static_cast<int64_t>(sequence.cache);
+  }
+  options.cycle = sequence.cycle;
+  return options;
+}
+
+const Column* OwnerOf(const Printer& printer,
+                      const SequenceDefinition& sequence) {
+  const auto& table = printer.View().Find(sequence.table);
+  return table ? ColumnOf(table->As<TableDefinition>(), sequence.column)
+               : nullptr;
+}
+
 std::string TableText(const Printer& printer, const Object& object,
                       Script part) {
   using enum Constraint::Type;
@@ -414,11 +395,23 @@ std::string TableText(const Printer& printer, const Object& object,
     info.columns.push_back({
       .name = column.name,
       .type = WithNames(printer, column.type),
-      .value = Current(printer, column.value),
-      .content = column.content,
       .compression_level = column.compression_level,
       .compression = column.compression,
     });
+    auto& parsed = info.columns.back();
+    if (column.identity == Column::Identity::None) {
+      parsed.value = Current(printer, column.value);
+      parsed.content = column.content;
+      continue;
+    }
+    auto& identity = parsed.identity.emplace(IdentityOf(printer, column));
+    auto& options = identity.options;
+    if (*options.type != column.type) {
+      options.start.reset();
+      options.min.reset();
+      options.max.reset();
+    }
+    options.type.reset();
   }
   irs::containers::FlatHashSet<Oid> primary;
   for (const auto& constraint : table.constraints) {
@@ -449,6 +442,7 @@ std::string TableText(const Printer& printer, const Object& object,
     info.options.emplace(name, OptionValue(value));
   }
   info.tablespace = TablespaceOf(printer.View(), table.tablespace);
+  info.on_commit = table.on_commit;
   return TextOf(info);
 }
 
@@ -472,41 +466,43 @@ std::string ViewText(const Printer& printer, const Object& object) {
 std::string SequenceText(const Printer& printer, const Object& object,
                          Script part) {
   const auto& sequence = object.As<SequenceDefinition>();
+  const auto* column = OwnerOf(printer, sequence);
+  if (part != Script::Whole && column &&
+      column->identity != Column::Identity::None) {
+    return {};
+  }
   auto info = Named<duckdb::CreateSequenceInfo>(printer, object);
-  auto& options = info.options;
-  if (sequence.type.id() != duckdb::LogicalTypeId::BIGINT) {
-    options.type = sequence.type;
-  }
-  options.increment = sequence.increment;
-  options.min = sequence.min;
-  options.max = sequence.max;
-  options.start = sequence.start;
-  if (sequence.cache != 1) {
-    options.cache = static_cast<int64_t>(sequence.cache);
-  }
-  options.cycle = sequence.cycle;
-  if (const auto& table = printer.View().Find(sequence.table);
-      table && part == Script::Whole) {
-    if (const auto* column =
-          ColumnOf(table->As<TableDefinition>(), sequence.column)) {
-      options.owned_by.emplace(printer.NameOf(*table),
-                               Identifier{column->name});
-    }
+  info.options = OptionsOf(sequence);
+  if (part == Script::Whole && column) {
+    info.options.owned_by.emplace(
+      printer.NameOf(printer.View().Get(sequence.table)),
+      Identifier{column->name});
   }
   return TextOf(info);
 }
 
-std::string OwnerText(const Printer& printer, const Object& sequence) {
+// What the statement that made the sequence couldn't say: which column owns it,
+// or that the sequence of an identity column has a type of its own.
+std::string RestOfSequence(const Printer& printer, const Object& sequence) {
   const auto& definition = sequence.As<SequenceDefinition>();
-  const auto& table = printer.View().Find(definition.table);
-  const auto* column =
-    table ? ColumnOf(table->As<TableDefinition>(), definition.column) : nullptr;
+  const auto* column = OwnerOf(printer, definition);
   if (!column) {
     return {};
   }
   duckdb::AlterSequenceInfo info;
   info.target = TargetOf(printer, sequence);
-  info.owned_by.emplace(printer.NameOf(*table), Identifier{column->name});
+  auto& options = info.change.options;
+  if (column->identity == Column::Identity::None) {
+    options.owned_by.emplace(
+      printer.NameOf(printer.View().Get(definition.table)),
+      Identifier{column->name});
+  } else if (definition.type != column->type) {
+    options = OptionsOf(definition);
+    options.type = definition.type;
+    info.change.restart = true;
+  } else {
+    return {};
+  }
   return TextOf(info);
 }
 
@@ -527,7 +523,7 @@ std::string TypeText(const Printer& printer, const Object& object) {
     domain.default_value = duckdb::ConstantExpression::Null();
   }
   if (type.domain->not_null) {
-    domain.constraints.emplace_back();
+    domain.constraints.emplace_back().name = type.domain->not_null_name;
   }
   for (const auto& check : type.domain->checks) {
     if (check.validated) {
@@ -707,41 +703,6 @@ uint32_t RefreshInterval(const CatalogView& view, Oid index) {
                           std::numeric_limits<uint32_t>::max()));
   });
   return milliseconds;
-}
-
-std::string IndexText(const Printer& printer, const Object& object) {
-  const auto& index = object.As<IndexDefinition>();
-  const auto& view = printer.View();
-  const auto& relation = view.Get(object.header.parent);
-  duckdb::CreateIndexInfo info;
-  info.name = duckdb::QualifiedName{Identifier{object.header.name}};
-  info.relation = printer.SubjectOf(relation);
-  info.method = kInvertedIndexTypeName;
-  const auto names = NamesOfColumns(relation);
-  const auto parsed = [&](const auto& element) {
-    return Parsed(printer, element,
-                  AttributeOf(printer, object, element, [&](Oid column) {
-                    const auto it = names.find(column);
-                    return it == names.end() ? std::string_view{} : it->second;
-                  }));
-  };
-  info.keys.reserve(index.keys.size());
-  for (const auto& key : index.keys) {
-    info.keys.push_back(parsed(key));
-  }
-  for (const auto& column : index.included) {
-    (column.expression ? info.keys : info.included).push_back(parsed(column));
-  }
-  info.predicate = Current(printer, index.predicate, &object);
-  info.options = index.options;
-  if (relation.header.kind == Kind::View) {
-    info.options.emplace(
-      kReindexIntervalSetting,
-      duckdb::Value::UINTEGER(RefreshInterval(view, object.header.oid)));
-  }
-  info.tablespace = TablespaceOf(view, index.tablespace);
-  info.unique = index.unique;
-  return TextOf(info);
 }
 
 std::string TriggerText(const Printer& printer, const Object& object) {
@@ -963,7 +924,7 @@ std::string GrantTexts(const CatalogView& view, const Object& object,
                        Kind objects, Info info) {
   const auto known = RightsOf(objects).privileges;
   std::string text;
-  info.type = ObjectTypeOf(objects);
+  info.type = duckdb::ObjectTypeOf(objects);
   const auto add = [&](const Grant& grant, AclMode rights, bool option) {
     if (rights == AclMode::NoRights) {
       return;
@@ -1001,6 +962,19 @@ std::string WrapperGrantsText(const CatalogView& view, const Object& object) {
 }
 
 }  // namespace
+
+duckdb::ParsedIdentity IdentityOf(const Printer& printer,
+                                  const Column& column) {
+  const auto& sequence = printer.View().Get(UsesOf(*column.value).front());
+  const auto& definition = sequence.As<SequenceDefinition>();
+  duckdb::ParsedIdentity identity{
+    .kind = column.identity,
+    .sequence = printer.NameOf(sequence),
+    .options = OptionsOf(definition),
+  };
+  identity.options.type = definition.type;
+  return identity;
+}
 
 Options OptionsOf(const CatalogView& view, const ServerDefinition& server) {
   auto options = server.options;
@@ -1058,7 +1032,11 @@ Printer::Printer(const Lookup& reader, bool pretty)
 
 duckdb::QualifiedName Printer::NameOf(const Object& object, Oid part) const {
   const auto& header = object.header;
-  duckdb::QualifiedName name{Identifier{NameOfPart(object, part)}};
+  ArrayNames arrays;
+  duckdb::QualifiedName name{
+    Identifier{part != 0 && part == OwnTypesOf(object).array
+                 ? ArrayTypeName(_view.VersionOf(header.oid), object, arrays)
+                 : NameOfPart(object, part)}};
   const auto in_place = [&](Oid oid) {
     if (oid == 0 || oid == _home) {
       return;
@@ -1113,19 +1091,16 @@ duckdb::QualifiedName Printer::NameOf(
   return name;
 }
 
-duckdb::QualifiedName Printer::SubjectOf(const Object& object) const {
-  return _pretty ? NameOf(object) : Whole().NameOf(object);
-}
-
-bool Printer::CallsOnlyBuiltin(const Identifier& name,
-                               const ArgumentNames& arguments) const {
-  if (!_caller) {
+bool Printer::CallsOnly(Oid schema, const Identifier& name,
+                        const ArgumentNames& arguments) const {
+  const auto* names = _reader ? _reader : _caller;
+  if (!names) {
     return true;
   }
   const duckdb::QualifiedName call{name};
   return absl::c_all_of(
-    _caller->FindFunctions({.name = call}, arguments),
-    [](const Object* found) { return IsBuiltin(found->header.oid); });
+    names->FindFunctions({.name = call}, arguments),
+    [&](const Object* found) { return found->header.parent == schema; });
 }
 
 void Printer::WriteDivision(duckdb::FunctionExpression& call) const {
@@ -1156,10 +1131,6 @@ void Printer::Shorten(std::vector<duckdb::OrderByNode>& orders) const {
       order.type = duckdb::OrderType::ORDER_DEFAULT;
     }
   }
-}
-
-std::string Printer::Name(const Object& object) const {
-  return NameOf(object).ToString();
 }
 
 std::string Printer::ArgumentTypes(const Object& function) const {
@@ -1194,6 +1165,40 @@ std::string Printer::Query(const duckdb::QueryNode& query) const {
   return WithCurrentNames(*this, query)->ToString();
 }
 
+duckdb::CreateIndexInfo Printer::Index(const Object& object) const {
+  const auto& index = object.As<IndexDefinition>();
+  const auto& relation = _view.Get(object.header.parent);
+  duckdb::CreateIndexInfo info;
+  info.name = duckdb::QualifiedName{Identifier{object.header.name}};
+  info.relation = SubjectOf(relation);
+  info.method = kInvertedIndexTypeName;
+  const auto names = NamesOfColumns(relation);
+  const auto parsed = [&](const auto& element) {
+    return Parsed(*this, element,
+                  AttributeOf(*this, object, element, [&](Oid column) {
+                    const auto it = names.find(column);
+                    return it == names.end() ? std::string_view{} : it->second;
+                  }));
+  };
+  info.keys.reserve(index.keys.size());
+  for (const auto& key : index.keys) {
+    info.keys.push_back(parsed(key));
+  }
+  for (const auto& column : index.included) {
+    (column.expression ? info.keys : info.included).push_back(parsed(column));
+  }
+  info.predicate = Current(*this, index.predicate, &object);
+  info.options = index.options;
+  if (relation.header.kind == Kind::View) {
+    info.options.emplace(
+      duckdb::ReindexIntervalSetting::Name,
+      duckdb::Value::UINTEGER(RefreshInterval(_view, object.header.oid)));
+  }
+  info.tablespace = TablespaceOf(_view, index.tablespace);
+  info.unique = index.unique;
+  return info;
+}
+
 std::string Printer::Create(const Object& object, Script part) const {
   const auto with_late = [&](std::string text) {
     if (part == Script::Whole) {
@@ -1216,7 +1221,7 @@ std::string Printer::Create(const Object& object, Script part) const {
     case Kind::Dictionary:
       return DictionaryText(*this, object);
     case Kind::Index:
-      return IndexText(*this, object);
+      return TextOf(Index(object));
     case Kind::Trigger:
       return part == Script::BeforeRows ? std::string{}
                                         : TriggerText(*this, object);
@@ -1265,7 +1270,7 @@ std::string Printer::AfterRows(const Object& object) const {
     add(TriggerText(*this, object));
     add(FiringText(*this, object));
   } else if (object.header.kind == Kind::Sequence) {
-    add(OwnerText(*this, object));
+    add(RestOfSequence(*this, object));
   } else if (object.header.kind == Kind::Job) {
     add(JobText(*this, object));
   }

@@ -1,0 +1,115 @@
+# A bound on the minimum or maximum of a group filters the rows below the grouping.
+
+statement ok
+CREATE TABLE habp AS SELECT (i % 1000)::INT AS k, (i * 7919 % 100003)::INT AS v FROM range(100000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, min(v) AS lowest FROM habp GROUP BY k HAVING min(v) < 500;
+----
+QUERY PLAN
+PROJECTION (est=999) Projections: CAST(#0 AS INTEGER), lowest
+  PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: min(#1)
+    PROJECTION (est=20000) Projections: CAST(k AS SMALLINT), v
+      IRESEARCH_SCAN (est=20000) Table: habp; Projections: k, v; Column Filter: (v < 500)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS highest FROM habp GROUP BY k HAVING 99000 <= max(v);
+----
+QUERY PLAN
+PROJECTION (est=999) Projections: CAST(#0 AS INTEGER), highest
+  PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: max(#1)
+    PROJECTION (est=20000) Projections: CAST(k AS SMALLINT), v
+      IRESEARCH_SCAN (est=20000) Table: habp; Projections: k, v; Column Filter: (v >= 99000)
+
+
+# The other direction and another aggregate need every row of the group. What would be computed for every row stays above.
+
+query
+EXPLAIN (FORMAT compact) SELECT k, min(v) AS lowest FROM habp GROUP BY k HAVING min(v) > 500;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (min(v) > 500)
+  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: min(#1)
+      PROJECTION (est=100000) Projections: CAST(k AS SMALLINT), v
+        IRESEARCH_SCAN (est=100000) Table: habp; Projections: k, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, min(v) AS lowest, count(*) AS n FROM habp GROUP BY k HAVING min(v) < 500;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (min(v) < 500)
+  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1, #2
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: min(#1), count_star()
+      PROJECTION (est=100000) Projections: CAST(k AS SMALLINT), v
+        IRESEARCH_SCAN (est=100000) Table: habp; Projections: k, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS highest FROM habp GROUP BY k HAVING max(v) > k * 100;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (max(v) > (k * 100))
+  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: max(#1)
+      PROJECTION (est=100000) Projections: CAST(k AS SMALLINT), v
+        IRESEARCH_SCAN (est=100000) Table: habp; Projections: k, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v * 2) AS highest FROM habp GROUP BY k HAVING max(v * 2) > 100000;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (max((v * 2)) > 100000)
+  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: max(#1)
+      PROJECTION (est=100000) Projections: CAST(k AS SMALLINT), (v * 2)
+        IRESEARCH_SCAN (est=100000) Table: habp; Projections: k, v
+
+
+# So does a bound on what a subquery computes when that can fail.
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS highest FROM (SELECT k, v + 1 AS v FROM habp) x GROUP BY k HAVING max(v) > 99000;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (max(v) > 99000)
+  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: max(#1)
+      PROJECTION (est=100000) Projections: CAST(k AS SMALLINT), v
+        IRESEARCH_SCAN (est=100000) Table: habp; Projections: k, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS highest FROM (SELECT k, coalesce(v, 7) AS v FROM habp) x GROUP BY k HAVING max(v) > 99000;
+----
+QUERY PLAN
+PROJECTION (est=999) Projections: CAST(#0 AS INTEGER), highest
+  PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: max(#1)
+    PROJECTION (est=20000) Projections: CAST(k AS SMALLINT), v
+      IRESEARCH_SCAN (est=20000) Table: habp; Projections: k, v; Column Filter: (v > 99000)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS highest FROM (SELECT k, v + 1 AS v FROM habp UNION ALL SELECT v, k FROM habp) x GROUP BY k HAVING max(v) > 900;
+----
+QUERY PLAN
+FILTER (est=200) Expression: (max(v) > 900)
+  PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: max(#1)
+    UNION
+      PROJECTION (est=100000) Projections: k, v
+        IRESEARCH_SCAN (est=100000) Table: habp; Projections: k, v
+      IRESEARCH_SCAN (est=100000) Table: habp; Projections: v, k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, max(v) AS highest FROM (SELECT k, v FROM habp UNION ALL SELECT v, k FROM habp) x GROUP BY k HAVING max(v) > 900;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: max(#1)
+  UNION
+    IRESEARCH_SCAN (est=20000) Table: habp; Projections: k, v; Column Filter: (v > 900)
+    IRESEARCH_SCAN (est=20000) Table: habp; Projections: v, k; Column Filter: (k > 900)

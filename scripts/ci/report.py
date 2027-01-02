@@ -19,6 +19,7 @@ CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 UNCOVERED_CHARS = 4000
 KEEP_RUNS = 30
+RESULTS = {"abandoned": "GitHub had no machine for it"}
 
 
 def job_keys(job, keys):
@@ -30,8 +31,8 @@ def job_keys(job, keys):
 
 
 def failed_jobs(needs):
-    return {job: info.get("result") for job, info in (needs or {}).items()
-            if info.get("result") in ("failure", "cancelled")}
+    return {job: RESULTS.get(info.get("result"), info.get("result")) for job, info in (needs or {}).items()
+            if info.get("result") not in ("success", "skipped")}
 
 
 def statuses(needs):
@@ -79,6 +80,11 @@ def load_bench(*dirs):
 
 def load_size(needs):
     return json.loads((needs or {}).get("prepare", {}).get("outputs", {}).get("size") or "{}")
+
+
+def dev_output(needs, name):
+    outputs = (needs or {}).get("dev", {}).get("outputs") or {}
+    return [line for line in outputs.get(name, "").splitlines() if line]
 
 
 def size_section(size):
@@ -217,6 +223,14 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
             lines += ["", "</details>"]
     if whole_coverage:
         lines += ["", whole_coverage.rstrip()]
+    tidy = dev_output(needs, "clang_tidy")
+    if tidy:
+        lines += ["", "**clang-tidy on the changed lines**", "", *(f"- `{line}`" for line in tidy[:40])]
+        if len(tidy) > 40:
+            lines.append("\n... and more in the log of `build dev (linux-amd64)`")
+    headers = dev_output(needs, "precompiled_headers")
+    if headers:
+        lines += ["", "**Precompiled headers**", "", *(f"- {line}" for line in headers)]
     if bench:
         lines += ["", *render.pr_section(bench)]
         lines.append(f"`gh run download {run_url.rsplit('/', 1)[-1]} -n results-bench-linux-amd64` for "
@@ -246,6 +260,7 @@ def build_report(metas, rows, needs, run_url, coverage=(), subject="", whole_cov
         "configs": {_label(k): dict(by_config[k]) for k in keys},
         "failures": failures,
         "sanitizer_signatures": {k: sorted(v) for k, v in signatures.items()},
+        "clang_tidy": tidy,
         "size": size,
         "coverage": list(coverage),
         "bench": [{"info": b["info"], "metas": b["metas"],

@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <concepts>
 #include <limits>
 #include <span>
@@ -30,6 +32,7 @@
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/meta/empty.hpp"
@@ -159,6 +162,8 @@ class NGramPosition : public PosAttr {
     _offsets.emplace_back(OffsAttr{{}, state.start, state.offs});
   }
 
+  void ReverseOffsets() noexcept { absl::c_reverse(_offsets); }
+
   std::span<const OffsAttr> Offsets() const noexcept {
     return {_offsets.data(), _offsets.size()};
   }
@@ -175,7 +180,6 @@ template<typename Base, bool CollectAll = true, size_t N = 0>
 class NGramMatcher final : public Base {
  public:
   static constexpr bool kHasPosition = std::is_same_v<NGramPosition, Base>;
-  static constexpr bool kCollectAll = CollectAll;
 
   NGramMatcher(size_t size, size_t total_terms_count,
                size_t min_match_count = 1)
@@ -213,7 +217,7 @@ class NGramMatcher final : public Base {
       StateRef state;
       [[no_unique_address]] utils::Need<CollectAll, bool> used;
     };
-    using iterator = typename std::vector<Entry>::iterator;
+    using iterator = std::vector<Entry>::iterator;
 
     void clear() noexcept { _entries.clear(); }
     bool empty() const noexcept { return _entries.empty(); }
@@ -487,6 +491,9 @@ bool NGramMatcher<Base, CollectAll, N>::Match(size_t potential, doc_id_t doc) {
               static_cast<NGramPosition&>(*this).PushOffset(*state);
             }
           }
+        }
+        if constexpr (kHasPosition) {
+          static_cast<NGramPosition&>(*this).ReverseOffsets();
         }
       } else {
         freq = 1;

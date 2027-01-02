@@ -15,6 +15,7 @@ not on whether psycopg3 happened to materialise a `datetime.date`.
 from __future__ import annotations
 
 import hashlib
+import http.server
 import os
 import re
 import struct
@@ -78,6 +79,21 @@ def test_smoke_select_one(conn: psycopg.Connection):
     with conn.cursor() as cur:
         cur.execute("SELECT 1")
         assert cur.fetchone() == (1,)
+
+
+def test_values_near_the_largest_variant(conn: psycopg.Connection):
+    scale = 1 if os.getenv("SDB_LONG_TESTS") else 1000
+    sizes = tuple(size // scale for size in (2_000_000_000, 2_000_000_000, 294_867_278))
+    conn.execute(
+        "CREATE TEMP TABLE variant_boundary AS "
+        "SELECT repeat('a', %s) a, repeat('b', %s) b, repeat('c', %s) c",
+        sizes,
+    )
+    try:
+        result = conn.execute("SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM variant_boundary")
+        assert result.fetchone() == (True,)
+    finally:
+        conn.execute("DROP TABLE variant_boundary")
 
 
 def test_smoke_version(conn: psycopg.Connection):
@@ -519,6 +535,61 @@ def test_custom_parameter_and_object_sqlstates():
         c.close()
 
 
+@pytest.mark.parametrize("sql, sqlstate", [
+    ("SELECT a < b FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT a BETWEEN b AND b FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT a IN (SELECT b) FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42883"),
+    ("SELECT coalesce(a, b) FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42804"),
+    ("SELECT CASE WHEN a THEN a ELSE b END FROM (VALUES (true, DATE '2024-01-01')) v(a, b)", "42804"),
+    ("SELECT (1, 2) = (1, 2, 3)", "42601"),
+    ("SELECT ROW() = ROW()", "0A000"),
+    ("SELECT list_transform([1], x -> nosuch)", "42601"),
+    ("SELECT a FROM (VALUES (1)) v(a) GROUP BY a HAVING b > 1", "42803"),
+    ("SELECT a, b FROM (VALUES (1, 2)) v(a, b) GROUP BY a", "42803"),
+    ("SELECT a FROM (VALUES (1)) v(a), (VALUES (1)) w(a)", "42702"),
+    ("SELECT 'ab' LIKE 'a#' ESCAPE '#'", "22025"),
+    ("SELECT 'a' LIKE 'a' ESCAPE 'xy'", "22025"),
+    ("SELECT 'a' ~ '('", "2201B"),
+    ("SELECT 1 / 0", "22012"),
+    ("CREATE TEMP TABLE computed (x int, y int GENERATED ALWAYS AS (1 / x) VIRTUAL); INSERT INTO computed VALUES (0)",
+     "22012"),
+    ("SELECT 'NaN'::float8::numeric(5, 2)", "0A000"),
+    ("SELECT 1e10::numeric(5, 2)", "22003"),
+    ("SELECT '9999999999 years'::interval", "22015"),
+    ("COPY (SELECT 1) TO '/nosuch/dir/a.csv'", "58P01"),
+])
+def test_sqlstate_names_the_condition(sql, sqlstate):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        with pytest.raises(psycopg.Error) as ei:
+            c.execute(sql)
+    assert ei.value.sqlstate == sqlstate, ei.value
+
+
+@pytest.mark.parametrize("status, sqlstate", [
+    (401, "28000"), (403, "42501"), (404, "58P01"), (412, "40001"), (500, "HV000"),
+])
+def test_sqlstate_of_a_refused_remote_file(status, sqlstate):
+    class Refusal(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_HEAD = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Refusal) as files:
+        threading.Thread(target=files.serve_forever, daemon=True).start()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+            c.execute("SET http_retries = 0")
+            with pytest.raises(psycopg.Error) as ei:
+                c.execute(f"SELECT * FROM read_text('http://127.0.0.1:{files.server_port}/a.txt')")
+        files.shutdown()
+    assert ei.value.sqlstate == sqlstate, ei.value
+
+
 def test_damaged_serialized_statement_sqlstate():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
@@ -817,8 +888,8 @@ def test_execute_job_prepared_rebinds():
 
 def test_file_error_sqlstates():
     """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
-    (undefined_file for a missing directory), and an I/O error without one is
-    io_error (58030), never connection_exception (08000).
+    (undefined_file for a missing file or directory), never
+    connection_exception (08000).
     """
     missing = f"/serenedb_missing_{os.getpid()}/x.csv"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -826,7 +897,7 @@ def test_file_error_sqlstates():
         with c.cursor() as cur:
             cases = [
                 (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
-                (f"SELECT * FROM read_csv('{missing}')", "58030"),
+                (f"SELECT * FROM read_csv('{missing}')", "58P01"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:
@@ -1820,12 +1891,12 @@ STATISTICS_FAULT = "slow_statistics_propagation"
 def test_statement_timeout_interrupts_planning(fault, query):
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
         c.execute("SET statement_timeout = '1s'")
-        c.execute(f"SET sdb_faults = '{fault}'")
+        c.execute(f"SET GLOBAL sdb_faults = '{fault}'")
         start = time.monotonic()
         with pytest.raises(psycopg.errors.QueryCanceled):
             c.execute(query)
         elapsed = time.monotonic() - start
-        c.execute("RESET sdb_faults")
+        c.execute("RESET GLOBAL sdb_faults")
     assert elapsed < 5, elapsed
 
 
@@ -1840,12 +1911,12 @@ def test_statement_timeout_interrupts_a_vacuum_merge():
                       "SELECT i, 'x' || i FROM range(500000) t(i)")
         c.execute("VACUUM (FLUSH_TABLE) vacuum_merge_timeout")
         c.execute("SET statement_timeout = '1s'")
-        c.execute("SET sdb_faults = 'slow_vacuum_merge'")
+        c.execute("SET GLOBAL sdb_faults = 'slow_vacuum_merge'")
         start = time.monotonic()
         with pytest.raises(psycopg.errors.QueryCanceled):
             c.execute("VACUUM (COMPACT_TABLE) vacuum_merge_timeout")
         elapsed = time.monotonic() - start
-        c.execute("RESET sdb_faults")
+        c.execute("RESET GLOBAL sdb_faults")
         c.execute("RESET statement_timeout")
         c.execute("DROP TABLE vacuum_merge_timeout")
     assert elapsed < 5, elapsed

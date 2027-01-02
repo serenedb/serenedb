@@ -11,15 +11,19 @@
 
 #include "server/planner/operator/get.hpp"
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/empty_result.hpp"
 
 namespace duckdb {
@@ -82,7 +86,7 @@ void FilterPushdown::PushdownBarrierFilters(
     // restrict this to single-column expressions - a multi-column expression is
     // only pushed down partially, and is then also used for zone map pruning
     std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(expr, bindings);
+    CollectColumns(expr, bindings);
     if (bindings.empty()) {
       continue;
     }
@@ -94,6 +98,14 @@ void FilterPushdown::PushdownBarrierFilters(
       }
     }
     if (!single_column) {
+      continue;
+    }
+    const auto pushed =
+      get.table_filters.TryGetFilterByColumnIndex(bindings[0].column_index);
+    if (pushed &&
+        !ExpressionBarrier::Contains(*ExpressionFilter::GetExpressionFilter(
+                                        *pushed, "PushdownBarrierFilters")
+                                        .expr)) {
       continue;
     }
     if (combiner.TryPushdownGenericExpression(get, expr) !=
@@ -127,9 +139,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     i--;
   }
   auto restore_barrier_filters = [&] {
-    for (auto& barrier_filter : barrier_filters) {
-      filters.push_back(std::move(barrier_filter));
-    }
+    filters.append_range(std::views::as_rvalue(barrier_filters));
     barrier_filters.clear();
   };
   auto push_remaining_filters = [&] {
@@ -162,7 +172,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   };
   const bool assigns_ordinality = get.ordinality_idx.IsValid();
   if (options.offers_scan_filters && get.function.pushdown_complex_filter &&
-      !assigns_ordinality) {
+      !assigns_ordinality && !optimizer.BecomesSQL()) {
     // for the remaining filters, check if we can push any of them into the scan
     // as well
     std::vector<std::unique_ptr<Expression>> expressions;
@@ -199,8 +209,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // WITH ORDINALITY numbers the rows the function emits, so pushing a filter
   // into the function would renumber the surviving rows rather than report
   // their original positions
-  const bool keeps_scan_filters =
-    get.table_filters.HasFilters() && !options.extends_scan_filters;
+  const bool only_join_filters =
+    options.implied_by_join && get.filters_implied_by_join;
+  const bool keeps_scan_filters = get.table_filters.HasFilters() &&
+                                  !options.extends_scan_filters &&
+                                  !only_join_filters;
   if (keeps_scan_filters || !get.function.filter_pushdown ||
       requires_partial_pushdown || assigns_ordinality) {
     // these filters cannot be pushed into the scan: push a LogicalFilter on top

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -29,22 +30,47 @@
 #include "server/catalog/relation.hpp"
 #include "server/catalog/scope.hpp"
 #include "server/planner/operator/operator.hpp"
+#include "server/planner/operator/row_id_handling.hpp"
 
 namespace duckdb {
 
 class LogicalWrite : public LogicalOperator {
  public:
-  idx_t EstimateCardinality(ClientContext& context) final;
+  idx_t EstimateCardinality(ClientContext& context) final {
+    return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
+  }
   std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
-  std::string GetName() const final;
   void Serialize(Serializer& serializer) const final;
+  std::span<const std::unique_ptr<Expression>> PassedInputs() const {
+    return std::span{expressions}.last(passed.size());
+  }
+  bool ReturnOnly(std::vector<idx_t> columns);
+  template<typename T>
+  std::vector<T> PickReturned(std::vector<T> columns) const {
+    if (returned.empty()) {
+      return columns;
+    }
+    std::vector<T> kept;
+    kept.reserve(returned.size());
+    for (const auto column : returned) {
+      kept.push_back(std::move(columns[column]));
+    }
+    return kept;
+  }
 
   bool return_chunk = false;
+  std::vector<idx_t> returned;
+  std::vector<LogicalType> passed;
+  RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
   sdb::catalog::Relation relation;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   TableIndex table_index;
 
  protected:
+  virtual bool DropInputs(const std::vector<bool>& is_returned) {
+    return false;
+  }
+
   LogicalWrite(LogicalOperatorType type, sdb::catalog::Relation relation,
                std::shared_ptr<const sdb::catalog::RunScope> scope,
                TableIndex table_index)
@@ -54,6 +80,8 @@ class LogicalWrite : public LogicalOperator {
       table_index{table_index} {}
 
   std::vector<LogicalType> RowTypes() const;
+  std::vector<LogicalType> TypesOfReturned(std::vector<LogicalType> row) const;
+  std::vector<ColumnBinding> BindingsOfReturned(idx_t row_columns) const;
 };
 
 }  // namespace duckdb

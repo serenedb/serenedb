@@ -99,6 +99,7 @@ class RecursiveCTEFinalizedValues {
  private:
   Allocator& allocator;
   bool enabled = false;
+  bool has_materialized_varchar = false;
   idx_t region_width = 0;
   idx_t region_offset = 0;
   //! Offset of each materialized aggregate's value slot relative to the region
@@ -120,7 +121,6 @@ class RecursiveCTEFinalizedValues {
   //! Per aggregate, the column of its first input in the evaluated payload
   //! chunk; empty unless the candidate-reuse paths are eligible
   std::vector<idx_t> candidate_source_columns;
-  bool has_materialized_varchar = false;
   //! Shared-ownership storage for non-inlined finalized strings; emitted
   //! vectors hold references to it
   std::shared_ptr<AuxiliaryDataSet> string_arena;
@@ -158,7 +158,7 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
   SourceResultType GetData(ExecutionContext& context, DataChunk& chunk,
                            OperatorSourceInput& input) override;
   const ColumnDataCollection& CurrentInputTable() const override;
-  idx_t RecurringStateRows() const override;
+  idx_t RecurringStateRows() const override { return GetHashTable().Count(); }
   idx_t RecurringStateChunks() const override;
 
   //! Applies the collected update candidates to the keyed state
@@ -211,23 +211,33 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
   template<bool COLLECT_METRICS>
   void CommitPreaggregatedUsingKeyUpdatesInternal();
   template<bool COLLECT_METRICS>
-  void CommitMixedUsingKeyUpdatesInternal(
-    std::unique_ptr<GroupedAggregateHashTable> epoch_ht,
-    idx_t preaggregated_candidate_count);
+  void CommitMixedUsingKeyUpdatesInternal(GroupedAggregateHashTable& epoch_ht,
+                                          idx_t preaggregated_candidate_count);
   template<bool COLLECT_METRICS>
-  void ApplyPreaggregatedUsingKeyUpdates(GroupedAggregateHashTable& epoch_ht,
-                                         idx_t& delta_work_ns);
+  void FinishPreaggregatedCommit(GroupedAggregateHashTable& epoch_ht,
+                                 idx_t candidate_count, idx_t delta_work_ns);
   template<bool COLLECT_METRICS>
-  idx_t PreaggregateUsingKeyUpdates(GroupedAggregateHashTable& epoch_ht);
+  std::unique_ptr<GroupedAggregateHashTable> PreaggregateUsingKeyUpdates();
+  template<bool COLLECT_METRICS, typename AddRows>
+  void ForEachUpdate(AddRows&& add_rows);
+  template<bool COLLECT_METRICS>
+  idx_t AddUpdates(bool allow_candidate_reuse, idx_t& snapshot_work_ns);
+  template<bool COLLECT_METRICS>
+  void RecordHashCommit(Stopwatch& watch, idx_t snapshot_work_ns);
+  idx_t AddToPartialIndexes(DataChunk& keys, const SelectionVector& groups,
+                            Vector& addresses, idx_t count);
+  idx_t FinalizeUsingKeyUpdates(bool update_partial_indexes);
   std::unique_ptr<GroupedAggregateHashTable> CreateUsingKeyHashTable(
     idx_t region_width = 0) const;
   bool ShouldPreaggregateUsingKeyUpdates(idx_t candidate_count);
-  void InitializeIntermediateAppend();
+  void InitializeIntermediateAppend() {
+    intermediate_table.InitializeAppend(intermediate_append_state);
+  }
   //! Delta tracking of a commit (physical_recursive_cte_delta.cpp)
   void SnapshotUsingKeyDelta(const Vector& group_addresses,
                              const SelectionVector& new_groups,
                              idx_t new_group_count, idx_t row_count,
-                             bool allow_candidate_reuse = true);
+                             bool allow_candidate_reuse);
   void SnapshotPreaggregatedUsingKeyDeltaGroups(DataChunk& keys);
   void SnapshotExistingUsingKeyDeltaAddresses(Vector& addresses, idx_t count,
                                               bool defer_append = false);
@@ -238,8 +248,7 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
                                        idx_t count);
   void ValidateDeferredUsingKeyCandidateReuse(DataChunk& candidates);
   bool TryReuseChangedGroupCandidates(idx_t candidate_count);
-  idx_t FinalizeUsingKeyDelta(bool update_partial_indexes,
-                              bool collect_metrics);
+  idx_t FinalizeUsingKeyDelta(bool update_partial_indexes);
 
  private:
   RecursiveCTEKeyedSourcePhase source_phase =
@@ -252,7 +261,6 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
   Vector new_group_addresses;
   SelectionVector new_groups;
 
-  absl::Mutex intermediate_table_lock;
   absl::Mutex ht_finalize_lock;
   //! Update candidates collected during an iteration, committed when the
   //! iteration finishes

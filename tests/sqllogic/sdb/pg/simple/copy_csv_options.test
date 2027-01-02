@@ -1,0 +1,720 @@
+# COPY takes the options of PostgreSQL's COPY and those of read_csv in one statement, for the csv and the text format,
+# and PostgreSQL's defaults and value formats hold whichever options are given.
+
+control substitution on
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+statement ok
+CREATE TABLE cco (id int, name text DEFAULT 'none', tags int[], day date);
+
+
+statement ok
+COPY (SELECT encode(E'made by hand\nid,name,tags,day\n1,\\D,"{1,2}",2024-01-02\n# in between\n2,"",,'))
+TO '${__TEST_DIR__}/cco_skip.csv' (FORMAT blob);
+
+
+# SKIP and COMMENT are read_csv's, HEADER MATCH, DEFAULT and the array's text are PostgreSQL's
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_skip.csv' (FORMAT csv, SKIP 1, HEADER MATCH, COMMENT '#', DEFAULT '\D');
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	none	{1,2}	2024-01-02
+2	(empty)	NULL	NULL
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_skip.csv' (FORMAT csv, SKIP 2, HEADER MATCH, COMMENT '#');
+----
+db error: ERROR: column name mismatch in header line field 1: got "1", expected "id"
+
+
+statement ok
+TRUNCATE cco;
+
+
+# a delimiter of several bytes, written and read back
+statement count 2
+COPY (VALUES (1, 'a|b', '{1}'::int[], DATE '2024-01-02'), (2, NULL, NULL, NULL))
+TO '${__TEST_DIR__}/cco_delimiter.csv' (FORMAT csv, DELIMITER '||');
+
+
+query
+SELECT replace(content, chr(10), '/') AS content FROM read_text('${__TEST_DIR__}/cco_delimiter.csv');
+----
+content
+1||"a|b"||{1}||2024-01-02/2||||||/
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_delimiter.csv' (FORMAT csv, DELIMITER '||');
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	a|b	{1}	2024-01-02
+2	NULL	NULL	NULL
+
+
+statement ok
+TRUNCATE cco;
+
+
+statement count 1
+COPY (SELECT 1 AS a, '#x' AS b, 'y#' AS c, 'z' AS d)
+TO '${__TEST_DIR__}/cco_comment.csv' (FORMAT csv, COMMENT '#', DELIMITER '\t', STRICT_MODE true);
+
+
+query
+SELECT replace(replace(content, chr(9), '|'), chr(10), '/') AS content FROM read_text('${__TEST_DIR__}/cco_comment.csv');
+----
+content
+1|"#x"|"y#"|z/
+
+
+# the text format takes the same options
+statement ok
+COPY (SELECT encode(E'made by hand\nid||name||tags||day\n1||\\D||{1,2}||02/01/2024\n  # in between\n2||a\\||b\\#||NA||\\N # rest\n3||x'))
+TO '${__TEST_DIR__}/cco.txt' (FORMAT blob);
+
+
+statement count 3
+COPY cco FROM '${__TEST_DIR__}/cco.txt' (FORMAT text, DELIMITER '||', SKIP 1, HEADER MATCH, COMMENT '#', DEFAULT '\D',
+  NULL ['\N', '\N ', 'NA'], NULL_PADDING, DATE_FORMAT '%d/%m/%Y');
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	none	{1,2}	2024-01-02
+2	a||b#	NULL	NULL
+3	x	NULL	NULL
+
+
+statement ok
+TRUNCATE cco;
+
+
+statement count 2
+COPY (SELECT 1 AS id, 'a|b#c' AS name, ARRAY[1,2] AS tags, DATE '2024-01-02' AS day UNION ALL SELECT 2, NULL, NULL, NULL ORDER BY 1)
+TO '${__TEST_DIR__}/cco_written.txt' (FORMAT text, DELIMITER '||', COMMENT '#', NEW_LINE '\r\n', HEADER, DATE_FORMAT '%d/%m/%Y');
+
+
+query
+SELECT replace(replace(content, chr(13), '<cr>'), chr(10), '/') AS content FROM read_text('${__TEST_DIR__}/cco_written.txt');
+----
+content
+id||name||tags||day<cr>/1||a\\|b\\#c||{1,2}||02/01/2024<cr>/2||\\N||\\N||\\N<cr>/
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_written.txt' (FORMAT text, DELIMITER '||', COMMENT '#', NEW_LINE '\r\n', HEADER MATCH, DATE_FORMAT '%d/%m/%Y');
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	a|b#c	{1,2}	2024-01-02
+2	NULL	NULL	NULL
+
+
+statement ok
+TRUNCATE cco;
+
+
+statement count 2
+COPY (SELECT 1 AS id, 'a;b' AS name, ARRAY[1,2] AS tags, DATE '2024-01-02' AS day UNION ALL SELECT 2, NULL, NULL, NULL ORDER BY 1)
+TO '${__TEST_DIR__}/cco_semicolon.txt' (FORMAT text, DELIMITER ';', HEADER);
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_semicolon.txt' (FORMAT text, AUTO_DETECT);
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	a;b	{1,2}	2024-01-02
+2	NULL	NULL	NULL
+
+
+statement count 2
+COPY (SELECT * FROM (VALUES (1, 'x'), (2, 'y')) v(a, b)) TO '${__TEST_DIR__}/cco_framed.txt' (FORMAT text, PREFIX '[', SUFFIX ']', NEW_LINE ';');
+
+
+query
+SELECT replace(content, chr(9), '|') AS content FROM read_text('${__TEST_DIR__}/cco_framed.txt');
+----
+content
+[1|x;2|y]
+
+
+# formats of dates and numbers next to PostgreSQL's text of an array
+statement ok
+CREATE TABLE cco_formats (id int, day date, at timestamp, price numeric(10,2), tags int[]);
+
+
+statement ok
+COPY (SELECT encode(E'1;02/01/2024;02/01/2024 03:04;1.234,50;{1,2}')) TO '${__TEST_DIR__}/cco_formats.csv' (FORMAT blob);
+
+
+statement count 1
+COPY cco_formats FROM '${__TEST_DIR__}/cco_formats.csv' (FORMAT csv, DELIMITER ';', DATE_FORMAT '%d/%m/%Y',
+  TIMESTAMP_FORMAT '%d/%m/%Y %H:%M', DECIMAL_SEPARATOR ',', THOUSANDS '.');
+
+
+statement count 1
+COPY cco_formats FROM '${__TEST_DIR__}/cco_formats.csv' (FORMAT text, DELIMITER ';', DATE_FORMAT '%d/%m/%Y',
+  TIMESTAMP_FORMAT '%d/%m/%Y %H:%M', DECIMAL_SEPARATOR ',', THOUSANDS '.');
+
+
+query
+SELECT * FROM cco_formats;
+----
+id	day	at	price	tags
+1	2024-01-02	2024-01-02 03:04:00	1234.50	{1,2}
+1	2024-01-02	2024-01-02 03:04:00	1234.50	{1,2}
+
+
+statement error
+COPY cco_formats FROM '${__TEST_DIR__}/cco_formats.csv' (FORMAT csv, DELIMITER ';', DATE_FORMAT '%Y',
+  TIMESTAMP_FORMAT '%d/%m/%Y %H:%M', DECIMAL_SEPARATOR ',', THOUSANDS '.');
+----
+db error: ERROR: invalid input syntax for type date: "02/01/2024"
+
+
+# rows that are too short, too long, or hold a value that does not convert
+statement ok
+CREATE TABLE cco_faulty (a int, b int);
+
+
+statement ok
+COPY (SELECT encode(E'1,2\n3\n4,5,6\nx,7\n8,9')) TO '${__TEST_DIR__}/cco_faulty.csv' (FORMAT blob);
+
+
+foreach format csv text
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ',', ON_ERROR ignore);
+----
+db error: ERROR: missing data for column "b"
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ',', IGNORE_ERRORS);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ',', IGNORE_ERRORS, LOG_VERBOSITY silent);
+
+
+statement count 3
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ',', IGNORE_ERRORS, NULL_PADDING);
+
+
+query
+SELECT a, b, count(*) AS n FROM cco_faulty GROUP BY a, b ORDER BY a;
+----
+a	b	n
+1	2	3
+3	NULL	1
+8	9	3
+
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ',', IGNORE_ERRORS, REJECT_LIMIT 2);
+----
+db error: ERROR: skipped more than REJECT_LIMIT (2) rows due to errors
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ',', STORE_REJECTS,
+  REJECTS_TABLE 'cco_errors_${format}', REJECTS_SCAN 'cco_scans_${format}');
+
+
+query
+SELECT line, column_name, error_type, csv_line, error_message FROM cco_errors_${format} ORDER BY line;
+----
+line	column_name	error_type	csv_line	error_message
+2	b	MISSING COLUMNS	3	missing data for column "b"
+3	NULL	TOO MANY COLUMNS	4,5,6	extra data after last expected column
+4	a	CAST	x,7	invalid input syntax for type integer: "x"
+
+
+query
+SELECT delimiter, has_header, replace(user_arguments, '_${format}', '') AS arguments FROM cco_scans_${format};
+----
+delimiter	has_header	arguments
+,	f	delimiter=',', rejects_scan='cco_scans', rejects_table='cco_errors', store_rejects=true
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+endloop
+
+
+# every rejected row keeps the message of its own value
+statement ok
+CREATE TABLE cco_lists (id int, a int[]);
+
+
+statement ok
+COPY (SELECT encode(E'1,"{1,x}"\n2,"{2}"\n3,"{3,y}"\n4,"{4,z}"\n')) TO '${__TEST_DIR__}/cco_lists.csv' (FORMAT blob);
+
+
+statement ok
+COPY cco_lists FROM '${__TEST_DIR__}/cco_lists.csv' (FORMAT csv, STORE_REJECTS, REJECTS_TABLE 'cco_errors_lists',
+  REJECTS_SCAN 'cco_scans_lists');
+
+
+query
+SELECT line, column_name, error_type, error_message FROM cco_errors_lists ORDER BY line;
+----
+line	column_name	error_type	error_message
+1	a	CAST	invalid input syntax for type integer[]: "{1,x}"
+3	a	CAST	invalid input syntax for type integer[]: "{3,y}"
+4	a	CAST	invalid input syntax for type integer[]: "{4,z}"
+
+
+# a line over MAX_LINE_SIZE fails, or is skipped when asked for
+statement ok
+COPY (SELECT encode(E'1,2\n3,a line that is too long\n5,6')) TO '${__TEST_DIR__}/cco_long.csv' (FORMAT blob);
+
+
+foreach format csv text
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_long.csv' (FORMAT ${format}, DELIMITER ',', MAX_LINE_SIZE 10);
+----
+db error: ERROR: line is longer than MAX_LINE_SIZE (10 bytes)
+
+
+statement ok
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_long.csv' (FORMAT ${format}, DELIMITER ',', MAX_LINE_SIZE 10, IGNORE_ERRORS);
+
+
+query
+SELECT * FROM cco_faulty ORDER BY a;
+----
+a	b
+1	2
+5	6
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+endloop
+
+
+# skipped lines are plain lines, a quote or a backslash in them means nothing
+statement ok
+COPY (SELECT encode(E'Sizes in 5" steps\\\na,b\n1,2\n"3","4"')) TO '${__TEST_DIR__}/cco_title.csv' (FORMAT blob);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.csv' (FORMAT csv, SKIP 1, HEADER);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.csv' (FORMAT csv, SKIP 1, HEADER MATCH);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.csv' (SKIP 1, HEADER MATCH);
+
+
+statement ok
+COPY (SELECT encode(E'Sizes in 5" steps\\\na,b\n1,2\n3,4')) TO '${__TEST_DIR__}/cco_title.txt' (FORMAT blob);
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_title.txt' (FORMAT text, DELIMITER ',', SKIP 1, HEADER MATCH);
+
+
+query
+SELECT a, b, count(*) AS n FROM cco_faulty GROUP BY a, b ORDER BY a;
+----
+a	b	n
+1	2	4
+3	4	4
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+
+# a file whose name says no format is text, and ON_ERROR means the same there
+statement ok
+COPY (SELECT encode(E'1\n2\t3\nx\t4')) TO '${__TEST_DIR__}/cco_faulty.dat' (FORMAT blob);
+
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.dat' (ON_ERROR ignore);
+----
+db error: ERROR: missing data for column "b"
+
+
+statement count 2
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_faulty.dat' (ON_ERROR ignore, NULL_PADDING);
+
+
+statement ok
+TRUNCATE cco_faulty;
+
+
+# without strict mode a row keeps the columns that fit
+statement ok
+COPY (SELECT encode(E'4,5,6')) TO '${__TEST_DIR__}/cco_long.csv' (FORMAT blob);
+
+
+foreach format csv text
+
+statement error
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_long.csv' (FORMAT ${format}, DELIMITER ',');
+----
+db error: ERROR: extra data after last expected column
+
+
+statement count 1
+COPY cco_faulty FROM '${__TEST_DIR__}/cco_long.csv' (FORMAT ${format}, DELIMITER ',', STRICT_MODE false);
+
+endloop
+
+
+query
+SELECT * FROM cco_faulty;
+----
+a	b
+4	5
+4	5
+
+
+# several NULL strings, quoted ones too when asked for
+statement ok
+COPY (SELECT encode(E'1,NA\n2,-\n3,"NA"')) TO '${__TEST_DIR__}/cco_nulls.csv' (FORMAT blob);
+
+
+statement ok
+CREATE TABLE cco_nulls (a int, b text);
+
+
+statement count 3
+COPY cco_nulls FROM '${__TEST_DIR__}/cco_nulls.csv' (FORMAT csv, NULL ['NA', '-']);
+
+
+query
+SELECT a, b FROM cco_nulls ORDER BY a;
+----
+a	b
+1	NULL
+2	NULL
+3	NA
+
+
+statement ok
+TRUNCATE cco_nulls;
+
+
+statement count 3
+COPY cco_nulls FROM '${__TEST_DIR__}/cco_nulls.csv' (FORMAT csv, NULL ['NA', '-'], ALLOW_QUOTED_NULLS);
+
+
+query
+SELECT a, b FROM cco_nulls ORDER BY a;
+----
+a	b
+1	NULL
+2	NULL
+3	NULL
+
+
+# QUOTE '' reads and writes values without quotes
+statement ok
+TRUNCATE cco_nulls;
+
+
+statement count 1
+COPY (SELECT 1 AS a, '"NA"' AS b) TO '${__TEST_DIR__}/cco_unquoted.csv' (FORMAT csv, QUOTE '');
+
+
+statement count 1
+COPY cco_nulls FROM '${__TEST_DIR__}/cco_unquoted.csv' (FORMAT csv, QUOTE '');
+
+
+query
+SELECT a, b FROM cco_nulls;
+----
+a	b
+1	"NA"
+
+
+# a detected dialect changes how the rows are split, not how the values are read
+statement ok
+TRUNCATE cco;
+
+
+statement ok
+COPY (SELECT encode(E'id;name;tags;day\n1;5" pipe;{1,2};2024-01-02\n\n2;"";;')) TO '${__TEST_DIR__}/cco_detected.csv' (FORMAT blob);
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_detected.csv';
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	5" pipe	{1,2}	2024-01-02
+2	(empty)	NULL	NULL
+
+
+statement ok
+TRUNCATE cco;
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_detected.csv' (FORMAT csv, AUTO_DETECT, HEADER MATCH);
+
+
+# without FORMAT the values may have PostgreSQL's or DuckDB's form, with FORMAT csv they have PostgreSQL's, whichever
+# other options are given
+statement ok
+CREATE TABLE cco_forms (id int DEFAULT 7, tags int[]);
+
+
+statement ok
+COPY (SELECT encode(E'1;"{1,2}"\n2;"[3, 4]"\nD;')) TO '${__TEST_DIR__}/cco_forms.csv' (FORMAT blob);
+
+
+statement count 3
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (DEFAULT 'D');
+
+
+query
+SELECT id, tags FROM cco_forms ORDER BY id;
+----
+id	tags
+1	{1,2}
+2	{3,4}
+7	NULL
+
+
+statement error
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (FORMAT csv, DELIMITER ';', SKIP 1, DEFAULT 'D');
+----
+db error: ERROR: invalid input syntax for type integer[]: "[3, 4]"
+
+
+statement count 2
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (FORMAT csv, DELIMITER ';', SKIP 1, DEFAULT 'D', RENDERING duckdb);
+
+
+statement error
+COPY cco_forms FROM '${__TEST_DIR__}/cco_forms.csv' (RENDERING postgres, DEFAULT 'D');
+----
+db error: ERROR: invalid input syntax for type integer[]: "[3, 4]"
+
+
+# comment lines don't stop the detection when the columns are known, also before the header
+statement ok
+COPY (SELECT encode(E'# made by hand\nid;name;tags;day\n1;"a;b";{1,2};2024-01-02\n# in between\n2;c;;'))
+TO '${__TEST_DIR__}/cco_detected_comment.csv' (FORMAT blob);
+
+
+statement ok
+TRUNCATE cco;
+
+
+statement count 2
+COPY cco FROM '${__TEST_DIR__}/cco_detected_comment.csv' (COMMENT '#');
+
+
+query
+SELECT id, name, tags, day FROM cco ORDER BY id;
+----
+id	name	tags	day
+1	a;b	{1,2}	2024-01-02
+2	c	NULL	NULL
+
+
+# QUOTING says where a quote counts: anywhere in a value (postgres) or around a whole value (duckdb)
+statement ok
+COPY (SELECT encode(E'1,a"b,c"d\n2,"x"')) TO '${__TEST_DIR__}/cco_quoting.csv' (FORMAT blob);
+
+
+statement ok
+TRUNCATE cco_nulls;
+
+
+statement count 2
+COPY cco_nulls FROM '${__TEST_DIR__}/cco_quoting.csv' (FORMAT csv);
+
+
+statement error
+COPY cco_nulls FROM '${__TEST_DIR__}/cco_quoting.csv' (FORMAT csv, QUOTING duckdb);
+----
+db error: ERROR: extra data after last expected column
+
+
+query
+SELECT a, b FROM cco_nulls ORDER BY a;
+----
+a	b
+1	ab,cd
+2	x
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, QUOTING mysql);
+----
+db error: ERROR: QUOTING must be 'duckdb' or 'postgres', got 'mysql'
+
+
+# options that do not fit together
+statement error
+COPY cco_formats FROM '${__TEST_DIR__}/cco_formats.csv' (FORMAT csv, DELIMITER ';', THOUSANDS '.');
+----
+db error: ERROR: THOUSANDS must not appear in the DECIMAL_SEPARATOR specification and vice versa
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, DELIMITER ',', COMMENT ',');
+----
+db error: ERROR: COPY comment must differ from the delimiter and the quote
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, COMMENT E'\n');
+----
+db error: ERROR: COPY comment cannot be newline or carriage return
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, COMMENT '#', NULL '#N/A');
+----
+db error: ERROR: COPY comment character must not appear in the NULL specification
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT text, COMMENT 'n');
+----
+db error: ERROR: COPY comment cannot be "n"
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT text, DELIMITER '|\');
+----
+db error: ERROR: COPY delimiter cannot be "|\"
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, DELIMITER '12345');
+----
+db error: ERROR: The delimiter option cannot exceed a size of 4 bytes.
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, DELIMITER ',', SEP ';');
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, SKIPS 1);
+----
+db error: ERROR: COPY option "skips" not recognized
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, ESCAPE_SEQUENCES);
+----
+db error: ERROR: COPY option "escape_sequences" not recognized
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT csv, SKIP);
+----
+db error: ERROR: COPY parameter "skip" expects a single argument
+
+
+statement error
+COPY cco TO '${__TEST_DIR__}/cco_none.csv' (FORMAT csv, SKIP 1);
+----
+db error: ERROR: COPY SKIP cannot be used with COPY TO
+
+
+statement error
+COPY cco TO '${__TEST_DIR__}/cco_none.csv' (FORMAT csv, IGNORE_ERRORS);
+----
+db error: ERROR: COPY IGNORE_ERRORS cannot be used with COPY TO
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT text, SUFFIX 'x');
+----
+db error: ERROR: COPY SUFFIX cannot be used with COPY FROM
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT text, QUOTING postgres);
+----
+db error: ERROR: COPY QUOTING requires CSV mode
+
+
+# a NULL string and the delimiter behind it must not hold another delimiter
+foreach format text csv
+
+statement error
+COPY (SELECT 1, NULL, 'y') TO '${__TEST_DIR__}/cco_runs_into.txt' (FORMAT ${format}, DELIMITER '||', NULL '|');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
+
+statement error
+COPY cco FROM '${__TEST_DIR__}/cco_faulty.csv' (FORMAT ${format}, DELIMITER ';;', NULL 'NA;');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
+
+statement error
+COPY (SELECT 1, NULL, 'y') TO '${__TEST_DIR__}/cco_runs_into.txt' (FORMAT ${format}, DELIMITER '~=~', NULL '-~=');
+----
+db error: ERROR: COPY delimiter character must not appear in the NULL specification
+
+
+statement ok
+CREATE TABLE cco_${format}_nulls (id INTEGER, a TEXT, b TEXT);
+
+
+statement count 2
+COPY (VALUES (1, NULL, '|y'), (2, 'x|', NULL)) TO '${__TEST_DIR__}/cco_beside.txt' (FORMAT ${format}, DELIMITER '||', NULL '|N');
+
+
+statement count 2
+COPY cco_${format}_nulls FROM '${__TEST_DIR__}/cco_beside.txt' (FORMAT ${format}, DELIMITER '||', NULL '|N');
+
+
+query
+SELECT * FROM cco_${format}_nulls ORDER BY id;
+----
+id	a	b
+1	NULL	|y
+2	x|	NULL
+
+
+endloop

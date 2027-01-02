@@ -1,0 +1,19 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'hero,taunt,team|kills|deaths\nPudge,"Fresh \\"Meat\\"",Dire|"4"|2\n'))
+TO '${__TEST_DIR__}/taunts.csv' (FORMAT blob);
+
+query
+SELECT hero, taunt, "team|kills|deaths" AS score
+FROM read_csv('${__TEST_DIR__}/taunts.csv', quote = '"', escape = '\', strict_mode = false);
+----
+hero	taunt	score
+Pudge	Fresh "Meat"	Dire|"4"|2
+
+query
+SELECT kills, deaths, typeof(kills) AS kills_type
+FROM read_csv('${__TEST_DIR__}/taunts.csv', delim = '|', quote = '"', escape = '\', strict_mode = false);
+----
+kills	deaths	kills_type
+4	2	BIGINT

@@ -144,7 +144,7 @@ zh_tw
 query
 SELECT collname
 FROM pg_collation
-WHERE collname IN ('nocase', 'noaccent', 'nfc', 'icu_noaccent', 'C', 'POSIX', 'default', 'binary')
+WHERE collname IN ('nocase', 'noaccent', 'nfc', 'icu_noaccent', 'unicode', 'C', 'POSIX', 'ucs_basic', 'pg_c_utf8', 'pg_unicode_fast', 'default', 'binary')
 ORDER BY collname;
 ----
 collname
@@ -155,6 +155,10 @@ icu_noaccent
 nfc
 noaccent
 nocase
+pg_c_utf8
+pg_unicode_fast
+ucs_basic
+unicode
 
 # DOCS_TEST: names
 
@@ -261,6 +265,27 @@ WHERE email = 'ANN@EXAMPLE.COM';
 ----
 name
 Ann
+
+# DOCS_TEST: domain
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE DOMAIN email_address AS VARCHAR COLLATE nocase;
+
+statement ok
+CREATE TABLE contacts (address email_address);
+
+statement ok
+INSERT INTO contacts VALUES ('Ann@example.com'), ('Bob@example.org');
+
+query
+SELECT address
+FROM contacts
+WHERE address LIKE '%@EXAMPLE.COM';
+----
+address
+Ann@example.com
 
 # DOCS_TEST: column_duplicate
 
@@ -473,14 +498,14 @@ FROM plain_words
 WHERE word = 'HELLO';
 ----
 matches
-2
+0
 
 connection other
 query
 SELECT current_setting('default_collation') AS setting;
 ----
 setting
-nocase
+(empty)
 
 # DOCS_TEST: default_reset
 
@@ -510,26 +535,22 @@ SET ROLE collations_analyst;
 # DOCS_TEST_BODY
 
 statement error
-SET default_collation = 'nocase';
+SET GLOBAL default_collation = 'nocase';
 ----
 db error: ERROR: permission denied to set parameter "default_collation"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
-# DOCS_TEST: default_session
-
-# DOCS_TEST_BODY
+# DOCS_TEST_END
 
 statement ok
-SET SESSION default_collation = 'nocase';
+SET default_collation = 'nocase';
 
 query
 SELECT 'hello' = 'HELLO' AS equal;
 ----
 equal
 t
-
-# DOCS_TEST_END
 
 connection other
 query
@@ -539,7 +560,7 @@ equal
 f
 
 statement ok
-SET SESSION default_collation = DEFAULT;
+SET default_collation = DEFAULT;
 
 statement ok
 RESET ROLE;

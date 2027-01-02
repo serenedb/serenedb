@@ -14,7 +14,7 @@
 #     in list_sort or rounded
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true, 'max_extra_lines': 80};
+SET profiling_renderer_settings = {'max_extra_lines': 80};
 
 
 statement ok
@@ -976,9 +976,8 @@ query
 EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(x) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=7) Projections: x, (f1 > 10)
-    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=1) Table: mx; Projections: x; Column Filter: (f1 > 10)
 
 
 # P count/sum sameinput plain difffilter -- one input slot
@@ -997,8 +996,8 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) AS a1, sum(DISTINCT x) AS a2 F
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#0)
-  PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-    PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+  PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+    PERFECT_HASH_GROUP_BY (est=7) Groups: #0
       PROJECTION (est=7) Projections: CAST(x AS TINYINT)
         IRESEARCH_SCAN (est=7) Table: mx; Projections: x
 
@@ -1008,11 +1007,11 @@ query
 EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, sum(DISTINCT x) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-    HASH_GROUP_BY (est=3) Groups: #0, #1
-      PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
-        IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#0)
+  PROJECTION (est=1) Projections: CAST(#0 AS INTEGER)
+    PERFECT_HASH_GROUP_BY (est=1) Groups: #0
+      PROJECTION (est=1) Projections: CAST(x AS TINYINT)
+        IRESEARCH_SCAN (est=1) Table: mx; Projections: x; Column Filter: (f1 > 10)
 
 
 # P count/sum sameinput distinct difffilter -- one input slot; differing filters keep the tables apart
@@ -1024,16 +1023,20 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2
   PROJECTION (est=1) Projections: #1, #0
     CROSS_PRODUCT
-      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f2 > 10)
-              CTE_SCAN (est=7) CTE Index: 7
-      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
-              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=7) Projections: #1
+                FILTER (est=7) Expression: (f2 > 10)
+                  CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=7) Projections: #1
+                FILTER (est=7) Expression: (f1 > 10)
+                  CTE_SCAN (est=7) CTE Index: 7
 
 
 # P count/sum diffinput plain nofilter -- an input slot each
@@ -1050,9 +1053,8 @@ query
 EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FILTER (WHERE f1 > 10) AS a2 FROM mx;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#2) FILTER (WHERE #1) Filter: #1
-  PROJECTION (est=7) Projections: x, (f1 > 10), y
-    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, y
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=1) Table: mx; Projections: x, y; Column Filter: (f1 > 10)
 
 
 # P count/sum diffinput plain difffilter -- an input slot each
@@ -1075,13 +1077,13 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   PROJECTION (est=1) Projections: #1, #0
     CROSS_PRODUCT
       UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-          PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
             PROJECTION (est=7) Projections: CAST(y AS SMALLINT)
               CTE_SCAN (est=7) CTE Index: 7
       UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-          PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
             PROJECTION (est=7) Projections: CAST(x AS TINYINT)
               CTE_SCAN (est=7) CTE Index: 7
 
@@ -1092,19 +1094,19 @@ EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) FILTER (WHERE f1 > 10) AS a1, 
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
-  IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, y
+  IRESEARCH_SCAN (est=1) Table: mx; Projections: x, y; Column Filter: (f1 > 10)
   PROJECTION (est=1) Projections: #1, #0
     CROSS_PRODUCT
-      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(y AS SMALLINT), (f1 > 10)
-              CTE_SCAN (est=7) CTE Index: 7
-      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
-              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+        PROJECTION (est=1) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=1) Groups: #0
+            PROJECTION (est=1) Projections: CAST(y AS SMALLINT)
+              CTE_SCAN (est=1) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+        PROJECTION (est=1) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=1) Groups: #0
+            PROJECTION (est=1) Projections: CAST(x AS TINYINT)
+              CTE_SCAN (est=1) CTE Index: 7
 
 
 # P count/sum diffinput distinct difffilter -- an input slot each
@@ -1116,16 +1118,20 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2, y
   PROJECTION (est=1) Projections: #1, #0
     CROSS_PRODUCT
-      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(y AS SMALLINT), (f2 > 10)
-              CTE_SCAN (est=7) CTE Index: 7
-      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(x AS TINYINT), (f1 > 10)
-              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(y AS SMALLINT)
+              PROJECTION (est=7) Projections: #3
+                FILTER (est=7) Expression: (f2 > 10)
+                  CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=7) Projections: #1
+                FILTER (est=7) Expression: (f1 > 10)
+                  CTE_SCAN (est=7) CTE Index: 7
 
 
 # P covar_pop/corr sameinput plain nofilter -- same argument list
@@ -1144,7 +1150,7 @@ EXPLAIN (FORMAT compact) SELECT covar_pop(DISTINCT x, y) AS a1, corr(DISTINCT x,
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: covar_pop(#0, #1), corr(#0, #1)
-  HASH_GROUP_BY (est=3) Groups: #0, #1
+  HASH_GROUP_BY (est=7) Groups: #0, #1
     PROJECTION (est=7) Projections: CAST(x AS DOUBLE), CAST(y AS DOUBLE)
       IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
 
@@ -1168,11 +1174,11 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
   CROSS_PRODUCT
     UNGROUPED_AGGREGATE (est=1) Aggregates: covar_pop(#0, #1)
-      HASH_GROUP_BY (est=3) Groups: #0, #1
+      HASH_GROUP_BY (est=7) Groups: #0, #1
         PROJECTION (est=7) Projections: CAST(x AS DOUBLE), CAST(y AS DOUBLE)
           CTE_SCAN (est=7) CTE Index: 7
     UNGROUPED_AGGREGATE (est=1) Aggregates: corr(#0, #1)
-      HASH_GROUP_BY (est=3) Groups: #0, #1
+      HASH_GROUP_BY (est=7) Groups: #0, #1
         PROJECTION (est=7) Projections: CAST(y AS DOUBLE), CAST(x AS DOUBLE)
           CTE_SCAN (est=7) CTE Index: 7
 
@@ -1214,8 +1220,8 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
   IRESEARCH_SCAN (est=7) Table: mx; Projections: x
   CROSS_PRODUCT
     UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
-      PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-        PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+      PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=7) Groups: #0
           PROJECTION (est=7) Projections: CAST(x AS TINYINT)
             CTE_SCAN (est=7) CTE Index: 7
     UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
@@ -1232,21 +1238,16 @@ QUERY PLAN
 PROJECTION (est=1) Projections: list_sort(#0), a2
   CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=7) Table: mx; Projections: x
-    PROJECTION (est=1) Projections: #0, #1
-      CROSS_PRODUCT
-        UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
-          PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-            PERFECT_HASH_GROUP_BY (est=3) Groups: #0
-              PROJECTION (est=7) Projections: CAST(x AS TINYINT)
-                CTE_SCAN (est=7) CTE Index: 7
-        CROSS_PRODUCT
-          UNGROUPED_AGGREGATE (est=1) Aggregates: arg_min_nulls_last(#0, #0)
-            PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-              PERFECT_HASH_GROUP_BY (est=3) Groups: #0
-                PROJECTION (est=7) Projections: CAST(x AS TINYINT)
-                  CTE_SCAN (est=7) CTE Index: 7
-          PROJECTION (est=1) Projections: 42
-            UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              CTE_SCAN (est=7) CTE Index: 7
+      UNGROUPED_AGGREGATE (est=1) Aggregates: arg_min_nulls_last(#0, #0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
               CTE_SCAN (est=7) CTE Index: 7
 
 
@@ -1260,13 +1261,17 @@ CTE (est=1) CTE Name: __aggregate_cte_8; Table Index: 8; Execution Mode: PIPELIN
     IRESEARCH_SCAN (est=7) Table: mx; Projections: x
   PROJECTION (est=1) Projections: #1, #0
     CROSS_PRODUCT
-      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(x AS TINYINT), #2
-              CTE_SCAN (est=7) CTE Index: 8
-      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1
-        PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), #1
-          HASH_GROUP_BY (est=3) Groups: #0, #1
-            PROJECTION (est=7) Projections: CAST(x AS TINYINT), #1
-              CTE_SCAN (est=7) CTE Index: 8
+      UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=7) Projections: #0
+                FILTER (est=7) Expression: #2
+                  CTE_SCAN (est=7) CTE Index: 8
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+        PROJECTION (est=7) Projections: CAST(#0 AS INTEGER)
+          PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+            PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+              PROJECTION (est=7) Projections: #0
+                FILTER (est=7) Expression: #1
+                  CTE_SCAN (est=7) CTE Index: 8

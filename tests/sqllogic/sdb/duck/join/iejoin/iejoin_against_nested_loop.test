@@ -23,10 +23,6 @@ CREATE TABLE b_ordered AS SELECT i, i // 3 + 2 AS x, i // 3 AS y FROM range(5000
 
 
 statement ok
-SET profiling_renderer_settings = {'deterministic': true};
-
-
-statement ok
 SET merge_join_threshold = 0;
 
 

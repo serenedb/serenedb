@@ -12,6 +12,8 @@
 // This file contains the implementation of the boolean
 // operations AND OR !
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -24,15 +26,22 @@ namespace {
 template<typename OP>
 void TemplatedBooleanNullmask(const Vector& left, const Vector& right,
                               Vector& result) {
-  const auto count = (left.GetVectorType() == VectorType::CONSTANT_VECTOR)
-                       ? right.size()
-                       : left.size();
+  const bool left_is_const =
+    left.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const bool right_is_const =
+    right.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  if (!left_is_const && !right_is_const && left.size() != right.size()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Mismatch in input vector sizes for ", OP::kName, " - left has ",
+              left.size(), " rows but right has ", right.size()));
+  }
+  const auto count = left_is_const ? right.size() : left.size();
   D_ASSERT(left.GetType().id() == LogicalTypeId::BOOLEAN &&
            right.GetType().id() == LogicalTypeId::BOOLEAN &&
            result.GetType().id() == LogicalTypeId::BOOLEAN);
 
-  if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
-      right.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+  if (left_is_const && right_is_const) {
     // operation on two constants, result is constant vector
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
     FlatVector::SetSize(result, count);
@@ -77,6 +86,37 @@ void TemplatedBooleanNullmask(const Vector& left, const Vector& right,
   }
 }
 
+template<bool DECIDING>
+struct TernaryOperation {
+  static bool SimpleOperation(bool left, bool right) {
+    return DECIDING ? left || right : left && right;
+  }
+  static bool Operation(bool left, bool right, bool left_null, bool right_null,
+                        bool& result) {
+    if (left_null && right_null) {
+      // both NULL:
+      // result is NULL
+      return true;
+    } else if (left_null) {
+      // left is NULL:
+      // result is right if right is the deciding value
+      // result is NULL if it is not
+      result = right;
+      return right != DECIDING;
+    } else if (right_null) {
+      // right is NULL:
+      // result is left if left is the deciding value
+      // result is NULL if it is not
+      result = left;
+      return left != DECIDING;
+    } else {
+      // no NULL: perform the operation
+      result = SimpleOperation(left, right);
+      return false;
+    }
+  }
+};
+
 /*
 SQL AND Rules:
 
@@ -95,32 +135,8 @@ Basically:
 - False if either is false (regardless of NULLs)
 - NULL otherwise
 */
-struct TernaryAnd {
-  static bool SimpleOperation(bool left, bool right) { return left && right; }
-  static bool Operation(bool left, bool right, bool left_null, bool right_null,
-                        bool& result) {
-    if (left_null && right_null) {
-      // both NULL:
-      // result is NULL
-      return true;
-    } else if (left_null) {
-      // left is NULL:
-      // result is FALSE if right is false
-      // result is NULL if right is true
-      result = right;
-      return right;
-    } else if (right_null) {
-      // right is NULL:
-      // result is FALSE if left is false
-      // result is NULL if left is true
-      result = left;
-      return left;
-    } else {
-      // no NULL: perform the AND
-      result = left && right;
-      return false;
-    }
-  }
+struct TernaryAnd : TernaryOperation<false> {
+  static constexpr auto kName = "And";
 };
 
 /*
@@ -143,37 +159,13 @@ Basically:
 - NULL otherwise
 */
 
-struct TernaryOr {
-  static bool SimpleOperation(bool left, bool right) { return left || right; }
-  static bool Operation(bool left, bool right, bool left_null, bool right_null,
-                        bool& result) {
-    if (left_null && right_null) {
-      // both NULL:
-      // result is NULL
-      return true;
-    } else if (left_null) {
-      // left is NULL:
-      // result is TRUE if right is true
-      // result is NULL if right is false
-      result = right;
-      return !right;
-    } else if (right_null) {
-      // right is NULL:
-      // result is TRUE if left is true
-      // result is NULL if left is false
-      result = left;
-      return !left;
-    } else {
-      // no NULL: perform the OR
-      result = left || right;
-      return false;
-    }
-  }
+struct TernaryOr : TernaryOperation<true> {
+  static constexpr auto kName = "Or";
 };
 
 struct NotOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
+  static TR Operation(TA left) {
     return !left;
   }
 };
@@ -182,31 +174,11 @@ struct NotOperator {
 
 void VectorOperations::And(const Vector& left, const Vector& right,
                            Vector& result) {
-  const bool left_is_const =
-    left.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  const bool right_is_const =
-    right.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  if (!left_is_const && !right_is_const && left.size() != right.size()) {
-    throw InternalException(
-      "Mismatch in input vector sizes for And - left has %d rows but right has "
-      "%d",
-      left.size(), right.size());
-  }
   TemplatedBooleanNullmask<TernaryAnd>(left, right, result);
 }
 
 void VectorOperations::Or(const Vector& left, const Vector& right,
                           Vector& result) {
-  const bool left_is_const =
-    left.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  const bool right_is_const =
-    right.GetVectorType() == VectorType::CONSTANT_VECTOR;
-  if (!left_is_const && !right_is_const && left.size() != right.size()) {
-    throw InternalException(
-      "Mismatch in input vector sizes for Or - left has %d rows but right has "
-      "%d",
-      left.size(), right.size());
-  }
   TemplatedBooleanNullmask<TernaryOr>(left, right, result);
 }
 

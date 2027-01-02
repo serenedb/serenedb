@@ -29,6 +29,7 @@
 #include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/formats/rows/writer.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/session/result/query_result.hpp"
 
@@ -175,12 +176,10 @@ void ColumnTexts::AppendValueTexts(const duckdb::Vector& vector,
   _cursors.resize(count);
   auto at = _text.Size();
   _text.Write(total + duckdb::STRING_COPY_SLACK, [&](char* out) {
-    for (duckdb::idx_t row = 0; row < count; ++row) {
-      _cursors[row] = out;
-      out += _sizes[row];
-    }
+    char* const end =
+      duckdb::PlaceTexts(_sizes.data(), count, out, _cursors.data());
     column.write(column, 0, count, _cursors.data());
-    return out;
+    return end;
   });
   irs::containers::ReserveMore(_nulls, count);
   irs::containers::ReserveMore(_offsets, count);
@@ -220,7 +219,7 @@ std::vector<T> ColumnValues(duckdb::QueryResult& result, duckdb::idx_t column) {
     if (count == 0) {
       continue;
     }
-    const duckdb::Vector* vector = &chunk.data[0];
+    const duckdb::Vector* vector = chunk.data.data();
     std::optional<duckdb::Vector> cast;
     if (vector->GetType() != type) {
       cast.emplace(type, count);

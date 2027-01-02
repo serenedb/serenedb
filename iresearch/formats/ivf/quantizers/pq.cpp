@@ -29,7 +29,9 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
@@ -52,6 +54,15 @@ constexpr bool Pq8Direct(size_t dsub, size_t m) noexcept {
 }
 
 constexpr size_t kPqTrainResiduals = kFastScanKsub * 256;
+
+struct DsubAxis
+  : Axis<size_t{1}, size_t{2}, size_t{4}, size_t{8}, size_t{16}, kAnyArity> {
+  static constexpr size_t Of(size_t dsub) noexcept { return dsub; }
+
+  static constexpr bool Matches(size_t dsub, size_t key) noexcept {
+    return key == kAnyArity || dsub == key;
+  }
+};
 
 struct PqStatsHeader {
   uint32_t m;
@@ -86,14 +97,57 @@ std::vector<float> SubspaceErrors(const PqCodebook& pq, const float* vecs,
   return out;
 }
 
-std::vector<float> ReadSubspaceErrors(std::span<const byte_type> stats,
-                                      size_t offset, size_t m) {
-  if (stats.size() < offset + m * sizeof(float)) {
+void WritePqStats(duckdb::WriteStream& out, bool trained, const PqCodebook& pq,
+                  std::span<const float> sub_errors) {
+  if (!trained) {
+    out.Write<uint64_t>(0);
+    return;
+  }
+  const auto cents = FloatSpan(pq.centroids);
+  const auto errors = FloatSpan(sub_errors);
+  out.Write<uint64_t>(sizeof(PqStatsHeader) + cents.size() + errors.size());
+  out.Write(PqStatsHeader{pq.m, pq.ksub});
+  out.WriteData(cents.data(), cents.size());
+  out.WriteData(errors.data(), errors.size());
+}
+
+PqCodebook ReadPqCodebook(uint32_t d, uint32_t nbits,
+                          std::span<const byte_type> stats) {
+  const auto hdr = ReadPodHeader<PqStatsHeader>(stats);
+  SDB_ASSERT(hdr.m != 0);
+  SDB_ASSERT(d % hdr.m == 0);
+  PqCodebook pq{d, hdr.m, nbits};
+  SDB_ASSERT(hdr.ksub == pq.ksub);
+  const size_t want = pq.centroids.size() * sizeof(float);
+  SDB_ASSERT(stats.size() >= sizeof(PqStatsHeader) + want);
+  std::memcpy(pq.centroids.data(), stats.data() + sizeof(PqStatsHeader), want);
+  return pq;
+}
+
+std::vector<float> ReadSubspaceErrors(const PqCodebook& pq,
+                                      std::span<const byte_type> stats) {
+  const size_t offset =
+    sizeof(PqStatsHeader) + pq.centroids.size() * sizeof(float);
+  if (stats.size() < offset + pq.m * sizeof(float)) {
     return {};
   }
-  std::vector<float> out(m);
-  std::memcpy(out.data(), stats.data() + offset, m * sizeof(float));
+  std::vector<float> out(pq.m);
+  std::memcpy(out.data(), stats.data() + offset, pq.m * sizeof(float));
   return out;
+}
+
+std::span<const float> PadPqRows(std::span<const float> rows, size_t d,
+                                 size_t ksub, std::vector<float>& padded) {
+  const size_t n = rows.size() / d;
+  if (n >= ksub) {
+    return rows;
+  }
+  padded.resize(ksub * d);
+  for (size_t i = 0; i < ksub; ++i) {
+    std::memcpy(padded.data() + i * d, rows.data() + (i % n) * d,
+                d * sizeof(float));
+  }
+  return padded;
 }
 
 struct PqErrorTerms {
@@ -155,21 +209,11 @@ class ProductQuantizerWriter final : public QuantizerWriter {
       return;
     }
     std::vector<float> kept;
+    std::vector<float> padded;
     const auto rows = TrainableRows({vecs, n * _d}, _d, kept);
-    vecs = rows.data();
-    n = rows.size() / _d;
-    const size_t ksub = _pq.ksub;
-    if (n >= ksub) {
-      TrainPq(_pq, vecs, n, _niter);
-    } else {
-      std::vector<float> padded(ksub * _d);
-      for (size_t i = 0; i < ksub; ++i) {
-        std::memcpy(padded.data() + i * _d, vecs + (i % n) * _d,
-                    _d * sizeof(float));
-      }
-      TrainPq(_pq, padded.data(), ksub, _niter);
-    }
-    _errors = SubspaceErrors(_pq, vecs, n);
+    const auto enough = PadPqRows(rows, _d, _pq.ksub, padded);
+    TrainPq(_pq, enough.data(), enough.size() / _d, _niter);
+    _errors = SubspaceErrors(_pq, rows.data(), rows.size() / _d);
     _trained = true;
   }
 
@@ -214,16 +258,7 @@ class ProductQuantizerWriter final : public QuantizerWriter {
   }
 
   void Serialize(duckdb::WriteStream& out) const final {
-    if (!_trained) {
-      out.Write<uint64_t>(0);
-      return;
-    }
-    const auto cents = FloatSpan(_pq.centroids);
-    const auto errors = FloatSpan(_errors);
-    out.Write<uint64_t>(sizeof(PqStatsHeader) + cents.size() + errors.size());
-    out.Write(PqStatsHeader{_pq.m, _pq.ksub});
-    out.WriteData(cents.data(), cents.size());
-    out.WriteData(errors.data(), errors.size());
+    WritePqStats(out, _trained, _pq, _errors);
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -255,10 +290,8 @@ class ProductQuantizerWriter final : public QuantizerWriter {
 
   void WriteGroup(duckdb::WriteStream& out, size_t count) {
     CodePending();
-    const uint8_t* codes = _codes_tile.data();
-    const size_t stride = _pq.code_size;
-    PackFastScanRows([codes, stride](size_t k) { return codes + k * stride; },
-                     count, 0, FastScanNsq(_pq.m), _packed.data());
+    PackFastScanRows(BlockRows{_codes_tile.data(), _pq.code_size}, count, 0,
+                     FastScanNsq(_pq.m), _packed.data());
     out.WriteData(_packed.data(), _packed.size());
     if constexpr (M == VectorMetric::L2Sqr) {
       std::fill_n(_norms.data() + count, kFastScanBbs - count, 0.f);
@@ -290,19 +323,10 @@ template<VectorMetric M>
 class ProductQuantizerStats final : public QuantizerStats {
  public:
   ProductQuantizerStats(uint32_t d, std::span<const byte_type> stats)
-    : _pq{d, ReadPodHeader<PqStatsHeader>(stats).m, kPqNbits} {
+    : _pq{ReadPqCodebook(d, kPqNbits, stats)},
+      _errors{ReadSubspaceErrors(_pq, stats)} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
-    const PqStatsHeader hdr = ReadPodHeader<PqStatsHeader>(stats);
-    SDB_ASSERT(hdr.m != 0);
-    SDB_ASSERT(d % hdr.m == 0);
-    SDB_ASSERT(hdr.ksub != 0);
-    const size_t want = _pq.centroids.size() * sizeof(float);
-    SDB_ASSERT(hdr.ksub == _pq.ksub);
-    SDB_ASSERT(stats.size() >= sizeof(PqStatsHeader) + want);
-    std::memcpy(_pq.centroids.data(), stats.data() + sizeof(PqStatsHeader),
-                want);
     TransposePqCentroids(_pq);
-    _errors = ReadSubspaceErrors(stats, sizeof(PqStatsHeader) + want, _pq.m);
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -473,10 +497,10 @@ std::shared_ptr<const QuantizerCodebook> ProductQuantizerStats<M>::MakeCodebook(
     this, query);
 }
 
-uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
-                         const float* __restrict cent_t,
-                         const float* __restrict cnorm,
-                         float* __restrict dist) {
+uint32_t NearestCentroid(const float* IRS_RESTRICT x, uint32_t dsub,
+                         const float* IRS_RESTRICT cent_t,
+                         const float* IRS_RESTRICT cnorm,
+                         float* IRS_RESTRICT dist) {
   float x2 = 0.f;
   for (uint32_t j = 0; j < dsub; ++j) {
     x2 += x[j] * x[j];
@@ -486,7 +510,7 @@ uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
   }
   for (uint32_t j = 0; j < dsub; ++j) {
     const float xj = -2.f * x[j];
-    const float* __restrict cj = cent_t + j * kPq8Ksub;
+    const float* IRS_RESTRICT cj = cent_t + j * kPq8Ksub;
     for (size_t c = 0; c < kPq8Ksub; ++c) {
       dist[c] += xj * cj[c];
     }
@@ -501,6 +525,38 @@ uint32_t NearestCentroid(const float* __restrict x, uint32_t dsub,
     arg = std::min(arg, std::bit_cast<int32_t>(dist[c]) == best ? c : kNone);
   }
   return arg;
+}
+
+void TransposeWithNorms(const float* IRS_RESTRICT cent, size_t dsub,
+                        float* IRS_RESTRICT cent_t, float* IRS_RESTRICT cnorm) {
+  for (size_t c = 0; c < kPq8Ksub; ++c) {
+    float s = 0.f;
+    for (size_t j = 0; j < dsub; ++j) {
+      const float v = cent[c * dsub + j];
+      cent_t[j * kPq8Ksub + c] = v;
+      s += v * v;
+    }
+    cnorm[c] = s;
+  }
+}
+
+void FillEmptyClusters(std::span<size_t> count, uint32_t dsub, float* cent) {
+  constexpr float kSplit = 1.f / 1024.f;
+  for (uint32_t c = 0; c < count.size(); ++c) {
+    if (count[c] != 0) {
+      continue;
+    }
+    const auto big =
+      static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
+    for (uint32_t j = 0; j < dsub; ++j) {
+      const float v = cent[size_t{big} * dsub + j];
+      const float sign = j % 2 == 0 ? 1.f : -1.f;
+      cent[size_t{c} * dsub + j] = v * (1.f + sign * kSplit);
+      cent[size_t{big} * dsub + j] = v * (1.f - sign * kSplit);
+    }
+    count[c] = count[big] / 2;
+    count[big] -= count[c];
+  }
 }
 
 void InitLine(std::span<const float> sorted, uint32_t k, float* cent) {
@@ -584,19 +640,7 @@ void TrainLine(const float* x, size_t n, uint32_t k, uint32_t niter,
                                      static_cast<double>(count[c]));
       }
     }
-    constexpr float kSplit = 1.f / 1024.f;
-    for (uint32_t c = 0; c < k; ++c) {
-      if (count[c] != 0) {
-        continue;
-      }
-      const auto big =
-        static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
-      const float v = cent[big];
-      cent[c] = v * (1.f + kSplit);
-      cent[big] = v * (1.f - kSplit);
-      count[c] = count[big] / 2;
-      count[big] -= count[c];
-    }
+    FillEmptyClusters(count, 1, cent);
   }
 }
 
@@ -633,8 +677,8 @@ void InitSpread(const float* x, size_t n, uint32_t dsub, uint32_t k,
     absl::c_fill(dist, 0.f);
     for (uint32_t j = 0; j < dsub; ++j) {
       const float pj = p[j];
-      const float* __restrict col = xt.data() + j * n;
-      float* __restrict d = dist.data();
+      const float* IRS_RESTRICT col = xt.data() + j * n;
+      float* IRS_RESTRICT d = dist.data();
       for (size_t r = 0; r < n; ++r) {
         const float t = col[r] - pj;
         d[r] += t * t;
@@ -691,15 +735,7 @@ void TrainSubspace(const float* x, size_t n, uint32_t dsub, uint32_t k,
   std::vector<double> sum(size_t{k} * dsub);
   std::vector<size_t> count(k);
   for (uint32_t it = 0; it < niter; ++it) {
-    for (uint32_t c = 0; c < k; ++c) {
-      float s = 0.f;
-      for (uint32_t j = 0; j < dsub; ++j) {
-        const float v = cent[size_t{c} * dsub + j];
-        cent_t[size_t{j} * k + c] = v;
-        s += v * v;
-      }
-      cnorm[c] = s;
-    }
+    TransposeWithNorms(cent, dsub, cent_t.data(), cnorm.data());
     size_t moved = 0;
     for (size_t i = 0; i < n; ++i) {
       const uint32_t c = NearestCentroid(x + i * dsub, dsub, cent_t.data(),
@@ -729,37 +765,14 @@ void TrainSubspace(const float* x, size_t n, uint32_t dsub, uint32_t k,
           static_cast<float>(sum[size_t{c} * dsub + j] * inv);
       }
     }
-    constexpr float kSplit = 1.f / 1024.f;
-    for (uint32_t c = 0; c < k; ++c) {
-      if (count[c] != 0) {
-        continue;
-      }
-      const auto big =
-        static_cast<uint32_t>(absl::c_max_element(count) - count.begin());
-      for (uint32_t j = 0; j < dsub; ++j) {
-        const float v = cent[size_t{big} * dsub + j];
-        const float sign = j % 2 == 0 ? 1.f : -1.f;
-        cent[size_t{c} * dsub + j] = v * (1.f + sign * kSplit);
-        cent[size_t{big} * dsub + j] = v * (1.f - sign * kSplit);
-      }
-      count[c] = count[big] / 2;
-      count[big] -= count[c];
-    }
+    FillEmptyClusters(count, dsub, cent);
   }
 }
 
 float SubspaceMse(const float* x, size_t n, uint32_t dsub, const float* cent) {
   std::vector<float> cent_t(kPq8Ksub * dsub);
   std::vector<float> cnorm(kPq8Ksub);
-  for (size_t c = 0; c < kPq8Ksub; ++c) {
-    float s = 0.f;
-    for (uint32_t j = 0; j < dsub; ++j) {
-      const float v = cent[c * dsub + j];
-      cent_t[j * kPq8Ksub + c] = v;
-      s += v * v;
-    }
-    cnorm[c] = s;
-  }
+  TransposeWithNorms(cent, dsub, cent_t.data(), cnorm.data());
   std::vector<float> dist(kPq8Ksub);
   double sum = 0.0;
   for (size_t i = 0; i < n; ++i) {
@@ -796,21 +809,13 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     if (n == 0) {
       return;
     }
+    const size_t ksub = _pq.ksub;
     std::vector<float> kept;
-    const auto rows = TrainableRows({vecs, n * _d}, _d, kept);
+    std::vector<float> padded;
+    const auto rows =
+      PadPqRows(TrainableRows({vecs, n * _d}, _d, kept), _d, ksub, padded);
     vecs = rows.data();
     n = rows.size() / _d;
-    const size_t ksub = _pq.ksub;
-    std::vector<float> padded;
-    if (n < ksub) {
-      padded.resize(ksub * _d);
-      for (size_t i = 0; i < ksub; ++i) {
-        std::memcpy(padded.data() + i * _d, vecs + (i % n) * _d,
-                    _d * sizeof(float));
-      }
-      vecs = padded.data();
-      n = ksub;
-    }
     const size_t dsub = _pq.dsub;
     _errors.assign(_pq.m, 0.f);
     parallel(_pq.m, [&](size_t m) {
@@ -865,16 +870,7 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
   void Finish(duckdb::WriteStream& /*out*/) final {}
 
   void Serialize(duckdb::WriteStream& out) const final {
-    if (!_trained) {
-      out.Write<uint64_t>(0);
-      return;
-    }
-    const auto cents = FloatSpan(_pq.centroids);
-    const auto errors = FloatSpan(_errors);
-    out.Write<uint64_t>(sizeof(PqStatsHeader) + cents.size() + errors.size());
-    out.Write(PqStatsHeader{_pq.m, _pq.ksub});
-    out.WriteData(cents.data(), cents.size());
-    out.WriteData(errors.data(), errors.size());
+    WritePqStats(out, _trained, _pq, _errors);
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -887,17 +883,9 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
     _cent_t.resize(_pq.m * kPq8Ksub * dsub);
     _cnorm.resize(_pq.m * kPq8Ksub);
     for (size_t m = 0; m < _pq.m; ++m) {
-      const float* cent = _pq.centroids.data() + m * kPq8Ksub * dsub;
-      float* cent_t = _cent_t.data() + m * kPq8Ksub * dsub;
-      for (size_t c = 0; c < kPq8Ksub; ++c) {
-        float s = 0.f;
-        for (size_t j = 0; j < dsub; ++j) {
-          const float v = cent[c * dsub + j];
-          cent_t[j * kPq8Ksub + c] = v;
-          s += v * v;
-        }
-        _cnorm[m * kPq8Ksub + c] = s;
-      }
+      TransposeWithNorms(_pq.centroids.data() + m * kPq8Ksub * dsub, dsub,
+                         _cent_t.data() + m * kPq8Ksub * dsub,
+                         _cnorm.data() + m * kPq8Ksub);
     }
     if (dsub != 1) {
       return;
@@ -981,31 +969,16 @@ template<VectorMetric M>
 class ProductQuantizer8Stats final : public QuantizerStats {
  public:
   ProductQuantizer8Stats(uint32_t d, std::span<const byte_type> stats)
-    : _pq{d, ReadPodHeader<PqStatsHeader>(stats).m, kPq8Nbits} {
+    : _pq{ReadPqCodebook(d, kPq8Nbits, stats)},
+      _errors{ReadSubspaceErrors(_pq, stats)} {
     static_assert(M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct);
-    const PqStatsHeader hdr = ReadPodHeader<PqStatsHeader>(stats);
-    SDB_ASSERT(hdr.m != 0);
-    SDB_ASSERT(d % hdr.m == 0);
-    const size_t want = _pq.centroids.size() * sizeof(float);
-    SDB_ASSERT(hdr.ksub == _pq.ksub);
-    SDB_ASSERT(stats.size() >= sizeof(PqStatsHeader) + want);
-    std::memcpy(_pq.centroids.data(), stats.data() + sizeof(PqStatsHeader),
-                want);
     _norms.resize(_pq.m * _pq.ksub);
     for (size_t i = 0; i < _norms.size(); ++i) {
       _norms[i] = duckdb::NormSquaredOp::Operation(
         _pq.centroids.data() + i * _pq.dsub, _pq.dsub);
     }
-    _cent_t.resize(_pq.m * _pq.dsub * kPq8Ksub);
-    for (size_t m = 0; m < _pq.m; ++m) {
-      const float* cent = _pq.centroids.data() + m * kPq8Ksub * _pq.dsub;
-      float* cent_t = _cent_t.data() + m * _pq.dsub * kPq8Ksub;
-      for (size_t c = 0; c < kPq8Ksub; ++c) {
-        for (size_t j = 0; j < _pq.dsub; ++j) {
-          cent_t[j * kPq8Ksub + c] = cent[c * _pq.dsub + j];
-        }
-      }
-    }
+    _cent_t.resize(_pq.centroids.size());
+    TransposeCentroids(_pq, _cent_t.data());
     if (Pq8Direct(_pq.dsub, _pq.m)) {
       _cent_h.resize(_pq.centroids.size());
       for (size_t i = 0; i < _cent_h.size(); ++i) {
@@ -1013,7 +986,6 @@ class ProductQuantizer8Stats final : public QuantizerStats {
           std::bit_cast<uint16_t>(static_cast<_Float16>(_pq.centroids[i]));
       }
     }
-    _errors = ReadSubspaceErrors(stats, sizeof(PqStatsHeader) + want, _pq.m);
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -1031,10 +1003,10 @@ class ProductQuantizer8Stats final : public QuantizerStats {
 
  private:
   PqCodebook _pq;
+  std::vector<float> _errors;
   std::vector<float> _norms;
   std::vector<float> _cent_t;
   std::vector<uint16_t> _cent_h;
-  std::vector<float> _errors;
 };
 
 template<VectorMetric M>
@@ -1060,14 +1032,14 @@ class ProductQuantizer8Codebook final : public QuantizerCodebook {
     const float* norms = _stats->CentroidNorms();
     for (size_t m = 0; m < pq.m; ++m) {
       const float* q = query.data() + m * dsub;
-      const float* __restrict ct = cent_t + m * dsub * kPq8Ksub;
-      float* __restrict out = _lut.data() + m * kPq8Ksub;
+      const float* IRS_RESTRICT ct = cent_t + m * dsub * kPq8Ksub;
+      float* IRS_RESTRICT out = _lut.data() + m * kPq8Ksub;
       if constexpr (M == VectorMetric::L2Sqr) {
         float q2 = 0.f;
         for (size_t j = 0; j < dsub; ++j) {
           q2 += q[j] * q[j];
         }
-        const float* __restrict cn = norms + m * kPq8Ksub;
+        const float* IRS_RESTRICT cn = norms + m * kPq8Ksub;
         for (size_t c = 0; c < kPq8Ksub; ++c) {
           out[c] = cn[c] + q2;
         }
@@ -1129,12 +1101,8 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    SDB_ASSERT(block.size() % _m == 0);
-    const size_t rows = block.size() / _m;
-    const auto* codes = reinterpret_cast<const uint8_t*>(block.data());
-    for (size_t i = 0; i < rows; ++i) {
-      out[i] = Score(codes + i * _m);
-    }
+    ScoreBlockRows(block, _m, out,
+                   [this](const byte_type* r) { return Score(r); });
   }
 
   void ComputeGathered(const byte_type* base, uint32_t record_size,
@@ -1166,37 +1134,13 @@ class ProductQuantizer8Reader final : public QuantizerReader {
 
   bool Decode(const byte_type* code, float* out) const final {
     const auto* c = reinterpret_cast<const uint8_t*>(code);
-    switch (_dsub) {
-      case 1:
-        DecodeRow<1>(c, out);
-        break;
-      case 2:
-        DecodeRow<2>(c, out);
-        break;
-      case 4:
-        DecodeRow<4>(c, out);
-        break;
-      case 8:
-        DecodeRow<8>(c, out);
-        break;
-      case 16:
-        DecodeRow<16>(c, out);
-        break;
-      default:
-        DecodeRow<0>(c, out);
-        break;
-    }
+    Resolve<DsubAxis>(
+      _dsub, [&]<size_t Dsub> IRS_FORCE_INLINE { DecodeRow<Dsub>(c, out); });
     return true;
   }
 
   bool SetQuery(std::span<const float> query) final {
-    if (!_own) {
-      _own =
-        std::make_unique<ProductQuantizer8Codebook<M>>(_cb->StatsPtr(), query);
-      _cur = _own.get();
-    } else {
-      _own->Rekey(query);
-    }
+    _cur = KeyOwnCodebook(_own, *_cb, query);
     return true;
   }
 
@@ -1221,32 +1165,15 @@ class ProductQuantizer8Reader final : public QuantizerReader {
   void ScorePairBatch(const byte_type* base, uint32_t record_size,
                       std::span<const float> terms, uint32_t from,
                       std::span<const uint32_t> ids, score_t* out) final {
-    switch (_dsub) {
-      case 1:
-        ScorePairs<1>(base, record_size, terms, from, ids, out);
-        return;
-      case 2:
-        ScorePairs<2>(base, record_size, terms, from, ids, out);
-        return;
-      case 4:
-        ScorePairs<4>(base, record_size, terms, from, ids, out);
-        return;
-      case 8:
-        ScorePairs<8>(base, record_size, terms, from, ids, out);
-        return;
-      case 16:
-        ScorePairs<16>(base, record_size, terms, from, ids, out);
-        return;
-      default:
-        ScorePairs<0>(base, record_size, terms, from, ids, out);
-        return;
-    }
+    Resolve<DsubAxis>(_dsub, [&]<size_t Dsub> IRS_FORCE_INLINE {
+      ScorePairs<Dsub>(base, record_size, terms, from, ids, out);
+    });
   }
 
  private:
   template<size_t Dsub>
   void DecodeRow(const uint8_t* code, float* out) const noexcept {
-    const size_t dsub = Dsub == 0 ? _dsub : Dsub;
+    const size_t dsub = Dsub == kAnyArity ? _dsub : Dsub;
     const float* cents = _cb->Pq().centroids.data();
     for (size_t j = 0; j < _m; ++j) {
       std::copy_n(cents + (j * kPq8Ksub + code[j]) * dsub, dsub,
@@ -1259,7 +1186,7 @@ class ProductQuantizer8Reader final : public QuantizerReader {
                   std::span<const float> terms, uint32_t from,
                   std::span<const uint32_t> ids, score_t* out) {
     const auto& pq = _cb->Pq();
-    const size_t dsub = Dsub == 0 ? _dsub : Dsub;
+    const size_t dsub = Dsub == kAnyArity ? _dsub : Dsub;
     const auto* code =
       reinterpret_cast<const uint8_t*>(base + size_t{from} * record_size);
     if (code != _pair_code) {

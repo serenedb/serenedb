@@ -1,0 +1,132 @@
+control substitution on
+
+statement ok
+SET preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE parcels AS
+SELECT * FROM (VALUES (1, 'West', 1), (2, 'WEST', 2), (3, NULL, 2), (4, 'East', NULL)) t(id, region, weight);
+
+foreach mode '' 'verify_statement_explain_sql_strict'
+
+statement ok
+SET GLOBAL sdb_faults = ${mode};
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT 42, 43) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+43	42	43
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT 42 AS same, 43 AS same) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+43	42	43
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT 42 AS "odd.name", 43 AS "a b") q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+43	42	43
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(1,2),(3,4)) v(a,b)) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+2	1	2
+2	1	2
+4	3	4
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT DISTINCT v.a, v.b FROM (VALUES (1,2),(1,2),(3,4)) v(a,b)) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+2	1	2
+4	3	4
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) ORDER BY v.a DESC LIMIT 1) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+4	3	4
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) LIMIT 0) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+
+query
+SELECT q.b, q.a, q.b
+FROM (SELECT v.a, v.b FROM (VALUES (1,2),(3,4)) v(a,b) QUALIFY row_number() OVER () = 1) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+2	1	2
+
+query
+SELECT q.b, q.a, q.b
+FROM (WITH v(a,b) AS (VALUES (11,12)) SELECT v.a, v.b FROM v) q(a,b)
+ORDER BY 1, 2, 3;
+----
+b	a	b
+12	11	12
+
+query
+SELECT src."select" < src."Mixed Case" AS smaller
+FROM (SELECT 11 AS "select", 22 AS "Mixed Case") AS src;
+----
+smaller
+t
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+SELECT region FROM (SELECT id, lower(region) AS region FROM parcels) routes
+WHERE id < 4 ORDER BY region NULLS LAST;
+----
+region
+west
+west
+NULL
+
+query
+SELECT id, region FROM (SELECT id, lower(region) AS region FROM parcels) routes
+WHERE coalesce(region, 'west') = 'west' ORDER BY id;
+----
+id	region
+1	west
+2	west
+3	NULL
+
+query
+SELECT weight, count(*) AS packages FROM parcels
+GROUP BY weight, weight::INTEGER ORDER BY weight NULLS LAST;
+----
+weight	packages
+1	1
+2	2
+NULL	1
+
+statement ok
+RESET enable_optimizer;
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+endloop

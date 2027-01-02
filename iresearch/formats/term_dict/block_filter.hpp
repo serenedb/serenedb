@@ -33,6 +33,7 @@
 #include "iresearch/formats/term_dict/block.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -470,8 +471,7 @@ class InfixFilter {
       const auto symbol = SymbolAt(decoder, code);
       _codes[code] = Pieces(symbol);
       for (size_t i = 0; i != symbol.size(); ++i) {
-        holders[symbol[i]] +=
-          symbol.substr(0, i).find(symbol[i]) == bytes_view::npos;
+        holders[symbol[i]] += !symbol.substr(0, i).contains(symbol[i]);
       }
     }
     const auto anchor =
@@ -479,7 +479,7 @@ class InfixFilter {
         return holders[lhs] < holders[rhs];
       });
     for (size_t code = 0; code != fsst::kEscape; ++code) {
-      if (SymbolAt(decoder, code).find(anchor) != bytes_view::npos) {
+      if (SymbolAt(decoder, code).contains(anchor)) {
         _anchors.Add(static_cast<byte_type>(code));
       }
     }
@@ -501,7 +501,7 @@ class InfixFilter {
 
   uint64_t Pieces(bytes_view symbol) const noexcept {
     const size_t m = _infix.size();
-    uint64_t pieces = symbol.find(_infix) != bytes_view::npos;
+    uint64_t pieces = symbol.contains(_infix);
     for (size_t k = 1; k != m; ++k) {
       const auto rest = _infix.substr(k);
       if (symbol.size() >= rest.size() ? symbol.starts_with(rest)
@@ -549,7 +549,7 @@ class InfixFilter {
     if (prefix.empty()) {
       return;
     }
-    if (prefix.find(_infix) != bytes_view::npos) {
+    if (prefix.contains(_infix)) {
       _prefix_holds = true;
       return;
     }
@@ -561,8 +561,7 @@ class InfixFilter {
       const auto rest = RestartKey(view, group);
       const size_t take = std::min(rest.size(), m - 1);
       std::memcpy(joint.data() + keep, rest.data(), take);
-      if (bytes_view{joint.data(), keep + take}.find(_infix) !=
-          bytes_view::npos) {
+      if (bytes_view{joint.data(), keep + take}.contains(_infix)) {
         _prefix_hits.push_back(group);
       }
     }
@@ -872,11 +871,11 @@ class InfixFilter {
   uint32_t _rejects = 0;
   bool _checked = false;
   bool _coded = false;
+  bool _prefix_holds = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
   std::vector<uint32_t> _hits;
   std::vector<uint32_t> _prefix_hits;
-  bool _prefix_holds = false;
   std::vector<HitSpan> _spans;
   ByteSet _anchors;
   bstring _decoded;

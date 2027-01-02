@@ -1,0 +1,92 @@
+statement ok
+CREATE ROLE omni_apprentice;
+
+
+statement ok
+CREATE SCHEMA spellbook;
+
+
+statement ok
+CREATE TYPE spellbook.rank AS ENUM ('lane', 'jungle', 'roshan');
+
+
+statement ok
+CREATE FUNCTION spellbook.heal(hp INT) RETURNS INT LANGUAGE SQL RETURN hp + 100;
+
+
+statement ok
+CREATE FUNCTION spellbook.guard(armor INT) RETURNS INT LANGUAGE SQL
+BEGIN ATOMIC SELECT armor * 2; END;
+
+
+statement ok
+REVOKE EXECUTE ON ALL ROUTINES IN SCHEMA spellbook FROM PUBLIC;
+
+
+statement ok
+GRANT USAGE ON SCHEMA spellbook TO omni_apprentice;
+
+
+statement ok
+GRANT EXECUTE ON ALL ROUTINES IN SCHEMA spellbook TO omni_apprentice;
+
+
+statement ok
+SET ROLE omni_apprentice;
+
+
+query
+SELECT spellbook.heal(222) AS hp, spellbook.guard(5) AS armor;
+----
+hp	armor
+322	10
+
+
+statement ok
+RESET ROLE;
+
+
+onlyif serenedb
+query
+SELECT function_name, macro_definition FROM sdb_functions()
+WHERE database_name = current_database() AND schema_name = 'spellbook' ORDER BY function_name;
+----
+function_name	macro_definition
+guard	SELECT (armor * 2)
+heal	(hp + 100)
+
+
+skipif serenedb
+query
+SELECT proname, pg_get_functiondef(oid) LIKE '%armor * 2%' AS doubles,
+       pg_get_functiondef(oid) LIKE '%hp + 100%' AS heals
+FROM pg_proc WHERE pronamespace = 'spellbook'::regnamespace ORDER BY proname;
+----
+proname	doubles	heals
+guard	t	f
+heal	f	t
+
+
+onlyif serenedb
+query
+SELECT type_name, array_to_string(labels, ' > ') AS route FROM sdb_types()
+WHERE database_name = current_database() AND schema_name = 'spellbook' AND type_name = 'rank';
+----
+type_name	route
+rank	lane > jungle > roshan
+
+
+skipif serenedb
+query
+SELECT array_to_string(enum_range(NULL::spellbook.rank), ' > ') AS route;
+----
+route
+lane > jungle > roshan
+
+
+statement ok
+DROP SCHEMA spellbook CASCADE;
+
+
+statement ok
+DROP ROLE omni_apprentice;

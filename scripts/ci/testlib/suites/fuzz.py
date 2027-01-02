@@ -124,7 +124,7 @@ def _cancellation_run(ctx, files, engine, seconds):
                     log.write(f"round {rounds}: SIGINT after {delay:.2f}s: {' '.join(picked)}\n")
                 argv = [sqllogic.runner_binary(ctx), *picked, "--host", server.host,
                         "--port", str(server.port), "--engine", engine,
-                        "--jobs", str(CANCEL_FILES), "--label", "serenedb",
+                        "--jobs", str(CANCEL_FILES), *sqllogic.runner_labels("serenedb"),
                         "--shutdown-timeout", "60"]
                 runner = proc.spawn(argv, env=r.env, cwd=sqllogic.sqllogic_dir(ctx), log_path=r.log)
                 try:

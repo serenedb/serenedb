@@ -50,16 +50,21 @@ std::string VacuumMaintenanceOption(VacuumMaintenance maintenance,
 struct VacuumOptions {
   bool vacuum = false;
   bool analyze = false;
+  bool only_database_stats = false;
   VacuumMaintenance maintenance = VacuumMaintenance::NONE;
   VacuumScope scope = VacuumScope::TABLE;
+};
+
+struct VacuumTarget {
+  QualifiedName name;
+  std::vector<Identifier> columns;
 };
 
 struct VacuumInfo {
   std::string ToString() const;
 
   VacuumOptions options;
-  QualifiedName target;
-  std::vector<Identifier> columns;
+  std::vector<VacuumTarget> targets;
 };
 
 }  // namespace duckdb

@@ -19,6 +19,10 @@ services:
     depends_on:
       test-tmp-init:
         condition: service_completed_successfully
+    working_dir: /workspace
+    sysctls:
+      - net.ipv4.ip_local_port_range=1024 65535
+      - net.ipv4.tcp_tw_reuse=1
     tmpfs:
       - "/var/lib/serenedb:uid=${DOCKER_UID:-1000},gid=${DOCKER_GID:-1000},mode=0700"
       - /var/log/serenedb
@@ -38,7 +42,6 @@ services:
         tar -xzf /workspace/$TARBALL_NAME -C /tmp/serenedb --strip-components=1 &&
         exec /tmp/serenedb/usr/bin/serened \
           --flagfile=/tmp/serenedb/etc/serenedb/serened.conf \
-          --listen postgres://0.0.0.0:7890 \
           --auth_timeout=600s \
       '
 
@@ -48,12 +51,12 @@ services:
   network-tests:
     image: ${BUILD_IMAGE}
     labels: *owner
-    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     volumes:
       - "${WORKSPACE}:/workspace:ro"
     environment:
       - HOME=/tmp
       - TARBALL_NAME
+      - SDB_FAULT_INJECTION=0
     command: >
       sh -c '
         mkdir -p /tmp/serenedb &&
@@ -67,9 +70,7 @@ services:
     user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     depends_on:
       - serenedb
-    sysctls:
-      - net.ipv4.ip_local_port_range=1024 65535
-      - net.ipv4.tcp_tw_reuse=1
+    network_mode: "service:serenedb"
     volumes:
       - "${WORKSPACE}:/workspace"
       - "sdb-test-tmp:/test-tmp"
@@ -78,21 +79,21 @@ services:
     environment:
       - HOME=/tmp
       - SDB_TEST_TMP_ROOT=/test-tmp
-      - SLT_TEST_DIR_SHARED=1
       - CARGO_HOME=/cargo-home
       - CARGO_TARGET_DIR=/cargo-target
-    networks:
-      - rta-network
     command: >
       sh -c '
         echo "Waiting for serened to accept connections..." &&
         for i in $(seq 1 60); do
-          pg_isready -h serenedb -p 7890 -U postgres -q 2>/dev/null && break
+          pg_isready -h 127.0.0.1 -p 7890 -U postgres -q 2>/dev/null && break
           sleep 1
         done &&
-        pg_isready -h serenedb -p 7890 -U postgres &&
-        exec python3 /workspace/scripts/ci/test.py --server serenedb:7890 --suite sqllogic --fast \
-          --exclude "sqllogic:*text_tokenizer*" --exclude "sqllogic:*log_level*" \
+        PGPASSWORD=postgres psql -h 127.0.0.1 -p 7890 -U postgres \
+          -c "SET GLOBAL fsync_mode = none" &&
+        mkdir -p /tmp/serenedb &&
+        tar -xzf /workspace/$TARBALL_NAME -C /tmp/serenedb --strip-components=1 &&
+        exec python3 /workspace/scripts/ci/test.py --server 127.0.0.1:7890 \
+          --build-dir /tmp/serenedb/usr --suite sqllogic --fast \
           --out /workspace/out/test-tarball-rta
       '
 

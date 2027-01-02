@@ -20,7 +20,6 @@
 
 #include <absl/strings/str_replace.h>
 
-#include <atomic>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -85,11 +84,6 @@ ListedRows<HistoryEntry> ListHistory(ClientContext&, TableFunctionInitInput&) {
   return entries;
 }
 
-bool IsShell(const ClientContext& context) {
-  return ShellState::interrupt_context.load(std::memory_order_acquire) ==
-         &context;
-}
-
 }  // namespace
 
 void RegisterShell(BuiltinFunctions& loader) {
@@ -104,7 +98,7 @@ void RegisterShell(BuiltinFunctions& loader) {
 
 std::unique_ptr<TableRef> ShellScanLastResult(ClientContext& context,
                                               std::string_view name) {
-  if (name != "_" || !IsShell(context)) {
+  if (name != "_" || !ShellState::IsShell(context)) {
     return nullptr;
   }
   auto& state = ShellState::Get();
@@ -119,7 +113,7 @@ std::unique_ptr<TableRef> ShellScanLastResult(ClientContext& context,
 }
 
 void ReleaseShellResult(ClientContext& context) {
-  if (!IsShell(context)) {
+  if (!ShellState::IsShell(context)) {
     return;
   }
   if (auto& state = ShellState::Get(); !state.last_result_referenced) {

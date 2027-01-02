@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT * FROM (VALUES
+        ('a_default', 'GET', '/test/status', ''),
+        ('b_cached', 'GET', '/test/status?code=304', ''),
+        ('c_silenced', 'POST', '/test/copy', '; ;'),
+        ('d_interrupted', 'POST', '/test/copy', 'COPY (SELECT 322) TO STDOUT; SELECT )'),
+        ('e_delivered', 'POST', '/test/copy', 'COPY (SELECT ''Chinchopa'' AS hero, 322 AS gold) TO STDOUT (FORMAT CSV, HEADER)')
+    ) t(ticket, method, path, payload)
+    ORDER BY ticket
+) TO '${__TEST_DIR__}/test.requests' (FORMAT json);
+
+include http_replay.inc
+
+query
+SELECT ticket, status, body->>'code' AS code, body = '""'::json AS empty
+FROM replies WHERE ticket IN ('a_default', 'b_cached') ORDER BY ticket;
+----
+ticket	status	code	empty
+a_default	200	200	f
+b_cached	304	NULL	t
+
+query
+SELECT ticket, status, body #>> '{}' AS error
+FROM replies WHERE ticket IN ('c_silenced', 'd_interrupted') ORDER BY ticket;
+----
+ticket	status	error
+c_silenced	400	the request holds no SQL statement
+d_interrupted	400	syntax error at or near ")"
+
+query
+SELECT status, (body #>> '{}') = 'hero,gold' || chr(10) || 'Chinchopa,322' || chr(10) AS intact
+FROM replies WHERE ticket = 'e_delivered';
+----
+status	intact
+200	t

@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE deliveries (slot INTEGER, item TEXT);
+
+statement count 3
+INSERT INTO deliveries VALUES (1, 'Boots'), (2, 'Dust'), (3, 'Blink');
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+CREATE SEQUENCE cancelled;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT item FROM deliveries ORDER BY slot
+OFFSET union_extract(union_value(refund := nextval('cancelled')), 'refund');
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT item FROM deliveries ORDER BY slot
+OFFSET union_extract(union_value(refund := nextval('cancelled')), 'refund');
+----
+item
+Dust
+Blink
+
+query
+SELECT currval('cancelled') AS refunds;
+----
+refunds
+1
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT item FROM deliveries ORDER BY slot
+LIMIT union_extract(union_value(slots := (SELECT max(slot) FROM deliveries)), 'slots') - 1;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT item FROM deliveries ORDER BY slot
+LIMIT union_extract(union_value(slots := (SELECT max(slot) FROM deliveries)), 'slots') - 1;
+----
+item
+Boots
+Dust
+
+statement ok
+DROP SEQUENCE cancelled;
+
+statement ok
+DROP TABLE deliveries;

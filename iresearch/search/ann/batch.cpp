@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/formats/hnsw/reader.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
 #include "iresearch/search/bitset/lazy.hpp"
 #include "iresearch/search/queries/hnsw.hpp"
@@ -42,7 +43,7 @@ void HnswSearchEach(const HnswIndex& hnsw, const SegmentView& segment,
   if (header.rows == 0 || header.d != batch.d) {
     return;
   }
-  const auto& data = hnsw.Load(ctx.parallel);
+  const auto& data = hnsw.Load(On(ctx.client));
   if (data.graph.Empty()) {
     return;
   }

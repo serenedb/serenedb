@@ -20,6 +20,7 @@
 
 #include "executor.hpp"
 
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
@@ -55,30 +56,12 @@
 #include "iresearch/search/parser/query_parser.hpp"
 #include "iresearch/search/queries/docs_mask.hpp"
 #include "iresearch/search/scorers/bm25.hpp"
-#include "iresearch/utils/hash/wyhash.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "line_source.hpp"
 #include "tests/iresearch/test_resources.hpp"
 
 namespace bench {
 namespace {
-
-template<typename T>
-size_t HashBatch(size_t hash, const T* data, size_t size) {
-  for (size_t i = 0; i != size; ++i) {
-    hash = sdb::utils::WyHash(data + i, sizeof(T), hash);
-  }
-  return hash;
-}
-
-template<typename T, typename U>
-size_t HashPairs(size_t hash, const T* docs, const U* scores, size_t size) {
-  for (size_t i = 0; i != size; ++i) {
-    hash = sdb::utils::WyHash(docs + i, sizeof(T), hash);
-    hash = sdb::utils::WyHash(scores + i, sizeof(U), hash);
-  }
-  return hash;
-}
 
 bool StripSuffix(std::string_view& name, std::string_view suffix) {
   if (!name.ends_with(suffix)) {
@@ -301,6 +284,7 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
   }
 
   EmitResult result;
+  absl::StableHasher hasher;
   size_t seg = 0;
   for (auto& segment : _reader) {
     auto& query = queries[seg++];
@@ -320,7 +304,9 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
       }
       result.count += n;
       if (report.hash) {
-        result.hash = HashBatch(result.hash, _emit_docs.data(), n);
+        for (uint32_t i = 0; i != n; ++i) {
+          hasher.Add(_emit_docs[i]);
+        }
       }
       if (report.print) {
         for (uint32_t i = 0; i != n; ++i) {
@@ -329,6 +315,7 @@ EmitResult Executor::ExecuteEmitDocs(std::string_view query, Report report) {
       }
     }
   }
+  result.hash = hasher.Hash();
   return result;
 }
 
@@ -350,6 +337,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
 
   irs::ColumnArgsFetcher fetcher;
   EmitResult result;
+  absl::StableHasher hasher;
   uint32_t seg_idx = 0;
   for (auto& segment : _reader) {
     fetcher.Clear();
@@ -374,8 +362,9 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
       if (report.hash) {
         // Pairwise, so the checksum does not depend on where the batch
         // boundaries happen to fall.
-        result.hash =
-          HashPairs(result.hash, _emit_docs.data(), _emit_scores.data(), n);
+        for (uint32_t i = 0; i != n; ++i) {
+          hasher.Add(_emit_docs[i], _emit_scores[i]);
+        }
       }
       if (report.print) {
         for (uint32_t i = 0; i != n; ++i) {
@@ -385,6 +374,7 @@ EmitResult Executor::ExecuteEmitHits(std::string_view query, Report report) {
       }
     }
   }
+  result.hash = hasher.Hash();
   return result;
 }
 
@@ -399,18 +389,15 @@ size_t Executor::HashResults() const {
     return std::tie(l.score, l.segment_idx, l.doc) <
            std::tie(r.score, r.segment_idx, r.doc);
   });
-  size_t hash = 0;
+  absl::StableHasher hasher;
   for (const auto& h : hits) {
-    const auto q =
-      static_cast<int64_t>(std::llround(static_cast<double>(h.score) * 1e3));
-    hash = HashBatch(hash, &q, 1);
-    hash = HashBatch(hash, &h.doc, 1);
+    hasher.Add(std::llround(static_cast<double>(h.score) * 1e3), h.doc);
   }
-  return hash;
+  return hasher.Hash();
 }
 
 size_t Executor::HashResultsWithCount(size_t count) const {
-  return HashBatch(HashResults(), &count, 1);
+  return absl::StableHash(HashResults(), count);
 }
 
 void Executor::PrintResults() const {

@@ -22,6 +22,11 @@ on:
         type: string
         required: false
         default: ""
+      PRECOMPILED_HEADERS:
+        description: "Compare the lists of precompiled headers with what the files of this build include"
+        type: boolean
+        required: false
+        default: false
       BIGLAKE_TEST_ARGS:
         description: "scripts/ci/test.py arguments of the biglake check, run on this build beside its tests against the real BigLake catalog (needs the BIGLAKE_* secrets)"
         type: string
@@ -44,6 +49,12 @@ on:
       runs:
         description: "Each test run's shard, plan and check, by name, as JSON"
         value: ${{ jobs.build.outputs.runs }}
+      precompiled_headers:
+        description: "A line for every list of precompiled headers that should change"
+        value: ${{ jobs.build.outputs.precompiled_headers }}
+      clang_tidy:
+        description: "A line for everything clang-tidy finds on the C++ lines the branch changes"
+        value: ${{ jobs.build.outputs.clang_tidy }}
 
 jobs:
   build:
@@ -53,10 +64,25 @@ jobs:
       LOCATION: ${{ inputs.LOCATION }}
       TESTS: ${{ inputs.TESTS }}
       TEST_ARGS: ${{ inputs.TEST_ARGS }}
+      PRECOMPILED_HEADERS: ${{ inputs.PRECOMPILED_HEADERS }}
       BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit
+
+  clang-tidy:
+    name: clang-tidy
+    needs: build
+    if: needs.build.outputs.clang_tidy != ''
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Findings on the changed lines
+        env:
+          FINDINGS: ${{ needs.build.outputs.clang_tidy }}
+        run: |
+          echo "$FINDINGS"
+          exit 1
 
   test:
     needs: build

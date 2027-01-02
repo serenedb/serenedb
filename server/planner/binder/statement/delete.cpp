@@ -20,6 +20,9 @@
 
 #include "server/parser/query_node/delete.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -66,14 +69,12 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   if (node.condition) {
     WhereBinder binder{*this, context};
     auto condition = binder.Bind(node.condition);
-    PlanSubqueries(condition, root);
-    auto filter = std::make_unique<LogicalFilter>(std::move(condition));
-    filter->AddChild(std::move(root));
-    root = std::move(filter);
+    root = PlanFilter(std::move(condition), std::move(root));
   }
 
   auto remove = std::make_unique<LogicalDelete>(target.relation, GetRunScope(),
                                                 GenerateTableIndex());
+  scope->writes.push_back(remove->table_index);
   remove->row_id_handling = node.using_clauses.empty()
                               ? RowIdHandling::ASSUME_UNIQUE
                               : RowIdHandling::KEEP_FIRST;
@@ -85,15 +86,19 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   remove->return_chunk = true;
   remove->return_columns = BindOldRow(target, get, remove->expressions);
   remove->AddChild(std::move(root));
-  const auto index = remove->table_index;
   auto returned = target.RowColumns();
-  auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
-  ReturnVirtual(node, target, index, returned, result);
+  auto result =
+    BindReturning(node.TakeReturning(), {.node = node,
+                                         .target = target,
+                                         .index = remove->table_index,
+                                         .columns = returned,
+                                         .scan = &get});
   for (auto i = target.rows.size(); i < returned.size(); ++i) {
     remove->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
   }
-  result.plan->AddChild(std::move(remove));
+  absl::c_move(PassColumns(*remove, result),
+               std::back_inserter(remove->expressions));
+  ReturnFrom(std::move(remove), result);
   return result;
 }
 

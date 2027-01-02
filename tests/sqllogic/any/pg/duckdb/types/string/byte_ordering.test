@@ -1,0 +1,17 @@
+query
+WITH words(s) AS (VALUES ('HXR'), ('NUT'), ('ZZZ'))
+SELECT a.s AS lhs, b.s AS rhs, a.s > b.s AS gt, a.s >= b.s AS ge,
+       a.s <= b.s AS le, a.s = b.s AS eq, a.s <> b.s AS ne
+FROM words a CROSS JOIN words b
+ORDER BY lhs, rhs;
+----
+lhs	rhs	gt	ge	le	eq	ne
+HXR	HXR	f	t	t	t	f
+HXR	NUT	f	f	t	f	t
+HXR	ZZZ	f	f	t	f	t
+NUT	HXR	t	t	f	f	t
+NUT	NUT	f	t	t	t	f
+NUT	ZZZ	f	f	t	f	t
+ZZZ	HXR	t	t	f	f	t
+ZZZ	NUT	t	t	f	f	t
+ZZZ	ZZZ	f	t	t	t	f

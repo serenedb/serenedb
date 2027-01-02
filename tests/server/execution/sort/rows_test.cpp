@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
 #include <absl/strings/str_cat.h>
+#include <absl/synchronization/blocking_counter.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/synchronization/notification.h>
 #include <gtest/gtest.h>
@@ -33,6 +34,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -51,11 +53,12 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -284,6 +287,16 @@ Value BoundedText(const LogicalType& type, size_t longest, bool has_nulls,
   return is_blob ? Value::BLOB_RAW(text) : Value{text};
 }
 
+Table LongTexts(size_t chunks) {
+  std::mt19937_64 rng{27};
+  return TableOf(
+    {LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR},
+    chunks * STANDARD_VECTOR_SIZE, [&](size_t, size_t i) {
+      return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng()))
+                    : Value{std::string(250 + rng() % 100, 'x')};
+    });
+}
+
 Table RepeatingTable(size_t rows, size_t period) {
   return TableOf({LogicalType::UBIGINT, LogicalType::BIGINT}, rows,
                  [&](size_t row, size_t) {
@@ -416,10 +429,21 @@ std::vector<std::string> KeysOf(const Table& table,
 
 class SortTest : public ::testing::Test {
  protected:
+  static constexpr size_t kLeastPool = 8;
+
+  void SetUp() final {
+    if (_pool < kLeastPool) {
+      Run(absl::StrCat("SET GLOBAL threads = ", kLeastPool));
+    }
+  }
+
   void TearDown() final {
     AlwaysSpill(false);
     Run("RESET memory_limit");
     Run("RESET threads");
+    if (_pool < kLeastPool) {
+      Run(absl::StrCat("SET GLOBAL threads = ", _pool));
+    }
     _connection.context->config.verify_parallelism = false;
     EXPECT_EQ(0, Run("SELECT count(*) FROM sdb_temporary_files() "
                      "WHERE path LIKE '%sort_%'"));
@@ -550,6 +574,7 @@ class SortTest : public ::testing::Test {
       if (_first_thread_is_alone && worker != 0) {
         first_is_done.WaitForNotification();
       }
+      _before_sink(worker);
       duckdb::InterruptState interrupt;
       auto local = sort.GetLocalSinkState(execution);
       for (size_t i = worker; i < table.chunks.size(); i += threads) {
@@ -683,14 +708,24 @@ class SortTest : public ::testing::Test {
                  const std::vector<duckdb::idx_t>& projection, size_t threads,
                  duckdb::optional_idx batch_size = {},
                  const std::optional<duckdb::SortTop>& top = {}) {
+    CheckCollected(
+      SortTable(table, orders, projection, threads, batch_size, top), table,
+      orders, projection, threads, top);
+  }
+
+  void CheckCollected(const Sorted& sorted, const Table& table,
+                      const std::vector<Order>& orders,
+                      const std::vector<duckdb::idx_t>& projection,
+                      size_t threads,
+                      const std::optional<duckdb::SortTop>& top = {}) {
     auto& context = *_connection.context;
-    const auto sorted =
-      SortTable(table, orders, projection, threads, batch_size, top);
     const auto& sort = *sorted.sort;
+    std::latch started{static_cast<std::ptrdiff_t>(threads)};
     OnThreads(threads, [&](size_t, duckdb::ExecutionContext& execution) {
       duckdb::InterruptState interrupt;
       auto local = sort.GetLocalSourceState(execution, *sorted.source);
       duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
+      started.arrive_and_wait();
       sort.MaterializeColumnData(execution, input);
     });
     duckdb::InterruptState interrupt;
@@ -795,13 +830,15 @@ class SortTest : public ::testing::Test {
     duckdb::OperatorSinkInput input{*sink, *local, interrupt};
     sort->Sink(execution, *known.chunks[0], input);
     EXPECT_THROW(sort->Sink(execution, *table.chunks[0], input),
-                 duckdb::InvalidInputException);
+                 irs::DataCorrupted);
   }
 
   duckdb::Connection _connection;
+  const size_t _pool = irs::Runtime::Get().Scheduler().NumberOfThreads();
   bool _has_statistics = false;
   bool _first_thread_is_alone = false;
   duckdb::idx_t _expected_rows = 0;
+  std::function<void(size_t)> _before_sink = [](size_t) {};
   std::function<void()> _after_sink = [] {};
 };
 
@@ -1021,15 +1058,9 @@ TEST_F(SortTest, MoreRunsThanAreMergedAtOnce) {
 }
 
 TEST_F(SortTest, ThreadsMergeManyRunsWithLittleMemory) {
-  std::mt19937_64 rng{27};
   Run("SET threads = 4");
   Run("SET memory_limit = '12MB'");
-  const auto table =
-    TableOf({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR},
-            200 * STANDARD_VECTOR_SIZE, [&](size_t, size_t i) {
-              return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng()))
-                            : Value{std::string(250 + rng() % 100, 'x')};
-            });
+  const auto table = LongTexts(200);
   const std::vector<Order> orders{
     {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
   CheckOnce(table, orders, {0, 1, 2}, 4);
@@ -1041,6 +1072,54 @@ TEST_F(SortTest, ThreadsMergeManyRunsWithLittleMemory) {
     duckdb::BufferManager::GetBufferManager(*_connection.context)
       .GetTemporaryFiles();
   EXPECT_LE(files.size(), 4 * 16);
+}
+
+TEST_F(SortTest, ThreadsThatJoinLateFindRoom) {
+  constexpr size_t kThreads = 4;
+  constexpr size_t kAlone = 11;
+  Run("SET threads = 4");
+  Run("SET memory_limit = '12MB'");
+  const auto table = LongTexts(kThreads * (kAlone + 1));
+  for (size_t round = 0; round != 4; ++round) {
+    SCOPED_TRACE(round);
+    absl::Notification almost_full;
+    absl::BlockingCounter joined{kThreads - 1};
+    std::atomic<size_t> sunk{0};
+    _before_sink = [&](size_t worker) {
+      if (worker != 0) {
+        almost_full.WaitForNotification();
+      }
+    };
+    _after_sink = [&] {
+      const size_t at = ++sunk;
+      if (at == kAlone) {
+        EXPECT_EQ(0, StoredBytes());
+        almost_full.Notify();
+        joined.Wait();
+      } else if (at > kAlone && at < kAlone + kThreads) {
+        joined.DecrementCount();
+      }
+    };
+    CheckOnce(
+      table,
+      {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+      {0, 1, 2}, kThreads);
+  }
+}
+
+TEST_F(SortTest, ThreadsThatCollectLeaveRoomForEachOther) {
+  constexpr size_t kSinks = 2;
+  constexpr size_t kCollectors = 16;
+  Run("SET threads = 16");
+  Run("SET memory_limit = '16MB'");
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const size_t chunks : {16, 18, 20}) {
+    SCOPED_TRACE(chunks);
+    const auto table = LongTexts(chunks);
+    CheckCollected(SortTable(table, orders, {0, 1, 2}, kSinks), table, orders,
+                   {0, 1, 2}, kCollectors);
+  }
 }
 
 TEST_F(SortTest, BlocksThatLeaveMemoryForASortCountForItsQuery) {
@@ -1093,14 +1172,14 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   auto longer = range;
   ++longer.size;
   EXPECT_THROW(file->Read(context, longer, read.data(), compressed),
-               duckdb::IOException);
+               irs::DataCorrupted);
   {
     std::fstream damaged{path, std::ios::in | std::ios::out | std::ios::binary};
     damaged.seekp(static_cast<std::streamoff>(range.offset));
     damaged << std::string(range.stored_size, 'x');
   }
   EXPECT_THROW(file->Read(context, range, read.data(), compressed),
-               duckdb::IOException);
+               irs::DataCorrupted);
 }
 
 TEST(TemporaryCompressionTest, PagesOfEveryCodecAreReadBack) {
@@ -1314,7 +1393,7 @@ TEST_F(SortTest, AFullDiskLeavesRowsInMemory) {
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   std::mt19937_64 rng{23};
-  Run("SET memory_limit = '1GB'");
+  Run("SET memory_limit = '8GB'");
   _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
   const auto table =
@@ -2423,7 +2502,7 @@ TEST_F(SortTest, EveryBatchOfTheSinkIsWhole) {
       _connection.context->config.verify_parallelism = small_parts;
       CheckBatches(*table, 7000);
       CheckBatches(*table, 100000);
-      CheckBatches(*table, DEFAULT_ROW_GROUP_SIZE);
+      CheckBatches(*table, duckdb::DEFAULT_ROW_GROUP_SIZE);
     }
   }
 }
@@ -2612,7 +2691,7 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
 }
 
 TEST_F(SortTest, OneThreadReadsTheRowsThatStayInOrder) {
-  constexpr duckdb::idx_t kGroup = DEFAULT_ROW_GROUP_SIZE;
+  constexpr duckdb::idx_t kGroup = duckdb::DEFAULT_ROW_GROUP_SIZE;
   const auto table = RepeatingTable(4 * kGroup, 1000);
   const auto small = RepeatingTable(kGroup, 1000);
   const std::vector<Order> orders{

@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE generated_first (
+    l INTEGER GENERATED ALWAYS AS (2 * j),
+    i INTEGER DEFAULT 4, j INTEGER, k INTEGER DEFAULT 30, m INTEGER
+);
+
+statement ok
+INSERT INTO generated_first (m, j) SELECT i, i FROM range(8192) t(i);
+
+query
+SELECT SUM(l) AS l, SUM(i) AS i, SUM(j) AS j, SUM(k) AS k, SUM(m) AS m FROM generated_first;
+----
+l	i	j	k	m
+67100672	32768	33550336	245760	33550336
+
+statement ok
+INSERT INTO generated_first (j, m) VALUES (42, 9000), (NULL, 9001);
+
+statement ok
+INSERT INTO generated_first (k, m, i) VALUES (1, 9002, 9);
+
+query
+SELECT * FROM generated_first WHERE m >= 9000 ORDER BY m;
+----
+l	i	j	k	m
+84	4	42	30	9000
+NULL	4	NULL	30	9001
+NULL	9	NULL	1	9002
+
+statement ok
+CREATE TABLE batches(i TINYINT, j SMALLINT, k BIGINT, l VARCHAR, m DECIMAL(9,2));
+
+statement ok
+INSERT INTO batches
+SELECT x.* FROM range(2000)
+CROSS JOIN (VALUES (1, 1, 1, 'hello', 3.33), (NULL, NULL, NULL, NULL, NULL)) AS x;
+
+query
+SELECT i, j, k, l, m, COUNT(*) AS n FROM batches GROUP BY ALL ORDER BY i NULLS LAST;
+----
+i	j	k	l	m	n
+1	1	1	hello	3.33	2000
+NULL	NULL	NULL	NULL	NULL	2000

@@ -14,14 +14,18 @@
 #include <utility>
 
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/list.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/scalar/list/functions.hpp"
+#include "server/function/scalar/list/interleave.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/parser/tableref/at_clause.hpp"
 #include "server/planner/expression/case.hpp"
@@ -54,8 +58,8 @@ void TemplatedPopulateChild(DataChunk& args, Vector& result) {
   }
 }
 
-void PopulateChildFallback(DataChunk& args, Vector& result) {
-  auto& child_type = ListType::GetChildType(result.GetType());
+void PopulateAnyChild(DataChunk& args, Vector& result) {
+  const auto& child_type = result.GetType();
   const auto row_count = args.size();
   const auto column_count = args.ColumnCount();
   const auto total = row_count * column_count;
@@ -67,7 +71,8 @@ void PopulateChildFallback(DataChunk& args, Vector& result) {
       Vector cast(child_type, row_count);
       std::string error;
       if (!VectorOperations::DefaultTryCast(column, cast, row_count, &error)) {
-        throw InvalidInputException("Failed to cast value: %s", error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Failed to cast value: ", error));
       }
       staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
     }
@@ -78,79 +83,41 @@ void PopulateChildFallback(DataChunk& args, Vector& result) {
       interleave.set_index(row * column_count + col, col * row_count + row);
     }
   }
-  const auto offset = ListVector::GetListSize(result);
-  ListVector::Append(result, staged, interleave, total);
-  auto result_data = FlatVector::Writer<list_entry_t>(result, row_count);
-  for (idx_t row = 0; row < row_count; row++) {
-    result_data.WriteValue(
-      list_entry_t(offset + row * column_count, column_count));
-  }
+  VectorOperations::Copy(staged, result, interleave, total, 0, 0);
 }
 
 void ListFunction(DataChunk& args, Vector& result);
-bool StructFunction(DataChunk& args, Vector& result);
+void StructFunction(DataChunk& args, Vector& result);
 
-bool PopulateChild(DataChunk& args, Vector& result) {
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedPopulateChild<int8_t>(args, result);
-      break;
-    case PhysicalType::INT16:
-      TemplatedPopulateChild<int16_t>(args, result);
-      break;
-    case PhysicalType::INT32:
-      TemplatedPopulateChild<int32_t>(args, result);
-      break;
-    case PhysicalType::INT64:
-      TemplatedPopulateChild<int64_t>(args, result);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedPopulateChild<uint8_t>(args, result);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedPopulateChild<uint16_t>(args, result);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedPopulateChild<uint32_t>(args, result);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedPopulateChild<uint64_t>(args, result);
-      break;
-    case PhysicalType::INT128:
-      TemplatedPopulateChild<hugeint_t>(args, result);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedPopulateChild<uhugeint_t>(args, result);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedPopulateChild<float>(args, result);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedPopulateChild<double>(args, result);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedPopulateChild<interval_t>(args, result);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedPopulateChild<string_t>(args, result);
-      break;
-    case PhysicalType::LIST:
-      ListFunction(args, result);
-      break;
-    case PhysicalType::STRUCT:
-      return StructFunction(args, result);
-    case PhysicalType::UNKNOWN:
-    case PhysicalType::INVALID:
-      throw InternalException(
-        "Cannot create a list of types %s - an explicit cast is required",
-        result.GetType().ToString());
-    default:
-      // execute the fallback instead, which requires the parent result
-      return false;
-  }
-  return true;
+}  // namespace
+
+void InterleaveColumns(DataChunk& args, Vector& result) {
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    result.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedPopulateChild<T>(args, result);
+    },
+    [&] {
+      switch (result.GetType().InternalType()) {
+        case PhysicalType::LIST:
+          ListFunction(args, result);
+          return;
+        case PhysicalType::STRUCT:
+          StructFunction(args, result);
+          return;
+        case PhysicalType::UNKNOWN:
+        case PhysicalType::INVALID:
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Cannot create a list of types ",
+                                  result.GetType().ToString(),
+                                  " - an explicit cast is required"));
+        default:
+          PopulateAnyChild(args, result);
+      }
+    });
 }
+
+namespace {
 
 void ListFunction(DataChunk& args, Vector& result) {
   const idx_t column_count = args.ColumnCount();
@@ -205,7 +172,7 @@ void ListFunction(DataChunk& args, Vector& result) {
   ListVector::SetListSize(result, offset_sum);
 }
 
-bool StructFunction(DataChunk& args, Vector& result) {
+void StructFunction(DataChunk& args, Vector& result) {
   const idx_t column_count = args.ColumnCount();
   auto& result_members = StructVector::GetEntries(result);
 
@@ -238,9 +205,7 @@ bool StructFunction(DataChunk& args, Vector& result) {
       chunk.data[col].Reference(struct_vector_members[member_idx]);
     }
 
-    if (!PopulateChild(chunk, result_members[member_idx])) {
-      return false;
-    }
+    InterleaveColumns(chunk, result_members[member_idx]);
   }
 
   // Set the top level result validity
@@ -256,8 +221,6 @@ bool StructFunction(DataChunk& args, Vector& result) {
       }
     }
   }
-
-  return true;
 }
 
 void ListValueFunction(DataChunk& args, ExpressionState& state,
@@ -285,11 +248,7 @@ void ListValueFunction(DataChunk& args, ExpressionState& state,
   }
 
   ListVector::Reserve(result, args.size() * args.ColumnCount());
-  auto& result_child = ListVector::GetChildMutable(result);
-
-  if (!PopulateChild(args, result_child)) {
-    PopulateChildFallback(args, result);
-  }
+  InterleaveColumns(args, ListVector::GetChildMutable(result));
 
   const idx_t column_count = args.ColumnCount();
   auto result_data = FlatVector::Writer<list_entry_t>(result, args.size());
@@ -327,9 +286,10 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput& input) {
       auto error = absl::StrCat(
         "Cannot unpivot columns of types ", child_type.ToString(), " and ",
         arg_type.ToString(), " - an explicit cast is required");
-      throw BinderException(
-        arguments[i]->GetQueryLocation(),
-        MessageAt(list_arguments, error, error_index, false));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG(MessageAt(list_arguments, error, error_index, 0, false)),
+        CURSOR_POS(*arguments[i]));
     }
   }
   child_type = LogicalType::NormalizeType(child_type);
@@ -343,19 +303,6 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput& input) {
   bound_function.SetReturnType(LogicalType::LIST(child_type));
   return std::make_unique<VariableReturnBindData>(
     bound_function.GetReturnType());
-}
-
-std::unique_ptr<BaseStatistics> ListValueStats(ClientContext& context,
-                                               FunctionStatisticsInput& input) {
-  auto& child_stats = input.child_stats;
-  auto& expr = input.expr;
-  auto list_stats = ListStats::CreateEmpty(expr.GetReturnType());
-  auto& list_child_stats = ListStats::GetChildStats(list_stats);
-  for (idx_t i = 0; i < child_stats.size(); i++) {
-    list_child_stats.Merge(child_stats[i]);
-  }
-  list_stats.SetHasNoNullFast();
-  return list_stats.ToUnique();
 }
 
 }  // namespace
@@ -380,13 +327,15 @@ ScalarFunctionSet ListValueFun::GetFunctions() {
 
   // Overload for 0 arguments, which returns an empty list.
   ScalarFunction empty_fun({}, LogicalType::LIST(LogicalType::SQLNULL),
-                           ListValueFunction, nullptr, ListValueStats);
+                           ListValueFunction, nullptr,
+                           NestedValueStats<ListStats>);
   set.AddFunction(empty_fun);
 
   // Overload for 1 + N arguments, which returns a list of the arguments.
   auto element_type = LogicalType::TEMPLATE("T");
   ScalarFunction value_fun({element_type}, LogicalType::LIST(element_type),
-                           ListValueFunction, ListValueBind, ListValueStats);
+                           ListValueFunction, ListValueBind,
+                           NestedValueStats<ListStats>);
   value_fun.GetSignature().GetParameter(0).SetName("value");
   value_fun.GetSignature().AddArgs("args", element_type);
   value_fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
@@ -397,7 +346,7 @@ ScalarFunctionSet ListValueFun::GetFunctions() {
 
 ScalarFunction UnpivotListFun::GetFunction() {
   ScalarFunction fun("unpivot_list", {}, LogicalTypeId::LIST, ListValueFunction,
-                     UnpivotBind, ListValueStats);
+                     UnpivotBind, NestedValueStats<ListStats>);
   fun.GetSignature().AddArgs("args", LogicalTypeId::ANY);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   return fun;

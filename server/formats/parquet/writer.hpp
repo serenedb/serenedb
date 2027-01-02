@@ -19,6 +19,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -27,7 +28,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -40,8 +40,10 @@
 #include "server/execution/collection/column_data_scan_states.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/copy/file_writer.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/formats/field_ids.hpp"
 #include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/crypto.hpp"
 #include "server/formats/parquet/geometry.hpp"
 #include "server/formats/parquet/shredding.hpp"
 #include "server/formats/parquet/statistics.hpp"
@@ -53,13 +55,7 @@
 namespace duckdb {
 
 class FileSystem;
-class FileOpener;
-class ParquetEncryptionConfig;
-class ParquetStatsAccumulator;
-class Serializer;
-class Deserializer;
 class ColumnWriterStatistics;
-struct CopyFunctionFileStatistics;
 class ClientContext;
 class GeoParquetFileMetadata;
 class ParquetWriter;
@@ -131,9 +127,8 @@ struct ParquetWriteLocalState : public LocalFunctionData {
 
 struct ParquetWriteGlobalState final : public CopyFileGlobalState {
  public:
-  ParquetWriteGlobalState();
+  ParquetWriteGlobalState() = default;
   CopyFileWriter& File() final;
-  void SetWrittenStatistics(CopyFunctionFileStatistics& statistics) final;
 
  public:
   std::unique_ptr<ParquetWriter> writer;
@@ -183,6 +178,14 @@ struct ParquetWriterOptions {
   std::vector<bool> not_null_columns;
 };
 
+struct ColumnStatsUnifier {
+  void UnifyMinMax(std::string_view new_min, std::string_view new_max);
+
+  LogicalType type;
+  CopyFunctionColumnStatistics statistics;
+  bool all_min_max_set = true;
+};
+
 class ParquetWriter {
  public:
   ParquetWriter(
@@ -206,7 +209,7 @@ class ParquetWriter {
   ClientContext& GetContext() { return context; }
   std::string_view KeepString(std::string_view value) {
     absl::MutexLock guard(arena_lock);
-    return ArenaString(*arena, value);
+    return CopyToArena(*arena, value);
   }
   template<typename T>
   void Append(ArenaSpan<T>& list, const T& value) {
@@ -223,9 +226,6 @@ class ParquetWriter {
   duckdb_parquet::CompressionCodec::type GetCodec() { return options.codec; }
   duckdb_parquet::Type::type GetType(idx_t schema_idx) {
     return schema[schema_idx].type;
-  }
-  LogicalType GetSQLType(idx_t schema_idx) const {
-    return options.sql_types[schema_idx];
   }
   idx_t GetTotalWritten() const { return batch->GetTotalWritten(); }
   CopyFileWriter& File() { return *file; }
@@ -257,20 +257,13 @@ class ParquetWriter {
   void AnalyzeSchema(ColumnDataCollection& buffer,
                      std::span<std::unique_ptr<ColumnWriter>> column_writers);
 
-  template<typename T>
-  uint32_t Write(const T& object) {
-    const auto bytes = ThriftSerialize(object);
-    return WriteData(const_data_ptr_cast(bytes.data()),
-                     NumericCast<uint32_t>(bytes.size()));
-  }
-  uint32_t WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size);
+  bool IsEncrypted() const { return crypto.has_value(); }
   template<typename T>
   std::unique_ptr<AsyncWriteBuffer> PrepareWrite(const T& object) {
-    return PrepareWriteBytes(ThriftSerialize(object));
+    return std::make_unique<StringPayload>(ThriftSerialize(object));
   }
-  std::unique_ptr<AsyncWriteBuffer> PrepareWriteData(
-    std::unique_ptr<AsyncWriteBuffer> buffer);
-  uint32_t WriteData(std::unique_ptr<AsyncWriteBuffer> buffer);
+  uint32_t WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
+                       const ParquetModule& written);
 
   GeoParquetFileMetadata& GetGeoParquetData();
 
@@ -281,8 +274,8 @@ class ParquetWriter {
 
   void BufferBloomFilter(idx_t col_idx,
                          std::unique_ptr<ParquetBloomFilter> bloom_filter);
-  void SetWrittenStatistics(CopyFunctionFileStatistics& written_stats);
-  void FlushColumnStats(idx_t col_idx, duckdb_parquet::ColumnChunk& chunk,
+  void FlushColumnStats(idx_t schema_idx,
+                        const duckdb_parquet::ColumnChunk& chunk,
                         optional_ptr<ColumnWriterStatistics> writer_stats);
   void FlushNestedColumnStats(idx_t schema_idx, idx_t null_count,
                               idx_t num_values);
@@ -291,9 +284,6 @@ class ParquetWriter {
 
  private:
   void WriteFooter();
-  std::unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(std::string bytes);
-  std::unique_ptr<AsyncWriteBuffer> PrepareEncrypted(const_data_ptr_t data,
-                                                     idx_t size);
   void GatherWrittenStatistics(CopyFunctionFileStatistics& written_stats);
   void InitializeColumnOrders(idx_t unique_columns);
   void InitializeStatsUnifiers();
@@ -313,6 +303,7 @@ class ParquetWriter {
 
   std::unique_ptr<CopyFileWriter> file;
   std::unique_ptr<CopyFileWriter::Batch> batch;
+  std::optional<CryptoMetaData> crypto;
   duckdb_parquet::FileMetaData file_meta_data;
   std::vector<duckdb_parquet::SchemaElement> schema;
   std::vector<duckdb_parquet::RowGroup> row_groups;
@@ -328,7 +319,7 @@ class ParquetWriter {
   std::unique_ptr<GeoParquetFileMetadata> geoparquet_data;
   std::vector<ParquetBloomFilterEntry> bloom_filters;
 
-  std::unique_ptr<ParquetStatsAccumulator> stats_accumulator;
+  std::vector<ColumnStatsUnifier> stats_unifiers;
 };
 
 }  // namespace duckdb

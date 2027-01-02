@@ -1,7 +1,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -36,7 +36,7 @@ INSERT INTO spf_ids SELECT nextval('spf_seq'), 'after pending' FROM generate_ser
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default
@@ -59,7 +59,7 @@ n	lo	hi
 
 connection after_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d, max(id) AS m FROM spf_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d, max(id) AS m FROM spf_ids;
 ----
 n	d	m
 20100	20100	25100
@@ -80,7 +80,7 @@ INSERT INTO spf_ids SELECT nextval('spf_seq'), 'before shutdown' FROM generate_s
 
 connection after_crash
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 connection after_crash
@@ -95,7 +95,7 @@ SELECT 1;
 
 connection after_shutdown
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM spf_ids;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM spf_ids;
 ----
 n	d
 40100	40100

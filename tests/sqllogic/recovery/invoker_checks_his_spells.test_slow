@@ -1,0 +1,59 @@
+control substitution on
+
+statement ok
+COPY (
+    SELECT spell AS ticket, 'POST' AS method, '/mcp' AS path,
+           json_object('jsonrpc', '2.0', 'id', spell, 'method', 'tools/call',
+                       'params', json_object('name', tool, 'arguments', args::json))::text AS payload
+    FROM (VALUES
+        ('quas', 'check_sql', '{"sql":"SELECT hook FROM pudge_book"}'),
+        ('wex', 'check_sql', '{"sql":"SELECT mana FROM (VALUES (322)) AS spells(gold)"}'),
+        ('exort', 'check_sql', '{"sql":"SELECT 322 AS gold"}'),
+        ('silence', 'check_sql', '{"sql":"  "}'),
+        ('scroll', 'read_doc', '{}'),
+        ('page', 'read_doc', '{"path":"chinchopa/buyback.md"}'),
+        ('wiki', 'list_docs', '{"prefix":"chinchopa/"}')
+    ) t(spell, tool, args)
+    UNION ALL SELECT 'invalid', 'POST', '/mcp', '{"jsonrpc":"2.0","id":true,"method":"ping"}'
+    UNION ALL SELECT 'empty', 'POST', '/mcp', '{"jsonrpc":"2.0","id":null,"method":"ping"}'
+    ORDER BY ticket
+) TO '${__TEST_DIR__}/mcp.requests' (FORMAT json);
+
+include http_replay.inc
+
+query
+SELECT ticket, status, body->'id' AS id, body->'error'->>'code' AS code, body->'error'->>'message' AS error
+FROM replies WHERE ticket IN ('empty','invalid') ORDER BY ticket;
+----
+ticket	status	id	code	error
+empty	200	null	NULL	NULL
+invalid	400	null	-32600	Invalid Request: id must be a string, a number or null
+
+statement ok
+CREATE VIEW spells AS
+SELECT body->>'id' AS spell,
+       coalesce((body->'result'->>'isError')::bool, false) AS rejected,
+       body->'result'->'content'->0->>'text' AS message
+FROM replies WHERE status = 200 AND (body->>'id') = ticket;
+
+query
+SELECT spell, rejected, split_part(message, chr(10), 1) AS diagnosis
+FROM spells ORDER BY spell;
+----
+spell	rejected	diagnosis
+exort	f	Valid. The plan:
+page	t	No documentation at path: chinchopa/buyback.md. Use list_docs or search_docs to find valid paths.
+quas	f	Invalid: relation "pudge_book" does not exist
+scroll	t	read_doc: path is required
+silence	t	check_sql: sql must not be empty
+wex	f	Invalid: Referenced column "mana" not found in FROM clause!
+wiki	f	No documentation under prefix: chinchopa/
+
+query
+SELECT spell, split_part(substr(message, strpos(message, 'LINE 1:')), chr(10), 1) AS source,
+       strpos(split_part(substr(message, strpos(message, 'LINE 1:')), chr(10), 2), '^') AS caret
+FROM spells WHERE spell IN ('quas','wex') ORDER BY spell;
+----
+spell	source	caret
+quas	LINE 1: SELECT hook FROM pudge_book	26
+wex	LINE 1: SELECT mana FROM (VALUES (322)) AS spells(gold)	16

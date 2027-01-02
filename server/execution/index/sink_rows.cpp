@@ -33,6 +33,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
+#include "server/planner/index/expression.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/table_changes.hpp"
 
@@ -48,6 +49,9 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
       ConnectionContext::Get(context).Transaction().Writes().LayoutToWrite(
         *table.store);
     SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
+    if (table.parallel && IsParallelUnsafe(context, *writer.layout->Config())) {
+      catalog::ThrowConcurrentUpdate();
+    }
   }
   writer.trx =
     std::make_unique<irs::SegmentSession>(table.store->Session(*writer.layout));
@@ -176,25 +180,27 @@ SearchSinkTable::SearchSinkTable(std::shared_ptr<search::Store> written,
 void SearchSinkRows::Append(duckdb::ClientContext& context,
                             SearchSinkTable& table, duckdb::DataChunk& rows,
                             duckdb::optional_idx batch) {
-  if (_writer.sink) {
-    _writer.batches.Add(batch, rows.size());
-    WriteChunkToSearchSink(*_writer.sink, rows, table.column_ids);
-    return;
+  if (!_writer.sink) {
+    auto& [buffered, batches, bytes] = _buffered;
+    const auto count = rows.size() + (buffered ? buffered->Count() : 0);
+    const auto size = bytes + rows.GetDataSize();
+    if (count <= STANDARD_VECTOR_SIZE && size <= table.buffer_bytes) {
+      if (!buffered) {
+        buffered = std::make_unique<duckdb::ColumnDataCollection>(
+          duckdb::BufferManager::GetBufferManager(context), table.types);
+      }
+      buffered->Append(rows);
+      batches.Add(batch, rows.size());
+      bytes = size;
+      return;
+    }
+    _writer = OpenWriter(context, table);
+    if (buffered) {
+      WriteRows(table, _writer, std::exchange(_buffered, {}));
+    }
   }
-  auto& [buffered, batches, bytes] = _buffered;
-  if (!buffered) {
-    buffered = std::make_unique<duckdb::ColumnDataCollection>(
-      duckdb::BufferManager::GetBufferManager(context), table.types);
-  }
-  buffered->Append(rows);
-  batches.Add(batch, rows.size());
-  bytes += rows.GetDataSize();
-  if (buffered->Count() <= STANDARD_VECTOR_SIZE &&
-      bytes <= table.buffer_bytes) {
-    return;
-  }
-  _writer = OpenWriter(context, table);
-  WriteRows(table, _writer, std::exchange(_buffered, {}));
+  _writer.batches.Add(batch, rows.size());
+  WriteChunkToSearchSink(*_writer.sink, rows, table.column_ids);
 }
 
 void SearchSinkRows::Seal() { SealWriter(_writer); }

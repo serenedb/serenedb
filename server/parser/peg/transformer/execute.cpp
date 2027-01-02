@@ -13,16 +13,12 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
 #include "server/parser/statement/execute_job.hpp"
 
 namespace duckdb {
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformExecuteJobStatement(
-  PEGTransformer& transformer, const QualifiedName& qualified_name) {
-  return std::make_unique<ExecuteJobStatement>(qualified_name);
-}
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExecuteStatement(
   PEGTransformer& transformer, const Identifier& identifier,
@@ -37,22 +33,22 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExecuteStatement(
   for (idx_t i = 0; i < arguments.size(); i++) {
     auto& arg = arguments[i];
     if (!arguments[i].GetExpression().IsScalar()) {
-      throw InvalidInputException(
-        "Only scalar parameters, named parameters or NULL supported for "
-        "EXECUTE");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Only scalar parameters, named parameters or "
+                              "NULL supported for EXECUTE"));
     }
     if (!arguments[i].GetName().empty() && param_idx != 0) {
-      throw NotImplementedException(
-        "Mixing named parameters and positional parameters is not supported "
-        "yet");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Mixing named parameters and positional "
+                              "parameters is not supported yet"));
     }
     auto param_name = arg.GetName();
     if (arguments[i].GetName().empty()) {
       param_name = Identifier(absl::StrCat(param_idx + 1));
       if (param_idx != i) {
-        throw NotImplementedException(
-          "Mixing named parameters and positional parameters is not supported "
-          "yet");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Mixing named parameters and positional "
+                                "parameters is not supported yet"));
       }
       param_idx++;
     }

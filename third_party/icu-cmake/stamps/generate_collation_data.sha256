@@ -1,4 +1,0 @@
-CLDR_VERSION=release-48
-UNICODE_VERSION=17.0.0
-6180242718b6215e7c6a41505f331ee4520105124ef99195c9738dd55bdd4eca  scripts/icu/generate_collation_data.py
-ce8c4e57ff8db9a66a3145ab83edec66c84b37823f585358c9f0cafd1c801e32  third_party/icu-cmake/iresearch/utils/icu/collation/data.cpp

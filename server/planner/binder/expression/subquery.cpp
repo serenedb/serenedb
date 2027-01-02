@@ -11,13 +11,16 @@
 
 #include "server/parser/expression/subquery.hpp"
 
+#include <ranges>
+
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/bound_parameter_map.hpp"
-#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/subquery.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -31,7 +34,7 @@ static bool TypeIsTuple(const LogicalType& type) {
 static void ExtractSubqueryChildren(
   std::unique_ptr<Expression>& child,
   std::vector<std::unique_ptr<Expression>>& result,
-  const std::vector<LogicalType>& types, ExpressionType comparison_type) {
+  const std::vector<LogicalType>& types) {
   // two scenarios
   // Single Expression (standard):
   // x IN (...)
@@ -62,22 +65,7 @@ static void ExtractSubqueryChildren(
     // against each-other instead
     return;
   }
-  // For ordered comparisons (<, <=, >, >=), we cannot extract children
-  // because row comparison is lexicographic, not element-wise
-  // e.g. (0, 0) < (1, 0) is TRUE (first element comparison wins)
-  // but if we split into separate conditions: 0 < 1 AND 0 < 0, this becomes
-  // FALSE Only comparisons whose row semantics are element-wise can be safely
-  // split. Row-valued <> is not element-wise under SQL three-valued logic: e.g.
-  // (1, 2) <> (1, NULL) yields NULL, not FALSE.
-  if (comparison_type != ExpressionType::COMPARE_EQUAL &&
-      !ComparisonAcceptsNulls(comparison_type)) {
-    // Keep the struct intact for row-valued comparisons with non-element-wise
-    // semantics.
-    return;
-  }
-  for (auto& row_child : function.GetChildrenMutable()) {
-    result.push_back(std::move(row_child));
-  }
+  result.append_range(std::views::as_rvalue(function.GetChildrenMutable()));
 }
 
 static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
@@ -108,8 +96,7 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
 }
 
 static void AddOuterColumns(Binder& binder, const Binder& subquery) {
-  for (idx_t i = 0; i < subquery.correlated_columns.size(); i++) {
-    CorrelatedColumnInfo corr = subquery.correlated_columns[i];
+  for (auto corr : subquery.correlated_columns) {
     if (corr.depth > 1) {
       // depth > 1, the column references the query ABOVE the current one
       // add to the set of correlated columns for THIS query
@@ -122,8 +109,13 @@ static void AddOuterColumns(Binder& binder, const Binder& subquery) {
 BindResult ExpressionBinder::BindExpression(SubqueryExpression& expr,
                                             idx_t depth) {
   if (inside_try) {
-    throw BinderException(
-      "TRY can not be used in combination with a scalar subquery");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("TRY can not be used in combination with a scalar subquery"),
+      CURSOR_POS(expr));
+  }
+  if (expr.GetSubqueryType() == SubqueryType::ARRAY) {
+    return BindSubquery(*expr.ArrayAsScalar(), nullptr, depth);
   }
   if (auto parameter = UnnestedParameter(expr)) {
     return BindOverParameter(expr, *parameter, depth);
@@ -180,8 +172,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       auto child = std::move(bound_child);
       // Check if child is an unexpanded struct before extraction
       has_unexpanded_struct = TypeIsTuple(child->GetReturnType());
-      ExtractSubqueryChildren(child, child_expressions, node.types,
-                              expr.GetComparisonType());
+      ExtractSubqueryChildren(child, child_expressions, node.types);
       if (child_expressions.empty()) {
         child_expressions.push_back(std::move(child));
       }
@@ -205,8 +196,10 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       }
     }
     if (node.types.size() != expected_columns) {
-      throw BinderException(expr, "Subquery returns %zu columns - expected %d",
-                            node.types.size(), expected_columns);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Subquery returns ", node.types.size(),
+                              " columns - expected ", expected_columns),
+                      CURSOR_POS(expr));
     }
   }
   LogicalType return_type = expr.GetSubqueryType() == SubqueryType::SCALAR
@@ -231,14 +224,14 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       LogicalType compare_type;
       if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type,
                                              compare_type)) {
-        throw BinderException(
-          expr,
-          "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an "
-          "explicit cast is required",
-          child_type.ToString(), subquery_type);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+          ERR_MSG("Cannot compare values of type ", child_type.ToString(),
+                  " and ", subquery_type.ToString(),
+                  " in IN/ANY/ALL clause - an explicit cast is required"),
+          CURSOR_POS(expr.GetQueryLocation()));
       }
-      child = BoundCastExpression::AddCastToType(binder, std::move(child),
-                                                 compare_type);
+      CastToResolvedType(binder, child, compare_type);
       result->GetChildrenMutable().push_back(std::move(child));
       for (idx_t child_idx = 0; child_idx < node.types.size(); child_idx++) {
         auto& subquery_child_type = node.types[child_idx];
@@ -257,14 +250,14 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
         LogicalType compare_type;
         if (!LogicalType::TryGetMaxLogicalType(context, child_type,
                                                subquery_type, compare_type)) {
-          throw BinderException(
-            expr,
-            "Cannot compare values of type %s and %s in IN/ANY/ALL clause - an "
-            "explicit cast is required",
-            child_type.ToString(), subquery_type);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+            ERR_MSG("Cannot compare values of type ", child_type.ToString(),
+                    " and ", subquery_type.ToString(),
+                    " in IN/ANY/ALL clause - an explicit cast is required"),
+            CURSOR_POS(expr.GetQueryLocation()));
         }
-        child = BoundCastExpression::AddCastToType(binder, std::move(child),
-                                                   compare_type);
+        CastToResolvedType(binder, child, compare_type);
         result->ChildTypesMutable().push_back(subquery_type);
         result->ChildTargetsMutable().push_back(compare_type);
         result->GetChildrenMutable().push_back(std::move(child));

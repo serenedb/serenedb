@@ -37,7 +37,8 @@ def parse_args(argv):
     ap = argparse.ArgumentParser(prog="scripts/ci/test.py",
                                  description="Runs SereneDB's test suites as one queue of units.")
     ap.add_argument("--build-dir", type=Path,
-                    help="the build to test (not needed for the postgres suite or with --server)")
+                    help="the build to test, or the prefix of an installed package, such as /usr (not needed "
+                         "for the postgres suite or with --server)")
     ap.add_argument("--config", choices=sorted(CONFIGS),
                     help="config name for timings and results (default: from the build)")
     ap.add_argument("--suite", action="append", choices=SUITES,
@@ -47,7 +48,8 @@ def parse_args(argv):
                          "es-regress and bench)")
     ap.add_argument("--server", metavar="HOST:PORT",
                     help="run the sqllogic or postgres units against this running server instead "
-                         "of starting servers")
+                         "of starting servers; with --build-dir the files that change the whole server "
+                         "still get servers of their own")
     ap.add_argument("--server-ssl-port", type=int, default=None,
                     help="the --server's port for encrypted connections")
     ap.add_argument("--override", action="store_true",
@@ -70,7 +72,7 @@ def parse_args(argv):
     ap.add_argument("--biglake", action="store_true",
                     help="run the iceberg tests against Google BigLake (needs BIGLAKE_* env)")
     ap.add_argument("--long-tests", action="store_true",
-                    help="also run the gtests too long for a PR run (SDB_LONG_TESTS)")
+                    help="also run the cases too long for a PR run (SDB_LONG_TESTS)")
     ap.add_argument("--fuzz-seconds", type=float, default=300.0,
                     help="time budget of each sqlsmith and cancellation unit")
     ap.add_argument("--stress-profile", default="smoke", help="tests/drivers/stress profile")
@@ -264,7 +266,7 @@ class ChangedTests:
             for uid in uids:
                 (self.globs if "*" in uid else self.ids)[uid].add(name)
         if compiled and name.startswith("third_party/croaring/tests/") and name.endswith((".c", ".cpp")):
-            self.ids[f"croaring:{parts[-1].rsplit('.', 1)[0]}"].add(name)
+            self.globs[f"gtest:croaring-tests:Croaring_{parts[-1].rsplit('.', 1)[0]}.*"].add(name)
             return
         if not compiled or not name.endswith(CPP_SOURCES):
             return
@@ -418,8 +420,6 @@ def main(argv):
     else:
         build = Build.absent(ROOT)
     config = CONFIGS[args.config or (build.config_name() if build.dir else "perf")]
-    if os.environ.get("SLT_TEST_DIR_SHARED"):
-        os.umask(0)
     index, count = (int(x) for x in args.shard.split("/"))
     out = args.out or ROOT / "out" / "test"
     out = out if out.is_absolute() else ROOT / out

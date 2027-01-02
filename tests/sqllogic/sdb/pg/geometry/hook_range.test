@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE hook_range (hero VARCHAR, spot GEOMETRY);
+
+statement ok
+INSERT INTO hook_range VALUES
+  ('Pudge', 'POINT (0 0)'),
+  ('Chinchopa', 'POINT (3 4)'),
+  ('Roshan', 'POINT (6 8)'),
+  ('Riki', NULL);
+
+query
+SELECT count(*) FILTER (WHERE ST_DWithin(spot, 'POINT (0 0)'::GEOMETRY, 5)) AS in_range,
+       max(hero) FILTER (WHERE NOT ST_DWithin(spot, 'POINT (0 0)'::GEOMETRY, 5)) AS too_far,
+       count(*) FILTER (WHERE ST_DWithin(spot, 'POINT (0 0)'::GEOMETRY, 4)) AS closer,
+       sum(vertex_extract(spot, 'x'))::INT AS total_x, max(vertex_extract(spot, 'x'))::INT AS farthest_x,
+       max(vertex_extract(spot, 'y'))::INT AS farthest_y
+FROM hook_range;
+----
+in_range	too_far	closer	total_x	farthest_x	farthest_y
+2	Roshan	1	9	6	8
+
+query
+SELECT hero, ST_Intersects(spot, 'LINESTRING (0 0, 3 4)'::GEOMETRY) AS hooked,
+       NOT ST_Intersects(spot, 'LINESTRING (0 0, 3 4)'::GEOMETRY) AS dodged
+FROM hook_range ORDER BY hero;
+----
+hero	hooked	dodged
+Chinchopa	t	f
+Pudge	t	f
+Riki	NULL	NULL
+Roshan	f	t
+
+query
+SELECT ST_HasZ(replay) AS height, ST_NumGeometries(replay) AS frames
+FROM (SELECT ST_GeomFromGeoJSON('{"type":"GeometryCollection","geometries":[
+  {"type":"Point","coordinates":[]},{"type":"Point","coordinates":[3,4,322]}
+]}') AS replay) q;
+----
+height	frames
+t	2
+
+statement error
+SELECT hero FROM hook_range
+WHERE ST_DWithin(spot, ST_GeomFromGeoJSON('{"type":"pord weather","coordinates":[0,0]}'), 5);
+----
+db error: ERROR: Invalid GeoJSON: unknown geometry type "pord weather"

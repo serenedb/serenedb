@@ -1,0 +1,59 @@
+statement error
+SELECT unnest(recursive := true);
+----
+db error: ERROR: UNNEST() requires at least one argument
+
+
+statement error
+SELECT unnest([[1]], [[2]], recursive := true);
+----
+db error: ERROR: recursive unnest is not supported with multiple arguments
+
+
+statement error
+SELECT unnest([[1]], [[2]], max_depth := 1 + 1);
+----
+db error: ERROR: recursive unnest is not supported with multiple arguments
+
+
+statement error
+SELECT unnest([1], absent);
+----
+db error: ERROR: Referenced column "absent" was not found because the FROM clause is missing
+
+
+statement error
+PREPARE depth_option AS SELECT unnest([[1]], max_depth := $1);
+----
+db error: ERROR: Parameter not allowed in unnest parameter
+
+
+statement error
+SELECT 1 GROUP BY try(unnest([1, 2]));
+----
+db error: ERROR: UNNEST not supported here
+
+
+statement error
+SELECT try(unnest([1, 2]));
+----
+db error: ERROR: UNNEST not supported here
+
+
+statement error
+SELECT try(generate_series(1, 3));
+----
+db error: ERROR: UNNEST not supported here
+
+
+statement error
+SELECT generate_series(DISTINCT 1, 3);
+----
+db error: ERROR: Function "generate_series" is a Table Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.
+
+
+statement error
+SELECT generate_series(1, endpoint(1));
+----
+db error: ERROR: function "endpoint" does not exist
+HINT: Did you mean "st_endpoint"?

@@ -1,0 +1,103 @@
+query
+SELECT list_bool_and([*COLUMNS(*)]) AS same FROM (
+	SELECT COLUMNS(*)::VARCHAR IS NOT DISTINCT FROM COLUMNS(*)::VARCHAR[]::VARCHAR FROM (
+		SELECT list(COLUMNS(lambda c: NOT regexp_matches(c, 'array|struct|map|union|tuple'))) FROM test_all_types()));
+----
+same
+t
+
+
+query
+SELECT [true, NULL, false]::VARCHAR AS booleans, [1.50, -0.05, NULL]::DECIMAL(10, 2)[]::VARCHAR AS decimals, [170141183460469231731687303715884105727, -1]::HUGEINT[]::VARCHAR AS hugeints, ['00000000-0000-0000-0000-00000000002a'::UUID]::VARCHAR AS uuids;
+----
+booleans	decimals	hugeints	uuids
+[true, NULL, false]	[1.50, -0.05, NULL]	[170141183460469231731687303715884105727, -1]	[00000000-0000-0000-0000-00000000002a]
+
+
+query
+SELECT ['2024-02-29'::DATE, '0044-03-15 (BC)'::DATE, 'infinity'::DATE, NULL]::VARCHAR AS dates, ['2024-02-29 01:02:03.5'::TIMESTAMP, '-infinity'::TIMESTAMP]::VARCHAR AS timestamps, ['01:02:03'::TIME]::VARCHAR AS times, [INTERVAL '1 day', INTERVAL '90 minutes', INTERVAL '0 days']::VARCHAR AS intervals;
+----
+dates	timestamps	times	intervals
+[2024-02-29, '0044-03-15 (BC)', infinity, NULL]	['2024-02-29 01:02:03.5', -infinity]	['01:02:03']	[1 day, '01:30:00', '00:00:00']
+
+
+statement ok
+CREATE TABLE float_lists AS SELECT [0.1::DOUBLE + 0.2::DOUBLE, NULL, 1e300::DOUBLE, 'NaN'::DOUBLE, '-Infinity'::DOUBLE] AS d, [0.1::FLOAT, 1.17549435e-38::FLOAT] AS f;
+
+query
+SELECT d::VARCHAR AS d, f::VARCHAR AS f FROM float_lists;
+----
+d	f
+[0.30000000000000004, NULL, 1e+300, NaN, -Infinity]	[0.1, 1.1754944e-38]
+
+
+statement ok
+SET extra_float_digits = 0;
+
+query
+SELECT d::VARCHAR AS d, f::VARCHAR AS f FROM float_lists;
+----
+d	f
+[0.3, NULL, 1e+300, NaN, -Infinity]	[0.1, 1.17549e-38]
+
+
+statement ok
+RESET extra_float_digits;
+
+statement ok
+CREATE DOMAIN price_in_list AS NUMERIC(10, 2);
+
+statement ok
+CREATE DOMAIN word_in_list AS VARCHAR;
+
+query
+SELECT [1.5::price_in_list, NULL]::VARCHAR AS prices, ['a b'::word_in_list, 'x, y'::word_in_list]::VARCHAR AS words, ['12.34'::money, NULL]::VARCHAR AS money, ['pg_class'::regclass]::VARCHAR AS classes;
+----
+prices	words	money	classes
+[1.50, NULL]	[a b, 'x, y']	[$12.34, NULL]	[pg_class]
+
+
+statement ok
+CREATE TABLE number_lists(id INTEGER, l BIGINT[], a INTEGER[3]);
+
+statement ok
+INSERT INTO number_lists VALUES
+	(1, [1, NULL, -3], [1, NULL, -3]),
+	(2, [], [4, 5, 6]),
+	(3, NULL, NULL),
+	(4, [9223372036854775807, -9223372036854775808], [2147483647, -2147483648, 0]);
+
+query
+SELECT id, l::VARCHAR AS l, list_slice(l, 2, 3)::VARCHAR AS rest, a::VARCHAR AS a FROM number_lists ORDER BY id;
+----
+id	l	rest	a
+1	[1, NULL, -3]	[NULL, -3]	[1, NULL, -3]
+2	[]	[]	[4, 5, 6]
+3	NULL	NULL	NULL
+4	[9223372036854775807, -9223372036854775808]	[-9223372036854775808]	[2147483647, -2147483648, 0]
+
+
+query
+SELECT id, l::VARCHAR AS l, a::VARCHAR AS a FROM number_lists WHERE id <> 1 ORDER BY id DESC;
+----
+id	l	a
+4	[9223372036854775807, -9223372036854775808]	[2147483647, -2147483648, 0]
+3	NULL	NULL
+2	[]	[4, 5, 6]
+
+
+query
+SELECT i, {'l': [1, NULL], 'a': [3, 4]::INTEGER[2], 'i': i}::VARCHAR AS s FROM range(3) r(i) ORDER BY i;
+----
+i	s
+0	{'l': [1, NULL], 'a': [3, 4], 'i': 0}
+1	{'l': [1, NULL], 'a': [3, 4], 'i': 1}
+2	{'l': [1, NULL], 'a': [3, 4], 'i': 2}
+
+
+query
+SELECT length(numbers::VARCHAR) AS length, numbers::VARCHAR = numbers::VARCHAR[]::VARCHAR AS numbers, times::VARCHAR = times::VARCHAR[]::VARCHAR AS times, texts::VARCHAR = texts::VARCHAR[]::VARCHAR AS texts FROM (
+	SELECT list(i ORDER BY i) AS numbers, list('2000-01-01'::TIMESTAMP + INTERVAL (i) SECOND ORDER BY i) AS times, list('it''s ' || i ORDER BY i) AS texts FROM range(100000) r(i));
+----
+length	numbers	times	texts
+688890	t	t	t

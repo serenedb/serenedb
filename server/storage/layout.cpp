@@ -28,6 +28,8 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/type.hpp"
+#include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -36,7 +38,7 @@
 #include "server/catalog/table_columns.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/parser/expression/columnref.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::search {
 namespace {
@@ -89,6 +91,7 @@ KeySpec ReferenceOf(const catalog::CatalogVersion& version,
   KeySpec spec{
     .kind = KeyKind::Reference,
     .validated = constraint.validated,
+    .check_mode = constraint.check_mode,
     .oid = constraint.oid,
     .referenced_table = constraint.referenced_table,
     .referenced_field = constraint.referenced_key,
@@ -176,7 +179,8 @@ ConstraintKey KeyOf(const UniqueForm& form) {
   };
 }
 
-LayoutIndex MakeIndex(const catalog::Object& index,
+LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
+                      const catalog::Object& index,
                       const catalog::TableDefinition* table,
                       const StoreOptions& options, const Layout* before) {
   const auto& definition = index.As<catalog::IndexDefinition>();
@@ -197,6 +201,10 @@ LayoutIndex MakeIndex(const catalog::Object& index,
   config->top_k_scorer = form.top_k_scorer;
   config->row_group_size = options.row_group_size;
   config->expression_texts = std::move(texts);
+  config->uses_types = absl::c_any_of(definition.used, [&](catalog::Oid used) {
+    const auto& object = version.Find(used);
+    return !object || object->header.kind == catalog::Kind::Type;
+  });
   if (form.unique) {
     config->constraint_keys.push_back(KeyOf(*form.unique));
   }
@@ -215,8 +223,10 @@ std::shared_ptr<const IndexConfig> TableConfig(
   std::vector<ConstraintKey> constraint_keys;
   CompressionByColumn compression;
   irs::containers::FlatHashSet<irs::field_id> columns;
+  bool uses_types = false;
   for (const auto* parts : all) {
     for (const auto& index : parts->indexes) {
+      uses_types |= index.config->uses_types;
       for (const auto& [id, field] : index.config->fields) {
         fields.emplace(id, field);
       }
@@ -244,6 +254,7 @@ std::shared_ptr<const IndexConfig> TableConfig(
   auto config =
     std::make_shared<IndexConfig>(std::move(keys), std::move(fields));
   config->pk = PkColumnKind::None;
+  config->uses_types = uses_types;
   if (!options.optimize_top_k.empty()) {
     config->top_k_scorer =
       ParseScorerExpression(nullptr, options.optimize_top_k);
@@ -290,16 +301,7 @@ void AddNeeded(const LayoutParts& parts, std::vector<irs::field_id>& numbers) {
 
 Numbers::Numbers(std::vector<irs::field_id> numbers)
   : _numbers{std::move(numbers)} {
-  absl::c_sort(_numbers);
-  _numbers.erase(std::ranges::unique(_numbers).begin(), _numbers.end());
-}
-
-bool Numbers::Has(irs::field_id number) const noexcept {
-  return absl::c_binary_search(_numbers, number);
-}
-
-bool Numbers::HasAll(const Numbers& other) const noexcept {
-  return absl::c_includes(_numbers, other._numbers);
+  irs::containers::SortUnique(_numbers);
 }
 
 Numbers Numbers::Common(const Numbers& other) const {
@@ -311,9 +313,7 @@ Numbers Numbers::Common(const Numbers& other) const {
 
 const LayoutIndex* FindIndex(const LayoutParts& parts,
                              catalog::Oid index) noexcept {
-  const auto it = absl::c_find_if(
-    parts.indexes, [&](const LayoutIndex& own) { return own.oid == index; });
-  return it == parts.indexes.end() ? nullptr : &*it;
+  return irs::FindBy(parts.indexes, &LayoutIndex::oid, index);
 }
 
 Layout::Layout(StoreOptions options,
@@ -412,17 +412,18 @@ StoreOptions OptionsOf(const catalog::Options& options) {
       value = it->second.GetValue<T>();
     }
   };
-  read(kRowGroupSizeSetting, result.row_group_size);
-  read(kBlockSizeSetting, result.block_size);
-  read(kCompactionIntervalSetting, result.compaction_interval_ms);
-  read(kCompactionMaxSegmentsSetting, result.compaction_max_segments);
-  read(kCompactionMaxSegmentsBytesSetting,
+  read(duckdb::RowGroupSizeSetting::Name, result.row_group_size);
+  read(kBlockSizeOption, result.block_size);
+  read(duckdb::CompactionIntervalSetting::Name, result.compaction_interval_ms);
+  read(duckdb::CompactionMaxSegmentsSetting::Name,
+       result.compaction_max_segments);
+  read(duckdb::CompactionMaxSegmentsBytesSetting::Name,
        result.compaction_max_segments_bytes);
-  read(kCompactionFloorSegmentBytesSetting,
+  read(duckdb::CompactionFloorSegmentBytesSetting::Name,
        result.compaction_floor_segment_bytes);
-  read(kSegmentMemoryMaxSetting, result.segment_memory_max);
-  read(kSegmentDocsMaxSetting, result.segment_docs_max);
-  read(kOptimizeTopKSetting, result.optimize_top_k);
+  read(duckdb::SegmentMemoryMaxSetting::Name, result.segment_memory_max);
+  read(duckdb::SegmentDocsMaxSetting::Name, result.segment_docs_max);
+  read(kOptimizeTopKOption, result.optimize_top_k);
   return result;
 }
 
@@ -472,7 +473,7 @@ std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
     if (constraint.IsKey()) {
       auto& spec = keys.emplace_back(KeySpec{
         .kind = KeyKind::Unique,
-        .deferred = constraint.IsDeferred(),
+        .check_mode = constraint.check_mode,
         .oid = constraint.oid,
         .key = {.field = constraint.oid},
         .constraint = constraint.name,
@@ -493,7 +494,8 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
   LayoutParts parts;
   if (const auto* index = relation.If<catalog::IndexDefinition>()) {
     auto options = OptionsOf(index->options);
-    parts.indexes.push_back(MakeIndex(relation, nullptr, options, before));
+    parts.indexes.push_back(
+      MakeIndex(version, relation, nullptr, options, before));
     return std::make_shared<const Layout>(
       std::move(options), relation.definition, false,
       std::vector<catalog::Oid>{}, std::move(parts));
@@ -513,7 +515,7 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
   parts.primary = PrimaryColumns(table);
   parts.keys = KeysOf(version, table, relation.header.oid);
   version.ForEachIndex(relation.header.oid, [&](const catalog::Object& index) {
-    parts.indexes.push_back(MakeIndex(index, &table, options, before));
+    parts.indexes.push_back(MakeIndex(version, index, &table, options, before));
     if (parts.indexes.back().form->unique) {
       parts.keys.push_back(UniqueKeyOf(index, table));
     }
@@ -562,7 +564,7 @@ LayoutPtr WithAdded(const LayoutPtr& layout,
           return old.form == form;
         })) {
       added.indexes.push_back(
-        MakeIndex(index, &definition, layout->Options(), &*layout));
+        MakeIndex(version, index, &definition, layout->Options(), &*layout));
       if (form->unique) {
         add_key(UniqueKeyOf(index, definition));
       }

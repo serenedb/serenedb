@@ -42,19 +42,14 @@ inline duckdb::SelectionVector& Allocated(duckdb::SelectionVector& sel) {
   return sel;
 }
 
-inline bool ReadsPoints(const ColumnReader& column, duckdb::idx_t hits,
-                        duckdb::idx_t span) noexcept {
-  return (hits == 1 || hits * kPointDensity < span) &&
-         !column.Type().IsNested();
-}
-
 inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
                         const SegmentReader& col_reader,
                         const ColumnReader& column,
                         std::span<const doc_id_t> docs, duckdb::idx_t span,
                         duckdb::Vector& out, duckdb::idx_t at,
                         const ScanColumn& wanted = {}) {
-  if (!ReadsPoints(column, docs.size(), span)) {
+  const auto hits = static_cast<duckdb::idx_t>(docs.size());
+  if ((hits != 1 && hits * kPointDensity >= span) || column.Type().IsNested()) {
     return false;
   }
   if (!point) {

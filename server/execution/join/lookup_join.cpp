@@ -23,11 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
-#include <algorithm>
+#include <ranges>
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
@@ -54,10 +55,6 @@ PhysicalLookupJoin::PhysicalLookupJoin(
   children.push_back(source);
 }
 
-const PhysicalTableScan& PhysicalLookupJoin::Source() const {
-  return downCast<PhysicalTableScan>(children[1].get());
-}
-
 class LookupJoinGlobalSinkState : public GlobalSinkState {
  public:
   std::vector<std::unique_ptr<DataChunk>> input;
@@ -67,7 +64,6 @@ class LookupJoinGlobalSinkState : public GlobalSinkState {
   std::vector<sel_t> order;
   idx_t batch_size = 0;
   idx_t batch_count = 0;
-  idx_t column_parts = 0;
   std::atomic<idx_t> next_batch{0};
   absl::Mutex lock;
   DataChunk fetched;
@@ -117,9 +113,7 @@ SinkCombineResultType PhysicalLookupJoin::Combine(
   auto& local = downCast<LookupJoinLocalSinkState>(input.local_state);
   absl::MutexLock guard(sink.lock);
   sink.count += local.count;
-  sink.input.insert(sink.input.end(),
-                    std::make_move_iterator(local.input.begin()),
-                    std::make_move_iterator(local.input.end()));
+  sink.input.append_range(std::views::as_rvalue(local.input));
   return SinkCombineResultType::FINISHED;
 }
 
@@ -136,11 +130,8 @@ class LookupJoinFetchTask : public ExecutorTask {
   TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override {
     ExecutionContext execution(pipeline.GetClientContext(), *thread_context,
                                &pipeline);
-    if (sink.column_parts == 0) {
-      lookup_join.FetchBatches(execution, sink);
-    } else {
-      lookup_join.FetchColumns(execution, sink);
-    }
+    lookup_join.FetchBatches(execution, sink);
+    executor.Flush(*thread_context);
     event->FinishTask();
     return TaskExecutionResult::TASK_FINISHED;
   }
@@ -162,8 +153,7 @@ class LookupJoinFetchEvent : public BasePipelineEvent {
   void Schedule() override {
     auto& context = pipeline->GetClientContext();
     auto tasks =
-      std::min<idx_t>(std::max<idx_t>(sink.batch_count, sink.column_parts),
-                      TaskScheduler::QueryThreads(context));
+      std::min<idx_t>(sink.batch_count, TaskScheduler::QueryThreads(context));
     if (sink.lookup_state) {
       tasks = std::min<idx_t>(tasks, sink.lookup_state->MaxThreads());
     }
@@ -191,6 +181,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   }
   std::vector<LogicalType> id_types;
   std::vector<OrderModifiers> modifiers;
+  id_types.reserve(row_id_columns.size());
+  modifiers.reserve(row_id_columns.size());
   for (auto column : row_id_columns) {
     id_types.push_back(children[0].get().GetTypes()[column]);
     modifiers.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
@@ -219,71 +211,11 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   sink.batch_count =
     (sink.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
   sink.batch_size = (sink.count + sink.batch_count - 1) / sink.batch_count;
-  if (sink.batch_count == 1 && lookup.projection_pushdown) {
-    static constexpr idx_t kValuesPerPart = 128;
-    const auto& types = Source().GetTypes();
-    sink.column_parts = std::clamp<idx_t>(
-      types.size() * sink.count / kValuesPerPart, 1,
-      std::min<idx_t>(types.size(), TaskScheduler::QueryThreads(context)));
-    sink.fetched.InitializeEmpty(types);
-    sink.found = sink.count;
-  } else {
-    sink.fetched.Initialize(context, Source().GetTypes(), sink.count);
-  }
+  sink.fetched.Initialize(context, Source().GetTypes(), sink.count);
   sink.fetched_row.assign(sink.count, DConstants::INVALID_INDEX);
   event.InsertEvent(
     std::make_shared<LookupJoinFetchEvent>(*this, sink, pipeline));
   return SinkFinalizeType::READY;
-}
-
-void PhysicalLookupJoin::FetchColumns(ExecutionContext& context,
-                                      GlobalSinkState& sink_p) const {
-  auto& sink = downCast<LookupJoinGlobalSinkState>(sink_p);
-  const auto& source = Source();
-  const auto& types = source.GetTypes();
-  std::vector<idx_t> survivors(sink.count);
-  DataChunk ids;
-  ids.InitializeEmpty(sink.ids.GetTypes());
-  ids.Slice(sink.ids, SelectionVector(sink.order.data(), sink.count),
-            sink.count);
-  for (auto p = sink.next_batch++; p < sink.column_parts;
-       p = sink.next_batch++) {
-    const auto first = types.size() * p / sink.column_parts;
-    const auto end = types.size() * (p + 1) / sink.column_parts;
-    std::vector<idx_t> outputs(end - first);
-    for (idx_t c = 0; c < outputs.size(); c++) {
-      outputs[c] = source.projection_ids.empty()
-                     ? first + c
-                     : source.projection_ids[first + c];
-    }
-    TableFunctionInitInput input(source.bind_data.get(),
-                                 std::vector<ColumnIndex>{}, outputs, nullptr,
-                                 nullptr, this);
-    const auto local_state =
-      lookup.init_local(context, input, sink.lookup_state.get());
-    DataChunk fetched;
-    for (idx_t c = first; c < end; c++) {
-      fetched.data.emplace_back(types[c], sink.count);
-    }
-    TableFunctionInput data(source.bind_data.get(), local_state.get(),
-                            sink.lookup_state.get());
-    data.pk_survivors = survivors;
-    lookup.in_out_function(context, data, ids, fetched);
-    D_ASSERT(fetched.size() == sink.count);
-    for (idx_t c = 0; c < fetched.ColumnCount(); c++) {
-      sink.fetched.data[first + c].Reference(fetched.data[c]);
-    }
-    if (p != 0) {
-      continue;
-    }
-    if (context.thread.profiler.IsEnabled()) {
-      context.thread.profiler.GetOperatorMetrics(source).elements_returned +=
-        sink.count;
-    }
-    for (idx_t r = 0; r < sink.count; r++) {
-      sink.fetched_row[sink.order[survivors[r]]] = r;
-    }
-  }
 }
 
 void PhysicalLookupJoin::FetchBatches(ExecutionContext& context,
@@ -298,7 +230,7 @@ void PhysicalLookupJoin::FetchBatches(ExecutionContext& context,
     local_state = lookup.init_local(context, input, sink.lookup_state.get());
   }
   DataChunk ids;
-  ids.InitializeEmpty(sink.ids.GetTypes());
+  ids.InitializeEmpty(sink.ids);
   DataChunk fetched;
   fetched.Initialize(context.client, source.GetTypes());
   auto survivors =

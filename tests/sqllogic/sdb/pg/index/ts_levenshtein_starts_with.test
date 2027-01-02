@@ -1017,7 +1017,7 @@ WHERE kw @@ (ts_starts_with('app') && ts_levenshtein('appel', 1, starts_with := 
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Projections: id
   Index Filter:
-    Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50}
+    Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50; Chosen Prefix: app}
 
 statement ok
 INSERT INTO swf VALUES (6, 'appels')
@@ -1059,7 +1059,7 @@ WHERE kw @@ (ts_starts_with('app')::score('constant(1)') &&
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); Projections: id, sdb_inverted_index_score
   Index Filter:
-    Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50; Boost: 2; Score: constant(value=1)}
+    Levenshtein {Field: kw(string); Target: appel; Starts With: true; Max Terms: 50; Chosen Prefix: app; Boost: 2; Score: constant(value=1)}
 
 # A fuzzy match whose own prefix is at least as long as the exact prefix
 # already implies it, and an exact prefix as long as the whole text leaves the
@@ -1099,7 +1099,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM swf_idx WHERE kw @@ (ts_starts_with('app
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: swf_idx; Lookup: search; Projections: id
   Index Filter:
-    Levenshtein {Field: kw(string); Target: appel; Max Terms: 50}
+    Levenshtein {Field: kw(string); Target: appel; Max Terms: 50; Chosen Prefix: appel}
 
 # Without the expansion cap, an OR with exact matches the fuzzy match already
 # accepts at distance 0 is the fuzzy match alone: one walk, and enumeration

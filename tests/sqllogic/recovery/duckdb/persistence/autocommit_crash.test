@@ -1,0 +1,49 @@
+control substitution on
+
+statement ok
+CREATE TABLE inserts (id INTEGER);
+
+loop batch 0 10
+
+statement count 100
+INSERT INTO inserts SELECT 100 * ${batch} + i FROM range(1, 101) AS r(i);
+
+endloop
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_before_catalog_commit';
+
+statement error
+INSERT INTO inserts VALUES (1001);
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS first_id, max(id) AS last_id
+FROM inserts;
+----
+n	ids	first_id	last_id
+1000	1000	1	1000
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_after_catalog_before_data';
+
+statement error
+INSERT INTO inserts VALUES (1001);
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, min(id) AS first_id, max(id) AS last_id
+FROM inserts;
+----
+n	ids	first_id	last_id
+1001	1001	1	1001

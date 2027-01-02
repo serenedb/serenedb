@@ -16,45 +16,14 @@
 
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/tokenizer.hpp"
 
 namespace duckdb {
-
-std::string_view GetSuggestionType(SuggestionState type) {
-  switch (type) {
-    case SuggestionState::SUGGEST_KEYWORD:
-      return "keyword";
-    case SuggestionState::SUGGEST_CATALOG_NAME:
-      return "catalog";
-    case SuggestionState::SUGGEST_SCHEMA_NAME:
-      return "schema";
-    case SuggestionState::SUGGEST_TABLE_NAME:
-      return "table";
-    case SuggestionState::SUGGEST_TYPE_NAME:
-      return "type";
-    case SuggestionState::SUGGEST_COLUMN_NAME:
-      return "column";
-    case SuggestionState::SUGGEST_FILE_NAME:
-      return "file_name";
-    case SuggestionState::SUGGEST_DIRECTORY:
-      return "directory";
-    case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
-      return "scalar_function";
-    case SuggestionState::SUGGEST_TABLE_FUNCTION_NAME:
-      return "table_function";
-    case SuggestionState::SUGGEST_PRAGMA_NAME:
-      return "pragma_function";
-    case SuggestionState::SUGGEST_SETTING_NAME:
-      return "setting";
-    case SuggestionState::SUGGEST_RESERVED_VARIABLE:
-    case SuggestionState::SUGGEST_VARIABLE:
-    default:
-      return "";
-  }
-}
 
 bool PreferCaseMatching(SuggestionState suggestion_state) {
   switch (suggestion_state) {
@@ -72,7 +41,7 @@ bool PreferCaseMatching(SuggestionState suggestion_state) {
 static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
   std::vector<AutoCompleteCandidate> available_suggestions,
   const std::string& prefix, AutoCompleteParameters& parameters) {
-  std::vector<std::pair<std::string, idx_t>> scores;
+  std::vector<std::pair<std::string, double>> scores;
   scores.reserve(available_suggestions.size());
 
   case_insensitive_map_t<idx_t> matches;
@@ -115,7 +84,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
     }
     score += match_score;
     suggestion.score = match_score;
-    scores.emplace_back(std::move(str), score);
+    scores.emplace_back(std::move(str), -static_cast<double>(score));
   }
   idx_t fuzzy_suggestion_count = parameters.max_suggestion_count;
   if (parameters.suggestion_contains_files) {
@@ -125,11 +94,13 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
     parameters.max_exact_suggestion_count, fuzzy_suggestion_count);
 
   std::vector<AutoCompleteSuggestion> results;
-  auto top_strings = StringUtil::TopNStrings(scores, suggestion_count, 999);
+  auto top_strings =
+    StringUtil::TopNStrings(std::move(scores), suggestion_count, -999);
   for (auto& result : top_strings) {
     auto entry = matches.find(result);
     if (entry == matches.end()) {
-      throw InternalException("Auto-complete match not found");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Auto-complete match not found"));
     }
     if (results.size() > fuzzy_suggestion_count) {
       // after we exceed the "fuzzy_suggestion_count" we only accept exact
@@ -154,10 +125,9 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
     if (suggestion.extra_char != '\0') {
       result += suggestion.extra_char;
     }
-    results.emplace_back(
-      std::move(result), suggestion.suggestion_pos,
-      std::string{GetSuggestionType(suggestion.suggestion_type)},
-      suggestion.score.GetIndex(), suggestion.extra_char);
+    results.emplace_back(std::move(result), suggestion.suggestion_pos,
+                         std::string{InfoOf(suggestion.suggestion_type).name},
+                         suggestion.score.GetIndex(), suggestion.extra_char);
   }
   return results;
 }
@@ -225,6 +195,7 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(
     switch (suggestion.type) {
       case SuggestionState::SUGGEST_VARIABLE:
       case SuggestionState::SUGGEST_BARE_LABEL:
+      case SuggestionState::SUGGEST_BARE_ALIAS:
         // variables have no suggestions available
         break;
       case SuggestionState::SUGGEST_KEYWORD:
@@ -265,7 +236,8 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(
         new_suggestions = provider.SuggestSettingName();
         break;
       default:
-        throw InternalException("Unrecognized suggestion state");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unrecognized suggestion state"));
     }
     for (auto& new_suggestion : new_suggestions) {
       if (new_suggestion.extra_char == '\0') {

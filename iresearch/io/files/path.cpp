@@ -20,7 +20,9 @@
 #include <algorithm>
 #include <ranges>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/util.hpp"
 
@@ -29,41 +31,18 @@ namespace duckdb {
 // cleanly handle both separator types
 static inline bool IsPathSeparator(char c) { return c == '/' || c == '\\'; }
 
-// Appends "normal" segments, ignores ".", and consumes trailing segment via
-// "..", popping "<segment>/.."
-static void MaybeAppendSegment(std::vector<std::string>& segments,
-                               std::string_view::const_iterator begin,
-                               std::string_view::const_iterator end) {
-  if (end == begin || (end == begin + 1 && *begin == '.')) {
-    return;
-  }
-  const std::string segment(begin, end);
-  if (segment == ".." && !segments.empty() && segments.back() != "..") {
-    segments.pop_back();
-  } else {
-    segments.push_back(segment);
-  }
-}
-
-static void SegmentAndNormalizePath(std::string_view::const_iterator begin,
-                                    std::string_view::const_iterator end,
-                                    std::vector<std::string>& segments) {
-  auto prev_pos = begin;
-  for (auto pos = prev_pos; pos != end; pos++) {
-    if (IsPathSeparator(*pos)) {
-      MaybeAppendSegment(segments, prev_pos, pos);
-      prev_pos = pos + 1;
-    }
-  }
-  MaybeAppendSegment(segments, prev_pos, end);
-}
-
 // ---------------------------------------------------------------------------
 // Public methods (order matches path.hpp)
 // ---------------------------------------------------------------------------
 
-Path Path::FromString(std::string_view raw) {
-  Path parsed;
+template<typename Segment>
+void Path::Parse(std::string_view raw, Path& parsed,
+                 std::vector<Segment>& segments) {
+  parsed.scheme.clear();
+  parsed.authority.clear();
+  parsed.anchor.clear();
+  parsed.is_absolute = false;
+  segments.clear();
 #if defined(_WIN32)
   const auto first_slash_pos = raw.find_first_of(R"(/\)");
 #else
@@ -95,12 +74,26 @@ Path Path::FromString(std::string_view raw) {
   } else {
     path_offset = ParseFilePathTail(raw, 0, parsed);
   }
-  parsed.NormalizeSegments(raw, path_offset);
-  if (!raw.empty() && IsPathSeparator(raw.back())) {
-    parsed.has_trailing_separator = true;
-  }
+  parsed.NormalizeBase();
+  parsed.has_trailing_separator = !raw.empty() && IsPathSeparator(raw.back());
   D_ASSERT(parsed.HasScheme() || !parsed.HasAuthority());
   D_ASSERT(parsed.anchor.size() <= 4);
+
+  D_ASSERT(path_offset <= raw.size());
+  auto begin = path_offset;
+  for (auto pos = begin; pos < raw.size(); pos++) {
+    if (IsPathSeparator(raw[pos])) {
+      AppendSegment(segments, raw.substr(begin, pos - begin),
+                    parsed.is_absolute);
+      begin = pos + 1;
+    }
+  }
+  AppendSegment(segments, raw.substr(begin), parsed.is_absolute);
+}
+
+Path Path::FromString(std::string_view raw) {
+  Path parsed;
+  Parse(raw, parsed, parsed.segments);
   return parsed;
 }
 
@@ -162,24 +155,61 @@ bool Path::IsRemote(std::string_view path) {
 #endif
 }
 
-std::string_view Path::WithoutQuery(std::string_view path) {
-  return IsRemote(path) ? path.substr(0, path.find('?')) : path;
-}
-
-std::string Path::ToString() const {
-  const std::string_view separator_text(&separator, 1);
-  auto result = absl::StrCat(
-    scheme, authority, anchor, absl::StrJoin(segments, separator_text),
-    has_trailing_separator && !segments.empty() ? separator_text
-                                                : std::string_view());
-  if (result.empty()) {
-    result = '.';
+static size_t TextSize(const Path& path, const auto& segments) {
+  auto size = path.GetScheme().size() + path.GetAuthority().size() +
+              path.GetAnchor().size();
+  for (const auto& segment : segments) {
+    size += segment.size() + 1;
   }
-  return result;
+  if (!segments.empty() && !path.HasTrailingSeparator()) {
+    --size;
+  }
+  return std::max<size_t>(1, size);
 }
 
-std::string Path::GetBase() const {
-  return absl::StrCat(scheme, authority, anchor);
+static void WriteText(const Path& path, const auto& segments, char* out) {
+  auto* end = absl::c_copy(path.GetScheme(), out);
+  end = absl::c_copy(path.GetAuthority(), end);
+  end = absl::c_copy(path.GetAnchor(), end);
+  for (size_t i = 0; i < segments.size(); ++i) {
+    if (i != 0) {
+      *end++ = path.GetSeparator();
+    }
+    end = absl::c_copy(segments[i], end);
+  }
+  if (!segments.empty() && path.HasTrailingSeparator()) {
+    *end = path.GetSeparator();
+  } else if (end == out) {
+    *end = '.';
+  }
+}
+
+static std::string TextOf(const Path& path, const auto& segments) {
+  std::string text;
+  text.resize_and_overwrite(TextSize(path, segments),
+                            [&](char* out, size_t size) {
+                              WriteText(path, segments, out);
+                              return size;
+                            });
+  return text;
+}
+
+std::string Path::ToString() const { return TextOf(*this, segments); }
+
+void Path::JoinedView::Reset(std::string_view raw) {
+  Parse(raw, _path, _segments);
+}
+
+void Path::JoinedView::Append(std::string_view raw) {
+  Parse(raw, _next, _next_segments);
+  Join(_path, _segments, _next, _next_segments);
+}
+
+size_t Path::JoinedView::Size() const { return TextSize(_path, _segments); }
+
+void Path::JoinedView::Write(std::span<char> out) const {
+  D_ASSERT(out.size() == Size());
+  WriteText(_path, _segments, out.data());
 }
 
 std::string Path::GetPath() const {
@@ -188,8 +218,6 @@ std::string Path::GetPath() const {
   }
   return absl::StrJoin(segments, std::string_view(&separator, 1));
 }
-
-bool Path::HasDrive() const { return GetDriveChar() != 0; }
 
 char Path::GetDriveChar() const {
   const auto size = anchor.size();
@@ -207,55 +235,49 @@ char Path::GetDriveChar() const {
   }
 }
 
-Path Path::Join(const Path& rhs) const {
-  Path lhs = *this;
+template<typename Segment>
+void Path::Join(Path& lhs, std::vector<Segment>& segments, const Path& rhs,
+                const std::vector<Segment>& rhs_segments) {
+  if (!rhs.IsAbsolute() && !rhs.HasDrive()) {
+    irs::containers::ReserveMore(segments, rhs_segments.size());
+    for (const auto& segment : rhs_segments) {
+      AppendSegment(segments, segment, lhs.is_absolute);
+    }
+    lhs.has_trailing_separator = rhs.has_trailing_separator;
+    return;
+  }
 #if defined(_WIN32)
   const bool win_local = (lhs.separator == '\\') || lhs.HasDrive();
   const auto auth_is_eq =
     win_local ? absl::EqualsIgnoreCase(lhs.authority, rhs.authority)
               : (lhs.authority == rhs.authority);
-  const auto ci_equals = [](const std::string& a, const std::string& b) {
+  const auto ci_equals = [](std::string_view a, std::string_view b) {
     return absl::EqualsIgnoreCase(a, b);
   };
   const auto seg_prefix =
-    win_local ? std::ranges::starts_with(rhs.segments, lhs.segments, ci_equals)
-              : std::ranges::starts_with(rhs.segments, lhs.segments);
+    win_local ? std::ranges::starts_with(rhs_segments, segments, ci_equals)
+              : std::ranges::starts_with(rhs_segments, segments);
 #else
   const auto auth_is_eq = (lhs.authority == rhs.authority);
-  const auto seg_prefix = std::ranges::starts_with(rhs.segments, lhs.segments);
+  const auto seg_prefix = std::ranges::starts_with(rhs_segments, segments);
 #endif
-  if (!rhs.IsAbsolute() && !rhs.HasDrive()) {
-    lhs.segments.insert(lhs.segments.end(), rhs.segments.begin(),
-                        rhs.segments.end());
-    std::vector<std::string> result;
-    result.reserve(lhs.segments.size());
-    for (auto& seg : lhs.segments) {
-      if (seg == ".." && !result.empty() && result.back() != "..") {
-        result.pop_back();
-      } else {
-        result.push_back(std::move(seg));
-      }
-    }
-    while (lhs.IsAbsolute() && !result.empty() && result.front() == "..") {
-      result.erase(result.begin());
-    }
-    lhs.segments = std::move(result);
-  } else if (auth_is_eq && seg_prefix && lhs.scheme == rhs.scheme &&
-             lhs.anchor == rhs.anchor) {
-    if (lhs.segments.size() < rhs.segments.size()) {
-      lhs.segments = rhs.segments;
-    }
-  } else {
-    throw InvalidInputException(
-      "Path: cannot join incompatible paths: \"%s\" onto \"%s\"",
-      rhs.ToString(), lhs.ToString());
+  if (!auth_is_eq || !seg_prefix || lhs.scheme != rhs.scheme ||
+      lhs.anchor != rhs.anchor) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Path: cannot join incompatible paths: \"",
+                            TextOf(rhs, rhs_segments), "\" onto \"",
+                            TextOf(lhs, segments), "\""));
+  }
+  if (segments.size() < rhs_segments.size()) {
+    segments = rhs_segments;
   }
   lhs.has_trailing_separator = rhs.has_trailing_separator;
-  return lhs;
 }
 
-Path Path::Join(const std::string& rhs) const {
-  return Join(Path::FromString(rhs));
+Path Path::Join(const Path& rhs) const {
+  Path joined = *this;
+  Join(joined, joined.segments, rhs, rhs.segments);
+  return joined;
 }
 
 // NOTE: instead of chopping off segments, apply '..'; this guards against traps
@@ -273,11 +295,11 @@ Path Path::Parent(int n) const {
 // Private methods (order matches path.hpp)
 // ---------------------------------------------------------------------------
 
-void Path::NormalizeSegments(std::string_view raw, size_t path_offset) {
+void Path::NormalizeBase() {
   // normalize URI schemes to lowercase; UNC prefixes (\\, \\?, \\?\UNC\) are
   // not URI schemes
   if (!scheme.empty() && !IsPathSeparator(scheme[0])) {
-    scheme = absl::AsciiStrToLower(scheme);
+    absl::AsciiStrToLower(&scheme);
   }
 
   if (HasAnchor()) {
@@ -293,19 +315,6 @@ void Path::NormalizeSegments(std::string_view raw, size_t path_offset) {
         leading, std::string_view(&drive, 1), ":",
         IsPathSeparator(anchor.back()) ? separator_text : std::string_view());
     }
-  }
-
-  std::vector<std::string> raw_segs;
-  D_ASSERT(path_offset <= raw.size());
-  SegmentAndNormalizePath(
-    raw.begin() + static_cast<std::string_view::difference_type>(path_offset),
-    raw.end(), raw_segs);
-  segments.clear();
-  for (auto& seg : raw_segs) {
-    if (IsAbsolute() && segments.empty() && seg == "..") {
-      continue;  // drop leading ".." on absolute paths (can't go above root)
-    }
-    segments.push_back(std::move(seg));
   }
 }
 
@@ -387,9 +396,10 @@ size_t Path::ParseFileSchemes(std::string_view input, Path& parsed) {
     // ParseURIScheme, not from the sizes
     path_begin = ParseURIScheme(input, parsed);
     if (!absl::EqualsIgnoreCase(parsed.authority, "localhost")) {
-      throw InvalidInputException(
-        "Path: file:// scheme only supports localhost authority, got: %s",
-        parsed.authority);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Path: file:// scheme only supports localhost authority, got: ",
+                parsed.authority));
     }
   } else /* file:/ */ {
     parsed.scheme = "file:";
@@ -413,8 +423,8 @@ size_t Path::ParseFileSchemes(std::string_view input, Path& parsed) {
 size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
   D_ASSERT(input.size() >= 4 && input[0] == '\\' && input[1] == '\\');
 
-  static const char extended_prefix[] = R"(\\?\)";
-  static const char extended_unc_prefix[] = R"(\\?\UNC\)";
+  static constexpr char extended_prefix[] = R"(\\?\)";
+  static constexpr char extended_unc_prefix[] = R"(\\?\UNC\)";
   const bool extended = absl::StartsWith(input, extended_prefix);
   const bool extended_unc =
     extended && absl::StartsWith(input, extended_unc_prefix);
@@ -433,8 +443,8 @@ size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
   const auto share_len =
     (pos == std::string::npos ? input.size() : pos) - share_begin;
   if (share_begin - server_begin <= 1 || share_len == 0) {
-    throw InvalidInputException("Path: UNC path missing server\\share: %s",
-                                input);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Path: UNC path missing server\\share: ", input));
   }
 
   parsed.scheme = extended_unc ? extended_unc_prefix : R"(\\)";
@@ -446,11 +456,5 @@ size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
                                                                : pos + 1;
 }
 #endif
-
-std::string Path::AddSuffixToPath(const std::string& path,
-                                  const std::string& suffix) {
-  const auto file = WithoutQuery(path);
-  return absl::StrCat(file, suffix, std::string_view(path).substr(file.size()));
-}
 
 }  // namespace duckdb

@@ -1,0 +1,28 @@
+query
+WITH steals(team, lane, spell, success) AS (
+    VALUES ('Dire', 'top', 'Ravage', NULL),
+           ('Dire', NULL, NULL, true),
+           ('Dire', NULL, 'Hex', false),
+           ('Radiant', 'bot', 'Hex', false),
+           ('Radiant', 'mid', 'Blink', true),
+           ('Radiant', 'mid', 'Blink', false),
+           ('Radiant', 'mid', 'Blink', true),
+           ('Radiant', NULL, 'Blink', true),
+           ('Radiant', NULL, 'Toss', true)
+)
+SELECT team, lane, grouping(team, lane) AS subtotal,
+       count(DISTINCT spell) FILTER (WHERE success) AS stolen,
+       count(DISTINCT spell) FILTER (WHERE NOT success) AS blocked,
+       array_agg(DISTINCT spell ORDER BY spell NULLS LAST) FILTER (WHERE success) AS spells
+FROM steals GROUP BY ROLLUP(team, lane)
+ORDER BY subtotal, team, lane NULLS LAST;
+----
+team	lane	subtotal	stolen	blocked	spells
+Dire	top	0	0	0	NULL
+Dire	NULL	0	0	1	{NULL}
+Radiant	bot	0	0	1	NULL
+Radiant	mid	0	1	1	{Blink}
+Radiant	NULL	0	2	0	{Blink,Toss}
+Dire	NULL	1	0	1	{NULL}
+Radiant	NULL	1	2	2	{Blink,Toss}
+NULL	NULL	3	2	2	{Blink,Toss,NULL}

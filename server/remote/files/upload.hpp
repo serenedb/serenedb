@@ -30,7 +30,7 @@
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "server/remote/files/file_system.hpp"
 #include "server/remote/files/store.hpp"
 
 namespace duckdb {
@@ -77,8 +77,13 @@ class Upload {
   };
 
   Upload(std::shared_ptr<Store> store, std::string key,
-         duckdb::BufferManager& buffers, UploadConfig config);
-  ~Upload();
+         duckdb::BufferManager& buffers, UploadConfig config,
+         std::shared_ptr<QueryState> query)
+    : _store{std::move(store)},
+      _key{std::move(key)},
+      _buffers{buffers},
+      _config{config},
+      _query{std::move(query)} {}
 
   Claim Write(duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
               absl::crc32c_t held_crc,
@@ -86,8 +91,6 @@ class Upload {
   std::string Commit();
   std::string Finalize();
   bool Abort();
-
-  static std::string EncodeChecksum(absl::crc32c_t crc);
 
  private:
   enum class Lifecycle : uint8_t {
@@ -132,21 +135,20 @@ class Upload {
   };
 
   struct Failure {
-    std::shared_ptr<const duckdb::ErrorData> primary;
-    std::shared_ptr<const duckdb::ErrorData> abort;
+    std::exception_ptr primary;
+    std::string abort;
   };
 
   class PartTask;
 
-  void BeginWrite();
-  std::unique_ptr<Buffered> BeginFinalize(bool& done);
+  bool Begin(Lifecycle next);
   void Release();
-  void Latch(duckdb::ErrorData error, bool ambiguous)
-    ABSL_LOCKS_EXCLUDED(_mutex);
-  void LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
-                   bool ambiguous) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  [[noreturn]] void Fail(duckdb::ErrorData error, bool ambiguous);
+  void Latch(std::exception_ptr error) ABSL_LOCKS_EXCLUDED(_mutex);
+  void LatchLocked(std::exception_ptr error)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  [[noreturn]] void Fail(std::exception_ptr error);
   std::string ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::exception_ptr SendAbort(const std::string& upload) noexcept;
   void RunCleanup(const std::string& upload) noexcept;
   [[noreturn]] static void Throw(const Failure& failure);
   void ThrowIfFailed();
@@ -156,9 +158,7 @@ class Upload {
   std::unique_ptr<Buffered> Allocate(uint64_t capacity);
   uint64_t Append(Buffered& buffered, duckdb::const_data_ptr_t data,
                   uint64_t size) const;
-  void Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
-               uint64_t size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void Reserve(std::vector<Part>& parts, std::unique_ptr<Buffered> buffered)
+  void Reserve(std::vector<Part>& parts, Part part)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::string EnsureStarted();
   void Send(Part& part);
@@ -174,12 +174,12 @@ class Upload {
   const std::string _key;
   duckdb::BufferManager& _buffers;
   const UploadConfig _config;
+  const std::shared_ptr<QueryState> _query;
 
   absl::Mutex _mutex;
   Lifecycle _lifecycle ABSL_GUARDED_BY(_mutex) = Lifecycle::Active;
   Start _start ABSL_GUARDED_BY(_mutex) = Start::NotStarted;
   Cleanup _cleanup ABSL_GUARDED_BY(_mutex) = Cleanup::None;
-  bool _ambiguous ABSL_GUARDED_BY(_mutex) = false;
   bool _abort_suppressed ABSL_GUARDED_BY(_mutex) = false;
   uint32_t _operations ABSL_GUARDED_BY(_mutex) = 0;
   uint32_t _in_flight ABSL_GUARDED_BY(_mutex) = 0;

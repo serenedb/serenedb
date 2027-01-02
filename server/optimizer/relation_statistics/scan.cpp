@@ -11,11 +11,11 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -40,58 +40,6 @@ static idx_t CapMinMaxDistinctCount(uint64_t distinct_count,
            : capped_distinct_count;
 }
 
-static idx_t GetMinMaxSpanDistinctCount(uint64_t span,
-                                        idx_t base_table_cardinality) {
-  uint64_t distinct_count;
-  if (!TryAddOperator::Operation<uint64_t, uint64_t, uint64_t>(
-        span, 1, distinct_count)) {
-    return 0;
-  }
-  return CapMinMaxDistinctCount(distinct_count, base_table_cardinality);
-}
-
-template<typename T>
-static idx_t GetSignedMinMaxDistinctCount(const BaseStatistics& base_stats,
-                                          idx_t base_table_cardinality) {
-  auto min_value = NumericStats::GetMinUnsafe<T>(base_stats);
-  auto max_value = NumericStats::GetMaxUnsafe<T>(base_stats);
-  if (max_value < min_value) {
-    return 0;
-  }
-  hugeint_t span;
-  if (!TrySubtractOperator::Operation(
-        hugeint_t(static_cast<int64_t>(max_value)),
-        hugeint_t(static_cast<int64_t>(min_value)), span)) {
-    return 0;
-  }
-  uint64_t unsigned_span;
-  if (!Hugeint::TryCast(span, unsigned_span)) {
-    return 0;
-  }
-  return GetMinMaxSpanDistinctCount(unsigned_span, base_table_cardinality);
-}
-
-template<typename T>
-static idx_t GetUnsignedMinMaxDistinctCount(const BaseStatistics& base_stats,
-                                            idx_t base_table_cardinality) {
-  auto min_value = NumericStats::GetMinUnsafe<T>(base_stats);
-  auto max_value = NumericStats::GetMaxUnsafe<T>(base_stats);
-  T span;
-  if (!TrySubtractOperator::Operation(max_value, min_value, span)) {
-    return 0;
-  }
-  return GetMinMaxSpanDistinctCount(static_cast<uint64_t>(span),
-                                    base_table_cardinality);
-}
-
-static idx_t GetBooleanMinMaxDistinctCount(const BaseStatistics& base_stats,
-                                           idx_t base_table_cardinality) {
-  auto min_value = NumericStats::GetMinUnsafe<bool>(base_stats);
-  auto max_value = NumericStats::GetMaxUnsafe<bool>(base_stats);
-  return CapMinMaxDistinctCount(min_value == max_value ? idx_t(1) : idx_t(2),
-                                base_table_cardinality);
-}
-
 static idx_t GetMinMaxDistinctCount(const BaseStatistics& base_stats,
                                     idx_t base_table_cardinality) {
   if (base_table_cardinality == 0 ||
@@ -100,36 +48,16 @@ static idx_t GetMinMaxDistinctCount(const BaseStatistics& base_stats,
     return 0;
   }
 
-  switch (base_stats.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-      return GetBooleanMinMaxDistinctCount(base_stats, base_table_cardinality);
-    case PhysicalType::INT8:
-      return GetSignedMinMaxDistinctCount<int8_t>(base_stats,
-                                                  base_table_cardinality);
-    case PhysicalType::INT16:
-      return GetSignedMinMaxDistinctCount<int16_t>(base_stats,
-                                                   base_table_cardinality);
-    case PhysicalType::INT32:
-      return GetSignedMinMaxDistinctCount<int32_t>(base_stats,
-                                                   base_table_cardinality);
-    case PhysicalType::INT64:
-      return GetSignedMinMaxDistinctCount<int64_t>(base_stats,
-                                                   base_table_cardinality);
-    case PhysicalType::UINT8:
-      return GetUnsignedMinMaxDistinctCount<uint8_t>(base_stats,
-                                                     base_table_cardinality);
-    case PhysicalType::UINT16:
-      return GetUnsignedMinMaxDistinctCount<uint16_t>(base_stats,
-                                                      base_table_cardinality);
-    case PhysicalType::UINT32:
-      return GetUnsignedMinMaxDistinctCount<uint32_t>(base_stats,
-                                                      base_table_cardinality);
-    case PhysicalType::UINT64:
-      return GetUnsignedMinMaxDistinctCount<uint64_t>(base_stats,
-                                                      base_table_cardinality);
-    default:
-      return 0;
-  }
+  return irs::ResolveOr<IntegerTypes::With<bool>>(
+    base_stats.GetType().InternalType(),
+    [&]<typename T> {
+      const auto span =
+        Uhugeint::Distance(NumericStats::GetMaxUnsafe<T>(base_stats),
+                           NumericStats::GetMinUnsafe<T>(base_stats))
+          .lower;
+      return CapMinMaxDistinctCount(span + 1, base_table_cardinality);
+    },
+    [] { return idx_t{0}; });
 }
 
 static DistinctCount GetDistinctCountFromStats(BaseStatistics& base_stats,
@@ -238,50 +166,22 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(
 
 RelationStats RelationStatisticsHelper::ExtractDummyScanStats(
   LogicalDummyScan& dummy_scan, ClientContext& context) {
-  RelationStats result;
-  result.cardinality = dummy_scan.EstimateCardinality(context);
-  result.table_name = "dummy scan";
-  result.stats_initialized = true;
-  for (auto& binding : dummy_scan.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("dummy_scan_column"));
-  }
-  result.Verify(dummy_scan.GetColumnBindings());
-  return result;
+  return SourceStats("dummy scan", dummy_scan.EstimateCardinality(context),
+                     dummy_scan, "dummy_scan_column");
 }
 
 RelationStats RelationStatisticsHelper::ExtractExpressionGetStats(
   LogicalExpressionGet& expression_get, ClientContext& context) {
-  RelationStats result;
-  result.cardinality = expression_get.EstimateCardinality(context);
-  result.table_name = "expression_get";
-  result.stats_initialized = true;
-  for (auto& binding : expression_get.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("expression_get_column"));
-  }
-  result.Verify(expression_get.GetColumnBindings());
-  return result;
+  return SourceStats("expression_get",
+                     expression_get.EstimateCardinality(context),
+                     expression_get, "expression_get_column");
 }
 
 RelationStats RelationStatisticsHelper::ExtractColumnDataGetStats(
   LogicalColumnDataGet& column_data_get, ClientContext&) {
-  RelationStats result;
-  result.cardinality = column_data_get.collection->Count();
-  result.table_name = Identifier(column_data_get.GetName());
-  result.stats_initialized = true;
-  for (auto& binding : column_data_get.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("column_data"));
-  }
-  result.Verify(column_data_get.GetColumnBindings());
-  return result;
+  return SourceStats(Identifier(column_data_get.GetName()),
+                     column_data_get.collection->Count(), column_data_get,
+                     "column_data");
 }
 
 static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,

@@ -67,10 +67,43 @@ SELECT finalize(list(i ORDER BY i ASC NULLS FIRST) EXPORT_STATE) FROM (VALUES (1
 ----
 {NULL,1,2}
 
-# empty group exports a NULL state
+# a state without rows gives what the aggregate gives without rows
 query
 SELECT finalize(list(i ORDER BY i) EXPORT_STATE) FROM (SELECT 1 AS i WHERE false) t;
 ----
+NULL
+
+query
+SELECT finalize(count(i ORDER BY i) EXPORT_STATE), finalize(sum(i ORDER BY i) EXPORT_STATE), finalize(string_agg(i::VARCHAR, ',' ORDER BY i) EXPORT_STATE) FROM (SELECT 1 AS i WHERE false) t;
+----
+0	NULL	NULL
+
+query
+SELECT g, finalize(count(v ORDER BY v DESC) FILTER (WHERE v > 10) EXPORT_STATE), finalize(list(v ORDER BY v) FILTER (WHERE v > 10) EXPORT_STATE) FROM (VALUES (1, 2), (1, 3), (2, 30), (2, 20)) t(g, v) GROUP BY g ORDER BY g;
+----
+1	0	NULL
+2	2	{20,30}
+
+statement ok
+CREATE TABLE ordered_counts AS SELECT g, count(v ORDER BY v) FILTER (WHERE v > 10) EXPORT_STATE AS s FROM (VALUES (1, 2), (1, 3), (2, 30), (2, 20), (3, NULL)) t(g, v) GROUP BY g;
+
+query
+SELECT g, finalize(s) FROM ordered_counts ORDER BY g;
+----
+1	0
+2	2
+3	0
+
+query
+SELECT finalize(combine_aggr(s)), finalize(combine_aggr(s) FILTER (WHERE g <> 2)) FROM ordered_counts;
+----
+2	0
+
+# no state at all is NULL
+query
+SELECT finalize(s) FROM (VALUES (1), (9)) t(g) LEFT JOIN ordered_counts USING (g) ORDER BY g;
+----
+0
 NULL
 
 # ordering by the (small-range) group column: the statistics optimizer narrows grp's type after the exported state

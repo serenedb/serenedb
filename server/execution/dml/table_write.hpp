@@ -29,6 +29,7 @@
 
 #include "iresearch/index/docs_mask/doc_removal.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/definition.hpp"
@@ -57,6 +58,8 @@ struct WrittenRows {
   void Take(WrittenRows& rows);
 
   duckdb::idx_t count = 0;
+  std::span<const duckdb::idx_t> columns;
+  duckdb::DataChunk of_columns;
   std::optional<duckdb::ColumnDataCollection> returned;
   RowBatches batches;
 };
@@ -65,7 +68,12 @@ class RemovedRows final {
  public:
   void Start(duckdb::ClientContext& context, search::Store& store,
              duckdb::RowIdHandling row_ids);
-  bool Register(duckdb::DataChunk& chunk, duckdb::idx_t row_id);
+  bool Register(duckdb::DataChunk& chunk, duckdb::idx_t row_id) {
+    if (_of_statement) {
+      return _of_statement->Register(chunk, row_id) != 0;
+    }
+    return !_once || _once->Register(chunk, row_id) != 0;
+  }
   void Add(const duckdb::Vector& row_ids,
            irs::DocRemovalBuilder& positions) const;
   void Take(irs::DocRemovalBuilder& positions);
@@ -74,6 +82,7 @@ class RemovedRows final {
 
  private:
   std::optional<RowPositionDeduplicator> _once;
+  duckdb::optional_ptr<RowPositionDeduplicator> _of_statement;
   std::vector<irs::DocRemovalBuilder> _positions;
 };
 
@@ -95,7 +104,7 @@ class TableWrite : public duckdb::PhysicalOperator {
              : duckdb::PipelineExternalInputSupport::UNSUPPORTED;
   }
   duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
-    return {_order == InsertOrder::Batches, DEFAULT_ROW_GROUP_SIZE};
+    return {_order == InsertOrder::Batches, duckdb::DEFAULT_ROW_GROUP_SIZE};
   }
   bool IsSource() const final { return true; }
   std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
@@ -108,13 +117,19 @@ class TableWrite : public duckdb::PhysicalOperator {
   TableWrite(duckdb::PhysicalPlan& plan, catalog::Oid table,
              std::vector<duckdb::LogicalType> types,
              duckdb::idx_t estimated_cardinality, bool return_chunk,
-             InsertOrder order = InsertOrder::Any);
+             InsertOrder order = InsertOrder::Any)
+    : duckdb::PhysicalOperator{plan, duckdb::PhysicalOperatorType::TABLE_WRITE,
+                               std::move(types), estimated_cardinality},
+      _table{table},
+      _return_chunk{return_chunk},
+      _order{order} {}
 
   void Start(duckdb::ClientContext& context, WrittenRows& rows) const;
 
   catalog::Oid _table;
   bool _return_chunk;
   InsertOrder _order;
+  std::vector<duckdb::idx_t> _returned_columns;
 };
 
 void ReportProgress(duckdb::ClientContext& context,

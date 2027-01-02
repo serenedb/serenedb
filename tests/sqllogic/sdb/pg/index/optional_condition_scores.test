@@ -1,0 +1,136 @@
+# SQL writes optional conditions as a required group that every row matches. The
+# list the group stands in asks these conditions itself, and the group still adds
+# its own sum to the score: no digit changes.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY optional_words AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE optional_docs (id INTEGER, body VARCHAR);
+
+
+statement ok
+INSERT INTO optional_docs
+SELECT i, repeat('lead ', 1 + i % 3)
+  || CASE WHEN i % 2 = 0 THEN repeat('red ', 1 + i % 5) ELSE '' END
+  || CASE WHEN i % 3 = 0 THEN repeat('red car ', 1 + i % 4) ELSE '' END
+  || CASE WHEN i % 5 = 0 THEN repeat('old car ', 1 + i % 7) ELSE '' END
+  || repeat('z ', i % 23)
+FROM range(0, 3000) t(i);
+
+
+statement ok
+CREATE INDEX optional_idx ON optional_docs USING inverted (id, body optional_words);
+
+
+# two words
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'lead' AND (body @@ ts_any(['red', 'car']) OR (id >= 0)::score(NULL))),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'red'),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'car')
+SELECT count(*), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = lead.s + (coalesce(x.s, 0::REAL) + coalesce(y.s, 0::REAL))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	same
+3000	2000	1400	3000
+
+
+# two phrases
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'lead' AND (body @@ ts_any([ts_phrase('red car'), ts_phrase('old car')]) OR (id >= 0)::score(NULL))),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('red car')),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('old car'))
+SELECT count(*), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = lead.s + (coalesce(x.s, 0::REAL) + coalesce(y.s, 0::REAL))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	same
+3000	1000	600	3000
+
+
+# a word and a phrase
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'lead' AND (body @@ ts_any(['red', ts_phrase('old car')]) OR (id >= 0)::score(NULL))),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'red'),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('old car'))
+SELECT count(*), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = lead.s + (coalesce(x.s, 0::REAL) + coalesce(y.s, 0::REAL))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	same
+3000	2000	600	3000
+
+
+# the group adds a constant to every row
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'lead' AND (body @@ ts_any(['red', 'car']) OR (id >= 0)::score('constant(2)'))),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'red'),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'car')
+SELECT count(*), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = lead.s + ((2::REAL + coalesce(x.s, 0::REAL)) + coalesce(y.s, 0::REAL))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	same
+3000	2000	1400	3000
+
+
+# the same with phrases
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'lead' AND (body @@ ts_any([ts_phrase('red car'), ts_phrase('old car')]) OR (id >= 0)::score('constant(2)'))),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('red car')),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('old car'))
+SELECT count(*), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = lead.s + ((2::REAL + coalesce(x.s, 0::REAL)) + coalesce(y.s, 0::REAL))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	same
+3000	1000	600	3000
+
+
+# the list stands in an OR
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'old' OR (body @@ 'lead' AND (body @@ ts_any(['red', 'car']) OR (id >= 0)::score(NULL)))),
+  old AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'old'),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'red'),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'car')
+SELECT count(*), count(old.s), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = coalesce(old.s, 0::REAL) + (lead.s + (coalesce(x.s, 0::REAL) + coalesce(y.s, 0::REAL)))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN old USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	count	same
+3000	600	2000	1400	3000
+
+
+query
+WITH
+  whole AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE
+    body @@ 'old' OR (body @@ 'lead' AND (body @@ ts_any([ts_phrase('red car'), ts_phrase('old car')]) OR (id >= 0)::score(NULL)))),
+  old AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'old'),
+  lead AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ 'lead'),
+  x AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('red car')),
+  y AS (SELECT id, BM25(optional_idx.tableoid) AS s FROM optional_idx WHERE body @@ ts_phrase('old car'))
+SELECT count(*), count(old.s), count(x.s), count(y.s), count(*) FILTER (WHERE whole.s = coalesce(old.s, 0::REAL) + (lead.s + (coalesce(x.s, 0::REAL) + coalesce(y.s, 0::REAL)))) AS same
+FROM whole JOIN lead USING (id) LEFT JOIN old USING (id) LEFT JOIN x USING (id) LEFT JOIN y USING (id);
+----
+count	count	count	count	same
+3000	600	1000	600	3000

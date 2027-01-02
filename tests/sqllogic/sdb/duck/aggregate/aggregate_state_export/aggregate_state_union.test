@@ -48,6 +48,163 @@ db error: ERROR: cannot cast the state of arg_max(integer, varchar COLLATE nocas
 
 
 
+# nor do ordered states made by hand whose buffers hold different columns
+statement error
+SELECT count(*) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 1::UINTEGER, 'v2': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 2, 'v1': 2}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY integer NULLS LAST) to the state of list(integer ORDER BY uinteger NULLS LAST)
+
+
+statement error
+SELECT count(*) FROM (
+	SELECT to_aggregate_state([{'v0': 2, 'v1': 2}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 1::UINTEGER, 'v2': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY uinteger NULLS LAST) to the state of list(integer ORDER BY integer NULLS LAST)
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 5}, {'v0': 3, 'v1': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 2, 'x': 3}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+{3,2,1}
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 5}, {'v0': 3, 'v1': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'V0': 2, 'V1': 3}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+{3,2,1}
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 10, 'V0': 1}, {'v0': 30, 'V0': 3}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'V0': 20, 'v0': 2}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+{10,20,30}
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT list(x ORDER BY y) EXPORT_STATE AS s FROM (VALUES (10, 1), (30, 3)) t(x, y)
+	UNION ALL
+	SELECT to_aggregate_state([{'y': 20, 'x': 2}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+{10,20,30}
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 2}], 'count', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'a': 1, 'v1': 2}, {'a': NULL, 'v1': 3}], 'count', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+	UNION ALL
+	SELECT count(x ORDER BY y) EXPORT_STATE FROM (VALUES (1, 2), (NULL, 3), (3, NULL)) t(x, y)
+) t;
+----
+4
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 2}], 'count', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 'one', 'v1': 2}], 'count', ['VARCHAR'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+2
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 'one', 'v1': 2}], 'count', ['VARCHAR'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 2}], 'count', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+2
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT count(x ORDER BY y) EXPORT_STATE AS s FROM (VALUES (1, 2)) t(x, y)
+	UNION ALL
+	SELECT count(x) EXPORT_STATE FROM (VALUES (3, 4)) t(x, y)
+) t;
+----
+db error: ERROR: cannot cast the state of count(any) to the state of count(integer ORDER BY integer NULLS LAST)
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT count(x) EXPORT_STATE AS s FROM (VALUES (1, 2)) t(x, y)
+	UNION ALL
+	SELECT count(x ORDER BY y) EXPORT_STATE FROM (VALUES (3, 4)) t(x, y)
+) t;
+----
+db error: ERROR: cannot cast the state of count(integer ORDER BY integer NULLS LAST) to the state of count(any)
+
+
+query
+SELECT count(ORDER BY y) AS counted, finalize(count(ORDER BY y) EXPORT_STATE) AS exported, finalize(count(ORDER BY random()) EXPORT_STATE) AS in_any_order
+FROM (VALUES (1), (2)) t(y);
+----
+2	2	2
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT count(ORDER BY y) EXPORT_STATE AS s FROM (VALUES (1), (2)) t(y)
+	UNION ALL
+	SELECT count(*) EXPORT_STATE FROM (VALUES (3)) t(y)
+) t;
+----
+3
+
+
+statement error
+SELECT * FROM (SELECT count(1) EXPORT_STATE AS s UNION ALL SELECT sum(1) EXPORT_STATE) AS q;
+----
+db error: ERROR: cannot cast the state of sum(integer) to the state of count(any)
+
+
+statement error
+SELECT * FROM (SELECT sum(1) EXPORT_STATE AS s UNION ALL SELECT count(1) EXPORT_STATE) AS q;
+----
+db error: ERROR: cannot cast the state of count(any) to the state of sum(integer)
+
+
+query
+SELECT finalize(combine_aggr(a)), finalize(combine_aggr(b)), finalize(combine_aggr(c)) FROM (
+	SELECT bit_and(3::UHUGEINT) EXPORT_STATE AS a, bit_or(1::UHUGEINT) EXPORT_STATE AS b, bit_xor(3::UHUGEINT) EXPORT_STATE AS c
+	UNION ALL
+	SELECT bit_and(1::HUGEINT) EXPORT_STATE, bit_or(2::HUGEINT) EXPORT_STATE, bit_xor(1::HUGEINT) EXPORT_STATE) AS q;
+----
+1	3	2
+
+
+statement error
+SELECT to_aggregate_state(1, 'bit_and', ['DOUBLE']);
+----
+<REGEX>:.*Could not re-bind exported aggregate bit_and: No function matches the given name and argument types 'bit_and\(DOUBLE\)'.*
+
+
 statement ok
 CREATE TEMP TABLE varchar_key_states AS SELECT arg_max(1, 'Z') EXPORT_STATE AS s;
 

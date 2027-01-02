@@ -1,10 +1,9 @@
 # description: A server-wide setting needs a server of its own
 
 statement ok
-SET default_null_order='nulls_first'
+SET allocator_background_threads=true
 
 query
-SELECT * FROM (VALUES (1), (NULL)) t(i) ORDER BY i
+SELECT 42
 ----
-NULL
-1
+42

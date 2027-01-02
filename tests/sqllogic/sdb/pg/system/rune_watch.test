@@ -1,0 +1,82 @@
+statement ok
+CREATE ROLE rw_chinchopa;
+
+statement ok
+CREATE SCHEMA rune_pit;
+
+statement ok
+CREATE TABLE pickups(hero TEXT PRIMARY KEY, taken INT);
+
+statement ok
+CREATE TABLE spawns(bounty INT NOT NULL DEFAULT 50, spawned INT UNIQUE);
+
+statement ok
+CREATE VIEW rune_watch AS
+SELECT p.hero, s.bounty, 'rune_pit'::regnamespace AS pit, 'rw_chinchopa'::regrole AS observer
+FROM pickups p ASOF JOIN spawns s ON p.taken >= s.spawned;
+
+query
+SELECT column_name, "key", "default" FROM (
+    DESCRIBE SELECT p.hero, s.bounty, s.spawned
+    FROM pickups p ASOF JOIN spawns s ON p.taken >= s.spawned
+) ORDER BY column_name;
+----
+column_name	key	default
+bounty	NULL	50
+hero	PRI	NULL
+spawned	UNI	NULL
+
+query
+SELECT column_name, "key", "default" FROM (
+    DESCRIBE SELECT p.hero, s.bounty, p.taken + s.spawned AS total
+    FROM pickups p LEFT JOIN spawns s ON p.taken + s.spawned = 322
+) ORDER BY column_name;
+----
+column_name	key	default
+bounty	NULL	50
+hero	PRI	NULL
+total	NULL	NULL
+
+query
+SELECT column_name, "default" FROM (
+    DESCRIBE SELECT hero, first(bounty) FILTER (WHERE bounty > 0) AS claimed
+    FROM pickups, spawns GROUP BY hero
+) ORDER BY column_name;
+----
+column_name	default
+claimed	NULL
+hero	NULL
+
+statement count 1
+INSERT INTO pickups VALUES ('Pudge', 322);
+
+statement count 2
+INSERT INTO spawns VALUES (50, 180), (100, 360);
+
+statement ok
+ALTER SCHEMA rune_pit RENAME TO roshan_pit;
+
+statement ok
+ALTER ROLE rw_chinchopa RENAME TO rw_coach;
+
+query
+SELECT * FROM rune_watch;
+----
+hero	bounty	pit	observer
+Pudge	50	roshan_pit	rw_coach
+
+query
+SELECT count(*) FILTER (WHERE d.refobjid IN ('rw_coach'::regrole::oid, 'roshan_pit'::regnamespace::oid)) AS named_constants,
+       count(*) FILTER (WHERE d.refobjid IN ('pickups'::regclass, 'spawns'::regclass)) AS source_columns
+FROM pg_rewrite r
+JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
+WHERE r.ev_class = 'rune_watch'::regclass AND d.deptype = 'n';
+----
+named_constants	source_columns
+1	4
+
+statement ok
+DROP VIEW rune_watch;
+
+statement ok
+DROP ROLE rw_coach;

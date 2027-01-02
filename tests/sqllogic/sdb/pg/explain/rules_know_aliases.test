@@ -1,10 +1,10 @@
 # A function called by another of its names gets the same rewrites.
 statement ok
-CREATE TABLE rka_t (id INT, body TEXT, d DATE);
+CREATE TABLE rka_t (id INT, body TEXT, d DATE, ts TIMESTAMP, tz TIMESTAMPTZ);
 
 
 statement ok
-INSERT INTO rka_t SELECT i, 'Order ' || i || ' shipped', DATE '2024-01-01' + i FROM generate_series(1, 1000) r(i);
+INSERT INTO rka_t SELECT i, 'Order ' || i || ' shipped', DATE '2024-01-01' + i, TIMESTAMP '2023-12-01 00:00:00' + i * INTERVAL '6 hours', TIMESTAMPTZ '2023-12-01 00:00:00+00' + i * INTERVAL '6 hours' FROM generate_series(1, 1000) r(i);
 
 
 query
@@ -95,6 +95,78 @@ SELECT count(*) FILTER (WHERE regexp_like(body, 'shipped')) AS shipped, count(*)
 ----
 shipped	sevens	years
 1000	111	t
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datetrunc('day', d) = TIMESTAMP '2024-02-01 00:00:00';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: rka_t; Projections: id; Column Filter: (d = '2024-02-01'::DATE)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datetrunc('day', ts) = TIMESTAMP '2024-02-01 00:00:00';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((ts >= '2024-02-01 00:00:00'::TIMESTAMP) AND (ts < '2024-02-02 00:00:00'::TIMESTAMP))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datetrunc('day', tz) = TIMESTAMPTZ '2024-02-01 00:00:00+01';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((tz >= '2024-01-31 23:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (tz < '2024-02-01 23:00:00+00'::TIMESTAMP WITH TIME ZONE))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE date_trunc('day', tz) = TIMESTAMPTZ '2024-02-01 00:00:00+01';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: ((tz >= '2024-01-31 23:00:00+00'::TIMESTAMP WITH TIME ZONE) AND (tz < '2024-02-01 23:00:00+00'::TIMESTAMP WITH TIME ZONE))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datepart('year', ts) = 2023;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: (ts < '2024-01-01 00:00:00'::TIMESTAMP)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM rka_t WHERE datepart('year', tz) = 2023;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: rka_t; Projections: id; Column Filter: (tz < '2023-12-31 23:00:00+00'::TIMESTAMP WITH TIME ZONE)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT date_part('year', tz) AS a, datepart('year', tz) AS b FROM rka_t;
+----
+QUERY PLAN
+PROJECTION (est=1000) Projections: a, b
+  PROJECTION (est=1000) Projections: a
+    IRESEARCH_SCAN (est=1000) Table: rka_t; Projections: tz
+
+
+query
+SELECT count(*) FILTER (WHERE datetrunc('day', tz) = TIMESTAMPTZ '2024-02-01 00:00:00+01') AS day, count(*) FILTER (WHERE datepart('year', tz) = 2023) AS year FROM rka_t;
+----
+day	year
+4	123
+
+
+# Every overload of an alias knows its primary name. Only gcd and lcm of a NUMERIC and position in a BYTEA are functions of their own.
+query
+SELECT function_name FROM sdb_functions() WHERE internal AND function_name ~ '^[a-z_]+$' GROUP BY function_name HAVING count(alias_of) BETWEEN 1 AND count(*) - 1 ORDER BY function_name;
+----
+function_name
+gcd
+lcm
+position
 
 
 statement ok

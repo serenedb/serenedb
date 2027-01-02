@@ -21,7 +21,7 @@
 namespace duckdb {
 
 struct ListSegment {
-  constexpr const static uint16_t INITIAL_CAPACITY = 4;
+  constexpr static const uint16_t INITIAL_CAPACITY = 4;
 
   uint16_t count;
   uint16_t capacity;
@@ -68,21 +68,21 @@ struct ListSegmentScanState {
 
 // forward declarations
 struct ListSegmentFunctions;
-typedef ListSegment* (*create_segment_t)(const ListSegmentFunctions& functions,
-                                         ArenaAllocator& allocator,
-                                         uint16_t capacity);
-typedef void (*write_data_to_segment_t)(
-  const ListSegmentFunctions& functions, ArenaAllocator& allocator,
-  ListSegment* segment, RecursiveUnifiedVectorFormat& input_data, idx_t offset,
-  idx_t count);
+using create_segment_t = ListSegment* (*)(const ListSegmentFunctions& functions,
+                                          ArenaAllocator& allocator,
+                                          uint16_t capacity);
+using write_data_to_segment_t =
+  void (*)(const ListSegmentFunctions& functions, ArenaAllocator& allocator,
+           ListSegment* segment, RecursiveUnifiedVectorFormat& input_data,
+           idx_t offset, idx_t count);
 //! Scans up to "count" rows from the state's current position into the result
 //! vector at result_offset, advancing the state - returns the number of rows
 //! scanned (less than "count" only if the scan is exhausted)
-typedef idx_t (*scan_data_t)(const ListSegmentFunctions& functions,
-                             ListSegmentScanState& state, idx_t count,
-                             Vector& result, idx_t result_offset);
-typedef idx_t (*nested_bytes_t)(const ListSegmentFunctions& functions,
-                                const ListSegment* segment);
+using scan_data_t = idx_t (*)(const ListSegmentFunctions& functions,
+                              ListSegmentScanState& state, idx_t count,
+                              Vector& result, idx_t result_offset);
+using nested_bytes_t = idx_t (*)(const ListSegmentFunctions& functions,
+                                 const ListSegment* segment);
 
 struct ListSegmentFunctions {
   create_segment_t create_segment;
@@ -114,13 +114,15 @@ struct ListSegmentFunctions {
   //! Scans up to STANDARD_VECTOR_SIZE rows into the (freshly initialized)
   //! result vector, returning the number of rows scanned - 0 when the scan is
   //! exhausted
-  idx_t Scan(ListSegmentScanState& state, Vector& result) const;
+  idx_t Scan(ListSegmentScanState& state, Vector& result) const {
+    return scan_data(*this, state, STANDARD_VECTOR_SIZE, result, 0);
+  }
 
   //! Build a LIST result vector from a set of linked lists - one per row,
   //! written at rows [offset, offset + count). Rows with an empty linked list
-  //! (total_capacity == 0) are set to NULL.
+  //! (total_capacity == 0) are set to NULL, or to an empty list.
   void BuildLists(std::span<const LinkedList> linked_lists, Vector& result,
-                  idx_t offset) const;
+                  idx_t offset, bool empty_is_null = true) const;
 };
 
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,

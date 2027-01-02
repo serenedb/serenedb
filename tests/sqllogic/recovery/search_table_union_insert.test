@@ -5,14 +5,11 @@ COPY (SELECT i AS x, 'v' || i AS y FROM range(0, 60000) t(i))
   TO '${__TEST_DIR__}/union_src.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2000);
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE u (x INTEGER, y TEXT)
   WITH (compaction_interval = 0);
-
-statement ok
-SET profiling_renderer_settings = {'deterministic': true};
 
 query
 EXPLAIN (FORMAT compact) INSERT INTO u
@@ -223,7 +220,7 @@ CREATE TABLE u (x INTEGER, y TEXT)
   WITH (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO u

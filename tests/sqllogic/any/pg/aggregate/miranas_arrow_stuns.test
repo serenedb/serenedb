@@ -1,0 +1,42 @@
+statement ok
+CREATE TABLE sacred_arrows (target text, fired_at time, stun interval);
+
+statement count 10
+INSERT INTO sacred_arrows VALUES
+    ('Axe', '00:02', '5 seconds'), ('Axe', '00:03', '1 second'),
+    ('Axe', '00:04', '1 second'), ('Axe', '00:05', '5 seconds'),
+    ('Axe', '00:06', '3 seconds'), ('Axe', '00:07', NULL),
+    ('Lina', '00:01', '4 seconds'), ('Lina', '00:08', '2 seconds'),
+    ('Pudge', '00:02:00.000001', '3 seconds'), ('Riki', NULL, NULL);
+
+query
+SELECT target, min(stun) AS shortest, max(stun) AS longest,
+       mode() WITHIN GROUP (ORDER BY stun) AS low_mode,
+       mode() WITHIN GROUP (ORDER BY stun DESC) AS high_mode,
+       percentile_disc(0.5::numeric(12, 4)) WITHIN GROUP (ORDER BY stun DESC) AS upper_median
+FROM sacred_arrows
+GROUP BY target ORDER BY target;
+----
+target	shortest	longest	low_mode	high_mode	upper_median
+Axe	00:00:01	00:00:05	00:00:01	00:00:05	00:00:03
+Lina	00:00:02	00:00:04	00:00:02	00:00:04	00:00:04
+Pudge	00:00:03	00:00:03	00:00:03	00:00:03	00:00:03
+Riki	NULL	NULL	NULL	NULL	NULL
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'filter_pushdown';
+
+query
+SELECT target, min(fired_at) AS first_arrow, max(fired_at) AS last_arrow
+FROM sacred_arrows
+GROUP BY target
+HAVING min(fired_at) <= TIME '00:02' AND min(fired_at) < TIME '00:02:00.000001'
+ORDER BY first_arrow, target;
+----
+target	first_arrow	last_arrow
+Lina	00:01:00	00:08:00
+Axe	00:02:00	00:07:00
+
+statement ok
+DROP TABLE sacred_arrows;

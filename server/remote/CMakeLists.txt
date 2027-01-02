@@ -76,6 +76,7 @@ target_sources(
         iceberg/metadata/partition_constants.cpp
         iceberg/metadata/partition_spec.cpp
         iceberg/metadata/puffin_metadata.cpp
+        iceberg/metadata/record_columns.cpp
         iceberg/metadata/snapshot.cpp
         iceberg/metadata/snapshot_metrics.cpp
         iceberg/metadata/sort_order.cpp
@@ -95,7 +96,6 @@ target_sources(
         iceberg/planning/metadata_io/avro_multi_file_list.cpp
         iceberg/planning/metadata_io/avro_multi_file_reader.cpp
         iceberg/planning/metadata_io/avro_scan.cpp
-        iceberg/planning/metadata_io/base_manifest_reader.cpp
         iceberg/planning/metadata_io/bound_manifest_entry.cpp
         iceberg/planning/metadata_io/bound_manifest_list_entry.cpp
         iceberg/planning/metadata_io/deletes_file_reader.cpp
@@ -116,7 +116,6 @@ target_sources(
         iceberg/statistics/data_file_stats.cpp
         iceberg/statistics/metrics_mode.cpp
         iceberg/statistics/predicate_stats.cpp
-        iceberg/statistics/statistics.cpp
         iceberg/statistics/variant_statistics.cpp
         iceberg/utils.cpp
         postgres/connection.cpp

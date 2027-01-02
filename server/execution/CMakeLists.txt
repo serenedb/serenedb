@@ -38,6 +38,7 @@ target_sources(
         index_scan/profile.cpp
         index_scan/pushdown.cpp
         index_scan/score_explanation.cpp
+        index_scan/small_batches.cpp
         index_scan/source/external_lookup.cpp
         index_scan/source/factory.cpp
         index_scan/source/native.cpp
@@ -78,12 +79,11 @@ sdb_unity_sources(
     execution_aggregate
     aggregate/base_hashtable.cpp
     aggregate/clustered.cpp
-    aggregate/distinct_aggregate_data.cpp
     aggregate/group_limits.cpp
     aggregate/group_pruning.cpp
     aggregate/group_top_n_table.cpp
     aggregate/grouped_aggregate_data.cpp
-    aggregate/grouping_set_table.cpp
+    aggregate/group_table.cpp
     aggregate/hash_aggregate.cpp
     aggregate/hashtable.cpp
     aggregate/object.cpp
@@ -104,9 +104,7 @@ sdb_unity_sources(
     collection/column_data_collection.cpp
     collection/column_data_collection_segment.cpp
     collection/column_data_consumer.cpp
-    collection/partitioned_column_data.cpp
     collection/partitioned_tuple_data.cpp
-    collection/radix_partitioning.cpp
     collection/row_matcher.cpp
     collection/row_operations.cpp
     collection/tuple_data_allocator.cpp
@@ -200,6 +198,7 @@ sdb_unity_sources(
     join/perfect_hash_join_table.cpp
     join/piecewise_merge_join.cpp
     join/positional_join.cpp
+    join/probe_spill.cpp
     join/range_join.cpp
     join/recursive_cte_key_join.cpp
 )
@@ -260,6 +259,7 @@ sdb_unity_sources(
     plan/secure_view.cpp
     plan/set.cpp
     plan/set_operation.cpp
+    plan/spatial_join.cpp
     plan/top_n.cpp
     plan/unnest.cpp
     plan/window.cpp
@@ -289,7 +289,6 @@ sdb_unity_sources(
     execution_scan
     scan/column_data_scan.cpp
     scan/dummy_scan.cpp
-    scan/empty_result.cpp
     scan/expression_scan.cpp
     scan/positional_scan.cpp
     scan/row_group_reorderer.cpp

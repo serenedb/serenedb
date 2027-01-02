@@ -1,0 +1,50 @@
+statement ok
+SET VARIABLE wards = map(['Pudge', 'Chinchopa'], [
+    ST_SetCRS('POINT(7 9)'::GEOMETRY, 'OGC:CRS84'),
+    ST_SetCRS('POINT(3 5)'::GEOMETRY, 'OGC:CRS84')
+]);
+
+statement ok
+SET VARIABLE excuses = map(['Pudge', 'Chinchopa'], [
+    [get_type('pord weather'::VARCHAR), get_type(9001::INTEGER)],
+    []::TYPE[]
+]);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT hero, ST_X(ward) AS x, ST_Y(ward) AS y, typeof(ward) AS crs,
+       length(reasons) AS complaints, reasons[1] AS first_excuse
+FROM (
+    SELECT hero, map_extract_value(getvariable('wards'), hero) AS ward,
+           map_extract_value(getvariable('excuses'), hero) AS reasons
+    FROM (VALUES ('Pudge'), ('Chinchopa'), ('Riki')) AS team(hero)
+) AS vision
+ORDER BY hero;
+----
+hero	x	y	crs	complaints	first_excuse
+Chinchopa	3	5	GEOMETRY('OGC:CRS84')	0	NULL
+Pudge	7	9	GEOMETRY('OGC:CRS84')	2	VARCHAR
+Riki	NULL	NULL	GEOMETRY('OGC:CRS84')	NULL	NULL
+
+query
+SELECT hero, ST_X(ward) AS x, ST_Y(ward) AS y, typeof(ward) AS crs,
+       ST_AsText(guess) AS blind_ward
+FROM (
+    SELECT hero, spot::GEOMETRY('OGC:CRS84') AS ward,
+           TRY_CAST(ping AS GEOMETRY('OGC:CRS84')) AS guess
+    FROM (VALUES ('Pudge', 'POINT(7 9)', 'river'),
+                 ('Chinchopa', 'POINT(3 5)', 'POINT(2 4)')) AS pings(hero, spot, ping)
+) AS vision
+ORDER BY hero;
+----
+hero	x	y	crs	blind_ward
+Chinchopa	3	5	GEOMETRY('OGC:CRS84')	POINT (2 4)
+Pudge	7	9	GEOMETRY('OGC:CRS84')	NULL
+
+statement ok
+RESET GLOBAL sdb_faults;

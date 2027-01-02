@@ -1,0 +1,56 @@
+statement ok
+CREATE FUNCTION pg_temp.time_lock() RETURNS int4range LANGUAGE sql AS 'SELECT int4range(15, 20)';
+
+statement ok
+CREATE DOMAIN pg_temp.void_field AS circle NOT NULL;
+
+statement ok
+CREATE DOMAIN pg_temp.frozen_ticks AS int4range NOT NULL;
+
+statement ok
+ALTER DOMAIN pg_temp.frozen_ticks SET DEFAULT pg_temp.time_lock();
+
+statement ok
+CREATE TYPE pg_temp.hero_position AS (hero text, spot point, tick int);
+
+statement ok
+CREATE TEMP TABLE chronosphere (zone pg_temp.void_field, active pg_temp.frozen_ticks, visitors pg_temp.hero_position[]);
+
+query
+SELECT d.typname, b.typname AS base, d.typcategory,
+       d.typoutput = b.typoutput AS same_output, d.typsend = b.typsend AS same_send
+FROM pg_type d JOIN pg_type b ON b.oid = d.typbasetype
+WHERE d.typname IN ('void_field', 'frozen_ticks')
+ORDER BY d.typname;
+----
+typname	base	typcategory	same_output	same_send
+frozen_ticks	int4range	R	t	t
+void_field	circle	G	t	t
+
+query
+SELECT column_name, domain_name, udt_name, is_nullable
+FROM information_schema.columns
+WHERE table_name = 'chronosphere'
+ORDER BY ordinal_position;
+----
+column_name	domain_name	udt_name	is_nullable
+zone	void_field	circle	NO
+active	frozen_ticks	int4range	NO
+visitors	NULL	_hero_position	YES
+
+statement ok
+INSERT INTO chronosphere (zone, visitors) VALUES ('<(0,0),5>', ARRAY[
+    ROW('Axe', point(3, 4), 15)::pg_temp.hero_position,
+    ROW('Crystal Maiden', point(0, 0), 20)::pg_temp.hero_position,
+    ROW('Pudge', point(6, 0), 19)::pg_temp.hero_position
+]);
+
+query
+SELECT v.hero, c.zone @> v.spot AS inside, c.active @> v.tick AS during_cast
+FROM chronosphere c CROSS JOIN LATERAL unnest(c.visitors) AS v
+ORDER BY v.hero;
+----
+hero	inside	during_cast
+Axe	t	t
+Crystal Maiden	t	f
+Pudge	f	t

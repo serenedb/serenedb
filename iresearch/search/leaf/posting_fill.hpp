@@ -32,6 +32,7 @@
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/leaf/posting_leaf.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -244,6 +245,26 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       }
       Load(_last);
     }
+  }
+
+  template<bool kAndNot>
+  IRS_FORCE_INLINE doc_id_t Apply(doc_id_t min, doc_id_t max,
+                                  uint64_t* IRS_RESTRICT mask) {
+    return Walk(
+      min, max,
+      [&](uint32_t offset)
+        IRS_FORCE_INLINE { ApplyBit<kAndNot>(mask, offset); },
+      [&](uint32_t lo, uint32_t hi)
+        IRS_FORCE_INLINE { ApplyRange<kAndNot>(mask, lo, hi); },
+      [&] {
+        if (Inside(min, max)) {
+          ApplyBlock<kAndNot>(mask, Origin() - min, _bitset, _words);
+        } else {
+          Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
+            ApplyWord<kAndNot>(mask[w], bits);
+          });
+        }
+      });
   }
 
   template<typename Write>
@@ -462,21 +483,7 @@ void PostingFill<InputType>::Prepare(const PostingMeta& meta,
 template<typename InputType>
 doc_id_t PostingFill<InputType>::FillOr(doc_id_t min, doc_id_t max,
                                         uint64_t* IRS_RESTRICT mask) {
-  return Walk(
-    min, max,
-    [&](uint32_t offset)
-      IRS_FORCE_INLINE { SetBit(mask[offset / kBits], offset % kBits); },
-    [&](uint32_t lo, uint32_t hi)
-      IRS_FORCE_INLINE { roaring::internal::bitset_set_range(mask, lo, hi); },
-    [&] {
-      if (Inside(min, max)) {
-        OrBlock(mask, Origin() - min, _bitset, _words);
-        return;
-      }
-      Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
-        mask[w] |= bits;
-      });
-    });
+  return Apply<false>(min, max, mask);
 }
 
 template<typename InputType>
@@ -513,21 +520,7 @@ uint64_t PostingFill<InputType>::CountIn(doc_id_t min, doc_id_t max,
 template<typename InputType>
 doc_id_t PostingFill<InputType>::FillAndNot(doc_id_t min, doc_id_t max,
                                             uint64_t* IRS_RESTRICT mask) {
-  return Walk(
-    min, max,
-    [&](uint32_t offset)
-      IRS_FORCE_INLINE { UnsetBit(mask[offset / kBits], offset % kBits); },
-    [&](uint32_t lo, uint32_t hi)
-      IRS_FORCE_INLINE { roaring::internal::bitset_reset_range(mask, lo, hi); },
-    [&] {
-      if (Inside(min, max)) {
-        ClearBlock(mask, Origin() - min, _bitset, _words);
-        return;
-      }
-      Bits(min, max, [&](uint32_t w, uint64_t bits) IRS_FORCE_INLINE {
-        mask[w] &= ~bits;
-      });
-    });
+  return Apply<true>(min, max, mask);
 }
 
 template<typename InputType>

@@ -30,7 +30,6 @@
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/crash_handler.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -114,8 +113,8 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     irs::CrashHandler::SetState("starting");
     rc = body();
   } catch (const std::exception& ex) {
-    SDB_ERROR(GENERAL, "serened terminated because of an exception: ",
-              duckdb::ErrorData{ex}.RawMessage());
+    SDB_ERROR(GENERAL,
+              "serened terminated because of an exception: ", ex.what());
   } catch (...) {
     SDB_ERROR(GENERAL,
               "serened terminated because of an exception of unknown type");

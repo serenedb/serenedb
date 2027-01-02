@@ -28,7 +28,7 @@ A glob pattern matches file names with these wildcards:
 | `[abc]`  | One of the characters in the brackets                      |
 | `[a-z]`  | One character from the range in the brackets               |
 
-The `?` wildcard doesn't work for files in S3, because of how the file names are encoded in HTTP requests.
+In object storage, `?` is a wildcard only in a path that also has a `*` or brackets. In any other path it's a part of the file name, because the names of objects can contain it.
 
 <a id="csv"></a>
 

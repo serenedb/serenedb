@@ -11,6 +11,7 @@
 #   JOB_STATUS_*   - per-job results (e.g. JOB_STATUS_DOCKER=success)
 #   COVERAGE_WARNINGS - lines listed under "Coverage:"
 #   BENCH_WARNINGS - lines listed under "Benchmarks:"
+#   HEADER_WARNINGS - lines listed under "Precompiled headers:"
 #   BENCH_MARKDOWN_FILE - a Markdown file shown below all of that: the message goes as a rich message
 
 set -euo pipefail
@@ -89,6 +90,10 @@ fi
 
 if [[ -n "${BENCH_WARNINGS:-}" ]]; then
 	MESSAGE+=$'\n'"Benchmarks:"$'\n'"${BENCH_WARNINGS}"
+fi
+
+if [[ -n "${HEADER_WARNINGS:-}" ]]; then
+	MESSAGE+=$'\n'"Precompiled headers:"$'\n'"${HEADER_WARNINGS}"
 fi
 
 send() {

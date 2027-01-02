@@ -53,17 +53,16 @@ void CollectUnit(ScanGlobalState& g, TopKLocalState& l) {
     l.score_fetcher.Clear();
     const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
     auto* table = BeginVerify(l.col_verify, seg, g, l);
-    SDB_ENSURE(g.scorer_obj != nullptr,
+    SDB_ENSURE(g.scorer_obj,
                "a scan that ranks by score has a scorer to rank with");
     auto plan = irs::top::MakeRoot(
-      seg_query,
-      {.scorer = *g.scorer_obj,
-       .fetcher = l.score_fetcher,
-       .table = table,
-       .prune = true,
-       .bounds = g.prune_scorer != nullptr && g.stats_scorer == g.prune_scorer,
-       .k = static_cast<uint32_t>(l.hit_slice.size()),
-       .span = g.UnitSpan(unit)});
+      seg_query, {.scorer = *g.scorer_obj,
+                  .fetcher = l.score_fetcher,
+                  .table = table,
+                  .prune = true,
+                  .bounds = g.prune_scorer && g.stats_scorer == g.prune_scorer,
+                  .k = static_cast<uint32_t>(l.hit_slice.size()),
+                  .span = g.UnitSpan(unit)});
     EnsurePlanned(plan != nullptr);
     l.root = std::move(plan);
     l.root_seg = unit.seg;
@@ -136,7 +135,7 @@ void AppendBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
   SDB_ASSERT(appended + count <= capacity);
   CopyFetched(g, tmp, into, count, appended);
   if (g.needs_lookup) {
-    SDB_ASSERT(l.pk_column != nullptr);
+    SDB_ASSERT(l.pk_column);
     if (!pk) {
       pk = std::make_unique<duckdb::Vector>(l.pk_column->GetType(), capacity);
     }
@@ -211,7 +210,7 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
       while (at != hits.size() &&
              static_cast<uint32_t>(hits[at].doc) < row + span) {
         out_docs[n] = hits[at].doc;
-        if (out_scores != nullptr) {
+        if (out_scores) {
           out_scores[n] = hits[at].score;
         }
         ++n;
@@ -344,7 +343,7 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
     }
   }
   l.answer_order.resize(row_hits.size());
-  std::iota(l.answer_order.begin(), l.answer_order.end(), 0);
+  absl::c_iota(l.answer_order, 0);
   const auto better = [&](uint32_t a, uint32_t b) {
     return BetterScore{}(row_hits[a], row_hits[b]);
   };
@@ -411,9 +410,6 @@ void PrefetchColumns(
   const ScanGlobalState& g, FetchLocalState& l,
   std::span<const irs::ScoreDoc> hits,
   std::span<const ScanGlobalState::TopKState::FetchUnit> units) {
-  if (!g.remote) {
-    return;
-  }
   l.EnsureHitBatcher(g);
   const auto& batcher = *l.hit_batcher;
   std::vector<duckdb::FileRange> extents;

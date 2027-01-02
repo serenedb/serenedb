@@ -14,10 +14,13 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 
 #include <cassert>
 
 #include "iresearch/types/time_zone_names.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/collation/collator.hpp"
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
@@ -35,32 +38,29 @@
 #include "server/function/scalar/timestamptz/date_part.hpp"
 #include "server/function/scalar/timestamptz/date_sub.hpp"
 #include "server/function/scalar/timestamptz/date_trunc.hpp"
-#include "server/function/scalar/timestamptz/list_range.hpp"
 #include "server/function/scalar/timestamptz/make_date.hpp"
 #include "server/function/scalar/timestamptz/strptime.hpp"
 #include "server/function/scalar/timestamptz/time_bucket.hpp"
 #include "server/function/scalar/timestamptz/time_zone.hpp"
 #include "server/function/scalar/timestamptz/zone_transitions.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/function/table/timestamptz_range.hpp"
 #include "server/optimizer/rule/monotone_predicate.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
-//! The collation settings of the tagged collations that are registered by the
-//! extension
-static collation::CollationSettings SettingsFromTag(const std::string& tag) {
-  collation::CollationSettings settings;
+//! The collators of the tagged collations that are registered by the extension
+static const collation::Collator& GetTaggedCollator(const std::string& tag) {
   // "und-u-ks-level1-kc-true": compare at the primary level, but keep case
   // differences
   if (tag == "und-u-ks-level1-kc-true") {
-    settings.strength = collation::CollationStrength::PRIMARY;
-    settings.case_level = true;
-    return settings;
+    static const collation::Collator collator(
+      {.strength = collation::CollationStrength::PRIMARY, .case_level = true});
+    return collator;
   }
-  throw InvalidInputException("Unknown collation tag %s", tag);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("Unknown collation tag ", tag));
 }
 
 struct CollationTag final : ScalarFunctionInfo {
@@ -70,19 +70,20 @@ struct CollationTag final : ScalarFunctionInfo {
 };
 
 struct IcuBindData : public FunctionData {
-  collation::Collator collator;
+  const collation::Collator& collator;
   std::string language;
   std::string country;
   std::string tag;
 
   IcuBindData(std::string language_p, std::string country_p)
-    : collator(country_p.empty() ? language_p
-                                 : absl::StrCat(language_p, "_", country_p)),
+    : collator(collation::Collator::Get(
+        country_p.empty() ? language_p
+                          : absl::StrCat(language_p, "_", country_p))),
       language(std::move(language_p)),
       country(std::move(country_p)) {}
 
   explicit IcuBindData(std::string tag_p)
-    : collator(SettingsFromTag(tag_p)), tag(std::move(tag_p)) {}
+    : collator(GetTaggedCollator(tag_p)), tag(std::move(tag_p)) {}
 
   static std::unique_ptr<FunctionData> CreateInstance(
     const std::string& language, const std::string& country,
@@ -96,7 +97,7 @@ struct IcuBindData : public FunctionData {
   }
 
   std::unique_ptr<FunctionData> Copy() const override {
-    return CreateInstance(language, country, tag);
+    return std::make_unique<IcuBindData>(*this);
   }
 
   bool Equals(const FunctionData& other_p) const override {
@@ -177,35 +178,31 @@ static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
       .buffer;
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t input) {
-      // create a sort key from the string, the trailing null byte is not part
-      // of the result
-      collator.GetSortKey(input.GetData(), input.GetSize(), buffer);
-      auto& key = buffer.key;
-      auto key_size = key.size() - 1;
-      if (!HEX) {
+      const auto key =
+        collator.GetSortKey({input.GetData(), input.GetSize()}, buffer);
+      if constexpr (!HEX) {
         return StringVector::AddStringOrBlob(
-          result, const_char_ptr_cast(key.data()), key_size);
+          result, const_char_ptr_cast(key.data()), key.size());
+      } else {
+        auto str_result = StringVector::EmptyString(result, key.size() * 2);
+        absl::BytesToHexStringInternal<true>(
+          key.data(), str_result.GetDataWriteable(), key.size());
+        str_result.Finalize();
+        return str_result;
       }
-      auto str_result = StringVector::EmptyString(result, key_size * 2);
-      absl::BytesToHexStringInternal<true>(
-        reinterpret_cast<const unsigned char*>(key.data()),
-        str_result.GetDataWriteable(), key_size);
-      str_result.Finalize();
-      return str_result;
     });
 }
 
 static std::unique_ptr<FunctionData> BindLanguageCollation(
   std::string_view collation) {
-  auto splits = StringUtil::Split(collation, "_");
-  if (splits.size() == 1) {
-    return std::make_unique<IcuBindData>(std::move(splits[0]), "");
+  const std::vector<std::string> splits =
+    absl::StrSplit(collation, '_', absl::SkipEmpty());
+  if (splits.size() == 1 || splits.size() == 2) {
+    return std::make_unique<IcuBindData>(splits[0],
+                                         splits.size() == 2 ? splits[1] : "");
   }
-  if (splits.size() == 2) {
-    return std::make_unique<IcuBindData>(std::move(splits[0]),
-                                         std::move(splits[1]));
-  }
-  throw InvalidInputException("Expected one or two splits");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Expected one or two splits"));
 }
 
 static std::unique_ptr<FunctionData> ICUCollateBind(
@@ -281,7 +278,7 @@ static void ICUCalendarFunction(ClientContext& context,
 }
 
 void CalendarSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  const auto name = parameter.Value::GetValueUnsafe<std::string>();
+  const auto name = StringValue::Get(parameter);
   // Try to be friendlier: look for a case insensitive match, and if we don't
   // find one, make a suggestion
   for (const auto& candidate : Calendar::GetAvailableTypes()) {
@@ -295,8 +292,8 @@ void CalendarSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
     StringUtil::TopNJaroWinkler(Calendar::GetAvailableTypes(), name),
     "Candidate calendars");
 
-  throw NotImplementedException("Unknown Calendar '%s'!\n%s", name,
-                                candidate_str);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown Calendar '", name, "'!\n", candidate_str));
 }
 
 static bool IsTimeZoneName(std::string_view name) {
@@ -326,6 +323,7 @@ void RegisterIcu(BuiltinFunctions& loader) {
   for (auto& collation : collation::Collator::GetCollations()) {
     add_collation(collation, collation, "");
   }
+  add_collation("unicode", "und", "");
 
   /**
    * This collation function is inpired on the Postgres "ignore_accents":
@@ -355,8 +353,6 @@ void RegisterIcu(BuiltinFunctions& loader) {
   RegisterICUDateSubFunctions(loader);
   RegisterICUDateTruncFunctions(loader);
   RegisterICUMakeDateFunctions(loader);
-  RegisterICUTableRangeFunctions(loader);
-  RegisterICUListRangeFunctions(loader);
   RegisterICUStrptimeFunctions(loader);
   RegisterICUTimeBucketFunctions(loader);
   RegisterICUTimeZoneFunctions(loader);

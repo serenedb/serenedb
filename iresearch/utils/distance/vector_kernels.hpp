@@ -115,126 +115,72 @@ simd::F32x4 InnerProduct4(const float* x, const float* const* y,
                           size_t d) noexcept;
 simd::F32x4 L2Sqr4(const float* x, const float* const* y, size_t d) noexcept;
 
+IRS_FORCE_INLINE inline bool HasWide() noexcept {
 #if defined(__x86_64__)
-float InnerProduct512(const float* x, const float* y, size_t d) noexcept;
-float L2Sqr512(const float* x, const float* y, size_t d) noexcept;
-float NormL2Sqr512(const float* x, size_t d) noexcept;
-float L1Distance512(const float* x, const float* y, size_t d) noexcept;
-float CosineSimilarity512(const float* x, const float* y, size_t d) noexcept;
-simd::F32x4 InnerProduct4512(const float* x, const float* const* y,
-                             size_t d) noexcept;
-simd::F32x4 L2Sqr4512(const float* x, const float* const* y, size_t d) noexcept;
+  return HasAvx512();
 #elif defined(__aarch64__)
-float InnerProductSve(const float* x, const float* y, size_t d) noexcept;
-float L2SqrSve(const float* x, const float* y, size_t d) noexcept;
-float NormL2SqrSve(const float* x, size_t d) noexcept;
-float L1DistanceSve(const float* x, const float* y, size_t d) noexcept;
-float CosineSimilaritySve(const float* x, const float* y, size_t d) noexcept;
-simd::F32x4 InnerProduct4Sve(const float* x, const float* const* y,
-                             size_t d) noexcept;
-simd::F32x4 L2Sqr4Sve(const float* x, const float* const* y, size_t d) noexcept;
+  return HasSve();
 #endif
+}
+
+float InnerProductWide(const float* x, const float* y, size_t d) noexcept;
+float L2SqrWide(const float* x, const float* y, size_t d) noexcept;
+float NormL2SqrWide(const float* x, size_t d) noexcept;
+float L1DistanceWide(const float* x, const float* y, size_t d) noexcept;
+float CosineSimilarityWide(const float* x, const float* y, size_t d) noexcept;
+simd::F32x4 InnerProduct4Wide(const float* x, const float* const* y,
+                              size_t d) noexcept;
+simd::F32x4 L2Sqr4Wide(const float* x, const float* const* y,
+                       size_t d) noexcept;
 
 }  // namespace vector_kernels
 
 inline float InnerProduct(const float* x, const float* y, size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::InnerProduct512(x, y, d);
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::InnerProductSve(x, y, d);
-  }
-#endif
-  return vector_kernels::InnerProductOf(x, y, d);
+  return vector_kernels::HasWide() ? vector_kernels::InnerProductWide(x, y, d)
+                                   : vector_kernels::InnerProductOf(x, y, d);
 }
 
 inline float L2Sqr(const float* x, const float* y, size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::L2Sqr512(x, y, d);
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::L2SqrSve(x, y, d);
-  }
-#endif
-  return vector_kernels::L2SqrOf(x, y, d);
+  return vector_kernels::HasWide() ? vector_kernels::L2SqrWide(x, y, d)
+                                   : vector_kernels::L2SqrOf(x, y, d);
 }
 
 inline float NormL2Sqr(const float* x, size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::NormL2Sqr512(x, d);
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::NormL2SqrSve(x, d);
-  }
-#endif
-  return vector_kernels::NormL2SqrOf(x, d);
+  return vector_kernels::HasWide() ? vector_kernels::NormL2SqrWide(x, d)
+                                   : vector_kernels::NormL2SqrOf(x, d);
 }
 
 inline float L1Distance(const float* x, const float* y, size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::L1Distance512(x, y, d);
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::L1DistanceSve(x, y, d);
-  }
-#endif
-  return vector_kernels::L1DistanceOf(x, y, d);
+  return vector_kernels::HasWide() ? vector_kernels::L1DistanceWide(x, y, d)
+                                   : vector_kernels::L1DistanceOf(x, y, d);
 }
 
 inline float CosineSimilarity(const float* x, const float* y,
                               size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::CosineSimilarity512(x, y, d);
+  if (vector_kernels::HasWide()) {
+    return vector_kernels::CosineSimilarityWide(x, y, d);
   }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::CosineSimilaritySve(x, y, d);
-  }
-#endif
   const auto [dot, norm_x, norm_y] = vector_kernels::CosineSumsOf(x, y, d);
   return CosineFromSums(dot, norm_x, norm_y);
 }
 
 inline simd::F32x4 InnerProduct4(const float* x, const float* const* y,
                                  size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::InnerProduct4512(x, y, d);
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::InnerProduct4Sve(x, y, d);
-  }
-#endif
-  return vector_kernels::InnerProduct4(x, y, d);
+  return vector_kernels::HasWide() ? vector_kernels::InnerProduct4Wide(x, y, d)
+                                   : vector_kernels::InnerProduct4(x, y, d);
 }
 
 inline simd::F32x4 L2Sqr4(const float* x, const float* const* y,
                           size_t d) noexcept {
-#if defined(__x86_64__)
-  if (HasAvx512()) {
-    return vector_kernels::L2Sqr4512(x, y, d);
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    return vector_kernels::L2Sqr4Sve(x, y, d);
-  }
-#endif
-  return vector_kernels::L2Sqr4(x, y, d);
+  return vector_kernels::HasWide() ? vector_kernels::L2Sqr4Wide(x, y, d)
+                                   : vector_kernels::L2Sqr4(x, y, d);
 }
 
 void RenormL2(float* x, size_t n, size_t d) noexcept;
 
 void NormsL2Sqr(const float* x, size_t n, size_t d, float* out) noexcept;
+void SuffixNorms(const float* v, size_t d, size_t width, size_t first,
+                 size_t stride, float* out) noexcept;
 
 void InnerProducts(const float* x, const float* rows, size_t d, size_t n,
                    float* out) noexcept;

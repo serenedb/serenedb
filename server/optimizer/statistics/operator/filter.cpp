@@ -23,7 +23,7 @@
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/join.hpp"
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
@@ -31,13 +31,10 @@ namespace duckdb {
 bool StatisticsPropagator::ExpressionIsConstant(Expression& expr,
                                                 const Value& val) {
   Value expr_value;
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    expr_value = downCast<BoundConstantExpression>(expr).GetValue();
-  } else if (expr.IsFoldable()) {
-    if (!ExpressionExecutor::TryEvaluateFoldable(context, expr, expr_value)) {
-      return false;
-    }
-  } else {
+  if (const auto* constant = BoundConstantExpression::TryGet(expr)) {
+    expr_value = *constant;
+  } else if (!expr.IsFoldable() || !ExpressionExecutor::TryEvaluateFoldable(
+                                     context, expr, expr_value)) {
     return false;
   }
   D_ASSERT(expr_value.type() == val.type());
@@ -68,11 +65,8 @@ void StatisticsPropagator::UpdateFilterStatistics(
   if (!ComparisonAcceptsNulls(comparison_type)) {
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
-  if (!stats.GetType().IsNumeric()) {
-    // don't handle non-numeric columns here (yet)
-    return;
-  }
-  if (!NumericStats::HasMinMax(stats)) {
+  if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      !NumericStats::HasMinMax(stats)) {
     // no stats available: skip this
     return;
   }
@@ -109,11 +103,8 @@ void StatisticsPropagator::UpdateFilterStatistics(
     rstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
   D_ASSERT(lstats.GetType() == rstats.GetType());
-  if (!lstats.GetType().IsNumeric()) {
-    // don't handle non-numeric columns here (yet)
-    return;
-  }
-  if (!NumericStats::HasMinMax(lstats) || !NumericStats::HasMinMax(rstats)) {
+  if (lstats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      !NumericStats::HasMinMax(lstats) || !NumericStats::HasMinMax(rstats)) {
     // no stats available: skip this
     return;
   }
@@ -178,41 +169,26 @@ void StatisticsPropagator::UpdateFilterStatistics(
       right.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     SetStatisticsNotNull((downCast<BoundColumnRefExpression>(right)).Binding());
   }
-  // check if this is a comparison between a constant and a column ref
-  optional_ptr<const BoundConstantExpression> constant;
-  optional_ptr<const BoundColumnRefExpression> columnref;
-  if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-      right.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    constant = &downCast<BoundConstantExpression>(left);
-    columnref = &downCast<BoundColumnRefExpression>(right);
-    comparison_type = FlipComparisonExpression(comparison_type);
-  } else if (left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-             right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    columnref = &downCast<BoundColumnRefExpression>(left);
-    constant = &downCast<BoundConstantExpression>(right);
-  } else if (left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-             right.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    // comparison between two column refs
-    auto& left_column_ref = downCast<BoundColumnRefExpression>(left);
-    auto& right_column_ref = downCast<BoundColumnRefExpression>(right);
-    auto lentry = statistics_map.find(left_column_ref.Binding());
-    auto rentry = statistics_map.find(right_column_ref.Binding());
-    if (lentry == statistics_map.end() || rentry == statistics_map.end()) {
-      return;
-    }
-    UpdateFilterStatistics(*lentry->second, *rentry->second, comparison_type);
-  } else {
-    // unsupported filter
+  // check if this is a comparison of a column ref with a constant or with
+  // another column ref
+  const auto [column, other, type] =
+    BoundComparisonExpression::ConstantOnTheRight(left, right, comparison_type);
+  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return;
   }
-  if (constant && columnref) {
-    // comparison between columnref
-    auto entry = statistics_map.find(columnref->Binding());
-    if (entry == statistics_map.end()) {
-      return;
+  auto entry =
+    statistics_map.find(downCast<BoundColumnRefExpression>(column).Binding());
+  if (entry == statistics_map.end()) {
+    return;
+  }
+  if (const auto* constant = BoundConstantExpression::TryGet(other)) {
+    UpdateFilterStatistics(*entry->second, type, *constant);
+  } else if (other.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+    auto other_entry =
+      statistics_map.find(downCast<BoundColumnRefExpression>(other).Binding());
+    if (other_entry != statistics_map.end()) {
+      UpdateFilterStatistics(*entry->second, *other_entry->second, type);
     }
-    UpdateFilterStatistics(*entry->second, comparison_type,
-                           constant->GetValue());
   }
 }
 
@@ -258,18 +234,6 @@ FilterPropagateResult StatisticsPropagator::ClassifyFilter(
   }
 
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
-static irs::containers::FlatHashSet<TableIndex> GetFilterBindings(
-  const Expression& condition) {
-  irs::containers::FlatHashSet<TableIndex> bindings;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    condition, [&](const BoundColumnRefExpression& column_ref) {
-      if (column_ref.Depth() == 0) {
-        bindings.insert(column_ref.Binding().table_index);
-      }
-    });
-  return bindings;
 }
 
 bool StatisticsPropagator::SimplifyFilter(
@@ -318,13 +282,14 @@ FilterPropagateResult StatisticsPropagator::PropagateCondition(
   std::unique_ptr<Expression>& condition) {
   irs::containers::FlatHashSet<TableIndex> original_bindings;
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
-    original_bindings = GetFilterBindings(*condition);
+    LogicalJoin::GetExpressionBindings(*condition, original_bindings);
   }
   PropagateExpression(condition);
   if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
     SimplifyFilter(condition);
-    filter_bindings_changed |=
-      original_bindings != GetFilterBindings(*condition);
+    irs::containers::FlatHashSet<TableIndex> bindings;
+    LogicalJoin::GetExpressionBindings(*condition, bindings);
+    filter_bindings_changed |= original_bindings != bindings;
   }
   return ClassifyFilter(*condition);
 }

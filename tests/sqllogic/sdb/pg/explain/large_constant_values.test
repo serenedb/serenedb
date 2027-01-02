@@ -1,0 +1,85 @@
+statement ok
+SET explain_output = 'optimized_only';
+
+statement ok
+CREATE TEMP TABLE t AS SELECT i AS x FROM range(10) r(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT list_reverse(range(3)) FROM t;
+----
+QUERY PLAN
+PROJECTION (est=10) Expressions: [2, 1, 0]
+  IRESEARCH_SCAN (est=10) Table: pg_temp.t
+
+query
+EXPLAIN (FORMAT compact) SELECT range(1024)::BIGINT[1024] FROM t;
+----
+QUERY PLAN
+<REGEX>:^PROJECTION \(est=10\) Expressions: \[0, 1, 2, .*1021, 1022, 1023\]$
+  IRESEARCH_SCAN (est=10) Table: pg_temp.t
+
+query
+EXPLAIN (FORMAT compact) SELECT list_reverse(range(1000000)) FROM t;
+----
+QUERY PLAN
+PROJECTION (est=10) Expressions: array_slice(range(1000000), [], [], -1)
+  IRESEARCH_SCAN (est=10) Table: pg_temp.t
+
+query
+EXPLAIN (FORMAT compact) SELECT x + len(list_reverse(range(1000000))) FROM t;
+----
+QUERY PLAN
+PROJECTION (est=10) Expressions: (x + 1000000)
+  IRESEARCH_SCAN (est=10) Table: pg_temp.t
+
+query
+EXPLAIN (FORMAT compact) SELECT range(3)[i + 1], range(1000000)[i + 1] FROM range(3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Expressions: array_extract([0, 1, 2], #0), array_extract(range(1000000), #0)
+  PROJECTION (est=3) Expressions: (i + 1)
+    RANGE (est=3)
+
+statement ok
+CREATE MACRO twice_len(l) AS len(l) + len(l);
+
+statement ok
+CREATE MACRO either_len(c, l) AS CASE WHEN c THEN len(l) ELSE -len(l) END;
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+query
+EXPLAIN (FORMAT compact) SELECT twice_len(range(3));
+----
+QUERY PLAN
+PROJECTION Expressions: (len([0, 1, 2]) + len([0, 1, 2]))
+  DUMMY_SCAN
+
+query
+EXPLAIN (FORMAT compact) SELECT twice_len(range(10000));
+----
+QUERY PLAN
+PROJECTION Expressions: invoke(lambda 0_macro_argument_0_0: (len(0_macro_argument_0_0) + len(0_macro_argument_0_0)), range(CAST(10000 AS BIGINT)))
+  DUMMY_SCAN
+
+query
+EXPLAIN (FORMAT compact) SELECT either_len(true, range(10000));
+----
+QUERY PLAN
+PROJECTION Expressions: invoke(lambda 0_macro_argument_0_0: CASE  WHEN (true) THEN (len(0_macro_argument_0_0)) ELSE -(len(0_macro_argument_0_0)) END, range(CAST(10000 AS BIGINT)))
+  DUMMY_SCAN
+
+query
+EXPLAIN (FORMAT compact) SELECT twice_len(range(1000000));
+----
+QUERY PLAN
+PROJECTION Expressions: invoke(lambda 0_macro_argument_0_0: (len(0_macro_argument_0_0) + len(0_macro_argument_0_0)), range(CAST(1000000 AS BIGINT)))
+  DUMMY_SCAN
+
+query
+EXPLAIN (FORMAT compact) SELECT either_len(true, range(1000000));
+----
+QUERY PLAN
+PROJECTION Expressions: invoke(lambda 0_macro_argument_0_0: CASE  WHEN (true) THEN (len(0_macro_argument_0_0)) ELSE -(len(0_macro_argument_0_0)) END, range(CAST(1000000 AS BIGINT)))
+  DUMMY_SCAN

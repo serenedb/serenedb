@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -26,16 +27,22 @@ class ComparisonExpression : public ParsedExpression {
  public:
   ComparisonExpression(ExpressionType type,
                        std::unique_ptr<ParsedExpression> left,
-                       std::unique_ptr<ParsedExpression> right);
+                       std::unique_ptr<ParsedExpression> right)
+    : ParsedExpression(type, ExpressionClass::COMPARISON),
+      left(std::move(left)),
+      right(std::move(right)) {}
 
  public:
   const ParsedExpression& Left() const { return *left; }
   std::unique_ptr<ParsedExpression>& LeftMutable() { return left; }
   const ParsedExpression& Right() const { return *right; }
   std::unique_ptr<ParsedExpression>& RightMutable() { return right; }
-  std::string ToString() const override;
+  std::string ToString() const override {
+    return ToString<ParsedExpression>(type, Left(), Right());
+  }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -52,6 +59,7 @@ class ComparisonExpression : public ParsedExpression {
   template<typename T>
   static std::string ToString(ExpressionType type, const T& left,
                               const T& right) {
+    StackDepth::Check();
     return absl::StrCat("(", left.ToString(), " ",
                         ExpressionTypeToOperator(type), " ", right.ToString(),
                         ")");
@@ -62,8 +70,8 @@ class ComparisonExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression> right;
 
  private:
-  explicit ComparisonExpression(ExpressionType type);
-  ComparisonExpression();
+  explicit ComparisonExpression(ExpressionType type)
+    : ParsedExpression(type, ExpressionClass::COMPARISON) {}
 
   void VerifyType(const Deserializer& deserializer) const;
 };

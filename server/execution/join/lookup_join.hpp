@@ -65,7 +65,6 @@ class PhysicalLookupJoin : public PhysicalOperator {
   bool SinkOrderDependent() const override { return ordered; }
 
   void FetchBatches(ExecutionContext& context, GlobalSinkState& sink) const;
-  void FetchColumns(ExecutionContext& context, GlobalSinkState& sink) const;
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
@@ -74,7 +73,9 @@ class PhysicalLookupJoin : public PhysicalOperator {
     const override;
 
  private:
-  const PhysicalTableScan& Source() const;
+  const PhysicalTableScan& Source() const {
+    return downCast<PhysicalTableScan>(children[1].get());
+  }
 };
 
 }  // namespace duckdb

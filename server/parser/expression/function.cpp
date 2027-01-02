@@ -30,10 +30,12 @@
 #include <utility>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/parser/expression/constant.hpp"
 
@@ -67,6 +69,8 @@ constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "#>>", .function = "pg_json_extract_path_text"},
   {.symbol = "LIKE", .function = "like_escape", .operands = 3},
   {.symbol = "ILIKE", .function = "ilike_escape", .operands = 3},
+  {.symbol = "!~~", .function = "not_like_escape", .operands = 3},
+  {.symbol = "!~~*", .function = "not_ilike_escape", .operands = 3},
   {.symbol = "FINAL", .function = MATCH_RECOGNIZE_FINAL_MARKER, .operands = 1},
   {.symbol = "RUNNING",
    .function = MATCH_RECOGNIZE_RUNNING_MARKER,
@@ -81,6 +85,9 @@ constexpr FunctionWord kOrderedSetWords[]{
   {"percentile_cont", "quantile_cont"},
   {"percentile_disc", "quantile_disc"},
 };
+
+constexpr std::string_view kHypotheticalSets[]{"cume_dist", "dense_rank",
+                                               "percent_rank", "rank"};
 
 constexpr std::string_view kSimilar = "SIMILAR TO";
 constexpr std::string_view kSimilarFunction = "regexp_full_match";
@@ -127,20 +134,16 @@ std::string AsOperator(const FunctionExpression& call) {
 
 const FunctionWord* FindWord(std::span<const FunctionWord> words,
                              std::string_view name) {
-  const auto found = absl::c_find_if(
-    words, [&](const FunctionWord& word) { return word.name == name; });
-  return found == words.end() ? nullptr : &*found;
+  return irs::FindBy(words, &FunctionWord::name, name);
 }
 
 }  // namespace
 
 const OperatorFunction* FindOperatorFunction(std::string_view symbol,
                                              size_t operands) {
-  const auto* known =
-    absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
-      return entry.symbol == symbol && entry.operands == operands;
-    });
-  return known == std::end(kOperatorFunctions) ? nullptr : known;
+  return irs::FindIf(kOperatorFunctions, [&](const OperatorFunction& entry) {
+    return entry.symbol == symbol && entry.operands == operands;
+  });
 }
 
 std::string OperatorToString(const QualifiedName& function,
@@ -265,25 +268,33 @@ std::unique_ptr<FunctionExpression> FunctionExpression::SimilarPattern(
 
 std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
   std::string_view symbol,
-  std::vector<std::unique_ptr<ParsedExpression>> operands) {
+  std::span<std::unique_ptr<ParsedExpression>> operands) {
   auto result = [&] {
+    std::vector<FunctionArgument> arguments;
     if (symbol == kSimilar) {
       std::vector<std::unique_ptr<ParsedExpression>> pattern{
         std::make_move_iterator(operands.begin() + 1),
         std::make_move_iterator(operands.end())};
-      operands.resize(1);
-      operands.push_back(SimilarPattern(std::move(pattern)));
-      return Builtin(Identifier{kSimilarFunction}, std::move(operands));
+      arguments.reserve(2);
+      arguments.emplace_back(std::move(operands.front()));
+      arguments.emplace_back(SimilarPattern(std::move(pattern)));
+      return Builtin(Identifier{kSimilarFunction}, std::move(arguments));
     }
     const auto* known = FindOperatorFunction(symbol, operands.size());
+    const bool has_flag = known && !known->flag.empty();
+    arguments.reserve(operands.size() + has_flag);
+    for (auto& operand : operands) {
+      arguments.emplace_back(std::move(operand));
+    }
     if (!known) {
       return std::make_unique<FunctionExpression>(Identifier{symbol},
-                                                  std::move(operands));
+                                                  std::move(arguments));
     }
-    if (!known->flag.empty()) {
-      operands.push_back(ConstantExpression::String(std::string{known->flag}));
+    if (has_flag) {
+      arguments.emplace_back(
+        ConstantExpression::String(std::string{known->flag}));
     }
-    return Builtin(Identifier{known->function}, std::move(operands));
+    return Builtin(Identifier{known->function}, std::move(arguments));
   }();
   result->is_operator = true;
   return result;
@@ -297,7 +308,12 @@ void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
   }
 }
 
+bool FunctionExpression::NamesHypotheticalSet(std::string_view name) {
+  return absl::c_contains(kHypotheticalSets, name);
+}
+
 std::string FunctionExpression::ToString() const {
+  StackDepth::Check();
   const std::string_view name = qualified_name.name;
   if (from_keyword) {
     return absl::AsciiStrToUpper(FindWord(kFunctionWords, name)->word);
@@ -315,6 +331,7 @@ std::string FunctionExpression::ToString() const {
     is_ours && ordered && arguments.size() == (name == "mode" ? 0 : 1)
       ? FindWord(kOrderedSetWords, name)
       : nullptr;
+  const bool within_group = ordered_set || (is_ours && IsHypotheticalSet());
   const bool counts_rows =
     IsBuiltin() && name == "count_star" && arguments.empty();
   const bool trims_characters =
@@ -330,7 +347,7 @@ std::string FunctionExpression::ToString() const {
     trims_characters ? absl::StrCat("BOTH ", arguments[1].ToString(), " FROM ",
                                     arguments[0].ToString())
                      : absl::StrJoin(arguments, ", ", ToStringFormatter()),
-    ordered_set                     ? ") WITHIN GROUP ("
+    within_group                    ? ") WITHIN GROUP ("
     : ordered && !arguments.empty() ? " "
                                     : "",
     ordered ? "ORDER BY " : "",

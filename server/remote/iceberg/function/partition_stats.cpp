@@ -26,12 +26,13 @@
 #include <string_view>
 #include <tuple>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/remote/iceberg/function/functions.hpp"
 #include "server/remote/iceberg/function/listing.hpp"
+#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
+#include "server/remote/iceberg/metadata/table_metadata.hpp"
 #include "server/remote/iceberg/metadata/table_schema.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
 
@@ -69,20 +70,27 @@ class ListedFields {
   ListedField* Next(ClientContext&) {
     for (; _manifest != _manifests.size(); ++_manifest, _field = 0) {
       const auto& manifest = _manifests[_manifest].file;
-      const auto& summaries = manifest.partitions.field_summary;
+      const auto& summaries = manifest.partitions;
       if (_field == summaries.size()) {
         continue;
       }
-      const auto& field = SpecOf(manifest).fields[_field];
-      const auto& source = IcebergTableSchema::GetFromColumnIndex(
-        _scan.schema.columns, _scan.schema.GetSourceIdMap().at(field.source_id),
-        0);
+      const auto& spec = manifest.GetPartitionSpec(_scan.metadata);
+      manifest.CheckPartitions(spec);
+      const auto& field = spec.fields[_field];
+      auto source = _scan.schema.TryGetColumnByFieldId(field.source_id);
+      const auto& type = source ? source->type
+                                : IcebergPartitionConstants::GetSourceType(
+                                    field, _scan.schema, _scan.metadata);
+      if (!source) {
+        source = _scan.metadata.FindColumnByFieldId(
+          static_cast<int32_t>(field.source_id));
+      }
       _row = {
         .manifest = &manifest,
         .field = &field,
         .summary = &summaries[_field++],
-        .source = &source,
-        .type = field.transform.GetSerializedType(source.type),
+        .source = source.get(),
+        .type = field.transform.GetSerializedType(type),
       };
       return &_row;
     }
@@ -93,20 +101,6 @@ class ListedFields {
   }
 
  private:
-  const IcebergPartitionSpec& SpecOf(
-    const IcebergManifestFile& manifest) const {
-    const auto& specs = _scan.metadata.partition_specs;
-    const auto it = specs.find(manifest.partition_spec_id);
-    if (it == specs.end()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_CORRUPTED),
-        ERR_MSG("Manifest ", manifest.manifest_path,
-                " references 'partition_spec_id' ", manifest.partition_spec_id,
-                " which doesn't exist"));
-    }
-    return it->second;
-  }
-
   const IcebergScanInfo& _scan;
   std::span<const IcebergManifestListEntry> _manifests;
   size_t _manifest = 0;

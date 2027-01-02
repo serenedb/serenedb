@@ -12,6 +12,7 @@
 #pragma once
 
 #include <absl/base/attributes.h>
+#include <absl/hash/hash.h>
 
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -24,6 +25,7 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
@@ -288,29 +290,32 @@ struct LogicalTypeInfo {
   explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
   virtual ~LogicalTypeInfo();
 
-  // the 1-byte fields and the ref count are declared first so they pack into
-  // one word after the vtable pointer
+  // the 1-byte fields and the flags fill a word with the ref count, and the
+  // hash one with the three oids, so nothing is padded
   const LogicalTypeInfoType type;
 
  private:
   friend struct LogicalType;
-  //! The id and physical type of the LogicalType that owns this info - set when
-  //! a LogicalType adopts it
+  //! The id, physical type and hash of the LogicalType that owns this info -
+  //! set when a LogicalType adopts it
   LogicalTypeId id = LogicalTypeId::INVALID;
   PhysicalType physical_type = PhysicalType::INVALID;
   //! Immortal infos (e.g. the one behind LogicalType::INTEGER) are shared
   //! without ref-counting and never freed.
-  bool immortal = false;
-  //! Atomic intrusive ref-count. This comes after the other members to avoid
-  //! extra padding.
+  bool immortal : 1 = false;
+
+ public:
+  bool is_domain : 1 = false;
+
+ private:
+  //! Atomic intrusive ref-count
   mutable std::atomic<uint32_t> ref_count{0};
+  uint32_t hash = 0;
 
  public:
   sdb::catalog::Oid oid = 0;
   sdb::catalog::Oid array_oid = 0;
   sdb::catalog::Oid server = 0;
-  bool is_domain = false;
-  bool numbers_objects = false;
   std::string name;
   std::unique_ptr<const LogicalType> base;
   std::unique_ptr<ExtensionTypeInfo> extension_info;
@@ -329,9 +334,9 @@ struct LogicalTypeInfo {
     if (immortal) {
       return;
     }
-    auto previous = ref_count.fetch_add(1, std::memory_order_relaxed);
+    [[maybe_unused]] auto previous =
+      ref_count.fetch_add(1, std::memory_order_relaxed);
     D_ASSERT(previous < std::numeric_limits<uint32_t>::max());
-    (void)previous;
   }
   inline void Release() const {
     if (immortal) {
@@ -350,7 +355,9 @@ struct LogicalTypeInfo {
   static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer& source);
   //! Creates an unshared copy of the info - nested types are shared with the
   //! original
-  virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
+  virtual std::unique_ptr<LogicalTypeInfo> Copy() const {
+    return std::unique_ptr<LogicalTypeInfo>(new LogicalTypeInfo(*this));
+  }
   virtual std::string ToString() const { return {}; }
   void CopyBaseInfo(LogicalTypeInfo& target) const;
 
@@ -359,26 +366,24 @@ struct LogicalTypeInfo {
 };
 
 struct LogicalType {
-  LogicalType();
+  LogicalType() : LogicalType(LogicalTypeId::INVALID) {}
   LogicalType(LogicalTypeId
                 id);  // NOLINT: Allow implicit conversion from `LogicalTypeId`
   LogicalType(LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info);
-  inline LogicalType(const LogicalType& other) : type_info_(other.type_info_) {
+  LogicalType(const LogicalType& other) : type_info_(other.type_info_) {
     type_info_.get().AddRef();
   }
   LogicalType(LogicalType&& other) noexcept;
 
-  inline ~LogicalType() { type_info_.get().Release(); }
+  ~LogicalType() { type_info_.get().Release(); }
 
   inline LogicalTypeId id() const {  // NOLINT: mimic std casing
     return type_info_.get().id;
   }
-  inline PhysicalType InternalType() const {
-    return type_info_.get().physical_type;
-  }
+  PhysicalType InternalType() const { return type_info_.get().physical_type; }
   //! The type info - always present, of type INVALID_TYPE_INFO for types
   //! without parameters
-  inline const LogicalTypeInfo& GetTypeInfo() const { return type_info_.get(); }
+  const LogicalTypeInfo& GetTypeInfo() const { return type_info_.get(); }
   inline bool IsNested() const {
     auto internal = InternalType();
     if (internal == PhysicalType::STRUCT) {
@@ -392,8 +397,8 @@ struct LogicalType {
     }
     return false;
   }
-  inline bool IsUnknown() const { return id() == LogicalTypeId::UNKNOWN; }
-  inline bool IsUnbound() const { return id() == LogicalTypeId::UNBOUND; }
+  bool IsUnknown() const { return id() == LogicalTypeId::UNKNOWN; }
+  bool IsUnbound() const { return id() == LogicalTypeId::UNBOUND; }
   //! Whether this type carries the type info its id is parameterized by (e.g.
   //! the child type of a LIST). Does not look at child types - false for a bare
   //! LogicalTypeId::LIST, true for LIST(ANY).
@@ -413,7 +418,7 @@ struct LogicalType {
     return *this;
   }
   // move assignment
-  inline LogicalType& operator=(LogicalType&& other) noexcept {
+  LogicalType& operator=(LogicalType&& other) noexcept {
     std::swap(type_info_, other.type_info_);
     return *this;
   }
@@ -428,23 +433,56 @@ struct LogicalType {
   void Serialize(Serializer& serializer) const;
   static LogicalType Deserialize(Deserializer& deserializer);
 
-  static bool TypeIsTimestamp(LogicalTypeId id) {
-    return (
-      id == LogicalTypeId::TIMESTAMP || id == LogicalTypeId::TIMESTAMP_MS ||
-      id == LogicalTypeId::TIMESTAMP_NS || id == LogicalTypeId::TIMESTAMP_SEC ||
-      id == LogicalTypeId::TIMESTAMP_TZ);
-  }
-  static bool TypeIsTimestamp(const LogicalType& type) {
-    return TypeIsTimestamp(type.id());
-  }
   std::string ToString() const;
   static LogicalType FromText(std::string_view text);
-  bool IsIntegral() const;
-  bool IsFloating() const;
+
+  static constexpr bool IsSigned(LogicalTypeId id) {
+    return id == LogicalTypeId::TINYINT || id == LogicalTypeId::SMALLINT ||
+           id == LogicalTypeId::INTEGER || id == LogicalTypeId::BIGINT ||
+           id == LogicalTypeId::HUGEINT;
+  }
+  static constexpr bool IsUnsigned(LogicalTypeId id) {
+    return id == LogicalTypeId::UTINYINT || id == LogicalTypeId::USMALLINT ||
+           id == LogicalTypeId::UINTEGER || id == LogicalTypeId::UBIGINT ||
+           id == LogicalTypeId::UHUGEINT;
+  }
+  static constexpr bool Is128Bit(LogicalTypeId id) {
+    return id == LogicalTypeId::HUGEINT || id == LogicalTypeId::UHUGEINT;
+  }
+  static constexpr bool IsIntegral(LogicalTypeId id) {
+    return IsSigned(id) || IsUnsigned(id);
+  }
+  static constexpr bool IsFloating(LogicalTypeId id) {
+    return id == LogicalTypeId::FLOAT || id == LogicalTypeId::DOUBLE;
+  }
+  static constexpr bool IsNumeric(LogicalTypeId id) {
+    return IsIntegral(id) || IsFloating(id) || id == LogicalTypeId::DECIMAL;
+  }
+  static constexpr bool IsTimestamp(LogicalTypeId id) {
+    return id == LogicalTypeId::TIMESTAMP ||
+           id == LogicalTypeId::TIMESTAMP_SEC ||
+           id == LogicalTypeId::TIMESTAMP_MS ||
+           id == LogicalTypeId::TIMESTAMP_NS ||
+           id == LogicalTypeId::TIMESTAMP_TZ ||
+           id == LogicalTypeId::TIMESTAMP_TZ_NS;
+  }
+  static constexpr bool IsTemporal(LogicalTypeId id) {
+    return IsTimestamp(id) || id == LogicalTypeId::DATE ||
+           id == LogicalTypeId::TIME || id == LogicalTypeId::TIME_NS ||
+           id == LogicalTypeId::TIME_TZ;
+  }
+  bool IsSigned() const { return IsSigned(id()); }
+  bool IsUnsigned() const { return IsUnsigned(id()); }
+  bool IsIntegral() const { return IsIntegral(id()); }
+  bool IsFloating() const { return IsFloating(id()); }
   bool IsNumeric() const { return IsNumeric(id()); }
-  static bool IsNumeric(LogicalTypeId type);
-  bool IsTemporal() const;
-  hash_t Hash() const;
+  bool IsTimestamp() const { return IsTimestamp(id()); }
+  bool IsTemporal() const { return IsTemporal(id()); }
+
+  template<typename H>
+  friend H AbslHashValue(H state, const LogicalType& type) {
+    return H::combine(std::move(state), type.type_info_.get().hash);
+  }
 
   bool IsNamed() const {
     auto& info = type_info_.get();
@@ -476,11 +514,14 @@ struct LogicalType {
   LogicalType WithBases() const;
   LogicalType WithoutName() const;
   static LogicalType Builtin(const LogicalType& structure,
-                             sdb::catalog::Oid oid, std::string name,
-                             bool numbers_objects = false);
+                             sdb::catalog::Oid oid, std::string name);
 
-  bool HasExtensionInfo() const;
-  optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const;
+  bool HasExtensionInfo() const {
+    return type_info_.get().extension_info != nullptr;
+  }
+  optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const {
+    return type_info_.get().extension_info.get();
+  }
   //! Returns a copy of this type with "info" as its extension info - never
   //! modifies types that share our type info
   LogicalType WithExtensionInfo(std::unique_ptr<ExtensionTypeInfo> info) const;
@@ -521,10 +562,9 @@ struct LogicalType {
 
   void Verify() const;
 
-  bool IsSigned() const;
-  bool IsUnsigned() const;
-
-  bool IsValid() const;
+  bool IsValid() const {
+    return id() != LogicalTypeId::INVALID && id() != LogicalTypeId::UNKNOWN;
+  }
   bool IsComplete() const;
   bool IsTemplated() const;
 
@@ -607,19 +647,18 @@ struct LogicalType {
   static LogicalType VARCHAR_COLLATION(std::string collation);  // NOLINT
   static LogicalType VARCHAR_COLLATION(const LogicalType& base,
                                        std::string_view collation);  // NOLINT
-  static LogicalType LIST(const LogicalType& child);                 // NOLINT
+  static LogicalType LIST(LogicalType child);                        // NOLINT
   static LogicalType STRUCT(child_list_t<LogicalType> children);     // NOLINT
   //! Unnamed struct - shares the physical representation of STRUCT but is a
   //! distinct logical type
-  static LogicalType TUPLE(child_list_t<LogicalType> children);  // NOLINT
-  static LogicalType TUPLE(std::vector<LogicalType> children);   // NOLINT
-  static LogicalType MAP(const LogicalType& child);              // NOLINT
-  static LogicalType MAP(LogicalType key, LogicalType value);    // NOLINT
-  static LogicalType UNION(child_list_t<LogicalType> members);   // NOLINT
-  static LogicalType ARRAY(const LogicalType& child,
-                           optional_idx index);                     // NOLINT
+  static LogicalType TUPLE(child_list_t<LogicalType> children);     // NOLINT
+  static LogicalType TUPLE(std::vector<LogicalType> children);      // NOLINT
+  static LogicalType MAP(const LogicalType& child);                 // NOLINT
+  static LogicalType MAP(LogicalType key, LogicalType value);       // NOLINT
+  static LogicalType UNION(child_list_t<LogicalType> members);      // NOLINT
+  static LogicalType ARRAY(LogicalType child, optional_idx index);  // NOLINT
   static LogicalType ENUM(const Vector& ordered_data, idx_t size);  // NOLINT
-  static LogicalType GEOMETRY();                                    // NOLINT
+  static LogicalType GEOMETRY() { return LogicalType(LogicalTypeId::GEOMETRY); }
   static LogicalType GEOMETRY(std::string_view crs);
   static LogicalType GEOMETRY(const CoordinateReferenceSystem& crs);
   // ANY but with special rules (default is LogicalType::ANY, 5)
@@ -629,7 +668,7 @@ struct LogicalType {
   static LogicalType VARIANT();                          // NOLINT
   //! Integer literal of the specified value
   static LogicalType INTEGER_LITERAL(const Value& constant);  // NOLINT
-  static LogicalType TYPE();                                  // NOLINT
+  static LogicalType TYPE() { return LogicalType(LogicalTypeId::TYPE); }
   //! A list of all NUMERIC types (integral and floating point types)
   static const std::vector<LogicalType> Numeric();
   //! A list of all INTEGRAL types
@@ -645,7 +684,9 @@ struct LogicalType {
   static constexpr auto JSON_TYPE_NAME = "JSON";
   static LogicalType JSON();  // NOLINT
   bool IsJSONType() const { return BaseOid() == sdb::catalog::kJsonType; }
-  bool IsAggregateState() const;
+  bool IsAggregateState() const {
+    return Oid() == sdb::catalog::kAggregateStateType;
+  }
 };
 
 struct DecimalType {
@@ -667,6 +708,9 @@ struct EnumType {
   static int64_t GetPos(const LogicalType& type, const string_t& key);
   static const Vector& GetValuesInsertOrder(const LogicalType& type);
   static idx_t GetSize(const LogicalType& type);
+  static bool HaveSameLabels(const LogicalType& left, const LogicalType& right);
+  static uint32_t GetLayout(const LogicalType& type);
+  static LogicalType WithLayout(const LogicalType& type, uint32_t layout);
   static const std::string GetValue(const Value& val);
   static PhysicalType GetPhysicalType(const LogicalType& type);
   static string_t GetString(const LogicalType& type, idx_t pos);
@@ -679,7 +723,9 @@ struct StructType {
   static const Identifier& GetChildName(const LogicalType& type, idx_t index);
   static idx_t GetChildIndexUnsafe(const LogicalType& type,
                                    const std::string& name);
-  static idx_t GetChildCount(const LogicalType& type);
+  static idx_t GetChildCount(const LogicalType& type) {
+    return StructType::GetChildTypes(type).size();
+  }
   //! Whether the type is an unnamed struct, i.e. a TUPLE
   static bool IsUnnamed(const LogicalType& type) {
     return type.id() == LogicalTypeId::TUPLE;
@@ -690,8 +736,12 @@ struct StructType {
     std::span<const std::pair<Identifier, LogicalType>> children);
   //! Whether the type is backed by StructTypeInfo and laid out as a struct
   //! (STRUCT or TUPLE)
-  static bool IsStruct(const LogicalType& type);
-  static bool IsStruct(LogicalTypeId id);
+  static bool IsStruct(const LogicalType& type) {
+    return StructType::IsStruct(type.id());
+  }
+  static bool IsStruct(LogicalTypeId id) {
+    return id == LogicalTypeId::STRUCT || id == LogicalTypeId::TUPLE;
+  }
 };
 
 //! Helpers for the unnamed-struct TUPLE type. A TUPLE has no member names; when
@@ -701,7 +751,9 @@ struct StructType {
 struct TupleType {
   //! The synthesized positional name for the i-th (0-based) member: "element1",
   //! "element2", ...
-  static std::string GetChildName(idx_t index);
+  static std::string GetChildName(idx_t index) {
+    return absl::StrCat("element", index + 1);
+  }
   //! Returns the child types of a struct-like type, with synthesized names for
   //! any unnamed (empty-named) members. Members that already have a name keep
   //! it.
@@ -714,7 +766,7 @@ struct MapType {
 };
 
 struct UnionType {
-  static const idx_t MAX_UNION_MEMBERS = 255;
+  static constexpr idx_t MAX_UNION_MEMBERS = 255;
   static idx_t GetMemberCount(const LogicalType& type);
   static const LogicalType& GetMemberType(const LogicalType& type, idx_t index);
   static const Identifier& GetMemberName(const LogicalType& type, idx_t index);
@@ -760,6 +812,7 @@ struct GeoType {
 extern const PhysicalType ROW_TYPE;
 idx_t GetTypeIdSize(PhysicalType type);
 bool TypeIsConstantSize(PhysicalType type);
+idx_t VectorRowBytes(const LogicalType& type);
 bool TypeIsIntegral(PhysicalType type);
 bool TypeIsNumeric(PhysicalType type);
 

@@ -22,9 +22,11 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/strip.h>
 
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "server/catalog/builtin.hpp"
@@ -149,11 +151,12 @@ const std::vector<BuiltinCollation>& Collations() {
       catalog::NameSet::Collations,
       [&](std::string_view name, const catalog::ObjectPtr& object) {
         const auto& collation = object->As<catalog::CollationDefinition>();
-        const bool icu = absl::StartsWith(
-          collation.function.name.GetIdentifierName(), "collate_");
-        collations.emplace_back(
-          static_cast<int32_t>(object->header.oid), name, icu ? 'i' : 'b',
-          icu ? name : std::string_view{}, collation.not_required_for_equality);
+        std::string_view locale = collation.function.name.GetIdentifierName();
+        const bool icu = absl::ConsumePrefix(&locale, "collate_");
+        collations.emplace_back(static_cast<int32_t>(object->header.oid), name,
+                                icu ? 'i' : 'b',
+                                icu ? locale : std::string_view{},
+                                collation.not_required_for_equality);
       });
     absl::c_sort(collations, kByOid);
     return collations;
@@ -163,8 +166,7 @@ const std::vector<BuiltinCollation>& Collations() {
 
 template<typename Map>
 auto Find(const Map& index, const typename Map::key_type& key) {
-  const auto it = index.find(key);
-  return it == index.end() ? nullptr : it->second;
+  return irs::FindIn(index, key);
 }
 
 struct TypeIndex {

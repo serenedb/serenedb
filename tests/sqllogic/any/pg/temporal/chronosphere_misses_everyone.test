@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE victims (hero text, moment timestamptz);
+
+statement count 2
+INSERT INTO victims VALUES ('Pudge', '2027-01-02 12:01+00'), ('Rubick', '2027-01-02 11:59+00');
+
+query
+SELECT count(*) AS trapped FROM victims
+WHERE date_trunc('hour', moment, CASE WHEN false THEN lower('VOID')::int::text END)
+      >= TIMESTAMPTZ '2027-01-02 12:00+00';
+----
+trapped
+0
+
+query
+SELECT count(*) AS trapped FROM victims
+WHERE date_bin(INTERVAL '1 hour', moment, CASE WHEN false THEN lower('VOID')::timestamptz END)
+      >= TIMESTAMPTZ '2027-01-02 12:00+00';
+----
+trapped
+0
+
+query
+SELECT hero FROM victims
+WHERE date_trunc('hour', moment, 'UTC') >= TIMESTAMPTZ '2027-01-02 12:00+00'
+  AND date_bin(INTERVAL '1 hour', moment, TIMESTAMPTZ 'epoch') >= TIMESTAMPTZ '2027-01-02 12:00+00';
+----
+hero
+Pudge
+
+statement ok
+DROP TABLE victims;

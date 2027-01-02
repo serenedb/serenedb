@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -31,9 +32,13 @@
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
+#include "server/function/type_constructor.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -42,6 +47,7 @@
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/filter.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -75,6 +81,22 @@ void ClearSource(duckdb::Expression& expr) {
     call.IsOperatorMutable() = false;
     call.SetScope(nullptr);
   }
+}
+
+std::optional<duckdb::LogicalType> WithOtherLabels(
+  duckdb::ClientContext& context, const duckdb::LogicalType& type) {
+  if (catalog::IsBuiltin(type.Oid())) {
+    return std::nullopt;
+  }
+  const auto& object = ConnectionContext::Get(context).View().Find(type.Oid());
+  const auto* now = object ? object->If<catalog::TypeDefinition>() : nullptr;
+  if (!now || now->type.id() != duckdb::LogicalTypeId::ENUM ||
+      duckdb::EnumType::GetLayout(now->type) !=
+        duckdb::EnumType::GetLayout(type) ||
+      duckdb::EnumType::HaveSameLabels(now->type, type)) {
+    return std::nullopt;
+  }
+  return duckdb::TypeOf(*object);
 }
 
 const duckdb::TableIndex kRow{0};
@@ -125,14 +147,29 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
     bytes.size());
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
+  catalog::Oid known = 0;
+  std::optional<duckdb::LogicalType> now;
+  const auto update = [&](const duckdb::LogicalType& type) {
+    if (type.Oid() != known) {
+      now = WithOtherLabels(context, type);
+      known = type.Oid();
+    }
+    return now ? *now : type;
+  };
+  deserializer.Set(duckdb::UpdateEnum{update});
   return deserializer.Deserialize<duckdb::Expression>();
+}
+
+std::string WithCurrentLabels(std::string_view bytes,
+                              duckdb::ClientContext& context) {
+  return SerializeBoundExpression(*DeserializeBoundExpression(bytes, context));
 }
 
 IndexedExpression::Prepared::Prepared(
   duckdb::ClientContext& context,
   std::unique_ptr<duckdb::Expression> over_chunk)
   : expression{std::move(over_chunk)}, executor{context, *expression} {
-  result.Initialize(context, std::vector{expression->GetReturnType()});
+  result.Initialize(context, {&expression->GetReturnType(), 1});
 }
 
 IndexedExpression::IndexedExpression(duckdb::ClientContext& context,
@@ -221,6 +258,26 @@ std::unique_ptr<duckdb::Expression> OverColumns(
   return over_row;
 }
 
+bool IsParallelUnsafe(duckdb::ClientContext& context,
+                      const search::IndexConfig& config) {
+  if (!config.uses_types) {
+    return false;
+  }
+  const auto unsafe = [&](const std::string& expression) {
+    return !expression.empty() &&
+           DeserializeBoundExpression(expression, context)->IsParallelUnsafe();
+  };
+  return absl::c_any_of(config.keys,
+                        [&](const search::FormKey& key) {
+                          return unsafe(key.expression);
+                        }) ||
+         absl::c_any_of(config.constraint_keys,
+                        [&](const search::ConstraintKey& key) {
+                          return absl::c_any_of(key.expressions, unsafe) ||
+                                 absl::c_any_of(key.predicate, unsafe);
+                        });
+}
+
 namespace {
 
 bool DependsOnSession(const duckdb::LogicalType& type) {
@@ -269,12 +326,7 @@ bool ComputedFromRowAlone(const duckdb::Expression& expr) {
       return false;
     }
   }
-  bool alone = true;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      alone = alone && ComputedFromRowAlone(child);
-    });
-  return alone;
+  return duckdb::ExpressionIterator::AllChild(expr, ComputedFromRowAlone);
 }
 
 }  // namespace sdb::connector

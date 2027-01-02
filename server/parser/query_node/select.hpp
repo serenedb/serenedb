@@ -27,7 +27,7 @@ class SelectNode : public QueryNode {
   static constexpr const QueryNodeType TYPE = QueryNodeType::SELECT_NODE;
 
  public:
-  SelectNode();
+  SelectNode() : QueryNode(QueryNodeType::SELECT_NODE) {}
   static std::unique_ptr<SelectNode> Of(std::unique_ptr<ParsedExpression> item,
                                         std::unique_ptr<TableRef> from);
   static std::unique_ptr<SelectNode> AllOf(std::unique_ptr<TableRef> from);
@@ -47,7 +47,7 @@ class SelectNode : public QueryNode {
   //! QUALIFY clause
   std::unique_ptr<ParsedExpression> qualify;
   //! Aggregate handling during binding
-  AggregateHandling aggregate_handling;
+  AggregateHandling aggregate_handling{AggregateHandling::STANDARD_HANDLING};
   //! The SAMPLE clause
   std::unique_ptr<SampleOptions> sample;
 
@@ -55,7 +55,7 @@ class SelectNode : public QueryNode {
   //! Convert the query node to a string
   std::string ToString() const override;
 
-  bool Equals(const QueryNode* other) const override;
+  bool Equals(const QueryNode& other) const override;
 
   //! Create a copy of this SelectNode
   std::unique_ptr<QueryNode> Copy() const override;

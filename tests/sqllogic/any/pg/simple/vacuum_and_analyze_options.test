@@ -1,0 +1,191 @@
+# VACUUM and ANALYZE as PostgreSQL's clients send them: options with and without a value, and several tables.
+
+control substitution on
+
+statement ok
+CREATE TABLE vao_a (id INTEGER, note TEXT);
+
+
+statement ok
+CREATE TABLE vao_b (id INTEGER);
+
+
+statement ok
+INSERT INTO vao_a VALUES (1, 'x'), (2, 'y');
+
+
+statement ok
+VACUUM vao_a, vao_b;
+
+
+statement ok
+VACUUM vao_a, vao_a;
+
+
+statement ok
+VACUUM (ANALYZE) vao_a (id, note), vao_b (id);
+
+
+statement ok
+VACUUM ANALYZE vao_a (note), vao_b;
+
+
+statement ok
+ANALYZE vao_a (note), vao_b;
+
+
+statement ok
+VACUUM (SKIP_DATABASE_STATS) vao_a;
+
+
+statement ok
+VACUUM (ONLY_DATABASE_STATS);
+
+
+statement ok
+VACUUM (SKIP_DATABASE_STATS, ANALYZE, PARALLEL 2, SKIP_LOCKED, INDEX_CLEANUP FALSE, TRUNCATE FALSE, PROCESS_MAIN on, PROCESS_TOAST 0, BUFFER_USAGE_LIMIT '1MB') vao_a, vao_b;
+
+
+statement ok
+VACUUM (INDEX_CLEANUP AUTO, ANALYZE off, FULL false, FREEZE off, VERBOSE 0, DISABLE_PAGE_SKIPPING false) vao_a;
+
+
+statement ok
+ANALYZE (SKIP_LOCKED, VERBOSE false, BUFFER_USAGE_LIMIT 0) vao_a, vao_b;
+
+
+statement ok
+VACUUM (FREEZE, DISABLE_PAGE_SKIPPING) vao_a;
+
+
+statement ok
+VACUUM FREEZE ANALYZE vao_a;
+
+
+statement error
+VACUUM vao_a, vao_missing;
+----
+db error: ERROR: relation "vao_missing" does not exist<slt:ignore>
+
+
+statement error
+ANALYZE vao_missing, vao_a;
+----
+db error: ERROR: relation "vao_missing" does not exist<slt:ignore>
+
+
+statement error
+ANALYZE vao_b, vao_a (id, missing);
+----
+db error: ERROR: column "missing" of relation "vao_a" does not exist<slt:ignore>
+
+
+statement error
+VACUUM (ANALYZE, SOMETHING) vao_a;
+----
+db error: ERROR: unrecognized VACUUM option "something"
+
+
+statement error
+VACUUM (SOMETHING 3) vao_a;
+----
+db error: ERROR: unrecognized VACUUM option "something"
+
+
+statement error
+ANALYZE (SKIP_DATABASE_STATS) vao_a;
+----
+db error: ERROR: unrecognized ANALYZE option "skip_database_stats"
+
+
+statement error
+VACUUM (TRUNCATE perhaps) vao_a;
+----
+db error: ERROR: truncate requires a Boolean value
+
+
+statement error
+VACUUM (INDEX_CLEANUP perhaps) vao_a;
+----
+db error: ERROR: index_cleanup requires a Boolean value
+
+
+statement error
+VACUUM (PARALLEL -1) vao_a;
+----
+db error: ERROR: parallel workers for vacuum must be between 0 and 1024
+
+
+statement error
+VACUUM (PARALLEL 1025) vao_a;
+----
+db error: ERROR: parallel workers for vacuum must be between 0 and 1024
+
+
+statement error
+VACUUM (BUFFER_USAGE_LIMIT) vao_a;
+----
+db error: ERROR: buffer_usage_limit requires a parameter
+
+
+foreach size 128 '128' '0.125MB' '131072B' '16GB' '0kB'
+
+statement ok
+VACUUM (BUFFER_USAGE_LIMIT ${size}) vao_a;
+
+
+endloop
+
+
+foreach size 127 -1 'abc' '1XB' '17GB' '0.1MB'
+
+statement error
+VACUUM (BUFFER_USAGE_LIMIT ${size}) vao_a;
+----
+db error: ERROR: BUFFER_USAGE_LIMIT option must be 0 or between 128 kB and 16777216 kB<slt:ignore>
+
+
+statement error
+ANALYZE (BUFFER_USAGE_LIMIT ${size}) vao_a;
+----
+db error: ERROR: BUFFER_USAGE_LIMIT option must be 0 or between 128 kB and 16777216 kB<slt:ignore>
+
+
+endloop
+
+
+statement ok
+VACUUM (ONLY_DATABASE_STATS, PROCESS_MAIN off, PROCESS_TOAST, PARALLEL 2, BUFFER_USAGE_LIMIT 0);
+
+
+statement ok
+VACUUM (ONLY_DATABASE_STATS off, SKIP_LOCKED) vao_a;
+
+
+statement error
+VACUUM (ONLY_DATABASE_STATS) vao_a;
+----
+db error: ERROR: ONLY_DATABASE_STATS cannot be specified with a list of tables
+
+
+foreach other ANALYZE SKIP_LOCKED SKIP_DATABASE_STATS
+
+statement error
+VACUUM (ONLY_DATABASE_STATS, ${other});
+----
+db error: ERROR: ONLY_DATABASE_STATS cannot be specified with other VACUUM options
+
+
+endloop
+
+
+query
+SELECT id, note FROM vao_a ORDER BY id;
+----
+id	note
+1	x
+2	y
+
+
+statement ok
+DROP TABLE vao_a, vao_b;

@@ -20,27 +20,36 @@
 
 #include "server/storage/keys/hot_keys.hpp"
 
-#include <absl/cleanup/cleanup.h>
+#include <cstddef>
+#include <utility>
 
-#include "iresearch/utils/meta/type_limits.hpp"
+#include "iresearch/utils/containers/find_or_make.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace sdb::search {
 
-void HotKeys::Add(irs::field_id field, std::string_view key,
-                  irs::doc_id_t doc) {
-  absl::MutexLock lock{&_mutex};
-  auto& entry = _fields[field];
-  const auto [it, inserted] =
-    entry.newest.try_emplace(MakeHashedKey(key), irs::doc_limits::kInvalid);
-  if (!inserted) {
-    entry.previous.emplace(doc, it->second);
-    it->second = doc;
+void HotKeys::Add(irs::field_id field, std::span<const duckdb::string_t> keys,
+                  std::span<const irs::doc_id_t> docs) {
+  SDB_ASSERT(keys.size() == docs.size());
+  if (keys.empty()) {
     return;
   }
-  absl::Cleanup erase = [&] { entry.newest.erase(it); };
-  it->first.key = _keys.AddBlob(key.data(), key.size());
-  std::move(erase).Cancel();
-  it->second = doc;
+  absl::MutexLock lock{&_mutex};
+  auto& [newest, previous] = _fields[field];
+  newest.reserve(newest.size() + keys.size());
+  for (size_t i = 0; i != keys.size(); ++i) {
+    const HashedKey key{keys[i]};
+    bool is_new = false;
+    const auto it = irs::containers::FindOrMake(
+      newest, key, [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+        is_new = true;
+        return std::pair{HashedKey{_keys.CopyBlob(key.key), key.hash}, docs[i]};
+      });
+    if (!is_new) {
+      previous.emplace(docs[i], it->second);
+      it->second = docs[i];
+    }
+  }
 }
 
 void HotKeys::Clear() noexcept {
@@ -49,7 +58,7 @@ void HotKeys::Clear() noexcept {
   _keys.Destroy();
 }
 
-void HotKeys::ForEach(irs::field_id field, std::string_view key,
+void HotKeys::ForEach(irs::field_id field, const HashedKey& key,
                       absl::FunctionRef<bool(irs::doc_id_t)> visit) const {
   absl::ReaderMutexLock lock{&_mutex};
   const auto found = _fields.find(field);
@@ -57,7 +66,7 @@ void HotKeys::ForEach(irs::field_id field, std::string_view key,
     return;
   }
   const auto& entry = found->second;
-  const auto it = entry.newest.find(MakeHashedKey(key));
+  const auto it = entry.newest.find(key);
   if (it == entry.newest.end()) {
     return;
   }

@@ -23,11 +23,14 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <limits>
-#include <utility>
+#include <ranges>
 
 #include "iresearch/formats/term_dict/format.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -130,20 +133,31 @@ void DictPart::AddTerm(bytes_view term, const PostingRecord& record) {
 uint64_t DictPart::RetainedBytes() const noexcept {
   return absl::c_accumulate(_blocks, _sizes.doc + _sizes.pos + _sizes.pay,
                             [](uint64_t bytes, const Block& block) {
-                              return bytes + block.size + block.records_bytes;
+                              return bytes + block.bytes.size();
                             });
 }
 
+void DictPart::Block::Rebase(const PostingsBases& shift) {
+  for (const auto& base : bases | std::views::reverse) {
+    const uint64_t value = base.value + shift.*base.stream;
+    SDB_ASSERT(VSize(value) <= VSize(base.value));
+    std::array<byte_type, bytes_io<uint64_t>::kMaxVSize> varint;
+    auto* end = varint.data();
+    WriteVarint(value, end);
+    bytes.replace(base.at, VSize(base.value), varint.data(),
+                  end - varint.data());
+  }
+}
+
 void DictPart::Cut() {
-  SealBlock(_assembler, [&](BlockBuilder& block, BlockRecords& records,
-                            uint64_t size, uint64_t records_bytes) {
-    _blocks.push_back({
-      .keys = std::exchange(block, {}),
-      .records = std::exchange(records, {}),
-      .size = size,
-      .records_bytes = records_bytes,
+  SealBlock(_assembler, [&](const BlockBuilder& block,
+                            const BlockRecords& records, uint64_t size) {
+    auto& cut = _blocks.emplace_back();
+    cut.bytes.resize_and_overwrite(size, [&](byte_type* data, size_t) {
+      duckdb::MemoryStream out{data, size};
+      SerializeBlock(block, records, size, out, &cut.bases);
+      return size;
     });
-    records.Start(_props.index_features, _pw.HasScoreBounds());
   });
 }
 

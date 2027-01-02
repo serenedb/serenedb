@@ -26,7 +26,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -34,8 +33,7 @@
 #include "server/app/metrics.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/session/connection_context.hpp"
-#include "server/session/settings/config.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/log/wal_recovery.hpp"
 #include "server/storage/maintenance/loop.hpp"
 
@@ -61,15 +59,14 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
-  if (gInstance == nullptr) {
+  if (!gInstance) {
     gInstance = this;
   }
 }
 
 MergeWorkers SearchEngine::BackgroundMerges() const {
   const auto threads =
-    GetGlobalSetting(_runtime.Config(), kCompactionThreadsSetting)
-      .GetValue<uint32_t>();
+    duckdb::Settings::Get<duckdb::CompactionThreadsSetting>(_runtime.Config());
   return {
     .account = _merge_account,
     .threads =
@@ -80,7 +77,7 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
 }
 
 size_t SearchEngine::CompactionMaxMerges() const {
-  return duckdb::Settings::Get<"compaction_max_merges", uint32_t>(
+  return duckdb::Settings::Get<duckdb::CompactionMaxMergesSetting>(
     _runtime.Config());
 }
 
@@ -164,15 +161,13 @@ void SearchEngine::Start() {
   }
 }
 
-bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
-
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
   {
     absl::MutexLock lock{&_merging_mutex};
     _merging_closed = true;
-    const auto idle = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
+    const auto idle = [this] ABSL_EXCLUSIVE_LOCKS_REQUIRED(_merging_mutex) {
       return _merging == 0;
     };
     _merging_mutex.Await(absl::Condition(&idle));

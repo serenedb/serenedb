@@ -1,0 +1,126 @@
+# A MAP argument picks the overload whose key and value types are nearest to its own.
+
+statement ok
+CREATE FUNCTION mao_f(x MAP(INT, INT)) RETURNS TEXT LANGUAGE sql AS $$SELECT 'int, int'$$;
+
+
+# also when a cast is needed that isn't implicit elsewhere
+query
+SELECT mao_f(MAP {1: 1}) AS exact, mao_f(MAP {'1': '2'}) AS of_text, mao_f(MAP {1.5: 2.5}) AS of_numeric, mao_f(MAP {}) AS empty, mao_f(MAP {1::BIGINT: NULL}) AS of_null;
+----
+exact	of_text	of_numeric	empty	of_null
+int, int	int, int	int, int	int, int	int, int
+
+
+statement ok
+CREATE FUNCTION mao_f(x MAP(TEXT, TEXT)) RETURNS TEXT LANGUAGE sql AS $$SELECT 'text, text'$$;
+
+
+statement ok
+CREATE FUNCTION mao_f(x MAP(INT, TEXT)) RETURNS TEXT LANGUAGE sql AS $$SELECT 'int, text'$$;
+
+
+query
+SELECT mao_f(MAP {1: 1}) AS ints, mao_f(MAP {'a': 'b'}) AS texts, mao_f(MAP {1: 'b'}) AS both, mao_f(MAP {1::SMALLINT: 1::SMALLINT}) AS smallints;
+----
+ints	texts	both	smallints
+int, int	text, text	int, text	int, int
+
+
+statement ok
+CREATE DOMAIN mao_positive AS INT CHECK (VALUE > 0);
+
+
+statement ok
+CREATE FUNCTION mao_d(x MAP(INT, INT)) RETURNS TEXT LANGUAGE sql AS $$SELECT 'int'$$;
+
+
+statement ok
+CREATE FUNCTION mao_d(x MAP(INT, mao_positive)) RETURNS TEXT LANGUAGE sql AS $$SELECT 'domain'$$;
+
+
+query
+SELECT mao_d(MAP {1: 1}) AS base, mao_d(MAP {1: 1::mao_positive}) AS domain;
+----
+base	domain
+int	domain
+
+
+# a map is a map before it is a text
+statement ok
+CREATE FUNCTION mao_t(x MAP(INT, INT)) RETURNS TEXT LANGUAGE sql AS $$SELECT 'map'$$;
+
+
+statement ok
+CREATE FUNCTION mao_t(x TEXT) RETURNS TEXT LANGUAGE sql AS $$SELECT 'text'$$;
+
+
+query
+SELECT mao_t(MAP {1: 1}) AS ints, mao_t(MAP {'1': '2'}) AS texts, mao_t('1') AS text;
+----
+ints	texts	text
+map	map	text
+
+
+# in a list
+statement ok
+CREATE FUNCTION mao_n(x MAP(INT, INT)[]) RETURNS TEXT LANGUAGE sql AS $$SELECT 'int'$$;
+
+
+statement ok
+CREATE FUNCTION mao_n(x MAP(TEXT, TEXT)[]) RETURNS TEXT LANGUAGE sql AS $$SELECT 'text'$$;
+
+
+query
+SELECT mao_n([MAP {1: 1}]) AS ints, mao_n([MAP {'a': 'b'}]) AS texts;
+----
+ints	texts
+int	text
+
+
+# the functions for maps of any type
+query
+SELECT map_keys(MAP {1: 'a'}) AS keys, map_contains(MAP {1: 'a'}, 1) AS found, cardinality(MAP {1: 'a', 2: 'b'}) AS n, element_at(MAP {'a': 1}, 'a') AS element, MAP {'a': 1}['a'] AS value;
+----
+keys	found	n	element	value
+{1}	t	2	{1}	1
+
+
+statement ok
+DROP FUNCTION mao_f(MAP(INT, INT));
+
+
+statement ok
+DROP FUNCTION mao_f(MAP(TEXT, TEXT));
+
+
+statement ok
+DROP FUNCTION mao_f(MAP(INT, TEXT));
+
+
+statement ok
+DROP FUNCTION mao_d(MAP(INT, INT));
+
+
+statement ok
+DROP FUNCTION mao_d(MAP(INT, mao_positive));
+
+
+statement ok
+DROP FUNCTION mao_t(MAP(INT, INT));
+
+
+statement ok
+DROP FUNCTION mao_t(TEXT);
+
+
+statement ok
+DROP FUNCTION mao_n(MAP(INT, INT)[]);
+
+
+statement ok
+DROP FUNCTION mao_n(MAP(TEXT, TEXT)[]);
+
+
+statement ok
+DROP DOMAIN mao_positive;

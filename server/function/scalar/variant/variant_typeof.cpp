@@ -9,67 +9,57 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
-#include <algorithm>
 #include <magic_enum/magic_enum.hpp>
+#include <string>
+#include <string_view>
 
-#include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 
 namespace duckdb {
-
-static bool IsPrimitiveType(VariantLogicalType type) {
-  return type != VariantLogicalType::OBJECT &&
-         type != VariantLogicalType::ARRAY;
-}
 
 static void VariantTypeofFunction(DataChunk& input, ExpressionState& state,
                                   Vector& result) {
   auto count = input.size();
 
   D_ASSERT(input.ColumnCount() == 1);
-  const auto& variant_vec = input.data[0];
-  D_ASSERT(variant_vec.GetType() == LogicalType::VARIANT());
-
-  RecursiveUnifiedVectorFormat source_format;
-  Vector::RecursiveToUnifiedFormat(variant_vec, source_format);
-
-  UnifiedVariantVectorData variant(source_format);
+  D_ASSERT(input.data[0].GetType() == LogicalType::VARIANT());
+  const VectorIterator<VectorVariantType> variants(input.data[0]);
 
   auto result_data = FlatVector::Writer<string_t>(result, count);
+  std::string text;
+  VariantKeySorter key_sorter;
   for (idx_t i = 0; i < count; i++) {
-    if (!variant.RowIsValid(i)) {
-      result_data.WriteValue(string_t("VARIANT_NULL"));
-      continue;
-    }
-
-    auto type = variant.GetTypeId(i, 0);
-
-    if (IsPrimitiveType(type)) {
-      if (type != VariantLogicalType::DECIMAL) {
-        result_data.WriteValue(string_t(magic_enum::enum_name(type)));
-      } else {
-        auto decimal_data = VariantUtils::DecodeDecimalData(variant, i, 0);
-        result_data.WriteValue(string_t(absl::StrCat(
-          "DECIMAL(", decimal_data.width, ", ", decimal_data.scale, ")")));
+    const auto variant = variants[i];
+    const auto type = variant.GetTypeId();
+    switch (type) {
+      case VariantLogicalType::DECIMAL: {
+        const auto decimal = variant.GetDecimal();
+        result_data.WriteValue(string_t(
+          absl::StrCat("DECIMAL(", decimal.width, ", ", decimal.scale, ")")));
+        break;
       }
-      continue;
-    }
-
-    auto nested_data = VariantUtils::DecodeNestedData(variant, i, 0);
-    if (type == VariantLogicalType::OBJECT) {
-      //! Find all the keys of the children of this object
-      auto object_keys = VariantUtils::GetObjectKeys(variant, i, nested_data);
-      absl::c_sort(object_keys);
-      result_data.WriteValue(string_t(
-        absl::StrCat("OBJECT(", absl::StrJoin(object_keys, ", "), ")")));
-    } else {
-      D_ASSERT(type == VariantLogicalType::ARRAY);
-      result_data.WriteValue(
-        string_t(absl::StrCat("ARRAY(", nested_data.child_count, ")")));
+      case VariantLogicalType::OBJECT: {
+        text = "OBJECT(";
+        std::string_view separator;
+        for (const auto& child :
+             key_sorter.Sort(variant.GetObjectChildren(), 0)) {
+          text.append(separator).append(child.key.AsView());
+          separator = ", ";
+        }
+        text += ')';
+        result_data.WriteValue(string_t(text));
+        break;
+      }
+      case VariantLogicalType::ARRAY:
+        result_data.WriteValue(string_t(
+          absl::StrCat("ARRAY(", variant.GetArrayChildren().size(), ")")));
+        break;
+      default:
+        result_data.WriteValue(string_t(magic_enum::enum_name(type)));
     }
   }
 }

@@ -21,6 +21,9 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/analysis/tokenizers/solr_synonyms.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
@@ -35,6 +38,7 @@
 #include "iresearch/search/queries/phrase.hpp"
 #include "iresearch/search/queries/term.hpp"
 #include "iresearch/search/scorers/bm25.hpp"
+#include "iresearch/search/terms/multiterm_collector.hpp"
 #include "tests/iresearch/formats/column/test_helpers.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -168,6 +172,42 @@ TEST(ExpandedSlotsCollectorTest, CollectsExpandedTermsInTermOrder) {
   std::vector<uint64_t> expected(kTerms);
   std::iota(expected.begin(), expected.end(), 1);
   EXPECT_EQ(expected, scorer.docs_with_term);
+}
+
+TEST(MultiTermCollectorTest, CollectsEachTermOnce) {
+  constexpr size_t kTerms = 64;
+  constexpr uint32_t kThreads = 3;
+  for (const uint32_t collecting : {1U, 2U, 3U}) {
+    SCOPED_TRACE(collecting);
+    TermOrderScorer scorer;
+    TermOrderScorer blended_scorer;
+    irs::StatsArena arena{duckdb::Allocator::DefaultAllocator()};
+    irs::MultiTermCollector collector{&scorer, arena, kThreads};
+    irs::BlendedTermsCollector blended{&blended_scorer, arena, kThreads};
+    std::vector<uint64_t> expected;
+    for (size_t i = 0; i != kTerms; ++i) {
+      const auto text = absl::StrCat("term", i);
+      const auto term = irs::ViewCast<irs::byte_type>(std::string_view{text});
+      irs::PostingMeta meta;
+      meta.docs_count = static_cast<uint32_t>(i + 1);
+      for (uint32_t thread = kThreads - collecting; thread != kThreads;
+           ++thread) {
+        collector.Collect(thread, term, meta);
+        blended.Collect(thread, term, meta);
+      }
+      expected.push_back((i + 1) * collecting);
+    }
+    size_t slots = 0;
+    collector.VisitTerms([&](irs::bytes_view, const irs::TermCollector&,
+                             const irs::byte_type*) { ++slots; });
+    EXPECT_EQ(slots, kTerms * collecting);
+    collector.Finish(arena);
+    absl::c_sort(scorer.docs_with_term);
+    EXPECT_EQ(expected, scorer.docs_with_term);
+    blended.Finish(arena);
+    EXPECT_EQ(blended_scorer.docs_with_term,
+              std::vector<uint64_t>{expected.back()});
+  }
 }
 
 }  // namespace
@@ -8804,6 +8844,7 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     Entry entry;
     uint32_t freq;
     bool scale;
+    size_t widest = 3;
   };
 
   static constexpr Case kCases[] = {
@@ -8813,6 +8854,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     {"fixed interval match", Part::kTerm, true, Entry::kMatch, 0, false},
     {"fixed interval score", Part::kTerm, true, Entry::kScore, 2, false},
     {"fixed interval offsets", Part::kTerm, true, Entry::kOffsets, 0, false},
+    {"fixed open gap offsets", Part::kTerm, true, Entry::kOffsets, 0, false,
+     irs::pos_limits::kOpenGap},
     {"variadic match", Part::kPrefix, false, Entry::kMatch, 0, false},
     {"variadic score", Part::kPrefix, false, Entry::kScore, 1, false},
     {"variadic offsets", Part::kPrefix, false, Entry::kOffsets, 0, false},
@@ -8820,6 +8863,8 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     {"variadic interval score", Part::kPrefix, true, Entry::kScore, 2, false},
     {"variadic interval offsets", Part::kPrefix, true, Entry::kOffsets, 0,
      false},
+    {"variadic open gap offsets", Part::kPrefix, true, Entry::kOffsets, 0,
+     false, irs::pos_limits::kOpenGap},
     {"editdist match", Part::kEditDistance, false, Entry::kMatch, 0, false},
     {"editdist score", Part::kEditDistance, false, Entry::kScore, 1, true},
     {"editdist offsets", Part::kEditDistance, false, Entry::kOffsets, 0, false},
@@ -8837,9 +8882,9 @@ TEST_P(PhraseFilterTestCase, interval_combinations) {
     auto q = std::make_unique<irs::ByPhrase>();
     *q->mutable_field_id() = kPhraseAnl;
     auto& opts = *q->mutable_options();
-    const size_t max1 = c.intervals ? 3 : 2;
+    const size_t max1 = c.intervals ? c.widest : 2;
     const size_t min2 = c.intervals ? 1 : 2;
-    const size_t max2 = c.intervals ? 3 : 2;
+    const size_t max2 = c.intervals ? c.widest : 2;
     switch (c.part) {
       case Part::kTerm:
         opts.push_back<irs::ByTermOptions>().term =

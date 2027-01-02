@@ -18,13 +18,14 @@
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/type.hpp"
 
 namespace duckdb {
 
-class BufferHandle;
 struct LogicalType;
 struct UnifiedVectorFormat;
 class VectorBuffer;
@@ -128,16 +129,20 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
  public:
   virtual data_ptr_t GetData() { return nullptr; }
   virtual idx_t Capacity() const {
-    throw InternalException("VectorBuffer does not have a capacity");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("VectorBuffer does not have a capacity"));
   }
   virtual void ResetCapacity(idx_t capacity) {
-    throw InternalException("VectorBuffer does not have a capacity");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("VectorBuffer does not have a capacity"));
   }
   virtual ValidityMask& GetValidityMask() {
-    throw InternalException("VectorBuffer does not have a ValidityMask");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("VectorBuffer does not have a ValidityMask"));
   }
   virtual const ValidityMask& GetValidityMask() const {
-    throw InternalException("VectorBuffer does not have a ValidityMask");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("VectorBuffer does not have a ValidityMask"));
   }
   idx_t Size() const { return v_size; }
   virtual void SetVectorSize(idx_t new_size);
@@ -156,13 +161,10 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   }
   virtual void ClearAuxiliaryData() { auxiliary_data.reset(); }
 
-  static std::shared_ptr<VectorBuffer> CreateStandardVector(
-    PhysicalType type, capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
-  static std::shared_ptr<VectorBuffer> CreateStandardVector(
-    const LogicalType& logical_type,
-    capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
+  static std::shared_ptr<VectorBuffer> Create(const LogicalType& type,
+                                              capacity_t capacity);
 
-  inline VectorType GetVectorType() const { return vector_type; }
+  VectorType GetVectorType() const { return vector_type; }
   virtual void SetVectorType(VectorType vector_type);
   //! Set only this buffer's vector type without propagating to children (for
   //! struct/array buffers)
@@ -170,7 +172,7 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
     vector_type = new_vector_type;
   }
 
-  inline VectorBufferType GetBufferType() const { return buffer_type; }
+  VectorBufferType GetBufferType() const { return buffer_type; }
 
  public:
   //! Returns the actual size to reserve (a power-of-two)
@@ -194,7 +196,7 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   //! Get the value at the given index directly from the buffer's data
   virtual Value GetValue(const LogicalType& type, idx_t index) const;
   //! Set the value at the given index (flat/constant vectors only)
-  virtual void SetValue(const LogicalType& type, idx_t index, const Value& val);
+  void SetValue(const LogicalType& type, idx_t index, const Value& val);
   //! Resize if the vector does not have enough capacity, or throw an error,
   //! depending on VectorAppendMode
   void Reserve(idx_t required_capacity, VectorAppendMode append_mode);
@@ -219,13 +221,17 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   //! Slice the buffer with a selection vector, returning a new buffer
   virtual std::shared_ptr<VectorBuffer> SliceWithCache(
     SelCache& cache, const LogicalType& type, const SelectionVector& sel,
-    idx_t count);
+    idx_t count) {
+    return Slice(type, sel, count);
+  }
   //! Create a UnifiedVectorFormat from the buffer's data
   virtual void ToUnifiedFormat(UnifiedVectorFormat& format) const;
   //! Serialize the buffer as-is (including the vector_type), returns false if
   //! the vector must be serialized flat
   virtual bool TrySerialize(Serializer& serializer, const LogicalType& type,
-                            bool compressed_serialization) const;
+                            bool compressed_serialization) const {
+    return false;
+  }
   //! Deserialize a buffer written by TrySerialize
   static std::shared_ptr<VectorBuffer> Deserialize(Deserializer& deserializer,
                                                    VectorType vector_type,
@@ -250,6 +256,8 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
                             const SelectionVector& source_sel,
                             idx_t source_offset, idx_t target_offset,
                             idx_t copy_count);
+  virtual void SetValueInternal(const LogicalType& type, idx_t index,
+                                const Value& val);
   virtual std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel, idx_t count) const;
 

@@ -12,10 +12,10 @@
 #include "server/planner/operator/projection.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -23,20 +23,16 @@
 namespace duckdb {
 
 LogicalProjection::LogicalProjection(
-  TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_PROJECTION,
-                    std::move(select_list)),
-    table_index(table_index) {}
+  TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list,
+  std::unique_ptr<LogicalOperator> child)
+  : LogicalProjection(table_index, std::move(select_list)) {
+  children.push_back(std::move(child));
+}
 
 static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
   LogicalOperator& child) {
-  auto bindings = child.GetColumnBindings();
   std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    expressions.push_back(
-      std::make_unique<BoundColumnRefExpression>(child.types[i], bindings[i]));
-  }
+  AppendColumnRefs(expressions, child.GetColumnBindings(), child.types);
   return expressions;
 }
 
@@ -45,7 +41,7 @@ std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(
   child->ResolveOperatorTypes();
   auto projection = std::make_unique<LogicalProjection>(
     table_index, IdentityExpressions(*child));
-  projection->children.push_back(std::move(child));
+  projection->PutOnTopOf(std::move(child));
   return projection;
 }
 
@@ -58,41 +54,62 @@ std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(
   return projection;
 }
 
-std::vector<ColumnBinding> LogicalProjection::GetColumnBindings() {
-  return GenerateColumnBindings(table_index, expressions.size());
-}
-
-void LogicalProjection::ResolveTypes() {
-  for (auto& expr : expressions) {
-    types.push_back(expr->GetReturnType());
+bool LogicalProjection::RebindToInput(Expression& expression) const {
+  if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    auto& column = downCast<BoundColumnRefExpression>(expression);
+    const auto binding = column.Binding();
+    if (column.Depth() != 0 || binding.table_index != table_index ||
+        binding.column_index.GetIndex() >= expressions.size()) {
+      return false;
+    }
+    const auto& source = *expressions[binding.column_index.GetIndex()];
+    if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+        source.GetReturnType() != column.GetReturnType()) {
+      return false;
+    }
+    const auto& input = downCast<BoundColumnRefExpression>(source);
+    if (input.Depth() != 0) {
+      return false;
+    }
+    column.BindingMutable() = input.Binding();
+    return true;
   }
+  return ExpressionIterator::AllChild(
+    expression, [&](Expression& child) { return RebindToInput(child); });
 }
 
-std::vector<TableIndex> LogicalProjection::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
-std::string LogicalProjection::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
+bool LogicalProjection::RebindToInput(ColumnBinding& column) const {
+  if (column.table_index != table_index ||
+      column.column_index.GetIndexUnsafe() >= expressions.size()) {
+    return false;
   }
-#endif
-  return LogicalOperator::GetName();
+  const auto& source = *expressions[column.column_index];
+  if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return false;
+  }
+  column = downCast<BoundColumnRefExpression>(source).Binding();
+  return true;
 }
+
+bool LogicalProjection::RebindToInput(std::span<ColumnBinding> columns) const {
+  for (auto& column : columns) {
+    if (!RebindToInput(column)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }
 
 const Expression& LogicalProjection::GetExpression(
   ColumnBinding binding) const {
   if (binding.table_index != table_index) {
-    throw InternalException(
-      "LogicalProjection::GetExpression - table index mismatch");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("LogicalProjection::GetExpression - table index mismatch"));
   }
   return *expressions[binding.column_index];
-}
-
-const Expression& LogicalProjection::GetExpression(
-  ProjectionIndex proj_index) const {
-  return GetExpression(ColumnBinding(table_index, proj_index));
 }
 
 optional_ptr<LogicalProjection> LogicalProjection::Writable(

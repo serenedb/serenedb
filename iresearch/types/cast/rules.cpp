@@ -11,7 +11,11 @@
 
 #include "iresearch/types/cast/rules.hpp"
 
+#include <concepts>
+#include <utility>
+
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -69,340 +73,98 @@ static int64_t TargetTypeCost(const LogicalType& type) {
   }
 }
 
-static int64_t ImplicitCastTinyint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
+static constexpr uint64_t TypeSet(std::same_as<LogicalTypeId> auto... ids) {
+  return (uint64_t{0} | ... | (uint64_t{1} << std::to_underlying(ids)));
+}
+
+static constexpr uint64_t ImplicitTargets(LogicalTypeId from) {
+  using enum LogicalTypeId;
+  constexpr auto kNumbers = TypeSet(FLOAT, DOUBLE, DECIMAL, BIGNUM);
+  constexpr auto kAboveBigint = kNumbers | TypeSet(HUGEINT);
+  constexpr auto kAboveInteger = kAboveBigint | TypeSet(BIGINT);
+  constexpr auto kAboveSmallint = kAboveInteger | TypeSet(INTEGER);
+  constexpr auto kAboveUbigint = kAboveBigint | TypeSet(UHUGEINT);
+  constexpr auto kAboveUinteger = kAboveUbigint | TypeSet(UBIGINT, BIGINT);
+  constexpr auto kAboveUsmallint = kAboveUinteger | TypeSet(UINTEGER, INTEGER);
+  constexpr auto kAboveTimestamp =
+    TypeSet(TIMESTAMP_NS, TIMESTAMP_TZ, TIMESTAMP_TZ_NS);
+  constexpr auto kAboveTimestampMs = kAboveTimestamp | TypeSet(TIMESTAMP);
+  constexpr auto kAboveTimestampSec = kAboveTimestampMs | TypeSet(TIMESTAMP_MS);
+  switch (from) {
+    case TINYINT:
+      return kAboveSmallint | TypeSet(SMALLINT);
+    case SMALLINT:
+      return kAboveSmallint;
+    case INTEGER:
+      return kAboveInteger;
+    case BIGINT:
+      return kAboveBigint;
+    case UTINYINT:
+      return kAboveUsmallint | TypeSet(USMALLINT, SMALLINT);
+    case USMALLINT:
+      return kAboveUsmallint;
+    case UINTEGER:
+      return kAboveUinteger;
+    case UBIGINT:
+      return kAboveUbigint;
+    case HUGEINT:
+    case UHUGEINT:
+      return kNumbers;
+    case FLOAT:
+      return TypeSet(DOUBLE, BIGNUM);
+    case DOUBLE:
+      return TypeSet(BIGNUM);
+    case DECIMAL:
+      return TypeSet(FLOAT, DOUBLE);
+    case BIGNUM:
+      return TypeSet(DOUBLE);
+    case DATE:
+      return kAboveTimestampSec | TypeSet(TIMESTAMP_SEC);
+    case TIMESTAMP_SEC:
+      return kAboveTimestampSec;
+    case TIMESTAMP_MS:
+      return kAboveTimestampMs;
+    case TIMESTAMP:
+      return kAboveTimestamp;
+    case TIMESTAMP_NS:
+      return TypeSet(TIMESTAMP);
+    case TIMESTAMP_TZ_NS:
+      return TypeSet(TIMESTAMP_TZ);
+    case TIME:
+      return TypeSet(INTERVAL, TIME_TZ);
+    case ENUM:
+      return TypeSet(VARCHAR);
     default:
-      return -1;
+      return 0;
   }
 }
 
-static int64_t ImplicitCastSmallint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
+static constexpr bool CastsImplicitly(LogicalTypeId from, LogicalTypeId to) {
+  const auto target = std::to_underlying(to);
+  return from == LogicalTypeId::VARIANT ||
+         (target < 64 && (ImplicitTargets(from) >> target & 1) != 0);
 }
 
-static int64_t ImplicitCastInteger(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastBigint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastUTinyint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastUSmallint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastUInteger(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastUBigint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastFloat(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::BIGNUM:
-    case LogicalTypeId::DOUBLE:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastDouble(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastDecimal(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastHugeint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastUhugeint(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::BIGNUM:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastDate(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastTime(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::INTERVAL:
-      return TargetTypeCost(to);
-    case LogicalTypeId::TIME_TZ:
-      return TargetTypeCost(to) + 1;
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastEnum(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::VARCHAR:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastTimestampSec(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastTimestampMS(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastTimestampNS(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP:
-      // we allow casting ALL timestamps, including nanosecond ones, to
-      // TimestampNS
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastTimestampTZNS(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastTimestamp(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::TIMESTAMP_NS:
-      return TargetTypeCost(to);
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return TargetTypeCost(to);
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastBignum(const LogicalType& to) {
-  switch (to.id()) {
-    case LogicalTypeId::DOUBLE:
-      return TargetTypeCost(to);
-    default:
-      return -1;
-  }
-}
-
-static int64_t ImplicitCastVariant(const LogicalType& to) {
-  return TargetTypeCost(to);
-}
-
-bool LogicalTypeIsValid(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE:
-    case LogicalTypeId::UNION:
-    case LogicalTypeId::VARIANT:
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-    case LogicalTypeId::ARRAY:
-    case LogicalTypeId::DECIMAL:
-      // these types are only valid with auxiliary info
-      if (!type.HasParameters()) {
+static bool LogicalTypeIsValid(const LogicalType& type) {
+  return !TypeVisitor::Contains(type, [](const LogicalType& part) {
+    switch (part.id()) {
+      case LogicalTypeId::STRUCT:
+      case LogicalTypeId::TUPLE:
+      case LogicalTypeId::UNION:
+      case LogicalTypeId::VARIANT:
+      case LogicalTypeId::LIST:
+      case LogicalTypeId::MAP:
+      case LogicalTypeId::ARRAY:
+      case LogicalTypeId::DECIMAL:
+        return !part.HasParameters();
+      case LogicalTypeId::ANY:
+      case LogicalTypeId::INVALID:
+      case LogicalTypeId::UNKNOWN:
+        return true;
+      default:
         return false;
-      }
-      break;
-    default:
-      break;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::ANY:
-    case LogicalTypeId::INVALID:
-    case LogicalTypeId::UNKNOWN:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      auto child_count = StructType::GetChildCount(type);
-      for (idx_t i = 0; i < child_count; i++) {
-        if (!LogicalTypeIsValid(StructType::GetChildType(type, i))) {
-          return false;
-        }
-      }
-      return true;
     }
-    case LogicalTypeId::UNION: {
-      auto member_count = UnionType::GetMemberCount(type);
-      for (idx_t i = 0; i < member_count; i++) {
-        if (!LogicalTypeIsValid(UnionType::GetMemberType(type, i))) {
-          return false;
-        }
-      }
-      return true;
-    }
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-      return LogicalTypeIsValid(ListType::GetChildType(type));
-    case LogicalTypeId::ARRAY:
-      return LogicalTypeIsValid(ArrayType::GetChildType(type));
-    default:
-      return true;
-  }
+  });
 }
 
 int64_t ImplicitCastToUnionMember(const LogicalType& from,
@@ -492,7 +254,7 @@ static bool IsNumberOfObject(const LogicalType& from, const LogicalType& to) {
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
     case LogicalTypeId::BIGINT:
-      return !from.IsNamed() && to.GetTypeInfo().numbers_objects;
+      return !from.IsNamed() && sdb::catalog::NumbersObjects(to.BaseOid());
     default:
       return false;
   }
@@ -532,28 +294,14 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
     if (to.id() == LogicalTypeId::VARCHAR && !to.IsNamed()) {
       return 1;
     }
+    if (TakesOnlyItself(to)) {
+      return 20;
+    }
     // Prefer numeric types over date/time types for string literals,
     // matching PostgreSQL's type category preference (numeric is "preferred").
     // This makes 'SELECT '1' + 2' resolve to +(INTEGER, INTEGER) not +(DATE,
     // INTEGER).
-    switch (to.id()) {
-      case LogicalTypeId::TINYINT:
-      case LogicalTypeId::SMALLINT:
-      case LogicalTypeId::INTEGER:
-      case LogicalTypeId::BIGINT:
-      case LogicalTypeId::UTINYINT:
-      case LogicalTypeId::USMALLINT:
-      case LogicalTypeId::UINTEGER:
-      case LogicalTypeId::UBIGINT:
-      case LogicalTypeId::HUGEINT:
-      case LogicalTypeId::UHUGEINT:
-      case LogicalTypeId::FLOAT:
-      case LogicalTypeId::DOUBLE:
-      case LogicalTypeId::DECIMAL:
-        return 19;
-      default:
-        return 20;
-    }
+    return to.IsNumeric() ? 19 : 20;
   }
   if (from.id() == LogicalTypeId::INTEGER_LITERAL) {
     return ImplicitCastOfInteger(IntegerLiteral::GetValue(from), to);
@@ -575,8 +323,25 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
   return ImplicitCastBaseType(from, to);
 }
 
+static int64_t ImplicitCastOfMap(const LogicalType& from,
+                                 const LogicalType& to) {
+  if (!from.HasParameters() || !LogicalTypeIsValid(to) || to.IsTemplated()) {
+    return 0;
+  }
+  const auto below_text = TargetTypeCost(LogicalType::VARCHAR) - 1;
+  const auto cost_of = [&](const LogicalType& from, const LogicalType& to) {
+    const auto cost = CastRules::ImplicitCast(from, to);
+    return cost < 0 ? below_text : std::min(cost, below_text - 1);
+  };
+  return std::max(cost_of(MapType::KeyType(from), MapType::KeyType(to)),
+                  cost_of(MapType::ValueType(from), MapType::ValueType(to)));
+}
+
 static int64_t ImplicitCastBaseType(const LogicalType& from,
                                     const LogicalType& to) {
+  if (from.id() == LogicalTypeId::MAP && to.id() == LogicalTypeId::MAP) {
+    return ImplicitCastOfMap(from, to);
+  }
   if (from.id() == LogicalTypeId::LIST && to.id() == LogicalTypeId::LIST) {
     // Lists can be cast if their child types can be cast
     auto child_cost = CastRules::ImplicitCast(ListType::GetChildType(from),
@@ -704,56 +469,12 @@ static int64_t ImplicitCastBaseType(const LogicalType& from,
     return ImplicitCastToUnionMember(from, to);
   }
 
-  switch (from.id()) {
-    case LogicalTypeId::TINYINT:
-      return ImplicitCastTinyint(to);
-    case LogicalTypeId::SMALLINT:
-      return ImplicitCastSmallint(to);
-    case LogicalTypeId::INTEGER:
-      return ImplicitCastInteger(to);
-    case LogicalTypeId::BIGINT:
-      return ImplicitCastBigint(to);
-    case LogicalTypeId::UTINYINT:
-      return ImplicitCastUTinyint(to);
-    case LogicalTypeId::USMALLINT:
-      return ImplicitCastUSmallint(to);
-    case LogicalTypeId::UINTEGER:
-      return ImplicitCastUInteger(to);
-    case LogicalTypeId::UBIGINT:
-      return ImplicitCastUBigint(to);
-    case LogicalTypeId::HUGEINT:
-      return ImplicitCastHugeint(to);
-    case LogicalTypeId::UHUGEINT:
-      return ImplicitCastUhugeint(to);
-    case LogicalTypeId::FLOAT:
-      return ImplicitCastFloat(to);
-    case LogicalTypeId::DOUBLE:
-      return ImplicitCastDouble(to);
-    case LogicalTypeId::DATE:
-      return ImplicitCastDate(to);
-    case LogicalTypeId::TIME:
-      return ImplicitCastTime(to);
-    case LogicalTypeId::DECIMAL:
-      return ImplicitCastDecimal(to);
-    case LogicalTypeId::ENUM:
-      return ImplicitCastEnum(to);
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return ImplicitCastTimestampSec(to);
-    case LogicalTypeId::TIMESTAMP_MS:
-      return ImplicitCastTimestampMS(to);
-    case LogicalTypeId::TIMESTAMP_NS:
-      return ImplicitCastTimestampNS(to);
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return ImplicitCastTimestampTZNS(to);
-    case LogicalTypeId::TIMESTAMP:
-      return ImplicitCastTimestamp(to);
-    case LogicalTypeId::BIGNUM:
-      return ImplicitCastBignum(to);
-    case LogicalTypeId::VARIANT:
-      return ImplicitCastVariant(to);
-    default:
-      return -1;
+  if (!CastsImplicitly(from.id(), to.id())) {
+    return -1;
   }
+  const bool adds_zone =
+    from.id() == LogicalTypeId::TIME && to.id() == LogicalTypeId::TIME_TZ;
+  return TargetTypeCost(to) + (adds_zone ? 1 : 0);
 }
 
 }  // namespace duckdb

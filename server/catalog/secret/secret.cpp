@@ -21,6 +21,7 @@
 #include "server/catalog/secret/secret.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
@@ -29,16 +30,21 @@
 #include <cstddef>
 #include <optional>
 
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/catalog/rights/rights.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/view.hpp"
+#include "server/remote/cloud/refresh.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -73,7 +79,7 @@ const SecretProvider& ProviderOf(std::string_view type,
 }
 
 SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
-                        SecretDefinition definition) {
+                        SecretDefinition definition, bool creating = false) {
   const auto& provider = ProviderOf(definition.type, definition.provider);
   duckdb::CreateSecretInput input{
     .type{std::move(definition.type)},
@@ -81,6 +87,7 @@ SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
     .name{name},
     .scope = std::move(definition.scope),
     .options = std::move(definition.options),
+    .creating = creating,
   };
   if (context) {
     return provider.create(*context, input);
@@ -120,6 +127,13 @@ bool Serves(std::string_view scope, std::string_view path) {
 
 }  // namespace
 
+void AddTextOptions(duckdb::named_parameter_type_map_t& parameters,
+                    std::span<const std::string_view> names) {
+  for (const auto name : names) {
+    parameters.emplace(name, duckdb::LogicalType::VARCHAR);
+  }
+}
+
 std::optional<size_t> MatchedLength(std::span<const std::string> scope,
                                     std::string_view path) {
   if (scope.empty()) {
@@ -138,7 +152,8 @@ void LogRenewed(const duckdb::ClientContext* context,
                 const duckdb::KeyValueSecret& renewed) {
   const auto logger = context ? context->logger : duckdb::Logger::Of(nullptr);
   DUCKDB_LOG_DEBUG(logger, "Successfully refreshed secret: %s, new key_id: %s",
-                   renewed.GetName(), renewed.TryGetValue("key_id").ToString());
+                   duckdb::SQLQuotedIdentifier::ToString(renewed.GetName()),
+                   renewed.TryGetValue("key_id").ToString());
 }
 
 SecretValues::Ptr SecretValues::Known() const {
@@ -146,60 +161,85 @@ SecretValues::Ptr SecretValues::Known() const {
   return _values;
 }
 
+SecretValues::Ptr SecretValues::Fetched(const duckdb::KeyValueSecret* seen,
+                                        absl::FunctionRef<Ptr()> fetch) {
+  const auto account = duckdb::TaskScheduler::CurrentAccount();
+  const duckdb::InterruptFlag interrupted{
+    account ? &account->interrupts : nullptr, _mutex};
+  {
+    absl::MutexLock lock{_mutex};
+    irs::cloud::AwaitFetched(_mutex, _fetching, interrupted);
+    if (_values.get() != seen) {
+      return _values;
+    }
+    _fetching = true;
+  }
+  Ptr fetched;
+  absl::Cleanup store = [&] {
+    absl::MutexLock lock{_mutex};
+    _fetching = false;
+    if (fetched) {
+      _values = fetched;
+    }
+  };
+  {
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    fetched = fetch();
+  }
+  return fetched;
+}
+
 SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
                                     const Object& secret) {
-  if (auto known = Known()) {
+  auto known = Known();
+  if (known && !known->pending) {
     return RenewInTime(std::move(known),
                        [&](const duckdb::KeyValueSecret& seen) {
                          return Renew(context, secret, seen);
                        });
   }
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  absl::MutexLock lock{_mutex};
-  if (!_values) {
-    _values = Fetch(context, secret.header.name, secret.As<SecretDefinition>());
-  }
-  return _values;
+  return Fetched(known.get(), [&] {
+    return Fetch(context, secret.header.name, secret.As<SecretDefinition>());
+  });
 }
 
 SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
                                       const Object& secret,
                                       const duckdb::KeyValueSecret& seen) {
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  absl::MutexLock lock{_mutex};
-  if (_values.get() != &seen) {
-    return _values;
-  }
   duckdb::Value refresh;
   if (!seen.TryGetValue("refresh_info", refresh)) {
-    return _values;
+    return Known();
   }
-  try {
-    Options options;
-    const auto& children = duckdb::StructValue::GetChildren(refresh);
-    for (size_t i = 0; i != children.size(); ++i) {
-      options.emplace(
-        duckdb::StructType::GetChildName(refresh.type(), i).GetIdentifierName(),
-        children[i]);
+  return Fetched(&seen, [&] {
+    try {
+      Options options;
+      const auto& children = duckdb::StructValue::GetChildren(refresh);
+      for (size_t i = 0; i != children.size(); ++i) {
+        options.emplace(duckdb::StructType::GetChildName(refresh.type(), i)
+                          .GetIdentifierName(),
+                        children[i]);
+      }
+      auto renewed = Fetch(context, secret.header.name,
+                           BindSecret(seen.GetType(), seen.GetProvider(),
+                                      seen.GetScope(), options));
+      if (SameValues(*renewed, seen)) {
+        renewed = Known();
+      } else {
+        LogRenewed(context, *renewed);
+      }
+      renewed->WaitWithRenewal();
+      return renewed;
+    } catch (const irs::SqlError& ex) {
+      auto error = ex.Error();
+      error.errmsg = absl::StrCat(
+        "Exception thrown while trying to refresh secret \"",
+        secret.header.name,
+        "\". To fix this, please recreate or remove the secret and try again. "
+        "Error: '",
+        error.errmsg, "'");
+      irs::ThrowSqlError(std::move(error));
     }
-    auto renewed = Fetch(
-      context, secret.header.name,
-      BindSecret(seen.GetType(), seen.GetProvider(), seen.GetScope(), options));
-    if (!SameValues(*renewed, seen)) {
-      _values = std::move(renewed);
-      LogRenewed(context, *_values);
-    }
-  } catch (const std::exception& ex) {
-    auto error = irs::pg::ToSqlError(ex);
-    error.errmsg = absl::StrCat(
-      "Exception thrown while trying to refresh secret \"", secret.header.name,
-      "\". To fix this, please recreate or remove the secret and try again. "
-      "Error: '",
-      error.errmsg, "'");
-    THROW_SQL_ERROR_FROM_DATA(std::move(error));
-  }
-  _values->WaitWithRenewal();
-  return _values;
+  });
 }
 
 SecretValues::Ptr RenewInTime(
@@ -213,7 +253,7 @@ SecretValues::Ptr RenewInTime(
     if (auto renewed = renew(*known)) {
       return renewed;
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     if (known->Expiration() <= absl::Now()) {
       throw;
     }
@@ -236,7 +276,9 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
           return;
         }
         const auto length = MatchedLength(definition.scope, path);
-        if (length && (!best || *length > longest)) {
+        if (length && (!best || *length > longest) &&
+            (whose != SecretsOf::Granted ||
+             ConnectionContext::Get(*context).MayUse(*object))) {
           best = &object;
           longest = *length;
         }
@@ -291,6 +333,30 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                   ERR_MSG("persistent secret \"", name, "\" does not exist"),
                   ERR_HINT(kPersistentHint));
+}
+
+bool MayUseSecretFor(duckdb::ClientContext& context, const RoleAccess& role,
+                     std::string_view path) {
+  if (!duckdb::FileSystem::IsRemoteFile(path) ||
+      duckdb::HasRemoteParentFolder(path)) {
+    return false;
+  }
+  auto& connection = ConnectionContext::Get(context);
+  bool found = false;
+  connection.Transaction().SecretsNow()->ForEachIn(
+    0, NameSet::Secrets, [&](std::string_view, const ObjectPtr& secret) {
+      const auto& scope = secret->As<SecretDefinition>().scope;
+      if (found || MatchedLength(scope, path).value_or(0) == 0 ||
+          !Check(connection.View(), role, *secret, AclMode::Usage)) {
+        return;
+      }
+      found = true;
+      if (auto* uses = connection.Uses()) {
+        uses->NoteObject(*secret);
+        uses->NoteRight(role, *secret, AclMode::Usage);
+      }
+    });
+  return found;
 }
 
 std::string WhySecretIsUnused(duckdb::ClientContext* context,
@@ -369,7 +435,7 @@ SecretDefinition BindSecret(std::string_view type, std::string_view provider,
 
 ObjectPtr MakeSecret(duckdb::ClientContext& context, Header header,
                      SecretDefinition definition) {
-  auto values = Fetch(&context, header.name, definition);
+  auto values = Fetch(&context, header.name, definition, /*creating=*/true);
   definition.scope = values->GetScope();
   for (const auto& [option, value] : definition.options) {
     if (values->redact_keys.contains(option)) {

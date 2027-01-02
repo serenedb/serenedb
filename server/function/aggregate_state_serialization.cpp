@@ -11,6 +11,10 @@
 
 #include "server/function/aggregate_state_serialization.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -24,57 +28,18 @@ namespace {
 
 template<typename OP, typename... ARGS>
 void TemplateDispatch(PhysicalType type, ARGS&&... args) {
-  switch (type) {
-    case PhysicalType::BOOL:
-      OP::template Operation<bool>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT8:
-      OP::template Operation<uint8_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT16:
-      OP::template Operation<uint16_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT32:
-      OP::template Operation<uint32_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT64:
-      OP::template Operation<uint64_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::UINT128:
-      OP::template Operation<uhugeint_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT8:
-      OP::template Operation<int8_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT16:
-      OP::template Operation<int16_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT32:
-      OP::template Operation<int32_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT64:
-      OP::template Operation<int64_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INT128:
-      OP::template Operation<hugeint_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::FLOAT:
-      OP::template Operation<float>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::DOUBLE:
-      OP::template Operation<double>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::VARCHAR:
-      OP::template Operation<string_t>(std::forward<ARGS>(args)...);
-      break;
-    case PhysicalType::INTERVAL:
-      OP::template Operation<interval_t>(std::forward<ARGS>(args)...);
-      break;
-    default:
-      throw NotImplementedException(
-        "Unsupported physical type for default aggregate state export: %s",
-        magic_enum::enum_name(type));
-  }
+  irs::ResolveOr<PrimitiveTypes>(
+    type,
+    [&]<typename T> IRS_FORCE_INLINE {
+      OP::template Operation<T>(std::forward<ARGS>(args)...);
+    },
+    [&] {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Unsupported physical type for default aggregate state export: ",
+          magic_enum::enum_name(type)));
+    });
 }
 
 // Load rows from input_vec into the packed binary state buffer. Skips null
@@ -110,10 +75,9 @@ struct StoreOp {
 // rows at [offset, offset + count). base: accumulated byte offset from the
 // state slot start to this field's parent base. Each child's field_offset is
 // relative to that parent base.
-static void SerializeField(const LogicalType& type,
-                           const AggregateStateField& field, Vector& result,
-                           idx_t count, const data_ptr_t* addresses, idx_t base,
-                           idx_t offset) {
+void SerializeField(const LogicalType& type, const AggregateStateField& field,
+                    Vector& result, idx_t count, const data_ptr_t* addresses,
+                    idx_t base, idx_t offset) {
   switch (field.kind) {
     case AggregateFieldKind::OPTIONAL_VALUE:
       D_ASSERT(field.children.size() == 1);
@@ -155,8 +119,7 @@ static void SerializeField(const LogicalType& type,
       break;
     case AggregateFieldKind::LIST: {
       // linked list field: build the result LIST vector from each state's
-      // linked list an empty linked list is exported as NULL, matching the
-      // finalize semantics of list aggregates
+      // linked list
       D_ASSERT(type.id() == LogicalTypeId::LIST);
       D_ASSERT(field.children.size() == 1);
       std::vector<LinkedList> linked_lists;
@@ -170,7 +133,8 @@ static void SerializeField(const LogicalType& type,
         // elements are stored directly - build the result LIST vector from each
         // state's linked list (BuildLists appends to the result's child,
         // writing the list entries at [offset, offset + count))
-        field.list_functions.BuildLists(linked_lists, result, offset);
+        field.list_functions.BuildLists(linked_lists, result, offset,
+                                        field.empty_list_is_null);
         break;
       }
       // the elements are sort keys: build the physically stored (BLOB) elements
@@ -214,12 +178,11 @@ static void SerializeField(const LogicalType& type,
 // Recursively deserialize an input vector into a packed state buffer.
 // base: accumulated byte offset within each state slot for this field's parent
 // base.
-static void DeserializeField(const LogicalType& type,
-                             const AggregateStateField& field,
-                             const Vector& input_vec, idx_t count,
-                             data_ptr_t dest_buffer, idx_t stride, idx_t base,
-                             ArenaAllocator& allocator,
-                             StateMemoryOwnership ownership) {
+void DeserializeField(const LogicalType& type, const AggregateStateField& field,
+                      const Vector& input_vec, idx_t count,
+                      data_ptr_t dest_buffer, idx_t stride, idx_t base,
+                      ArenaAllocator& allocator,
+                      StateMemoryOwnership ownership) {
   switch (field.kind) {
     case AggregateFieldKind::OPTIONAL_VALUE: {
       D_ASSERT(field.children.size() == 1);
@@ -334,9 +297,9 @@ static void DeserializeField(const LogicalType& type,
           const auto elements = entry.GetValue();
           for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
             if (!elements_validity.IsValid(elements.offset + at)) {
-              throw InvalidInputException(
-                "Invalid aggregate state - the list cannot contain NULL "
-                "values");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                              ERR_MSG("Invalid aggregate state - the list "
+                                      "cannot contain NULL values"));
             }
           }
           // NULL inputs keep an empty linked list

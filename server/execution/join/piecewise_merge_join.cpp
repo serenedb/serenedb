@@ -18,11 +18,14 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/outer_join_marker.hpp"
@@ -81,7 +84,8 @@ PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(
 
       default:
         // COMPARE EQUAL not supported with merge join
-        throw NotImplementedException("Unimplemented join type for merge join");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented join type for merge join"));
     }
   }
 }
@@ -126,13 +130,11 @@ class MergeJoinGlobalState : public GlobalSinkState {
     ResetState(client);
   }
 
-  inline idx_t Count() const { return table->count; }
+  idx_t Count() const { return table->count; }
 
   void Sink(ExecutionContext& context, DataChunk& input,
             MergeJoinLocalState& lstate);
 
-  //! Should we not bother pushing down filters?
-  bool skip_filter_pushdown = false;
   const PhysicalPiecewiseMergeJoin& op;
   //! The sorted table
   std::unique_ptr<GlobalSortedTable> table;
@@ -142,13 +144,7 @@ class MergeJoinGlobalState : public GlobalSinkState {
  private:
   void ResetState(ClientContext& client) {
     table->ResetForReuse(client);
-    if (op.filter_pushdown) {
-      skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
-      global_filter_state = op.filter_pushdown->GetGlobalState(client, op);
-    } else {
-      skip_filter_pushdown = false;
-      global_filter_state.reset();
-    }
+    global_filter_state = op.GlobalFilterState(client);
     GlobalSinkState::Reset(client);
   }
 
@@ -176,13 +172,8 @@ class MergeJoinLocalState : public LocalSinkState {
 
  private:
   void ResetState(MergeJoinGlobalState& gstate) {
-    auto& op = gstate.table->op;
-    if (op.filter_pushdown) {
-      local_filter_state =
-        op.filter_pushdown->GetLocalState(*gstate.global_filter_state);
-    } else {
-      local_filter_state.reset();
-    }
+    local_filter_state =
+      gstate.op.LocalFilterState(gstate.global_filter_state.get());
   }
 
  public:
@@ -220,7 +211,7 @@ SinkResultType PhysicalPiecewiseMergeJoin::Sink(
 
   gstate.Sink(context, chunk, lstate);
 
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  if (lstate.local_filter_state) {
     filter_pushdown->Sink(lstate.table.join_keys.keys,
                           *lstate.local_filter_state);
   }
@@ -233,11 +224,9 @@ SinkCombineResultType PhysicalPiecewiseMergeJoin::Combine(
   auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
   auto& lstate = downCast<MergeJoinLocalState>(input.local_state);
   gstate.table->Combine(context, lstate.table);
-  auto& client_profiler = QueryProfiler::Get(context.client);
 
-  context.thread.profiler.Flush(*this);
-  client_profiler.Flush(context.thread.profiler);
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  QueryProfiler::FlushOperator(context, *this);
+  if (lstate.local_filter_state) {
     filter_pushdown->Combine(*gstate.global_filter_state,
                              *lstate.local_filter_state);
   }
@@ -252,7 +241,7 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& client,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<MergeJoinGlobalState>(input.global_state);
-  if (filter_pushdown && !gstate.skip_filter_pushdown) {
+  if (gstate.global_filter_state) {
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
 
@@ -292,12 +281,12 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
                           const PhysicalPiecewiseMergeJoin& op)
     : op(op),
       table(*downCast<MergeJoinGlobalState>(*op.sink_state).table),
-      strict(MergeJoinStrictComparison(op.conditions[0].GetComparisonType())),
       left_outer(IsLeftOuterJoin(op.join_type)),
       lhs_keys(client, op, 0U),
       first_key(op.lhs_orders[0]),
       lhs_sort_keys({&first_key.type, 1}, {&first_key.key_modifiers, 1},
                     {&first_key.range, 1}),
+      strict(MergeJoinStrictComparison(op.conditions[0].GetComparisonType())),
       rhs_executor(client),
       pred_executor(client) {
     left_outer.Initialize(STANDARD_VECTOR_SIZE);
@@ -328,7 +317,6 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
 
   const PhysicalPiecewiseMergeJoin& op;
   const PhysicalRangeJoin::GlobalSortedTable& table;
-  const bool strict;
 
   // Block sorting
   DataChunk lhs_payload;
@@ -341,6 +329,7 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
   std::array<WordRow, STANDARD_VECTOR_SIZE> lhs_rows;
   idx_t lhs_not_null = 0;
 
+  const bool strict;
   // Complex scans
   bool first_fetch = true;
   bool finished = true;
@@ -513,7 +502,8 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(
       PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for merge join");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented join type for merge join"));
   }
 }
 
@@ -580,8 +570,9 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
             left.Slice(*sel, tail_count);
             right.Slice(*sel, tail_count);
           }
-          tail_count = SelectJoinTail(conditions[cmp_idx].GetComparisonType(),
-                                      left, right, sel, tail_count, &state.sel);
+          tail_count = VectorOperations::Select(
+            conditions[cmp_idx].GetComparisonType(), left, right, sel,
+            tail_count, &state.sel, nullptr);
           sel = &state.sel;
         }
 
@@ -635,13 +626,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
   auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
 
   if (gstate.Count() == 0) {
-    // empty RHS
-    if (!EmptyResultIfRHSIsEmpty()) {
-      ConstructEmptyJoinResult(join_type, gstate.table->has_null, input, chunk);
-      return OperatorResultType::NEED_MORE_INPUT;
-    } else {
-      return OperatorResultType::FINISHED;
-    }
+    return JoinEmptyRight(input, chunk, gstate.table->has_null);
   }
 
   input.Verify();
@@ -658,8 +643,9 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
     case JoinType::OUTER:
       return ResolveComplexJoin(context, input, chunk, state);
     default:
-      throw NotImplementedException(
-        "Unimplemented type for piecewise merge loop join!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented type for piecewise merge loop join!"));
   }
 }
 
@@ -702,11 +688,7 @@ PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext& context) const {
 ProgressData PhysicalPiecewiseMergeJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<PiecewiseJoinGlobalScanState>(gstate);
-  const auto total = state.table.Count();
-  if (total == 0) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  return ProgressData{double(state.rows_scanned.load()), double(total), false};
+  return ProgressData::Of(state.rows_scanned.load(), state.table.Count());
 }
 
 std::unique_ptr<LocalSourceState>

@@ -1,0 +1,37 @@
+statement ok
+SET GLOBAL block_allocator_memory = '2MiB';
+
+statement ok
+SET GLOBAL allocator_bulk_deallocation_flush_threshold = '128KiB';
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE VIEW clones AS
+SELECT i AS slot, CASE WHEN i % 2 = 0 THEN 'Meepo' ELSE 'Pudge' END AS hero,
+       repeat('poof', 16) || i::TEXT AS voice
+FROM range(65536) AS t(i);
+
+query
+WITH wave AS MATERIALIZED (SELECT * FROM clones ORDER BY slot DESC)
+SELECT hero, count(*) AS heroes, min(slot) AS first_spawn, max(slot) AS last_spawn,
+       count(*) FILTER (WHERE substr(voice, 65)::INT <> slot) AS wrong_line
+FROM wave GROUP BY hero ORDER BY hero;
+----
+hero	heroes	first_spawn	last_spawn	wrong_line
+Meepo	32768	0	65534	0
+Pudge	32768	1	65535	0
+
+statement ok
+SET GLOBAL block_allocator_memory = '8MiB';
+
+query
+WITH wave AS MATERIALIZED (SELECT * FROM clones ORDER BY voice)
+SELECT hero, count(*) AS heroes, sum(slot) AS total,
+       count(*) FILTER (WHERE voice <> repeat('poof', 16) || slot::TEXT) AS wrong_line
+FROM wave GROUP BY hero ORDER BY hero;
+----
+hero	heroes	total	wrong_line
+Meepo	32768	1073709056	0
+Pudge	32768	1073741824	0

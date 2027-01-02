@@ -207,13 +207,13 @@ bool HookFileSystem::OnDiskFile(duckdb::FileHandle& handle) {
 
 duckdb::FileExistence HookFileSystem::TryFileExists(
   const std::string& filename, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   return _inner.TryFileExists(filename, opener, error);
 }
 
 duckdb::FileExistence HookFileSystem::TryDirectoryExists(
   const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   return _inner.TryDirectoryExists(directory, opener, error);
 }
 
@@ -231,7 +231,7 @@ void HookFileSystem::RemoveDirectory(
 
 bool HookFileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   duckdb::FileOpener* opener) {
   return _inner.ListFiles(directory, callback, opener);
 }
@@ -260,15 +260,6 @@ void HookFileSystem::SyncDirectory(
   const std::string& directory,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   _inner.SyncDirectory(directory, opener);
-}
-
-void HookFileSystem::SyncFiles(
-  std::span<const std::string> paths,
-  duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  for (const auto& path : paths) {
-    OnSync(Name(path));
-  }
-  _inner.SyncFiles(paths, opener);
 }
 
 }  // namespace tests

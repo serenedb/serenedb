@@ -1,0 +1,60 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE ordering_input(id INTEGER, l VARCHAR[]);
+
+statement ok
+INSERT INTO ordering_input VALUES (1, ['a', 'B', NULL, 'a']), (2, []), (3, NULL);
+
+foreach optimize false true
+
+statement ok
+SET SESSION enable_optimizer = ${optimize};
+
+statement ok
+SET SESSION default_collation = 'nocase';
+
+statement ok
+SET SESSION default_order = 'ASC';
+
+statement ok
+SET SESSION default_null_order = 'NULLS FIRST';
+
+statement ok
+PREPARE ordered_lists AS
+SELECT list_sort(l) AS forward_, list_sort(l, 'DESC') AS backward_,
+       list_sort(l, 'DESC', 'NULLS LAST') AS explicit_, list_reverse_sort(l) AS reversed,
+       list_reverse_sort(l, 'NULLS LAST') AS reversed_last,
+       list_grade_up(l) AS grades, list_grade_up(l, 'DESC') AS desc_grades,
+       list_grade_up(l, 'DESC', 'NULLS LAST') AS explicit_grades
+FROM ordering_input ORDER BY id ASC;
+
+query
+EXECUTE ordered_lists;
+----
+forward_	backward_	explicit_	reversed	reversed_last	grades	desc_grades	explicit_grades
+{NULL,a,a,B}	{NULL,B,a,a}	{B,a,a,NULL}	{NULL,B,a,a}	{B,a,a,NULL}	{3,1,4,2}	{3,2,1,4}	{2,1,4,3}
+{}	{}	{}	{}	{}	{}	{}	{}
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+statement ok
+SET SESSION default_collation = '';
+
+statement ok
+SET SESSION default_order = 'DESC';
+
+statement ok
+SET SESSION default_null_order = 'NULLS LAST';
+
+query
+EXECUTE ordered_lists;
+----
+forward_	backward_	explicit_	reversed	reversed_last	grades	desc_grades	explicit_grades
+{a,a,B,NULL}	{a,a,B,NULL}	{a,a,B,NULL}	{B,a,a,NULL}	{B,a,a,NULL}	{1,4,2,3}	{1,4,2,3}	{1,4,2,3}
+{}	{}	{}	{}	{}	{}	{}	{}
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+statement ok
+DEALLOCATE ordered_lists;
+
+endloop

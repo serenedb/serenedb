@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE team_chat(hero TEXT, message TEXT);
+
+statement count 5
+INSERT INTO team_chat VALUES
+    ('Axe', 'ง่ายๆ'),
+    ('Juggernaut', 'ดาบ โล่ฯลฯ'),
+    ('Lina', '🔥 ง่ายๆๆ'),
+    ('Mars', 'ดาบ โล่ฯลฯฯ'),
+    ('Earthshaker', 'ดาบ โล่ฯลฯฯ 🛡️ ง่ายๆๆ');
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY thai_calls AS split_text_icu('th');
+
+onlyif serenedb
+statement ok
+CREATE VIEW echoes AS
+SELECT hero, ts_highlight('thai_calls', message, ts_any(ARRAY['ๆ', 'ฯ']), 'HighlightAll=true') AS marked
+FROM team_chat;
+
+onlyif postgres
+statement ok
+CREATE VIEW echoes AS
+SELECT hero, regexp_replace(message, '([ๆฯ])\1', '\1<b>\1</b>', 'g') AS marked
+FROM team_chat;
+
+query
+SELECT hero, marked FROM echoes ORDER BY hero;
+----
+hero	marked
+Axe	ง่ายๆ
+Earthshaker	ดาบ โล่ฯลฯ<b>ฯ</b> 🛡️ ง่ายๆ<b>ๆ</b>
+Juggernaut	ดาบ โล่ฯลฯ
+Lina	🔥 ง่ายๆ<b>ๆ</b>
+Mars	ดาบ โล่ฯลฯ<b>ฯ</b>

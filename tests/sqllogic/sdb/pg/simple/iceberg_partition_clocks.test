@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+COPY (
+  SELECT * FROM (VALUES
+    (1, TIMESTAMP '1970-01-01 00:01:00', 'Pudge'),
+    (2, TIMESTAMP '1970-01-01 00:02:00', 'Chinchopa')
+  ) t(slot, queued, hero)
+) TO '${__TEST_DIR__}/draft' (FORMAT iceberg);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE opening = getvariable('draft') -> 'snapshots' -> 0;
+
+statement ok
+COPY (
+  SELECT 1 AS status, snapshot_id, sequence_number, sequence_number AS file_sequence_number,
+         {content: 0, file_path: file_path, file_format: 'PARQUET', partition: {queue_time: 0},
+          record_count: record_count, file_size_in_bytes: file_size_in_bytes} AS data_file
+  FROM iceberg_scan_plan('${__TEST_DIR__}/draft')
+) TO '${__TEST_DIR__}/queue.avro' (
+  FORMAT avro, METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, queue_time: 1000}, record_count: 103, file_size_in_bytes: 104}}
+);
+
+statement ok
+COPY (
+  SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0 AS partition_spec_id, 0 AS content,
+         1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number,
+         (getvariable('opening') ->> 'snapshot-id')::BIGINT AS added_snapshot_id,
+         [{contains_null: false, lower_bound: unhex('00000000'), upper_bound: unhex('00000000')}] AS partitions
+  FROM read_blob('${__TEST_DIR__}/queue.avro')
+) TO '${__TEST_DIR__}/list.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515,
+             min_sequence_number: 516, added_snapshot_id: 503,
+             partitions: {__duckdb_field_id: 507,
+                          list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}}
+);
+
+foreach name,unit,source,spec queue,hour,2,0 year,year,1,0 month,month,1,0 day,day,1,0 hour,hour,1,0 missing,hour,2,322
+
+statement ok
+COPY (
+  SELECT encode(json_merge_patch(getvariable('draft'), to_json({
+    'last-partition-id': 1000,
+    'default-spec-id': ${spec},
+    'partition-specs': [{'spec-id': ${spec}, 'fields': [
+      {'field-id': 1000, 'source-id': ${source}, 'name': 'queue_time', 'transform': '${unit}'}
+    ]}],
+    'snapshots': [json_merge_patch(getvariable('opening'), '{"manifest-list":"${__TEST_DIR__}/list.avro"}')]
+  }))::VARCHAR)
+) TO '${__TEST_DIR__}/${name}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT partition_field_name, partition_source_columns, partition_field_transform, lower_bound, upper_bound
+FROM iceberg_partition_stats('${__TEST_DIR__}/queue.metadata.json');
+----
+partition_field_name	partition_source_columns	partition_field_transform	lower_bound	upper_bound
+queue_time	{queued}	hour	0	0
+
+query
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/queue.metadata.json')
+WHERE queued >= TIMESTAMP '1970-01-01 00:02:00';
+----
+hero
+Chinchopa
+
+statement error
+SELECT * FROM iceberg_partition_stats('${__TEST_DIR__}/missing.metadata.json');
+----
+<REGEX>:.*Manifest .*/queue.avro references 'partition_spec_id' 0 which doesn't exist.*
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/year.metadata.json') WHERE slot = 1;
+----
+db error: ERROR: 'year' transform for type INTEGER
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/month.metadata.json') WHERE slot = 1;
+----
+db error: ERROR: 'month' transform for type INTEGER
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/day.metadata.json') WHERE slot = 1;
+----
+db error: ERROR: 'day' transform for type INTEGER
+
+
+statement error
+SELECT hero FROM iceberg_scan('${__TEST_DIR__}/hour.metadata.json') WHERE slot = 1;
+----
+db error: ERROR: 'hour' transform for type INTEGER

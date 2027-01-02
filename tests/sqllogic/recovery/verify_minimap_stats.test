@@ -1,0 +1,69 @@
+statement ok
+CREATE TABLE team_fight (hero text, x int, y int, target_x int, target_y int, backpack text[], bounties int[]);
+
+
+statement ok
+INSERT INTO team_fight VALUES
+    ('Pudge', 7, 9, NULL, NULL, ['boots', 'pord weather'], [300, NULL]),
+    ('Riki', NULL, NULL, NULL, NULL, NULL, NULL),
+    ('Chinchopa', 3, 2, 7, 9, ['ward', NULL], [40, 50]),
+    ('Techies', 4, 5, 4, 5, [], []);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) team_fight;
+
+
+statement ok
+SET debug_verification = true;
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_stats';
+
+
+query
+SELECT to_json(struct_pack(
+    hero := hero,
+    route := CASE WHEN x IS NOT NULL THEN
+        [array_value(x, y), CASE WHEN target_x IS NOT NULL THEN array_value(target_x, target_y) END]
+    END,
+    backpack := backpack
+)) AS replay
+FROM team_fight ORDER BY hero;
+----
+replay
+{"hero":"Chinchopa","route":[[3,2],[7,9]],"backpack":["ward",null]}
+{"hero":"Pudge","route":[[7,9],null],"backpack":["boots","pord weather"]}
+{"hero":"Riki","route":null,"backpack":null}
+{"hero":"Techies","route":[[4,5],[4,5]],"backpack":[]}
+
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_vector_nested_shuffle';
+
+
+query
+SELECT hero, bounties, CASE WHEN bounties IS NOT NULL THEN ROW(bounties, x) END AS fight, upper(backpack[1]) AS item FROM team_fight ORDER BY hero;
+----
+hero	bounties	fight	item
+Chinchopa	{40,50}	("{40,50}",3)	WARD
+Pudge	{300,NULL}	("{300,NULL}",7)	BOOTS
+Riki	NULL	NULL	NULL
+Techies	{}	({},4)	NULL
+
+
+query
+SELECT hero, bounties FROM team_fight WHERE bounties[1] IS NULL ORDER BY hero;
+----
+hero	bounties
+Riki	NULL
+Techies	{}
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+statement ok
+RESET debug_verification;

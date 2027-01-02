@@ -12,7 +12,7 @@ statement ok
 CREATE ROLE csop_alice LOGIN PASSWORD 'csop_pw';
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO csop_alice;
 
 
@@ -136,7 +136,7 @@ statement ok
 DROP ROLE csop_root;
 
 
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM csop_alice;
 
 

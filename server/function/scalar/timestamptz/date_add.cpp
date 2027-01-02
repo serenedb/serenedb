@@ -13,16 +13,23 @@
 
 #include <optional>
 
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/transaction.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -33,9 +40,9 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
   auto& info = downCast<ICUDateFunc::BindData>(*result);
   TZCalendar calendar(*info.calendar, info.cal_setting);
   if (!calendar.SupportsIntervals()) {
-    throw NotImplementedException(
-      "INTERVALs do not work with 13 month calendars. Try using DATE_DIFF "
-      "instead.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("INTERVALs do not work with 13 month calendars. "
+                            "Try using DATE_DIFF instead."));
   }
   return result;
 }
@@ -43,14 +50,16 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
 struct ICUCalendarAdd {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right, TZCalendar& calendar_p) {
-    throw InternalException("Unimplemented type for ICUCalendarAdd");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for ICUCalendarAdd"));
   }
 };
 
 struct ICUCalendarSub : public ICUDateFunc {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right, TZCalendar& calendar_p) {
-    throw InternalException("Unimplemented type for ICUCalendarSub");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for ICUCalendarSub"));
   }
 };
 
@@ -58,7 +67,8 @@ struct ICUCalendarAge : public ICUDateFunc {
   template<typename TA, typename TB, typename TR>
   static inline std::optional<TR> Operation(TA left, TB right,
                                             TZCalendar& calendar_p) {
-    throw InternalException("Unimplemented type for ICUCalendarAge");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for ICUCalendarAge"));
   }
 };
 
@@ -194,7 +204,8 @@ ICUCalendarAge::Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
   }
 
   auto start_micros = ICUDateFunc::SetTime(calendar, start_date);
-  auto end_micros = (uint64_t)(end_date.value % Interval::MICROS_PER_MSEC);
+  auto end_micros =
+    uint64_t(DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC));
 
   // Borrow 1ms from end_date if we wrap. This works because start_date <=
   // end_date and if the µs are out of order, then there must be an extra ms.
@@ -233,7 +244,9 @@ struct ICUDateAdd : public ICUDateFunc {
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
     // Subtract argument from current_date (at midnight)
-    const auto end_date = CurrentMidnight(calendar.GetCalendar(), state);
+    const auto end_date = Truncate(
+      info.zone.get(), calendar.GetCalendar(), DatePartSpecifier::DAY,
+      sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start());
 
     UnaryExecutor::Execute<TA, TR>(args.data[0], result, [&](TA start_date) {
       return OP::template Operation<timestamp_tz_t, TA, TR>(
@@ -257,11 +270,10 @@ struct ICUDateAdd : public ICUDateFunc {
     auto& info = downCast<BindData>(*func_expr.BindInfo());
     TZCalendar calendar(*info.calendar, info.cal_setting);
 
-    const auto operation = std::is_same<OP, ICUCalendarAdd>::value
-                             ? ICUScalarFast::Operation::ADD
-                           : std::is_same<OP, ICUCalendarSub>::value
-                             ? ICUScalarFast::Operation::SUBTRACT
-                             : ICUScalarFast::Operation::AGE;
+    const auto operation =
+      std::is_same_v<OP, ICUCalendarAdd>   ? ICUScalarFast::Operation::ADD
+      : std::is_same_v<OP, ICUCalendarSub> ? ICUScalarFast::Operation::SUBTRACT
+                                           : ICUScalarFast::Operation::AGE;
     auto row = [&](TA left, TB right) {
       return OP::template Operation<TA, TB, TR>(left, right, calendar);
     };
@@ -296,6 +308,8 @@ struct ICUDateAdd : public ICUDateFunc {
     constexpr idx_t TIMESTAMP = std::is_same_v<TA, timestamp_tz_t> ? 0 : 1;
     function.SetArgProperties(TIMESTAMP, ArgProperties().StrictlyIncreasing());
     function.SetBindCallback(BindShift<1 - TIMESTAMP>);
+    function.GetSignature().GetParameter(0).SetName("left");
+    function.GetSignature().GetParameter(1).SetName("right");
     return function;
   }
 
@@ -303,18 +317,12 @@ struct ICUDateAdd : public ICUDateFunc {
                                   BuiltinFunctions& loader) {
     // temporal + interval
     ScalarFunctionSet set{name};
-    auto tstz_interval_fun =
+    set.AddFunction(
       GetDateAddFunction<timestamp_tz_t, interval_t, ICUCalendarAdd>(
-        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL);
-    tstz_interval_fun.GetSignature().GetParameter(0).SetName("left");
-    tstz_interval_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(tstz_interval_fun);
-    auto interval_tstz_fun =
+        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL));
+    set.AddFunction(
       GetDateAddFunction<interval_t, timestamp_tz_t, ICUCalendarAdd>(
-        LogicalType::INTERVAL, LogicalType::TIMESTAMP_TZ);
-    interval_tstz_fun.GetSignature().GetParameter(0).SetName("left");
-    interval_tstz_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(interval_tstz_fun);
+        LogicalType::INTERVAL, LogicalType::TIMESTAMP_TZ));
     // throws for dates that overflow the timestamp range
     set.SetFallible();
     loader.AddFunction(set);
@@ -337,12 +345,9 @@ struct ICUDateAdd : public ICUDateFunc {
                                   BuiltinFunctions& loader) {
     // temporal - interval
     ScalarFunctionSet set{name};
-    auto tstz_interval_fun =
+    set.AddFunction(
       GetDateAddFunction<timestamp_tz_t, interval_t, ICUCalendarSub>(
-        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL);
-    tstz_interval_fun.GetSignature().GetParameter(0).SetName("left");
-    tstz_interval_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(tstz_interval_fun);
+        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL));
     // throws for dates that overflow the timestamp range
     set.SetFallible();
     loader.AddFunction(set);

@@ -1,0 +1,35 @@
+statement ok
+CREATE TABLE stolen AS
+SELECT team, mana, {'hero':hero, 'spell':spell, 'slot':slot} AS kit
+FROM (VALUES
+    ('Dire',    20, 'Axe',    'Call',      1),
+    ('Dire',    40, 'Pudge',  'Hook',      2),
+    ('Radiant', 10, 'Lion',   'Hex',       3),
+    ('Radiant', 10, 'Riki',   'Smoke',     4),
+    ('Radiant', 30, 'Sniper', NULL,        5)
+) AS spells(team, mana, hero, spell, slot);
+
+query
+SELECT team, kit.spell AS spell
+FROM (
+    SELECT DISTINCT ON (team) team, kit FROM stolen
+    ORDER BY team, mana DESC, kit.slot
+) AS expensive
+ORDER BY team;
+----
+team	spell
+Dire	Hook
+Radiant	NULL
+
+query
+SELECT team, cheap.spell AS opener, costly.slot AS finisher
+FROM (
+    SELECT team, arg_min_null(kit, mana ORDER BY kit.slot DESC) AS cheap,
+                 arg_max_null(kit, mana ORDER BY kit.slot) FILTER (WHERE kit.spell IS NOT NULL) AS costly
+    FROM stolen GROUP BY team
+) AS draft
+ORDER BY team;
+----
+team	opener	finisher
+Dire	Call	2
+Radiant	Smoke	3

@@ -13,7 +13,7 @@ statement ok
 INSERT INTO test VALUES (11, 22), (13, 22), (12, 21)
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -32,7 +32,7 @@ SELECT * FROM test ORDER BY 1
 13	22
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -59,7 +59,7 @@ SELECT * FROM test ORDER BY 1
 13	22
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -79,7 +79,7 @@ statement ok
 DELETE FROM test WHERE b='hello'
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -106,7 +106,7 @@ SELECT * FROM test ORDER BY 1
 13	22
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

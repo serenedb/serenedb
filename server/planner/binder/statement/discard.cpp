@@ -63,12 +63,14 @@ BoundStatement Binder::Bind(DiscardStatement& statement) {
           sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
             "DISCARD ALL");
           DeallocateAll(context);
+          sdb::ConnectionContext::Get(context).cursors.clear();
           sdb::SessionSettings::ResetAll(context, SetScope::AUTOMATIC, true);
           session.ResetPlace();
           session.Discard(context);
           session.Sequences().Clear();
           break;
         case DiscardTarget::PLANS:
+        case DiscardTarget::LISTENERS:
           break;
         case DiscardTarget::SEQUENCES:
           session.Sequences().Clear();

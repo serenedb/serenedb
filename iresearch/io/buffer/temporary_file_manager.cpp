@@ -21,9 +21,13 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 
 namespace duckdb {
@@ -72,8 +76,9 @@ static const std::vector<TemporaryBufferSize> TemporaryBufferSizes() {
 }
 
 [[noreturn]] static void ThrowDamagedFile(const std::string& path) {
-  throw IOException(
-    "Could not read temporary file \"%s\": it was changed or damaged", path);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                  ERR_MSG("Could not read temporary file \"", path,
+                          "\": it was changed or damaged"));
 }
 
 static TemporaryBufferSize MinimumCompressedTemporaryBufferSize() {
@@ -83,18 +88,6 @@ static TemporaryBufferSize MinimumCompressedTemporaryBufferSize() {
 //===--------------------------------------------------------------------===//
 // TemporaryFileIdentifier/TemporaryFileIndex
 //===--------------------------------------------------------------------===//
-TemporaryFileIdentifier::TemporaryFileIdentifier()
-  : size(TemporaryBufferSize::INVALID) {}
-
-TemporaryFileIdentifier::TemporaryFileIdentifier(TemporaryBufferSize size_p,
-                                                 idx_t file_index_p)
-  : size(size_p), file_index(file_index_p) {}
-
-bool TemporaryFileIdentifier::IsValid() const {
-  return size != TemporaryBufferSize::INVALID && file_index.IsValid();
-}
-
-TemporaryFileIndex::TemporaryFileIndex() {}
 
 TemporaryFileIndex::TemporaryFileIndex(TemporaryFileIdentifier identifier_p,
                                        idx_t block_index_p,
@@ -117,10 +110,6 @@ bool TemporaryFileIndex::IsValid() const {
 //===--------------------------------------------------------------------===//
 // BlockIndexManager
 //===--------------------------------------------------------------------===//
-BlockIndexManager::BlockIndexManager() : max_index(0), manager(nullptr) {}
-
-BlockIndexManager::BlockIndexManager(TemporaryFileManager& manager)
-  : max_index(0), manager(&manager) {}
 
 //! Physical stride of one block on disk.
 static idx_t PhysicalBlockSize(const TemporaryBufferSize size) {
@@ -139,8 +128,9 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
   // remove this block from the set of blocks
   auto entry = indexes_in_use.find(index);
   if (entry == indexes_in_use.end()) {
-    throw InternalException(
-      "RemoveIndex - index %llu not found in indexes_in_use", index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("RemoveIndex - index ", index, " not found in indexes_in_use"));
   }
   indexes_in_use.erase(entry);
   free_indexes.insert(index);
@@ -165,10 +155,6 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
   }
   return false;
 }
-
-idx_t BlockIndexManager::GetMaxIndex() const { return max_index; }
-
-bool BlockIndexManager::HasFreeBlocks() const { return !free_indexes.empty(); }
 
 idx_t BlockIndexManager::GetNewBlockIndexInternal(
   const TemporaryBufferSize size) {
@@ -216,11 +202,6 @@ TemporaryFileHandle::TemporaryFileHandle(TemporaryFileManager& manager,
     max_allowed_index((1 << temp_file_count) * MAX_ALLOWED_INDEX_BASE),
     path(manager.CreateTemporaryFileName(identifier)),
     index_manager(manager) {}
-
-TemporaryFileHandle::~TemporaryFileHandle() = default;
-
-TemporaryFileHandle::TemporaryFileLock::TemporaryFileLock(absl::Mutex& mutex)
-  : lock(mutex) {}
 
 TemporaryFileIndex TemporaryFileHandle::TryGetBlockIndex(
   idx_t block_header_size, FileBufferType buffer_type, idx_t alloc_size) {
@@ -327,17 +308,9 @@ void TemporaryFileHandle::RemoveTempBlockIndex(TemporaryFileLock&,
   }
 }
 
-idx_t TemporaryFileHandle::GetPositionInFile(const idx_t index) const {
-  return index * static_cast<idx_t>(identifier.size);
-}
-
 //===--------------------------------------------------------------------===//
 // TemporaryFileMap
 //===--------------------------------------------------------------------===//
-TemporaryFileMap::TemporaryFileMap(TemporaryFileManager& manager_p)
-  : manager(manager_p) {}
-
-void TemporaryFileMap::Clear() { files.clear(); }
 
 TemporaryFileMap::temporary_file_map_t& TemporaryFileMap::GetMapForSize(
   const TemporaryBufferSize size) {
@@ -349,8 +322,7 @@ optional_ptr<TemporaryFileHandle> TemporaryFileMap::GetFile(
   const TemporaryFileIdentifier& identifier) {
   D_ASSERT(identifier.IsValid());
   auto& map = GetMapForSize(identifier.size);
-  const auto it = map.find(identifier.file_index.GetIndex());
-  return it == map.end() ? nullptr : it->second.get();
+  return irs::FindIn(map, identifier.file_index.GetIndex());
 }
 
 TemporaryFileHandle& TemporaryFileMap::CreateFile(
@@ -358,11 +330,10 @@ TemporaryFileHandle& TemporaryFileMap::CreateFile(
   D_ASSERT(identifier.IsValid());
   D_ASSERT(!GetFile(identifier));
   auto& map = GetMapForSize(identifier.size);
-  const auto res = map.emplace(
-    identifier.file_index.GetIndex(),
-    std::make_unique<TemporaryFileHandle>(manager, identifier, map.size()));
+  const auto res = map.try_emplace(identifier.file_index.GetIndex(), manager,
+                                   identifier, map.size());
   D_ASSERT(res.second);
-  return *res.first->second;
+  return res.first->second;
 }
 
 void TemporaryFileMap::EraseFile(const TemporaryFileIdentifier& identifier) {
@@ -374,20 +345,8 @@ void TemporaryFileMap::EraseFile(const TemporaryFileIdentifier& identifier) {
 //===--------------------------------------------------------------------===//
 // TemporaryFileManager
 //===--------------------------------------------------------------------===//
-TemporaryFileManager::TemporaryFileManager(const std::string& temp_directory_p,
-                                           std::atomic<idx_t>& size_on_disk_p,
-                                           std::string file_prefix_p)
-  : file_prefix(std::move(file_prefix_p)),
-    temp_directory(temp_directory_p),
-    files(*this),
-    size_on_disk(size_on_disk_p),
-    max_swap_space(0) {}
 
 TemporaryFileManager::~TemporaryFileManager() { files.Clear(); }
-
-TemporaryFileManager::TemporaryFileManagerLock::TemporaryFileManagerLock(
-  absl::Mutex& mutex)
-  : lock(mutex) {}
 
 bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer& buffer) {
   const auto size = buffer.AllocSize();
@@ -423,10 +382,10 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context,
     // first check if we can write to an open existing file
     for (auto& entry : files.GetMapForSize(compression_result.size)) {
       auto& temp_file = entry.second;
-      index = temp_file->TryGetBlockIndex(header_size, buffer_type,
-                                          buffer.AllocSize());
+      index = temp_file.TryGetBlockIndex(header_size, buffer_type,
+                                         buffer.AllocSize());
       if (index.IsValid()) {
-        handle = entry.second.get();
+        handle = &temp_file;
         break;
       }
     }
@@ -491,14 +450,6 @@ bool TemporaryFileManager::HasTemporaryBuffer(block_id_t block_id) {
   return used_blocks.find(block_id) != used_blocks.end();
 }
 
-idx_t TemporaryFileManager::GetTotalUsedSpaceInBytes() const {
-  return size_on_disk.load(std::memory_order_relaxed);
-}
-
-optional_idx TemporaryFileManager::GetMaxSwapSpace() const {
-  return max_swap_space.load(std::memory_order_relaxed);
-}
-
 static idx_t GetDefaultMax(const std::string& path) {
   D_ASSERT(!path.empty());
   auto disk_space = FileSystem::GetAvailableDiskSpace(path);
@@ -527,14 +478,17 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
     current_size_on_disk -= std::min(current_size_on_disk, copies->Bytes());
   }
   if (current_size_on_disk > new_limit) {
-    auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
-    auto max = StringUtil::BytesToHumanReadableString(new_limit);
-    throw OutOfMemoryException(
-      R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
-Please increase the limit or destroy the buffers stored in the temp directory by e.g removing temporary tables.
-To get usage information of the temp_directory, use 'CALL sdb_temporary_files();'
-		)",
-      used, max);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+      ERR_MSG("failed to adjust the 'max_temp_directory_size', currently used "
+              "space (",
+              StringUtil::BytesToHumanReadableString(current_size_on_disk),
+              ") exceeds the new limit (",
+              StringUtil::BytesToHumanReadableString(new_limit),
+              ")\nPlease increase the limit or destroy the buffers stored in "
+              "the temp directory by e.g removing temporary tables.\nTo get "
+              "usage information of the temp_directory, use 'CALL "
+              "sdb_temporary_files();'"));
   }
   max_swap_space.store(new_limit, std::memory_order_relaxed);
   if (copies) {
@@ -553,17 +507,19 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
   if (TryIncreaseSizeOnDisk(bytes) || (copies && copies->TryMakeRoom(bytes))) {
     return;
   }
-  auto used =
-    StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes());
-  auto max = StringUtil::BytesToHumanReadableString(
-    max_swap_space.load(std::memory_order_relaxed));
-  auto data_size = StringUtil::BytesToHumanReadableString(bytes);
-  throw OutOfMemoryException(
-    R"(failed to offload data block of size %s (%s/%s used).
-This limit was set by the 'max_temp_directory_size' setting.
-By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB')",
-    data_size, used, max);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+    ERR_MSG(
+      "failed to offload data block of size ",
+      StringUtil::BytesToHumanReadableString(bytes), " (",
+      StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes()), "/",
+      StringUtil::BytesToHumanReadableString(
+        max_swap_space.load(std::memory_order_relaxed)),
+      " used).\nThis limit was set by the 'max_temp_directory_size' "
+      "setting.\nBy default, this setting utilizes the available disk space on "
+      "the drive where the 'temp_directory' is located.\nYou can adjust this "
+      "setting, by using (for example) SET max_temp_directory_size='10GiB'",
+      irs::pg::kOutOfMemoryAdvice));
 }
 
 bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
@@ -575,14 +531,6 @@ bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
   } while (!size_on_disk.compare_exchange_weak(used, used + bytes,
                                                std::memory_order_relaxed));
   return true;
-}
-
-void TemporaryFileManager::DecreaseSizeOnDisk(idx_t bytes) {
-  size_on_disk -= bytes;
-}
-
-void TemporaryFileManager::SetCopies(optional_ptr<BlockCopyStore> copies_p) {
-  copies = copies_p;
 }
 
 std::unique_ptr<FileBuffer> TemporaryFileManager::ReadTemporaryBuffer(
@@ -630,8 +578,8 @@ TemporaryFileManager::GetTemporaryFiles() {
   absl::MutexLock lock(manager_lock);
   std::vector<TemporaryFileInformation> result;
   for (auto& size : TemporaryBufferSizes()) {
-    for (const auto& file : files.GetMapForSize(size)) {
-      result.push_back(file.second->GetTemporaryFile());
+    for (auto& file : files.GetMapForSize(size)) {
+      result.push_back(file.second.GetTemporaryFile());
     }
   }
   for (const auto* file : run_files) {
@@ -726,10 +674,6 @@ void TemporaryRunFile::Read(QueryContext context, const Range& range,
   }
 }
 
-void TemporaryRunFile::HintRead(const Range& range) const {
-  handle->HintRead(range.offset, range.stored_size);
-}
-
 TemporaryFileInformation TemporaryRunFile::GetTemporaryFile() const {
   return {handle->GetPath(), stored.load(std::memory_order_relaxed)};
 }
@@ -740,8 +684,9 @@ void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock& lock,
                                           TemporaryFileIndex index) {
   auto entry = used_blocks.find(id);
   if (entry == used_blocks.end()) {
-    throw InternalException(
-      "EraseUsedBlock - Block %llu not found in used blocks", id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("EraseUsedBlock - Block ", id, " not found in used blocks"));
   }
   used_blocks.erase(entry);
   handle.EraseBlockIndex(NumericCast<block_id_t>(index.block_index.GetIndex()));
@@ -762,23 +707,6 @@ std::string TemporaryOwnerMarkerName(std::string_view file_prefix,
   return absl::StrCat(file_prefix, owner.pid, "_", owner.instance, "_owner");
 }
 
-//! Only unsigned decimal, so nothing a version naming its files differently
-//! wrote can parse
-static bool TryParseDecimal(const std::string& text, uint64_t& result) {
-  if (text.empty() || text.size() > 19) {
-    return false;
-  }
-  uint64_t value = 0;
-  for (const auto c : text) {
-    if (c < '0' || c > '9') {
-      return false;
-    }
-    value = value * 10 + static_cast<uint64_t>(c - '0');
-  }
-  result = value;
-  return true;
-}
-
 bool TryParseTemporaryFileOwner(const std::string& file_prefix,
                                 const std::string& file_name,
                                 TemporaryFileOwner& owner) {
@@ -793,18 +721,16 @@ bool TryParseTemporaryFileOwner(const std::string& file_prefix,
   if (instance_end == std::string::npos) {
     return false;
   }
-  uint64_t pid, instance;
-  if (!TryParseDecimal(
-        file_name.substr(file_prefix.size(), pid_end - file_prefix.size()),
-        pid) ||
-      !TryParseDecimal(
-        file_name.substr(pid_end + 1, instance_end - pid_end - 1), instance)) {
-    // written by a version that did not name its files after their owner - a
-    // UUID carries '-', which is not a decimal digit, so those land here too
+  const std::string_view name = file_name;
+  const auto pid = irs::ParseNumber<uint32_t>(
+    name.substr(file_prefix.size(), pid_end - file_prefix.size()));
+  const auto instance = irs::ParseNumber<idx_t>(
+    name.substr(pid_end + 1, instance_end - pid_end - 1));
+  if (!pid || !instance) {
     return false;
   }
-  owner.pid = NumericCast<int64_t>(pid);
-  owner.instance = NumericCast<idx_t>(instance);
+  owner.pid = *pid;
+  owner.instance = *instance;
   return true;
 }
 
@@ -894,20 +820,28 @@ void TemporaryDirectoryHandle::ClaimOwner() {
     owner.instance = NextInstanceId();
     auto marker_path =
       fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(name_prefix, owner));
+    std::unique_ptr<FileHandle> marker;
     try {
-      auto marker =
+      marker =
         fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE |
                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                   FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE |
                                    FileFlags::FILE_FLAGS_DISABLE_LOGGING);
-      marker->Close();
-      break;
-    } catch (std::exception&) {
+    } catch (const irs::SqlError&) {
       // taken, by a live instance or by one that died holding it - either way
       // not ours
       if (!fs.FileExists(marker_path)) {
         throw;
       }
+      continue;
     }
+    try {
+      marker->Close();
+    } catch (...) {
+      marker->AbortWrite();
+      throw;
+    }
+    break;
   }
   file_prefix = TemporaryFilePrefix(name_prefix, owner);
 }
@@ -996,12 +930,6 @@ void TemporaryDirectoryHandle::CleanupTemporaryDirectory() {
     fs.RemoveDirectoryExtended(temp_directory, {RemoveDirectoryMode::SINGLE});
   }
 }
-
-TemporaryFileManager& TemporaryDirectoryHandle::GetTempFile() const {
-  return *temp_file;
-}
-
-BlockCopyStore& TemporaryDirectoryHandle::GetCopies() const { return *copies; }
 
 void TemporaryDirectoryHandle::RemoveLeftovers(const std::string& directory,
                                                bool keep_copies) {

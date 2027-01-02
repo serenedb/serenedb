@@ -58,6 +58,15 @@ class StringLiteralMatcher : public AtomicMatcher {
     return text.substr(prefix_length, text.size() - (prefix_length + 1));
   }
 
+  static std::string Joined(std::span<const MatcherToken> pieces) {
+    std::string token{pieces.front().text};
+    for (auto& piece : pieces.subspan(1)) {
+      token.pop_back();
+      token += piece.text.substr(1);
+    }
+    return token;
+  }
+
   static std::string_view LiteralText(ParseResultAllocator& allocator,
                                       std::span<const MatcherToken> pieces,
                                       SpecialStringInfo string_info) {
@@ -67,11 +76,13 @@ class StringLiteralMatcher : public AtomicMatcher {
       return first.substr(delimiter_length,
                           first.size() - 2 * delimiter_length);
     }
+    if (string_info.type == SpecialStringCharacter::UNICODE_STRING) {
+      return pieces.size() == 1 ? allocator.UnquoteUnicode(first)
+                                : allocator.UnquoteUnicode(Joined(pieces));
+    }
     const bool escapes =
       string_info.type == SpecialStringCharacter::ESCAPE_STRING;
-    const bool unicode =
-      string_info.type == SpecialStringCharacter::UNICODE_STRING;
-    if (pieces.size() == 1 && !escapes && !unicode) {
+    if (pieces.size() == 1 && !escapes) {
       return allocator.Unquote(QuotedBody(first, string_info.prefix_len), '\'');
     }
     idx_t capacity = 0;
@@ -81,12 +92,6 @@ class StringLiteralMatcher : public AtomicMatcher {
     auto data = allocator.AllocateText(capacity);
     idx_t size = 0;
     for (auto& piece : pieces) {
-      if (unicode) {
-        size += ParseResultAllocator::CopyUnicode(
-          piece.text, string_info.prefix_len, data + size);
-        string_info.prefix_len = 1;
-        continue;
-      }
       const auto body = QuotedBody(piece.text, string_info.prefix_len);
       size += escapes
                 ? ParseResultAllocator::CopyUnescaped(body, data + size)

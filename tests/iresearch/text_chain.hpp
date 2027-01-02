@@ -52,8 +52,8 @@ inline irs::analysis::Tokenizer::ptr MakeTextChain(TextChain chain) {
       Make(NormalizingTokenizer::Options{.locale = locale, .accent = false}));
   }
   if (!chain.stopwords.empty()) {
-    stages.push_back(
-      Make(StopwordsTokenizer::Options{.mask = std::move(chain.stopwords)}));
+    stages.push_back(Make(StopwordsTokenizer::Options{
+      .stopwords = tests::Stopwords(chain.stopwords)}));
   }
   if (chain.stemming) {
     stages.push_back(Make(StemmingTokenizer::Options{.locale = locale}));

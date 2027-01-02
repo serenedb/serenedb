@@ -159,7 +159,7 @@ Beyond the per-index `WITH` options, a few **`sdb_`-prefixed session settings** 
 | `sdb_ann_rescore_width` | `-1` | For a quantized (`quant` other than `none`) [vector](./vector-search.md#rescoring) index, how far a candidate's code score may be off and still have it re-read at full precision: candidates from every segment are re-scored while their code score plus this many times the code's estimated error could still beat the `k`-th best exact score. `0` answers from the codes alone; `-1` uses a width per quantizer, listed under [Re-scoring](./vector-search.md#rescoring). Ignored for unquantized indexes. |
 | `sdb_maxsim_overfetch` | `10` | For a [multi-vector](./vector-search.md#maxsim) `maxsim()` search, how many index entries each query vector keeps, as a multiple of the `LIMIT`. A row none of the kept entries belongs to is not a candidate, so a larger value finds more of the true top at a higher cost. Must be positive. |
 | `sdb_ann_force_exact` | `false` | Skip the ANN walk and return the exact answer, for a nearest-`k` query and a distance range alike. Every row with a vector is considered; an `hnsw` index's 8-bit codes (`sq8`, `usq8`) rule out most rows before their stored vectors are read. Useful to measure recall. `false` leaves the choice to the engine, which may still answer a selective filter with an exact scan. |
-| `sdb_compact_target_segments` | `1` | How many segments `VACUUM (COMPACT_*)` leaves in a table. `0` or `1` merges every segment into one; a larger `N` splits the segments into `N` disjoint groups and merges each into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, which finishes sooner and holds that many merges in memory. A table with `N` segments or fewer is left as it is. |
+| `sdb_compact_target_segments` | `1` | How many segments `VACUUM (COMPACT_*)` leaves in a table. `0` or `1` merges every segment into one; a larger `N` splits the segments into `N` disjoint groups and merges each into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, which finishes sooner and holds that many merges in memory. A table with `N` segments or fewer keeps them, and only those with deleted or updated rows are rewritten. |
 
 ```sql
 SET sdb_ivf_search_nprobe = 32;  -- scan more IVF clusters for this session
@@ -182,7 +182,7 @@ The standard `pg_indexes` view also lists them (alongside the primary-key index)
 
 <DocCallout type="info">
 
-An inverted index on a table has no storage of its own, so `pg_relation_size()` and `pg_indexes_size()` count it as `0`; its data is part of `pg_relation_size()` of the table. `pg_relation_size()` of an inverted index on a view returns its size on disk, and `pg_indexes_size()` of a view returns `0`.
+An inverted index on a table has no storage of its own. Its bytes count toward `pg_relation_size()` of the table, so `pg_relation_size()` of the index and `pg_indexes_size()` of the table both return `0`. For an inverted index on a view, `pg_relation_size()` returns the index's size on disk. Both `pg_indexes_size()` and `pg_total_relation_size()` of the view return the sum of its indexes' sizes.
 
 </DocCallout>
 
@@ -228,7 +228,7 @@ The `sdb_merges` system table lists the merges running now, one row each, and `s
 | `vacuum` | `VACUUM (COMPACT_*)` |
 | `rewrite` | The rewrite of the segment with the most deletes and updates, when a table frees [write memory](#write-memory) |
 | `write_out` | The write of the rows a table holds in memory to a segment, on its own or with `VACUUM (FLUSH_*)` |
-| `pieces` | A merge of at least `row_group_size` rows a table holds in memory into a larger batch, still in memory. Smaller batches are joined without a merge and are not listed |
+| `pieces` | A merge of at least `row_group_size` rows a table holds in memory into a larger batch, still in memory. Deleted rows stay in it until the batch is written to a segment. Smaller batches are joined without a merge and are not listed |
 
 While [`compaction_max_merges`](#background-compaction) holds back the next background compaction check of a table, `sdb_merges` shows a `waiting` row for that table, with `NULL` in the columns of a running merge. When its turn comes, the check may find nothing to merge, and the row goes without a merge appearing.
 
@@ -246,7 +246,7 @@ While [`compaction_max_merges`](#background-compaction) holds back the next back
 | `input_docs` | Rows of those segments, deleted rows included |
 | `input_live_docs` | Rows of those segments that are not deleted |
 | `input_bytes` | Size of those segments, in bytes |
-| `estimated_bytes` | Expected size of the result: `input_bytes` scaled down by the share of deleted rows |
+| `estimated_bytes` | Expected size of the result: `input_bytes` scaled down by the share of deleted rows. A `pieces` merge keeps those rows, so there it is `input_bytes` |
 | `parts_done` | Parts of the merge finished |
 | `parts_planned` | Parts planned so far; a merge plans the parts of each of its stages when the stage before ends, so this grows while it runs |
 | `memory_bytes` | Memory it holds now, counted against [`memory_limit`](../reference/settings.md#memory-limit) |

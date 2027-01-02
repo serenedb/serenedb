@@ -1,0 +1,58 @@
+query
+SELECT start, token_type, word
+FROM sql_tokenize('select 322+-7, hooks:')
+ORDER BY start;
+----
+start	token_type	word
+0	KEYWORD	select
+7	NUMBER_LITERAL	322
+10	OPERATOR	+
+11	OPERATOR	-
+12	NUMBER_LITERAL	7
+13	OPERATOR	,
+15	COLUMN_NAME	hooks
+20	OPERATOR	:
+
+query
+SELECT start, word FROM sql_tokenize($play$select $pick$Riki $ward$ Pudge$pick$, 'Chinchopa'$play$)
+WHERE token_type = 'STRING_LITERAL' ORDER BY start;
+----
+start	word
+7	$pick$Riki $ward$ Pudge$pick$
+38	'Chinchopa'
+
+query
+SELECT start, token_type, word FROM sql_tokenize('select 1+/* Pudge /* hooks */ Riki */2')
+WHERE token_type IN ('OPERATOR', 'COMMENT') ORDER BY start;
+----
+start	token_type	word
+8	OPERATOR	+
+9	COMMENT	/* Pudge /* hooks */ Riki */
+
+query
+SELECT chat, token_type, word FROM (
+    SELECT 1 AS chat, * FROM sql_tokenize('select 1+/* Pudge*')
+    UNION ALL SELECT 2, * FROM sql_tokenize('select 1+/* Pudge/')
+    UNION ALL SELECT 3, * FROM sql_tokenize('select 1+/* Pudge*/')
+    UNION ALL SELECT 4, * FROM sql_tokenize('select 1+/* Pudge*//')
+) AS draft WHERE token_type = 'COMMENT' ORDER BY chat;
+----
+chat	token_type	word
+1	COMMENT	/* Pudge*
+2	COMMENT	/* Pudge/
+3	COMMENT	/* Pudge*/
+4	COMMENT	/* Pudge*/
+
+query
+SELECT chat, string_agg(word, '|' ORDER BY start) AS spells FROM (
+    SELECT 1 AS chat, * FROM sql_tokenize('select 1+-')
+    UNION ALL SELECT 2, * FROM sql_tokenize('select 1+/')
+    UNION ALL SELECT 3, * FROM sql_tokenize('select U''Pudge'',u''Riki''')
+    UNION ALL SELECT 4, * FROM sql_tokenize('select E''Chinchopa' || chr(92))
+) AS draft GROUP BY chat ORDER BY chat;
+----
+chat	spells
+1	select|1|+|-
+2	select|1|+/
+3	select|U|'Pudge'|,|u|'Riki'
+4	select|E'Chinchopa\\

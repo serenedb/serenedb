@@ -1,0 +1,31 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+WITH mid AS (
+    SELECT 'LINESTRING(-1 -3,0 0)'::geometry AS hook,
+           'LINESTRING(-4e15 -12e15,4e15 12e15)'::geometry AS fissure
+)
+SELECT ST_Distance(hook, fissure) AS landed, ST_Distance(fissure, hook) AS returned
+FROM mid;
+----
+landed	returned
+0	0
+
+query
+WITH lanes(hero, steps) AS (VALUES ('Pudge', 119), ('Earthshaker', 151)),
+trails AS (
+    SELECT hero,
+           ('LINESTRING(' || string_agg(i || ' ' || (i + 1), ',' ORDER BY i) || ')')::geometry AS trail
+    FROM lanes, LATERAL generate_series(0, steps) AS path(i)
+    GROUP BY hero
+)
+SELECT hero, round(ST_Distance(trail,
+    ('LINESTRING(' || repeat('0 0,', 32) || repeat('40 40,', 32) ||
+        repeat('80 80,', 32) || '120 120)')::geometry)::numeric, 5) AS gap
+FROM trails ORDER BY hero;
+----
+hero	gap
+Earthshaker	0.70711
+Pudge	0.70711

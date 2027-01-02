@@ -11,18 +11,15 @@
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/json/document.hpp"
 #include "server/execution/explain/render_tree.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
 
 namespace duckdb {
-
-class LogicalOperator;
-class PhysicalOperator;
-class Pipeline;
-struct PipelineRenderNode;
 
 class JSONTreeRenderer : public TreeRenderer {
  public:
@@ -38,7 +35,11 @@ class JSONTreeRenderer : public TreeRenderer {
   //! metrics)
   void RenderProfiler(const QueryProfiler& profiler,
                       BaseTreeRenderer& ss) override;
-  std::string RenderProfilerDisabled() override;
+  std::string RenderProfilerDisabled() override {
+    return R"({ "result": "disabled" })";
+  }
+
+  static void WriteLines(JSONStringWriter& writer, std::string_view text);
 };
 
 }  // namespace duckdb

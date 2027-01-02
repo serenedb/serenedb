@@ -1,0 +1,90 @@
+statement ok
+SET nested_loop_join_threshold = 8192;
+
+onlyif duckdb
+query
+SELECT p.id, __mark_join_marker AS matched
+FROM (VALUES (1, row(1, row(2, 3))),
+             (2, row(1, row(2, NULL::INT))),
+             (3, row(1, row(4, NULL::INT))),
+             (4, row(2, NULL::TUPLE(INT, INT))),
+             (5, row(1, NULL::TUPLE(INT, INT)))) p(id, k)
+JOIN BY (TYPE MARK) (SELECT row(1, row(2, 3)) AS k FROM range(4097)) b
+  ON p.k <> b.k
+ORDER BY p.id;
+----
+id	matched
+1	f
+2	NULL
+3	t
+4	t
+5	NULL
+
+# a row inside of a row is one value
+skipif duckdb
+query
+SELECT p.id, __mark_join_marker AS matched
+FROM (VALUES (1, row(1, row(2, 3))),
+             (2, row(1, row(2, NULL::INT))),
+             (3, row(1, row(4, NULL::INT))),
+             (4, row(2, NULL::TUPLE(INT, INT))),
+             (5, row(1, NULL::TUPLE(INT, INT)))) p(id, k)
+JOIN BY (TYPE MARK) (SELECT row(1, row(2, 3)) AS k FROM range(4097)) b
+  ON p.k <> b.k
+ORDER BY p.id;
+----
+id	matched
+1	f
+2	t
+3	t
+4	t
+5	NULL
+
+query
+SELECT p.id, __mark_join_marker AS matched
+FROM (VALUES (1, [0]), (2, [2]), (3, [3]), (4, NULL::INT[])) p(id, k)
+JOIN BY (TYPE MARK) range(4097) b(i) ON p.k <= [(b.i % 3)::INT]
+ORDER BY p.id;
+----
+id	matched
+1	t
+2	t
+3	f
+4	NULL
+
+statement ok
+CREATE TABLE probes AS
+SELECT * FROM (VALUES (1, -1), (2, 0), (3, 1), (4, 2), (5, NULL)) p(id, x);
+
+query
+SELECT p.id FROM probes p SEMI JOIN range(4097) b(i)
+  ON p.x <= b.i % 2 AND (b.i + p.id) % 2 = 0
+ORDER BY p.id;
+----
+id
+1
+2
+3
+
+query
+SELECT p.id FROM probes p ANTI JOIN range(4097) b(i)
+  ON p.x >= b.i % 2 AND (b.i + p.id) % 2 = 1
+ORDER BY p.id;
+----
+id
+1
+2
+5
+
+query
+SELECT p.id FROM probes p SEMI JOIN range(4097) b(i)
+  ON p.x IS DISTINCT FROM b.i % 2 AND (b.i + p.id) % 2 = 0
+ORDER BY p.id;
+----
+id
+1
+4
+5
+
+statement ok
+RESET nested_loop_join_threshold;

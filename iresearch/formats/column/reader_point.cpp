@@ -44,19 +44,7 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
                                        const ColumnReader& col,
                                        bool random_access,
                                        const ScanColumn& column)
-  : PointReader{nullptr, &col_reader, random_access, col, column} {}
-
-ColumnReader::PointReader::PointReader(ReadContext& ctx,
-                                       const ColumnReader& col,
-                                       const ScanColumn& column)
-  : PointReader{&ctx, nullptr, false, col, column} {}
-
-ColumnReader::PointReader::PointReader(ReadContext* shared,
-                                       const SegmentReader* col_reader,
-                                       bool random_access,
-                                       const ColumnReader& col,
-                                       const ScanColumn& column)
-  : _ctx{shared ? *shared : _own_ctx.emplace(*col_reader, random_access)},
+  : _ctx{col_reader, random_access},
     _reader{&col},
     _column{column},
     _stored{!col.InMemory() && !col.Patched()},
@@ -69,11 +57,7 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   if (row < window.begin || row >= window.end) {
     window = blocks.reader->Locate(row, window);
   }
-  auto& open = blocks.open[window.block];
-  if (!open) {
-    open = std::make_unique<OpenBlock>();
-  }
-  auto& block = *open;
+  auto& block = blocks.open[window.block];
   block.last_use = ++_uses;
   if (!block.segment) {
     const auto bytes = blocks.reader->_segments[window.block].byte_size;
@@ -110,17 +94,6 @@ IRS_FORCE_INLINE void ColumnReader::PointReader::FetchOne(
   FetchSegmentRows(*block.segment, block.state, &local, 1, out,
                    *duckdb::FlatVector::IncrementalSelectionVector(),
                    out_offset);
-}
-
-bool ColumnReader::FetchPoint(PointReader& reader, uint64_t row,
-                              duckdb::Vector& out,
-                              duckdb::idx_t out_offset) const {
-  return reader.FetchStored(row, out, out_offset);
-}
-
-bool ColumnReader::ValidPoint(PointReader& reader, uint64_t row,
-                              duckdb::Vector& scratch) const {
-  return reader.ValidStored(row, scratch);
 }
 
 bool ColumnReader::PointReader::FetchStored(uint64_t row, duckdb::Vector& out,

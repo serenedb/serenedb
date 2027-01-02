@@ -250,6 +250,40 @@ statement ok
 DEALLOCATE aro_texts;
 
 
+statement ok
+PREPARE aro_untyped AS SELECT $1 <> ALL ($2) AS absent, NULL = ANY ($2) AS matched;
+
+
+query
+EXECUTE aro_untyped(3, ARRAY[1, 3]);
+----
+absent	matched
+f	NULL
+
+
+query
+EXECUTE aro_untyped(3, ARRAY[]::int[]);
+----
+absent	matched
+t	f
+
+
+statement ok
+DEALLOCATE aro_untyped;
+
+
+statement error (42703)
+SELECT missing = ANY (ARRAY[1, 2]);
+
+
+statement error (42703)
+SELECT 1 <> ALL (missing);
+
+
+statement error (42883)
+SELECT DATE '2000-01-01' > ALL (ARRAY[1]);
+
+
 statement error
 SELECT 1 = ANY (5);
 ----

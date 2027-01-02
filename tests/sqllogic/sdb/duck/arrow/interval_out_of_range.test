@@ -1,0 +1,24 @@
+control substitution on
+
+# Arrow keeps the time of an interval as nanoseconds in 64 bits.
+
+statement count 3
+COPY (SELECT to_microseconds(m) AS i FROM (VALUES (9223372036854775), (-9223372036854775), (NULL)) t(m)) TO '${__TEST_DIR__}/fits.arrows' (FORMAT arrows);
+
+query
+SELECT i FROM read_arrow('${__TEST_DIR__}/fits.arrows');
+----
+i
+2562047:47:16.854775
+-2562047:47:16.854775
+NULL
+
+foreach micros 9223372036854776 -9223372036854776 9223372036854775807
+
+statement error
+COPY (SELECT to_microseconds(${micros}) AS i) TO '${__TEST_DIR__}/too_large.arrows' (FORMAT arrows);
+----
+<REGEX>:.*Could not convert INTERVAL to Arrow: -?[0-9]+ microseconds exceeds the range of the Arrow interval's nanosecond field.*
+
+
+endloop

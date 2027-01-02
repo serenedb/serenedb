@@ -1,0 +1,91 @@
+[
+  {
+    "name": "createrole_self_grant",
+    "description": "Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "",
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "hba",
+    "description": "Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.",
+    "type": "VARCHAR",
+    "scope": "global",
+    "default_value": "",
+    "on_callbacks": [
+      "set"
+    ],
+    "secret": true
+  },
+  {
+    "name": "is_superuser",
+    "description": "Shows whether the current session's user is a superuser.",
+    "type": "BOOLEAN",
+    "default_scope": "local",
+    "default_value": "true",
+    "no_show_all": true,
+    "context": "internal"
+  },
+  {
+    "name": "password_encryption",
+    "description": "Chooses the algorithm for encrypting passwords.",
+    "type": "ENUM<sdb::PasswordEncryption>",
+    "default_scope": "local",
+    "default_value": "scram-sha-256",
+    "check": "OneOfEnum<sdb::PasswordEncryption>",
+    "context": "user"
+  },
+  {
+    "name": "request.jwt.claims",
+    "description": "The claims of the token the session logged in with, as JSON, which such a session cannot change. Other sessions may set it.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": null,
+    "nullable": false,
+    "on_callbacks": [
+      "set"
+    ],
+    "context": "user"
+  },
+  {
+    "name": "role",
+    "description": "Sets the current role.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_value": "none",
+    "on_callbacks": [
+      "set"
+    ],
+    "no_show_all": true,
+    "session_identity": true,
+    "context": "user"
+  },
+  {
+    "name": "sdb_ident",
+    "description": "User name maps (pg_ident.conf syntax) as a single string: one \"map system-user role\" line per mapping, used by the map= option of ident, peer, cert, oauth and jwt rules in hba; applied to connections opened after the SET. Empty means no maps. Server-global.",
+    "type": "VARCHAR",
+    "scope": "global",
+    "default_value": "",
+    "on_callbacks": [
+      "set"
+    ],
+    "secret": true
+  },
+  {
+    "name": "session_authorization",
+    "description": "Sets the current session's user name.",
+    "type": "VARCHAR",
+    "default_scope": "local",
+    "default_function": true,
+    "on_callbacks": [
+      "set"
+    ],
+    "no_show_all": true,
+    "session_identity": true,
+    "context": "user"
+  }
+]

@@ -13,7 +13,7 @@
 #include <bit>
 
 #include "iresearch/utils/bits/simd.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/fast_reverse.hpp"

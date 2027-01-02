@@ -426,6 +426,16 @@ add_compile_options(
     "SHELL:-mllvm -coro-elide-branch-ratio=0"
 )
 
+if(ARCH_AARCH64 AND NOT APPLE)
+    add_compile_options("SHELL:-mllvm -enable-shrink-wrap=false")
+    if(SDB_LTO)
+        string(
+            APPEND CMAKE_EXE_LINKER_FLAGS
+            " -Wl,-mllvm,-enable-shrink-wrap=false"
+        )
+    endif()
+endif()
+
 if(SDB_GEN_PGO)
     # TODO(mbkkt) Does it make sense to use -ftemporal-profile ?
     add_compile_options(-fprofile-generate)

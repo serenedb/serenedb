@@ -6,6 +6,7 @@ a local file reaches the disk.
 from __future__ import annotations
 
 import collections
+import hashlib
 import os
 import threading
 import time
@@ -323,6 +324,36 @@ def test_a_cold_column_scan_skips_the_row_groups_its_filter_rules_out(tmp_path: 
         fetched, stored = _fetched_and_stored(fake, log)
     assert rows == expected
     assert 0 < fetched * 4 < stored, (fetched, stored)
+
+
+def test_a_cold_scan_of_runs_leaves_the_other_columns_when_its_filter_passes_no_run(
+        tmp_path: Path) -> None:
+    location = f"s3://bucket/runs-{tmp_path.name}"
+    query = "SELECT DISTINCT * FROM runs WHERE k % 1000003 = 5"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret",
+                                          "bucket"), location)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                conn.execute(
+                    "CREATE TABLE runs WITH (compaction_interval = 0) "
+                    "TABLESPACE idx AS SELECT (hash(i // 4) % 2000000000)::INTEGER AS k, "
+                    "hash(i // 4 + 1) AS a, hash(i // 4 + 2) AS b, hash(i // 4 + 3) AS c "
+                    "FROM range(1500000) t(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) runs")
+                conn.execute("SET GLOBAL enable_external_file_cache = false")
+                conn.execute("SET GLOBAL enable_external_file_cache = true")
+                fake.log = []
+                rows = conn.execute(query).fetchall()
+                log, fake.log = fake.log, None
+        finally:
+            server.stop()
+        fetched, stored = _fetched_and_stored(fake, log)
+    assert rows == []
+    assert 0 < fetched * 3 < stored, (fetched, stored)
 
 
 def _describe_reads(reads: list[dict], others: list[dict]) -> str:
@@ -710,17 +741,44 @@ def _faults_and_reads(pid: int) -> tuple[int, int]:
     return faults, int(io["read_bytes"])
 
 
-def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: Path) -> None:
-    path = tmp_path / "cold.parquet"
+def _zstd_frame(content: bytes) -> bytes:
+    """A zstd frame that stores [content] in uncompressed blocks."""
+    size = 1 << 17
+    parts = [b"\x28\xb5\x2f\xfd\xa0", len(content).to_bytes(4, "little")]
+    for at in range(0, len(content), size):
+        block = content[at:at + size]
+        is_last = at + size >= len(content)
+        parts += [(len(block) << 3 | is_last).to_bytes(3, "little"), block]
+    return b"".join(parts)
+
+
+def _write_parquet(conn, path: Path, rows: int) -> str:
+    conn.execute(
+        "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
+        f"FROM range({rows}) t(i)) TO '{path}' "
+        "(FORMAT parquet, COMPRESSION uncompressed)")
+    return f"read_parquet('{path}')"
+
+
+def _write_two_zstd_frames(conn, path: Path, rows: int) -> str:
+    lines = [hashlib.sha256(b"%d" % row).hexdigest() + "\n" for row in range(rows)]
+    path.write_bytes(b"".join(
+        _zstd_frame("".join(half).encode())
+        for half in (lines[:rows // 2], lines[rows // 2:])))
+    return (f"read_csv('{path}', compression = 'zstd', header = false, "
+            "columns = {'v': 'VARCHAR'})")
+
+
+@pytest.mark.parametrize("write", [_write_parquet, _write_two_zstd_frames])
+def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(
+        tmp_path: Path, write) -> None:
+    path = tmp_path / "cold"
     rows = 500000
     server = _Server(tmp_path / "data")
     try:
         assert server.wait_ready(), server.output()
         with server.connect() as conn:
-            conn.execute(
-                "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
-                f"FROM range({rows}) t(i)) TO '{path}' "
-                "(FORMAT parquet, COMPRESSION uncompressed)")
+            source = write(conn, path, rows)
             fd = os.open(path, os.O_RDONLY)
             try:
                 os.fsync(fd)
@@ -728,8 +786,7 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
             finally:
                 os.close(fd)
             faults, read = _faults_and_reads(server.proc.pid)
-            result = conn.execute(
-                f"SELECT count(*), sum(length(v)) FROM read_parquet('{path}')").fetchone()
+            result = conn.execute(f"SELECT count(*), sum(length(v)) FROM {source}").fetchone()
             after = _faults_and_reads(server.proc.pid)
     finally:
         server.stop()
@@ -738,3 +795,43 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def test_a_cold_distinct_reads_the_values_and_not_which_row_has_which(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+
+    def cold(query: str) -> tuple[list, int]:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            for path in (datadir / "segments").iterdir():
+                fd = os.open(path, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                finally:
+                    os.close(fd)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                _, before = _faults_and_reads(server.proc.pid)
+                rows = conn.execute(query).fetchall()
+                return rows, _faults_and_reads(server.proc.pid)[1] - before
+        finally:
+            server.stop()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE TABLE visits WITH (compaction_interval = 0) AS "
+                "SELECT hash(i) AS visitor, 'country ' || hash(i, 1) % 200 AS country "
+                "FROM range(4000000) t(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) visits")
+    finally:
+        server.stop()
+    counted, whole = cold("SELECT country, count(*) FROM visits GROUP BY country")
+    countries, needed = cold("SELECT DISTINCT country FROM visits")
+    assert sorted(row[0] for row in counted) == sorted(row[0] for row in countries)
+    assert len(countries) == 200
+    assert 0 < needed * 3 < whole, (needed, whole)

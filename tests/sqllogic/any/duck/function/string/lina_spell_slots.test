@@ -1,0 +1,12 @@
+query
+SELECT list_extract('Lína', '2') AS accent,
+       list_extract('Lína', '-1') AS last_slot,
+       list_extract('Lína', '5') = '' AS empty_slot;
+----
+accent	last_slot	empty_slot
+í	a	t
+
+statement error
+SELECT list_extract('Lína', 'ult');
+----
+<REGEX>:^(db error: ERROR|Conversion Error): Could not convert string 'ult' to INT64\n(\nLINE 1: SELECT list_extract\('Lína', 'ult'\);\n +\^{5}\n)?$

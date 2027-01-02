@@ -25,13 +25,14 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/parser/statement_type.hpp"
 #include "server/planner/bound_parameter_data.hpp"
@@ -48,15 +49,19 @@ class PreparedStatement final {
   PreparedStatement(const std::shared_ptr<sdb::ConnectionContext>& context,
                     std::string name,
                     std::shared_ptr<PreparedStatementData> plan);
-  explicit PreparedStatement(ErrorData error);
+  explicit PreparedStatement(irs::pg::SqlErrorData error,
+                             std::string_view failed_query = {});
   ~PreparedStatement();
 
   PreparedStatement(const PreparedStatement&) = delete;
   PreparedStatement& operator=(const PreparedStatement&) = delete;
 
   bool HasError() const { return !_plan; }
-  std::string_view GetError() const { return _error.Message(); }
-  ErrorData& GetErrorObject() { return _error; }
+  void ThrowIfError() const;
+  std::string GetError() const {
+    return irs::pg::FullMessage(_error, _failed_query);
+  }
+  const irs::pg::SqlErrorData& GetErrorObject() const { return _error; }
 
   bool IsCurrent() const;
   const PreparedStatementData* Plan() const { return _plan.get(); }
@@ -65,15 +70,23 @@ class PreparedStatement final {
 
   std::string_view GetName() const { return _name; }
   std::string_view GetQuery() const { return GetStatement().query; }
-  const SQLStatement& GetStatement() const;
-  StatementType GetStatementType() const;
-  const StatementProperties& GetStatementProperties() const;
+  const SQLStatement& GetStatement() const { return *_plan->unbound_statement; }
+  StatementType GetStatementType() const { return _plan->statement_type; }
+  const StatementProperties& GetStatementProperties() const {
+    return _plan->properties;
+  }
   size_t ColumnCount() const { return GetTypes().size(); }
-  const std::vector<LogicalType>& GetTypes() const;
-  const std::vector<Identifier>& GetNames() const;
-  const std::vector<sdb::pg::ColumnOrigin>& GetOrigins() const;
-  const identifier_map_t<idx_t>& GetNamedParameterMap() const;
-  bool TryGetParameterType(std::string_view name, LogicalType& type) const;
+  const std::vector<LogicalType>& GetTypes() const { return _plan->types; }
+  const std::vector<Identifier>& GetNames() const { return _plan->names; }
+  const std::vector<sdb::pg::ColumnOrigin>& GetOrigins() const {
+    return _plan->origins;
+  }
+  const identifier_map_t<idx_t>& GetNamedParameterMap() const {
+    return GetStatement().named_param_map;
+  }
+  bool TryGetParameterType(std::string_view name, LogicalType& type) const {
+    return _plan->TryGetType(name, type);
+  }
 
   std::unique_ptr<QueryResult> Submit(const std::vector<Value>& values,
                                       const QueryParameters& parameters = {});
@@ -92,9 +105,9 @@ class PreparedStatement final {
     return !name.empty() && !absl::ascii_isdigit(name.front());
   }
 
-  template<typename Payload>
+  template<typename Payload, typename Expected>
   static void VerifyParameters(const identifier_map_t<Payload>& given,
-                               const identifier_map_t<idx_t>& expected,
+                               const identifier_map_t<Expected>& expected,
                                ClientContext* context = nullptr) {
     std::vector<std::string_view> excess;
     for (const auto& [parameter, _] : given) {
@@ -105,12 +118,19 @@ class PreparedStatement final {
     if (!excess.empty()) {
       ThrowExcess(std::move(excess));
     }
+    if (given.size() == expected.size()) {
+      return;
+    }
     std::vector<Missing> missing;
     for (const auto& [parameter, position] : expected) {
       if (!given.contains(parameter) &&
           !(context && AllowsUserVariableFallback(parameter) &&
             context->config.user_variables.contains(parameter))) {
-        missing.emplace_back(position, parameter);
+        if constexpr (std::is_same_v<Expected, idx_t>) {
+          missing.emplace_back(position, parameter);
+        } else {
+          missing.emplace_back(missing.size(), parameter);
+        }
       }
     }
     if (!missing.empty()) {
@@ -128,7 +148,8 @@ class PreparedStatement final {
   std::weak_ptr<sdb::ConnectionContext> _context;
   std::string _name;
   std::shared_ptr<PreparedStatementData> _plan;
-  ErrorData _error;
+  irs::pg::SqlErrorData _error;
+  std::string _failed_query;
 };
 
 }  // namespace duckdb

@@ -12,7 +12,8 @@
 #include <algorithm>
 
 #include "iresearch/types/blob.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -27,33 +28,34 @@ namespace duckdb {
 
 static const int64_t SUPPORTED_UPPER_BOUND =
   std::numeric_limits<uint32_t>::max();
-static const int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
+constexpr int64_t SUPPORTED_LOWER_BOUND = -SUPPORTED_UPPER_BOUND - 1;
 
 static inline void AssertInSupportedRange(idx_t input_size, int64_t offset,
                                           int64_t length) {
   if (input_size > (uint64_t)SUPPORTED_UPPER_BOUND) {
-    throw OutOfRangeException("Substring input size is too large (> %d)",
-                              SUPPORTED_UPPER_BOUND);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring input size is too large (> ",
+                            SUPPORTED_UPPER_BOUND, ")"));
   }
   if (offset < SUPPORTED_LOWER_BOUND) {
-    throw OutOfRangeException(
-      "Substring offset outside of supported range (< %d)",
-      SUPPORTED_LOWER_BOUND);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring offset outside of supported range (< ",
+                            SUPPORTED_LOWER_BOUND, ")"));
   }
   if (offset > SUPPORTED_UPPER_BOUND) {
-    throw OutOfRangeException(
-      "Substring offset outside of supported range (> %d)",
-      SUPPORTED_UPPER_BOUND);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring offset outside of supported range (> ",
+                            SUPPORTED_UPPER_BOUND, ")"));
   }
   if (length < SUPPORTED_LOWER_BOUND) {
-    throw OutOfRangeException(
-      "Substring length outside of supported range (< %d)",
-      SUPPORTED_LOWER_BOUND);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring length outside of supported range (< ",
+                            SUPPORTED_LOWER_BOUND, ")"));
   }
   if (length > SUPPORTED_UPPER_BOUND) {
-    throw OutOfRangeException(
-      "Substring length outside of supported range (> %d)",
-      SUPPORTED_UPPER_BOUND);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
+                    ERR_MSG("Substring length outside of supported range (> ",
+                            SUPPORTED_UPPER_BOUND, ")"));
   }
 }
 
@@ -265,21 +267,7 @@ string_t SubstringGrapheme(Vector& result, const string_t& input,
 
 namespace {
 
-struct SubstringUnicodeOp {
-  static string_t Substring(Vector& result, const string_t& input,
-                            int64_t offset, int64_t length) {
-    return SubstringUnicode(result, input, offset, length);
-  }
-};
-
-struct SubstringGraphemeOp {
-  static string_t Substring(Vector& result, const string_t& input,
-                            int64_t offset, int64_t length) {
-    return SubstringGrapheme(result, input, offset, length);
-  }
-};
-
-template<typename OP>
+template<auto SUBSTRING>
 void SubstringFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
   const auto& input_vector = args.data[0];
@@ -290,37 +278,14 @@ void SubstringFunction(DataChunk& args, ExpressionState& state,
     TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
       input_vector, offset_vector, length_vector, result,
       [&](const string_t& input_string, int64_t offset, int64_t length) {
-        return OP::Substring(result, input_string, offset, length);
+        return SUBSTRING(result, input_string, offset, length);
       });
   } else {
     BinaryExecutor::Execute<string_t, int64_t, string_t>(
       input_vector, offset_vector, result,
       [&](const string_t& input_string, int64_t offset) {
-        return OP::Substring(result, input_string, offset,
-                             std::numeric_limits<uint32_t>::max());
-      });
-  }
-  StringVector::AddHeapReference(result, input_vector);
-}
-
-void SubstringFunctionASCII(DataChunk& args, ExpressionState& state,
-                            Vector& result) {
-  const auto& input_vector = args.data[0];
-  const auto& offset_vector = args.data[1];
-  if (args.ColumnCount() == 3) {
-    const auto& length_vector = args.data[2];
-
-    TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
-      input_vector, offset_vector, length_vector, result,
-      [&](const string_t& input_string, int64_t offset, int64_t length) {
-        return SubstringASCII(result, input_string, offset, length);
-      });
-  } else {
-    BinaryExecutor::Execute<string_t, int64_t, string_t>(
-      input_vector, offset_vector, result,
-      [&](const string_t& input_string, int64_t offset) {
-        return SubstringASCII(result, input_string, offset,
-                              std::numeric_limits<uint32_t>::max());
+        return SUBSTRING(result, input_string, offset,
+                         std::numeric_limits<uint32_t>::max());
       });
   }
   StringVector::AddHeapReference(result, input_vector);
@@ -452,7 +417,8 @@ std::unique_ptr<BaseStatistics> SubstringPropagateStats(
   // can only propagate stats if the children have stats
   // we only care about the stats of the first child (i.e. the string)
   if (!StringStats::CanContainUnicode(child_stats[0])) {
-    expr.FunctionMutable().SetFunctionCallback(SubstringFunctionASCII);
+    expr.FunctionMutable().SetFunctionCallback(
+      SubstringFunction<SubstringASCII>);
   }
   return SubstringStatsFromSharedPrefix(input);
 }
@@ -469,68 +435,43 @@ std::unique_ptr<BaseStatistics> SubstringGraphemePropagateStats(
   return result.ToUnique();
 }
 
-ScalarFunctionSet PositionalSubstring(const char* name) {
+ScalarFunctionSet PositionalSubstring(const char* name,
+                                      scalar_function_t function,
+                                      function_statistics_t statistics) {
+  const FunctionParameter string("string", LogicalType::VARCHAR);
+  const FunctionParameter start("start", LogicalType::BIGINT);
+  const FunctionParameter length("length", LogicalType::BIGINT);
   ScalarFunctionSet substr(name);
-
-  ScalarFunction three_arg({}, LogicalType::VARCHAR,
-                           SubstringFunction<SubstringUnicodeOp>, SubstringBind,
-                           SubstringPropagateStats);
-  three_arg.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("start", LogicalType::BIGINT)
-    .AddParameter("length", LogicalType::BIGINT);
-  substr.AddFunction(three_arg);
-
-  ScalarFunction two_arg({}, LogicalType::VARCHAR,
-                         SubstringFunction<SubstringUnicodeOp>, SubstringBind,
-                         SubstringPropagateStats);
-  two_arg.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("start", LogicalType::BIGINT);
-  substr.AddFunction(two_arg);
+  substr.AddFunction(ScalarFunction({string, start, length},
+                                    LogicalType::VARCHAR, function,
+                                    SubstringBind, statistics));
+  substr.AddFunction(ScalarFunction({string, start}, LogicalType::VARCHAR,
+                                    std::move(function), SubstringBind,
+                                    statistics));
+  // throws if the offset or length are out of the supported range
+  substr.SetFallible();
   return substr;
 }
 
 }  // namespace
 
 ScalarFunctionSet SubstringFun::GetFunctions() {
-  auto substr = PositionalSubstring(SubstringFun::Name);
-  substr.AddFunction(RegexpSubstring::GetFunction());
-  // throws if the offset or length are out of the supported range
-  substr.SetFallible();
+  auto substr = PositionalSubstring(Name, SubstringFunction<SubstringUnicode>,
+                                    SubstringPropagateStats);
+  auto regexp = RegexpSubstring::GetFunction();
+  regexp.SetFallible();
+  substr.AddFunction(std::move(regexp));
   return substr;
 }
 
 ScalarFunctionSet SubstrFun::GetFunctions() {
-  auto substr = PositionalSubstring(SubstrFun::Name);
-  // throws if the offset or length are out of the supported range
-  substr.SetFallible();
-  return substr;
+  return PositionalSubstring(Name, SubstringFunction<SubstringUnicode>,
+                             SubstringPropagateStats);
 }
 
 ScalarFunctionSet SubstringGraphemeFun::GetFunctions() {
-  ScalarFunctionSet substr_grapheme("substring_grapheme");
-
-  ScalarFunction three_arg({}, LogicalType::VARCHAR,
-                           SubstringFunction<SubstringGraphemeOp>,
-                           SubstringBind, SubstringGraphemePropagateStats);
-  three_arg.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("start", LogicalType::BIGINT)
-    .AddParameter("length", LogicalType::BIGINT);
-  substr_grapheme.AddFunction(three_arg);
-
-  ScalarFunction two_arg({}, LogicalType::VARCHAR,
-                         SubstringFunction<SubstringGraphemeOp>, SubstringBind,
-                         SubstringGraphemePropagateStats);
-  two_arg.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("start", LogicalType::BIGINT);
-  substr_grapheme.AddFunction(two_arg);
-
-  // throws if the offset or length are out of the supported range
-  substr_grapheme.SetFallible();
-  return (substr_grapheme);
+  return PositionalSubstring(Name, SubstringFunction<SubstringGrapheme>,
+                             SubstringGraphemePropagateStats);
 }
 
 }  // namespace duckdb

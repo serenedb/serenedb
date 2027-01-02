@@ -54,7 +54,7 @@ Route ExactRouteOf(const ExactVectorQuery& query, const Context& ctx) {
       const auto docs = static_cast<double>(query.Segment().Docs());
       const auto rows_per_decode =
         std::max(1.0, kVectorDecodeFloats /
-                        static_cast<double>(query.Column().ArraySize()));
+                        static_cast<double>(query.Column()->ArraySize()));
       if (ScanCost(&inner, docs, rows_per_decode) <=
           ScanCost(index_part, docs, rows_per_decode)) {
         return false;
@@ -197,11 +197,10 @@ class ExactChain : public Root {
 namespace irs {
 
 ann::Root::ptr ExactVectorQuery::PlanAnn(const ann::Context& ctx) const {
-  const auto record = Stats(ann::ScoredOf(ctx));
-  const detail::ScoreArgs score{.scorer = record.scorer,
-                                .stats = record.stats,
-                                .fetcher = &ctx.fetcher,
-                                .boost = Boost()};
+  if (!_column) {
+    return ann::MakeEmpty();
+  }
+  const auto score = detail::ArgsOf(*this, ann::ScoredOf(ctx));
   return std::make_unique<ann::ExactChain>(*this, score,
                                            ann::ExactRouteOf(*this, ctx));
 }

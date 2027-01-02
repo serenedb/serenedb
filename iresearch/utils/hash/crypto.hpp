@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace irs {
@@ -41,6 +42,8 @@ std::array<char, 2 * Size> ToHex(const Digest<Size>& digest) noexcept {
   absl::BytesToHexStringInternal(digest.data(), hex.data(), Size);
   return hex;
 }
+
+std::string LastOpenSslError();
 
 inline std::string_view AsChars(std::span<const uint8_t> bytes) noexcept {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
@@ -76,7 +79,18 @@ class OpenSslHash {
   }
 
   static void HashEach(std::span<const std::string_view> messages,
-                       std::span<Digest<kDigestSize>> digests) noexcept;
+                       std::span<Digest<kDigestSize>> digests) noexcept {
+    HashEachRow(messages, digests);
+  }
+
+  static void HashEachRow(std::span<const std::string_view> messages,
+                          std::span<Digest<kDigestSize>> digests) noexcept {
+    for (size_t i = 0; i < messages.size(); ++i) {
+      OpenSslHash hash;
+      hash.Update(messages[i]);
+      hash.Finish(digests[i]);
+    }
+  }
 
  private:
   Context _context;

@@ -307,7 +307,7 @@ db error: ERROR: role "ctx_missing" does not exist
 # ----------------------------------------------------------------------
 
 statement ok
-SET sdb_faults = 'crash_on_packet'
+SET GLOBAL sdb_faults = 'crash_on_packet'
 
 
 statement error connection closed

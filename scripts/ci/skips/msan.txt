@@ -3,7 +3,6 @@ recovery:recovery/duckdb/storage/compression/alp/alp_tpcds.test_slow	issue	a tra
 recovery:recovery/duckdb/storage/compression/alprd/alprd_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/types/variant/tpcds_sf001.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
-recovery:recovery/online_create_index_concurrent_dml.test	issue	the server closes every connection during an online CREATE INDEX parked mid-build (#2470)
 sqllogic:*:sdb/duck/any/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
 sqllogic:*:sdb/duck/optimizer/partitioned_execution.test_slow	slow	takes 7 min under msan; dev runs it
 sqllogic:*:sdb/duck/parquet/variant/variant_roundtrip.test_slow	slow	takes 5 min under msan; dev runs it
@@ -75,12 +74,7 @@ gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos2/sim	s
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos3/local	slow	takes 11 min under msan; dev runs it
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos3/memory	slow	takes 5 min under msan; dev runs it
 gtest:iresearch-tests:Format15Test/Format15TestCase.LongPostingsStressPos3/sim	slow	takes 11 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.BlockFillMatchesPerValue	slow	takes 6 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.EdgeCases	slow	takes 6 min under msan; dev runs it
 gtest:iresearch-tests:TokenizerFuzz.HugeValues	slow	takes 4 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerFuzz.Mutation	slow	takes 11 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.MultiValueDocuments	slow	takes 7 min under msan; dev runs it
-gtest:iresearch-tests:TokenizerInversion.PostingsMatchEmittedTokens	slow	takes 5 min under msan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.regexp_walk_past_the_row_budget/memory	slow	takes 3 min under msan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.union_walk_is_the_union_of_its_parts/memory	slow	takes 6 min under msan; dev runs it
 gtest:iresearch-tests:acceptor_walk_index_test/AcceptorWalkIndexTestCase.walks_match_re2_perl0/memory	slow	takes 6 min under msan; dev runs it
@@ -97,7 +91,6 @@ gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/local	slow	takes 4 
 gtest:iresearch-tests:index_test_15/IndexTestCase.s2sequence/sim	slow	takes 5 min under msan; dev runs it
 iresearch-load:LoadTest	slow	takes 13 min under msan; dev runs it
 gtest:re2-tests:CaseFolding.LikeShapes	slow	takes 9 min under msan; dev runs it
-gtest:serenedb-tests:PgCopyInStream.ConcurrentViewersSeeTheStreamInOrder	slow	takes 5 min under msan; dev runs it
 recovery:recovery/duckdb/catalog/function/test_procedure_definition_concurrent.test	slow	takes 7 min under msan; dev runs it
 recovery:recovery/duckdb/storage/checkpoint/concurrent_load_delete.test_slow	slow	takes 5 min under msan; dev runs it
 recovery:recovery/duckdb/storage/compression/zstd/reclaim_space_column.test_slow	slow	takes 4 min under msan; dev runs it

@@ -1,0 +1,133 @@
+# A prepared condition whose value is NULL for some parameters, and not for others
+
+statement ok
+CREATE TABLE pcn (id INT, i INT, t TEXT);
+
+
+statement ok
+INSERT INTO pcn VALUES (1, 1, 'a'), (2, NULL, 'b'), (3, 5, NULL);
+
+
+statement ok
+PREPARE pcn_nullif (int) AS SELECT id FROM pcn WHERE i = nullif($1, 1);
+
+
+query
+EXECUTE pcn_nullif(5);
+----
+id
+3
+
+
+query
+EXECUTE pcn_nullif(1);
+----
+id
+
+
+query
+EXECUTE pcn_nullif(NULL);
+----
+id
+
+
+statement ok
+PREPARE pcn_case (int) AS SELECT id FROM pcn WHERE i = CASE WHEN $1 > 1 THEN $1 END;
+
+
+query
+EXECUTE pcn_case(5);
+----
+id
+3
+
+
+query
+EXECUTE pcn_case(1);
+----
+id
+
+
+statement ok
+PREPARE pcn_exists (int) AS SELECT count(*) FROM pcn WHERE EXISTS (SELECT 1 FROM pcn AS z WHERE z.i = nullif($1, 1));
+
+
+query
+EXECUTE pcn_exists(5);
+----
+count
+3
+
+
+query
+EXECUTE pcn_exists(1);
+----
+count
+0
+
+
+statement ok
+PREPARE pcn_columns (bool) AS SELECT id FROM pcn WHERE CASE WHEN $1 THEN i = 5 ELSE t = 'a' END ORDER BY id;
+
+
+query
+EXECUTE pcn_columns(true);
+----
+id
+3
+
+
+query
+EXECUTE pcn_columns(false);
+----
+id
+1
+
+
+query
+EXECUTE pcn_columns(NULL);
+----
+id
+1
+
+
+statement ok
+PREPARE pcn_range (int) AS SELECT id FROM pcn WHERE i > nullif($1, 1) AND t IS NULL;
+
+
+query
+EXECUTE pcn_range(2);
+----
+id
+3
+
+
+query
+EXECUTE pcn_range(1);
+----
+id
+
+
+statement ok
+PREPARE pcn_update (int) AS UPDATE pcn SET t = 'c' WHERE i = nullif($1, 1) RETURNING id, t;
+
+
+query
+EXECUTE pcn_update(5);
+----
+id	t
+3	c
+
+
+query
+EXECUTE pcn_update(1);
+----
+id	t
+
+
+statement ok
+DEALLOCATE ALL;
+
+
+statement ok
+DROP TABLE pcn;

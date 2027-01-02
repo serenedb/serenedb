@@ -1,0 +1,46 @@
+control substitution on
+
+let player
+SELECT chr(36) || 'username';
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    ('support', 'uid=${player}'),
+    ('carry', '(&(|(uid=\61lice)(mail=${player}))(!(cn=Riki))(team=*)' ||
+              '(lane=mid*or*feed)(tag=*chinchopa*)(wins>=1)(losses<=322)(title~=Pudge))')
+) AS draft(lane, criteria)) TO '${__TEST_DIR__}/party.csv' (HEADER false);
+
+system ok
+PYTHONPATH=../drivers/network:../drivers/python python3 - '$__TEST_DIR__' <<'PY'
+import csv
+import os
+import sys
+from pathlib import Path
+from client_auth_test import Directory
+from test_pg_login import _Server
+import psycopg
+from psycopg import sql
+root = Path(sys.argv[1])
+directory = Directory(None)
+lobby = _Server(str(root), os.environ['SDB_DRV_SERENED_BIN'], datadir_root=root,
+                log_path=root / 'party.log')
+with lobby.start(), psycopg.connect(lobby.dsn(), autocommit=True) as host:
+    host.execute('CREATE ROLE alice LOGIN')
+    with (root / 'party.csv').open() as players, (root / 'roster.csv').open('w') as roster:
+        draft = csv.writer(roster)
+        for lane, criteria in csv.reader(players):
+            rule = (f'hostssl all alice 127.0.0.1/32 ldap ldapserver=127.0.0.1 ldapport={directory.port} '
+                    f'ldapbasedn="dc=example,dc=com" ldapsearchfilter="{criteria}"')
+            host.execute(sql.SQL("SET hba = {}").format(sql.Literal(rule)))
+            with psycopg.connect(lobby.dsn(user='alice'), sslmode='require', password='alice_pw') as player:
+                identity = player.execute('SELECT current_user, system_user').fetchone()
+                draft.writerow([lane, *identity])
+PY
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/roster.csv', header = false,
+                       names = ['lane', 'player', 'identity']) ORDER BY lane;
+----
+lane	player	identity
+carry	alice	ldap:uid=alice,ou=people,dc=example,dc=com
+support	alice	ldap:uid=alice,ou=people,dc=example,dc=com

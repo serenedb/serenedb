@@ -12,7 +12,6 @@
 #include <limits>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/operator.hpp"
@@ -42,41 +41,6 @@
 
 namespace duckdb {
 
-static LogicalType SemanticExpressionType(
-  const Expression& expression,
-  const BoundExpressionSQLExportContext& context) {
-  if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-      context.resolve_binding) {
-    auto& column = downCast<BoundColumnRefExpression>(expression);
-    auto resolved = context.resolve_binding(column.Binding());
-    if (resolved) {
-      const bool matches_optimizer_type =
-        resolved->optimizer_type &&
-        *resolved->optimizer_type == column.GetReturnType();
-      if (resolved->type == column.GetReturnType() || matches_optimizer_type) {
-        return resolved->type;
-      }
-    }
-  }
-  if (context.discard_optimizer_metadata) {
-    if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
-      return SemanticExpressionType(*wrapped, context);
-    }
-  }
-  return expression.GetReturnType();
-}
-
-static void ApplySemanticType(LogicalPlanSQLExportField& field,
-                              const Expression& expression,
-                              const BoundExpressionSQLExportContext& context) {
-  auto semantic_type = SemanticExpressionType(expression, context);
-  if (semantic_type == field.type) {
-    return;
-  }
-  field.optimizer_type = field.type;
-  field.type = std::move(semantic_type);
-}
-
 static bool HasSafePredicates(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_EXPRESSION_GET) {
     return !LogicalPlanSQLExportHelpers::HasEffectfulExpressions(op) &&
@@ -98,25 +62,17 @@ static bool HasSafePredicates(const LogicalOperator& op) {
 template<typename EXPRESSION, typename EXPORTER>
 static LogicalPlanSQLExportResult ExportContextExpressions(
   LogicalOperator& op, LogicalPlanSQLExportContext& context,
-  const LogicalPlanVerificationPath& path,
-  std::vector<LogicalPlanSQLExportField> fields, EXPORTER exporter) {
-  D_ASSERT(op.children.size() == 1);
-  auto child = context.ExportChild(
-    *op.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
+  const LogicalPlanVerificationPath& path, EXPORTER exporter) {
+  auto exported = context.ExportInput(op, path);
+  if (exported.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(exported);
   }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields,
-                                                      {child.GetValue()});
-  auto plain =
-    LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
+  auto& [fields, child, plain, expression_context] = exported.GetValue();
   auto select = std::make_unique<SelectNode>();
-  for (idx_t i = 0; i < child.GetValue().relation.fields.size(); i++) {
+  for (idx_t i = 0; i < child.relation.fields.size(); i++) {
     select->select_list.push_back(
-      LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), i, plain));
+      LogicalPlanSQLExportHelpers::ChildColumn(child, i, plain));
   }
-  auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    {child.GetValue()}, {plain});
   for (idx_t i = 0; i < op.expressions.size(); i++) {
     auto expression_path =
       LogicalPlanSQLExportHelpers::PlanExpressionPath(path, i);
@@ -129,8 +85,7 @@ static LogicalPlanSQLExportResult ExportContextExpressions(
       LogicalPlanSQLExportHelpers::FieldIdentifier(select->select_list.size()));
     select->select_list.push_back(std::move(expression.GetValue()));
   }
-  LogicalPlanSQLExportHelpers::SetChildScope(
-    *select, std::move(child.GetValue()), plain);
+  LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(child), plain);
   return LogicalPlanSQLExportResult::Success(
     {std::move(select), std::move(fields)});
 }
@@ -139,48 +94,29 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path) {
   auto& filter = *this;
-  D_ASSERT(filter.children.size() == 1);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (auto& expression : filter.expressions) {
     D_ASSERT(expression && expression->GetReturnType() == LogicalType::BOOLEAN);
   }
 #endif
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(filter, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
+  auto exported = export_context.ExportInput(filter, path);
+  if (exported.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(exported);
   }
-  auto child = export_context.ExportChild(
-    *filter.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
-  }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child.GetValue()});
-  auto plain =
-    LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
-  if (plain && plain->where_clause && !HasSafePredicates(*filter.children[0])) {
+  auto& [fields, child, plain, expression_context] = exported.GetValue();
+  if (plain && plain->where_clause && !HasSafePredicates(filter)) {
     plain = nullptr;
+    expression_context =
+      LogicalPlanSQLExportHelpers::CreateBindingContext({child});
   }
-  if (plain && plain->where_clause) {
-    for (auto& predicate : filter.expressions) {
-      if (predicate->IsVolatile() || predicate->CanThrow()) {
-        plain = nullptr;
-        break;
-      }
-    }
-  }
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    child_references{child.GetValue()};
-  auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    child_references, {plain});
   optional_ptr<const SelectNode> composed;
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(filter);
   std::vector<std::unique_ptr<ParsedExpression>> predicates;
   {
     BoundExpressionSQLExportState composition(expression_context);
     composed = plain ? nullptr
-                     : LogicalPlanSQLExportHelpers::ComposeInput(
-                         filter, child.GetValue(), composition);
+                     : LogicalPlanSQLExportHelpers::ComposeInput(filter, child,
+                                                                 composition);
     for (idx_t expression_index = 0;
          expression_index < filter.expressions.size(); expression_index++) {
       auto predicate = export_context.ExportExpression(
@@ -193,65 +129,48 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(
     }
   }
   auto select = std::make_unique<SelectNode>();
-  for (idx_t field_index = 0; field_index < fields.GetValue().size();
-       field_index++) {
+  for (idx_t field_index = 0; field_index < fields.size(); field_index++) {
     auto child_field_index =
       filter.projection_map.empty()
         ? field_index
         : filter.projection_map[field_index].GetIndexUnsafe();
     auto expression = LogicalPlanSQLExportHelpers::ChildColumn(
-      child.GetValue(), child_field_index, composed ? composed : plain);
+      child, child_field_index, composed ? composed : plain);
     expression->SetAlias(
       LogicalPlanSQLExportHelpers::FieldIdentifier(field_index));
     select->select_list.push_back(std::move(expression));
   }
   select->where_clause = ConjunctionExpression::Conjoin(std::move(predicates));
-  LogicalPlanSQLExportHelpers::SetChildScope(
-    *select, std::move(child.GetValue()), composed ? composed : plain);
-  LogicalPlanSQLExportRelation relation{std::move(select),
-                                        std::move(fields.GetValue())};
-  return LogicalPlanSQLExportResult::Success(std::move(relation));
+  LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(child),
+                                             composed ? composed : plain);
+  return LogicalPlanSQLExportResult::Success(
+    {std::move(select), std::move(fields)});
 }
 
 LogicalPlanSQLExportResult LogicalProjection::ToSQL(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path) {
   auto& projection = *this;
-  D_ASSERT(projection.children.size() == 1 && !projection.expressions.empty());
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(projection, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
+  D_ASSERT(!projection.expressions.empty());
+  auto exported = export_context.ExportInput(projection, path);
+  if (exported.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(exported);
   }
-  D_ASSERT(projection.expressions.size() == fields.GetValue().size());
+  auto& [fields, child, plain, expression_context] = exported.GetValue();
+  D_ASSERT(projection.expressions.size() == fields.size());
   bool fromless =
     projection.children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN;
-  auto child = export_context.ExportChild(
-    *projection.children[0],
-    LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
-  }
   if (LogicalPlanSQLExportHelpers::IsIdentityProjection(
-        projection, child.GetValue().relation.fields)) {
+        projection, child.relation.fields)) {
     return LogicalPlanSQLExportResult::Success(
-      {std::move(child.GetValue().relation.query),
-       std::move(fields.GetValue())});
+      {std::move(child.relation.query), std::move(fields)});
   }
-  auto plain =
-    LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    child_references{child.GetValue()};
-  auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    child_references, {plain});
   auto expressions =
     LogicalPlanSQLExportHelpers::CollectExpressions(projection);
   auto select = std::make_unique<SelectNode>();
   for (idx_t expression_index = 0;
        expression_index < projection.expressions.size(); expression_index++) {
     fromless = fromless && projection.expressions[expression_index]->IsScalar();
-    ApplySemanticType(fields.GetValue()[expression_index],
-                      *projection.expressions[expression_index],
-                      expression_context);
     auto expression = export_context.ExportExpression(
       projection, expressions, expression_index, expression_context, path);
     if (expression.HasError()) {
@@ -263,19 +182,18 @@ LogicalPlanSQLExportResult LogicalProjection::ToSQL(
   }
   if (!plain && !fromless &&
       LogicalPlanSQLExportHelpers::ComposeProjection(
-        projection, child.GetValue(), *select, expression_context, path)) {
+        projection, child, *select, expression_context, path)) {
     return LogicalPlanSQLExportResult::Success(
-      {std::move(select), std::move(fields.GetValue())});
+      {std::move(select), std::move(fields)});
   }
   if (fromless) {
     select->from_table = std::make_unique<EmptyTableRef>();
   } else {
-    LogicalPlanSQLExportHelpers::SetChildScope(
-      *select, std::move(child.GetValue()), plain);
+    LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(child),
+                                               plain);
   }
-  LogicalPlanSQLExportRelation relation{std::move(select),
-                                        std::move(fields.GetValue())};
-  return LogicalPlanSQLExportResult::Success(std::move(relation));
+  return LogicalPlanSQLExportResult::Success(
+    {std::move(select), std::move(fields)});
 }
 
 static LogicalPlanVerificationResult<std::unique_ptr<OrderModifier>>
@@ -295,9 +213,8 @@ ExportOrderModifier(LogicalOperator& op, LogicalPlanSQLExportContext& context,
     }
     modifier->orders.emplace_back(
       order.type, order.null_order,
-      SQLExportHelpers::OrderExpression(
-        SemanticExpressionType(*order.expression, expression_context),
-        std::move(expression.GetValue())));
+      SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
+                                        std::move(expression.GetValue())));
   }
   return Result::Success(std::move(modifier));
 }
@@ -306,24 +223,12 @@ static LogicalPlanSQLExportResult ExportOrderedRelation(
   LogicalOperator& op, LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path,
   const std::vector<BoundOrderByNode>& orders) {
-  D_ASSERT(op.children.size() == 1);
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
+  auto exported = context.ExportInput(op, path);
+  if (exported.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(exported);
   }
-  auto child = context.ExportChild(
-    *op.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
-  }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child.GetValue()});
-  auto plain =
-    LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
-  auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    {child.GetValue()}, {plain});
-  auto select =
-    context.ForwardFields(child.GetValue(), fields.GetValue(), plain);
+  auto& [fields, child, plain, expression_context] = exported.GetValue();
+  auto select = context.ForwardFields(child, fields, plain);
   auto modifier =
     ExportOrderModifier(op, context, path, orders, expression_context, 0);
   if (modifier.HasError()) {
@@ -331,21 +236,20 @@ static LogicalPlanSQLExportResult ExportOrderedRelation(
   }
   select->modifiers.push_back(std::move(modifier.GetValue()));
   if (!plain && LogicalPlanSQLExportHelpers::ComposeOrder(
-                  op, child.GetValue(), *select, expression_context, path)) {
+                  op, child, *select, expression_context, path)) {
     return LogicalPlanSQLExportResult::Success(
-      {std::move(select), std::move(fields.GetValue())});
+      {std::move(select), std::move(fields)});
   }
-  LogicalPlanSQLExportHelpers::SetChildScope(
-    *select, std::move(child.GetValue()), plain);
+  LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(child), plain);
   return LogicalPlanSQLExportResult::Success(
-    {std::move(select), std::move(fields.GetValue())});
+    {std::move(select), std::move(fields)});
 }
 
 LogicalPlanSQLExportResult LogicalSample::ToSQL(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path) {
   auto& sample = *this;
-  D_ASSERT(sample.children.size() == 1 && sample.sample_options);
+  D_ASSERT(sample.sample_options);
   auto& sampling = *sample.sample_options;
   if (sampling.seed.IsValid() != sampling.repeatable) {
     return LogicalPlanSQLExportResult::Failure(
@@ -359,22 +263,17 @@ LogicalPlanSQLExportResult LogicalSample::ToSQL(
       {LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
         path, "sample_seed", "The sampling seed has no SQL spelling")});
   }
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(sample, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
+  auto exported = export_context.ExportInput(sample, path);
+  if (exported.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(exported);
   }
-  auto child = export_context.ExportChild(
-    *sample.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
-  }
-  auto select =
-    export_context.ForwardFields(child.GetValue(), fields.GetValue());
+  auto& [fields, child, _, _] = exported.GetValue();
+  auto select = export_context.ForwardFields(child, fields);
   select->sample = sampling.Copy();
   select->from_table =
-    LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
+    LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child));
   return LogicalPlanSQLExportResult::Success(
-    {std::move(select), std::move(fields.GetValue())});
+    {std::move(select), std::move(fields)});
 }
 
 LogicalPlanSQLExportResult LogicalSetOperation::ToSQL(
@@ -422,48 +321,31 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
   LogicalPlanSQLExportContext& export_context,
   const LogicalPlanVerificationPath& path) {
   auto& aggregate = *this;
-  D_ASSERT(aggregate.children.size() == 1);
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   for (auto& expression : aggregate.expressions) {
     D_ASSERT(expression && expression->GetExpressionClass() ==
                              ExpressionClass::BOUND_AGGREGATE);
   }
 #endif
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(aggregate, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
+  auto exported = export_context.ExportInput(aggregate, path);
+  if (exported.HasError()) {
+    return LogicalPlanSQLExportResult::Failure(exported);
   }
+  auto& [fields, child, plain, expression_context] = exported.GetValue();
   D_ASSERT(aggregate.groups.size() + aggregate.expressions.size() +
              aggregate.grouping_functions.size() ==
-           fields.GetValue().size());
-  auto child = export_context.ExportChild(
-    *aggregate.children[0],
-    LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
-  if (child.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(child);
-  }
-  auto plain =
-    LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
-  std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>
-    child_references{child.GetValue()};
-  auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
-    child_references, {plain});
+           fields.size());
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(aggregate);
-  for (idx_t group_index = 0; group_index < aggregate.groups.size();
-       group_index++) {
-    ApplySemanticType(fields.GetValue()[group_index],
-                      *aggregate.groups[group_index], expression_context);
-  }
-  auto input_field_count = child.GetValue().relation.fields.size();
+  auto input_field_count = child.relation.fields.size();
   const bool stage_groups =
     !LogicalPlanSQLExportHelpers::HasSimpleGroups(aggregate);
   if (stage_groups && !aggregate.groups.empty()) {
     // Equal group expressions can still occupy distinct grouping-set positions.
     auto input = std::make_unique<SelectNode>();
-    auto input_fields = child.GetValue().relation.fields;
+    auto input_fields = child.relation.fields;
     for (idx_t i = 0; i < input_field_count; i++) {
       auto expression =
-        LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), i, plain);
+        LogicalPlanSQLExportHelpers::ChildColumn(child, i, plain);
       expression->SetAlias(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
       input->select_list.push_back(std::move(expression));
     }
@@ -476,30 +358,29 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
       expression.GetValue()->SetAlias(
         LogicalPlanSQLExportHelpers::FieldIdentifier(input_fields.size()));
       input->select_list.push_back(std::move(expression.GetValue()));
-      input_fields.push_back(fields.GetValue()[i]);
+      input_fields.push_back(fields[i]);
     }
-    LogicalPlanSQLExportHelpers::SetChildScope(
-      *input, std::move(child.GetValue()), plain);
-    child.GetValue() = {{std::move(input), std::move(input_fields)},
-                        export_context.NextRelationAlias()};
+    LogicalPlanSQLExportHelpers::SetChildScope(*input, std::move(child), plain);
+    child = {{std::move(input), std::move(input_fields)},
+             export_context.NextRelationAlias()};
     plain = nullptr;
     expression_context =
-      LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()});
+      LogicalPlanSQLExportHelpers::CreateBindingContext({child});
   }
   optional_ptr<const SelectNode> composed;
   auto select = std::make_unique<SelectNode>();
   {
     BoundExpressionSQLExportState composition(expression_context);
     composed = !plain && !stage_groups
-                 ? LogicalPlanSQLExportHelpers::ComposeInput(
-                     aggregate, child.GetValue(), composition)
+                 ? LogicalPlanSQLExportHelpers::ComposeInput(aggregate, child,
+                                                             composition)
                  : nullptr;
     for (idx_t expression_index = 0; expression_index < expressions.size();
          expression_index++) {
       std::unique_ptr<ParsedExpression> result;
       if (expression_index < aggregate.groups.size() && stage_groups) {
         result = LogicalPlanSQLExportHelpers::ChildColumn(
-          child.GetValue(), input_field_count + expression_index);
+          child, input_field_count + expression_index);
       } else {
         auto expression = export_context.ExportExpression(
           aggregate, expressions, expression_index, expression_context, path,
@@ -536,11 +417,10 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
       LogicalPlanSQLExportHelpers::FieldIdentifier(select->select_list.size()));
     select->select_list.push_back(std::move(expression));
   }
-  LogicalPlanSQLExportHelpers::SetChildScope(
-    *select, std::move(child.GetValue()), composed ? composed : plain);
-  LogicalPlanSQLExportRelation relation{std::move(select),
-                                        std::move(fields.GetValue())};
-  return LogicalPlanSQLExportResult::Success(std::move(relation));
+  LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(child),
+                                             composed ? composed : plain);
+  return LogicalPlanSQLExportResult::Success(
+    {std::move(select), std::move(fields)});
 }
 
 LogicalPlanSQLExportResult LogicalOrder::ToSQL(
@@ -559,10 +439,8 @@ LogicalPlanSQLExportResult LogicalTopN::ToSQL(
   auto modifier = std::make_unique<LimitModifier>();
   modifier->limit =
     ConstantExpression::FromValue(Value::BIGINT(NumericCast<int64_t>(limit)));
-  auto original_offset =
-    unpruned_offset.IsValid() ? unpruned_offset.GetIndex() : offset;
-  modifier->offset = ConstantExpression::FromValue(
-    Value::BIGINT(NumericCast<int64_t>(original_offset)));
+  modifier->offset =
+    ConstantExpression::FromValue(Value::BIGINT(NumericCast<int64_t>(offset)));
   result.GetValue().query->modifiers.push_back(std::move(modifier));
   return result;
 }
@@ -571,15 +449,14 @@ LogicalPlanSQLExportResult LogicalWindow::ToSQL(
   LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path) {
   auto& op = *this;
-  D_ASSERT(children.size() == 1);
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
-  }
   if (op.children[0]->type == LogicalOperatorType::LOGICAL_GET) {
     auto& get = downCast<LogicalGet>(*op.children[0]);
     if (get.source_ordinality == OrdinalityType::WITH_ORDINALITY &&
         !get.ordinality_idx.IsValid()) {
+      auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
+      if (fields.HasError()) {
+        return LogicalPlanSQLExportResult::Failure(fields);
+      }
       bool supported = op.expressions.size() == 1 &&
                        !get.table_filters.HasFilters() &&
                        !get.extra_info.sample_options;
@@ -603,20 +480,14 @@ LogicalPlanSQLExportResult LogicalWindow::ToSQL(
     }
   }
   return ExportContextExpressions<BoundWindowExpression>(
-    *this, context, path, std::move(fields.GetValue()),
-    BoundExpressionSQLExporter::ExportWindowAtPath);
+    *this, context, path, BoundExpressionSQLExporter::ExportWindowAtPath);
 }
 
 LogicalPlanSQLExportResult LogicalUnnest::ToSQL(
   LogicalPlanSQLExportContext& context,
   const LogicalPlanVerificationPath& path) {
-  auto fields = LogicalPlanSQLExportHelpers::CreateFields(*this, path);
-  if (fields.HasError()) {
-    return LogicalPlanSQLExportResult::Failure(fields);
-  }
   return ExportContextExpressions<BoundUnnestExpression>(
-    *this, context, path, std::move(fields.GetValue()),
-    BoundExpressionSQLExporter::ExportUnnestAtPath);
+    *this, context, path, BoundExpressionSQLExporter::ExportUnnestAtPath);
 }
 
 }  // namespace duckdb

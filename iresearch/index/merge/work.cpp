@@ -110,10 +110,6 @@ bool MergeWork::PostingsOpen() const noexcept {
          (!_ivf || _ann == kNone || Is(_ann, State::Done));
 }
 
-uint64_t MergeWork::PartsTail() const noexcept {
-  return _parts_rem / _threads + _links_rem + CostOf(_index);
-}
-
 uint64_t MergeWork::AfterColumns() const noexcept {
   return CostOf(_columns_commit) + CostOf(_ann) +
          (_ivf ? PartsTail() : CostOf(_index));

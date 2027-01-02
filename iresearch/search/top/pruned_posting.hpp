@@ -37,6 +37,7 @@
 #include "iresearch/search/top/admit.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -163,7 +164,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
     if (docs < k) {
       return kNone;
     }
-    std::sort(chosen.begin(), chosen.end());
+    ordering::UnstableSort(std::span{chosen});
     std::atomic<score_t> threshold{bar};
     std::vector<ScoreDoc> hits(k);
     LoserScoreCollector collector{threshold, hits};

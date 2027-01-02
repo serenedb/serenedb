@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 
 namespace irs {
@@ -101,12 +103,13 @@ KeyRange RangeOf(const KeyVectors::Column& column, size_t begin, size_t end) {
     range.shared = SharedTextOf(column, begin, end);
     return range;
   }
-  duckdb::VisitPhysicalType(column.type, [&]<typename T>() {
-    range.words[0] = WordsOf<0, T>(column, begin, end);
-    if constexpr (kOrderedWords<T> == 2) {
-      range.words[1] = WordsOf<1, T>(column, begin, end);
-    }
-  });
+  irs::Resolve<duckdb::FixedWidthTypes>(
+    column.type, [&]<typename T> IRS_FORCE_INLINE {
+      range.words[0] = WordsOf<0, T>(column, begin, end);
+      if constexpr (kOrderedWords<T> == 2) {
+        range.words[1] = WordsOf<1, T>(column, begin, end);
+      }
+    });
   return range;
 }
 

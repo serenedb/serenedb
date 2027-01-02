@@ -26,14 +26,19 @@ namespace {
 //  Geodesic Functions
 // ######################################################################################################################
 
+const geod_geodesic& Earth() {
+  static const auto kEarth = [] {
+    geod_geodesic earth;
+    geod_init(&earth, 6378137, 1 / 298.257223563);
+    return earth;
+  }();
+  return kEarth;
+}
+
 class Spheroid {
  public:
   explicit Spheroid(const ExpressionState& state)
-    : order(AxisOrder::Get(state)) {
-    constexpr auto EARTH_A = 6378137;
-    constexpr auto EARTH_F = 1 / 298.257223563;
-    geod_init(&geod, EARTH_A, EARTH_F);
-  }
+    : order(AxisOrder::Get(state)) {}
 
   double GetDistance(const sgl::vertex_xy& lhs,
                      const sgl::vertex_xy& rhs) const {
@@ -92,12 +97,12 @@ class Spheroid {
   }
 
   const AxisOrder& order;
-  geod_geodesic geod;
+  const geod_geodesic& geod = Earth();
 };
 
 template<typename MEASURE>
 struct SpheroidMeasure {
-  using COLUMNS = typename MEASURE::COLUMNS;
+  using COLUMNS = MEASURE::COLUMNS;
 
   static void ExecuteColumns(DataChunk& args, ExpressionState& state,
                              Vector& result) {

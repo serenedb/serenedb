@@ -11,13 +11,14 @@
 
 #include "iresearch/io/files/virtual_file_system.hpp"
 
-#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/cached_file.hpp"
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/io/files/gzip_file_system.hpp"
@@ -27,6 +28,8 @@
 #include "iresearch/io/files/zstd_file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -52,16 +55,6 @@ std::unique_ptr<MemoryMappedFile> VirtualFileSystem::MemoryMapFile(
   return FindFileSystem(path.path).MemoryMapFile(path, flags, options, opener);
 }
 
-std::shared_ptr<InputFile> VirtualFileSystem::OpenBlockFile(
-  const std::string& path, optional_ptr<const WrittenFile> written) {
-  return FindFileSystem(path).OpenBlockFile(path, written);
-}
-
-std::unique_ptr<FileWriter> VirtualFileSystem::OpenFileWriter(
-  const std::string& path, optional_ptr<FileOpener> opener) {
-  return FindFileSystem(path).OpenFileWriter(path, opener);
-}
-
 void VirtualFileSystem::Compact(std::span<const std::string> paths) {
   D_ASSERT(!paths.empty());
   FindFileSystem(paths[0]).Compact(paths);
@@ -70,8 +63,9 @@ void VirtualFileSystem::Compact(std::span<const std::string> paths) {
 FileSystem& VirtualFileSystem::GetDefaultFileSystem() {
   auto& fs = *default_file_system.file_system.load();
   SDB_IF_FAILURE("local_file_system_disabled") {
-    throw PermissionException(
-      "File system %s has been disabled by configuration", fs.GetName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("File system ", fs.GetName(),
+                            " has been disabled by configuration"));
   }
   return fs;
 }
@@ -119,9 +113,9 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
   for (idx_t i = 0; i < count; i++) {
     absl::StrAppend(&known, ", ", compression_systems[i].compression);
   }
-  throw InvalidInputException(
-    "Unsupported COMPRESSION '%s', expected one of: %s", resolved.ToString(),
-    known);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unsupported COMPRESSION '", resolved.ToString(),
+                          "', expected one of: ", known));
 }
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
@@ -133,149 +127,41 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(
 
   auto& internal_filesystem = FindFileSystem(file.path);
 
-  // File handle gets created.
-  std::unique_ptr<FileHandle> file_handle = nullptr;
-
-  // Handle caching logic.
-  if (flags.GetCachingMode() != CachingMode::NO_CACHING) {
-    auto caching_filesystem = std::make_shared<CachingFileSystemWrapper>(
-      internal_filesystem, flags.GetCachingMode());
-    // caching filesystem's lifecycle is extended inside of caching file handle.
-    file_handle = caching_filesystem->OpenFile(file, flags, opener);
-  } else {
-    file_handle = internal_filesystem.OpenFile(file, flags, opener);
-  }
+  auto file_handle = CachedFile::Open(internal_filesystem, file, flags, opener);
   if (!file_handle) {
     return nullptr;
   }
 
-  try {
-    // Evaluate and apply compression option then.
-    const auto context = !flags.MultiClientAccess()
-                           ? FileOpener::TryGetClientContext(opener)
-                           : QueryContext();
-    if (file_handle->GetType() == FileType::FILE_TYPE_FIFO) {
-      file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
-    }
-    auto compression_filesystem =
-      FindCompressionFileSystem(compression, file.path);
-    if (compression_filesystem) {
-      file_handle = compression_filesystem->OpenCompressedFile(
-        context, std::move(file_handle), flags.OpenForWriting());
-    }
-  } catch (...) {
-    auto error = std::current_exception();
+  absl::Cleanup abort = [&] {
     if (flags.OpenForWriting() && file_handle) {
-      try {
-        file_handle->AbortWrite();
-      } catch (...) {  // NOLINT
-      }
+      file_handle->AbortWriteQuietly();
     }
-    std::rethrow_exception(error);
+  };
+  // Evaluate and apply compression option then.
+  const auto context = !flags.MultiClientAccess()
+                         ? FileOpener::TryGetClientContext(opener)
+                         : QueryContext();
+  if (file_handle->GetType() == FileType::FILE_TYPE_FIFO) {
+    file_handle = PipeFileSystem::OpenPipe(context, std::move(file_handle));
   }
+  auto compression_filesystem =
+    FindCompressionFileSystem(compression, file.path);
+  if (compression_filesystem) {
+    file_handle = compression_filesystem->OpenCompressedFile(
+      context, std::move(file_handle), flags.OpenForWriting());
+  }
+  std::move(abort).Cancel();
   return file_handle;
-}
-
-void VirtualFileSystem::Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
-                             idx_t location) {
-  handle.file_system.Read(handle, buffer, nr_bytes, location);
-}
-
-void VirtualFileSystem::ReadScattered(FileHandle& handle,
-                                      std::span<const FileReadTarget> targets,
-                                      idx_t location) {
-  handle.file_system.ReadScattered(handle, targets, location);
-}
-
-void VirtualFileSystem::ReadStreamed(FileHandle& handle,
-                                     std::span<const FileReadTarget> targets,
-                                     idx_t location,
-                                     FileReadProgress& progress) {
-  handle.file_system.ReadStreamed(handle, targets, location, progress);
-}
-
-void VirtualFileSystem::Write(FileHandle& handle, void* buffer,
-                              int64_t nr_bytes, idx_t location) {
-  handle.file_system.Write(handle, buffer, nr_bytes, location);
-}
-
-int64_t VirtualFileSystem::Read(FileHandle& handle, void* buffer,
-                                int64_t nr_bytes) {
-  return handle.file_system.Read(handle, buffer, nr_bytes);
-}
-
-int64_t VirtualFileSystem::Write(FileHandle& handle, void* buffer,
-                                 int64_t nr_bytes) {
-  return handle.file_system.Write(handle, buffer, nr_bytes);
-}
-
-int64_t VirtualFileSystem::GetFileSize(FileHandle& handle) {
-  return handle.file_system.GetFileSize(handle);
-}
-timestamp_t VirtualFileSystem::GetLastModifiedTime(FileHandle& handle) {
-  return handle.file_system.GetLastModifiedTime(handle);
-}
-std::string VirtualFileSystem::GetVersionTag(FileHandle& handle) {
-  return handle.file_system.GetVersionTag(handle);
-}
-FileType VirtualFileSystem::GetFileType(FileHandle& handle) {
-  return handle.file_system.GetFileType(handle);
-}
-FileMetadata VirtualFileSystem::Stats(FileHandle& handle) {
-  return handle.file_system.Stats(handle);
-}
-
-std::optional<FileMetadata> VirtualFileSystem::GetStatsIfExists(
-  const OpenFileInfo& file, optional_ptr<FileOpener> opener) {
-  return FindFileSystem(file.path).GetStatsIfExists(file, opener);
-}
-
-void VirtualFileSystem::Truncate(FileHandle& handle, int64_t new_size) {
-  handle.file_system.Truncate(handle, new_size);
-}
-
-void VirtualFileSystem::FileSync(FileHandle& handle) {
-  handle.file_system.FileSync(handle);
-}
-
-void VirtualFileSystem::HintWriteback(FileHandle& handle, idx_t location,
-                                      idx_t nr_bytes) {
-  handle.file_system.HintWriteback(handle, location, nr_bytes);
-}
-
-void VirtualFileSystem::SyncDirectory(const std::string& directory,
-                                      optional_ptr<FileOpener> opener) {
-  FindFileSystem(directory).SyncDirectory(directory, opener);
-}
-
-void VirtualFileSystem::SyncFiles(std::span<const std::string> paths,
-                                  optional_ptr<FileOpener> opener) {
-  using Batch =
-    std::pair<std::reference_wrapper<FileSystem>, std::vector<std::string>>;
-  std::vector<Batch> batches;
-  for (auto& path : paths) {
-    auto& fs = FindFileSystem(path);
-    auto batch = absl::c_find_if(batches, [&](const Batch& entry) {
-      return RefersToSameObject(entry.first.get(), fs);
-    });
-    if (batch == batches.end()) {
-      batch = batches.emplace(batches.end(), fs, std::vector<std::string>());
-    }
-    batch->second.push_back(path);
-  }
-  for (auto& batch : batches) {
-    batch.first.get().SyncFiles(batch.second, opener);
-  }
 }
 
 // need to look up correct fs for this
 FileExistence VirtualFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     return FindFileSystem(directory).TryDirectoryExists(directory, opener,
                                                         error);
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }
@@ -310,47 +196,20 @@ bool VirtualFileSystem::RemoveDirectoryExtended(
 
 bool VirtualFileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(OpenFileInfo& info)> callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
   return FindFileSystem(directory).ListFiles(directory, callback, opener,
                                              options);
 }
 
-void VirtualFileSystem::MoveFile(const std::string& source,
-                                 const std::string& target,
-                                 optional_ptr<FileOpener> opener) {
-  FindFileSystem(source).MoveFile(source, target, opener);
-}
-
-void VirtualFileSystem::CopyFile(const std::string& source,
-                                 const std::string& target,
-                                 optional_ptr<FileOpener> opener) {
-  FindFileSystem(source).CopyFile(source, target, opener);
-}
-
-FileExistence VirtualFileSystem::TryFileExists(const std::string& filename,
-                                               optional_ptr<FileOpener> opener,
-                                               optional_ptr<ErrorData> error) {
+FileExistence VirtualFileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     return FindFileSystem(filename).TryFileExists(filename, opener, error);
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
-}
-
-bool VirtualFileSystem::IsPipe(const std::string& filename,
-                               optional_ptr<FileOpener> opener) {
-  return FindFileSystem(filename).IsPipe(filename, opener);
-}
-
-void VirtualFileSystem::RemoveFile(const std::string& filename,
-                                   optional_ptr<FileOpener> opener) {
-  FindFileSystem(filename).RemoveFile(filename, opener);
-}
-
-bool VirtualFileSystem::TryRemoveFile(const std::string& filename,
-                                      optional_ptr<FileOpener> opener) {
-  return FindFileSystem(filename).TryRemoveFile(filename, opener);
 }
 
 void VirtualFileSystem::RemoveFiles(std::span<const std::string> filenames,
@@ -365,15 +224,6 @@ void VirtualFileSystem::RemoveFiles(std::span<const std::string> filenames,
   }
 }
 
-std::string VirtualFileSystem::PathSeparator(const std::string& path) {
-  return FindFileSystem(path).PathSeparator(path);
-}
-
-std::string VirtualFileSystem::CanonicalizePath(
-  const std::string& path_p, optional_ptr<FileOpener> opener) {
-  return FindFileSystem(path_p).CanonicalizePath(path_p, opener);
-}
-
 std::unique_ptr<MultiFileList> VirtualFileSystem::GlobFilesExtended(
   const std::string& path, const FileGlobInput& input,
   optional_ptr<FileOpener> opener) {
@@ -384,17 +234,17 @@ void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {
   absl::MutexLock guard(registry_lock);
   auto name = fs->GetName();
   if (FindRegistered(name)) {
-    throw InvalidInputException(
-      "Filesystem with name %s has already been registered, cannot "
-      "re-register!",
-      name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+      ERR_MSG("Filesystem with name ", name,
+              " has already been registered, cannot re-register!"));
   }
   const idx_t count = sub_system_count;
   if (count == MAX_SUB_SYSTEMS) {
-    throw InvalidInputException(
-      "Filesystem %s cannot be registered: at most %d filesystems can be "
-      "registered",
-      name, MAX_SUB_SYSTEMS);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Filesystem ", name, " cannot be registered: at most ",
+              MAX_SUB_SYSTEMS, " filesystems can be registered"));
   }
   auto& sub_system = sub_systems[count];
   sub_system.name = std::move(name);
@@ -403,21 +253,17 @@ void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {
   sub_system_count = count + 1;
 }
 
-optional_ptr<CompressedFileSystem> VirtualFileSystem::GetCompressedFileSystem(
-  const FileCompressionType& compression, const std::string& path) {
-  return FindCompressionFileSystem(compression, path);
-}
-
 void VirtualFileSystem::RegisterCompressionFilesystem(
   std::unique_ptr<CompressedFileSystem> fs) {
   absl::MutexLock guard(registry_lock);
   auto compression = fs->GetCompressionType().ToString();
   const idx_t count = compression_system_count;
   if (count == MAX_COMPRESSION_SYSTEMS) {
-    throw InvalidInputException(
-      "Compression filesystem %s cannot be registered: at most %d compression "
-      "filesystems can be registered",
-      compression, MAX_COMPRESSION_SYSTEMS);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("Compression filesystem ", compression,
+              " cannot be registered: at most ", MAX_COMPRESSION_SYSTEMS,
+              " compression filesystems can be registered"));
   }
   auto& compression_system = compression_systems[count];
   compression_system.compression = compression;
@@ -474,8 +320,6 @@ std::vector<std::string> VirtualFileSystem::ListSubSystems() {
   return names;
 }
 
-std::string VirtualFileSystem::GetName() const { return "VirtualFileSystem"; }
-
 FileSystem& VirtualFileSystem::FindFileSystem(const std::string& path) {
   auto* const default_fs = default_file_system.file_system.load();
   auto* match = default_fs;
@@ -492,8 +336,9 @@ FileSystem& VirtualFileSystem::FindFileSystem(const std::string& path) {
   }
   SDB_IF_FAILURE("local_file_system_disabled") {
     if (match == default_fs) {
-      throw PermissionException(
-        "File system %s has been disabled by configuration", match->GetName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                      ERR_MSG("File system ", match->GetName(),
+                              " has been disabled by configuration"));
     }
   }
   return *match;

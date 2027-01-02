@@ -38,6 +38,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
@@ -630,6 +631,37 @@ INSTANTIATE_TEST_SUITE_P(metrics, panorama_quantizer_test,
                          ::testing::Values(VectorMetric::L2Sqr,
                                            VectorMetric::InnerProduct,
                                            VectorMetric::Cosine));
+
+TEST(panorama_writer_test, rotation_outlives_the_cache_reader) {
+  constexpr uint32_t kDim = 192;
+  constexpr auto kMetric = VectorMetric::L2Sqr;
+  PanoramaIndex index;
+  BuildPanorama(index, kDim, kMetric, MakeSpread(kDim, 384, 19));
+  ASSERT_FALSE(::testing::Test::HasFatalFailure());
+  duckdb::MemoryStream bytes;
+  index.writer->Serialize(bytes);
+  duckdb::ExternalFileCache cache;
+  const auto before = cache.GetStatistics().used;
+  const auto file = cache.CreateUnbackedFile("memory://ivf/rotation");
+  ASSERT_GT(bytes.GetPosition(), file->BlockSize());
+  duckdb::ExternalFileCacheAppender appender{file};
+  appender.Append(bytes.GetData(), bytes.GetPosition());
+  appender.Finish();
+  {
+    const auto stats = [&] {
+      duckdb::InputFileReader in{*file};
+      return ReadQuantizerStats(in, VectorQuantization::None, kDim, kMetric);
+    }();
+    ASSERT_NE(nullptr, stats);
+    cache.ForbidReuse(*file);
+    ASSERT_GE(cache.GetStatistics().used, before + index.blob.size());
+    const auto query = MakeSpread(kDim, 1, 21);
+    ClusterScorer scorer{stats->MakeCodebook(query), index.file,
+                         index.pay_start, index.n, nullptr};
+    EXPECT_EQ(OpenPanorama(index, kDim, kMetric, query).All(), scorer.All());
+  }
+  EXPECT_EQ(cache.GetStatistics().used, before);
+}
 
 TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr uint32_t d = 64;
@@ -2561,6 +2593,39 @@ TEST(code_bound_test, only_byte_scalar_codes_are_bounded) {
   EXPECT_NE(f.stats->MakeCodeBound(query, VectorMetric::L2Sqr), nullptr);
 }
 
+TEST(tq_quantizer_test, zero_residuals_choose_the_upper_cell) {
+  constexpr uint32_t kDim = 16;
+  const std::vector<float> zero(kDim, 0.f);
+  std::vector<float> signs;
+  GenerateSigns(kDim, quantizers::kIvfRotationSeed, signs);
+  for (const auto bits : {1U, 2U, 3U, 4U, 5U}) {
+    const auto codes = BuildCodes(VectorQuantization::TQ, kDim, bits,
+                                  VectorMetric::InnerProduct, zero, 1, zero);
+    auto reader = MakeKeyedReader(codes, signs, zero.data());
+    std::array<float, kDim> decoded;
+    ASSERT_TRUE(reader->Decode(codes.codes.data(), decoded.data()));
+    EXPECT_GT(decoded.front() * signs.front(), 0.f) << bits;
+  }
+}
+
+TEST(tq_quantizer_test, shared_groups_match_solo_clusters) {
+  constexpr uint32_t kDim = 17;
+  const auto points = MakeSpread(kDim, kRaggedTotal, 39);
+  const auto centroids = RaggedCentroids(kDim);
+  const auto query = MakeSpread(kDim, 1, 49);
+  for (const auto bits : {1U, 3U, 5U}) {
+    const auto make = [bits] {
+      return MakeQuantizerWriter({.kind = VectorQuantization::TQ,
+                                  .nb_bits = bits,
+                                  .half_bit = bits == 1},
+                                 kDim, VectorMetric::L2Sqr);
+    };
+    ExpectSharedGroupsMatchSoloClusters(make, VectorQuantization::TQ, kDim,
+                                        VectorMetric::L2Sqr, kRaggedSizes,
+                                        points, centroids, query);
+  }
+}
+
 TEST(tq_quantizer_test, codes_span_the_dimension_rounded_to_sixteen) {
   struct Case {
     uint32_t bits;
@@ -3816,6 +3881,93 @@ TEST_P(scalar_quantizer_isa_test, every_path_scores_the_decoded_rows) {
                   << " count " << count << " at " << i;
               }
             }
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_P(scalar_quantizer_isa_test, levels_score_every_batch_like_a_plain_scan) {
+  constexpr size_t n = 200;
+  constexpr uint32_t kStep = 64;
+  constexpr score_t kFar = 1000.f;
+  const auto draw = [](size_t rows, uint32_t d, uint32_t seed) {
+    auto out = MakeSpread(d, rows, seed);
+    for (size_t i = 0; i < out.size(); ++i) {
+      out[i] /= 1.f + static_cast<float>(i % d) / 8.f;
+    }
+    return out;
+  };
+  std::vector<uint32_t> ids(n);
+  for (size_t i = 0; i < n; ++i) {
+    ids[i] = static_cast<uint32_t>(i * 37 % n);
+  }
+  for (const uint32_t width : {64U, 128U}) {
+    for (const uint32_t d : {63U, 64U, 65U, 128U, 129U, 768U}) {
+      const auto points = draw(n, d, d);
+      const auto query = draw(1, d, d + 1);
+      const auto f = BuildCodes(VectorQuantization::SQ8, d, 0,
+                                VectorMetric::InnerProduct, points, n, {});
+      auto reader = MakeKeyedReader(f, query, nullptr);
+      const uint32_t stride = (d + width - 1) / width - 1;
+      std::vector<float> decoded(d);
+      std::vector<float> tails(n * stride + 1);
+      std::vector<double> plain(n);
+      for (size_t row = 0; row < n; ++row) {
+        ASSERT_TRUE(
+          reader->Decode(f.codes.data() + row * f.record_size, decoded.data()));
+        SuffixNorms(decoded.data(), d, width, 1, 1,
+                    tails.data() + row * stride);
+        for (uint32_t j = 0; j < d; ++j) {
+          plain[row] += double{query[j]} * decoded[j];
+        }
+      }
+      std::vector<float> q_tails((d + kStep - 1) / kStep + 1);
+      SuffixNorms(query.data(), d, kStep, 0, 1, q_tails.data());
+      const QuantizerLevelBound bound{.width = width,
+                                      .query_step = kStep,
+                                      .query = q_tails,
+                                      .rows = tails.data(),
+                                      .row_stride = stride};
+      const auto score = [&](std::span<const uint32_t> some, score_t threshold,
+                             score_t* out) {
+        return reader->ComputeGatheredBounded(f.codes.data(), f.record_size,
+                                              some, bound, threshold, out);
+      };
+      std::vector<score_t> alone(n);
+      for (size_t i = 0; i < n; ++i) {
+        ASSERT_TRUE(score({&ids[i], 1}, -kFar, &alone[i]));
+      }
+      std::vector<score_t> got(n);
+      for (size_t count = 1; count <= n; ++count) {
+        std::vector<score_t> sorted(alone.begin(), alone.begin() + count);
+        std::ranges::sort(sorted);
+        for (const auto threshold : {-kFar, sorted[count / 2], kFar}) {
+          ASSERT_TRUE(
+            score(std::span{ids}.first(count), threshold, got.data()));
+          size_t dropped = 0;
+          for (size_t i = 0; i < count; ++i) {
+            const double want = plain[ids[i]];
+            const double tolerance = 1e-4 * (1 + std::abs(want));
+            if (got[i] == kNoPrune) {
+              ++dropped;
+              ASSERT_LE(want, threshold + tolerance)
+                << "width " << width << " d " << d << " count " << count
+                << " row " << i;
+            } else {
+              ASSERT_EQ(got[i], alone[i]) << "width " << width << " d " << d
+                                          << " count " << count << " row " << i;
+              ASSERT_NEAR(got[i], want, tolerance)
+                << "width " << width << " d " << d << " count " << count
+                << " row " << i;
+            }
+          }
+          if (threshold == -kFar) {
+            ASSERT_EQ(dropped, 0U) << "width " << width << " d " << d;
+          } else if (threshold == kFar) {
+            ASSERT_EQ(dropped, d > width ? count : 0U)
+              << "width " << width << " d " << d;
           }
         }
       }

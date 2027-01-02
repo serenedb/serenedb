@@ -31,7 +31,7 @@ class LogicalPragma : public LogicalOperator {
   std::unique_ptr<BoundPragmaInfo> info;
 
  public:
-  idx_t EstimateCardinality(ClientContext& context) override;
+  idx_t EstimateCardinality(ClientContext& context) override { return 1; }
   bool SupportSerialization() const final { return false; }
 
  protected:

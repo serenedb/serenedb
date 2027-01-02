@@ -1,0 +1,96 @@
+# description: the different values of a number that don't fit into memory, with and without NULLs, all of them and the first ones
+
+control substitution on
+
+statement ok
+CREATE TABLE beyond AS SELECT (i * 7919 % 1500000)::BIGINT * 1000003 AS v, CASE WHEN i % 10 <> 0 THEN (i * 7919 % 1500000)::BIGINT * 1000003 END AS n FROM range(3000000) t(i)
+
+statement ok
+SET memory_limit = '64MB'
+
+foreach threads 1 2 8
+
+statement ok
+SET threads = ${threads}
+
+query
+SELECT count(*) AS groups, count(v) AS values, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond)
+----
+groups	values	least	most	total
+1500000	1500000	0	1500003499997	1125002624997750000
+
+query
+SELECT count(*) AS groups, count(n) AS values, min(n) AS least, max(n) AS most, sum(n) AS total FROM (SELECT DISTINCT n FROM beyond)
+----
+groups	values	least	most	total
+1350001	1350000	1000003	1500003499997	1012503037500000000
+
+query
+SELECT count(DISTINCT v) AS v, count(DISTINCT n) AS n, sum(DISTINCT n) AS total FROM beyond
+----
+v	n	total
+1500000	1350000	1012503037500000000
+
+query
+SELECT count(*) AS groups, count(DISTINCT -v) AS values, min(v) AS least, max(v) AS most, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond ORDER BY v LIMIT 900000)
+----
+groups	values	least	most	total
+900000	900000	0	900001699997	405000764998650000
+
+query
+SELECT count(*) AS groups, count(DISTINCT -n) AS values, min(n) AS least, max(n) AS most, sum(n) AS total FROM (SELECT DISTINCT n FROM beyond ORDER BY n DESC NULLS FIRST LIMIT 900000)
+----
+groups	values	least	most	total
+900000	899999	500003500006	1500003499997	900002199997499997
+
+query
+SELECT count(*) AS groups, count(DISTINCT -v) AS values, bool_and(v % 1000003 = 0) AS whole FROM (SELECT DISTINCT v FROM beyond LIMIT 900000)
+----
+groups	values	whole
+900000	900000	t
+
+endloop
+
+# The next, larger table doesn't fit beside the present one
+
+statement ok
+SET threads = 1
+
+foreach limit 28MB 56MB
+
+statement ok
+SET memory_limit = '${limit}'
+
+query
+SELECT count(DISTINCT v) AS v, count(DISTINCT n) AS n FROM beyond
+----
+v	n
+1500000	1350000
+
+query
+SELECT count(*) AS groups, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond)
+----
+groups	total
+1500000	1125002624997750000
+
+endloop
+
+# The different values of two threads just fit into memory, a second copy of them wouldn't
+
+statement ok
+SET threads = 2
+
+statement ok
+SET memory_limit = '17MB'
+
+query
+SELECT count(DISTINCT v) AS values FROM beyond
+----
+values
+1500000
+
+query
+SELECT count(*) AS groups, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond)
+----
+groups	total
+1500000	1125002624997750000

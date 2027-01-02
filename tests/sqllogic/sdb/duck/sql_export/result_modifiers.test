@@ -156,18 +156,12 @@ SELECT 1;
 ----
 1
 
-statement ok
-SET disabled_optimizers='distinct_aggregate_rewrite';
-
 query rowsort
 SELECT x,sum(DISTINCT y) FILTER (WHERE y>5), list(y ORDER BY y DESC NULLS FIRST) FROM (VALUES (1,10),(1,20),(NULL,5),(2,NULL),(2,NULL)) t(x,y) GROUP BY x;
 ----
 1	30	{20,10}
 2	NULL	{NULL,NULL}
 NULL	NULL	{5}
-
-statement ok
-SET disabled_optimizers='';
 
 query rowsort
 SELECT x,sum(y) FROM (VALUES (1,10),(1,20),(NULL,5),(2,NULL),(2,NULL)) t(x,y) WHERE false GROUP BY x;
@@ -240,3 +234,20 @@ NULL
 query
 SELECT * FROM (SELECT sum(x) EXPORT_STATE s FROM (VALUES(1))t(x))t WHERE false;
 ----
+
+statement ok
+CREATE TABLE lim_rows AS SELECT i AS a FROM range(5) t(i);
+
+query
+SELECT a FROM lim_rows ORDER BY a LIMIT (SELECT count(*) FROM lim_rows) - 3 OFFSET (SELECT min(a) + 1 FROM lim_rows);
+----
+1
+2
+
+query
+EXPLAIN (SQL) SELECT a FROM lim_rows ORDER BY a LIMIT (SELECT count(*) FROM lim_rows) - 3 OFFSET (SELECT min(a) + 1 FROM lim_rows);
+----
+sql	<REGEX>:.*ORDER BY .* LIMIT "-"[(][(]SELECT c0 FROM (r[0-9]+)[)], CAST[(]3 AS bigint[)][)] OFFSET [(]SELECT c1 FROM r[0-9]+[)].*
+
+statement ok
+DROP TABLE lim_rows;

@@ -124,15 +124,15 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
     const ScanColumn values;
     const auto blocks = col.DataBlocks();
     ASSERT_GT(blocks.size(), 4);
-    constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
+    const auto page = tests::ScriptedMapping::Page();
     const auto* base = r.File()->Data();
     std::vector<uint64_t> string_pages;
     uint64_t strings = 0;
     for (const auto& b : blocks) {
       ASSERT_EQ(b.codec->type, codec);
-      const auto prefix_bytes = [&](ColumnOutput output) {
+      const auto functions = [&](ColumnOutput output) {
         const auto column = ScanColumn{output}.ForBlock(b.statistics);
-        return b.codec->Functions(column.Output()).prefix_bytes;
+        return b.codec->Functions(column.Output());
       };
       const auto* at = base + b.file_offset;
       const uint64_t strings_at =
@@ -140,16 +140,18 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
           ? duckdb::Load<uint32_t>(at + sizeof(uint32_t)) -
               duckdb::Load<uint32_t>(at)
           : duckdb::Load<irs::codecs::Header>(at).off_symtab;
-      EXPECT_FALSE(prefix_bytes(ColumnOutput::Values));
-      EXPECT_EQ(!prefix_bytes(ColumnOutput::ByteLength), !stored);
-      EXPECT_EQ(!prefix_bytes(ColumnOutput::CharLength), !stored);
-      ASSERT_TRUE(prefix_bytes(ColumnOutput::NonZeroLength));
-      EXPECT_EQ(prefix_bytes(ColumnOutput::NonZeroLength)(at, b.byte_size),
-                strings_at);
-      const auto first = (b.file_offset + strings_at + kPage - 1) / kPage;
+      EXPECT_TRUE(functions(ColumnOutput::Values).reads_texts);
+      EXPECT_EQ(functions(ColumnOutput::ByteLength).reads_texts, !stored);
+      EXPECT_EQ(functions(ColumnOutput::CharLength).reads_texts, !stored);
+      const auto lengths = functions(ColumnOutput::NonZeroLength);
+      ASSERT_FALSE(lengths.reads_texts);
+      const auto codes =
+        lengths.codes_range(at, b.byte_size, b.tuple_count, codec);
+      EXPECT_EQ(codes.offset + codes.size, strings_at);
+      const auto first = (b.file_offset + strings_at + page - 1) / page;
       const auto end = b.file_offset + b.byte_size;
-      if (!string_pages.empty() && end > first * kPage) {
-        strings += end - first * kPage;
+      if (!string_pages.empty() && end > first * page) {
+        strings += end - first * page;
       }
       string_pages.push_back(first);
     }
@@ -157,9 +159,9 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
       uint64_t bytes = 0;
       for (size_t i = from; i < to; ++i) {
         const auto end = blocks[i].file_offset + blocks[i].byte_size;
-        for (auto at = string_pages[i] * kPage; at < end; at += kPage) {
+        for (auto at = string_pages[i] * page; at < end; at += page) {
           if (duckdb::PageResidency::IsResident(base + at, 1)) {
-            bytes += std::min(kPage, end - at);
+            bytes += std::min(page, end - at);
           }
         }
       }
@@ -205,8 +207,10 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
       const auto filter = duckdb::ExpressionFilter::CreateComparisonFilter(
         duckdb::ExpressionType::COMPARE_NOTEQUAL, duckdb::Value{""});
       const auto split = irs::ScanFilter::Of(*filter->expr);
-      const irs::ColFilterSpec spec{
-        .field = kS, .filter = filter.get(), .split = &*split};
+      const irs::ColFilterSpec spec{.field = kS,
+                                    .filter = filter.get(),
+                                    .type = &col.Type(),
+                                    .split = &*split};
       irs::ColFilterStateCache states;
       irs::ColFilterChain chain;
       chain.Bind(segment, ctx, {&spec, 1}, *con.context, states);
@@ -240,7 +244,7 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     EXPECT_EQ(nonempty(kRows), kRows - (kRows + 12) / 13);
     EXPECT_LT(resident() * 4, strings);
-    EXPECT_LT(resident_in(0, 1), kPage);
+    EXPECT_LT(resident_in(0, 1), page);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     const ScanColumn start{ColumnOutput::Substring, 0, 30};
     EXPECT_EQ(nonempty(kRows, start), kRows - (kRows + 12) / 13);

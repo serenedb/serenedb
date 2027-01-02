@@ -1,0 +1,145 @@
+control substitution on
+
+statement ok
+CREATE TABLE events (hero text);
+
+statement ok
+CREATE DOMAIN forecast AS text;
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY all_chat AS keyword();
+
+statement ok
+CREATE FUNCTION hook() RETURNS text LANGUAGE sql RETURN 'Pudge';
+
+statement ok
+CREATE FUNCTION hook(hero text) RETURNS text LANGUAGE sql RETURN hero || ' got hooked';
+
+statement ok
+COPY (SELECT 1::bigint AS id, 'Chinchopa' AS hero)
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg);
+
+statement ok
+COPY (
+  SELECT encode(json_object('/v1/namespaces/db/tables/events', json_object(
+    'metadata-location', filename, 'metadata', json_merge_patch(content::JSON, '{
+      "schemas":[{"type":"struct","schema-id":0,"fields":[
+        {"id":1,"name":"id","required":true,"type":"long"},
+        {"id":2,"name":"hero","required":false,"type":"string"}
+      ]}]
+    }'), 'config', json('{"scan-planning-mode":"client"}')
+  ))::VARCHAR) FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json')
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement error
+CREATE SERVER double_pick FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (uri '${url}', uri '${url}');
+----
+db error: ERROR: option "uri" provided more than once
+
+
+statement error
+ATTACH nullif('pord', 'pord') AS dire;
+----
+db error: ERROR: ATTACH path expression must not evaluate to NULL
+
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement error
+ATTACH OR REPLACE '${__TEST_DIR__}/draft' AS dire (TYPE serenedb, READ_ONLY);
+----
+db error: ERROR: cannot change the foreign-data wrapper of server "dire"
+
+
+statement ok
+SET search_path = dire.db, public;
+
+statement error
+CREATE FUNCTION dismember() RETURNS text LANGUAGE sql RETURN 'Fresh meat';
+----
+db error: ERROR: cannot have functions on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY team_chat AS keyword();
+----
+db error: ERROR: cannot have text search dictionaries on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+query
+SELECT pg_table_is_visible('public.events'::regclass) AS local_events,
+       pg_type_is_visible('public.forecast'::regtype) AS local_weather,
+       'all_chat'::regdictionary::text AS chat,
+       pg_function_is_visible('hook()'::regprocedure) AS pudge,
+       pg_function_is_visible('hook(text)'::regprocedure) AS victim;
+----
+local_events	local_weather	chat	pudge	victim
+f	t	all_chat	t	t
+
+query
+SELECT hook() AS caster, hook(hero) AS result FROM events;
+----
+caster	result
+Pudge	Chinchopa got hooked
+
+statement ok
+RESET search_path;
+
+query
+SELECT pg_table_is_visible('public.events'::regclass) AS local_events,
+       pg_type_is_visible('public.forecast'::regtype) AS local_weather,
+       'all_chat'::regdictionary::text AS chat;
+----
+local_events	local_weather	chat
+t	t	all_chat
+
+statement ok
+ATTACH ':memory:' AS replay;
+
+statement error
+COPY FROM DATABASE replay TO dire;
+----
+db error: ERROR: cannot make a copy of a database on server "dire"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
+
+
+statement ok
+COPY FROM DATABASE dire TO replay;
+
+query
+SELECT column_name, is_nullable FROM sdb_columns()
+WHERE database_name = 'replay' AND schema_name = 'db' AND table_name = 'events'
+ORDER BY column_name;
+----
+column_name	is_nullable
+hero	t
+id	f
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait
+
+query
+SELECT id, hero FROM replay.db.events;
+----
+id	hero
+1	Chinchopa
+
+statement ok
+DETACH replay;

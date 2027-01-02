@@ -18,6 +18,7 @@
 #include "server/catalog/relation.hpp"
 #include "server/execution/scan/row_group_order_options.hpp"
 #include "server/function/table_function.hpp"
+#include "server/parser/statement_type.hpp"
 #include "server/parser/tableref/ordinality_request_type.hpp"
 #include "server/planner/filter/set.hpp"
 #include "server/planner/operator/extra_operator_info.hpp"
@@ -28,6 +29,13 @@ namespace duckdb {
 
 class DynamicTableFilterSet;
 struct LogicalPlanSQLExportField;
+
+struct FileScan {
+  const sdb::catalog::RoleAccess* role = nullptr;
+  sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
+  std::vector<Identifier> names;
+  StatementProperties files;
+};
 
 //! LogicalGet represents a scan operation from a data source
 class LogicalGet : public LogicalOperator {
@@ -44,7 +52,14 @@ class LogicalGet : public LogicalOperator {
              std::unique_ptr<FunctionData> bind_data,
              std::vector<LogicalType> returned_types,
              std::vector<Identifier> returned_names,
-             virtual_column_map_t virtual_columns = virtual_column_map_t());
+             virtual_column_map_t virtual_columns_p = virtual_column_map_t())
+    : LogicalOperator(LogicalOperatorType::LOGICAL_GET),
+      table_index(table_index),
+      function(std::move(function)),
+      bind_data(std::move(bind_data)),
+      returned_types(std::move(returned_types)),
+      names(std::move(returned_names)),
+      virtual_columns(std::move(virtual_columns_p)) {}
 
   //! Whether the source invocation requested an ordinality column
   OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
@@ -59,6 +74,7 @@ class LogicalGet : public LogicalOperator {
   BoundTableFunction function;
   //! The bind data of the function
   std::unique_ptr<FunctionData> bind_data;
+  std::unique_ptr<FileScan> file_scan;
   //! Process-local input that cannot be reconstructed from SQL parameters
   std::shared_ptr<TableFunctionInfo> bind_info;
   //! The types of ALL columns that can be returned by the table function
@@ -117,16 +133,19 @@ class LogicalGet : public LogicalOperator {
   //! This is used when we are running e.g. a COUNT(*) and don't care about the
   //! contents of any columns in the table
   column_t GetAnyColumn() const;
+  FieldReads GetFieldReads(const ColumnIndex& column) const;
 
   const LogicalType& GetColumnType(const ColumnIndex& column_index) const;
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;
 
  public:
-  void SetColumnIds(std::vector<ColumnIndex>&& column_ids);
+  void SetColumnIds(std::vector<ColumnIndex>&& column_ids) {
+    this->column_ids = std::move(column_ids);
+  }
   ProjectionIndex AddColumnId(column_t column_id);
   ProjectionIndex TryGetProjectionIndex(idx_t col_idx) const;
-  const std::vector<ColumnIndex>& GetColumnIds() const;
-  std::vector<ColumnIndex>& GetMutableColumnIds();
+  const std::vector<ColumnIndex>& GetColumnIds() const { return column_ids; }
+  std::vector<ColumnIndex>& GetMutableColumnIds() { return column_ids; }
   std::vector<ColumnBinding> GetColumnBindings() override;
   idx_t EstimateCardinality(ClientContext& context) override;
   //! Estimate cardinality from the source without using this operator's cached
@@ -144,7 +163,7 @@ class LogicalGet : public LogicalOperator {
   bool FiltersBeforeLimit();
   bool EmitsRowsAsRead() const;
 
-  std::vector<TableIndex> GetTableIndex() const override;
+  std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   bool SupportSerialization() const final {
     return function.verify_serialization && !bind_info;
   }
@@ -153,7 +172,9 @@ class LogicalGet : public LogicalOperator {
   std::unique_ptr<LogicalOperator> Copy() const final;
 
   const ColumnIndex& GetColumnIndex(ColumnBinding binding) const;
-  const ColumnIndex& GetColumnIndex(ProjectionIndex proj_index) const;
+  const ColumnIndex& GetColumnIndex(ProjectionIndex proj_index) const {
+    return GetColumnIndex(ColumnBinding(table_index, proj_index));
+  }
 
   static optional_ptr<LogicalGet> TopNConsumer(LogicalOperator& input,
                                                idx_t order_count,

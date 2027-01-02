@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -43,6 +44,7 @@
 #include "server/parser/tableref/bound_ref_wrapper.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/column_binding_map.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -57,20 +59,20 @@
 
 namespace duckdb {
 
-struct MergeRows {
-  std::unique_ptr<Expression> Project(std::unique_ptr<Expression> value) const {
-    auto type = value->GetReturnType();
-    const auto position =
-      ColumnBinding::PushExpression(projected, std::move(value));
-    return std::make_unique<BoundColumnRefExpression>(
-      std::move(type), ColumnBinding{projection, position});
-  }
+struct MergeValues {
+  BoundMergeIntoAction& action;
+  TableIndex row;
+  std::vector<std::unique_ptr<Expression>> assigned;
+};
 
+struct MergeRows {
   const WriteTarget& target;
   const LogicalGet& get;
   std::span<const StarColumn> source;
   TableIndex projection;
   std::vector<std::unique_ptr<Expression>>& projected;
+  column_binding_map_t<ProjectionIndex>& read;
+  std::vector<MergeValues>& values;
   bool returns_rows;
   bool inserts_checked;
 };
@@ -116,10 +118,8 @@ std::vector<std::unique_ptr<ParsedExpression>> AsWritten(
 }
 
 bool Contains(const LogicalOperator& plan, const LogicalOperator& searched) {
-  return &plan == &searched ||
-         absl::c_any_of(plan.children, [&](const auto& child) {
-           return Contains(*child, searched);
-         });
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) { return &op == &searched; });
 }
 
 struct MergeJoin {
@@ -144,6 +144,41 @@ MergeJoin JoinBetween(LogicalOperator& plan, const LogicalOperator& source,
     }
   }
   return {};
+}
+
+void PlaceAssigned(MergeValues& values) {
+  auto& [action, row, assigned] = values;
+  if (assigned.empty()) {
+    return;
+  }
+  irs::containers::FlatHashMap<idx_t, idx_t> places;
+  places.reserve(action.expressions.size());
+  for (idx_t place = 0; place < action.expressions.size(); ++place) {
+    auto& value = action.expressions[place];
+    if (value->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+      const auto position =
+        downCast<BoundColumnRefExpression>(*value).Binding().column_index;
+      places.emplace(position.GetIndex(), place);
+      value = std::move(assigned[position.GetIndex()]);
+    }
+  }
+  for (auto& value : action.expressions) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      value, [&](BoundColumnRefExpression& reference,
+                 std::unique_ptr<Expression>& used) {
+        if (reference.Binding().table_index != row) {
+          return;
+        }
+        const auto position = reference.Binding().column_index.GetIndex();
+        if (const auto known = places.find(position); known != places.end()) {
+          used = std::make_unique<BoundColumnRefExpression>(
+            reference.GetReturnType(),
+            ColumnBinding{row, ProjectionIndex{known->second}});
+        } else {
+          used = assigned[position]->Copy();
+        }
+      });
+  }
 }
 
 JoinType JoinOf(bool keeps_source, bool keeps_target) {
@@ -191,9 +226,10 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
       set.expressions.push_back(expression->Copy());
     }
   }
+  std::vector<std::unique_ptr<Expression>> values;
   AssignedValues assigned{
-    .projection = rows.projection,
-    .projected = rows.projected,
+    .projection = GenerateTableIndex(),
+    .projected = values,
     .columns = result.columns,
     .values = result.expressions,
   };
@@ -202,6 +238,9 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
   RequireIndexCalls(target, result.columns);
   result.update_is_del_and_insert =
     BindUpdatedRow(target, rows.get, rows.returns_rows, assigned);
+  rows.values.push_back({.action = result,
+                         .row = assigned.projection,
+                         .assigned = std::move(values)});
 }
 
 void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
@@ -209,13 +248,14 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
   const auto& target = rows.target;
   target.RequireStoredColumn();
   RequireIndexCalls(target, nullptr);
+  const auto row_index = GenerateTableIndex();
+  rows.values.push_back({.action = result, .row = row_index});
   if (rows.inserts_checked && !target.source) {
     SDB_ASSERT(rows.source.size() == target.rows.size());
     result.expressions.reserve(rows.source.size());
     for (const auto& column : rows.source) {
       auto value = column.expression->Copy();
-      result.expressions.push_back(
-        rows.Project(InsertBinder{*this, context}.Bind(value)));
+      result.expressions.push_back(InsertBinder{*this, context}.Bind(value));
     }
     return;
   }
@@ -279,7 +319,8 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
       }
       continue;
     }
-    if (is_default) {
+    if (is_default || (!rows.inserts_checked &&
+                       target.KeepsOwnValue(column, action.overriding))) {
       if (target.ServerFills() &&
           indexes[PhysicalIndex{known.in_row}] == DConstants::INVALID_INDEX) {
         continue;
@@ -290,35 +331,12 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
     if (!target.KeepsGivenType(column)) {
       binder.target_type = *known.type;
     }
-    given[i] = rows.Project(binder.Bind(expression));
+    given[i] = binder.Bind(expression);
   }
-  auto& row = result.expressions;
-  row = BindInsertedRow(
+  result.expressions = BindInsertedRow(
     target, indexes, [&](idx_t position) { return std::move(given[position]); },
     result.columns);
-  if (!target.has_stored_generated) {
-    return;
-  }
-  const auto row_index = GenerateTableIndex();
-  BindGeneratedColumns(target, row_index, row);
-  for (const auto column : target.rows) {
-    if (!target.IsStoredGenerated(column)) {
-      continue;
-    }
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      row[target.columns[column].in_row],
-      [&](BoundColumnRefExpression& reference,
-          std::unique_ptr<Expression>& used) {
-        if (reference.Binding().table_index != row_index) {
-          return;
-        }
-        auto& value = row[reference.Binding().column_index];
-        if (value->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-          value = rows.Project(std::move(value));
-        }
-        used = value->Copy();
-      });
-  }
+  BindGeneratedColumns(target, row_index, result.expressions);
 }
 
 std::unique_ptr<BoundMergeIntoAction> Binder::BindMergeAction(
@@ -357,11 +375,42 @@ std::unique_ptr<BoundMergeIntoAction> Binder::BindMergeAction(
   return result;
 }
 
+void Binder::PlanMergeValues(MergeValues& values, const MergeRows& rows,
+                             std::unique_ptr<LogicalOperator>& root) {
+  auto& [action, row, assigned] = values;
+  for (auto& value : assigned) {
+    PlanSubqueries(value, root);
+  }
+  PlaceAssigned(values);
+  for (auto& value : action.expressions) {
+    PlanSubqueries(value, root);
+  }
+  action.shared_index = GenerateTableIndex();
+  action.shared = TakeShared(row, action.shared_index, action.expressions);
+  for (auto& value :
+       action.shared.empty() ? action.expressions : action.shared) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      value, [&](BoundColumnRefExpression& reference,
+                 std::unique_ptr<Expression>& used) {
+        const auto [known, is_new] =
+          rows.read.try_emplace(reference.Binding(), rows.projected.size());
+        if (is_new) {
+          rows.projected.push_back(reference.Copy());
+        }
+        used = std::make_unique<BoundColumnRefExpression>(
+          reference.GetAlias(), reference.GetReturnType(),
+          ColumnBinding{rows.projection, known->second});
+      });
+  }
+}
+
 BoundStatement Binder::Bind(MergeIntoStatement& statement) {
   return Bind(*statement.node);
 }
 
-BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
+BoundStatement Binder::BindNode(MergeQueryNode& node,
+                                const sdb::search::ConflictTarget* upserted) {
+  const bool inserts_checked = upserted != nullptr;
   const auto has_action = [&](auto matches) {
     return absl::c_any_of(node.actions, [&](const auto& group) {
       return absl::c_any_of(
@@ -413,15 +462,23 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
 
   auto merge = std::make_unique<LogicalMergeInto>(
     target.relation, GetRunScope(), GenerateTableIndex());
+  scope->writes.push_back(merge->table_index);
   merge->return_chunk = !node.returning_list.empty();
+  if (upserted) {
+    merge->conflict_target = *upserted;
+  }
   const auto& get = downCast<LogicalGet>(*scan.plan);
   std::vector<std::unique_ptr<Expression>> projected;
+  column_binding_map_t<ProjectionIndex> read;
+  std::vector<MergeValues> values;
   const MergeRows rows{
     .target = target,
     .get = get,
     .source = source_columns,
     .projection = GenerateTableIndex(),
     .projected = projected,
+    .read = read,
+    .values = values,
     .returns_rows = merge->return_chunk,
     .inserts_checked = inserts_checked,
   };
@@ -472,6 +529,9 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   for (auto& value : projected) {
     PlanSubqueries(value, root);
   }
+  for (auto& of_action : values) {
+    PlanMergeValues(of_action, rows, root);
+  }
 
   const auto mark = [&](std::unique_ptr<LogicalOperator>& side,
                         std::string_view name) {
@@ -494,33 +554,43 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     projected.push_back(std::make_unique<BoundColumnRefExpression>(
       name, LogicalType::INTEGER, marker_binding));
   };
+  if (deletes && merge->return_chunk) {
+    merge->delete_return_columns = BindOldRow(target, get, projected);
+  }
+  std::vector<std::unique_ptr<Expression>> row_id;
+  BindRowId(get, row_id);
+  BoundStatement result;
+  if (merge->return_chunk) {
+    if (inserts_checked) {
+      bind_context.KeepOnly(get.table_index);
+    }
+    auto returned = target.RowColumns();
+    result = BindReturning(node.TakeReturning(), {.node = node,
+                                                  .target = target,
+                                                  .index = merge->table_index,
+                                                  .columns = returned,
+                                                  .scan = &get});
+    merge->passed_start = projected.size();
+    absl::c_move(PassColumns(*merge, result), std::back_inserter(projected));
+  }
   if (keeps_target) {
     merge->source_marker = projected.size();
     mark(joined->children[source_side], "source_marker");
   }
-  if (deletes && merge->return_chunk) {
-    merge->delete_return_columns = BindOldRow(target, get, projected);
-  }
   merge->row_id_start = projected.size();
-  BindRowId(get, projected);
-  if (projected.size() == merge->row_id_start) {
+  absl::c_move(row_id, std::back_inserter(projected));
+  if (row_id.empty()) {
     mark(joined->children[1 - source_side], "target_marker");
   }
 
-  auto values =
+  auto joined_rows =
     std::make_unique<LogicalProjection>(rows.projection, std::move(projected));
-  values->AddChild(std::move(root));
-  EvaluateOnce(*values);
-  merge->AddChild(std::move(values));
-  if (node.returning_list.empty()) {
+  joined_rows->AddChild(std::move(root));
+  merge->AddChild(std::move(joined_rows));
+  if (!result.plan) {
     return CountOf(std::move(merge));
   }
-  const auto index = merge->table_index;
-  auto returned = target.RowColumns();
-  auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, index, returned));
-  ReturnVirtual(node, target, index, returned, result);
-  result.plan->AddChild(std::move(merge));
+  ReturnFrom(std::move(merge), result);
   return result;
 }
 

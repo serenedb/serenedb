@@ -1,0 +1,98 @@
+statement ok
+CREATE TYPE nlk_state AS ENUM ('new', 'done');
+
+
+statement ok
+CREATE TYPE nlk_pair AS (n INTEGER, s nlk_state);
+
+
+statement ok
+CREATE DOMAIN nlk_known AS nlk_state;
+
+
+statement ok
+CREATE TABLE nlk_t (id INTEGER, s nlk_state, p nlk_pair, l nlk_state[], k nlk_known);
+
+
+statement ok
+CREATE UNIQUE INDEX nlk_s ON nlk_t ((COALESCE(s, 'new')));
+
+
+statement ok
+CREATE UNIQUE INDEX nlk_parts ON nlk_t (((p).s), (l[1]), (COALESCE(k, 'new'))) WHERE s <> 'new';
+
+
+statement ok
+INSERT INTO nlk_t VALUES (1, 'done', ROW(1, 'done'), ARRAY['done']::nlk_state[], 'done');
+
+
+statement ok
+ALTER TYPE nlk_state ADD VALUE 'gone' AFTER 'done';
+
+
+statement ok
+INSERT INTO nlk_t VALUES (2, 'gone', ROW(1, 'gone'), ARRAY['gone']::nlk_state[], 'gone');
+
+
+statement error
+INSERT INTO nlk_t VALUES (3, 'gone', ROW(1, 'new'), ARRAY['new']::nlk_state[], 'new');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "nlk_s".*=\(gone\) already exists.*
+
+
+statement ok
+ALTER TYPE nlk_state ADD VALUE 'back' AFTER 'gone';
+
+
+statement error
+INSERT INTO nlk_t VALUES (3, 'back', ROW(1, 'gone'), ARRAY['gone']::nlk_state[], 'gone');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "nlk_parts".*=\(gone, gone, gone\) already exists.*
+
+
+query
+INSERT INTO nlk_t (id, s) VALUES (4, 'gone') ON CONFLICT ((COALESCE(s, 'new'))) DO UPDATE SET id = excluded.id RETURNING id, s;
+----
+id	s
+4	gone
+
+
+statement ok
+ALTER TYPE nlk_state RENAME VALUE 'gone' TO 'left';
+
+
+statement error
+INSERT INTO nlk_t (id, s) VALUES (5, 'left');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "nlk_s".*=\(left\) already exists.*
+
+
+query
+INSERT INTO nlk_t (id, s) VALUES (5, 'left') ON CONFLICT ((COALESCE(s, 'new'))) DO UPDATE SET id = excluded.id RETURNING id, s;
+----
+id	s
+5	left
+
+
+query
+SELECT id, s, (p).s AS of_pair, l, k FROM nlk_t ORDER BY id;
+----
+id	s	of_pair	l	k
+1	done	done	{done}	done
+5	left	left	{left}	left
+
+
+statement ok
+DROP TABLE nlk_t;
+
+
+statement ok
+DROP TYPE nlk_pair;
+
+
+statement ok
+DROP DOMAIN nlk_known;
+
+
+statement ok
+DROP TYPE nlk_state;

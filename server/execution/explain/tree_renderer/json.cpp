@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_split.h>
 
+#include <iterator>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -29,6 +31,20 @@ namespace duckdb {
 void JSONTreeRenderer::Render(const ProfilingNode& op, BaseTreeRenderer& ss) {
   auto tree = RenderTree::CreateRenderTree(op);
   ToStream(*tree, ss);
+}
+
+void JSONTreeRenderer::WriteLines(JSONStringWriter& writer,
+                                  std::string_view text) {
+  const auto lines = absl::StrSplit(text, '\n', absl::SkipEmpty());
+  if (std::distance(lines.begin(), lines.end()) > 1) {
+    writer.StartArray();
+    for (const std::string_view line : lines) {
+      writer.String(line);
+    }
+    writer.EndArray();
+  } else {
+    writer.String(text);
+  }
 }
 
 static void RenderExplainNode(JSONStringWriter& writer,
@@ -70,24 +86,12 @@ static void RenderRecursive(JSONStringWriter& writer, RenderTree& tree, idx_t x,
   writer.EndArray();
   writer.Key("extra_info");
   writer.StartObject();
-  for (auto& it : node.extra_text) {
-    auto& key = it.first;
-    auto& value = it.second;
+  for (auto& [key, value] : node.extra_text) {
     writer.Key(key);
     if (value.IsStructured()) {
       RenderExplainNode(writer, value.Structured());
-      continue;
-    }
-    std::vector<std::string_view> splits =
-      absl::StrSplit(value.Scalar(), '\n', absl::SkipEmpty());
-    if (splits.size() > 1) {
-      writer.StartArray();
-      for (auto& split : splits) {
-        writer.String(split);
-      }
-      writer.EndArray();
     } else {
-      writer.String(value.Scalar());
+      JSONTreeRenderer::WriteLines(writer, value.Scalar());
     }
   }
   writer.EndObject();
@@ -108,13 +112,7 @@ void JSONTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
                                       BaseTreeRenderer& ss) {
   // the JSON profiler output is the full query profile result tree (including
   // query-level metrics)
-  ss << profiler.ToJSON();
-}
-
-std::string JSONTreeRenderer::RenderProfilerDisabled() {
-  return R"({
-    "result": "disabled"
-})";
+  ss << profiler.ToJSON(parts);
 }
 
 }  // namespace duckdb

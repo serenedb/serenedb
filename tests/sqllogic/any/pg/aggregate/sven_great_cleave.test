@@ -1,0 +1,24 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '32MiB';
+
+query
+SELECT count(*) FILTER (WHERE damage > 1000) AS hit_twice,
+       min(creep) FILTER (WHERE damage = 1000) AS first_single_hit,
+       sum(damage) AS total_damage
+FROM (
+    SELECT i % 448000 AS creep,
+           sum(CASE WHEN i < 2048 OR (i >= 131072 AND i % 25 = 0)
+                    THEN 1000 ELSE 1 END) AS damage
+    FROM generate_series(0, 448511) AS cleave(i)
+    GROUP BY creep
+    ORDER BY damage DESC, creep DESC
+    LIMIT 2048
+) AS targets;
+----
+hit_twice	first_single_hit	total_damage
+512	409600	2069491

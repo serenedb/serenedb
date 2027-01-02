@@ -132,6 +132,12 @@ inline bool FoldReachesSegment(doc_id_t docs_count) noexcept {
   return gFoldReach.span == 0 || gFoldReach.span >= docs_count;
 }
 
+inline doc_id_t FoldParts(doc_id_t docs_count) noexcept {
+  return FoldReachesSegment(docs_count)
+           ? 1
+           : (docs_count + gFoldReach.span - 1) / gFoldReach.span;
+}
+
 inline double FoldShare(doc_id_t docs_count) noexcept {
   if (gFoldReach.folds) {
     return gFoldReach.folds->Share();

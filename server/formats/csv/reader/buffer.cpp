@@ -46,19 +46,8 @@ CSVBuffer::CSVBuffer(CSVFileHandle& file_handle, ClientContext& context,
   Load(file_handle, std::move(recycled));
 }
 
-CSVBuffer::CSVBuffer(ClientContext& context, idx_t requested_size_p,
-                     idx_t actual_size, idx_t global_csv_start_p,
-                     idx_t buffer_idx_p, bool last_buffer_p)
-  : last_buffer(last_buffer_p),
-    random_access(true),
-    context(context),
-    actual_buffer_size(actual_size),
-    requested_size(requested_size_p),
-    global_csv_start(global_csv_start_p),
-    buffer_idx(buffer_idx_p) {}
-
 void CSVBuffer::Load(CSVFileHandle& file_handle,
-                     std::shared_ptr<CSVBuffer> recycled) {
+                     const std::shared_ptr<CSVBuffer>& recycled) {
   if (recycled && recycled->requested_size >= requested_size &&
       recycled->Reusable()) {
     handle = std::move(recycled->handle);
@@ -103,8 +92,6 @@ void CSVBuffer::Adopt(BufferHandle loaded) {
   block = handle.GetBlockHandle();
 }
 
-idx_t CSVBuffer::GetBufferSize() const { return actual_buffer_size; }
-
 void CSVBuffer::LoadRandomAccess(CSVFileHandle& file_handle, bool parallel) {
   D_ASSERT(random_access);
   auto loaded = AllocateBuffer(actual_buffer_size);
@@ -121,11 +108,9 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle& file_handle, bool parallel) {
     const idx_t piece = AlignValue<idx_t, LOAD_ALIGNMENT>(
       (actual_buffer_size + pieces - 1) / pieces);
     std::vector<FileRead> reads;
-    for (idx_t begin = 0; begin < actual_buffer_size; begin += piece) {
-      reads.push_back(FileRead{data + begin,
-                               std::min(piece, actual_buffer_size - begin),
-                               global_csv_start + begin});
-    }
+    reads.reserve(pieces);
+    SplitRead({data, actual_buffer_size, global_csv_start}, piece,
+              [&](const FileRead& read) { reads.push_back(read); });
     ReadConcurrently(irs::Runtime::Get().Scheduler(), file_handle.Handle(),
                      reads, context);
   }
@@ -169,7 +154,5 @@ void CSVBuffer::Unpin() {
     handle.Destroy();
   }
 }
-
-bool CSVBuffer::IsCSVFileLastBuffer() const { return last_buffer; }
 
 }  // namespace duckdb

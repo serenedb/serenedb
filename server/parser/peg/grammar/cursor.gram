@@ -1,0 +1,35 @@
+DeclareCursorStatement <- 'DECLARE' name:ColId CursorOption* 'CURSOR' hold:CursorHold? 'FOR' select:SelectStatementInternal
+CursorOption <- CursorBinary / CursorInsensitive / CursorAsensitive / CursorNoScroll / CursorScroll
+CursorBinary <- binary=true:'BINARY'
+CursorInsensitive <- _:'INSENSITIVE'
+CursorAsensitive <- _:'ASENSITIVE'
+CursorNoScroll <- scroll=Forward:('NO' 'SCROLL')
+CursorScroll <- scroll=Any:'SCROLL'
+CursorHold <- WithHold / WithoutHold
+WithHold <- 'WITH' 'HOLD'
+WithoutHold <- 'WITHOUT' 'HOLD'
+
+FetchStatement <- FetchOrMove FetchArguments
+FetchOrMove <- FetchKeyword / MoveKeyword
+FetchKeyword <- 'FETCH'
+MoveKeyword <- 'MOVE'
+FetchArguments <- FetchWithTarget / FetchNextRow
+FetchWithTarget <- FetchTarget FetchFrom? ColId
+FetchNextRow <- FetchFrom? ColId
+FetchFrom <- 'FROM' / 'IN'
+FetchTarget <- FetchNext / FetchPrior / FetchFirst / FetchLast / FetchAbsolute / FetchRelative / FetchBackward / FetchForward / FetchRows
+FetchNext <- 'NEXT'
+FetchPrior <- 'PRIOR'
+FetchFirst <- 'FIRST'
+FetchLast <- 'LAST'
+FetchAbsolute <- 'ABSOLUTE' FetchCount
+FetchRelative <- 'RELATIVE' FetchCount
+FetchForward <- 'FORWARD' FetchAmount?
+FetchBackward <- 'BACKWARD' FetchAmount?
+FetchRows <- FetchAmount
+FetchAmount <- FetchAll / FetchCount
+FetchAll <- 'ALL'
+FetchCount <- PlusOrMinus? NumberLiteral
+
+CloseCursorStatement <- 'CLOSE' cursor:CloseTarget
+CloseTarget <- AllNames / ColId

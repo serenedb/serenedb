@@ -10,8 +10,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -34,14 +37,6 @@ struct GreaterOp {
   using OP = GreaterThan;
 
   static OrderByNullType NullOrdering() { return OrderByNullType::NULLS_FIRST; }
-};
-
-template<typename OP>
-struct LeastOperator {
-  template<typename T>
-  static T Operation(T left, T right) {
-    return OP::Operation(left, right) ? left : right;
-  }
 };
 
 template<typename OP>
@@ -70,8 +65,9 @@ struct DenseLeastGreatestOperator {
 };
 
 template<typename T, typename OP, bool LEFT_CONSTANT, bool RIGHT_CONSTANT>
-void DenseLeastGreatestPair(const T* __restrict left, const T* __restrict right,
-                            T* __restrict result, idx_t count) {
+void DenseLeastGreatestPair(const T* IRS_RESTRICT left,
+                            const T* IRS_RESTRICT right, T* IRS_RESTRICT result,
+                            idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     result[i] = DenseLeastGreatestOperator<OP>::Operation(
       right[RIGHT_CONSTANT ? 0 : i], left[LEFT_CONSTANT ? 0 : i]);
@@ -79,7 +75,7 @@ void DenseLeastGreatestPair(const T* __restrict left, const T* __restrict right,
 }
 
 template<typename T, typename OP, bool CONSTANT>
-void DenseLeastGreatestFold(const T* __restrict input, T* __restrict result,
+void DenseLeastGreatestFold(const T* IRS_RESTRICT input, T* IRS_RESTRICT result,
                             idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     result[i] = DenseLeastGreatestOperator<OP>::Operation(
@@ -144,21 +140,12 @@ bool TryDenseLeastGreatest(DataChunk& args, Vector& result) {
       continue;
     }
     auto first_data = DenseInputData<T>(*first);
-    const auto first_constant =
-      first->GetVectorType() == VectorType::CONSTANT_VECTOR;
-    if (first_constant && constant) {
-      DenseLeastGreatestPair<T, OP, true, true>(first_data, input_data,
-                                                result_data, count);
-    } else if (first_constant) {
-      DenseLeastGreatestPair<T, OP, true, false>(first_data, input_data,
-                                                 result_data, count);
-    } else if (constant) {
-      DenseLeastGreatestPair<T, OP, false, true>(first_data, input_data,
-                                                 result_data, count);
-    } else {
-      DenseLeastGreatestPair<T, OP, false, false>(first_data, input_data,
-                                                  result_data, count);
-    }
+    irs::ResolveFlags(
+      {first->GetVectorType() == VectorType::CONSTANT_VECTOR, constant},
+      [&]<bool LEFT_CONSTANT, bool RIGHT_CONSTANT> IRS_FORCE_INLINE {
+        DenseLeastGreatestPair<T, OP, LEFT_CONSTANT, RIGHT_CONSTANT>(
+          first_data, input_data, result_data, count);
+      });
     folded = true;
   }
   return true;
@@ -171,7 +158,7 @@ struct LeastGreatestSortKeyState : public FunctionLocalState {
     std::vector<LogicalType> types;
     // initialize sort key chunk
     for (idx_t i = 0; i < column_count; i++) {
-      types.push_back(LogicalType::BLOB);
+      types.emplace_back(LogicalType::BLOB);
     }
     sort_keys.Initialize(Allocator::DefaultAllocator(), types);
     intermediate.Initialize(Allocator::DefaultAllocator(), {LogicalType::BLOB});
@@ -291,10 +278,9 @@ struct SortKeyLeastGreatest {
       *ExecuteFunctionState::GetFunctionState(state));
     auto result_keys =
       FlatVector::GetData<string_t>(lstate.intermediate.data[0]);
-    auto& result_mask = FlatVector::ValidityMutable(result);
     for (idx_t i = 0; i < rows; i++) {
       if (!result_has_value[i]) {
-        result_mask.SetInvalid(i);
+        FlatVector::SetNull(result, i, true);
       } else {
         CreateSortKeyHelpers::DecodeSortKey(result_keys[i], result, i,
                                             lstate.modifiers);
@@ -413,7 +399,7 @@ void LeastGreatestFunction(DataChunk& args, ExpressionState& state,
       // non-constant input: result is not a constant vector
       result_type = VectorType::FLAT_VECTOR;
     }
-    if (BASE_OP::IS_STRING) {
+    if constexpr (BASE_OP::IS_STRING) {
       // for string vectors we add a reference to the heap of the children
       StringVector::AddHeapReference(result_vector, input.data[col_idx]);
     }
@@ -544,10 +530,11 @@ std::unique_ptr<BaseStatistics> PropagateLeastGreatestStats(
       return nullptr;
     }
   }
-  return VisitPhysicalType(return_type.InternalType(), [&]<typename T>() {
-    return PropagateLeastGreatestStats<LEAST_GREATER_OP, T>(child_stats,
-                                                            return_type);
-  });
+  return irs::Resolve<FixedWidthTypes>(
+    return_type.InternalType(), [&]<typename T> {
+      return PropagateLeastGreatestStats<LEAST_GREATER_OP, T>(child_stats,
+                                                              return_type);
+    });
 }
 
 template<typename LEAST_GREATER_OP>
@@ -580,15 +567,16 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
     auto arg_type = ExpressionBinder::GetExpressionReturnType(*arguments[i]);
     if (!LogicalType::TryGetMaxLogicalType(context, child_type, arg_type,
                                            child_type)) {
-      throw BinderException(
-        arguments[i]->GetQueryLocation(),
-        "Cannot combine types of %s and %s - an explicit cast is required",
-        child_type.ToString(), arg_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Cannot combine types of ", child_type.ToString(), " and ",
+                arg_type.ToString(), " - an explicit cast is required"),
+        CURSOR_POS(arguments[i]->GetQueryLocation()));
     }
   }
   switch (child_type.id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::INTEGER_LITERAL:
       child_type = IntegerLiteral::GetType(child_type);
       break;
@@ -607,60 +595,23 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
   if (collated) {
     return collated;
   }
-  using OP = typename LEAST_GREATER_OP::OP;
+  using OP = LEAST_GREATER_OP::OP;
   auto physical_type = child_type.id() == LogicalTypeId::TIME_TZ
                          ? PhysicalType::INVALID
                          : child_type.InternalType();
-  switch (physical_type) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int8_t, OP>);
-      break;
-    case PhysicalType::INT16:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int16_t, OP>);
-      break;
-    case PhysicalType::INT32:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int32_t, OP>);
-      break;
-    case PhysicalType::INT64:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<int64_t, OP>);
-      break;
-    case PhysicalType::INT128:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<hugeint_t, OP>);
-      break;
-    case PhysicalType::UINT8:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint8_t, OP>);
-      break;
-    case PhysicalType::UINT16:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint16_t, OP>);
-      break;
-    case PhysicalType::UINT32:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint32_t, OP>);
-      break;
-    case PhysicalType::UINT64:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uint64_t, OP>);
-      break;
-    case PhysicalType::UINT128:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<uhugeint_t, OP>);
-      break;
-    case PhysicalType::FLOAT:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<float, OP>);
-      break;
-    case PhysicalType::DOUBLE:
-      bound_function.SetFunctionCallback(LeastGreatestFunction<double, OP>);
-      break;
-    case PhysicalType::VARCHAR:
+  irs::ResolveOr<NumericTypes::With<bool, string_t>::BoolAsByte>(
+    physical_type,
+    [&]<typename T> {
       bound_function.SetFunctionCallback(
-        LeastGreatestFunction<string_t, OP, StandardLeastGreatest<true>>);
-      break;
-    default:
-      // fallback with sort keys
+        LeastGreatestFunction<
+          T, OP, StandardLeastGreatest<std::is_same_v<T, string_t>>>);
+    },
+    [&] {
       bound_function.SetFunctionCallback(
         LeastGreatestFunction<string_t, OP, SortKeyLeastGreatest>);
       bound_function.SetInitStateCallback(
         LeastGreatestSortKeyInit<LEAST_GREATER_OP>);
-      break;
-  }
+    });
   return nullptr;
 }
 

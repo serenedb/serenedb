@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <ranges>
 #include <span>
 
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -31,6 +32,7 @@
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/invoke.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/operator.hpp"
@@ -134,30 +136,6 @@ bool CapturesArgument(const BoundFunctionExpression& invoke) {
     }
   }
   return false;
-}
-
-std::unique_ptr<Expression> BindInvoke(
-  ClientContext& context, std::shared_ptr<Expression> body,
-  std::vector<Identifier> names,
-  std::vector<std::unique_ptr<Expression>> parameters,
-  std::vector<std::unique_ptr<Expression>> extra) {
-  auto lambda = std::make_unique<BoundLambdaExpression>(
-    ExpressionType::LAMBDA, LogicalType::LAMBDA, std::move(body),
-    parameters.size());
-  lambda->SetParameterNames(std::move(names));
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.reserve(parameters.size() + 1);
-  arguments.push_back(std::move(lambda));
-  for (auto& parameter : parameters) {
-    arguments.push_back(std::move(parameter));
-  }
-  auto result =
-    BindBuiltinScalarFunction(context, InvokeFun::Name, std::move(arguments));
-  auto& children = result->GetChildrenMutable();
-  for (auto& child : extra) {
-    children.push_back(std::move(child));
-  }
-  return std::move(result);
 }
 
 std::unique_ptr<Expression> Inline(const BoundFunctionExpression& invoke) {
@@ -312,9 +290,7 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
            i++) {
         inner_extra.push_back(std::move(inner_children[i]));
       }
-      for (auto& capture : captures) {
-        inner_extra.push_back(std::move(capture));
-      }
+      inner_extra.append_range(std::views::as_rvalue(captures));
       return BindInvoke(rewriter.context, std::move(floated),
                         inner_lambda.ParameterNames(),
                         std::move(inner_parameters), std::move(inner_extra));
@@ -392,11 +368,9 @@ std::unique_ptr<Expression> InvokeInliningRule::Apply(
       case ParameterAction::SUBSTITUTE:
         break;
       case ParameterAction::SPLIT:
-        for (auto& element :
-             downCast<BoundFunctionExpression>(*children[parameter + 1])
-               .GetChildrenMutable()) {
-          parameters.push_back(std::move(element));
-        }
+        parameters.append_range(std::views::as_rvalue(
+          downCast<BoundFunctionExpression>(*children[parameter + 1])
+            .GetChildrenMutable()));
         break;
     }
   }

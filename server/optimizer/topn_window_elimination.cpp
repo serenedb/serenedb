@@ -18,7 +18,10 @@
 #include <memory>
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -48,24 +51,16 @@
 namespace duckdb {
 namespace {
 
-TableIndex GetGroupIdx(const std::unique_ptr<LogicalOperator>& op) {
-  if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    return downCast<LogicalAggregate>(*op).group_index;
+TableIndex OutputIndex(const LogicalOperator& op,
+                       TableIndex LogicalAggregate::* index) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      return downCast<LogicalAggregate>(op).*index;
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      return op.children[0]->GetTableIndex()[0];
+    default:
+      return op.GetTableIndex()[0];
   }
-  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return op->children[0]->GetTableIndex()[0];
-  }
-  return op->GetTableIndex()[0];
-}
-
-TableIndex GetAggregateIdx(const std::unique_ptr<LogicalOperator>& op) {
-  if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    return downCast<LogicalAggregate>(*op).aggregate_index;
-  }
-  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return op->children[0]->GetTableIndex()[0];
-  }
-  return op->GetTableIndex()[0];
 }
 
 LogicalType GetAggregateType(const std::unique_ptr<LogicalOperator>& op) {
@@ -81,8 +76,9 @@ LogicalType GetAggregateType(const std::unique_ptr<LogicalOperator>& op) {
       return logical_aggregate.types[aggregate_column_idx];
     }
     default: {
-      throw InternalException(
-        "Unnest or aggregate expected to extract aggregate type.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unnest or aggregate expected to extract aggregate type."));
     }
   }
 }
@@ -101,18 +97,6 @@ bool BindingsReferenceRowNumber(const std::vector<ColumnBinding>& bindings,
                                 const LogicalWindow& window) {
   for (const auto& binding : bindings) {
     if (binding.table_index == window.window_index) {
-      return true;
-    }
-  }
-  return false;
-}
-
-bool HasProjectionMaps(const LogicalOperator& op) {
-  if (op.HasProjectionMap()) {
-    return true;
-  }
-  for (const auto& child : op.children) {
-    if (HasProjectionMaps(*child)) {
       return true;
     }
   }
@@ -140,7 +124,8 @@ ColumnBinding GetRowNumberColumnBinding(
       return child_bindings[child_bindings.size() - 1];
     }
     default: {
-      throw InternalException("Operator type not supported.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operator type not supported."));
     }
   }
 }
@@ -164,15 +149,15 @@ LHSColumnInfo GetLHSColumnInfo(const std::unique_ptr<LogicalOperator>& op,
   std::reference_wrapper<LogicalOperator> current_op = *op;
   auto get_binding = result.binding;
 
-  if (op.get()->type != LogicalOperatorType::LOGICAL_GET) {
+  if (op->type != LogicalOperatorType::LOGICAL_GET) {
     D_ASSERT(op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION);
     D_ASSERT(op.get()->expressions.size() > column_id &&
              op.get()->expressions[column_id]->GetExpressionType() ==
                ExpressionType::BOUND_COLUMN_REF);
     const auto& colref =
-      downCast<BoundColumnRefExpression>(*op.get()->expressions[column_id]);
+      downCast<BoundColumnRefExpression>(*op->expressions[column_id]);
     get_binding = colref.Binding();
-    current_op = *op.get()->children[0];
+    current_op = *op->children[0];
   }
 
   const auto& logical_get = downCast<LogicalGet>(current_op.get());
@@ -208,10 +193,6 @@ bool IsRecreatableByLateMaterialization(const Expression& expr) {
 
 }  // namespace
 
-TopNWindowElimination::TopNWindowElimination(ClientContext& context,
-                                             Optimizer& optimizer)
-  : context(context), optimizer(optimizer) {}
-
 std::unique_ptr<LogicalOperator> TopNWindowElimination::Optimize(
   std::unique_ptr<LogicalOperator> op) {
   ColumnBindingReplacer replacer;
@@ -238,9 +219,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
 
         if (!r2.replacement_bindings.empty()) {
           r2.VisitOperator(*op);
-          replacer.replacement_bindings.insert(
-            replacer.replacement_bindings.end(),
-            r2.replacement_bindings.begin(), r2.replacement_bindings.end());
+          replacer.replacement_bindings.append_range(r2.replacement_bindings);
           replacer.stop_operator = op;
         }
       }
@@ -267,10 +246,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
     OptimizeInternal(std::move(window.children[0]), child_replacer);
   if (!child_replacer.replacement_bindings.empty()) {
     child_replacer.VisitOperator(*op);
-    replacer.replacement_bindings.insert(
-      replacer.replacement_bindings.end(),
-      child_replacer.replacement_bindings.begin(),
-      child_replacer.replacement_bindings.end());
+    replacer.replacement_bindings.append_range(
+      child_replacer.replacement_bindings);
   }
   child = *filter.children[0];
 
@@ -329,7 +306,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
   // maps cannot safely be pruned a second time if a selected binding
   // disappears.
   if (!used_late_materialization && !HasExternalCTEReferences(*op) &&
-      !HasProjectionMaps(*op)) {
+      !LogicalOperatorVisitor::AnyOperator(
+        *op, [](const LogicalOperator& op) { return op.HasProjectionMap(); })) {
     RemoveUnusedColumns unused_optimizer(optimizer);
     unused_optimizer.VisitOperator(op);
   }
@@ -506,8 +484,8 @@ void TopNWindowElimination::AddStructExtractExprs(
     context, "struct_extract", {struct_type, LogicalType::VARCHAR});
 
   const auto& child_types = StructType::GetChildTypes(struct_type);
-  for (idx_t i = 0; i < child_types.size(); i++) {
-    const auto& alias = child_types[i].first;
+  for (const auto& child_type : child_types) {
+    const auto& alias = child_type.first;
 
     std::vector<std::unique_ptr<Expression>> fun_args(2);
     fun_args[0] = aggregate_column_ref->Copy();
@@ -526,7 +504,8 @@ TopNWindowElimination::CreateProjectionOperator(
   const TopNWindowEliminationParameters& params,
   const std::map<idx_t, idx_t>& group_idxs) const {
   const auto aggregate_type = GetAggregateType(op);
-  const TableIndex aggregate_table_idx = GetAggregateIdx(op);
+  const TableIndex aggregate_table_idx =
+    OutputIndex(*op, &LogicalAggregate::aggregate_index);
   const auto op_column_bindings = op->GetColumnBindings();
 
   std::vector<std::unique_ptr<Expression>> proj_exprs;
@@ -567,9 +546,9 @@ TopNWindowElimination::CreateProjectionOperator(
     }
   }
 
-  auto logical_projection = std::make_unique<LogicalProjection>(
-    optimizer.binder.GenerateTableIndex(), std::move(proj_exprs));
-  logical_projection->children.push_back(std::move(op));
+  auto logical_projection =
+    std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(),
+                                        std::move(proj_exprs), std::move(op));
   logical_projection->ResolveOperatorTypes();
 
   return std::unique_ptr<LogicalOperator>(std::move(logical_projection));
@@ -631,19 +610,13 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
 
   auto& filter_comparison =
     downCast<BoundFunctionExpression>(*filter.expressions[0]);
-  auto& right = BoundComparisonExpression::Right(filter_comparison);
-  if (right.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return false;
-  }
-  auto& filter_value = downCast<BoundConstantExpression>(right);
-  if (filter_value.GetValue().type() != LogicalType::BIGINT) {
-    return false;
-  }
-  if (filter_value.GetValue().IsNull()) {
+  const auto* filter_value = BoundConstantExpression::TryGetNotNull(
+    BoundComparisonExpression::Right(filter_comparison));
+  if (!filter_value || filter_value->type() != LogicalType::BIGINT) {
     return false;
   }
 
-  const auto bigint_value = filter_value.GetValue().GetValue<int64_t>();
+  const auto bigint_value = filter_value->GetValue<int64_t>();
   switch (comparison) {
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
       if (bigint_value < 1) {
@@ -686,8 +659,7 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
   while (child.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(child.get());
     D_ASSERT(row_number.table_index == projection.table_index);
-    if (!ExtractSingleBinding(&projection.expressions[row_number.column_index],
-                              row_number, true)) {
+    if (!projection.RebindToInput(row_number)) {
       return false;
     }
     child = *child.get().children[0];
@@ -781,8 +753,7 @@ TopNWindowElimination::GenerateAggregatePayload(
       // The child operator could have multiple or no table indexes. Therefore,
       // we must find the right type first
       const auto child_column_idx =
-        static_cast<idx_t>(absl::c_find(window_child_bindings, binding) -
-                           window_child_bindings.begin());
+        ColumnBinding::IndexOf(window_child_bindings, binding).GetIndex();
       aggregate_args.push_back(std::make_unique<BoundColumnRefExpression>(
         Identifier(column_id), window_child_types[child_column_idx], binding));
     }
@@ -820,8 +791,7 @@ bool TopNWindowElimination::TraverseProjectionBindings(
   while (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(op.get());
 
-    for (idx_t i = 0; i < new_bindings.size(); i++) {
-      auto& new_binding = new_bindings[i];
+    for (auto& new_binding : new_bindings) {
       D_ASSERT(new_binding.table_index == projection.table_index);
       VisitExpression(&projection.expressions[new_binding.column_index]);
       if (column_references.size() != 1) {
@@ -875,8 +845,10 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
   D_ASSERT(topmost_bindings.size() == new_bindings.size());
   std::set<idx_t> row_id_binding_idxs;
 
-  const TableIndex group_table_idx = GetGroupIdx(op);
-  const TableIndex aggregate_table_idx = GetAggregateIdx(op);
+  const TableIndex group_table_idx =
+    OutputIndex(*op, &LogicalAggregate::group_index);
+  const TableIndex aggregate_table_idx =
+    OutputIndex(*op, &LogicalAggregate::aggregate_index);
 
   // Project the group columns
   const auto compact_group_columns = group_table_idx == aggregate_table_idx;
@@ -920,7 +892,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
   // Project the args/value
   for (idx_t i = 0; i < new_bindings.size(); i++) {
     auto& binding = new_bindings[i];
-    if (group_idxs.find(i) != group_idxs.end()) {
+    if (group_idxs.contains(i)) {
       continue;
     }
     if (binding.table_index == window_idx) {
@@ -962,9 +934,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
                                                new_binding);
   }
 
-  auto set_projection =
-    std::make_unique<LogicalProjection>(proj_table, std::move(proj_exprs));
-  set_projection->children.push_back(std::move(op));
+  auto set_projection = std::make_unique<LogicalProjection>(
+    proj_table, std::move(proj_exprs), std::move(op));
   set_projection->ResolveOperatorTypes();
 
   return std::unique_ptr<LogicalOperator>(std::move(set_projection));
@@ -996,7 +967,7 @@ TopNWindowElimination::ExtractOptimizerParameters(
   VisitExpression(&window_expr.OrderByMutable()[0].expression);
   if (params.payload_type == TopNPayloadType::SINGLE_COLUMN &&
       !aggregate_payload.empty()) {
-    VisitExpression(&aggregate_payload[0]);
+    VisitExpression(aggregate_payload.data());
   }
   NotNullExpressionAnalyzer analyzer(context);
   for (const auto& column_ref : column_references) {
@@ -1072,11 +1043,11 @@ bool TopNWindowElimination::CanUseLateMaterialization(
     switch (op.get().type) {
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         auto& projection = downCast<LogicalProjection>(op.get());
-        for (idx_t i = 0; i < projections.size(); i++) {
-          if (projection.table_index != projections[i].table_index) {
+        for (auto& other : projections) {
+          if (projection.table_index != other.table_index) {
             return false;
           }
-          const idx_t projection_idx = projections[i].column_index;
+          const idx_t projection_idx = other.column_index;
           if (projection_idx >= projection.expressions.size()) {
             return false;
           }
@@ -1088,7 +1059,7 @@ bool TopNWindowElimination::CanUseLateMaterialization(
             return false;
           }
           if (!ExtractSingleBinding(&projection.expressions[projection_idx],
-                                    projections[i])) {
+                                    other)) {
             return false;
           }
         }
@@ -1154,8 +1125,7 @@ bool TopNWindowElimination::CanUseLateMaterialization(
 
         bool all_left_replaceable = true;
         bool all_right_replaceable = true;
-        for (idx_t i = 0; i < projections.size(); i++) {
-          const auto& projection = projections[i];
+        for (const auto& projection : projections) {
           if (projection.table_index != left_idx &&
               projection.table_index != right_idx) {
             return false;
@@ -1189,8 +1159,8 @@ bool TopNWindowElimination::CanUseLateMaterialization(
 
         TableIndex replace_table_idx =
           all_right_replaceable ? right_idx : left_idx;
-        for (idx_t i = 0; i < projections.size(); i++) {
-          const auto projection_idx = projections[i];
+        for (auto& projection : projections) {
+          const auto projection_idx = projection;
           if (projection_idx.table_index != left_idx &&
               projection_idx.table_index != right_idx) {
             return false;
@@ -1208,7 +1178,7 @@ bool TopNWindowElimination::CanUseLateMaterialization(
               ? left_column_bindings[projection_idx.column_index]
               : right_column_bindings[projection_idx.column_index];
           if (column_binding.table_index == replace_table_idx) {
-            projections[i] = replaceable_bindings[column_binding];
+            projection = replaceable_bindings[column_binding];
           }
         }
 
@@ -1312,16 +1282,8 @@ TopNWindowElimination::TryPrepareLateMaterialization(
       case LogicalOperatorType::LOGICAL_FILTER: {
         if (op.HasProjectionMap()) {
           auto& filter = downCast<LogicalFilter>(op);
-          const auto child_bindings = op.children[0]->GetColumnBindings();
-          for (const auto& rowid_binding : rhs_rowid_bindings) {
-            auto entry = absl::c_find(child_bindings, rowid_binding);
-            D_ASSERT(entry != child_bindings.end());
-            const ProjectionIndex projection_idx(
-              NumericCast<idx_t>(entry - child_bindings.begin()));
-            if (!absl::c_linear_search(filter.projection_map, projection_idx)) {
-              filter.projection_map.push_back(projection_idx);
-            }
-          }
+          LogicalOperator::KeepBindings(filter.projection_map, *op.children[0],
+                                        rhs_rowid_bindings);
         }
         break;
       }
@@ -1336,23 +1298,17 @@ TopNWindowElimination::TryPrepareLateMaterialization(
           // An empty map already projects every column, including the newly
           // added row ID.
           if (!projection_map.empty()) {
-            const auto child_bindings = op_child.GetColumnBindings();
-            for (const auto& rowid_binding : rhs_rowid_bindings) {
-              auto entry = absl::c_find(child_bindings, rowid_binding);
-              D_ASSERT(entry != child_bindings.end());
-              const ProjectionIndex projection_idx(
-                NumericCast<idx_t>(entry - child_bindings.begin()));
-              if (!absl::c_linear_search(projection_map, projection_idx)) {
-                projection_map.push_back(projection_idx);
-              }
-            }
+            LogicalOperator::KeepBindings(projection_map, op_child,
+                                          rhs_rowid_bindings);
           }
         }
         break;
       }
       default:
-        throw InternalException(
-          "Unsupported operator in late materialization right-hand side.");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Unsupported operator in late materialization right-hand side."));
     }
   }
 
@@ -1381,9 +1337,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructLHS(
     *lhs_get, lhs_rowid_column_idxs, lhs_rowid_columns);
 
   if (!projections.empty()) {
-    for (auto rowid_idx : lhs_rowid_idxs) {
-      projections.push_back(rowid_idx);
-    }
+    projections.append_range(lhs_rowid_idxs);
     lhs_get->ResolveOperatorTypes();
 
     std::vector<std::unique_ptr<Expression>> projs;
@@ -1395,9 +1349,9 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructLHS(
       projs.push_back(std::make_unique<BoundColumnRefExpression>(
         column_type, ColumnBinding{lhs_get->table_index, column_idx}));
     }
-    auto projection = std::make_unique<LogicalProjection>(
-      optimizer.binder.GenerateTableIndex(), std::move(projs));
-    projection->children.push_back(std::move(lhs_get));
+    auto projection =
+      std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(),
+                                          std::move(projs), std::move(lhs_get));
     return std::unique_ptr<LogicalOperator>(std::move(projection));
   }
   return std::unique_ptr<LogicalOperator>(std::move(lhs_get));
@@ -1429,26 +1383,24 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructJoin(
     auto rhs_expr = std::make_unique<BoundColumnRefExpression>(
       Identifier(lhs_column.name), rhs->types[rhs_rowid_idx],
       rhs_bindings[rhs_rowid_idx]);
-    join->conditions.push_back(JoinCondition(
-      std::move(lhs_expr), std::move(rhs_expr), ExpressionType::COMPARE_EQUAL));
+    join->conditions.emplace_back(std::move(lhs_expr), std::move(rhs_expr),
+                                  ExpressionType::COMPARE_EQUAL);
   }
 
   if (params.include_row_number) {
     // Add row_number to join result
-    join->right_projection_map.push_back(
-      ProjectionIndex(rhs->types.size() - 1));
+    join->right_projection_map.emplace_back(rhs->types.size() - 1);
   } else if (use_inner_reconstruction) {
     // An empty projection map exposes every RHS column for an inner join.
     // Project a narrow join key instead; UpdateTopmostBindings adds a
     // projection that removes it from the final result.
-    join->right_projection_map.push_back(ProjectionIndex(aggregate_offset));
+    join->right_projection_map.emplace_back(aggregate_offset);
   }
 
   // Project the semantic LHS columns, excluding the row IDs used for
   // reconstruction.
-  for (idx_t i = 0; i < lhs->types.size() - rowid_column_count; ++i) {
-    join->left_projection_map.emplace_back(i);
-  }
+  join->left_projection_map =
+    irs::Indexes<ProjectionIndex>(lhs->types.size() - rowid_column_count);
 
   join->children.push_back(std::move(lhs));
   join->children.push_back(std::move(rhs));

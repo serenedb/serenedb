@@ -13,7 +13,8 @@
 #include <limits>
 
 #include "iresearch/types/hugeint.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -225,9 +226,9 @@ auto LTTBFinalize(Vector& vec, AggregateFinalizeInputData& data, Vector& result,
   if (max_v > n) {
     // The selected point indices must fit in the selection vector entries
     if (max_v > std::numeric_limits<sel_t>::max()) {
-      throw OutOfRangeException(
-        "lttb: cannot downsample a group of more than %llu points",
-        static_cast<uint64_t>(std::numeric_limits<sel_t>::max()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                      ERR_MSG("lttb: cannot downsample a group of more than ",
+                              std::numeric_limits<sel_t>::max(), " points"));
     }
 
     // Initialize the selection vector
@@ -382,7 +383,8 @@ auto LTTBBind(BindAggregateFunctionInput& input)
   -> std::unique_ptr<FunctionData> {
   const auto n = input.GetNonNullConstant(2).GetValue<int64_t>();
   if (n < 2) {
-    throw BinderException("lttb: the number of points must be at least 2");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("lttb: the number of points must be at least 2"));
   }
   return std::make_unique<LTTBBindData>(NumericCast<idx_t>(n));
 }

@@ -28,6 +28,8 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/search/match/phrase_open_gap_matcher.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -63,34 +65,54 @@ void AddWordStats(const ByPhraseOptions& phrase, const TermReader& reader,
   }
 }
 
-TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
-                             bytes_view separator) {
-  auto pattern = std::visit(
-    []<typename Part>(const Part& options) -> TermPredicate::ptr {
-      if constexpr (std::is_same_v<Part, ByPrefixOptions>) {
-        return MakeTermPredicate(
-          [prefix = bstring{options.term}](bytes_view term) {
-            return term.starts_with(prefix);
-          });
-      } else if constexpr (std::is_same_v<Part, ByRangeOptions>) {
-        return MakeTermPredicate([range = options.range](bytes_view term) {
-          return RangeAcceptor{{&range}, {&range}}(term);
-        });
-      } else if constexpr (std::is_same_v<Part, AutomatonOptions> ||
-                           std::is_same_v<Part, LevenshteinAutomatonOptions>) {
-        return options.source ? options.source->Predicate() : nullptr;
-      } else {
-        return nullptr;
-      }
-    },
-    part);
-  if (!pattern || separator.empty()) {
-    return pattern;
+void ApplyTermGroups(const ByPhraseOptions& phrase,
+                     std::span<const std::vector<bstring>> expanded,
+                     std::span<TermInterval> positions) {
+  const auto n = positions.size();
+  for (size_t i = 0; i != n; ++i) {
+    positions[i].term_group = static_cast<uint32_t>(i);
   }
-  return MakeTermPredicate([separator = bstring{separator},
-                            word = std::move(pattern)](bytes_view term) {
-    return term.find(separator) == bytes_view::npos && word->Accepts(term);
-  });
+  const auto find = [&](uint32_t x) {
+    return detail::slop::FindGroup(
+      [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
+  };
+
+  containers::FlatHashMap<bytes_view, uint32_t> first_owner;
+  const auto add_term = [&](bytes_view term, uint32_t slot) {
+    const auto [it, inserted] = first_owner.emplace(term, slot);
+    if (!inserted) {
+      const auto a = find(it->second);
+      const auto b = find(slot);
+      if (a != b) {
+        positions[b].term_group = a;
+      }
+    }
+  };
+
+  uint32_t slot = 0;
+  for (const auto& word : phrase) {
+    switch (ByPhraseOptions::KindOf(word.part)) {
+      case SlotKind::Term:
+        add_term(ByPhraseOptions::TermOf(word.part), slot);
+        break;
+      case SlotKind::Set:
+        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
+          add_term(term, slot);
+        }
+        break;
+      case SlotKind::Expansion:
+        SDB_ASSERT(slot < expanded.size());
+        for (const auto& term : expanded[slot]) {
+          add_term(term, slot);
+        }
+        break;
+    }
+    ++slot;
+  }
+
+  for (size_t i = 0; i != n; ++i) {
+    positions[i].term_group = find(static_cast<uint32_t>(i));
+  }
 }
 
 void LayoutSlop(CompiledPhrase& phrase) {
@@ -127,6 +149,16 @@ void LayoutSlop(CompiledPhrase& phrase) {
   }
   detail::slop::BuildGroupPairs(
     n, [&](size_t i) { return groups[i]; }, slop.pairs);
+}
+
+PosAttr::value_t MaxSpanOf(const ByPhraseOptions& phrase) noexcept {
+  uint64_t widest = !phrase.empty();
+  for (const auto& info : phrase) {
+    widest += info.offs_max;
+  }
+  return widest > phrase.max_width()
+           ? detail::open_gap::SpanOf(phrase.max_width())
+           : pos_limits::eof();
 }
 
 void LayoutAutomaton(CompiledPhrase& phrase) {
@@ -205,6 +237,57 @@ bool IsAnchored(const ByPhraseOptions& phrase) noexcept {
 
 }  // namespace
 
+TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
+                             bytes_view separator) {
+  auto pattern = std::visit(
+    []<typename Part>(const Part& options) -> TermPredicate::ptr {
+      if constexpr (std::is_same_v<Part, ByPrefixOptions>) {
+        return MakeTermPredicate(
+          [prefix = bstring{options.term}](bytes_view term) {
+            return term.starts_with(prefix);
+          });
+      } else if constexpr (std::is_same_v<Part, ByRangeOptions>) {
+        return MakeTermPredicate([range = options.range](bytes_view term) {
+          return RangeAcceptor{{&range}, {&range}}(term);
+        });
+      } else if constexpr (std::is_same_v<Part, AutomatonOptions> ||
+                           std::is_same_v<Part, LevenshteinAutomatonOptions>) {
+        return options.source ? options.source->Predicate() : nullptr;
+      } else {
+        return nullptr;
+      }
+    },
+    part);
+  if (!pattern || separator.empty()) {
+    return pattern;
+  }
+  return MakeTermPredicate([separator = bstring{separator},
+                            word = std::move(pattern)](bytes_view term) {
+    return !term.contains(separator) && word->Accepts(term);
+  });
+}
+
+containers::Fixed<TermInterval> PositionsOf(
+  const ByPhraseOptions& phrase,
+  std::span<const std::vector<bstring>> expanded) {
+  containers::Fixed<TermInterval> positions(phrase.size());
+  auto position = positions.begin();
+  uint64_t look_back = 0;
+  for (const auto& word : phrase) {
+    position->offs_max = word.offs_max;
+    position->offs_min = word.offs_min;
+    look_back += ByPhraseOptions::WidthOf(word);
+    SDB_ASSERT(phrase.max_width() != 0 || look_back <= pos_limits::max());
+    position->lead_offset = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(look_back, pos_limits::max()));
+    ++position;
+  }
+  if (phrase.slop() != 0) {
+    ApplyTermGroups(phrase, expanded, {positions.begin(), positions.end()});
+  }
+  return positions;
+}
+
 std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
                                             const TermReader& reader) {
   std::vector<PhraseWordStat> words;
@@ -265,9 +348,11 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
                                std::vector<std::vector<bstring>> expanded,
                                std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
-    open{absl::c_any_of(phrase, [](const auto& info) {
-      return pos_limits::IsOpenGap(info.offs_max);
-    })} {
+    max_span{MaxSpanOf(phrase)},
+    open{phrase.max_width() != 0 ||
+         absl::c_any_of(phrase, [](const auto& info) {
+           return pos_limits::IsOpenGap(info.offs_max);
+         })} {
   SDB_ASSERT(!expanded.empty() || IsStandalone(phrase));
   SDB_ASSERT(!open || slop.max == 0);
   const auto n = static_cast<uint32_t>(WordCount(phrase));
@@ -345,7 +430,9 @@ CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
     }
     return;
   }
-  LayoutAutomaton(*this);
+  if (pos_limits::eof(max_span)) {
+    LayoutAutomaton(*this);
+  }
   anchor = AnchorOf(slots, words);
 }
 

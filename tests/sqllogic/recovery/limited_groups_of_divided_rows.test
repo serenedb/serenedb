@@ -1,0 +1,20 @@
+# description: A LIMIT over groups counts every row when a thread has just divided its rows into more partitions before it joins the others and memory gets short right then
+
+statement ok
+CREATE TABLE visits AS SELECT 'page ' || (i % 300000) AS page FROM range(1200000) t(i);
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET GLOBAL sdb_faults = 'limit_groups_once_divided';
+
+query
+SELECT count(*) AS groups, count(DISTINCT page || '.') AS pages, count(*) FILTER (WHERE visits <> 4) AS incomplete
+FROM (SELECT page, count(*) AS visits FROM visits GROUP BY page LIMIT 20000) q;
+----
+groups	pages	incomplete
+20000	20000	0
+
+statement ok
+RESET GLOBAL sdb_faults;

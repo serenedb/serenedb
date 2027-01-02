@@ -9,202 +9,84 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <functional>
+
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 
 namespace duckdb {
 
 template<typename OP>
-static scalar_function_t GetScalarIntegerUnaryFunction(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return &ScalarFunction::UnaryFunction<int8_t, int8_t, OP>;
-    case LogicalTypeId::SMALLINT:
-      return &ScalarFunction::UnaryFunction<int16_t, int16_t, OP>;
-    case LogicalTypeId::INTEGER:
-      return &ScalarFunction::UnaryFunction<int32_t, int32_t, OP>;
-    case LogicalTypeId::BIGINT:
-      return &ScalarFunction::UnaryFunction<int64_t, int64_t, OP>;
-    case LogicalTypeId::UTINYINT:
-      return &ScalarFunction::UnaryFunction<uint8_t, uint8_t, OP>;
-    case LogicalTypeId::USMALLINT:
-      return &ScalarFunction::UnaryFunction<uint16_t, uint16_t, OP>;
-    case LogicalTypeId::UINTEGER:
-      return &ScalarFunction::UnaryFunction<uint32_t, uint32_t, OP>;
-    case LogicalTypeId::UBIGINT:
-      return &ScalarFunction::UnaryFunction<uint64_t, uint64_t, OP>;
-    case LogicalTypeId::HUGEINT:
-      return &ScalarFunction::UnaryFunction<hugeint_t, hugeint_t, OP>;
-    case LogicalTypeId::UHUGEINT:
-      return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
-    default:
-      throw NotImplementedException(
-        "Unimplemented type for GetScalarIntegerUnaryFunction");
+static ScalarFunctionSet IntegerAndBitFunctions(const Identifier& left,
+                                                const Identifier& right,
+                                                scalar_function_t bit_function,
+                                                const LogicalType& bit_right) {
+  ScalarFunctionSet functions;
+  for (auto& type : LogicalType::Integral()) {
+    ScalarFunction function(
+      {}, type,
+      irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+        return &ScalarFunction::BinaryFunction<T, T, T, OP>;
+      }));
+    function.GetSignature().AddParameter(left, type).AddParameter(right, type);
+    functions.AddFunction(function);
   }
-}
-
-template<typename OP>
-static scalar_function_t GetScalarIntegerBinaryFunction(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::TINYINT:
-      return &ScalarFunction::BinaryFunction<int8_t, int8_t, int8_t, OP>;
-    case LogicalTypeId::SMALLINT:
-      return &ScalarFunction::BinaryFunction<int16_t, int16_t, int16_t, OP>;
-    case LogicalTypeId::INTEGER:
-      return &ScalarFunction::BinaryFunction<int32_t, int32_t, int32_t, OP>;
-    case LogicalTypeId::BIGINT:
-      return &ScalarFunction::BinaryFunction<int64_t, int64_t, int64_t, OP>;
-    case LogicalTypeId::UTINYINT:
-      return &ScalarFunction::BinaryFunction<uint8_t, uint8_t, uint8_t, OP>;
-    case LogicalTypeId::USMALLINT:
-      return &ScalarFunction::BinaryFunction<uint16_t, uint16_t, uint16_t, OP>;
-    case LogicalTypeId::UINTEGER:
-      return &ScalarFunction::BinaryFunction<uint32_t, uint32_t, uint32_t, OP>;
-    case LogicalTypeId::UBIGINT:
-      return &ScalarFunction::BinaryFunction<uint64_t, uint64_t, uint64_t, OP>;
-    case LogicalTypeId::HUGEINT:
-      return &ScalarFunction::BinaryFunction<hugeint_t, hugeint_t, hugeint_t,
-                                             OP>;
-    case LogicalTypeId::UHUGEINT:
-      return &ScalarFunction::BinaryFunction<uhugeint_t, uhugeint_t, uhugeint_t,
-                                             OP>;
-    default:
-      throw NotImplementedException(
-        "Unimplemented type for GetScalarIntegerBinaryFunction");
-  }
+  ScalarFunction function({}, LogicalType::BIT, std::move(bit_function));
+  function.GetSignature()
+    .AddParameter(left, LogicalType::BIT)
+    .AddParameter(right, bit_right);
+  functions.AddFunction(function);
+  functions.SetFallible();
+  return functions;
 }
 
 //===--------------------------------------------------------------------===//
-// & [bitwise_and]
+// & [bitwise_and], | [bitwise_or], # [bitwise_xor]
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct BitwiseANDOperator {
+template<typename OP>
+struct BitwiseOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    return left & right;
+  static TR Operation(TA left, TB right) {
+    return static_cast<TR>(OP{}(left, right));
   }
 };
 
-void BitwiseANDOperation(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
+template<typename OP, irs::utils::detail::FixedString VERB>
+void BitStringFunction(DataChunk& args, ExpressionState&, Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
   BinaryExecutor::Execute<string_t, string_t, string_t>(
     args.data[0], args.data[1], result, [&](string_t rhs, string_t lhs) {
       string_t target = heap.EmptyString(rhs.GetSize());
-
-      Bit::BitwiseAnd(rhs, lhs, target);
+      Bit::Bitwise<OP, VERB>(rhs, lhs, target);
       return target;
     });
+}
+
+template<typename OP, irs::utils::detail::FixedString VERB>
+ScalarFunctionSet BitwiseFunctions() {
+  return IntegerAndBitFunctions<BitwiseOperator<OP>>(
+    "left", "right", BitStringFunction<OP, VERB>, LogicalType::BIT);
 }
 
 }  // namespace
 
 ScalarFunctionSet BitwiseAndFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type, GetScalarIntegerBinaryFunction<BitwiseANDOperator>(type));
-    fun.GetSignature().AddParameter("left", type).AddParameter("right", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseANDOperation);
-  bit_fun.GetSignature()
-    .AddParameter("left", LogicalType::BIT)
-    .AddParameter("right", LogicalType::BIT);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return BitwiseFunctions<std::bit_and<>, "AND">();
 }
-
-//===--------------------------------------------------------------------===//
-// | [bitwise_or]
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct BitwiseOROperator {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    return left | right;
-  }
-};
-
-void BitwiseOROperation(DataChunk& args, ExpressionState& state,
-                        Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<string_t, string_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t rhs, string_t lhs) {
-      string_t target = heap.EmptyString(rhs.GetSize());
-
-      Bit::BitwiseOr(rhs, lhs, target);
-      return target;
-    });
-}
-
-}  // namespace
 
 ScalarFunctionSet BitwiseOrFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun({}, type,
-                       GetScalarIntegerBinaryFunction<BitwiseOROperator>(type));
-    fun.GetSignature().AddParameter("left", type).AddParameter("right", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseOROperation);
-  bit_fun.GetSignature()
-    .AddParameter("left", LogicalType::BIT)
-    .AddParameter("right", LogicalType::BIT);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return BitwiseFunctions<std::bit_or<>, "OR">();
 }
-
-//===--------------------------------------------------------------------===//
-// # [bitwise_xor]
-//===--------------------------------------------------------------------===//
-namespace {
-
-struct BitwiseXOROperator {
-  template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA left, TB right) {
-    return left ^ right;
-  }
-};
-
-void BitwiseXOROperation(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<string_t, string_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t rhs, string_t lhs) {
-      string_t target = heap.EmptyString(rhs.GetSize());
-
-      Bit::BitwiseXor(rhs, lhs, target);
-      return target;
-    });
-}
-
-}  // namespace
 
 ScalarFunctionSet BitwiseXorFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type, GetScalarIntegerBinaryFunction<BitwiseXOROperator>(type));
-    fun.GetSignature().AddParameter("left", type).AddParameter("right", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseXOROperation);
-  bit_fun.GetSignature()
-    .AddParameter("left", LogicalType::BIT)
-    .AddParameter("right", LogicalType::BIT);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return BitwiseFunctions<std::bit_xor<>, "XOR">();
 }
 
 //===--------------------------------------------------------------------===//
@@ -214,7 +96,7 @@ namespace {
 
 struct BitwiseNotOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA input) {
+  static TR Operation(TA input) {
     return ~input;
   }
 };
@@ -236,8 +118,11 @@ void BitwiseNOTOperation(DataChunk& args, ExpressionState& state,
 ScalarFunctionSet BitwiseNotFun::GetFunctions() {
   ScalarFunctionSet functions;
   for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun({}, type,
-                       GetScalarIntegerUnaryFunction<BitwiseNotOperator>(type));
+    ScalarFunction fun(
+      {}, type,
+      irs::Resolve<IntegralTypes>(type.InternalType(), [&]<typename T> {
+        return &ScalarFunction::UnaryFunction<T, T, BitwiseNotOperator>;
+      }));
     fun.GetSignature().AddParameter("input", type);
     functions.AddFunction(fun);
   }
@@ -287,42 +172,37 @@ struct BitwiseShiftLeftOperator {
   template<typename TA, typename TB>
   [[noreturn, gnu::noinline]] static void ThrowOutOfRange(TA input, TB shift) {
     if (input < 0) {
-      throw OutOfRangeException("Cannot left-shift negative number %s",
-                                NumericHelper::ToString(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Cannot left-shift negative number ",
+                              NumericHelper::ToString(input)));
     }
     if (shift < 0) {
-      throw OutOfRangeException("Cannot left-shift by negative number %s",
-                                NumericHelper::ToString(shift));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Cannot left-shift by negative number ",
+                              NumericHelper::ToString(shift)));
     }
     if (shift >= MaxShift<TA>()) {
-      throw OutOfRangeException("Left-shift value %s is out of range",
-                                NumericHelper::ToString(shift));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Left-shift value ", NumericHelper::ToString(shift),
+                " is out of range"));
     }
-    throw OutOfRangeException("Overflow in left shift (%s << %s)",
-                              NumericHelper::ToString(input),
-                              NumericHelper::ToString(shift));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("Overflow in left shift (", NumericHelper::ToString(input),
+              " << ", NumericHelper::ToString(shift), ")"));
   }
 };
 
-void BitwiseShiftLeftOperation(DataChunk& args, ExpressionState& state,
-                               Vector& result) {
+template<bool LEFT>
+void ShiftBits(DataChunk& args, ExpressionState& state, Vector& result) {
   BinaryExecutor::Execute<string_t, int32_t, string_t>(
     args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      auto max_shift = UnsafeNumericCast<int32_t>(Bit::BitLength(input));
       if (shift == 0) {
         return input;
       }
-      if (shift < 0) {
-        throw OutOfRangeException("Cannot left-shift by negative number %s",
-                                  NumericHelper::ToString(shift));
-      }
-      string_t target = StringVector::EmptyString(result, input.GetSize());
-
-      if (shift >= max_shift) {
-        Bit::SetEmptyBitString(target, input);
-        return target;
-      }
-      Bit::LeftShift(input, UnsafeNumericCast<idx_t>(shift), target);
+      auto target = StringVector::EmptyString(result, input.GetSize());
+      Bit::Shift(input, LEFT ? int64_t{shift} : -int64_t{shift}, target);
       return target;
     });
 }
@@ -330,20 +210,8 @@ void BitwiseShiftLeftOperation(DataChunk& args, ExpressionState& state,
 }  // namespace
 
 ScalarFunctionSet LeftShiftFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type, GetScalarIntegerBinaryFunction<BitwiseShiftLeftOperator>(type));
-    fun.GetSignature().AddParameter("input", type).AddParameter("shift", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseShiftLeftOperation);
-  bit_fun.GetSignature()
-    .AddParameter("input", LogicalType::BIT)
-    .AddParameter("shift", LogicalType::INTEGER);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return IntegerAndBitFunctions<BitwiseShiftLeftOperator>(
+    "input", "shift", ShiftBits<true>, LogicalType::INTEGER);
 }
 
 //===--------------------------------------------------------------------===//
@@ -358,47 +226,16 @@ bool RightShiftInRange(T shift) {
 
 struct BitwiseShiftRightOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(TA input, TB shift) {
+  static TR Operation(TA input, TB shift) {
     return RightShiftInRange(shift) ? input >> shift : 0;
   }
 };
 
-void BitwiseShiftRightOperation(DataChunk& args, ExpressionState& state,
-                                Vector& result) {
-  BinaryExecutor::Execute<string_t, int32_t, string_t>(
-    args.data[0], args.data[1], result, [&](string_t input, int32_t shift) {
-      auto max_shift = UnsafeNumericCast<int32_t>(Bit::BitLength(input));
-      if (shift == 0) {
-        return input;
-      }
-      string_t target = StringVector::EmptyString(result, input.GetSize());
-      if (shift < 0 || shift >= max_shift) {
-        Bit::SetEmptyBitString(target, input);
-        return target;
-      }
-      Bit::RightShift(input, UnsafeNumericCast<idx_t>(shift), target);
-      return target;
-    });
-}
-
 }  // namespace
 
 ScalarFunctionSet RightShiftFun::GetFunctions() {
-  ScalarFunctionSet functions;
-  for (auto& type : LogicalType::Integral()) {
-    ScalarFunction fun(
-      {}, type,
-      GetScalarIntegerBinaryFunction<BitwiseShiftRightOperator>(type));
-    fun.GetSignature().AddParameter("input", type).AddParameter("shift", type);
-    functions.AddFunction(fun);
-  }
-  ScalarFunction bit_fun({}, LogicalType::BIT, BitwiseShiftRightOperation);
-  bit_fun.GetSignature()
-    .AddParameter("input", LogicalType::BIT)
-    .AddParameter("shift", LogicalType::INTEGER);
-  functions.AddFunction(bit_fun);
-  functions.SetFallible();
-  return functions;
+  return IntegerAndBitFunctions<BitwiseShiftRightOperator>(
+    "input", "shift", ShiftBits<false>, LogicalType::INTEGER);
 }
 
 }  // namespace duckdb

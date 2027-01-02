@@ -45,7 +45,7 @@ foreach shape smallest largest whichever medians
 
 connection default
 statement ok
-SET sdb_faults = 'pause_first_limited_groups';
+SET GLOBAL sdb_faults = 'pause_first_limited_groups';
 
 
 connection runner
@@ -55,7 +55,7 @@ INSERT INTO found SELECT '${shape}', * FROM ${shape};
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_first_limited_groups:parked';
+SET GLOBAL sdb_faults = '-pause_first_limited_groups:parked';
 
 
 connection default
@@ -65,7 +65,7 @@ SELECT pg_sleep(0.5);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_first_limited_groups:release';
+SET GLOBAL sdb_faults = 'pause_first_limited_groups:release';
 
 
 connection runner
@@ -73,6 +73,46 @@ wait
 
 
 endloop
+
+
+connection default
+query
+SELECT f.shape, count(*) AS groups, count(DISTINCT f.k) AS keys, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s OR f.m <> t.m) AS incomplete
+FROM found f JOIN complete t ON f.k = t.k GROUP BY f.shape ORDER BY f.shape;
+----
+shape	groups	keys	incomplete
+largest	10000	10000	0
+medians	10000	10000	0
+smallest	10000	10000	0
+whichever	10000	10000	0
+
+
+# A thread that can't read or tighten a busy bound at once goes on without it, and still gives no group that has lost rows
+
+connection default
+statement ok
+DELETE FROM found;
+
+
+connection default
+statement ok
+SET GLOBAL sdb_faults = 'sort_key_boundary_is_busy';
+
+
+foreach shape smallest largest whichever medians
+
+
+connection default
+statement ok
+INSERT INTO found SELECT '${shape}', * FROM ${shape};
+
+
+endloop
+
+
+connection default
+statement ok
+SET GLOBAL sdb_faults = '-sort_key_boundary_is_busy';
 
 
 connection default

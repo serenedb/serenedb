@@ -1,0 +1,276 @@
+control substitution on
+
+statement ok
+CREATE TABLE ffo_kv (kind TEXT, val TEXT, a INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ffo_kv
+SELECT CASE WHEN i % 3 = 2 THEN 'name' ELSE 'int' END, CASE WHEN i % 3 = 2 THEN 'abc' ELSE '10' END, i
+FROM generate_series(1, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ffo_kv;
+
+
+query
+SELECT count(*) FROM ffo_kv WHERE val IS NOT NULL AND upper(kind) || 'x' = 'INTx' AND a > 0 AND val::INT > 5;
+----
+count
+2000
+
+
+query
+SELECT count(*) FROM ffo_kv WHERE length(reverse(val) || 'x') < 4 AND reverse(val) <> 'cba' AND val::INT > 5;
+----
+count
+2000
+
+
+query
+SELECT count(*) FROM ffo_kv WHERE __internal_barrier(val::INT > 5) AND val IS NOT NULL AND kind = 'int';
+----
+count
+2000
+
+
+statement ok
+COPY ffo_kv TO '${__TEST_DIR__}/ffo_kv.parquet' (FORMAT parquet);
+
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/ffo_kv.parquet' WHERE lower(kind) = 'int' AND val::INT > 5;
+----
+count
+2000
+
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/ffo_kv.parquet' WHERE __internal_barrier(val::INT > 5) AND lower(kind) = 'int';
+----
+count
+2000
+
+
+statement ok
+DROP TABLE ffo_kv;
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE ffo_long (i INT, n INT, val TEXT, digits TEXT, is_number BOOL) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ffo_long
+SELECT i, i % 1000, CASE WHEN i >= 120000 AND i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, i::TEXT, i < 120000 OR i % 100 <> 99
+FROM generate_series(0, 199999) t(i);
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number;
+----
+count	total
+3980	494507020
+
+
+query
+SELECT min(val) AS lowest, max(val) AS highest, sum(n) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number;
+----
+lowest	highest	total
+49000	49999	1987020
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE digits::INT >= 199000 AND n < 990;
+----
+count	total
+990	197499555
+
+
+query
+SELECT min(digits) AS lowest, max(digits) AS highest FROM ffo_long WHERE digits::INT >= 199000 AND n < 990;
+----
+lowest	highest
+199000	199989
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND n < 990 AND is_number;
+----
+count	total
+3942	489857238
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE digits::INT >= 50000 AND n < 500;
+----
+count	total
+75000	9356212500
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 25000 AND n < 500 AND is_number;
+----
+count	total
+49750	5571900250
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number AND __internal_barrier(digits::INT < 150000);
+----
+count	total
+2990	297003010
+
+
+statement error
+SELECT count(*) FROM ffo_long WHERE val::INT >= 49000 AND n < 995;
+----
+<REGEX>:.*abc.*
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ffo_long;
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number;
+----
+count	total
+3980	494507020
+
+
+query
+SELECT min(val) AS lowest, max(val) AS highest, sum(n) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number;
+----
+lowest	highest	total
+49000	49999	1987020
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE digits::INT >= 199000 AND n < 990;
+----
+count	total
+990	197499555
+
+
+query
+SELECT min(digits) AS lowest, max(digits) AS highest FROM ffo_long WHERE digits::INT >= 199000 AND n < 990;
+----
+lowest	highest
+199000	199989
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND n < 990 AND is_number;
+----
+count	total
+3942	489857238
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE digits::INT >= 50000 AND n < 500;
+----
+count	total
+75000	9356212500
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 25000 AND n < 500 AND is_number;
+----
+count	total
+49750	5571900250
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number AND __internal_barrier(digits::INT < 150000);
+----
+count	total
+2990	297003010
+
+
+statement error
+SELECT count(*) FROM ffo_long WHERE val::INT >= 49000 AND n < 995;
+----
+<REGEX>:.*abc.*
+
+
+statement ok
+UPDATE ffo_long SET val = 'abc', is_number = false WHERE n = 500;
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number;
+----
+count	total
+3976	494009020
+
+
+query
+SELECT min(val) AS lowest, max(val) AS highest, sum(n) AS total FROM ffo_long WHERE val::INT >= 49000 AND is_number;
+----
+lowest	highest	total
+49000	49999	1985020
+
+
+statement ok
+DROP TABLE ffo_long;
+
+
+# conditions on parts of nested values fail and wait like the others
+statement ok
+CREATE TABLE ffo_nested AS
+SELECT i, i % 1000 AS n, i % 100 <> 99 AS is_number,
+       [CASE WHEN i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, 'x'] AS l,
+       {'v': CASE WHEN i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, 'w': i} AS s,
+       {'v': CASE WHEN i % 100 = 99 THEN 'abc' ELSE (i % 50000)::TEXT END, 'w': i}::VARIANT AS d
+FROM generate_series(0, 299999) t(i);
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE l[1]::INT >= 49000 AND is_number;
+----
+count	total
+5940	1036524060
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE (s).v::INT >= 49000 AND is_number;
+----
+count	total
+5940	1036524060
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE d.v::INT >= 49000 AND is_number;
+----
+count	total
+5940	1036524060
+
+
+query
+SELECT min(l[1]) AS lowest, max(l[1]) AS highest, count(l) AS lists FROM ffo_nested WHERE l[1]::INT >= 49000 AND l[2] = 'x' AND is_number;
+----
+lowest	highest	lists
+49000	49998	5940
+
+
+query
+SELECT count(*), sum(i) AS total FROM ffo_nested WHERE l[1]::INT >= 49000 AND d.v::INT < 49500 AND n < 990 AND is_number;
+----
+count	total
+2970	517519530
+
+
+statement error
+SELECT count(*) FROM ffo_nested WHERE l[1]::INT >= 49000 AND n < 995;
+----
+<REGEX>:.*abc.*
+
+
+statement ok
+DROP TABLE ffo_nested;

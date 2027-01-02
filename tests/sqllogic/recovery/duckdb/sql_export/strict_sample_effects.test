@@ -1,0 +1,112 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET max_streaming_buffer_size = '1b';
+
+foreach sample 31(reservoir,42) 50%(bernoulli,42) 50%(system,42)
+
+foreach mode '' 'verify_statement_explain_sql_strict'
+
+statement ok
+CREATE OR REPLACE SEQUENCE sample_seq;
+
+statement ok
+SET GLOBAL sdb_faults = ${mode};
+
+query nosort sampled
+SELECT * FROM (SELECT i, nextval('sample_seq') AS v, i AS e FROM range(10000) t(i))
+USING SAMPLE ${sample} ORDER BY v;
+----
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT currval('sample_seq') AS calls;
+----
+calls
+10000
+
+statement ok
+CREATE OR REPLACE SEQUENCE sample_seq;
+
+statement ok
+SET GLOBAL sdb_faults = ${mode};
+
+query nosort first_row
+SELECT * FROM (SELECT i, nextval('sample_seq') AS v, i AS e FROM range(10000) t(i))
+USING SAMPLE ${sample} LIMIT 1;
+----
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query nosort first_calls
+SELECT currval('sample_seq') AS calls;
+----
+
+statement ok
+CREATE OR REPLACE SEQUENCE sample_seq;
+
+statement ok
+SET GLOBAL sdb_faults = ${mode};
+
+statement error
+SELECT * FROM (SELECT i, nextval('sample_seq') AS v,
+                   CASE WHEN i < 8192 THEN i ELSE error('sample input reached') END AS e
+               FROM range(10000) t(i))
+USING SAMPLE ${sample};
+----
+db error: ERROR: sample input reached
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query nosort failed_calls
+SELECT currval('sample_seq') AS calls;
+----
+
+statement ok
+CREATE OR REPLACE SEQUENCE sample_seq;
+
+statement ok
+SET GLOBAL sdb_faults = ${mode};
+
+onlyif sample=31(reservoir,42)
+statement error
+SELECT * FROM (SELECT i, nextval('sample_seq') AS v,
+                   CASE WHEN i < 8192 THEN i ELSE error('sample input reached') END AS e
+               FROM range(10000) t(i))
+USING SAMPLE ${sample} LIMIT 1;
+----
+db error: ERROR: sample input reached
+
+
+skipif sample=31(reservoir,42)
+query nosort first_row
+SELECT * FROM (SELECT i, nextval('sample_seq') AS v,
+                   CASE WHEN i < 8192 THEN i ELSE error('sample input reached') END AS e
+               FROM range(10000) t(i))
+USING SAMPLE ${sample} LIMIT 1;
+----
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query nosort limited_calls
+SELECT currval('sample_seq') AS calls;
+----
+
+endloop
+
+reset label limited_calls
+reset label sampled
+reset label first_row
+reset label first_calls
+reset label failed_calls
+
+endloop

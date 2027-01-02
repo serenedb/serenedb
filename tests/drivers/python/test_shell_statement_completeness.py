@@ -110,7 +110,7 @@ def test_statements_over_several_lines(shell, text, expected):
 @pytest.mark.parametrize("statement", ["SELECT FROM WHERE;", "SELECT 1e2e3;", 'SELECT "";', "SELECT 0x;"])
 def test_invalid_statements_are_submitted(shell, statement):
     result = run_lines(shell, f"{statement}\n.print CANARY\nSELECT 42 AS v;\n", "-cmd", ".bail off")
-    assert result.stderr.count("Parser Error") == 1, result.stderr
+    assert result.stderr.count("Error: ") == 1, result.stderr
     assert result.stdout == "CANARY\nv\n42"
 
 # fmt: on

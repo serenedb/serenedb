@@ -86,6 +86,15 @@ def test_a_failed_job_finds_its_arm64_and_check_results():
     assert "- ❌ **tsan**: failure before any test result" in body
 
 
+def test_a_job_that_got_no_machine_makes_the_run_red_and_a_skipped_one_does_not():
+    needs = {"perf": {"result": "success"}, "macos": {"result": "abandoned"}, "release": {"result": "skipped"}}
+    body, summary = report.build_report([shard("perf")], [unit("perf", "passed")], needs, "https://example.com/runs/1")
+    assert "- ❌ **macos**: GitHub had no machine for it" in body
+    assert "release" not in body
+    assert summary["verdict"].startswith("❌")
+    assert report.statuses(needs)["tests"] == "failure"
+
+
 def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_path, monkeypatch):
     shards = [shard("perf"), shard("bench")]
     needs = {"perf": {"result": "success"}, "bench": {"result": "failure"}}
@@ -171,6 +180,32 @@ def test_the_size_of_the_change_is_a_table():
     size = {"code": {"files": 2, "added": 1201, "removed": 2}, "tests": {"files": 0, "added": 0, "removed": 0}}
     body, data = size_report({"size": json.dumps(size)})
     assert "| code | 2 | 1,201 | 2 |\n| tests | 0 | 0 | 0 |\n" in body and data["size"] == size
+
+
+def test_the_lists_of_precompiled_headers_are_in_the_report_only_when_they_should_change():
+    def body(outputs):
+        needs = {"dev": {"result": "success", "outputs": outputs}}
+        return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")[0]
+
+    line = "⚠ server/CMakeLists.txt: remove server/a.hpp: only 3% of its files include it"
+    assert f"\n\n**Precompiled headers**\n\n- {line}\n\n" in body({"precompiled_headers": f"{line}\n"})
+    for outputs in ({}, {"precompiled_headers": ""}):
+        assert "Precompiled headers" not in body(outputs)
+
+
+def test_what_clang_tidy_finds_is_in_the_report_and_fails_the_run():
+    def build(findings, result):
+        needs = {"dev": {"result": result, "outputs": {"clang_tidy": "".join(f"{f}\n" for f in findings)}}}
+        return report.build_report([shard("dev")], [unit("dev", "passed")], needs, "https://example.com/runs/1")
+
+    body, data = build(["server/a.hpp:9:5: std::vector<int> could be moved [performance-use-std-move]"], "failure")
+    assert ("\n\n**clang-tidy on the changed lines**\n\n"
+            "- `server/a.hpp:9:5: std::vector<int> could be moved [performance-use-std-move]`\n\n") in body
+    assert "- ❌ **dev**: failure outside the tests\n" in body and data["verdict"].startswith("❌")
+    body, data = build([f"server/a.cpp:{i}:1: slow" for i in range(50)], "failure")
+    assert body.count("- `server/a.cpp:") == 40 and "... and more in the log of `build dev (linux-amd64)`" in body
+    assert len(data["clang_tidy"]) == 50
+    assert "clang-tidy" not in build([], "success")[0]
 
 
 def test_a_run_of_main_has_no_size():

@@ -25,8 +25,8 @@
 #include <algorithm>
 
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -75,9 +75,8 @@ uintptr_t StackDepth::Limit() {
 }
 
 void StackDepth::Throw() {
-  throw Exception(
-    Exception::InitializeExtraInfo("STATEMENT_TOO_COMPLEX", QueryLocation()),
-    ExceptionType::OBJECT_SIZE, "stack depth limit exceeded");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+                  ERR_MSG("stack depth limit exceeded"));
 }
 
 #ifdef SDB_FAULT_INJECTION

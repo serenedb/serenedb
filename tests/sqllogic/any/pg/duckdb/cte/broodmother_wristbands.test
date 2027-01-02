@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE tickets(lane INT, hero TEXT);
+
+statement ok
+INSERT INTO tickets VALUES (1, 'Pudge'), (1, 'Pudge'), (2, 'Riki');
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'join_order,filter_pullup,filter_pushdown';
+
+query
+WITH RECURSIVE waves(lane, tick, hero) AS (
+    SELECT 1, 0, 'Broodmother'::TEXT
+    UNION ALL
+    SELECT w.lane, w.tick + 1, r.hero
+    FROM waves w JOIN (
+        (SELECT lane, hero FROM tickets UNION ALL SELECT lane, hero FROM tickets)
+        INTERSECT ALL SELECT lane, hero FROM tickets
+    ) r ON w.lane = r.lane
+    WHERE w.tick < 3
+)
+SELECT tick, count(*) AS spiderlings FROM waves GROUP BY tick ORDER BY tick;
+----
+tick	spiderlings
+0	1
+1	2
+2	4
+3	8
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

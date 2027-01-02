@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE draft (hero text, mmr int);
+
+statement count 2
+INSERT INTO draft VALUES ('Pudge', 42), ('Rubick', 9001);
+
+statement error (Could not ORDER BY column "d.mmr"|column "mmr" does not exist)
+SELECT hero FROM draft AS d WHERE mmr > 5000
+UNION ALL SELECT hero FROM draft AS d WHERE mmr <= 5000 ORDER BY mmr;
+
+statement error (Could not ORDER BY column "coach COLLATE|column "coach" does not exist)
+SELECT hero FROM draft UNION SELECT 'Chinchopa' AS hero ORDER BY coach COLLATE "C";
+
+statement error (Parameter not supported in GROUP BY clause|column "draft.hero" must appear in the GROUP BY clause)
+PREPARE stack AS SELECT hero FROM draft GROUP BY $1;
+
+query
+SELECT hero, mmr FROM draft WHERE mmr > 5000
+UNION ALL SELECT hero, mmr FROM draft WHERE mmr <= 5000 ORDER BY mmr DESC;
+----
+hero	mmr
+Rubick	9001
+Pudge	42
+
+statement ok
+DROP TABLE draft;

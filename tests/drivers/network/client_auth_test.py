@@ -547,10 +547,7 @@ def run(binary):
                 else result.stderr.strip().splitlines()[-1])
 
     try:
-        try:
-            os_user = pwd.getpwuid(os.getuid()).pw_name
-        except KeyError:
-            os_user = f"uid{os.getuid()}"
+        os_user = pwd.getpwuid(os.getuid()).pw_name
         su("CREATE ROLE alice LOGIN PASSWORD 'alice_db_pw'")
         su("CREATE ROLE carol LOGIN")
         maps = (f"local {os_user} alice\n"
@@ -886,7 +883,7 @@ def run(binary):
         check("jwt, a withdrawn key while the key set lasts",
               login(f"{local} user=alice", es256), "jwt:alice@example.com")
         if faults:
-            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            su("SET GLOBAL sdb_faults = 'key_set_lifetime_ends'")
             try:
                 refused = 'JWT authentication failed for user "alice"'
                 deadline = time.monotonic() + 10
@@ -937,7 +934,7 @@ def run(binary):
             finally:
                 issuer.resume()
                 issuer.key_status = 200
-                su("SET sdb_faults = '-key_set_lifetime_ends'")
+                su("SET GLOBAL sdb_faults = '-key_set_lifetime_ends'")
         issuer.jwks["keys"].append(withdrawn)
         check("http jwt, the token as the password",
               http_login(srv.http_port, "alice", jwt),
@@ -1049,6 +1046,24 @@ def run(binary):
         check("jwt, a key file named relative to the rules file",
               login(f"{local} user=alice",
                     hs256_token(jwt_claims, rotated, "hs")),
+              "jwt:alice@example.com")
+        latin = os.path.join(os.fsencode(srv.datadir), "clés".encode("latin-1"))
+        os.makedirs(latin)
+        accented = os.urandom(32)
+        with open(os.path.join(latin, "clé.json".encode("latin-1")),
+                  "w") as out:
+            json.dump({"keys": [{"kty": "oct", "kid": "hs",
+                                 "k": b64url(accented)}]}, out)
+        with open(os.path.join(latin, b"rules.conf"), "wb") as out:
+            out.write(("local all all jwt map=mail jwt_jwks_path=clé.json "
+                       f"jwt_issuers={issuer.url} jwt_audiences=db-api\n")
+                      .encode("latin-1"))
+        with open(os.path.join(srv.datadir, "pg_hba.conf"), "wb") as out:
+            out.write("include clés/rules.conf\n".encode("latin-1"))
+        su("SELECT pg_reload_conf()")
+        check("jwt, a key file with a latin-1 name and directory",
+              login(f"{local} user=alice",
+                    hs256_token(jwt_claims, accented, "hs")),
               "jwt:alice@example.com")
         issuer.jwks["keys"].append({"kty": "oct", "kid": "hs",
                                     "k": b64url(secret)})
@@ -1166,7 +1181,7 @@ def run(binary):
             "WHERE pid = pg_backend_pid()"), "t|t|-1")
         if faults:
             su(f"SET hba = 'local all all {jwt_rule}'")
-            su("SET sdb_faults = 'key_set_lifetime_ends'")
+            su("SET GLOBAL sdb_faults = 'key_set_lifetime_ends'")
             issuer.stall()
             check("jwt, a login while the key set refresh stalls",
                   login(f"{local} user=alice", jwt), "jwt:alice@example.com")

@@ -64,6 +64,20 @@ Create a temporary table from a CSV file (automatically detecting column names a
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_009" />
 
+`ON COMMIT` says what the end of a transaction does to the table:
+
+| Clause | At the end of each transaction |
+| :--- | :--- |
+| `ON COMMIT PRESERVE ROWS` | Nothing. This is the default |
+| `ON COMMIT DELETE ROWS` | The table loses its rows |
+| `ON COMMIT DROP` | The table is dropped, with the views and other objects that depend on it |
+
+A statement outside a transaction block is a transaction of its own, so there `ON COMMIT DROP` leaves no table behind. Load rows into a table that lives as long as the transaction, then merge them:
+
+<SqlLogicTest id="reference/sql/statements/create-table/temporary_on_commit" />
+
+In `CREATE TEMP TABLE ... AS`, the clause stands before `AS`. A table that keeps its rows can't have a foreign key to one with `ON COMMIT DELETE ROWS`: the transaction that writes to the referenced table fails when it commits.
+
 The `temp_directory` [setting](../../settings.md) names the directory for rows of temporary tables and intermediate results of queries that do not fit in memory. By default it is `temp` in the server directory. To use another directory, set it:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_010" />
@@ -98,6 +112,10 @@ The CTAS construct also works with the `OR REPLACE` modifier, yielding `CREATE O
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_015" />
 
+`SELECT ... INTO` is another spelling of the same: the name of the new table comes after the select list of the query, or of its first `SELECT` when there are several. `TEMP` or `TEMPORARY` before the name makes the table temporary, and `TABLE` can be left out:
+
+<SqlLogicTest id="reference/sql/statements/create-table/select_into_001" />
+
 When the query gives several columns the same name, the first keeps it and the others get the lowest number that no other column has: the second `id` of `CREATE TABLE t AS SELECT * FROM a JOIN b ON a.id = b.id` becomes `id_1`. A name that stands twice in a list of columns, as in `CREATE TABLE t (a, a) AS ...`, is an error.
 
 ### Copying the Schema
@@ -111,6 +129,26 @@ Or:
 <SqlLogicTest id="reference/sql/statements/create-table/example_017" />
 
 It is not possible to create tables using CTAS statements with constraints (primary keys, check constraints, etc.).
+
+`LIKE` takes over the columns of another table or of a view, with their types and `NOT NULL` constraints. It stands among the columns and constraints of the new table, also several times:
+
+<SqlLogicTest id="reference/sql/statements/create-table/like_001" />
+
+`INCLUDING` copies more of the source. After `INCLUDING ALL`, `EXCLUDING` leaves something out:
+
+| Option                              | What is copied                                                                                                  |
+|-------------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| `DEFAULTS`                          | Default values. A default that takes numbers from a sequence takes them from the same sequence as the source's. |
+| `GENERATED`                         | The expressions of generated columns. Without it they are ordinary columns.                                     |
+| `CONSTRAINTS`                       | `CHECK` constraints.                                                                                            |
+| `INDEXES`                           | The primary key, unique constraints and indexes, with names that follow the new table's name.                   |
+| `COMMENTS`                          | The comments on what is copied.                                                                                 |
+| `COMPRESSION`                       | The compression method of the columns.                                                                          |
+| `IDENTITY`                          | Identity columns, each with a sequence of its own and the options of the original one.                          |
+| `STATISTICS`, `STORAGE`             | Nothing: they are accepted for PostgreSQL's statements.                                                         |
+| `ALL`                               | All of these.                                                                                                   |
+
+Rows, foreign keys, privileges, `SORTED BY` and the comment on the table itself are never copied. You need the `SELECT` privilege on the source.
 
 ## Tablespace
 
@@ -135,7 +173,7 @@ The settings of the same names give the defaults of a new table, and the `defaul
 
 ## Key Lookups
 
-A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column.
+A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column. The table is scanned if the column, or the key that a foreign key references, has a collation, and if neither type of a foreign key holds all values of the other, as with `BIGINT` and `DOUBLE`.
 
 ## Check Constraints
 
@@ -178,6 +216,12 @@ Example:
 A foreign key may reference either a `PRIMARY KEY` or a `UNIQUE` column of the referenced table:
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_026" />
+
+The two columns can have different types. Integers reference integers of another size, `REAL` and `DOUBLE PRECISION` each other, `DATE`, `TIMESTAMP` and `TIMESTAMPTZ` each other, and a `NUMERIC` one with other digits. Any other type must convert implicitly to the type of the key, as `INTEGER` does to `NUMERIC`. A value references the key that equals it, and a value that equals no key is refused, also when it's out of the range of the key's type:
+
+<SqlLogicTest id="reference/sql/statements/create-table/foreign_key_types" />
+
+Each statement checks the foreign keys of the rows it changes. With `DEFERRABLE INITIALLY DEFERRED` after it, a foreign key is checked when the transaction commits: see [Deferred Checking](../constraints.md#deferred-checking).
 
 The referenced table can be the table itself or a table in another schema of the same database. A temporary table references only temporary tables, and any other table only tables that aren't temporary.
 
@@ -226,6 +270,18 @@ Two expressions that PostgreSQL rejects are accepted by SereneDB:
 
 -   the expression may **reference other generated columns**, not just regular columns of the same row;
 -   the expression of a `STORED` column is **not required to be immutable** — volatile functions such as `random()` are accepted.
+
+## Identity Columns
+
+A column declared as `GENERATED BY DEFAULT AS IDENTITY` gets a number from a sequence of its own when an `INSERT` gives it none. The column is of type `SMALLINT`, `INTEGER` or `BIGINT` and is `NOT NULL`:
+
+<SqlLogicTest id="reference/sql/statements/create-table/identity" />
+
+With `GENERATED ALWAYS AS IDENTITY`, an `INSERT` or `MERGE` that gives the column a value fails with `cannot insert a non-DEFAULT value into column "⟨name⟩"`, and an `UPDATE` can only set it to `DEFAULT`. `OVERRIDING SYSTEM VALUE`, before `VALUES` or `SELECT`, writes the given value nevertheless. `OVERRIDING USER VALUE` ignores the values given for identity columns and takes numbers from the sequence, for both kinds. `COPY FROM` writes the values of the file.
+
+<SqlLogicTest id="reference/sql/statements/create-table/identity_always" />
+
+The options of [`CREATE SEQUENCE`](./create-sequence.md) can follow in parentheses, except `AS` and `OWNED BY`. The sequence belongs to the column: it is dropped with it, and `DROP SEQUENCE` refuses it. [`ALTER TABLE`](./alter-table.md#identity-columns) adds, changes and removes an identity. A `SERIAL` column is similar, but its sequence is an ordinary default of the column.
 
 ## Functions in Column Expressions
 

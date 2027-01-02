@@ -1,0 +1,64 @@
+# In BYTEA, a byte that is not part of valid UTF-8 separates words, and doesn't take the bytes after it along.
+
+query
+SELECT list_transform(split_by_non_alpha('\x61c32062'::BYTEA, break := 'alnum'), lambda x: hex(x)) AS alnum,
+  list_transform(split_by_non_alpha('\x61c32062'::BYTEA, break := 'letters'), lambda x: hex(x)) AS letters,
+  list_transform(split_by_non_alpha('\x6162e43132'::BYTEA, break := 'letters'), lambda x: hex(x)) AS letters_digits,
+  list_transform(split_by_non_alpha('\x61c3a962e4b8ad63'::BYTEA, break := 'alnum'), lambda x: hex(x)) AS valid,
+  list_transform(split_by_non_alpha('\x61e4b862f09f9863'::BYTEA, break := 'alnum', "case" := 'upper'), lambda x: hex(x)) AS cut_short;
+----
+alnum	letters	letters_digits	valid	cut_short
+{61,62}	{61,62}	{6162}	{61C3A962E4B8AD63}	{41,42,43}
+
+
+query
+SELECT count(*) AS bytes, count(*) FILTER (WHERE split_by_non_alpha(b, break := 'alnum') = ARRAY['\x61'::BYTEA, '\x62'::BYTEA]) AS alnum,
+  count(*) FILTER (WHERE split_by_non_alpha(b, break := 'letters', "case" := 'lower') = ARRAY['\x61'::BYTEA, '\x62'::BYTEA]) AS letters
+FROM (SELECT '\x61'::BYTEA || set_byte('\x00'::BYTEA, 0, i::INT) || '\x2062'::BYTEA AS b FROM range(128, 256) r(i));
+----
+bytes	alnum	letters
+128	128	128
+
+
+# At every place of a text that is longer than the blocks it is read in.
+query
+SELECT count(*) AS texts, count(*) FILTER (WHERE len(split_by_non_alpha(b, break := 'alnum')) = n + 2) AS alnum,
+  count(*) FILTER (WHERE split_by_non_alpha(b, break := 'alnum')[n + 1:] = ARRAY['\x61'::BYTEA, '\x62'::BYTEA]) AS around_the_byte
+FROM (SELECT n::INT AS n, repeat('é', n::INT % 3)::BYTEA || repeat(' é', n::INT)::BYTEA || ' a'::BYTEA || set_byte('\x00'::BYTEA, 0, 195 + (n % 45)::INT) || ' b'::BYTEA AS b
+      FROM range(3, 153, 3) r(n));
+----
+texts	alnum	around_the_byte
+50	50	50
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY split_invalid_utf8 AS split_by_non_alpha(break := 'alnum');
+
+
+statement ok
+CREATE TABLE split_invalid (id INT, b BYTEA);
+
+
+statement ok
+CREATE INDEX split_invalid_idx ON split_invalid USING inverted (id, b split_invalid_utf8);
+
+
+statement ok
+INSERT INTO split_invalid VALUES (1, '\x61c32062'), (2, '\x617e2062'), (3, '\x61c3a92062');
+
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM split_invalid WHERE b @@ '\x62'::BYTEA) AS b,
+  (SELECT array_agg(id ORDER BY id) FROM split_invalid WHERE b @@ '\x61'::BYTEA) AS a,
+  (SELECT array_agg(id ORDER BY id) FROM split_invalid WHERE b @@ '\x61c3a9'::BYTEA) AS accented;
+----
+b	a	accented
+{1,2,3}	{1,2}	{3}
+
+
+statement ok
+DROP TABLE split_invalid;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY split_invalid_utf8;

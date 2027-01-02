@@ -31,8 +31,10 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/search/filters/geo.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
+#include "iresearch/utils/geo/lat_lng.hpp"
 #include "iresearch/utils/geo/params.hpp"
 #include "iresearch/utils/geo/wkb.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -41,16 +43,6 @@ namespace irs::analysis {
 namespace {
 
 using namespace irs::geo;
-
-IRS_FORCE_INLINE S2LatLng NormalizedLatLng(double lat_deg,
-                                           double lng_deg) noexcept {
-  const auto lat_lng = S2LatLng::FromDegrees(lat_deg, lng_deg);
-  if (std::fabs(lat_lng.lat().radians()) <= M_PI_2 &&
-      std::fabs(lat_lng.lng().radians()) <= M_PI) [[likely]] {
-    return lat_lng;
-  }
-  return lat_lng.Normalized();
-}
 
 bool ParseWkbPoint(duckdb::string_t wkb, S2LatLng& out) noexcept {
   constexpr size_t kWkbPointSize = 1 + 4 + 8 + 8;
@@ -140,21 +132,8 @@ bool GeoTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
       return false;
     }
   } else {
-    const size_t size = raw.GetSize();
-    const size_t needed = size + simdjson::SIMDJSON_PADDING;
-    if (needed > _json_cap) {
-      _json_buf = std::make_unique_for_overwrite<char[]>(needed);
-      _json_cap = needed;
-    }
-    std::memcpy(_json_buf.get(), raw.GetData(), size);
-    std::memset(_json_buf.get() + size, 0, simdjson::SIMDJSON_PADDING);
-    simdjson::padded_string_view padded_view{_json_buf.get(), size, _json_cap};
-    simdjson::ondemand::document doc;
-    if (_json_parser.iterate(padded_view).get(doc) != simdjson::SUCCESS) {
-      return false;
-    }
     simdjson::ondemand::value json;
-    if (doc.get_value().get(json) != simdjson::SUCCESS) {
+    if (_json.ParseValue(raw.AsView(), json) != simdjson::SUCCESS) {
       return false;
     }
     if (!reset(json)) {
@@ -198,7 +177,6 @@ duckdb::LogicalTypeId GeoPointTokenizer::ResolveTermType(
 GeoPointTokenizer::GeoPointTokenizer(const Options& options, bool wkb)
   : TypedTokenizer{kTraits},
     GeoTokenizer{S2Options(options.options, true), wkb},
-    _from_array{options.latitude.empty()},
     _latitude{options.latitude},
     _longitude{options.longitude} {
   SDB_ASSERT(_latitude.empty() == _longitude.empty());
@@ -206,7 +184,7 @@ GeoPointTokenizer::GeoPointTokenizer(const Options& options, bool wkb)
 
 bool GeoPointTokenizer::reset(simdjson::ondemand::value json) {
   S2LatLng point;
-  if (!ParsePoint(json, point)) {
+  if (!irs::geo::json::ParseLatLng(json, _latitude, _longitude, point)) {
     return false;
   }
   RestagePoint(point.ToPoint());
@@ -235,76 +213,6 @@ void GeoPointTokenizer::prepare(GeoFilterOptionsBase& options) const {
   options.source_is_point = true;
   options.point_latitude = _latitude;
   options.point_longitude = _longitude;
-}
-
-bool GeoPointTokenizer::FindDouble(simdjson::ondemand::object& object,
-                                   std::span<const std::string> path,
-                                   double& out) {
-  if (path.size() == 1) {
-    return object.find_field_unordered(path.front()).get_double().get(out) ==
-           simdjson::SUCCESS;
-  }
-  simdjson::ondemand::value current;
-  if (object.find_field_unordered(path.front()).get(current) !=
-      simdjson::SUCCESS) {
-    return false;
-  }
-  for (size_t i = 1; i + 1 < path.size(); ++i) {
-    simdjson::ondemand::object inner;
-    if (current.get_object().get(inner) != simdjson::SUCCESS) {
-      return false;
-    }
-    if (inner.find_field_unordered(path[i]).get(current) != simdjson::SUCCESS) {
-      return false;
-    }
-  }
-  simdjson::ondemand::object inner;
-  if (current.get_object().get(inner) != simdjson::SUCCESS) {
-    return false;
-  }
-  return inner.find_field_unordered(path.back()).get_double().get(out) ==
-         simdjson::SUCCESS;
-}
-
-bool GeoPointTokenizer::ParsePoint(simdjson::ondemand::value json,
-                                   S2LatLng& point) const {
-  double lat, lng;
-  if (_from_array) {
-    simdjson::ondemand::array array;
-    if (json.get_array().get(array) != simdjson::SUCCESS) {
-      return false;
-    }
-    double values[2];
-    size_t i = 0;
-    for (auto element : array) {
-      if (i == 2) [[unlikely]] {
-        return false;
-      }
-      if (element.get_double().get(values[i]) != simdjson::SUCCESS)
-        [[unlikely]] {
-        return false;
-      }
-      ++i;
-    }
-    if (i != 2) [[unlikely]] {
-      return false;
-    }
-    lat = values[0];
-    lng = values[1];
-  } else {
-    simdjson::ondemand::object object;
-    if (json.get_object().get(object) != simdjson::SUCCESS) {
-      return false;
-    }
-    if (!FindDouble(object, _latitude, lat)) [[unlikely]] {
-      return false;
-    }
-    if (!FindDouble(object, _longitude, lng)) [[unlikely]] {
-      return false;
-    }
-  }
-  point = NormalizedLatLng(lat, lng);
-  return true;
 }
 
 irs::analysis::Tokenizer::ptr GeoJsonTokenizer::Make(const Options& opts,

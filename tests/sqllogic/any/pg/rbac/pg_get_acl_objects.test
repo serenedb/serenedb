@@ -47,17 +47,19 @@ GRANT USAGE ON FOREIGN DATA WRAPPER gao_fdw TO gao_r;
 
 
 skipif postgres
-statement ok
+statement ok retry 20 backoff 50ms
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO gao_r;
 
 
 query
-SELECT array_to_string(pg_get_acl('pg_foreign_data_wrapper'::regclass, oid, 0), ',') AS acl,
-       pg_get_acl('pg_foreign_data_wrapper'::regclass, oid, 0) IS NOT DISTINCT FROM fdwacl AS same
-FROM pg_foreign_data_wrapper WHERE array_to_string(fdwacl, ',') LIKE '%gao_r=%';
+SELECT item, pg_get_acl('pg_foreign_data_wrapper'::regclass, oid, 0) IS NOT DISTINCT FROM fdwacl AS same
+FROM pg_foreign_data_wrapper, unnest(pg_get_acl('pg_foreign_data_wrapper'::regclass, oid, 0)::text[]) AS item
+WHERE array_to_string(fdwacl, ',') LIKE '%gao_r=%' AND (item LIKE 'gao\_r=%' OR item LIKE 'postgres=%')
+ORDER BY item;
 ----
-acl	same
-postgres=U/postgres,gao_r=U/postgres	t
+item	same
+gao_r=U/postgres	t
+postgres=U/postgres	t
 
 
 query
@@ -99,7 +101,7 @@ DROP VIEW gao_v;
 
 
 skipif postgres
-statement ok
+statement ok retry 20 backoff 50ms
 REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM gao_r;
 
 

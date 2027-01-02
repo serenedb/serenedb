@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE samples (id INTEGER PRIMARY KEY, readings DECIMAL(9,2)[]);
+
+statement ok
+INSERT INTO samples VALUES (1, [NULL, 4, 1, 3, 2]), (2, [9, 5]), (3, []);
+
+statement ok
+CREATE INDEX sample_stats ON samples USING inverted (
+    id,
+    (list_aggregate(readings, 'median')) included(),
+    (list_aggregate(readings, 'quantile_disc', -0.5)) included(),
+    (list_aggregate(readings, 'quantile_disc', [0.75, 0.25, 0.75])) included(),
+    (list_aggregate(readings, 'quantile_cont', 0.25)) included(),
+    (list_aggregate(readings, 'quantile_cont', [-0.75, -0.25])) included(),
+    (list_aggregate(readings, 'approx_quantile', 1.0)) included(),
+    (list_aggregate(readings, 'approx_quantile', [1.0, 0.0])) included(),
+    (list_aggregate(readings, 'reservoir_quantile', 0.5, 4)) included(),
+    (list_aggregate(readings, 'reservoir_quantile', [0.0, 0.5, 1.0], 4)) included()
+);
+
+statement ok
+INSERT INTO samples VALUES (4, [NULL]), (5, NULL), (6, [-7, NULL, 1]);
+
+statement ok
+UPDATE samples SET readings = [-8, -4, 4] WHERE id = 2;
+
+query
+SELECT id,
+       list_aggregate(readings, 'median') AS middle,
+       list_aggregate(readings, 'quantile_disc', -0.5) AS upper_middle,
+       list_aggregate(readings, 'quantile_disc', [0.75, 0.25, 0.75]) AS discrete,
+       list_aggregate(readings, 'quantile_cont', 0.25) AS first_quartile,
+       list_aggregate(readings, 'quantile_cont', [-0.75, -0.25]) AS quartiles
+FROM sample_stats ORDER BY id;
+----
+id	middle	upper_middle	discrete	first_quartile	quartiles
+1	2.50	3.00	{3.00,1.00,3.00}	1.75	{1.75,3.25}
+2	-4.00	-4.00	{4.00,-8.00,4.00}	-6.00	{-6.00,0.00}
+3	NULL	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL
+6	-3.00	1.00	{1.00,-7.00,1.00}	-5.00	{-5.00,-1.00}
+
+query
+SELECT id,
+       list_aggregate(readings, 'approx_quantile', 1.0) AS highest,
+       list_aggregate(readings, 'approx_quantile', [1.0, 0.0]) AS extremes,
+       list_aggregate(readings, 'reservoir_quantile', 0.5, 4) AS lower_middle,
+       list_aggregate(readings, 'reservoir_quantile', [0.0, 0.5, 1.0], 4) AS sampled
+FROM sample_stats ORDER BY id;
+----
+id	highest	extremes	lower_middle	sampled
+1	4.00	{4.00,1.00}	2.00	{1.00,2.00,4.00}
+2	4.00	{4.00,-8.00}	-4.00	{-8.00,-4.00,4.00}
+3	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL
+6	1.00	{1.00,-7.00}	-7.00	{-7.00,-7.00,1.00}

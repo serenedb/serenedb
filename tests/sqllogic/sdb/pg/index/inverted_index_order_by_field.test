@@ -1,0 +1,185 @@
+statement ok
+CREATE TABLE fields_t AS
+SELECT i AS id, 'w' AS word,
+       CASE WHEN i % 7 <> 0 THEN {'a': 'a' || i % 1000, 'n': CASE WHEN i % 5 <> 0 THEN {'x': i, 'y': DATE '2020-01-01' + (i % 300)::INT} END} END AS s
+FROM range(130000) r(i)
+
+
+statement ok
+CREATE INDEX fields_t_idx ON fields_t USING inverted (word) INCLUDE (id, s)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fields_t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s.a, s.n.x FROM fields_t_idx;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=130000) Index: fields_t_idx; Lookup: search; Projections: s.a, s.n.x
+
+
+query
+SELECT s.a, id FROM fields_t_idx ORDER BY s.a, id LIMIT 3;
+----
+a	id
+a0	1000
+a0	2000
+a0	3000
+
+
+query
+SELECT s.a FROM fields_t_idx ORDER BY s.a DESC NULLS LAST LIMIT 2;
+----
+a
+a999
+a999
+
+
+query
+SELECT s.a, id FROM fields_t_idx ORDER BY s.a NULLS FIRST, id LIMIT 3;
+----
+a	id
+NULL	0
+NULL	7
+NULL	14
+
+
+query
+SELECT s.n.x FROM fields_t_idx ORDER BY s.n.x LIMIT 3;
+----
+x
+1
+2
+3
+
+
+query
+SELECT s.n.x FROM fields_t_idx ORDER BY s.n.x DESC NULLS LAST LIMIT 3 OFFSET 100000;
+----
+x
+NULL
+NULL
+NULL
+
+
+query
+SELECT s.n.y, id FROM fields_t_idx WHERE s.n.x > 129000 ORDER BY s.n.y, id LIMIT 2;
+----
+y	id
+2020-01-02	129001
+2020-01-02	129301
+
+
+query
+SELECT count(*) AS rows, count(x) AS filled, max(x) AS last FROM (SELECT s.n.x AS x FROM fields_t_idx ORDER BY s.n.x OFFSET 1) q;
+----
+rows	filled	last
+129999	89142	129999
+
+
+query
+SELECT count(*) AS groups FROM (SELECT s.n.x, count(*) FROM fields_t_idx GROUP BY 1 LIMIT 5) q;
+----
+groups
+5
+
+
+query
+SELECT s.a, count(*) AS rows FROM fields_t_idx GROUP BY s.a ORDER BY s.a LIMIT 2;
+----
+a	rows
+a0	111
+a1	111
+
+
+query
+SELECT s.n.y, count(*) AS rows FROM fields_t_idx GROUP BY s.n.y ORDER BY s.n.y DESC NULLS LAST LIMIT 2;
+----
+y	rows
+2020-10-26	371
+2020-10-25	371
+
+
+query
+SELECT count(*) AS different FROM (SELECT DISTINCT s.a FROM fields_t_idx) q;
+----
+different
+1001
+
+
+query
+SELECT DISTINCT s.n.y FROM fields_t_idx ORDER BY s.n.y LIMIT 2;
+----
+y
+2020-01-02
+2020-01-03
+
+
+query
+SELECT f.s.a, f.id FROM fields_t_idx f JOIN (VALUES ('a1'), ('a2')) k(a) ON f.s.a = k.a ORDER BY f.s.a DESC, f.id LIMIT 2;
+----
+a	id
+a2	2
+a2	1002
+
+
+query
+SELECT a, id, place FROM (SELECT s.a, id, row_number() OVER (PARTITION BY s.a ORDER BY s.n.x DESC NULLS LAST, id) AS place FROM fields_t_idx) q WHERE place = 1 ORDER BY a LIMIT 2;
+----
+a	id	place
+a0	1000	1
+a1	129001	1
+
+
+statement ok
+CREATE TABLE documents_t AS
+SELECT i AS id, 'w' AS word, CASE WHEN i % 7 <> 0 THEN {'a': i % 1000, 'n': {'x': 'x' || i}}::VARIANT END AS v
+FROM range(5000) r(i)
+
+
+statement ok
+CREATE INDEX documents_t_idx ON documents_t USING inverted (word) INCLUDE (id, v)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) documents_t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT v.a::BIGINT AS a, v.n.x::TEXT AS x FROM documents_t_idx;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=5000) Index: documents_t_idx; Lookup: search; Projections: v.a, v.n.x
+
+
+query
+SELECT v.a::BIGINT AS a, id FROM documents_t_idx ORDER BY v.a::BIGINT, id LIMIT 2;
+----
+a	id
+0	1000
+0	2000
+
+
+query
+SELECT v.n.x::TEXT AS x FROM documents_t_idx ORDER BY v.n.x::TEXT DESC NULLS LAST LIMIT 2;
+----
+x
+x999
+x998
+
+
+query
+SELECT count(*) AS groups FROM (SELECT v.n.x::TEXT, count(*) FROM documents_t_idx GROUP BY 1 LIMIT 5) q;
+----
+groups
+5
+
+
+query
+SELECT v.a::BIGINT AS a, count(*) AS rows FROM documents_t_idx GROUP BY v.a::BIGINT ORDER BY v.a::BIGINT LIMIT 2;
+----
+a	rows
+0	4
+1	4

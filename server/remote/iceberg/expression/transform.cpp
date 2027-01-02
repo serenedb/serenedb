@@ -15,8 +15,17 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+
+#include "iresearch/types/date.hpp"
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -30,9 +39,7 @@
 
 namespace duckdb {
 
-IcebergTransform::IcebergTransform() : raw_transform() {
-  type = IcebergTransformType::INVALID;
-}
+IcebergTransform::IcebergTransform() { type = IcebergTransformType::INVALID; }
 
 bool IcebergTransform::TransformFunctionSupported(
   const std::string& transform_name) {
@@ -48,17 +55,17 @@ static std::vector<Identifier> PathInSchema(
   const IcebergTableSchema& schema, const ColumnRefExpression& written) {
   auto path = written.ColumnNames();
   const auto* level = &schema.columns;
-  for (idx_t i = 0; i < path.size(); i++) {
+  for (auto& part : path) {
     const auto found = FindName(
-      *level, path[i],
+      *level, part,
       [](const auto& column) -> std::string_view { return column->name; });
     if (found.is_ambiguous) {
-      ThrowAmbiguousName(path[i], written.GetQueryLocation());
+      ThrowAmbiguousName(part, written.GetQueryLocation());
     }
     if (!found) {
       break;
     }
-    path[i] = Identifier(found.name);
+    part = Identifier(found.name);
     level = &(*level)[found.position]->GetChildren();
   }
   return path;
@@ -76,11 +83,12 @@ IcebergTransform IcebergTransform::FromExpression(
       auto column_lookup = schema.GetFromPath(path, nullptr);
       if (!column_lookup) {
         auto column_name = absl::StrJoin(path, ".", IdentifierNameFormatter());
-        throw InvalidInputException(
-          "No column by the name '%s' exists in the current schema (id: %d)",
-          column_name, schema.schema_id);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("No column by the name '", column_name,
+                                "' exists in the current schema (id: ",
+                                schema.schema_id, ")"));
       }
-      source_columns.push_back(*column_lookup);
+      source_columns.emplace_back(*column_lookup);
       return IcebergTransform("identity");
     }
     case ExpressionType::STRUCT_EXTRACT: {
@@ -110,11 +118,11 @@ IcebergTransform IcebergTransform::FromExpression(
       auto& funcexpr = downCast<FunctionExpression>(expr);
       auto transform = funcexpr.FunctionName().GetIdentifierName();
       if (funcexpr.GetArguments().empty()) {
-        throw NotImplementedException("Unrecognized transform ('%s')",
-                                      transform);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Unrecognized transform ('", transform, "')"));
       } else if (!IcebergTransform::TransformFunctionSupported(transform)) {
-        throw NotImplementedException("Unrecognized transform ('%s')",
-                                      transform);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Unrecognized transform ('", transform, "')"));
       }
 
       auto& arguments = funcexpr.GetArguments();
@@ -123,26 +131,29 @@ IcebergTransform IcebergTransform::FromExpression(
       if (transform == "bucket" || transform == "truncate") {
         // Spark-compatible syntax: bucket(N, col) / truncate(W, col)
         if (arguments.size() < 2) {
-          throw InvalidInputException(
-            "%s requires two arguments, e.g. %s(16, col)", transform,
-            transform);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                          ERR_MSG(transform, " requires two arguments, e.g. ",
+                                  transform, "(16, col)"));
         }
         auto& param_expr = arguments[0].GetExpression();
         if (param_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-          throw InvalidInputException(
-            "%s first argument must be a constant integer", transform);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+            ERR_MSG(transform, " first argument must be a constant integer"));
         }
         auto& const_literal =
           downCast<ConstantExpression>(param_expr).GetLiteral();
         int64_t raw_val;
         if (!const_literal.TryGetInt64(raw_val)) {
-          throw InvalidInputException(
-            "%s first argument must be a constant integer", transform);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+            ERR_MSG(transform, " first argument must be a constant integer"));
         }
         if (raw_val <= 0) {
-          throw InvalidInputException(
-            "%s requires a positive integer argument, got %d", transform,
-            raw_val);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+            ERR_MSG(transform, " requires a positive integer argument, got ",
+                    raw_val));
         }
         constant_value = NumericCast<idx_t>(raw_val);
         absl::StrAppend(&transform, "[", constant_value, "]");
@@ -155,9 +166,10 @@ IcebergTransform IcebergTransform::FromExpression(
         auto& func_expr = arguments[i].GetExpression();
         auto tmp = FromExpression(func_expr, schema, source_columns);
         if (tmp.Type() != IcebergTransformType::IDENTITY) {
-          throw InvalidInputException(
-            "Encountered a non-column source for the transform (%s)",
-            func_expr.ToString());
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+            ERR_MSG("Encountered a non-column source for the transform (",
+                    func_expr.ToString(), ")"));
         }
       }
 
@@ -171,8 +183,8 @@ IcebergTransform IcebergTransform::FromExpression(
     default:
       break;
   }
-  throw NotImplementedException("Unsupported partition key type: %s",
-                                expr.ToString());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unsupported partition key type: ", expr.ToString()));
 }
 
 static int32_t TransformParameter(const std::string& transform,
@@ -187,10 +199,9 @@ static int32_t TransformParameter(const std::string& transform,
                  UnsafeNumericCast<uint32_t>(end - start - 1)),
         value, true) ||
       value <= 0) {
-    throw InvalidInputException(
-      "Invalid partition transform '%s': its parameter must be a positive "
-      "integer",
-      transform);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG("Invalid partition transform '", transform,
+                            "': its parameter must be a positive integer"));
   }
   return value;
 }
@@ -216,32 +227,8 @@ IcebergTransform::IcebergTransform(const std::string& transform)
   } else if (transform == "void") {
     type = IcebergTransformType::VOID;
   } else {
-    throw NotImplementedException("Unrecognized transform ('%s')", transform);
-  }
-}
-
-LogicalType IcebergTransform::GetBoundsType(const LogicalType& input) const {
-  switch (type) {
-    case IcebergTransformType::IDENTITY: {
-      //! Appendix A: Avro Data Type Mappings
-      //! The avro reader return will return the correct identity types now
-      return input;
-    }
-    case IcebergTransformType::BUCKET:
-      return LogicalType::INTEGER;
-    case IcebergTransformType::TRUNCATE:
-      return input;
-    case IcebergTransformType::DAY:
-    case IcebergTransformType::YEAR:
-    case IcebergTransformType::MONTH:
-    case IcebergTransformType::HOUR:
-      return LogicalType::INTEGER;
-    case IcebergTransformType::VOID:
-      return input;
-    default:
-      throw InvalidConfigurationException(
-        "Can't produce a result type for transform %s and input type %s",
-        raw_transform, input.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unrecognized transform ('", transform, "')"));
   }
 }
 
@@ -261,9 +248,10 @@ LogicalType IcebergTransform::GetSerializedType(
     case IcebergTransformType::VOID:
       return input;
     default:
-      throw InvalidConfigurationException(
-        "Can't produce a result type for transform %s and input type %s",
-        raw_transform, input.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Can't produce a result type for transform ", raw_transform,
+                " and input type ", input.ToString()));
   }
 }
 
@@ -309,8 +297,10 @@ void IcebergTransform::SetBucketOrTruncateValue(idx_t value) {
       width = value;
       return;
     default:
-      throw InvalidInputException(
-        "Cannot set bucket or modulo value for transform '%s'", raw_transform);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Cannot set bucket or modulo value for transform '",
+                raw_transform, "'"));
   }
 }
 
@@ -327,6 +317,60 @@ Value TruncateTransform::ApplyTransform(const Value& constant,
     return Value(constant.type());
   }
   return IcebergHash::TruncateValue(constant, transform.GetTruncateWidth());
+}
+
+static int64_t EpochMicros(const Value& constant, std::string_view transform) {
+  switch (constant.type().id()) {
+    case LogicalTypeId::TIMESTAMP:
+      return constant.GetValue<timestamp_t>().value;
+    case LogicalTypeId::TIMESTAMP_TZ:
+      return constant.GetValue<timestamp_tz_t>().value;
+    case LogicalTypeId::TIMESTAMP_NS:
+      return DateTrunc::ToMicros(constant.GetValue<timestamp_ns_t>()).value;
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return DateTrunc::ToMicros(constant.GetValue<timestamp_tz_ns_t>()).value;
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("'", transform, "' transform for type ",
+                              constant.type().ToString()));
+  }
+}
+
+static date_t EpochDay(const Value& constant, std::string_view transform) {
+  if (constant.type().id() == LogicalTypeId::DATE) {
+    return constant.GetValue<date_t>();
+  }
+  return date_t(static_cast<int32_t>(DateTrunc::FloorDiv(
+    EpochMicros(constant, transform), Interval::MICROS_PER_DAY)));
+}
+
+Value YearTransform::ApplyTransform(const Value& constant,
+                                    const IcebergTransform&) {
+  return Value::INTEGER(Date::ExtractYear(EpochDay(constant, "year")) -
+                        Date::EPOCH_YEAR);
+}
+
+Value MonthTransform::ApplyTransform(const Value& constant,
+                                     const IcebergTransform&) {
+  int32_t year;
+  int32_t month;
+  int32_t day;
+  Date::Convert(EpochDay(constant, "month"), year, month, day);
+  return Value::INTEGER((year - Date::EPOCH_YEAR) * 12 + (month - 1));
+}
+
+Value DayTransform::ApplyTransform(const Value& constant,
+                                   const IcebergTransform&) {
+  return Value::INTEGER(EpochDay(constant, "day").days);
+}
+
+Value HourTransform::ApplyTransform(const Value& constant,
+                                    const IcebergTransform&) {
+  const auto hours = DateTrunc::FloorDiv(EpochMicros(constant, "hour"),
+                                         Interval::MICROS_PER_HOUR);
+  return Value::INTEGER(static_cast<int32_t>(
+    std::clamp<int64_t>(hours, std::numeric_limits<int32_t>::min(),
+                        std::numeric_limits<int32_t>::max())));
 }
 
 }  // namespace duckdb

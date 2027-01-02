@@ -11,22 +11,28 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cmath>
-#include <functional>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/numeric_union.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -48,25 +54,25 @@ class Value {
 
  public:
   //! Create an empty NULL value of the specified type
-  explicit Value(LogicalType type = LogicalType::SQLNULL);
+  explicit Value(LogicalType type = LogicalType::SQLNULL)
+    : type_(std::move(type)), is_null(true) {}
   //! Create an INTEGER value
-  Value(int32_t val);  // NOLINT: Allow implicit conversion from `int32_t`
+  Value(int32_t val) : Value(LogicalType::INTEGER, val) {}  // NOLINT
   //! Create a BOOLEAN value
-  explicit Value(bool val);
+  explicit Value(bool val) : Value(LogicalType::BOOLEAN, val) {}
   //! Create a BIGINT value
-  Value(int64_t val);  // NOLINT: Allow implicit conversion from `int64_t`
+  Value(int64_t val) : Value(LogicalType::BIGINT, val) {}  // NOLINT
   //! Create a FLOAT value
-  Value(float val);  // NOLINT: Allow implicit conversion from `float`
+  Value(float val) : Value(LogicalType::FLOAT, val) {}  // NOLINT
   //! Create a DOUBLE value
-  Value(double val);  // NOLINT: Allow implicit conversion from `double`
+  Value(double val) : Value(LogicalType::DOUBLE, val) {}  // NOLINT
   //! Create a VARCHAR value
   Value(
     const char* val);  // NOLINT: Allow implicit conversion from `const char *`
   Value(const Identifier&
           val);  // NOLINT: Allow implicit conversion from `Identifier`
   //! Create a NULL value
-  Value(
-    std::nullptr_t val);  // NOLINT: Allow implicit conversion from `nullptr_t`
+  Value(std::nullptr_t val) : Value(LogicalType::VARCHAR) {}  // NOLINT
   //! Create a VARCHAR value
   Value(string_t val);  // NOLINT: Allow implicit conversion from `string_t`
   //! Create a VARCHAR value
@@ -75,21 +81,19 @@ class Value {
   Value(std::string_view
           val);  // NOLINT: Allow implicit conversion from `std::string_view`
   //! Copy constructor
-  Value(const Value& other);
+  Value(const Value& other) = default;
   //! Move constructor
-  Value(Value&& other) noexcept;
-  //! Destructor
-  ~Value();
+  Value(Value&& other) noexcept = default;
 
   // copy assignment
-  Value& operator=(const Value& other);
+  Value& operator=(const Value& other) = default;
   // move assignment
-  Value& operator=(Value&& other) noexcept;
+  Value& operator=(Value&& other) noexcept = default;
 
   inline const LogicalType& type() const {  // NOLINT
     return type_;
   }
-  inline bool IsNull() const { return is_null; }
+  bool IsNull() const { return is_null; }
 
   //! Create the lowest possible value of a given type (numeric only)
   static Value MinimumValue(const LogicalType& type);
@@ -105,68 +109,118 @@ class Value {
   static Value Numeric(const LogicalType& type, uhugeint_t value);
 
   //! Create a boolean Value from a specified value
-  static Value BOOLEAN(bool value);
+  static Value BOOLEAN(bool value) {
+    return Value(LogicalType::BOOLEAN, value);
+  }
   //! Create a tinyint Value from a specified value
-  static Value TINYINT(int8_t value);
+  static Value TINYINT(int8_t value) {
+    return Value(LogicalType::TINYINT, value);
+  }
   //! Create a smallint Value from a specified value
-  static Value SMALLINT(int16_t value);
+  static Value SMALLINT(int16_t value) {
+    return Value(LogicalType::SMALLINT, value);
+  }
   //! Create an integer Value from a specified value
-  static Value INTEGER(int32_t value);
+  static Value INTEGER(int32_t value) {
+    return Value(LogicalType::INTEGER, value);
+  }
   //! Create a bigint Value from a specified value
-  static Value BIGINT(int64_t value);
+  static Value BIGINT(int64_t value) {
+    return Value(LogicalType::BIGINT, value);
+  }
   //! Create an unsigned tinyint Value from a specified value
-  static Value UTINYINT(uint8_t value);
+  static Value UTINYINT(uint8_t value) {
+    return Value(LogicalType::UTINYINT, value);
+  }
   //! Create an unsigned smallint Value from a specified value
-  static Value USMALLINT(uint16_t value);
+  static Value USMALLINT(uint16_t value) {
+    return Value(LogicalType::USMALLINT, value);
+  }
   //! Create an unsigned integer Value from a specified value
-  static Value UINTEGER(uint32_t value);
+  static Value UINTEGER(uint32_t value) {
+    return Value(LogicalType::UINTEGER, value);
+  }
   //! Create an unsigned bigint Value from a specified value
-  static Value UBIGINT(uint64_t value);
+  static Value UBIGINT(uint64_t value) {
+    return Value(LogicalType::UBIGINT, value);
+  }
   //! Create a hugeint Value from a specified value
-  static Value HUGEINT(hugeint_t value);
+  static Value HUGEINT(hugeint_t value) {
+    return Value(LogicalType::HUGEINT, value);
+  }
   //! Create a uhugeint Value from a specified value
-  static Value UHUGEINT(uhugeint_t value);
+  static Value UHUGEINT(uhugeint_t value) {
+    return Value(LogicalType::UHUGEINT, value);
+  }
   //! Create a uuid Value from a specified value
   static Value UUID(const std::string& value);
   //! Create a uuid Value from a specified value
-  static Value UUID(hugeint_t value);
+  static Value UUID(hugeint_t value) { return Value(LogicalType::UUID, value); }
   //! Create a pointer Value from a specified value
-  static Value POINTER(uintptr_t value);
+  static Value POINTER(uintptr_t value) {
+    return Value(LogicalType::POINTER, value);
+  }
   //! Create a date Value from a specified date
-  static Value DATE(date_t date);
+  static Value DATE(date_t value) { return Value(LogicalType::DATE, value); }
   //! Create a time Value from a specified time
-  static Value TIME(dtime_t time);
-  static Value TIME_NS(dtime_ns_t time);
-  static Value TIMETZ(dtime_tz_t time);
+  static Value TIME(dtime_t value) { return Value(LogicalType::TIME, value); }
+  static Value TIME_NS(dtime_ns_t value) {
+    return Value(LogicalType::TIME_NS, value);
+  }
+  static Value TIMETZ(dtime_tz_t value) {
+    return Value(LogicalType::TIME_TZ, value);
+  }
   //! Create a timestamp Value from a specified date/time combination.
-  static Value TIMESTAMP(date_t date, dtime_t time);
+  static Value TIMESTAMP(date_t date, dtime_t time) {
+    return Value::TIMESTAMP(Timestamp::FromDatetime(date, time));
+  }
   //! Create a timestamp Value from a specified value.
-  static Value TIMESTAMP(timestamp_t timestamp);
+  static Value TIMESTAMP(timestamp_t value) {
+    return Value(LogicalType::TIMESTAMP, value);
+  }
   //! Create a timestamp_s Value from a specified value.
-  static Value TIMESTAMPSEC(timestamp_sec_t timestamp);
+  static Value TIMESTAMPSEC(timestamp_sec_t value) {
+    return Value(LogicalType::TIMESTAMP_S, value);
+  }
   //! Create a timestamp_ms Value from a specified value.
-  static Value TIMESTAMPMS(timestamp_ms_t timestamp);
+  static Value TIMESTAMPMS(timestamp_ms_t value) {
+    return Value(LogicalType::TIMESTAMP_MS, value);
+  }
   //! Create a timestamp_ns Value from a specified value.
-  static Value TIMESTAMPNS(timestamp_ns_t timestamp);
+  static Value TIMESTAMPNS(timestamp_ns_t value) {
+    return Value(LogicalType::TIMESTAMP_NS, value);
+  }
   //! Create a timestamp_tz Value from a specified value.
-  static Value TIMESTAMPTZ(timestamp_tz_t timestamp);
+  static Value TIMESTAMPTZ(timestamp_tz_t value) {
+    return Value(LogicalType::TIMESTAMP_TZ, value);
+  }
   //! Create a timestamp_tz_ns Value from a specified value.
-  static Value TIMESTAMPTZNS(timestamp_tz_ns_t timestamp);
+  static Value TIMESTAMPTZNS(timestamp_tz_ns_t value) {
+    return Value(LogicalType::TIMESTAMP_TZ_NS, value);
+  }
   static Value INTERVAL(int32_t months, int32_t days, int64_t micros);
-  static Value INTERVAL(interval_t interval);
+  static Value INTERVAL(interval_t value) {
+    return Value(LogicalType::INTERVAL, value);
+  }
 
   // Create a enum Value from a specified uint value
   static Value ENUM(uint64_t value, const LogicalType& original_type);
 
   // Decimal values
-  static Value DECIMAL(int16_t value, uint8_t width, uint8_t scale);
-  static Value DECIMAL(int32_t value, uint8_t width, uint8_t scale);
+  static Value DECIMAL(int16_t value, uint8_t width, uint8_t scale) {
+    return Value::DECIMAL(int64_t(value), width, scale);
+  }
+  static Value DECIMAL(int32_t value, uint8_t width, uint8_t scale) {
+    return Value::DECIMAL(int64_t(value), width, scale);
+  }
   static Value DECIMAL(int64_t value, uint8_t width, uint8_t scale);
   static Value DECIMAL(hugeint_t value, uint8_t width, uint8_t scale);
   //! Create a float Value from a specified value
-  static Value FLOAT(float value);
+  static Value FLOAT(float value) { return Value(LogicalType::FLOAT, value); }
   //! Create a double Value from a specified value
-  static Value DOUBLE(double value);
+  static Value DOUBLE(double value) {
+    return Value(LogicalType::DOUBLE, value);
+  }
   //! Create a struct value with given list of entries
   static Value STRUCT(child_list_t<Value> values);
   static Value STRUCT(const LogicalType& type,
@@ -217,7 +271,7 @@ class Value {
   static Value BLOB(const std::string& data);
   //! Creates a bitstring by casting a specified string to a bitstring
   static Value BIT(const_data_ptr_t data, idx_t len);
-  static Value BIT(const std::string& data);
+  static Value BIT(std::string_view data);
   static Value BIGNUM(const_data_ptr_t data, idx_t len);
   static Value BIGNUM(std::string data);
 
@@ -234,8 +288,13 @@ class Value {
   T GetValue() const;
   template<typename T>
   static Value CreateValue(T value) {
-    static_assert(false, "No specialization exists for this type");
-    return Value(nullptr);
+    if constexpr (std::is_same_v<T, Value>) {
+      return value;
+    } else if constexpr (GetTypeId<T>() == PhysicalType::VARCHAR) {
+      return Value(value);
+    } else {
+      return Value(PrimitiveToLogicalType<T>(), value);
+    }
   }
   // Returns the internal value. Unlike GetValue(), this method does not perform
   // casting, and assumes T matches the type of the value. Only use this if you
@@ -246,8 +305,12 @@ class Value {
   //! Return a copy of this value
   Value Copy() const { return Value(*this); }
 
-  //! Hashes the Value
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const Value& value) {
+    value.HashTo(absl::HashState::Create(&state));
+    return state;
+  }
+  void HashTo(absl::HashState state) const;
   //! Convert this value to a string
   std::string ToString() const;
   //! Convert this value to a SQL-parseable string
@@ -255,7 +318,7 @@ class Value {
   //! Render a nested value as SQL via child_to_sql
   static std::string NestedToSQLString(
     const Value& value,
-    const std::function<std::string(const Value&)>& child_to_sql);
+    absl::FunctionRef<std::string(const Value&)> child_to_sql);
 
   uintptr_t GetPointer() const;
 
@@ -300,16 +363,25 @@ class Value {
   bool operator<=(const Value& rhs) const;
   bool operator>=(const Value& rhs) const;
 
-  bool operator==(const int64_t& rhs) const;
-  bool operator>(const int64_t& rhs) const;
+  bool operator==(const int64_t& rhs) const {
+    return *this == Value::Numeric(type_, rhs);
+  }
+  bool operator>(const int64_t& rhs) const {
+    return *this > Value::Numeric(type_, rhs);
+  }
 
-  template<typename T>
-  static bool IsNan(T value) {
-    throw InternalException("Unimplemented template type for Value::IsNan");
+  static bool IsNan(std::floating_point auto value) {
+    return std::isnan(value);
   }
   template<typename T>
   static bool IsFinite(T value) {
-    return true;
+    if constexpr (std::is_floating_point_v<T>) {
+      return std::isfinite(value);
+    } else if constexpr (requires { value.IsFinite(); }) {
+      return value.IsFinite();
+    } else {
+      return true;
+    }
   }
   static bool StringIsValid(const char* str, idx_t length);
   static bool StringIsValid(std::string_view str) {
@@ -351,47 +423,29 @@ class Value {
   bool is_null;
 
   //! The value of the object, if it is of a constant size Type
-  union Val {
-    bool boolean;
-    int8_t tinyint;
-    int16_t smallint;
-    int32_t integer;
-    int64_t bigint;
-    uint8_t utinyint;
-    uint16_t usmallint;
-    uint32_t uinteger;
-    uint64_t ubigint;
-    hugeint_t hugeint;
-    uhugeint_t uhugeint;
-    float float_;    // NOLINT
-    double double_;  // NOLINT
-    uintptr_t pointer;
-    uint64_t hash;
-    date_t date;
-    dtime_t time;
-    dtime_ns_t time_ns;
-    dtime_tz_t timetz;
-    timestamp_t timestamp;
-    timestamp_sec_t timestamp_s;
-    timestamp_ms_t timestamp_ms;
-    timestamp_ns_t timestamp_ns;
-    timestamp_tz_t timestamp_tz;
-    timestamp_tz_ns_t timestamp_tz_ns;
-    interval_t interval;
-  } value_;  // NOLINT
+  NumericValueUnion value_;  // NOLINT
 
   std::shared_ptr<ExtraValueInfo> value_info_;  // NOLINT
 
  private:
-  template<typename T>
-  T GetValueInternal() const;
-};
+  template<std::convertible_to<LogicalType> TYPE, typename T>
+    requires std::is_trivially_copyable_v<T>
+  Value(TYPE&& type, T value)
+    : type_(std::forward<TYPE>(type)), is_null(false) {
+    value_.GetReferenceUnsafe<T>() = value;
+  }
+  template<std::convertible_to<LogicalType> TYPE>
+  Value(TYPE&& type, std::shared_ptr<ExtraValueInfo> info)
+    : type_(std::forward<TYPE>(type)),
+      is_null(false),
+      value_info_(std::move(info)) {}
 
-// Abseil hash support: delegates to Value::Hash(). Found via ADL.
-template<typename H>
-H AbslHashValue(H h, const Value& v) {
-  return H::combine(std::move(h), v.Hash());
-}
+  template<typename T>
+  T GetOtherValue() const;
+  const std::vector<Value>& Children(PhysicalType type) const;
+
+  absl::HashState HashDataTo(absl::HashState state) const;
+};
 
 //===--------------------------------------------------------------------===//
 // Type-specific getters
@@ -399,86 +453,41 @@ H AbslHashValue(H h, const Value& v) {
 // Note that these are equivalent to calling GetValueUnsafe<X>, meaning no cast
 // will be performed instead, an assertion will be triggered if the value is not
 // of the correct type
-struct BooleanValue {
-  static bool Get(const Value& value);
+template<typename T>
+struct FixedValue {
+  static T Get(const Value& value) {
+    if (value.IsNull()) [[unlikely]] {
+      ThrowNull(value.type());
+    }
+    return value.GetValueUnsafe<T>();
+  }
+
+ private:
+  [[noreturn, gnu::noinline]] static void ThrowNull(const LogicalType& type) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling a getter of type ", type.ToString(),
+                            " on a NULL value"));
+  }
 };
 
-struct TinyIntValue {
-  static int8_t Get(const Value& value);
-};
-
-struct SmallIntValue {
-  static int16_t Get(const Value& value);
-};
-
-struct IntegerValue {
-  static int32_t Get(const Value& value);
-};
-
-struct BigIntValue {
-  static int64_t Get(const Value& value);
-};
-
-struct HugeIntValue {
-  static hugeint_t Get(const Value& value);
-};
-
-struct UTinyIntValue {
-  static uint8_t Get(const Value& value);
-};
-
-struct USmallIntValue {
-  static uint16_t Get(const Value& value);
-};
-
-struct UIntegerValue {
-  static uint32_t Get(const Value& value);
-};
-
-struct UBigIntValue {
-  static uint64_t Get(const Value& value);
-};
-
-struct UhugeIntValue {
-  static uhugeint_t Get(const Value& value);
-};
-
-struct FloatValue {
-  static float Get(const Value& value);
-};
-
-struct DoubleValue {
-  static double Get(const Value& value);
-};
+using BooleanValue = FixedValue<bool>;
+using IntegerValue = FixedValue<int32_t>;
+using BigIntValue = FixedValue<int64_t>;
+using USmallIntValue = FixedValue<uint16_t>;
+using UIntegerValue = FixedValue<uint32_t>;
+using UBigIntValue = FixedValue<uint64_t>;
+using FloatValue = FixedValue<float>;
+using DoubleValue = FixedValue<double>;
+using IntervalValue = FixedValue<interval_t>;
 
 struct StringValue {
   static const std::string& Get(const Value& value);
 };
 
-struct DateValue {};
-
-struct TimeValue {};
-
-struct TimestampValue {
-  static timestamp_t Get(const Value& value);
-};
-
-struct TimestampSValue {};
-
-struct TimestampMSValue {};
-
-struct TimestampNSValue {};
-
-struct TimestampTZValue {};
-
-struct TimestampTZNSValue {};
-
-struct IntervalValue {
-  static interval_t Get(const Value& value);
-};
-
 struct StructValue {
-  static const std::vector<Value>& GetChildren(const Value& value);
+  static const std::vector<Value>& GetChildren(const Value& value) {
+    return value.Children(PhysicalType::STRUCT);
+  }
 };
 
 struct MapValue {
@@ -486,11 +495,15 @@ struct MapValue {
 };
 
 struct ListValue {
-  static const std::vector<Value>& GetChildren(const Value& value);
+  static const std::vector<Value>& GetChildren(const Value& value) {
+    return value.Children(PhysicalType::LIST);
+  }
 };
 
 struct ArrayValue {
-  static const std::vector<Value>& GetChildren(const Value& value);
+  static const std::vector<Value>& GetChildren(const Value& value) {
+    return value.Children(PhysicalType::ARRAY);
+  }
 };
 
 const std::vector<Value>& ListOrArrayChildren(const Value& value);
@@ -507,6 +520,9 @@ struct TypeValue {
 struct VariantValue {
   //! Convert a (non-null) VARIANT-typed Value back to a plain Value
   static Value GetValue(const Value& variant_val);
+  //! What decides whether two (non-null) VARIANT-typed Values are equal and
+  //! which one comes first (see VariantKeyEncoder)
+  static std::string GetKey(const Value& variant_val);
 };
 
 //! Return the internal integral value for any type that is stored as an
@@ -516,192 +532,14 @@ struct IntegralValue {
   static hugeint_t Get(const Value& value);
 };
 
-template<>
-Value Value::CreateValue(bool value);
-template<>
-Value Value::CreateValue(uint8_t value);
-template<>
-Value Value::CreateValue(uint16_t value);
-template<>
-Value Value::CreateValue(uint32_t value);
-template<>
-Value Value::CreateValue(uint64_t value);
-template<>
-Value Value::CreateValue(int8_t value);
-template<>
-Value Value::CreateValue(int16_t value);
-template<>
-Value Value::CreateValue(int32_t value);
-template<>
-Value Value::CreateValue(int64_t value);
-template<>
-Value Value::CreateValue(hugeint_t value);
-template<>
-Value Value::CreateValue(uhugeint_t value);
-template<>
-Value Value::CreateValue(date_t value);
-template<>
-Value Value::CreateValue(dtime_t value);
-template<>
-Value Value::CreateValue(dtime_ns_t value);
-template<>
-Value Value::CreateValue(dtime_tz_t value);
-template<>
-Value Value::CreateValue(timestamp_t value);
-template<>
-Value Value::CreateValue(timestamp_sec_t value);
-template<>
-Value Value::CreateValue(timestamp_ms_t value);
-template<>
-Value Value::CreateValue(timestamp_ns_t value);
-template<>
-Value Value::CreateValue(timestamp_tz_t value);
-template<>
-Value Value::CreateValue(timestamp_tz_ns_t value);
-template<>
-Value Value::CreateValue(const char* value);
-template<>
-Value Value::CreateValue(string_t value);
-template<>
-Value Value::CreateValue(float value);
-template<>
-Value Value::CreateValue(double value);
-template<>
-Value Value::CreateValue(interval_t value);
-template<>
-Value Value::CreateValue(Value value);
-
-template<>
-bool Value::GetValue() const;
-template<>
-int8_t Value::GetValue() const;
-template<>
-int16_t Value::GetValue() const;
-template<>
-int32_t Value::GetValue() const;
-template<>
-int64_t Value::GetValue() const;
-template<>
-uint8_t Value::GetValue() const;
-template<>
-uint16_t Value::GetValue() const;
-template<>
-uint32_t Value::GetValue() const;
-template<>
-uint64_t Value::GetValue() const;
-template<>
-hugeint_t Value::GetValue() const;
-template<>
-uhugeint_t Value::GetValue() const;
-template<>
-std::string Value::GetValue() const;
-template<>
-float Value::GetValue() const;
-template<>
-double Value::GetValue() const;
-template<>
-date_t Value::GetValue() const;
-template<>
-dtime_t Value::GetValue() const;
-template<>
-dtime_ns_t Value::GetValue() const;
-template<>
-dtime_tz_t Value::GetValue() const;
-template<>
-timestamp_t Value::GetValue() const;
-template<>
-timestamp_ms_t Value::GetValue() const;
-template<>
-timestamp_ns_t Value::GetValue() const;
-template<>
-timestamp_tz_t Value::GetValue() const;
-template<>
-timestamp_tz_ns_t Value::GetValue() const;
-template<>
-interval_t Value::GetValue() const;
-// Not a logical type like the specializations above, but a semantic wrapper
-// around the string value. It mirrors the implicit Value(const Identifier &)
-// constructor, so identifiers can round-trip through a Value.
-template<>
-Identifier Value::GetValue() const;
-
-template<>
-bool Value::GetValueUnsafe() const;
-template<>
-int8_t Value::GetValueUnsafe() const;
-template<>
-int16_t Value::GetValueUnsafe() const;
-template<>
-int32_t Value::GetValueUnsafe() const;
-template<>
-int64_t Value::GetValueUnsafe() const;
-template<>
-hugeint_t Value::GetValueUnsafe() const;
-template<>
-uhugeint_t Value::GetValueUnsafe() const;
-template<>
-uint8_t Value::GetValueUnsafe() const;
-template<>
-uint16_t Value::GetValueUnsafe() const;
-template<>
-uint32_t Value::GetValueUnsafe() const;
-template<>
-uint64_t Value::GetValueUnsafe() const;
-template<>
-std::string Value::GetValueUnsafe() const;
-template<>
-string_t Value::GetValueUnsafe() const;
-template<>
-float Value::GetValueUnsafe() const;
-template<>
-double Value::GetValueUnsafe() const;
-template<>
-date_t Value::GetValueUnsafe() const;
-template<>
-timestamp_t Value::GetValueUnsafe() const;
-template<>
-timestamp_sec_t Value::GetValueUnsafe() const;
-template<>
-timestamp_ms_t Value::GetValueUnsafe() const;
-template<>
-timestamp_ns_t Value::GetValueUnsafe() const;
-template<>
-timestamp_tz_t Value::GetValueUnsafe() const;
-template<>
-timestamp_tz_ns_t Value::GetValueUnsafe() const;
-template<>
-interval_t Value::GetValueUnsafe() const;
-
-template<>
-inline bool Value::IsNan(float input) {
-  return std::isnan(input);
+template<typename T>
+T Value::GetValueUnsafe() const {
+  if constexpr (GetTypeId<T>() == PhysicalType::VARCHAR) {
+    return T(StringValue::Get(*this));
+  } else {
+    D_ASSERT(StorageTypeCompatible<T>(type_.InternalType()));
+    return value_.GetReferenceUnsafe<T>();
+  }
 }
-template<>
-inline bool Value::IsNan(double input) {
-  return std::isnan(input);
-}
-
-template<>
-inline bool Value::IsFinite(float input) {
-  return std::isfinite(input);
-}
-template<>
-inline bool Value::IsFinite(double input) {
-  return std::isfinite(input);
-}
-template<>
-bool Value::IsFinite(date_t input);
-template<>
-bool Value::IsFinite(timestamp_t input);
-template<>
-bool Value::IsFinite(timestamp_sec_t input);
-template<>
-bool Value::IsFinite(timestamp_ms_t input);
-template<>
-bool Value::IsFinite(timestamp_ns_t input);
-template<>
-bool Value::IsFinite(timestamp_tz_t input);
-template<>
-bool Value::IsFinite(timestamp_tz_ns_t input);
 
 }  // namespace duckdb

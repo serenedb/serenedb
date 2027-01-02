@@ -121,3 +121,36 @@ TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 128 * kMiB);
 }
+
+TEST_F(TemporaryMemoryManagerTest, AStateThatLeavesRoomToSpillGetsTheRest) {
+  duckdb::ClientContext context;
+  duckdb::ClientContext second_session;
+  auto& manager = duckdb::TemporaryMemoryManager::Get(context);
+  const auto limit = manager.GetMemoryLimit(context);
+  const auto ask = [&](const duckdb::optional_idx room) {
+    auto state = manager.Register(context);
+    if (room.IsValid()) {
+      state->SetRoomToSpill(room.GetIndex());
+    }
+    state->SetRemainingSizeAndUpdateReservation(context, 1024 * kMiB);
+    return state->GetReservation();
+  };
+  for (auto* session : {&context, &second_session}) {
+    for (const duckdb::idx_t wanted : {4, 8, 1024}) {
+      SCOPED_TRACE(wanted);
+      auto other = manager.Register(*session);
+      other->SetRemainingSizeAndUpdateReservation(*session, wanted * kMiB);
+      const auto fair_share = ask({});
+      EXPECT_LE(fair_share, limit / 2);
+      EXPECT_EQ(ask(limit), fair_share);
+      if (wanted * kMiB >= limit) {
+        EXPECT_EQ(ask(0), fair_share);
+        continue;
+      }
+      const auto left = limit - wanted * kMiB;
+      EXPECT_GE(ask(0), left / 8 * 7);
+      EXPECT_LE(ask(0), left);
+      EXPECT_EQ(ask(12 * kMiB), left - 12 * kMiB);
+    }
+  }
+}

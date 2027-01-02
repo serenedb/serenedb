@@ -1,0 +1,81 @@
+# description: a GROUP BY that keeps a text for every group writes nothing to disk while the memory limit has room for all of them, alone and beside a join
+
+control substitution on
+
+
+statement ok
+CREATE TABLE names AS SELECT i AS id, i * 3 AS v FROM range(400000) r(i);
+
+
+statement ok
+SET memory_limit = '512MB';
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+statement ok
+SET tracked_metrics = ['system.peak_temp_dir_size'];
+
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/group_by_texts.json';
+
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT count(*) * ${threads} AS groups, sum(length(t)) * ${threads} AS letters
+FROM (SELECT k, min(repeat(md5(k::TEXT), 15)) AS t FROM (SELECT i % (230000 // ${threads}) AS k FROM range(1380000) r(i)) GROUP BY k);
+----
+groups	letters
+230000	110400000
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SELECT system.peak_temp_dir_size AS written FROM '${__TEST_DIR__}/group_by_texts.json';
+----
+written
+0
+
+
+statement ok
+SET enable_profiling = 'json';
+
+
+query
+SELECT count(*) * ${threads} AS groups, sum(length(t)) * ${threads} AS letters, count(*) FILTER (WHERE w = 3 * k) * ${threads} AS joined
+FROM (
+  SELECT k, min(repeat(md5(k::TEXT), 15)) AS t, max(v) AS w
+  FROM (SELECT i % (230000 // ${threads}) AS k FROM range(1380000) r(i)) JOIN names ON id = k
+  GROUP BY k
+);
+----
+groups	letters	joined
+230000	110400000	230000
+
+
+statement ok
+PRAGMA disable_profiling;
+
+
+query
+SELECT system.peak_temp_dir_size AS written FROM '${__TEST_DIR__}/group_by_texts.json';
+----
+written
+0
+
+
+statement ok
+SET enable_profiling = 'json';
+
+endloop

@@ -999,7 +999,7 @@ class TextScan final : public SegmentScanState {
       return;
     }
     if (Judge(*state.executor, candidates, state.can_throw)) {
-      KeepRows(first, count, sel, sel_count, candidates);
+      KeepRows(first, count, sel, sel_count, candidates, filter_only);
     } else {
       KeepSomeRows(*state.executor, first, count, sel, sel_count, candidates);
     }
@@ -1179,6 +1179,7 @@ class TextScan final : public SegmentScanState {
     idx_t count = 0;
     unsigned pieces = 0;
     bool nulls = false;
+    bool kept = false;
   };
 
   static unsigned BitOf(const Piece& piece) noexcept {
@@ -1199,8 +1200,13 @@ class TextScan final : public SegmentScanState {
       std::max<idx_t>(count, STANDARD_VECTOR_SIZE) + RowsByEntry::kRoom;
     if (!_codes || _codes->Capacity() < room) {
       _codes.emplace(room);
+      std::fill_n(_codes->data(), room, kNullEntry);
     }
     return true;
+  }
+
+  bool HasKept(uint64_t first, idx_t count) const noexcept {
+    return _window.kept && _window.first == first && _window.count == count;
   }
 
   uint32_t* Decode(uint64_t first, idx_t count, const Piece& piece) {
@@ -1242,6 +1248,9 @@ class TextScan final : public SegmentScanState {
   const duckdb::SelectionVector& CodesOf(uint64_t first, idx_t count,
                                          const duckdb::SelectionVector& sel,
                                          idx_t sel_count) {
+    if (HasKept(first, count)) {
+      return *_codes;
+    }
     const bool started = _window.first == first && _window.count == count;
     if (started || _by_entry.Moved() || !AreFew(sel_count, count)) {
       return Codes(first, count);
@@ -1251,7 +1260,6 @@ class TextScan final : public SegmentScanState {
     OpenWindow(first, count);
     _window = {};
     auto* const codes = _codes->data();
-    std::fill_n(codes, count, kNullEntry);
     for (idx_t i = 0; i < sel_count; ++i) {
       codes[sel.get_index(i)] = entries[i];
     }
@@ -1264,7 +1272,7 @@ class TextScan final : public SegmentScanState {
     auto& codes = _part.Codes();
     ForEachPiece(first, count, [&](const Piece& piece) {
       const uint32_t* from = room.data();
-      if (Decoded(first, count, piece)) {
+      if (Decoded(first, count, piece) || HasKept(first, count)) {
         from = _codes->data() + piece.done;
       } else if (piece.rows == encoding::RowsOf(piece.block, _part.Rows())) {
         codes->Read(piece.block, room.data());
@@ -1877,8 +1885,8 @@ class TextScan final : public SegmentScanState {
   void EntriesOf(uint64_t first, idx_t count,
                  const duckdb::SelectionVector& sel, idx_t sel_count,
                  uint32_t* entries) {
-    if (_by_entry.Moved()) {
-      const auto& codes = Codes(first, count);
+    if (_by_entry.Moved() || HasKept(first, count)) {
+      const auto& codes = _by_entry.Moved() ? Codes(first, count) : *_codes;
       for (idx_t i = 0; i < sel_count; ++i) {
         entries[i] = codes.get_index(sel.get_index(i));
       }
@@ -1932,8 +1940,39 @@ class TextScan final : public SegmentScanState {
     _kept.Set(std::move(mask), size);
   }
 
+  bool KeepRuns(uint64_t first, idx_t count, duckdb::SelectionVector& sel,
+                idx_t& sel_count) {
+    if (sel_count != count || _by_entry.Moved() || _part.Nulls().Any()) {
+      return false;
+    }
+    OpenWindow(first, count);
+    _window = {};
+    const auto by_code = [&](const uint32_t* codes, size_t size,
+                             uint64_t* mask) { _kept.Mask(codes, size, mask); };
+    idx_t kept = 0;
+    bool in_runs = true;
+    ForEachPiece(first, count, [&](const Piece& piece) {
+      encoding::ValueRange<uint32_t> range;
+      if (!in_runs || (_part.CodeBounds(piece.block, range) &&
+                       _kept.KeepsNoneOf(range.least, range.most))) {
+        return;
+      }
+      in_runs = _part.Codes()->FilterRuns(piece.block, by_code, _runs_kept);
+      if (in_runs) {
+        kept =
+          GiveRuns(_runs_kept, piece, count, sel.data(), kept, _codes->data());
+      }
+    });
+    if (!in_runs) {
+      return false;
+    }
+    _window = {.first = first, .count = count, .kept = true};
+    sel_count = kept;
+    return true;
+  }
+
   void KeepRows(uint64_t first, idx_t count, duckdb::SelectionVector& sel,
-                idx_t& sel_count, uint64_t candidates) {
+                idx_t& sel_count, uint64_t candidates, bool filter_only) {
     if (_kept.None()) {
       sel_count = 0;
       return;
@@ -1950,6 +1989,9 @@ class TextScan final : public SegmentScanState {
         kept += _kept.Keeps(entries[i]) ? 1 : 0;
       }
       sel_count = kept;
+      return;
+    }
+    if (!filter_only && KeepRuns(first, count, sel, sel_count)) {
       return;
     }
     RowKeeper keeper{count, sel, sel_count};
@@ -2022,6 +2064,7 @@ class TextScan final : public SegmentScanState {
   std::vector<std::pair<uint64_t, idx_t>> _texts;
   std::vector<LoneText> _lone;
   encoding::KeptEntries _kept;
+  encoding::KeptRuns<uint32_t> _runs_kept;
   BlockVerdicts _verdicts;
   std::vector<uint64_t> _judged;
   std::vector<uint64_t> _passed;

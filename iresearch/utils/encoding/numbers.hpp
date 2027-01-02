@@ -146,6 +146,16 @@ template<typename U>
 using KeepValues =
   absl::FunctionRef<void(const U* values, size_t count, uint64_t* mask)>;
 
+inline constexpr size_t kMostKeptRuns = kBlockRows / 4 + 1;
+
+template<typename U>
+struct KeptRuns {
+  size_t size = 0;
+  std::array<uint16_t, kMostKeptRuns> begin;
+  std::array<uint16_t, kMostKeptRuns> end;
+  std::array<U, kMostKeptRuns> values;
+};
+
 class NullSource {
  public:
   virtual void Nulls(size_t block, uint64_t* mask) { SDB_UNREACHABLE(); }
@@ -192,6 +202,10 @@ class Numbers : public NullSource {
 
   virtual bool Filter(size_t block, uint64_t rows_to_judge, KeepValues<U> keep,
                       uint64_t* mask) {
+    return false;
+  }
+
+  virtual bool FilterRuns(size_t block, KeepValues<U> keep, KeptRuns<U>& kept) {
     return false;
   }
 

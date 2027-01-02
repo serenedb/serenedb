@@ -351,6 +351,48 @@ inline bool AnySelected(const duckdb::SelectionVector& sel,
   return next < sel_count && rows[next] < piece.done + piece.rows;
 }
 
+template<typename U>
+struct GivenRuns {
+  static constexpr uint64_t kNone = ~uint64_t{0};
+
+  uint64_t block = kNone;
+  encoding::KeptRuns<U> kept;
+};
+
+template<typename U>
+duckdb::idx_t GiveRuns(const encoding::KeptRuns<U>& runs, const Piece& piece,
+                       duckdb::idx_t count, duckdb::sel_t* rows,
+                       duckdb::idx_t kept, U* out) noexcept {
+  constexpr duckdb::idx_t kStep = 16;
+  using Rows = simd::Vec<duckdb::sel_t, kStep>;
+  using Values = simd::Vec<U, kStep>;
+  constexpr Rows kSteps{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+  for (size_t i = 0; i != runs.size; ++i) {
+    const auto from = std::max<duckdb::idx_t>(runs.begin[i], piece.at);
+    const auto to = std::min<duckdb::idx_t>(runs.end[i], piece.at + piece.rows);
+    if (from >= to) {
+      continue;
+    }
+    const auto size = to - from;
+    const auto row = piece.done + (from - piece.at);
+    const auto value = runs.values[i];
+    duckdb::idx_t done = 0;
+    const Rows places = kSteps + static_cast<duckdb::sel_t>(row);
+    const Values values = Values{} + value;
+    for (; done < size && row + done + kStep <= count; done += kStep) {
+      simd::Store(rows + kept + done,
+                  places + static_cast<duckdb::sel_t>(done));
+      simd::Store(out + row + done, values);
+    }
+    for (; done < size; ++done) {
+      rows[kept + done] = static_cast<duckdb::sel_t>(row + done);
+      out[row + done] = value;
+    }
+    kept += size;
+  }
+  return kept;
+}
+
 struct BlockVerdicts {
   static constexpr uint64_t kNone = ~uint64_t{0};
 

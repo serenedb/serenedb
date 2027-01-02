@@ -1015,6 +1015,36 @@ size_t ReadRuns(NumberCursor<U>& stored, size_t before, size_t count,
   return runs;
 }
 
+bool AnyKept(uint64_t* verdicts, size_t count) noexcept {
+  const size_t words = (count + 63) / 64;
+  verdicts[words - 1] &= LowBits(count - (words - 1) * 64);
+  return std::any_of(verdicts, verdicts + words,
+                     [](uint64_t word) { return word != 0; });
+}
+
+template<typename U, typename ListBounds>
+void TakeKept(const U* values, size_t count, KeepValues<U> keep,
+              ListBounds&& list_bounds, KeptRuns<U>& kept) {
+  kept.size = 0;
+  uint64_t verdicts[kMaskWords + 1];
+  keep(values, count, verdicts);
+  if (!AnyKept(verdicts, count)) {
+    return;
+  }
+  uint16_t begin[kListRoom + 1];
+  const uint16_t* const end = list_bounds(begin);
+  size_t size = 0;
+  for (size_t at = 0; at < count; at += 64) {
+    ForEachSetBit(verdicts[at / 64], [&](uint32_t bit) IRS_FORCE_INLINE {
+      kept.begin[size] = begin[at + bit];
+      kept.end[size] = end[at + bit];
+      kept.values[size] = values[at + bit];
+      ++size;
+    });
+  }
+  kept.size = size;
+}
+
 template<typename U>
 class RunNumbers final : public Numbers<U> {
  public:
@@ -1099,6 +1129,25 @@ class RunNumbers final : public Numbers<U> {
       _starts->List(block, place, starts);
       KeepRuns(starts, place.count, kept, rows, mask);
     }
+    return true;
+  }
+
+  bool FilterRuns(size_t block, KeepValues<U> keep, KeptRuns<U>& kept) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const auto& place = _starts.At(block);
+    if (place.count * 4 > rows) {
+      return false;
+    }
+    U room[kBlockRows + kRunsRoom];
+    TakeKept<U>(
+      _values.Range(place.before, place.count + 1, room), place.count + 1, keep,
+      [&](uint16_t* bounds) {
+        bounds[0] = 0;
+        _starts->List(block, place, bounds + 1);
+        bounds[place.count + 1] = static_cast<uint16_t>(rows);
+        return bounds + 1;
+      },
+      kept);
     return true;
   }
 
@@ -1289,6 +1338,29 @@ class DictionaryNumbers final : public Numbers<U> {
       ReadCodes(block, codes);
       _kept.Mask(codes, RowsOf(block, this->Size()), mask);
     }
+    return true;
+  }
+
+  bool FilterRuns(size_t block, KeepValues<U> keep, KeptRuns<U>& kept) final {
+    const auto look_up = [&](const C* codes, size_t count, U* values) {
+      for (size_t i = 0; i != count; ++i) {
+        values[i] = _table.At(std::min(codes[i], _last));
+      }
+    };
+    const auto by_code = [&](const C* codes, size_t count, uint64_t* verdicts) {
+      std::array<U, kMostKeptRuns> values;
+      SDB_ASSERT(count <= values.size());
+      look_up(codes, count, values.data());
+      keep(values.data(), count, verdicts);
+    };
+    KeptRuns<C> codes;
+    if (!_codes->FilterRuns(block, by_code, codes)) {
+      return false;
+    }
+    kept.size = codes.size;
+    std::copy_n(codes.begin.data(), codes.size, kept.begin.data());
+    std::copy_n(codes.end.data(), codes.size, kept.end.data());
+    look_up(codes.values.data(), codes.size, kept.values.data());
     return true;
   }
 
@@ -1517,6 +1589,35 @@ class PatchNumbers final : public Numbers<U> {
       PutVerdicts(places, kept, mask);
     }
     ClearFrom(RowsOf(block, this->Size()), mask);
+    return true;
+  }
+
+  bool FilterRuns(size_t block, KeepValues<U> keep, KeptRuns<U>& kept) final {
+    const auto& place = _rows.At(block);
+    U usual;
+    if (place.count >= kMostKeptRuns || !Usual(block, usual)) {
+      return false;
+    }
+    uint64_t verdict[1];
+    keep(&usual, 1, verdict);
+    if ((verdict[0] & 1) != 0) {
+      return false;
+    }
+    kept.size = 0;
+    if (place.count != 0) {
+      U room[kBlockRows + kRunsRoom];
+      uint16_t after[kListRoom];
+      TakeKept<U>(
+        _values.Range(place.before, place.count, room), place.count, keep,
+        [&](uint16_t* places) {
+          _rows->List(block, place, places);
+          for (size_t i = 0; i != place.count; ++i) {
+            after[i] = static_cast<uint16_t>(places[i] + 1);
+          }
+          return &after[0];
+        },
+        kept);
+    }
     return true;
   }
 
@@ -2015,6 +2116,26 @@ class RunAtNumbers final : public Numbers<U> {
       ReadStarts(block, first, more, rows, starts);
       KeepRuns(starts, more, kept, rows, mask);
     }
+    return true;
+  }
+
+  bool FilterRuns(size_t block, KeepValues<U> keep, KeptRuns<U>& kept) final {
+    const size_t rows = RowsOf(block, this->Size());
+    const size_t first = _before[block];
+    const size_t more = _before[block + 1] - first;
+    if (more * 4 > rows) {
+      return false;
+    }
+    U room[kBlockRows + kRunsRoom];
+    TakeKept<U>(
+      _values.Range(first, more + 1, room), more + 1, keep,
+      [&](uint16_t* bounds) {
+        bounds[0] = 0;
+        ReadStarts(block, first, more, rows, bounds + 1);
+        bounds[more + 1] = static_cast<uint16_t>(rows);
+        return bounds + 1;
+      },
+      kept);
     return true;
   }
 

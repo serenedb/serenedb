@@ -300,9 +300,13 @@ class ValueFilter {
 
   Found Find(NumberPart<U>& part, uint64_t block, uint64_t candidates,
              uint64_t* mask) {
-    if (const auto found = FindByBounds(part, block); found != Found::Unread) {
-      return found;
-    }
+    const auto found = FindByBounds(part, block);
+    return found == Found::Unread ? FindStored(part, block, candidates, mask)
+                                  : found;
+  }
+
+  Found FindStored(NumberPart<U>& part, uint64_t block, uint64_t candidates,
+                   uint64_t* mask) {
     auto& stored = part.Stored();
     if (_passing == Passing::Range && stored.Within(block, _passed, mask)) {
       return Found::Some;
@@ -313,6 +317,16 @@ class ValueFilter {
     return !_dynamic && stored.Filter(block, candidates, keep, mask)
              ? Found::Some
              : Found::Unread;
+  }
+
+  bool FindRuns(NumberPart<U>& part, uint64_t block,
+                encoding::KeptRuns<U>& kept) {
+    return part.Stored().FilterRuns(
+      block,
+      [&](const U* values, size_t count, uint64_t* mask) {
+        Keep(values, count, mask);
+      },
+      kept);
   }
 
   void Keep(const U* values, size_t count, uint64_t* mask) {
@@ -470,6 +484,7 @@ struct NumberScan final : SegmentScanState {
   ValueOrder<U> order;
   std::unique_ptr<ValueFilter<U>> filter;
   FoundPiece last;
+  GivenRuns<U> given;
   MarkedRuns<U> runs;
 };
 
@@ -687,23 +702,43 @@ uint64_t NextLive(const ColumnSegment& segment, ColumnScanState& state,
   auto& filter = FilterOf<U>(segment, state, filter_state);
   uint64_t at = state.GetPositionInSegment();
   const uint64_t candidates = segment.count - at;
+  auto& last = scan.last;
+  auto& given = scan.given;
+  const bool by_runs =
+    !state.filter_only && !state.dynamic_filter && !part.Nulls().Any();
   while (at < segment.count) {
     const uint64_t block = at / kBlockRows;
-    auto& last = scan.last;
-    if (last.found == Found::Some && last.piece.block == block) {
+    if ((last.found == Found::Some && last.piece.block == block) ||
+        given.block == block) {
       return at;
     }
-    FoundPiece found;
-    found.piece.block = block;
-    found.found = filter.Find(part, block, candidates, found.mask.data());
-    if (found.found == Found::Unread || found.found == Found::Every) {
-      return at;
-    }
-    FinishMask(part, filter, found);
     const Piece left{.block = block,
                      .at = at % kBlockRows,
                      .rows = std::min<uint64_t>(kBlockRows - at % kBlockRows,
                                                 segment.count - at)};
+    const auto by_bounds = filter.FindByBounds(part, block);
+    if (by_runs && by_bounds == Found::Unread) {
+      given.block = GivenRuns<U>::kNone;
+      if (filter.FindRuns(part, block, given.kept)) {
+        const auto& kept = given.kept;
+        if (kept.size != 0 && kept.end[kept.size - 1] > left.at) {
+          given.block = block;
+          return at;
+        }
+        at += left.rows;
+        continue;
+      }
+    }
+    FoundPiece found;
+    found.piece.block = block;
+    found.found =
+      by_bounds == Found::Unread
+        ? filter.FindStored(part, block, candidates, found.mask.data())
+        : by_bounds;
+    if (found.found == Found::Unread || found.found == Found::Every) {
+      return at;
+    }
+    FinishMask(part, filter, found);
     if (CountIn(found.mask.data(), left) != 0) {
       if (!state.dynamic_filter) {
         last = found;
@@ -749,6 +784,47 @@ void FilterFew(NumberPart<U>& part, ValueFilter<U>& filter, uint64_t first,
 }
 
 template<typename U>
+bool FilterByRuns(NumberScan<U>& scan, ValueFilter<U>& filter, uint64_t first,
+                  idx_t count, duckdb::Vector& result,
+                  duckdb::SelectionVector& sel, idx_t& sel_count, bool stays) {
+  auto& part = scan.part;
+  auto& given = scan.given;
+  auto* const out = duckdb::FlatVector::GetDataMutableUnsafe<U>(result);
+  idx_t kept = 0;
+  bool in_runs = true;
+  bool judged = false;
+  ForEachPiece(first, count, [&](const Piece& piece) {
+    if (!in_runs) {
+      return;
+    }
+    if (given.block != piece.block) {
+      const auto found = filter.FindByBounds(part, piece.block);
+      if (found == Found::None) {
+        return;
+      }
+      given.block = GivenRuns<U>::kNone;
+      in_runs = found == Found::Unread &&
+                filter.FindRuns(part, piece.block, given.kept);
+      if (!in_runs) {
+        return;
+      }
+      given.block = stays ? piece.block : GivenRuns<U>::kNone;
+    }
+    judged = true;
+    kept = GiveRuns(given.kept, piece, count, sel.data(), kept, out);
+  });
+  if (!in_runs) {
+    return false;
+  }
+  sel_count = kept;
+  if (judged && !filter.TakesResult(kept, count)) {
+    sel_count = count;
+    part.Read(first, count, out);
+  }
+  return true;
+}
+
+template<typename U>
 void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
             duckdb::Vector& result, duckdb::SelectionVector& sel,
             idx_t& sel_count, duckdb::TableFilterState& filter_state) {
@@ -761,6 +837,11 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state, idx_t count,
   if (AreFew(sel_count, count)) {
     FilterFew(part, filter, first, count, result, sel, sel_count, filter_state,
               state.filter_only);
+    return;
+  }
+  if (sel_count == count && !state.filter_only && !part.Nulls().Any() &&
+      FilterByRuns(scan, filter, first, count, result, sel, sel_count,
+                   !state.dynamic_filter)) {
     return;
   }
   const uint64_t candidates = RowsAtThisRate(segment, state, sel_count, count);

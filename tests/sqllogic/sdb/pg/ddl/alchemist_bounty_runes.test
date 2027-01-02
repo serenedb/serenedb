@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE bounty_runes (collector TEXT, reward INT);
+
+statement ok
+CREATE TABLE greed (hero TEXT, gold INT);
+
+statement ok
+CREATE TABLE payouts (recipient TEXT, total INT);
+
+statement count 2
+INSERT INTO greed VALUES ('Alchemist', 22), ('Axe', 0);
+
+statement ok
+CREATE TRIGGER collect_rune AFTER INSERT ON bounty_runes FOR EACH ROW
+INSERT INTO payouts SELECT collector, reward + gold FROM greed WHERE hero = collector;
+
+statement ok
+ALTER TABLE bounty_runes RENAME COLUMN reward TO gold;
+
+statement ok
+ALTER TABLE bounty_runes RENAME COLUMN collector TO hero;
+
+let replay
+SELECT pg_get_triggerdef(oid) FROM pg_trigger
+WHERE tgname = 'collect_rune' AND tgrelid = 'bounty_runes'::regclass;
+
+statement ok
+DROP TRIGGER collect_rune ON bounty_runes;
+
+statement ok
+${replay};
+
+statement error
+CREATE OR REPLACE TRIGGER share_rune AFTER INSERT ON bounty_runes FOR EACH STATEMENT
+INSERT INTO payouts VALUES ('Radiant', 100);
+----
+db error: ERROR: Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
+
+
+statement count 2
+INSERT INTO bounty_runes VALUES ('Alchemist', 300), ('Axe', 100);
+
+query
+SELECT recipient, total FROM payouts ORDER BY recipient;
+----
+recipient	total
+Alchemist	322
+Axe	100

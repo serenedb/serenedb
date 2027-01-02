@@ -23,20 +23,20 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/column_tree.hpp"
+#include "iresearch/index/selected_rows.hpp"
+#include "iresearch/index/shared_columns.hpp"
+#include "iresearch/index/variant_field_reader.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/vector/vector.hpp"
 
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
 namespace irs {
 
 struct DocRows {
@@ -50,9 +50,15 @@ struct ExtractPath {
   std::vector<size_t> struct_fields;
   duckdb::LogicalType field_type = duckdb::LogicalType::INVALID;
   std::vector<std::string_view> variant_keys;
+  SharedPart shared = SharedPart::None;
 
   bool Empty() const noexcept {
     return struct_fields.empty() && variant_keys.empty();
+  }
+  bool Holds(const ExtractPath& field) const noexcept;
+  bool SamePlace(const ExtractPath& other) const noexcept {
+    return struct_fields == other.struct_fields &&
+           variant_keys == other.variant_keys;
   }
 };
 
@@ -66,70 +72,42 @@ struct ColumnstoreProjection {
   ScanColumn output;
 
   bool IsExtract() const noexcept { return !extract_path.Empty(); }
+  bool NeedsBinding(const ColumnReader& column) const {
+    return IsExtract() || extract_path.shared != SharedPart::None ||
+           HasTypedFields(column);
+  }
 };
 
 const irs::ColumnReader* DirectExtractLeaf(
   const irs::ColumnReader& column, const ExtractPath& path,
   const duckdb::LogicalType& scan_type);
 
+std::unique_ptr<duckdb::BaseStatistics> FieldStatistics(
+  const duckdb::BaseStatistics& column, const ExtractPath& path,
+  const duckdb::LogicalType& type);
+
 class ExtractBinding {
  public:
-  ExtractBinding() = default;
+  ExtractBinding(const irs::ColumnReader& column, irs::ReadContext& ctx,
+                 const ExtractPath& path, const duckdb::LogicalType& scan_type,
+                 duckdb::ClientContext& context, SharedColumns& shared);
 
   ExtractBinding(const ExtractBinding&) = delete;
   ExtractBinding& operator=(const ExtractBinding&) = delete;
 
-  void Bind(const irs::ColumnReader& column, irs::ReadContext& ctx,
-            const ExtractPath& path, const duckdb::LogicalType& scan_type,
-            duckdb::ClientContext* context);
-
-  void MaterializeRows(DocRows rows, duckdb::Vector& out_vec, duckdb::idx_t at,
-                       bool entire) const;
-
-  void MaterializeContiguous(uint64_t start_row, duckdb::idx_t count,
-                             duckdb::Vector& out_vec) const;
-
-  // Survivor rows start_row + sel[0..survivors) into out_vec[0, survivors):
-  // the sel-backed row view goes through the same density-banded gathers as
-  // MaterializeRows (Scan / decode+Slice / scatter runs), no staging copy.
-  void MaterializeSelected(uint64_t start_row,
-                           const duckdb::SelectionVector& sel,
-                           duckdb::idx_t survivors,
-                           duckdb::Vector& out_vec) const;
+  void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
+            bool entire);
+  void Rewind();
+  FieldBounds BoundsAt(uint64_t row) const;
 
  private:
-  const std::vector<duckdb::VariantPathComponent>& Components() const;
-
-  template<typename Rows>
-  void Extract(const Rows& rows, duckdb::Vector& out_vec, duckdb::idx_t at,
-               bool contiguous, bool entire) const;
-  template<typename Rows>
-  void ExtractLeaf(const Rows& rows, duckdb::Vector& out_vec, duckdb::idx_t at,
-                   bool contiguous, bool entire) const;
-  template<typename Rows>
-  void VariantExtract(const Rows& rows, duckdb::Vector& out_vec,
-                      duckdb::idx_t at, bool contiguous, bool entire) const;
-
-  void PlaceCast(duckdb::Vector& src, const duckdb::LogicalType& scan_type,
-                 duckdb::Vector& out_vec, duckdb::idx_t at, duckdb::idx_t n,
-                 std::unique_ptr<irs::ColumnReader::VectorScratch>& slot,
-                 bool entire) const;
-
-  std::unique_ptr<irs::ColumnReader::ScanState> _state;
-  std::span<const std::string_view> _variant_keys;
-  duckdb::LogicalType _field_type = duckdb::LogicalType::INVALID;
-  duckdb::LogicalType _extract_scan_type = duckdb::LogicalType::INVALID;
-  duckdb::ClientContext* _context = nullptr;
-
-  mutable std::vector<duckdb::VariantPathComponent> _components;
-  bool _leaf_variant = false;
-  bool _leaf_scalar = false;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _variant;
-  mutable std::unique_ptr<irs::ColumnReader::VectorScratch> _extracted;
-  const irs::ColumnReader* _leaf_reader = nullptr;
-  irs::ColumnReader::ScanState* _leaf_state = nullptr;
+  const irs::ColumnReader& _leaf;
+  const ExtractPath& _path;
+  const duckdb::LogicalType _scan_type;
+  duckdb::ClientContext& _context;
+  std::variant<ColumnTree, VariantFieldReader> _reader;
+  std::unique_ptr<irs::ColumnReader::VectorScratch> _scratch;
+  std::unique_ptr<irs::ColumnReader::VectorScratch> _casted;
 };
 
 }  // namespace irs

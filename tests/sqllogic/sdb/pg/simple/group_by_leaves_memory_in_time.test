@@ -1,0 +1,25 @@
+statement ok
+SET threads = 2;
+
+
+statement ok
+SET memory_limit = '60MB';
+
+
+foreach run 1 2 3 4 5 6 7 8
+
+query
+SELECT count(*) AS texts FROM (SELECT DISTINCT repeat(i::VARCHAR, 20) AS t FROM range(700000) r(i)) q;
+----
+texts
+700000
+
+
+endloop
+
+statement ok
+RESET memory_limit;
+
+
+statement ok
+RESET threads;

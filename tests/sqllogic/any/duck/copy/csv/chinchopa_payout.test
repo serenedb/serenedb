@@ -1,0 +1,39 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'split' AS pot, 0.125 AS mid, 0.25 AS safe, 0.375 AS offlane, 0.5 AS jungle)
+TO '${__TEST_DIR__}/share.csv' (FORMAT csv, HEADER);
+
+statement count 1
+COPY (SELECT 'base' AS pot, 7 AS mid, 322 AS safe, 65536 AS offlane, 4294967296 AS jungle)
+TO '${__TEST_DIR__}/full.csv' (FORMAT csv, HEADER);
+
+foreach share_type DECIMAL(20,3) FLOAT
+
+onlyif serenedb
+query
+SELECT pot, (mid * 8)::BIGINT AS m, (safe * 8)::BIGINT AS s,
+       (offlane * 8)::BIGINT AS o, (jungle * 8)::BIGINT AS j
+FROM read_csv(['${__TEST_DIR__}/share.csv', '${__TEST_DIR__}/full.csv'],
+              header := true,
+              auto_type_candidates := ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', '${share_type}'])
+ORDER BY pot;
+----
+pot	m	s	o	j
+base	56	2576	524288	34359738368
+split	1	2	3	4
+
+onlyif duckdb
+query
+SELECT pot, (mid * 8)::BIGINT AS m, (safe * 8)::BIGINT AS s,
+       (offlane * 8)::BIGINT AS o, (jungle * 8)::BIGINT AS j
+FROM read_csv(['${__TEST_DIR__}/share.csv', '${__TEST_DIR__}/full.csv'],
+              header := true,
+              auto_type_candidates := ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', '${share_type}'])
+ORDER BY pot;
+----
+pot	m	s	o	j
+base	56	2576	524288	34359738368
+split	0	0	0	8
+
+endloop

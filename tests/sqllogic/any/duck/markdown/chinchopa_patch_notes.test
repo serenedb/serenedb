@@ -1,0 +1,45 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+onlyif duckdb
+statement ok
+CREATE MACRO md_blocks_to_md(blocks) AS duck_blocks_to_md(blocks);
+
+statement ok
+CREATE MACRO patch_note(line) AS md_blocks_to_md([{
+    kind: 'block', element_type: 'paragraph', content: '', level: 1,
+    encoding: 'text', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 0
+}, {
+    kind: 'inline', element_type: 'text', content: line, level: 2,
+    encoding: 'text', attributes: MAP{}::MAP(VARCHAR, VARCHAR), element_order: 1
+}]);
+
+statement ok
+CREATE VIEW picks AS
+WITH patch(id, line) AS (VALUES
+    (1, '[Pudge] https://pit.example/hook_*322*'),
+    (2, '[Chinchopa https://pit.example/hook_*322*'),
+    (3, 'https://a.b.c.d.e.f.g.h.i.j.k.pit.example/hook_*322*')
+)
+SELECT id, contains(patch_note(line), chr(92) || '[') AS escaped,
+       contains(patch_note(line), 'hook_*322*') AS intact
+FROM patch;
+
+onlyif duckdb
+query
+SELECT * FROM picks ORDER BY id;
+----
+id	escaped	intact
+1	t	f
+2	t	f
+3	f	f
+
+onlyif serenedb
+query
+SELECT * FROM picks ORDER BY id;
+----
+id	escaped	intact
+1	f	t
+2	t	t
+3	f	t

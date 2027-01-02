@@ -1,0 +1,28 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'chinese';
+
+statement error
+SELECT make_timestamptz(41, 70500001, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+query
+SELECT hero, make_timestamptz(41, moon, 1, 0, 0, 0) =
+             make_timestamptz(season, first_moon, 1, 0, 0, 0) AS on_time
+FROM (VALUES ('Luna', 0, 40, 12),
+             ('Mirana', 13, 42, 1)) schedule(hero, moon, season, first_moon)
+ORDER BY moon;
+----
+hero	on_time
+Luna	t
+Mirana	t
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

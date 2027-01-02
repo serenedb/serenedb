@@ -1,10 +1,10 @@
-DeallocateStatement <- 'DEALLOCATE' DeallocatePrepare? DeallocateTarget
+DeallocateStatement <- 'DEALLOCATE' DeallocatePrepare? name:DeallocateTarget
 DeallocatePrepare <- 'PREPARE'
 # PG accepts both DEALLOCATE <name> and DEALLOCATE [PREPARE] ALL.
 # The ALL form drops every prepared statement on the session.
 DeallocateTarget <- AllNames / ColIdOrString
 
-DiscardStatement <- 'DISCARD' DiscardTarget
+DiscardStatement <- 'DISCARD' target:DiscardTarget
 DiscardTarget <- DiscardAll / DiscardPlans / DiscardSequences / DiscardTemp
 DiscardAll <- 'ALL'
 DiscardPlans <- 'PLANS'

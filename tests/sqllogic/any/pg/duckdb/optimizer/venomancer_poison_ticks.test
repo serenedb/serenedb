@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE poison(hero TEXT, damage TEXT, duration INT);
+
+statement count 4
+INSERT INTO poison VALUES
+    ('Pudge', '25', 2), ('Crystal Maiden', '50', 1),
+    ('Riki', 'dispelled', 0), ('Axe', '10', 3);
+
+statement ok
+CREATE VIEW poison_ticks AS
+WITH RECURSIVE ticks(hero, damage, remaining) AS (
+    SELECT hero, damage, duration FROM poison
+    UNION ALL
+    SELECT hero, damage, remaining - 1 FROM ticks WHERE remaining > 1
+)
+SELECT hero, damage, remaining FROM ticks;
+
+onlyif serenedb
+statement ok
+CREATE SECURE VIEW active_poison AS
+SELECT hero, damage, remaining FROM poison_ticks WHERE remaining > 0;
+
+onlyif postgres
+statement ok
+CREATE VIEW active_poison WITH (security_barrier = true) AS
+SELECT hero, damage, remaining FROM poison_ticks WHERE remaining > 0;
+
+query
+SELECT hero, remaining FROM active_poison
+WHERE damage::INT >= 20
+ORDER BY damage::INT DESC, remaining DESC;
+----
+hero	remaining
+Crystal Maiden	1
+Pudge	2
+Pudge	1
+
+statement ok
+DROP VIEW active_poison;
+
+statement ok
+DROP VIEW poison_ticks;
+
+statement ok
+DROP TABLE poison;

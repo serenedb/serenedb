@@ -18,6 +18,7 @@
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
 #include "server/parser/query_node/merge_action_type.hpp"
+#include "server/parser/query_node/returning.hpp"
 #include "server/parser/tableref.hpp"
 
 namespace duckdb {
@@ -27,7 +28,7 @@ class Deserializer;
 class MergeIntoAction;
 
 //! MergeQueryNode represents a MERGE INTO statement
-class MergeQueryNode : public QueryNode {
+class MergeQueryNode : public WriteQueryNode {
  public:
   static constexpr const QueryNodeType TYPE = QueryNodeType::MERGE_QUERY_NODE;
 
@@ -45,9 +46,6 @@ class MergeQueryNode : public QueryNode {
   //! The merge actions, grouped by their condition
   std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoAction>>>
     actions;
-  //! keep track of optional returningList if statement contains a RETURNING
-  //! keyword
-  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 
  public:
   std::string ToString() const override;

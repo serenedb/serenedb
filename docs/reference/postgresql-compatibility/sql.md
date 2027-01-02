@@ -20,7 +20,7 @@ SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statemen
 - `CREATE UNLOGGED TABLE`
 - `DO`
 
-SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY` and `CREATE PUBLICATION` parse and answer that they are not supported. `UNLISTEN` succeeds, as no session listens to anything. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
 
@@ -121,12 +121,12 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | INSERT       | Yes           |    |
 | UPDATE       | Yes           |    |
 | DELETE       | Yes           |    |
-| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge-into.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()` |
+| MERGE        | Yes           | [`MERGE INTO`](../sql/statements/merge-into.md) |
 | TRUNCATE     | Yes          |  |
-| RETURNING    | Yes           |  |
+| RETURNING    | Partial       | On a table with statement triggers, it reads the written row alone |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
-| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
+| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions, the predicate of a partial index and the name of a constraint. The condition after a target has to contain the predicate of an index as it is written |
 
 <a id="exploiting-functional-dependencies-for-group-by"></a>
 <a id="group-by-and-primary-keys"></a>
@@ -334,7 +334,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | rtrim          | Yes           |                           |
 | substring      | Yes           |                           |
 | trim           | Yes           |                           |
-| bit_count      | No            |                           |
+| bit_count      | Yes           |                           |
 | crc32          | Yes           |                           |
 | crc32c         | Yes           |                           |
 | get_bit        | Yes           |                           |
@@ -781,6 +781,14 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | mode               | Yes           |                                  |
 | percentile_cont    | Yes           | The fraction must be a constant |
 | percentile_disc    | Yes           | The fraction must be a constant |
+
+##### Hypothetical-Set
+| Feature            | Support State | Details                          |
+|--------------------|---------------|----------------------------------|
+| rank               | Yes           | [Aggregate functions](../sql/functions/aggregates.md#hypothetical-set-aggregate-functions) |
+| dense_rank         | Yes           |                                  |
+| percent_rank       | Yes           |                                  |
+| cume_dist          | Yes           |                                  |
 
 #### Window
 | Feature        | Support State | Details |

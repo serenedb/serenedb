@@ -32,6 +32,7 @@
 #include "server/optimizer/expression_rewriter.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/expression/invoke.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/operator.hpp"
@@ -135,26 +136,6 @@ bool CapturesArgument(const BoundFunctionExpression& invoke) {
     }
   }
   return false;
-}
-
-std::unique_ptr<Expression> BindInvoke(
-  ClientContext& context, std::shared_ptr<Expression> body,
-  std::vector<Identifier> names,
-  std::vector<std::unique_ptr<Expression>> parameters,
-  std::vector<std::unique_ptr<Expression>> extra) {
-  auto lambda = std::make_unique<BoundLambdaExpression>(
-    ExpressionType::LAMBDA, LogicalType::LAMBDA, std::move(body),
-    parameters.size());
-  lambda->SetParameterNames(std::move(names));
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.reserve(parameters.size() + 1);
-  arguments.push_back(std::move(lambda));
-  arguments.append_range(std::views::as_rvalue(parameters));
-  auto result =
-    BindBuiltinScalarFunction(context, InvokeFun::Name, std::move(arguments));
-  auto& children = result->GetChildrenMutable();
-  children.append_range(std::views::as_rvalue(extra));
-  return std::move(result);
 }
 
 std::unique_ptr<Expression> Inline(const BoundFunctionExpression& invoke) {

@@ -1,0 +1,43 @@
+statement ok
+CREATE TABLE ice_blast(hero TEXT, temperature DOUBLE PRECISION, thaw_at TIME);
+
+statement ok
+INSERT INTO ice_blast VALUES
+    ('Pudge', -31, '00:01:59'), ('Riki', -39, '00:02:00'),
+    ('Lina', -10, '00:01:01'), ('Tiny', -48, '00:02:59');
+
+query
+SELECT ceil(temperature / 10) AS frost_level, count(*) AS heroes
+FROM ice_blast GROUP BY 1 ORDER BY 1;
+----
+frost_level	heroes
+-4	1
+-3	2
+-1	1
+
+query
+SELECT floor(date_part('epoch', thaw_at) / 60)::integer AS thaw_minute,
+       count(*) AS heroes, min(hero) AS first_name
+FROM ice_blast GROUP BY 1 ORDER BY 1;
+----
+thaw_minute	heroes	first_name
+1	2	Lina
+2	2	Riki
+
+statement ok
+INSERT INTO ice_blast VALUES ('Phoenix', 'Infinity', NULL), ('Oracle', NULL, NULL);
+
+query
+SELECT min(hero) AS survivor, count(*) AS heroes
+FROM ice_blast
+WHERE temperature IS NOT NULL
+GROUP BY floor(temperature / 10) ORDER BY floor(temperature / 10);
+----
+survivor	heroes
+Tiny	1
+Pudge	2
+Lina	1
+Phoenix	1
+
+statement ok
+DROP TABLE ice_blast;

@@ -1,0 +1,37 @@
+statement ok
+CREATE TABLE party(hero text);
+
+statement count 5
+INSERT INTO party VALUES ('Meepo'), ('Meepo'), ('Chinchopa'), ('Riki'), ('Pudge');
+
+statement count 1
+DELETE FROM party WHERE hero = 'Riki';
+
+query
+SELECT row_number() OVER () AS place FROM party ORDER BY place;
+----
+place
+1
+2
+3
+4
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact)
+SELECT row_number() OVER () AS place FROM party ORDER BY place;
+----
+QUERY PLAN
+<REGEX>:ORDER_BY .*Order By: place ASC
+<REGEX>:  IRESEARCH_SCAN .*Table: party; Projections: row_number
+
+onlyif serenedb
+query
+EXPLAIN (SQL)
+SELECT row_number() OVER () AS place FROM party ORDER BY place;
+----
+QUERY PLAN
+<REGEX>:SELECT .* AS place FROM \(SELECT .*row_number\(\) OVER \(\) AS .* FROM .*party .*ORDER BY .*
+
+statement ok
+DROP TABLE party;

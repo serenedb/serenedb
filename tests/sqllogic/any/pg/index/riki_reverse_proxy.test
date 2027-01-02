@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE lobby(slot INT PRIMARY KEY, hero TEXT, ip INET);
+
+onlyif serenedb
+statement ok
+CREATE INDEX relays ON lobby USING inverted (slot, hero, ip);
+
+skipif serenedb
+statement ok
+CREATE VIEW relays AS SELECT slot, hero, ip FROM lobby;
+
+statement ok
+INSERT INTO lobby VALUES
+    (1, 'Pudge', '10.0.0.1'), (2, 'Chen', '10.0.0.2/24'),
+    (3, 'Rubick', '192.0.2.1'), (4, 'Nyx', '2001:db8::1'), (5, 'Riki', NULL);
+
+query
+SELECT hero FROM relays
+WHERE ip BETWEEN '192.0.2.0' AND '10.0.0.3'
+   OR ip BETWEEN '2001:db8::1' AND '10.0.0.1'
+   OR slot = 5
+ORDER BY slot;
+----
+hero
+Riki
+
+query
+SELECT hero FROM relays
+WHERE ip BETWEEN '10.0.0.0/24' AND '10.0.0.2'
+   OR ip BETWEEN '2001:db8::2' AND '2001:db8::1'
+ORDER BY slot;
+----
+hero
+Pudge
+Chen
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT hero FROM relays
+WHERE ip BETWEEN NULL::INET AND '192.0.2.1'
+   OR ip BETWEEN '10.0.0.1' AND NULL::INET
+   OR ip = NULL::INET
+   OR ip > NULL::INET
+   OR ip <<= NULL::INET
+   OR ip IN (NULL::INET, NULL::INET)
+   OR INET '2001:db8::/32' >> ip
+ORDER BY slot;
+----
+hero
+Nyx
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

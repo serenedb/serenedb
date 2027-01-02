@@ -21,7 +21,7 @@ A `STRUCT` value is a set of named fields in a fixed order. This page calls the 
 
 A struct groups several columns into one. A field can be of any type, including another `STRUCT` or a `LIST`.
 
-`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT(name VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type.
+`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT(name VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type. A query reads only the keys it uses. When it returns whole structs, but filters, joins or sorts by one key, it reads the other keys only for the rows it returns.
 
 `ROW(a INTEGER, b VARCHAR)` as a type is another way to write `STRUCT(a INTEGER, b VARCHAR)`. The function `row(...)` returns a [`TUPLE`](#tuples), a struct without field names, which can fill a struct column. [Struct functions](../functions/struct.md) lists the functions for structs.
 
@@ -42,7 +42,7 @@ Braces take the keys as strings:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_002" />
 
-The name of a subquery stands for its whole row:
+The name of a subquery stands for its whole row, and inside of an expression `name.*` does too:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_003" />
 

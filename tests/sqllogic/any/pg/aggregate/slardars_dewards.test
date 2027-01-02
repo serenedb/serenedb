@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE dewards (team text, lane text, bounty integer DEFAULT 100);
+
+statement ok
+INSERT INTO dewards VALUES
+    ('Dire', 'mid', DEFAULT), ('Dire', 'mid', 150), ('Dire', NULL, DEFAULT),
+    ('Radiant', 'mid', NULL), ('Radiant', NULL, 150);
+
+query
+SELECT team, lane, grouping(team, lane) AS subtotal, count(*) AS wards, sum(bounty) AS gold
+FROM dewards
+GROUP BY CUBE (team, lane)
+HAVING grouping(team, lane) <> 0 AND sum(bounty) >= 200
+ORDER BY subtotal, team, lane NULLS LAST;
+----
+team	lane	subtotal	wards	gold
+Dire	NULL	1	3	350
+NULL	mid	2	3	250
+NULL	NULL	2	2	250
+NULL	NULL	3	5	500
+
+statement error (DEFAULT is not allowed in this context|SELECT clause cannot contain DEFAULT clause)
+SELECT team, sum(bounty) AS gold
+FROM dewards
+GROUP BY ROLLUP (team)
+HAVING sum(bounty) >= DEFAULT;

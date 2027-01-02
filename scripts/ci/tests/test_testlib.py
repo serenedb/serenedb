@@ -914,7 +914,7 @@ def alive(pid):
         state = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[-1].split()[0]
     except OSError:
         return False
-    return state != "Z"
+    return state not in ("Z", "X")
 
 
 def wait_until(condition, timeout=60.0):

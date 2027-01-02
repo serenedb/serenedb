@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE heroes(id integer PRIMARY KEY, hero text);
+
+statement count 1
+INSERT INTO heroes VALUES (1, 'Zeus');
+
+statement ok
+CREATE VIEW draft AS SELECT id, hero FROM heroes;
+
+onlyif serenedb
+statement ok
+CREATE INDEX thunder ON draft USING inverted(id) INCLUDE(id, hero)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+onlyif postgres
+statement ok
+CREATE MATERIALIZED VIEW thunder AS SELECT * FROM draft;
+
+statement count 1
+INSERT INTO heroes VALUES (2, 'Rubick');
+
+statement ok
+BEGIN;
+
+onlyif serenedb
+statement ok
+REINDEX INDEX thunder;
+
+onlyif postgres
+statement ok
+REFRESH MATERIALIZED VIEW thunder;
+
+onlyif serenedb
+statement ok
+REINDEX INDEX thunder;
+
+onlyif postgres
+statement ok
+REFRESH MATERIALIZED VIEW thunder;
+
+query
+SELECT hero FROM thunder WHERE id > 0 ORDER BY id;
+----
+hero
+Zeus
+Rubick
+
+statement ok
+ROLLBACK;
+
+query
+SELECT hero FROM thunder WHERE id > 0 ORDER BY id;
+----
+hero
+Zeus
+
+onlyif serenedb
+statement ok
+REINDEX INDEX thunder;
+
+onlyif postgres
+statement ok
+REFRESH MATERIALIZED VIEW thunder;
+
+query
+SELECT hero FROM thunder WHERE id > 0 ORDER BY id;
+----
+hero
+Zeus
+Rubick
+
+statement ok
+DROP TABLE heroes CASCADE;

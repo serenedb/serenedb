@@ -87,8 +87,8 @@ class VariantRowSizes {
 
 class VariantBuilder {
  public:
-  explicit VariantBuilder(Vector& result,
-                          optional_ptr<const VariantRowSizes> sizes = nullptr);
+  VariantBuilder(Vector& result, idx_t rows,
+                 optional_ptr<const VariantRowSizes> sizes = nullptr);
 
   //! Emit a VARIANT_NULL value
   void EmitNull() { BeginValue(VariantLogicalType::VARIANT_NULL); }
@@ -402,6 +402,8 @@ class VariantBuilder {
   }
 
   uint32_t FindKey(const string_t& key);
+  //! The room for 'needed' entries and those of the rows to come
+  idx_t RoomFor(idx_t needed) const;
   void GrowValues(idx_t n);
   void GrowChildren(idx_t n);
   void GrowKeys(idx_t n);
@@ -409,6 +411,7 @@ class VariantBuilder {
   void GrowRow(idx_t n);
 
   Vector& result;
+  const idx_t rows;
   const optional_ptr<const VariantRowSizes> sizes;
   ValidityMask& child_has_key;
 
@@ -542,7 +545,7 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result,
   if (count == 0) {
     return;
   }
-  VariantBuilder builder{result, sizes};
+  VariantBuilder builder{result, count, sizes};
   for (idx_t row = 0; row < count; row++) {
     if (source.Emit(row, builder)) {
       //! SPEC: If a Variant is missing in a context where a value is required,

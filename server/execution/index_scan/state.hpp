@@ -553,6 +553,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::unique_ptr<duckdb::TableFilter> not_null;
     std::optional<irs::ScanFilter> split;
     irs::ExtractPath extract_path;
+    const duckdb::ColumnIndex* column_index = nullptr;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
@@ -756,7 +757,7 @@ duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 struct FetchLocalState {
   std::unique_ptr<irs::HitBatcher> hit_batcher;
   std::vector<FieldEntry> offsets_entries;
-  std::vector<highlight::HitRange> offsets_doc_scratch;
+  std::vector<irs::offsets::Range> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
   uint32_t explain_seg = std::numeric_limits<uint32_t>::max();
   std::unique_ptr<irs::explain::Explainer> explainer;

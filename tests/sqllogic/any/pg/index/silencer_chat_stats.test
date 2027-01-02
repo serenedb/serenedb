@@ -1,0 +1,87 @@
+control substitution on
+
+onlyif serenedb
+statement ok
+COPY (SELECT 'gg'::BYTEA || '\x0aff0a'::BYTEA) TO '${__TEST_DIR__}/muted.txt' (FORMAT blob);
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY muted_chat AS
+    split_text() | normalize_tokens(locale := '', case := 'lower') |
+    remove_stopwords(stopwords := ['report'], stopwords_path := '${__TEST_DIR__}/muted.txt')
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE team_chat(id INT PRIMARY KEY, message TEXT);
+
+statement count 6
+INSERT INTO team_chat VALUES
+    (1, NULL), (2, 'GG report'), (3, 'Ward WARD Roshan'),
+    (4, 'report Pudge gg'), (5, 'ward'), (6, 'roshan Roshan ROSHAN');
+
+onlyif serenedb
+statement ok
+CREATE INDEX calls ON team_chat USING inverted (message muted_chat);
+
+onlyif serenedb
+statement ok
+CREATE VIEW call_stats AS
+SELECT unnest(ts_dict_agg(message)) AS word, unnest(ts_dict_count(message)) AS messages,
+       unnest(ts_dict_freq(message)) AS mentions
+FROM calls;
+
+onlyif postgres
+statement ok
+CREATE VIEW call_stats AS
+SELECT word, ndoc AS messages, nentry AS mentions
+FROM ts_stat('SELECT to_tsvector(''simple'', message) FROM team_chat')
+WHERE word NOT IN ('gg', 'report');
+
+query
+SELECT word, messages, mentions FROM call_stats ORDER BY word;
+----
+word	messages	mentions
+pudge	1	1
+roshan	2	4
+ward	2	3
+
+statement count 2
+INSERT INTO team_chat VALUES (7, 'GG GG Roshan'), (8, 'report report');
+
+query
+SELECT word, messages, mentions FROM call_stats WHERE mentions > messages
+ORDER BY mentions DESC, word;
+----
+word	messages	mentions
+roshan	3	5
+ward	2	3
+
+onlyif serenedb
+statement ok
+CREATE VIEW roshan_pings AS
+SELECT cardinality(ts_offsets(message, 1)) / 2 AS first_ping,
+       cardinality(ts_offsets(message, 2)) / 2 AS first_two,
+       cardinality(ts_offsets(message, 0)) / 2 AS all_pings
+FROM calls WHERE message @@ 'roshan';
+
+onlyif postgres
+statement ok
+CREATE VIEW roshan_pings AS
+SELECT least(n, 1) AS first_ping, least(n, 2) AS first_two, n AS all_pings
+FROM (SELECT regexp_count(message, '\mroshan\M', 1, 'i') AS n FROM team_chat) AS counts
+WHERE n > 0;
+
+query
+SELECT sum(first_ping) AS messages, sum(first_two) AS capped, sum(all_pings) AS mentions
+FROM roshan_pings;
+----
+messages	capped	mentions
+3	4	5
+
+onlyif serenedb
+statement error
+SELECT sum(cardinality(ts_offsets('muted_chat', message, word::TSQUERY)))
+FROM team_chat CROSS JOIN call_stats;
+----
+db error: ERROR: Unsupported TSQUERY expression class: 28
+HINT: Use a TSQUERY constructor (ts_phrase, ts_like, ...) or 'literal'::TSQUERY.

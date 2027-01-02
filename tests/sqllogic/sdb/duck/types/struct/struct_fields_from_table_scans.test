@@ -155,7 +155,7 @@ query
 EXPLAIN SELECT s.a, s FROM t;
 ----
 explain_key	explain_value
-physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: s .*
+physical_plan	<REGEX>:.*IRESEARCH_SCAN[^╰]*Projections: s[.]a, s .*
 
 query
 EXPLAIN SELECT s.b.y FROM t WHERE rowid >= 0;

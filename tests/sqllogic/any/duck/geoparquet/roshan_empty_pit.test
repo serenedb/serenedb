@@ -1,0 +1,16 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+COPY (SELECT ST_GeomFromHEXWKB('01030000000100000000000000') AS pit)
+TO '${__TEST_DIR__}/pit.parquet' (FORMAT parquet, GEOPARQUET_VERSION 'V1');
+
+query
+SELECT ST_IsEmpty(pit) AS vacant, ST_NPoints(pit) AS wards, ST_Area(pit) AS area
+FROM read_parquet('${__TEST_DIR__}/pit.parquet');
+----
+vacant	wards	area
+t	0	0

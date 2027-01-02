@@ -1,0 +1,24 @@
+control substitution on
+
+statement ok
+COPY (
+    WITH waves AS (
+        SELECT i, CASE WHEN i % 2 = 0 THEN -4658895280553007687::bigint END AS clone_id
+        FROM range(4096) AS illusions(i)
+    )
+    SELECT i % 4 AS damage,
+           CASE WHEN i < 2048 THEN clone_id ELSE 7 END AS attacker,
+           CASE WHEN i < 2048 THEN 7 ELSE clone_id END AS victim
+    FROM waves
+) TO '${__TEST_DIR__}/illusions' (FORMAT PARQUET, PARTITION_BY (attacker, victim));
+
+query
+SELECT attacker::bigint AS source_id, victim::bigint AS target_id, count(*) AS hits, sum(damage) AS damage
+FROM read_parquet('${__TEST_DIR__}/illusions/*/*/*.parquet', hive_partitioning = true)
+GROUP BY attacker, victim ORDER BY source_id NULLS LAST, target_id NULLS LAST;
+----
+source_id	target_id	hits	damage
+-4658895280553007687	7	1024	1024
+7	-4658895280553007687	1024	1024
+7	NULL	1024	2048
+NULL	7	1024	2048

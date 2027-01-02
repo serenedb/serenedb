@@ -1,0 +1,17 @@
+statement ok
+CREATE TABLE backpack AS
+SELECT i, {'hero': 'Chinchopa', 'price': i} AS boots, {'hero': 'Pudge', 'price': i * 2} AS blink
+FROM range(4096) AS items(i);
+
+query
+SELECT slot, item.hero AS carrier, count(*) AS items, sum(item.price) AS gold
+FROM (SELECT * FROM backpack WHERE i % 2 = 1) AS active
+UNPIVOT INCLUDE NULLS (item FOR slot IN (boots, blink))
+GROUP BY slot, item.hero ORDER BY slot;
+----
+slot	carrier	items	gold
+blink	Pudge	2048	8388608
+boots	Chinchopa	2048	4194304
+
+statement ok
+DROP TABLE backpack;

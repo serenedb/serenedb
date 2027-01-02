@@ -1,0 +1,52 @@
+statement ok
+CREATE TABLE low_priority(hero TEXT, ban INTERVAL);
+
+statement ok
+INSERT INTO low_priority VALUES
+    ('Pudge', '1 month'), ('Riki', '30 days'), ('Techies', NULL);
+
+statement ok
+CREATE TABLE battle_cups(opens DATE, lane TEXT);
+
+statement ok
+INSERT INTO battle_cups VALUES
+    ('2024-02-01', 'mid'), ('2024-03-01', 'mid'), ('2024-03-02', 'safe');
+
+query
+SELECT p.hero, slots.lane, slots.cups, slots.total
+FROM low_priority p
+LEFT JOIN LATERAL (
+    SELECT c.lane, count(*) AS cups, grouping(c.lane) AS total
+    FROM battle_cups c
+    JOIN (
+        SELECT (SELECT min(opens) FROM battle_cups
+                WHERE opens >= (SELECT min(opens) + p.ban FROM battle_cups)) AS eligible
+    ) AS comeback ON c.opens >= comeback.eligible
+    GROUP BY GROUPING SETS ((c.lane), ())
+) AS slots ON true
+ORDER BY p.hero, slots.total, slots.lane;
+----
+hero	lane	cups	total
+Pudge	mid	1	0
+Pudge	safe	1	0
+Pudge	NULL	2	1
+Riki	safe	1	0
+Riki	NULL	1	1
+Techies	NULL	0	1
+
+query
+SELECT p.hero, q.lane FROM low_priority p
+LEFT JOIN LATERAL (
+    SELECT lane, opens FROM battle_cups
+    WHERE p.ban IS NOT NULL
+) q ON q.opens >= DATE '2024-02-01' + p.ban
+ORDER BY p.hero, q.opens;
+----
+hero	lane
+Pudge	mid
+Pudge	safe
+Riki	safe
+Techies	NULL
+
+statement ok
+DROP TABLE battle_cups, low_priority;

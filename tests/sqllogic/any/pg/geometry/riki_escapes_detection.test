@@ -1,0 +1,64 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+statement ok
+CREATE TABLE scouts(hero TEXT, seen GEOMETRY, retreat GEOMETRY, blink INT);
+
+statement count 3
+INSERT INTO scouts VALUES
+    ('Riki', 'POINT (1 1)', 'POINT (5 1)', 4),
+    ('Pudge', 'POINT (2 2)', 'POINT (2 3)', 0),
+    ('Chinchopa', 'POINT (6 1)', 'POINT (8 2)', 2);
+
+statement ok
+CREATE TABLE wards(holder TEXT, vision GEOMETRY);
+
+statement count 2
+INSERT INTO wards VALUES
+    ('Dazzle', 'POLYGON ((0 0,4 0,4 4,0 4,0 0))'),
+    ('Lion', 'POLYGON ((4 0,8 0,8 4,4 4,4 0))');
+
+query
+SELECT hero, holder AS tracked_by
+FROM scouts LEFT JOIN wards
+    ON ST_Covers(vision, seen) AND ST_Covers(vision, retreat)
+ORDER BY hero;
+----
+hero	tracked_by
+Chinchopa	Lion
+Pudge	Dazzle
+Riki	NULL
+
+query
+SELECT hero, holder AS spotted_after_blink
+FROM scouts JOIN wards
+    ON ST_Covers(vision, ST_Translate(seen, blink, 0))
+   AND ST_Intersects(ST_MakeLine(seen, retreat), vision)
+ORDER BY hero;
+----
+hero	spotted_after_blink
+Chinchopa	Lion
+Pudge	Dazzle
+Riki	Lion
+
+query
+SELECT hero, holder AS moving_ward
+FROM scouts JOIN wards ON ST_Covers(vision, ST_Translate(seen, ST_XMin(vision), 0))
+ORDER BY hero, holder;
+----
+hero	moving_ward
+Pudge	Dazzle
+Pudge	Lion
+Riki	Dazzle
+Riki	Lion
+
+query
+SELECT hero, holder AS last_seen, ST_Intersects(NULL::GEOMETRY, retreat) AS dust
+FROM scouts JOIN wards ON ST_Covers(vision, ST_AsText(seen)::GEOMETRY)
+ORDER BY hero;
+----
+hero	last_seen	dust
+Chinchopa	Lion	NULL
+Pudge	Dazzle	NULL
+Riki	Dazzle	NULL

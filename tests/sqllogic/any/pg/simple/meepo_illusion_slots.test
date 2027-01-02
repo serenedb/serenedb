@@ -1,0 +1,17 @@
+query
+SELECT hero, array_length(illusions, 2) AS slots,
+       least(illusions, reserve) AS first_wave,
+       greatest(illusions, reserve) AS last_wave
+FROM (VALUES
+    ('Chinchopa', ARRAY[]::INT[][], ARRAY[[3, 2, 2]]),
+    ('Meepo', ARRAY[[3, 2], [2, 1]], ARRAY[[3, 2], [2, 0]]),
+    ('Pudge', ARRAY[[0, 1]], NULL),
+    ('Riki', NULL, NULL)
+) AS draft(hero, illusions, reserve)
+ORDER BY hero;
+----
+hero	slots	first_wave	last_wave
+Chinchopa	NULL	{}	{{3,2,2}}
+Meepo	2	{{3,2},{2,0}}	{{3,2},{2,1}}
+Pudge	2	{{0,1}}	{{0,1}}
+Riki	NULL	NULL	NULL

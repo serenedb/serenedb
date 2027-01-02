@@ -48,6 +48,17 @@
 # generator should treat only `identifier` and `reserved_identifier` entries as
 # direct IdentifierParseResult-producing rules.
 #
+# nodes: the nodes of the syntax tree that the grammar prints, each with its rule. In a rule,
+#   member:Part             the member holds the value of the part
+#   member=CONSTANT:Part    the member has this value where the part is written
+#   _:Part                  the node doesn't keep the part
+# Every part with a value has a name, here or in the rules that the part leads to: the generator
+# refuses one without. Two functions come from it: ToString of the node, which writes the rule with
+# what the members hold, and the transform of a rule without a function of its own, which puts the
+# parts into the members. An optional part is written if the member isn't empty, null or false, and
+# an optional word without a name never is. Of several rules or alternatives, the first that the
+# members fit is written.
+#
 # packrat_memoized_rules: named grammar rules that should use packrat
 # memoization. Keep this selective because cache lookup and parse-result
 # sharing are only worthwhile for rules with repeated backtracking.
@@ -546,6 +557,8 @@ Expression:
     - CollateExpression
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - AtTimeZoneTail
+    - AtLocalTail
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
@@ -660,6 +673,7 @@ Expression:
     - BitType
     - IntervalType
     - IntervalWithSpecifier
+    - IntervalOfPreciseSeconds
     - IntervalWithRangeSpecifier
     - IntervalWithSimpleSpecifier
     - IntervalWithoutSpecifier
@@ -782,7 +796,6 @@ ExpressionList:
     - MinusStepSliceBound
     - EndStepSliceBound
     - TargetList
-    - ReturningClause
     - WindowPartition
     - DistinctOnTargets
     - ParenthesizedExpressionList
@@ -1107,6 +1120,19 @@ TransitionTables:
     - ReferencingNewTableAs
     - ReferencingOldTableAs
 
+ReturningClause:
+  type: "ReturningClause"
+  rules:
+    - ReturningClause
+
+ReturningNames:
+  type: "ReturningNames"
+  rules:
+    - ReturningNames
+    - ReturningName
+    - OldRowName
+    - NewRowName
+
 TriggerFiring:
   type: "TriggerFiring"
   rules:
@@ -1357,6 +1383,7 @@ String:
     - ColumnNameKeyword
     - FuncNameKeyword
     - TypeNameKeyword
+    - TableOperatorKeyword
     - TypeFuncKeyword
     - Identifier
     - ReservedKeyword
@@ -1430,8 +1457,6 @@ Bool:
     - WithDataOnly: true
     - WithNoData: false
     - ChainClause
-    - CommitAction
-    - PreserveOrDelete
     - Generated
     - GeneratedAlways: true
     - GeneratedByDefault
@@ -1463,8 +1488,6 @@ Bool:
     - SchemaOrData
     - CopySchema: true
     - CopyData: false
-    - PreserveRows: true
-    - DeleteRows
     - DistinctOrAll
     - DistinctKeyword: true
     - AllKeyword: false
@@ -1501,10 +1524,8 @@ Bool:
     - JobSuspended: true
     - IfExists: true
     - IncludeOrExcludeNulls
-    - ForceKeyword: true
     - IfNotExists: true
     - OrReplace: true
-    - DeallocatePrepare: true
     - CreateRecursive: true
     - CreateSecure: true
     - SamplePercentage: true
@@ -1609,6 +1630,15 @@ EnumNeighbor:
     - EnumBefore
     - EnumAfter
 
+OnCommit:
+  type: "OnCommit"
+  rules:
+    - CommitAction
+    - CommitEffect
+    - PreserveRows: OnCommit::PreserveRows
+    - DeleteRows: OnCommit::DeleteRows
+    - DropAtCommit: OnCommit::Drop
+
 TriggerTiming:
   type: "TriggerTiming"
   rules:
@@ -1630,6 +1660,7 @@ DatePartSpecifier:
     - Interval
     - IntervalToInterval
     - IntervalToIntervalAsType
+    - IntervalToSeconds
     - ZoneIntervalField
     - YearKeyword: DatePartSpecifier::YEAR
     - MonthKeyword: DatePartSpecifier::MONTH
@@ -2175,6 +2206,9 @@ matcher_rule_overrides:
   BareColLabel:
     matcher: identifier
     suggestion: SUGGEST_BARE_LABEL
+  BareTableAlias:
+    matcher: identifier
+    suggestion: SUGGEST_BARE_ALIAS
   CatalogName:
     matcher: identifier
     suggestion: SUGGEST_CATALOG_NAME
@@ -2325,3 +2359,33 @@ excluded_rules:
   - ExcludeOrExcept
   - ShowSettingAlias
   - NoChain
+
+# Node that the grammar prints: the rule, or rules, that read it. The format is at the top.
+nodes:
+  AlterOwnedInfo: [ReassignOwnedStatement, DropOwnedStatement]
+  AlterTarget: RoutineTarget
+  CallStatement: CallStatement
+  CheckpointStatement: CheckpointStatement
+  CloseCursorStatement: CloseCursorStatement
+  CopyDatabaseStatement: CopyFromDatabase
+  CreateIndexInfo: CreateIndexStmt
+  CreateSchemaInfo: CreateSchemaStmt
+  CreateServerInfo: CreateServerStmt
+  CreateSubscriptionInfo: CreateSubscriptionStmt
+  CreateTablespaceInfo: CreateTablespaceStmt
+  DeallocateStatement: DeallocateStatement
+  DeclareCursorStatement: DeclareCursorStatement
+  DetachInfo: DetachStatement
+  DiscardStatement: [DiscardStatement, UnlistenStatement]
+  DropInfo: DropStatement
+  ExecuteJobStatement: ExecuteJobStatement
+  ImportStatement: ImportStatement
+  ParsedSchedule: [JobEvery, JobAfter]
+  ReindexStatement: ReindexStatement
+  RenameInfo: AlterRenameStmt
+  ServerOption: ServerOption
+  SetConstraintsStatement: SetConstraintsStatement
+  SetOwnerInfo: AlterOwnerStmt
+  SetSchemaInfo: AlterSetSchemaStmt
+  TruncateStatement: TruncateStatement
+  UseStatement: UseStatement

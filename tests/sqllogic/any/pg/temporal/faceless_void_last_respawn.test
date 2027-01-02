@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE respawns(hero TEXT, slain TIMESTAMP, due DATE);
+
+statement count 4
+INSERT INTO respawns VALUES
+    ('Axe', '2028-01-31 23:59:59', '2028-02-01'),
+    ('Faceless Void', '294247-01-10 04:00:53.775806', '5874897-12-31'),
+    ('Riki', NULL, NULL),
+    ('Wraith King', '2028-02-28 03:22:00', '2028-02-28');
+
+query
+SELECT hero, (slain + INTERVAL '1 second')::DATE = due AS on_time,
+       CASE WHEN due < DATE '5874897-12-31'
+            THEN (date_trunc('month', due)::DATE + INTERVAL '1 month' - INTERVAL '1 day')::DATE
+       END AS season_end
+FROM respawns ORDER BY hero;
+----
+hero	on_time	season_end
+Axe	t	2028-02-29
+Faceless Void	f	NULL
+Riki	NULL	NULL
+Wraith King	t	2028-02-29

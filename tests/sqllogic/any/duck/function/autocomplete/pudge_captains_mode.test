@@ -1,0 +1,41 @@
+statement ok
+CREATE TYPE counterpick AS ENUM ('Pudge', 'Riki');
+
+statement ok
+CREATE TABLE captains(hook_rate INT, banner counterpick);
+
+statement ok
+CREATE MACRO pudge_hooks(x) AS x + 1;
+
+statement ok
+CREATE MACRO pudge_party() AS TABLE SELECT 322 AS gold;
+
+statement ok
+CREATE VIEW pudge_scores AS SELECT hook_rate AS pudge_tally FROM captains;
+
+statement ok
+CREATE INDEX pudge_shadow ON captains(hook_rate);
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('SELECT * FROM pudge_')
+WHERE suggestion IN ('pudge_hooks', 'pudge_party', 'pudge_scores', 'pudge_shadow')
+ORDER BY suggestion;
+----
+suggestion	suggestion_start
+pudge_party	14
+pudge_scores	14
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('SELECT pudge_')
+WHERE suggestion IN ('pudge_hooks', 'pudge_tally') ORDER BY suggestion;
+----
+suggestion	suggestion_start
+pudge_hooks	7
+pudge_tally	7
+
+query
+SELECT lower(suggestion) AS name, suggestion_start FROM sql_auto_complete('SELECT 1::counterpi')
+WHERE lower(suggestion) = 'counterpick' ORDER BY name;
+----
+name	suggestion_start
+counterpick	10

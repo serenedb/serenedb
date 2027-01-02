@@ -1,0 +1,114 @@
+statement ok
+CREATE TABLE river(id int PRIMARY KEY, rune text);
+
+statement count 1
+INSERT INTO river VALUES (1, 'Haste');
+
+statement ok
+CREATE VIEW spots AS SELECT id, rune FROM river;
+
+statement ok
+CREATE INDEX top_rune ON spots USING inverted(id) INCLUDE(id, rune)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+statement ok
+CREATE INDEX bot_rune ON spots USING inverted(id) INCLUDE(id, rune)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+statement count 1
+INSERT INTO river VALUES (2, 'Illusion');
+
+connection pudge
+statement ok
+BEGIN;
+
+connection pudge
+statement ok
+REINDEX INDEX top_rune;
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_reindex_claimed';
+
+connection rubick
+statement async ok
+REINDEX INDEX bot_rune;
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT phase FROM pg_stat_progress_create_index
+WHERE command = 'REINDEX' AND index_relid = 'bot_rune'::regclass;
+----
+phase
+refreshing index
+
+connection pudge
+statement error
+REINDEX INDEX bot_rune;
+----
+db error: ERROR: could not serialize access due to concurrent update of "bot_rune"
+
+
+connection default
+statement ok
+SET GLOBAL sdb_faults = '-pause_reindex_claimed';
+
+wait
+
+connection pudge
+statement ok
+ROLLBACK;
+
+query
+SELECT rune FROM top_rune WHERE id > 0 ORDER BY id;
+----
+rune
+Haste
+
+query
+SELECT rune FROM bot_rune WHERE id > 0 ORDER BY id;
+----
+rune
+Haste
+Illusion
+
+connection pudge
+statement ok
+BEGIN;
+
+connection pudge
+statement ok
+REINDEX INDEX top_rune;
+
+connection rubick
+statement async error
+REINDEX INDEX top_rune;
+----
+db error: ERROR: index "top_rune" does not exist
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT phase FROM pg_stat_progress_create_index
+WHERE command = 'REINDEX' AND index_relid = 'top_rune'::regclass;
+----
+phase
+waiting for running reindex
+
+connection pudge
+statement ok
+DROP INDEX top_rune;
+
+connection pudge
+statement ok
+COMMIT;
+
+wait
+
+query
+SELECT to_regclass('top_rune') IS NULL AS gone;
+----
+gone
+t
+
+statement ok
+DROP TABLE river CASCADE;

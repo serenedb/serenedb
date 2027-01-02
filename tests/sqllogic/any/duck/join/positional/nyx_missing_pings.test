@@ -1,0 +1,15 @@
+query
+SELECT count(*) AS ticks, count(p.*) AS sent, count(q.*) AS received, count(q.hero) AS named
+FROM (VALUES (1), (2), (3), (4)) p(tick)
+POSITIONAL JOIN (VALUES (1, 'Nyx'), (2, NULL), (3, 'Riki')) q(tick, hero);
+----
+ticks	sent	received	named
+4	4	3	2
+
+query
+SELECT count(*) AS ticks, count(p.*) AS sent, count(q.*) AS received, count(q.hero) AS named
+FROM (VALUES (1), (2), (3), (4)) p(tick)
+ASOF LEFT JOIN (VALUES (2, 'Nyx'), (4, NULL)) q(tick, hero) ON p.tick >= q.tick;
+----
+ticks	sent	received	named
+4	4	3	2

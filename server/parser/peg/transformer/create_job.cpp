@@ -89,33 +89,6 @@ JobBodyClause PEGTransformerFactory::TransformJobScript(
   return {.script = std::move(script), .quoted = true};
 }
 
-ParsedSchedule PEGTransformerFactory::TransformJobEvery(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> interval,
-  std::optional<std::unique_ptr<ParsedExpression>> offset,
-  std::optional<std::unique_ptr<ParsedExpression>> randomize,
-  const std::optional<bool>& concurrent) {
-  ParsedSchedule schedule{.interval = std::move(interval)};
-  if (offset) {
-    schedule.offset = std::move(*offset);
-  }
-  if (randomize) {
-    schedule.randomize = std::move(*randomize);
-  }
-  schedule.concurrent = concurrent.value_or(false);
-  return schedule;
-}
-
-ParsedSchedule PEGTransformerFactory::TransformJobAfter(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> interval,
-  std::optional<std::unique_ptr<ParsedExpression>> randomize) {
-  ParsedSchedule schedule{.interval = std::move(interval)};
-  if (randomize) {
-    schedule.randomize = std::move(*randomize);
-  }
-  schedule.kind = JobScheduleKind::AFTER;
-  return schedule;
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformJobIntervalShort(
   PEGTransformer& transformer,

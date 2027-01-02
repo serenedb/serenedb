@@ -257,6 +257,7 @@ inline bool VariantIterator::RowIsValid(idx_t row) const {
 //! no child cursor is materialized until it is dereferenced.
 class VariantArrayIterator {
  public:
+  VariantArrayIterator() = default;
   IRS_FORCE_INLINE explicit VariantArrayIterator(const VariantNode& array)
     : unshredded(array.unshredded) {
     if (array.kind == VariantNode::Kind::SHREDDED) {
@@ -279,6 +280,7 @@ class VariantArrayIterator {
 
  public:
   idx_t size() const { return length; }
+  VariantFixedValues GetFixedValues() const;
   VariantNode operator[](idx_t i) const {
     return element_node
              ? VariantNode::ResolveShredded(unshredded, *element_node, base + i)
@@ -327,6 +329,7 @@ inline VariantArrayIterator VariantNode::GetArrayChildren() const {
 //! skips the fields that are missing.
 class VariantObjectIterator {
  public:
+  VariantObjectIterator() = default;
   IRS_FORCE_INLINE explicit VariantObjectIterator(const VariantNode& object)
     : unshredded_fields(
         object.unshredded,

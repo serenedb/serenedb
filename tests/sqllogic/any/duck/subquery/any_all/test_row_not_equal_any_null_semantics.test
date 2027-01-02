@@ -81,6 +81,7 @@ SELECT (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (
 ----
 t
 
+onlyif duckdb
 statement error not yet supported
 SELECT i, (1, 10) <> ANY (
 	SELECT x, y
@@ -88,6 +89,19 @@ SELECT i, (1, 10) <> ANY (
 	WHERE x = i
 ) FROM (VALUES (1), (2), (3)) outer_t(i)
 ORDER BY i;
+
+skipif duckdb
+query
+SELECT i, (1, 10) <> ANY (
+	SELECT x, y
+	FROM (VALUES (1, NULL::INT), (2, 20)) t(x, y)
+	WHERE x = i
+) FROM (VALUES (1), (2), (3)) outer_t(i)
+ORDER BY i;
+----
+1	NULL
+2	t
+3	f
 
 statement error not yet supported
 SELECT i, (union_value(num := 1)::UNION(num INT, str VARCHAR), 2) <> ANY (

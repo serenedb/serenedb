@@ -1,0 +1,60 @@
+control substitution on
+
+statement error
+CALL enable_logging('QueryLog', 'PhysicalOperator');
+----
+db error: ERROR: EnableLogging: expected 0 or 1 parameter
+
+
+statement error
+CALL enable_logging(['QueryLog', 'PudgeChat']);
+----
+db error: ERROR: Unknown log type: 'PudgeChat'
+
+
+statement error
+CALL enable_logging([322]);
+----
+db error: ERROR: Unexpected type positional parameter to enable_logging
+
+
+statement error
+CALL enable_logging(level := NULL);
+----
+db error: ERROR: EnableLogging: level cannot be NULL
+
+
+statement error
+CALL enable_logging(storage := 'file', storage_config := {'delim': '⚓'});
+----
+db error: ERROR: log storage option "delim" must be a single one-byte character
+
+
+statement ok
+CALL enable_logging(storage_path := '${__TEST_DIR__}/chat.csv', storage_config := {'delim': '|', 'normalize': false});
+
+statement ok
+SELECT write_log('Pudge | hook?', scope := 'connection'), write_log('Riki | missing', scope := 'connection');
+
+query
+SELECT c.scope, count(*) AS pings, count(DISTINCT c.context_id) AS contexts
+FROM sdb_logs(denormalized_table := false) AS l
+JOIN sdb_log_contexts() AS c USING (context_id)
+WHERE l.message IN ('Pudge | hook?', 'Riki | missing')
+GROUP BY c.scope
+ORDER BY c.scope;
+----
+scope	pings	contexts
+CONNECTION	2	1
+
+query
+SELECT message FROM sdb_logs(denormalized_table := true)
+WHERE message IN ('Pudge | hook?', 'Riki | missing')
+ORDER BY message;
+----
+message
+Pudge | hook?
+Riki | missing
+
+statement ok
+CALL disable_logging();

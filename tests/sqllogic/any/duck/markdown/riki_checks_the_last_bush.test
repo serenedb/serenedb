@@ -1,0 +1,35 @@
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+onlyif duckdb
+statement ok
+CREATE MACRO parse_markdown_to_md_blocks(md) AS parse_markdown_to_duck_blocks(md);
+
+statement ok
+CREATE MACRO hiding_places(n) AS parse_markdown_to_md_blocks(
+    repeat('> ', n) || 'Sentry' || chr(10) || repeat('> ', n) || '- Riki');
+
+query
+SELECT count(*) FILTER (WHERE b.element_type = 'blockquote') AS bushes,
+       count(*) FILTER (WHERE b.element_type = 'list') AS inventories
+FROM (SELECT unnest(hiding_places(999)) AS b) wards;
+----
+bushes	inventories
+999	1
+
+onlyif serenedb
+statement error
+SELECT hiding_places(1000);
+----
+db error: ERROR: Markdown list nesting exceeds maximum supported depth (1000)
+
+
+onlyif duckdb
+query
+SELECT count(*) FILTER (WHERE b.element_type = 'blockquote') AS bushes,
+       count(*) FILTER (WHERE b.element_type = 'list') AS inventories
+FROM (SELECT unnest(hiding_places(1000)) AS b) wards;
+----
+bushes	inventories
+1000	1

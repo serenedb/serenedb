@@ -15,7 +15,10 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
+#include <span>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
@@ -29,6 +32,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -38,6 +42,7 @@
 #include "server/function/scalar/variant/bind_data.hpp"
 #include "server/function/scalar/variant/functions.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/filter_pushdown/combiner.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/parser/info/vacuum.hpp"
@@ -49,6 +54,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/column_data_get.hpp"
@@ -65,6 +71,7 @@
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -260,8 +267,7 @@ idx_t BaseColumnPruner::ReplaceBinding(ColumnBinding current_binding,
 
   auto& col = colrefs->second;
   idx_t created_bindings;
-  if (!col.child_columns.empty() &&
-      col.supports_pushdown_extract == PushdownExtractSupport::ENABLED) {
+  if (col.splits_fields) {
     D_ASSERT(!col.unique_paths.empty());
     //! Pushdown extract is supported, so we are potentially creating multiple
     //! bindings, 1 for each unique extract path
@@ -295,37 +301,29 @@ void RemoveUnusedColumns::ReferenceVolatile(
 
 template<typename T>
 void RemoveUnusedColumns::ClearUnusedExpressions(std::vector<T>& list,
-                                                 TableIndex table_idx,
-                                                 bool replace) {
+                                                 TableIndex table_idx) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   idx_t kept = 0;
   idx_t new_col_idx = 0;
   for (idx_t col_idx = 0; col_idx < list.size(); col_idx++) {
     auto current_binding = ColumnBinding(table_idx, ProjectionIndex(col_idx));
-    if (replace && !root.active_secure_views.empty()) {
+    if (!root.active_secure_views.empty()) {
       root.secure_view_replacements[current_binding].clear();
     }
     auto entry = column_references.find(current_binding);
     if (entry == column_references.end()) {
-      if (replace) {
-        root.projection_map_replacements[current_binding].clear();
-      }
+      root.projection_map_replacements[current_binding].clear();
       continue;
     }
     if (kept != col_idx) {
       list[kept] = std::move(list[col_idx]);
     }
     kept++;
-    if (!replace) {
-      continue;
-    }
     bool should_replace = false;
     if (col_idx != new_col_idx) {
       should_replace = true;
     }
-    if (!entry->second.child_columns.empty() &&
-        entry->second.supports_pushdown_extract ==
-          PushdownExtractSupport::ENABLED) {
+    if (entry->second.splits_fields) {
       //! One or more children of this column are referenced, and
       //! pushdown-extract is enabled
       should_replace = true;
@@ -343,9 +341,7 @@ void RemoveUnusedColumns::ClearUnusedExpressions(std::vector<T>& list,
         map_replacements.emplace_back(
           table_idx, ProjectionIndex(new_col_idx + binding_idx));
       }
-      if (entry->second.child_columns.empty() ||
-          entry->second.supports_pushdown_extract !=
-            PushdownExtractSupport::ENABLED) {
+      if (!entry->second.splits_fields) {
         RecordSecureViewReplacement(current_binding, new_binding);
       }
       new_col_idx += created_bindings;
@@ -816,6 +812,20 @@ void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
   moves_failing_casts = false;
 }
 
+bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
+  if (!write.return_chunk ||
+      !std::holds_alternative<sdb::catalog::LocalRelation>(write.relation)) {
+    return false;
+  }
+  const auto count = write.GetColumnBindings().size();
+  auto returned = irs::Indexes<idx_t>(count);
+  ClearUnusedExpressions(returned, write.table_index);
+  if (returned.empty()) {
+    returned.push_back(0);
+  }
+  return returned.size() != count && write.ReturnOnly(std::move(returned));
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
@@ -1163,15 +1173,15 @@ void RemoveUnusedColumns::PruneOperator(
     case LogicalOperatorType::LOGICAL_UPDATE:
     case LogicalOperatorType::LOGICAL_DELETE:
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      //! When RETURNING is used, a PROJECTION is the top level operator for
-      //! INSERTS, UPDATES, and DELETES We still need to project all values from
-      //! these operators so the projection on top of them can select from only
-      //! the table values being inserted.
-      //! TODO: Push down the projections from the returning statement
-      //! TODO: Be careful because you might be adding expressions when a user
-      //! returns *
-      RemoveUnusedColumns remove(*this, true);
+      const bool reads_less =
+        op.type != LogicalOperatorType::LOGICAL_MERGE_INTO && !analyze &&
+        !everything_referenced && PruneReturned(static_cast<LogicalWrite&>(op));
+      RemoveUnusedColumns remove(*this, !reads_less);
       remove.VisitOperatorExpressions(op);
+      if (reads_less && op.type == LogicalOperatorType::LOGICAL_UPDATE) {
+        remove.column_references.try_emplace(
+          op.children[0]->GetColumnBindings().back());
+      }
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -1463,7 +1473,8 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
 void RemoveUnusedColumns::WritePushdownExtractColumns(
   ReferencedColumn& col,
   absl::FunctionRef<ProjectionIndex(const ColumnIndex& extract_path,
-                                    optional_ptr<const LogicalType> cast_type)>
+                                    optional_ptr<const LogicalType> cast_type,
+                                    BoundColumnRefExpression& reference)>
     callback) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   //! For each struct extract, replace the expression with a
@@ -1496,7 +1507,8 @@ void RemoveUnusedColumns::WritePushdownExtractColumns(
     new_expr.SetReturnType(return_type);
 
     auto column_index = callback(
-      *entry, component.cast ? &(*component.cast)->GetReturnType() : nullptr);
+      *entry, component.cast ? &(*component.cast)->GetReturnType() : nullptr,
+      new_expr);
     new_expr.BindingMutable().column_index = column_index;
     RecordSecureViewReplacement(old_binding, new_expr.Binding(),
                                 std::move(source));
@@ -1605,9 +1617,7 @@ void RemoveUnusedColumns::RewriteExpressions(
       //! Already removed by the call to ClearUnusedExpressions
       continue;
     }
-    if (entry->second.child_columns.empty() ||
-        entry->second.supports_pushdown_extract !=
-          PushdownExtractSupport::ENABLED) {
+    if (!entry->second.splits_fields) {
       expressions.push_back(std::move(source[expression_idx++]));
       continue;
     }
@@ -1618,7 +1628,8 @@ void RemoveUnusedColumns::RewriteExpressions(
     WritePushdownExtractColumns(
       entry->second,
       [&](const ColumnIndex& extract_path,
-          optional_ptr<const LogicalType> cast_type) -> ProjectionIndex {
+          optional_ptr<const LogicalType> cast_type,
+          BoundColumnRefExpression&) -> ProjectionIndex {
         ColumnIndex full_path(i);
         full_path.AddChildIndex(extract_path);
         const auto [new_binding, is_new] = new_bindings.try_emplace(full_path);
@@ -1655,112 +1666,50 @@ void RemoveUnusedColumns::RewriteExpressions(
 
 void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator& op) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_GET: {
-      auto& get = downCast<LogicalGet>(op);
-      //! For all referenced struct fields, check if the scan supports pushing
-      //! down the extract
-      auto& column_ids = get.GetColumnIds();
-      for (auto proj_idx : ProjectionIndex::GetIndexes(column_ids.size())) {
-        auto column_binding = ColumnBinding(get.table_index, proj_idx);
-        auto entry = column_references.find(column_binding);
-        if (entry == column_references.end()) {
-          //! Binding is not referenced, skip
-          continue;
-        }
-        auto& col = entry->second;
-        if (col.struct_extracts.empty()) {
-          //! Either not a struct, or we're not using struct field projection
-          //! pushdown - skip it
-          continue;
-        }
-        if (col.supports_pushdown_extract == PushdownExtractSupport::DISABLED) {
-          //! We're already not using pushdown extract for this column, no need
-          //! to check with the scan
-          continue;
-        }
-        auto& column_id = get.GetColumnIndex(column_binding);
-        if (column_id.IsPushdownExtract()) {
-          //! We already pushed down an extract for this column, so a new path
-          //! is relative to that
-          col.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
-          continue;
-        }
-        auto logical_column_index = LogicalIndex(column_id.GetPrimaryIndex());
-        if (!get.function.supports_pushdown_extract ||
-            get.function.statistics) {
-          //! Either 'statistics_extended' needs to be set or 'statistics' needs
-          //! to be NULL
-          col.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
-          continue;
-        }
-        D_ASSERT(get.bind_data);
-        if (get.function.supports_pushdown_extract(*get.bind_data,
-                                                   logical_column_index)) {
-          col.supports_pushdown_extract = PushdownExtractSupport::ENABLED;
-        } else {
-          col.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
+  const auto aggregate =
+    op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY
+      ? &downCast<LogicalAggregate>(op)
+      : nullptr;
+  const auto table_index = aggregate
+                             ? aggregate->aggregate_index
+                             : downCast<LogicalProjection>(op).table_index;
+  for (auto proj_idx : ProjectionIndex::GetIndexes(op.expressions.size())) {
+    auto& expr = *op.expressions[proj_idx];
+    auto record = column_references.find(ColumnBinding(table_index, proj_idx));
+    if (record == column_references.end()) {
+      //! Not referenced, skip
+      continue;
+    }
+    auto& col = record->second;
+    auto& child_columns = col.child_columns;
+    if (child_columns.empty()) {
+      //! No children of this column are referenced, skip
+      continue;
+    }
+    if (!CarriedColumn(expr)) {
+      //! Not a column reference, can't pull up the extract
+      continue;
+    }
+    if (expr.GetReturnType().id() != LogicalTypeId::STRUCT) {
+      //! Extract pull up only supported for STRUCT currently
+      continue;
+    }
+    if (aggregate) {
+      if (!aggregate->removes_duplicates ||
+          (child_columns.size() >=
+             StructType::GetChildCount(expr.GetReturnType()) &&
+           absl::c_none_of(child_columns, [](const ColumnIndex& child) {
+             return child.HasChildren();
+           }))) {
+        continue;
+      }
+      for (auto& struct_extract : col.struct_extracts) {
+        for (auto& component : struct_extract.components) {
+          component.cast = nullptr;
         }
       }
-      return;
     }
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-    case LogicalOperatorType::LOGICAL_PROJECTION: {
-      const auto table_index =
-        op.type == LogicalOperatorType::LOGICAL_PROJECTION
-          ? downCast<LogicalProjection>(op).table_index
-          : downCast<LogicalAggregate>(op).aggregate_index;
-      for (auto proj_idx : ProjectionIndex::GetIndexes(op.expressions.size())) {
-        auto& expr = *op.expressions[proj_idx];
-        auto record =
-          column_references.find(ColumnBinding(table_index, proj_idx));
-        if (record == column_references.end()) {
-          //! Not referenced, skip
-          continue;
-        }
-        auto& col = record->second;
-        auto& child_columns = col.child_columns;
-        if (child_columns.empty()) {
-          //! No children of this column are referenced, skip
-          continue;
-        }
-        if (!CarriedColumn(expr)) {
-          //! Not a column reference, can't pull up the extract
-          continue;
-        }
-        if (expr.GetReturnType().id() != LogicalTypeId::STRUCT) {
-          //! Extract pull up only supported for STRUCT currently
-          continue;
-        }
-        if (col.supports_pushdown_extract == PushdownExtractSupport::DISABLED) {
-          //! Already explicitly disabled, don't need to check
-          continue;
-        }
-        if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
-            (!downCast<LogicalAggregate>(op).removes_duplicates ||
-             (child_columns.size() >=
-                StructType::GetChildCount(expr.GetReturnType()) &&
-              absl::c_none_of(child_columns, [](const ColumnIndex& child) {
-                return child.HasChildren();
-              })))) {
-          continue;
-        }
-        if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-          for (auto& struct_extract : col.struct_extracts) {
-            for (auto& component : struct_extract.components) {
-              component.cast = nullptr;
-            }
-          }
-        }
-        col.supports_pushdown_extract = PushdownExtractSupport::ENABLED;
-      }
-      return;
-    }
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("CheckPushdownExtract not supported for LogicalOperatorType::",
-                magic_enum::enum_name(op.type)));
+    col.splits_fields = true;
   }
 }
 
@@ -1777,220 +1726,238 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalColumnDataGet(
   get.SetColumnIds(std::move(column_ids));
 }
 
+class ExpressionReferences final : public BaseColumnPruner {
+ public:
+  explicit ExpressionReferences(std::unique_ptr<Expression>& expression) {
+    VisitExpression(&expression);
+  }
+
+  using BaseColumnPruner::column_references;
+};
+
+//! Takes the references to fields out of a column that is also read as a whole
+static ReferencedColumn TakeFields(ReferencedColumn& column) {
+  ReferencedColumn fields;
+  fields.bindings = column.bindings;
+  fields.struct_extracts = std::move(column.struct_extracts);
+  std::vector<bool> is_whole(column.bindings.size(), true);
+  for (const auto& extract : fields.struct_extracts) {
+    is_whole[extract.bindings_idx] = false;
+    fields.child_columns.push_back(extract.extract_path);
+    fields.AddPath(extract.extract_path);
+  }
+  idx_t kept = 0;
+  for (idx_t i = 0; i < is_whole.size(); i++) {
+    if (is_whole[i]) {
+      column.bindings[kept++] = column.bindings[i];
+    }
+  }
+  column.bindings.erase(column.bindings.begin() + kept, column.bindings.end());
+  return fields;
+}
+
 void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   LogicalGet& get, std::unique_ptr<LogicalOperator>& op_ref) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
-  if (everything_referenced) {
-    return;
-  }
-  if (!get.function.projection_pushdown) {
+  if (everything_referenced || !get.function.projection_pushdown) {
     return;
   }
 
-  //! The existing column ids
-  auto old_column_ids = get.GetColumnIds();
-  //! The newly written column ids (same size as 'original_ids')
-  std::vector<ColumnIndex> new_column_ids;
-  //! The old index that the new one is based on (same size as 'new_column_ids')
-  std::vector<ProjectionIndex> original_ids;
-  //! Map of column index to binding, for pushed down struct extracts
-  column_index_map<ProjectionIndex> child_map;
-
-  // Create "selection vector" that contains all indices of the old 'column_ids'
-  // of the LogicalGet
-  //! i.e: This contains all the columns of the table
-  std::vector<ProjectionIndex> proj_sel;
-  for (auto proj_idx : ProjectionIndex::GetIndexes(old_column_ids.size())) {
-    proj_sel.push_back(proj_idx);
-  }
-  // Create a copy so we can later check the difference between these two:
-  //! 1. The set of filtered ids containing only the columns referenced by the
-  //! projection expressions (proj_sel)
-  //! 2. The set of filtered ids containing columns referenced by either the
-  //! projection or the filter expressions (col_sel)
-  auto col_sel = proj_sel;
-  // Clear unused ids, exclude filter columns that are projected out immediately
-  ClearUnusedExpressions(proj_sel, get.table_index, false);
-
-  //! for each filter that was pushed down - convert them into an expression
-  std::vector<std::unique_ptr<Expression>> filter_expressions;
-  for (auto& entry : get.table_filters) {
-    auto filter_idx = entry.GetIndex();
-    auto& filter = entry.Filter();
-    auto& col_id = get.GetColumnIndex(filter_idx);
-    auto column_type = get.GetColumnType(col_id);
-
-    ColumnBinding filter_binding(get.table_index, filter_idx);
-    auto column_ref = std::make_unique<BoundColumnRefExpression>(
-      std::move(column_type), filter_binding);
-    //! Convert the filter to an expression, so we can visit it
-    auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-      filter, "RemoveUnusedColumns::VisitGet");
-    auto filter_expr = expr_filter.ToExpression(*column_ref);
-    if (filter_expr->IsScalar()) {
-      filter_expr = std::move(column_ref);
+  enum class Reader : uint8_t {
+    ABOVE,
+    FILTER,
+    PRUNING,
+  };
+  struct Use {
+    ReferencedColumn column;
+    Reader reader;
+  };
+  const auto old_column_ids = get.GetColumnIds();
+  std::vector<std::vector<Use>> uses(old_column_ids.size());
+  const auto add_uses = [&](std::unique_ptr<Expression>& filter,
+                            const Reader reader) {
+    ExpressionReferences references(filter);
+    for (auto& [binding, column] : references.column_references) {
+      uses[binding.column_index].push_back(
+        {.column = std::move(column), .reader = reader});
     }
-    filter_expressions.push_back(std::move(filter_expr));
-  }
-  for (auto& filter_expression : filter_expressions) {
-    //! Now visit the filter to add to the 'column_references'
-    VisitExpression(&filter_expression);
-  }
-  //! The 'column_references' hold references to these expressions, so they have
-  //! to stay alive
-  std::vector<std::unique_ptr<Expression>> multi_filter_columns;
-  for (const auto& filter : get.table_filters.GetMultiColumnFilters()) {
-    const auto& expression_filter = ExpressionFilter::GetExpressionFilter(
-      *filter, "RemoveUnusedColumns::VisitGet");
-    for (const auto& filter_idx : expression_filter.column_indexes) {
-      const auto& col_id = get.GetColumnIndex(filter_idx);
-      auto column_type = get.GetColumnType(col_id);
-      ColumnBinding filter_binding(get.table_index, filter_idx);
-      multi_filter_columns.push_back(std::make_unique<BoundColumnRefExpression>(
-        std::move(column_type), filter_binding));
+  };
+  const auto refer_to = [&](const ProjectionIndex column) {
+    return std::make_unique<BoundColumnRefExpression>(
+      get.GetColumnType(old_column_ids[column]),
+      ColumnBinding(get.table_index, column));
+  };
+
+  const auto columns = ProjectionIndex::GetIndexes(old_column_ids.size());
+  for (const auto column : columns) {
+    if (auto above =
+          column_references.extract(ColumnBinding(get.table_index, column))) {
+      uses[column].push_back(
+        {.column = std::move(above.mapped()), .reader = Reader::ABOVE});
     }
   }
-  for (auto& column_ref : multi_filter_columns) {
-    VisitExpression(&column_ref);
+  std::vector<std::unique_ptr<Expression>> filters;
+  for (const auto& entry : get.table_filters) {
+    auto column = refer_to(entry.GetIndex());
+    auto filter = ExpressionFilter::GetExpressionFilter(
+                    entry.Filter(), "RemoveUnusedColumns::VisitGet")
+                    .ToExpression(*column);
+    if (filter->IsScalar()) {
+      filter = std::move(column);
+    }
+    filters.push_back(std::move(filter));
   }
-
-  //! Check with the LogicalGet whether pushdown-extract is supported
-  CheckPushdownExtract(get);
-
-  // Clear unused ids, include filter columns that are projected out immediately
-  ClearUnusedExpressions(col_sel, get.table_index);
-
-  bool has_pushdown_extract = false;
-  // Now set the column ids in the LogicalGet using the "selection vector"
-  for (auto& col_sel_idx : col_sel) {
-    auto& logical_column_id = old_column_ids[col_sel_idx];
-    auto& column_type = get.GetColumnType(logical_column_id);
-    auto entry =
-      column_references.find(ColumnBinding(get.table_index, col_sel_idx));
-    if (entry == column_references.end()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
-        ERR_MSG("RemoveUnusedColumns - could not find referenced column"));
-    }
-    if (entry->second.child_columns.empty() ||
-        entry->second.supports_pushdown_extract !=
-          PushdownExtractSupport::ENABLED) {
-      original_ids.emplace_back(col_sel_idx);
-      if (logical_column_id.IsPushdownExtract()) {
-        //! RemoveUnusedColumns is also used by other optimizers,
-        //! so we have to deal with this case and preserve the PushdownExtract
-        //! we created earlier
-        D_ASSERT(entry->second.child_columns.empty() ||
-                 entry->second.supports_pushdown_extract ==
-                   PushdownExtractSupport::DISABLED);
-        new_column_ids.emplace_back(logical_column_id);
-      } else {
-        ColumnIndex new_index(logical_column_id.GetPrimaryIndex(),
-                              entry->second.child_columns);
-        new_column_ids.emplace_back(std::move(new_index));
-      }
-      continue;
-    }
-    auto struct_column_index = logical_column_id.GetPrimaryIndex();
-
-    //! Pushdown Extract is supported, emit a column for every field
-    WritePushdownExtractColumns(
-      entry->second,
-      [&](const ColumnIndex& extract_path,
-          optional_ptr<const LogicalType> cast_type) -> ProjectionIndex {
-        ColumnIndex new_index(struct_column_index, {extract_path});
-        new_index.SetPushdownExtractType(column_type, cast_type);
-
-        const auto [child_entry, is_new] =
-          child_map.try_emplace(new_index, new_column_ids.size());
-        if (is_new) {
-          new_column_ids.emplace_back(std::move(new_index));
-          original_ids.emplace_back(col_sel_idx);
-        }
-        has_pushdown_extract = true;
-        return child_entry->second;
+  LogicalFilter::SplitPredicates(filters);
+  for (auto& filter : filters) {
+    add_uses(filter, Reader::FILTER);
+  }
+  std::vector<std::unique_ptr<Expression>> pruning_filters;
+  for (const auto& entry : get.table_filters.GetMultiColumnFilters()) {
+    const auto& filter = ExpressionFilter::GetExpressionFilter(
+      *entry, "RemoveUnusedColumns::VisitGet");
+    auto& expression = pruning_filters.emplace_back(filter.expr->Copy());
+    ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
+      expression, [&](const BoundReferenceExpression& reference,
+                      std::unique_ptr<Expression>& child) {
+        child = refer_to(filter.column_indexes[reference.Index()]);
       });
+    add_uses(expression, Reader::PRUNING);
   }
-  if (new_column_ids.empty()) {
+
+  std::vector<ColumnIndex> new_column_ids;
+  std::vector<bool> is_output;
+  std::vector<ProjectionIndex> new_positions(old_column_ids.size());
+  column_index_map<ProjectionIndex> fields;
+  bool filters_read_fields = false;
+  for (const auto column : columns) {
+    const ColumnBinding old_binding(get.table_index, column);
+    auto& new_bindings = root.projection_map_replacements[old_binding];
+    new_bindings.clear();
+    if (!root.active_secure_views.empty()) {
+      root.secure_view_replacements[old_binding].clear();
+    }
+    auto& column_uses = uses[column];
+    const auto& column_id = old_column_ids[column];
+    const auto reads_whole = [](const Use& use) {
+      return use.column.child_columns.empty();
+    };
+    const auto field_reads =
+      absl::c_all_of(
+        column_uses,
+        [](const Use& use) { return use.column.struct_extracts.empty(); })
+        ? FieldReads::NEVER
+        : get.GetFieldReads(column_id);
+    const bool reads_fields =
+      field_reads == FieldReads::ALWAYS ||
+      (field_reads == FieldReads::UNLESS_WHOLE_IS_READ &&
+       absl::c_none_of(column_uses, reads_whole));
+    const bool is_output_whole = !column_uses.empty() &&
+                                 column_uses.front().reader == Reader::ABOVE &&
+                                 reads_whole(column_uses.front());
+    if (reads_fields && is_output_whole &&
+        !column_uses.front().column.struct_extracts.empty()) {
+      auto fields = TakeFields(column_uses.front().column);
+      column_uses.push_back(
+        {.column = std::move(fields), .reader = Reader::ABOVE});
+    }
+    const auto by_field = std::stable_partition(
+      column_uses.begin(), column_uses.end(), [&](const Use& use) {
+        return !reads_fields || reads_whole(use) ||
+               (is_output_whole && (use.reader == Reader::PRUNING ||
+                                    (use.reader == Reader::FILTER &&
+                                     use.column.unique_paths.size() > 1)));
+      });
+
+    if (by_field != column_uses.begin()) {
+      const ProjectionIndex position(new_column_ids.size());
+      auto& whole = column_uses.front().column;
+      for (auto& use : std::span{column_uses.begin() + 1, by_field}) {
+        if (reads_whole(use)) {
+          whole.child_columns.clear();
+        }
+        for (auto& child : use.column.child_columns) {
+          MergeChildColumns(whole.child_columns, child);
+        }
+        whole.bindings.append_range(use.column.bindings);
+      }
+      for (const auto reference : whole.bindings) {
+        reference.get().BindingMutable().column_index = position;
+      }
+      new_positions[column] = position;
+      new_bindings.emplace_back(get.table_index, position);
+      RecordSecureViewReplacement(old_binding, new_bindings.back());
+      is_output.push_back(column_uses.front().reader == Reader::ABOVE);
+      if (column_id.IsPushdownExtract()) {
+        new_column_ids.push_back(column_id);
+      } else {
+        new_column_ids.emplace_back(column_id.GetPrimaryIndex(),
+                                    std::move(whole.child_columns));
+      }
+    }
+    for (auto& use : std::span{by_field, column_uses.end()}) {
+      filters_read_fields |= use.reader == Reader::FILTER;
+      WritePushdownExtractColumns(
+        use.column,
+        [&](const ColumnIndex& path, optional_ptr<const LogicalType> cast_type,
+            BoundColumnRefExpression& reference) -> ProjectionIndex {
+          ColumnIndex field(column_id.GetPrimaryIndex(), {path});
+          field.SetPushdownExtractType(get.GetColumnType(column_id), cast_type);
+          reference.SetAlias(Identifier(
+            field.GetName(get.GetColumnName(column_id).GetIdentifierName())));
+          const auto [entry, is_new] =
+            fields.try_emplace(field, new_column_ids.size());
+          const auto position = entry->second;
+          if (is_new) {
+            new_column_ids.push_back(std::move(field));
+            is_output.push_back(false);
+          }
+          if (use.reader == Reader::ABOVE) {
+            is_output[position] = true;
+          }
+          if (const ColumnBinding binding(get.table_index, position);
+              !absl::c_linear_search(new_bindings, binding)) {
+            new_bindings.push_back(binding);
+          }
+          return position;
+        });
+    }
+  }
+  const bool reads_nothing = new_column_ids.empty();
+  if (reads_nothing) {
     // this generally means we are only interested in whether or not anything
     // exists in the table (e.g. EXISTS(SELECT * FROM tbl)) in this case, we
     // just scan the row identifier column as it means we do not need to read
     // any of the columns
-    auto any_column = get.GetAnyColumn();
-    original_ids.emplace_back(any_column);
-    new_column_ids.emplace_back(any_column);
+    new_column_ids.emplace_back(get.GetAnyColumn());
   }
   ApplySecureViewReplacements();
   get.SetColumnIds(std::move(new_column_ids));
 
-  // remap table filters so they point towards the new set of ids
-  if (get.table_filters.HasFilters() ||
-      get.table_filters.HasMultiColumnFilters()) {
-    // Build a mapping from old ProjectionIndex -> new ProjectionIndex using
-    // original_ids
-    irs::containers::FlatHashMap<ProjectionIndex, ProjectionIndex>
-      old_to_new_pos;
-    old_to_new_pos.reserve(original_ids.size());
-    for (idx_t new_pos = 0; new_pos < original_ids.size(); new_pos++) {
-      old_to_new_pos[original_ids[new_pos]] = ProjectionIndex(new_pos);
-    }
-    TableFilterSet remapped_filters;
+  TableFilterSet remapped_filters;
+  if (!filters_read_fields) {
     for (auto& entry : get.table_filters) {
-      auto it = old_to_new_pos.find(entry.GetIndex());
-      if (it == old_to_new_pos.end()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("RemoveUnusedColumns: removed a filter column"));
-      }
-      remapped_filters.PushFilter(it->second, entry.TakeFilter());
+      remapped_filters.PushFilter(new_positions[entry.GetIndex()],
+                                  entry.TakeFilter());
     }
-    for (const auto& filter : get.table_filters.GetMultiColumnFilters()) {
-      auto remapped_filter =
-        ExpressionFilter::GetExpressionFilter(
-          *filter, "RemoveUnusedColumns::RemoveColumnsFromLogicalGet")
-          .Copy();
-      for (auto& column_index : remapped_filter->column_indexes) {
-        auto it = old_to_new_pos.find(column_index);
-        if (it == old_to_new_pos.end()) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTERNAL_ERROR),
-            ERR_MSG(
-              "RemoveUnusedColumns: removed a multi-column filter column"));
-        }
-        column_index = it->second;
-      }
-      remapped_filters.PushMultiColumnFilter(std::move(remapped_filter));
-    }
-    get.table_filters = std::move(remapped_filters);
   }
+  for (const auto& filter : pruning_filters) {
+    std::vector<ColumnBinding> filter_columns;
+    CollectColumns(*filter, filter_columns);
+    if (auto remapped =
+          FilterCombiner::CreatePruningFilter(get, *filter, filter_columns)) {
+      remapped_filters.PushMultiColumnFilter(std::move(remapped));
+    }
+  }
+  get.table_filters = std::move(remapped_filters);
 
   if (get.function.filter_prune) {
-    // Now set the projection cols by matching the "selection vector" that
-    // excludes filter columns with the "selection vector" that includes filter
-    // columns
-    idx_t col_idx = 0;
     get.projection_ids.clear();
-    std::vector<ProjectionIndex> filtered_original_ids;
-    //! Find matching indices between the proj_sel and the col_sel
-    for (auto to_keep : proj_sel) {
-      for (; col_idx < col_sel.size(); col_idx++) {
-        if (to_keep == col_sel[col_idx]) {
-          filtered_original_ids.push_back(to_keep);
-          break;
-        }
+    for (idx_t i = 0; i < is_output.size(); i++) {
+      if (is_output[i]) {
+        get.projection_ids.emplace_back(i);
       }
     }
-    col_idx = 0;
-    for (auto col : filtered_original_ids) {
-      for (; col_idx < original_ids.size(); col_idx++) {
-        if (original_ids[col_idx] == col) {
-          get.projection_ids.emplace_back(col_idx);
-        } else if (original_ids[col_idx] > col) {
-          break;
-        }
-      }
-    }
-    if (get.projection_ids.empty() && !col_sel.empty() &&
+    if (get.projection_ids.empty() && !reads_nothing &&
         get.GetAnyColumn() == COLUMN_IDENTIFIER_EMPTY) {
       // every remaining column only feeds a table filter (e.g. count(*) with a
       // pushed filter): an empty projection_ids means "no pruning", so express
@@ -2002,15 +1969,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     }
   }
 
-  if (has_pushdown_extract && !filter_expressions.empty()) {
-    // if we have performed pushdown extract and we have filter expressions we
-    // might have adjusted the filter expressions remove the table filters and
-    // push a filter, then try to re-push the filters with the new set of
-    // projections
+  if (filters_read_fields) {
     std::unique_ptr<LogicalOperator> filter = std::make_unique<LogicalFilter>();
-    filter->expressions = std::move(filter_expressions);
+    filter->expressions = std::move(filters);
     filter->children.push_back(std::move(op_ref));
-    get.table_filters.ClearFilters();
 
     // try to push filters back into the table scan
     FilterPushdown pushdown(optimizer);
@@ -2024,7 +1986,6 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     if (op_ref->type == LogicalOperatorType::LOGICAL_FILTER) {
       get.projection_ids.clear();
     }
-    return;
   }
 }
 
@@ -2219,10 +2180,6 @@ ReferencedColumn& BaseColumnPruner::AddBinding(BoundColumnRefExpression& col,
     column.child_columns.push_back(std::move(child_column));
   } else {
     MergeChildColumns(column.child_columns, child_column);
-  }
-  if (mode == BaseColumnPrunerMode::DISABLE_PUSHDOWN_EXTRACT) {
-    //! Any child referenced after this mode is set disables PUSHDOWN_EXTRACT
-    column.supports_pushdown_extract = PushdownExtractSupport::DISABLED;
   }
   return column;
 }

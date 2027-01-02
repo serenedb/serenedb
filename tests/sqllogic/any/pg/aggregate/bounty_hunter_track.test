@@ -1,0 +1,19 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+onlyif serenedb
+statement ok
+SET SESSION operator_memory_limit = '32MiB';
+
+query
+SELECT i % 478080 AS hunter, sum(CASE WHEN i % 30 = 0 THEN 100 ELSE 1 END) AS bounty
+FROM generate_series(0, 479999) AS tracks(i)
+GROUP BY hunter ORDER BY bounty DESC, hunter LIMIT 5;
+----
+hunter	bounty
+0	200
+30	200
+60	200
+90	200
+120	200

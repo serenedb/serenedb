@@ -278,10 +278,9 @@ struct SortKeyLeastGreatest {
       *ExecuteFunctionState::GetFunctionState(state));
     auto result_keys =
       FlatVector::GetData<string_t>(lstate.intermediate.data[0]);
-    auto& result_mask = FlatVector::ValidityMutable(result);
     for (idx_t i = 0; i < rows; i++) {
       if (!result_has_value[i]) {
-        result_mask.SetInvalid(i);
+        FlatVector::SetNull(result, i, true);
       } else {
         CreateSortKeyHelpers::DecodeSortKey(result_keys[i], result, i,
                                             lstate.modifiers);

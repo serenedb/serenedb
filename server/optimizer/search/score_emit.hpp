@@ -65,23 +65,29 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
   SDB_UNREACHABLE();
 }
 
-inline float SquaredRadius(float radius, bool inclusive) {
+inline float KernelRadius(ScoreEmit emit, float radius, bool inclusive) {
   constexpr auto kInfinity = std::numeric_limits<float>::infinity();
-  float square = radius * radius;
-  if (!(radius > 0.0F) || square == kInfinity) {
+  const bool is_squared = emit == ScoreEmit::SqrtNeg;
+  if (const auto square = radius * radius;
+      is_squared && (!(radius > 0.0F) || square == kInfinity)) {
     return std::copysign(square, radius);
   }
-  const auto inside = [&](float value) {
-    const auto distance = std::sqrt(value);
+  const auto outwards = is_squared ? kInfinity : -kInfinity;
+  const auto inside = [&](float kernel) {
+    const auto distance = ApplyScoreEmit(emit, is_squared ? -kernel : kernel);
     return inclusive ? distance <= radius : distance < radius;
   };
-  while (inside(std::nextafter(square, kInfinity))) {
-    square = std::nextafter(square, kInfinity);
+  const auto next = std::nextafter(radius, inclusive ? kInfinity : -kInfinity);
+  const auto halfway = (double{radius} + next) / 2;
+  auto kernel =
+    static_cast<float>(is_squared ? halfway * halfway : 1.0 - halfway);
+  if (!inside(kernel)) {
+    kernel = std::nextafter(kernel, -outwards);
+  } else if (const auto farther = std::nextafter(kernel, outwards);
+             inside(farther)) {
+    kernel = farther;
   }
-  while (square > 0.0F && !inside(square)) {
-    square = std::nextafter(square, 0.0F);
-  }
-  return inclusive ? square : std::nextafter(square, kInfinity);
+  return inclusive ? kernel : std::nextafter(kernel, outwards);
 }
 
 struct VectorScorerOptions {
@@ -134,9 +140,8 @@ struct VectorScorerOptions {
       case ScoreEmit::Identity:
         return radius;
       case ScoreEmit::SqrtNeg:
-        return SquaredRadius(radius, radius_inclusive);
       case ScoreEmit::OneMinus:
-        return 1.0f - radius;
+        return KernelRadius(score_emit, radius, radius_inclusive);
       case ScoreEmit::Negate:
         return -radius;
       case ScoreEmit::ZeroMinus:

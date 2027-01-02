@@ -1,0 +1,23 @@
+onlyif serenedb
+statement ok
+PRAGMA verify_parallelism;
+
+onlyif serenedb
+statement ok
+SET SESSION threads = 8;
+
+query
+SELECT wave, right(banner, 6) AS illusion
+FROM (
+    SELECT i % 64 AS wave, repeat('Phantom Lancer ', 4) || lpad(i::text, 6, '0') AS banner
+    FROM generate_series(0, 131071) AS copies(i)
+    ORDER BY wave, banner DESC
+    LIMIT 4 OFFSET 16382
+) AS replay
+ORDER BY wave, banner DESC;
+----
+wave	illusion
+7	000071
+7	000007
+8	131016
+8	130952

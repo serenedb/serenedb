@@ -1,0 +1,13 @@
+query
+SELECT hero, sum(points) AS score,
+       count(*) OVER (PARTITION BY played + INTERVAL '1 month', played + INTERVAL '30 days') AS same_deadlines,
+       sum(sum(points)) OVER (PARTITION BY played + INTERVAL '1 month' ORDER BY played + INTERVAL '30 days') AS running_score
+FROM (VALUES ('Axe', DATE '2024-01-29', 3), ('Lina', DATE '2024-01-30', 1),
+             ('Lina', DATE '2024-01-30', 1), ('Riki', DATE '2024-01-30', 5)) games(hero, played, points)
+GROUP BY hero, played
+ORDER BY hero;
+----
+hero	score	same_deadlines	running_score
+Axe	3	1	3
+Lina	2	2	10
+Riki	5	2	10

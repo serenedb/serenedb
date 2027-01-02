@@ -8,7 +8,7 @@
 - **Description:** why, not what. The problem and who hits it (for a fix, the failing behaviour and the root cause); the approach, and the alternative it beat when that isn't obvious; the tests; for `perf:`, end-to-end numbers against main with the build and the machine load; the `docs/` page changed; the companion fork PRs. One line per paragraph, no hard wraps.
 - **Links:** our own repositories link as `owner/repo#N`, and a PR and its fork PRs link each other. Another project's issues and PRs are plain text (`duckdb/duckdb PR 123`) or a `redirect.github.com` link: GitHub notifies the target of every `owner/repo#N` and `github.com` link. Code is linked by commit SHA, never by branch.
 - `pre-commit` runs on every push; `serenedb | build & test` runs when **Trigger Jobs** is ticked in the PR's "CI Triggers" comment ([ci.md](ci.md)). Claude ticks **Dev only** with **Trigger Jobs** on its own PR, without asking, whenever a change needs more than the tests that cover it (other suites, the whole build, a broad sweep): CI runs them instead of the shared dev machine. The full run (**Trigger Jobs** without **Dev only**) and the other boxes only when the user asks, after the change passes.
-- serenedb PRs are merged by a maintainer, after an approval and a green `build & test`.
+- serenedb PRs are merged by a maintainer, after an approval and a green `build & test`, or by the landing queue: an approved PR with a green pre-commit and a green **Dev only** run on its last commit gets the label `land`, and the queue does the full run and the merge ([ci.md](ci.md), "The landing queue"). A PR that comes back with `land-failed` has a comment that says why; solve it and set `land` again. PRs that change a workflow or a fork stay out of it.
 
 ## Forks
 

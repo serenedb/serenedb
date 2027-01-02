@@ -6,7 +6,7 @@ import sys
 import time
 import urllib.parse
 
-WORKFLOWS = {"build-manual.yml": True, "jobs-schedule.yml": True, "bench-cloud-manual.yml": False}
+WORKFLOWS = {"build-manual.yml": True, "check-tests.yml": True, "jobs-schedule.yml": True, "bench-cloud-manual.yml": False}
 LOST = ("lost communication with the server", "received a shutdown signal")
 LOST_IN_LOG = "##[error]The runner has received a shutdown signal"
 NO_MACHINE = "was not acquired by Runner"
@@ -15,8 +15,9 @@ WAIT = 600
 POLL = 10
 
 
-def gh(path, method="GET", text=False):
-    res = subprocess.run(["gh", "api", "--allow-escape-sequences", "-X", method, path], capture_output=True, text=True)
+def gh(path, method="GET", text=False, body=None):
+    res = subprocess.run(["gh", "api", "--allow-escape-sequences", "-X", method, path, *(["--input", "-"] if body else [])],
+                         input=json.dumps(body) if body else None, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"gh api {method} {path}: {res.stderr.strip()}")
     if text:

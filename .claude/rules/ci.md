@@ -64,6 +64,14 @@ paths:
 - Two builds share a result when the compiler, the flags and every header are the same. glibc's and the kernel's headers differ between the CI image and the boxes, so CI's results serve only builds in that image.
 - ccache's version is pinned in `scripts/ci/install_ccache.sh`, for the machines and the CI image alike. The next one after 4.14 has no HTTP client of its own, and the helper it takes instead waits 10 seconds in every compile for a peer that is off the network: an upgrade measures that first.
 
+## The landing queue
+
+- `auto | land` (`land-queue.yml`, `scripts/ci/land_queue.py`) lands the PRs with the label `land`, in the order they got it, up to 10 in one full run. It stacks them on a temporary `land/...` branch as they will be merged; one that conflicts with main or with a PR before it is refused before any test runs.
+- A green run lands every PR of it as its own squash commit, through the merge rules of `main`: the approval is a person's, and the queue only reports the full run as each PR's `serenedb | build & test`. A test that failed and passed on its rerun doesn't stop a landing.
+- After a red run only the failed tests run again (`serenedb | chosen tests`, `check-tests.yml`, which anyone can start by hand on a branch): on main and on the stack up to each PR. The first PR with which a test fails is refused, a test that fails on main too stops nobody, and the rest land once these tests pass without the refused ones. A failed build kept its config's tests from running, so the rest get a full run of their own; a crash of the shared server, which no single test repeats, is searched for with smaller batches.
+- A PR that gets a commit or loses the label meanwhile is left alone. A PR whose checks still run keeps its place: its run tells the queue when it ends.
+- When a run doesn't say what failed, or a build of `main` is broken, the queue stops, its run is red and nobody is refused. `gh workflow run land-queue.yml` starts it again.
+
 ## The machines
 
 - A build gets the first of these that has room: an AWS spot VM, one of our boxes (bulavka for arm64; stiralka, ranetka, sushilka or parilka for amd64), an on-demand VM. Developers share our boxes, so beside packages and the benchmarks vs the merge base they get a build only while spot is full, one at a time. On-demand costs 2.5 to 3 times the spot price, hence last and at most 5 VMs at once.

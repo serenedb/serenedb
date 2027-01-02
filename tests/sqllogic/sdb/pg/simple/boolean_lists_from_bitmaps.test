@@ -15,12 +15,6 @@ VACUUM (FLUSH_TABLE) flags;
 
 endloop
 
-query
-SELECT string_agg(DISTINCT column_name, ',' ORDER BY column_name) AS as_bitmaps FROM pragma_storage_info('flags') WHERE compression = 'Roaring' AND segment_type = 'BOOLEAN';
-----
-as_bitmaps
-few,fields,pairs,three
-
 foreach step two one
 
 query

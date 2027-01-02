@@ -73,8 +73,8 @@ RESULT_COLLECTOR (rows=0)
                 Column Filter:
                   Column {Field: r; Check: r > 1000}
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
-        PROJECTION (est=9830, rows=54) Projections: 42
-          PERFECT_HASH_GROUP_BY (est=9830, rows=54) Groups: #0
+        PROJECTION (est=19660, rows=54) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=19660, rows=54) Groups: #0
             PROJECTION (est=19660, rows=324) Projections: CAST(d AS USMALLINT)
               TABLE_SCAN (est=19660, rows=324) Table: rep_filter_runs; Projections: d
                 Index Filter Prepare: Segments: 1 of 1

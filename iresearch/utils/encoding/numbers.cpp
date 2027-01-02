@@ -1360,7 +1360,7 @@ class DictionaryNumbers final : public Numbers<U> {
     const auto to = static_cast<U>(range.most - _bias);
     const auto less = [&](U limit) {
       return static_cast<size_t>(
-        std::ranges::partition_point(
+        absl::c_partition_point(
           entries,
           [&](U entry) { return static_cast<U>(entry - _bias) < limit; }) -
         entries.begin());

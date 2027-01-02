@@ -387,10 +387,9 @@ void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
   _extents.clear();
   auto end = std::numeric_limits<uint64_t>::max();
   for (const auto& c : _columns) {
-    end = std::min(
-      end, c.reader->CollectBlocks(anchor, anchor + span - 1,
-                                   c.state ? c.state->column : ScanColumn{},
-                                   _extents));
+    end = std::min(end, c.reader->CollectBlocks(
+                          anchor, anchor + span - 1,
+                          c.state ? c.state->column : ScanColumn{}, _extents));
   }
   for (const auto& extent : _extents) {
     _asked_bytes += extent.size;

@@ -152,6 +152,7 @@ class DistinctTexts {
   std::vector<duckdb::string_t> _texts;
   std::vector<Slot> _slots;
   unsigned _slot_shift = 32;
+  uint32_t _last_code = 0;
   duckdb::ArenaAllocator _bytes;
   TextRuns _runs;
   size_t _unsorted_bytes = 0;
@@ -165,7 +166,6 @@ class DistinctTexts {
   uint64_t _text_bytes = 0;
   uint64_t _found = 0;
   uint64_t _missed = 0;
-  uint32_t _last_code = 0;
   const duckdb::string_t* _last = nullptr;
   bool _holds_ends = false;
   bool _looks_at_recent = false;

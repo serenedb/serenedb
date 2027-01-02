@@ -148,7 +148,7 @@ IRS_FORCE_INLINE NeedleMarks::Kind NeedleMarks::Judge(
 
 NeedleMarks::NeedleMarks(std::string_view needle, bool prefix,
                          const PoolView& pool)
-  : _text{needle}, _prefix{prefix}, _size{std::min(needle.size(), kMost)} {
+  : _text{needle}, _size{std::min(needle.size(), kMost)}, _prefix{prefix} {
   SDB_ASSERT(_size != 0);
   needle.remove_prefix(prefix ? 0 : needle.size() - _size);
   std::memcpy(_needle.data(), needle.data(), _size);

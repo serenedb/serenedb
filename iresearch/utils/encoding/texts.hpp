@@ -151,6 +151,7 @@ class Texts {
   std::string_view ReadField(size_t text);
 
   TextForm _form = TextForm::Raw;
+  bool _table_was_kept = false;
   size_t _size = 0;
   PackedLine _bytes;
   PackedLine _starts;
@@ -164,7 +165,6 @@ class Texts {
   size_t _visible = 0;
   std::shared_ptr<const PieceTable> _table;
   std::shared_ptr<const PieceRows> _rows;
-  bool _table_was_kept = false;
   PageReader _pages;
   std::unique_ptr<PageSearch> _page_search;
   std::unique_ptr<LoneTexts> _lone;

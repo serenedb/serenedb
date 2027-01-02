@@ -157,8 +157,8 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     const Value* below = nullptr;
     bool others = false;
     const auto take = [&](ExpressionType type, const Value& constant) {
-      const bool text = !constant.IsNull() && constant.type().InternalType() ==
-                                                PhysicalType::VARCHAR;
+      const bool text = !constant.IsNull() &&
+                        constant.type().InternalType() == PhysicalType::VARCHAR;
       if (text && type == ExpressionType::COMPARE_GREATERTHANOREQUALTO &&
           !from) {
         from = &constant;

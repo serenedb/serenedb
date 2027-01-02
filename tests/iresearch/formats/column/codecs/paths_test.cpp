@@ -163,8 +163,8 @@ TEST_F(ColumnPathsTest, EveryPartOfAMappedFileIsReadInPlace) {
       SCOPED_TRACE(
         absl::StrCat(c.name, ", ", magic_enum::enum_name(compression.kind)));
       const auto path =
-        test_dir() /
-        absl::StrCat("mapped ", c.name, " ", static_cast<int>(compression.kind));
+        test_dir() / absl::StrCat("mapped ", c.name, " ",
+                                  static_cast<int>(compression.kind));
       std::filesystem::create_directories(path);
       tests::IndexDir dir{path.string()};
       ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows, compression));

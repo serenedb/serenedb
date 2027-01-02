@@ -261,9 +261,9 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
         }
         for (const duckdb::idx_t window :
              {duckdb::idx_t{STANDARD_VECTOR_SIZE}, duckdb::idx_t{1000}}) {
-          SCOPED_TRACE(absl::StrCat(name, ", ",
-                                    magic_enum::enum_name(compression.kind), ", ",
-                                    tested, ", ", window, " rows at once"));
+          SCOPED_TRACE(
+            absl::StrCat(name, ", ", magic_enum::enum_name(compression.kind),
+                         ", ", tested, ", ", window, " rows at once"));
           std::map<Text, size_t> found;
           std::vector<std::vector<Text>> groups(3);
           auto state =
@@ -327,9 +327,8 @@ TEST_F(DictionaryTest, RowsInAnyOrderComeOnceAndByEntry) {
           std::map<Text, size_t> found;
           for (uint64_t rows = 0; rows == 0;) {
             duckdb::Vector out{column.Type(), STANDARD_VECTOR_SIZE};
-            const auto values =
-              column.DistinctValues(state, first, end, 777, filter_state.get(),
-                                    out);
+            const auto values = column.DistinctValues(state, first, end, 777,
+                                                      filter_state.get(), out);
             ASSERT_TRUE(values);
             ASSERT_LE(values->values, 777);
             for (duckdb::idx_t i = 0; i != values->values; ++i) {

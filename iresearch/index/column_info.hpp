@@ -217,8 +217,8 @@ struct Compression {
     }
     return {.kind = kind,
             .ns_per_bit = ns_per_bit != kOfStorage ? ns_per_bit
-                             : remote                    ? kOfRemote
-                                                         : kOfLocal};
+                          : remote                 ? kOfRemote
+                                                   : kOfLocal};
   }
 
   CompressionKind kind = CompressionKind::Default;
@@ -226,8 +226,8 @@ struct Compression {
 };
 
 inline constexpr Compression Compression::Default{};
-inline constexpr Compression Compression::Compact{
-  .kind = CompressionKind::Compact};
+inline constexpr Compression Compression::Compact{.kind =
+                                                    CompressionKind::Compact};
 inline constexpr Compression Compression::None{.kind = CompressionKind::None};
 
 struct ColumnOptions {

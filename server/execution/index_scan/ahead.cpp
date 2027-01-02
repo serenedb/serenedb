@@ -248,8 +248,7 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
                            const AheadColumn& wanted) {
     return absl::c_any_of(columns, [&](const AheadColumn& column) {
       return column.field == wanted.field &&
-             (!column.output.Derived() ||
-              column.output.Answers(wanted.output));
+             (!column.output.Derived() || column.output.Answers(wanted.output));
     });
   };
   const auto add = [&](std::vector<AheadColumn>& to,
@@ -267,10 +266,10 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   }
   for (const auto& projection : g.cs_projections) {
-    add(g.col_filters.empty() && !searched ? g.ahead_fields
-                                           : g.ahead_projections,
-        {.field = static_cast<irs::field_id>(projection.column_id),
-         .output = projection.output});
+    add(
+      g.col_filters.empty() && !searched ? g.ahead_fields : g.ahead_projections,
+      {.field = static_cast<irs::field_id>(projection.column_id),
+       .output = projection.output});
   }
   g.ahead_projected =
     !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {

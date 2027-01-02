@@ -142,14 +142,14 @@ class PieceLearner::Pace {
   }
 
   uint32_t _room = 0;
+  uint32_t _interval = 0;
   uint64_t _budget = 0;
   uint64_t _window = 0;
-  uint32_t _interval = 0;
   uint64_t _next;
-  uint32_t _next_created;
-  uint32_t _threshold = kLeast;
   uint64_t _position = 0;
   uint64_t _position_at = 0;
+  uint32_t _next_created;
+  uint32_t _threshold = kLeast;
   uint32_t _created = 0;
   uint32_t _created_at = 0;
 };

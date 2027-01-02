@@ -298,7 +298,8 @@ WrittenPart TextCollector::Write(const PartTarget& target) {
   const auto runs = CountRuns<uint32_t>(codes);
   const auto rows = NullRows(codes, _values.Nulls());
   bytes.push_back(byte_type{0});
-  const bool dictionary = PaysDictionary(_values, target.compression.ns_per_bit, encoder);
+  const bool dictionary =
+    PaysDictionary(_values, target.compression.ns_per_bit, encoder);
   const auto stored =
     dictionary ? WriteDictionary(_values, codes, rows, config, encoder, *pool)
                : WriteInOrder(_values, codes, rows, config, encoder, *pool);

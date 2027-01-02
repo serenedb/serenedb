@@ -1897,7 +1897,8 @@ TEST_F(ColumnValuesTest, TextsScannedForARewriteKeepTheirValues) {
   const auto type = duckdb::LogicalType::VARCHAR;
   for (const std::string_view key : {"i", "(i % 300)"}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(absl::StrCat(key, " ", magic_enum::enum_name(compression.kind)));
+      SCOPED_TRACE(
+        absl::StrCat(key, " ", magic_enum::enum_name(compression.kind)));
       tests::IndexDir dir{TestEnv::MemoryRoot()};
       std::vector<duckdb::Value> expected;
       WriteViaSql(dir, "src", kS, type,

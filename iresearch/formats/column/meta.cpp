@@ -169,11 +169,10 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
     });
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);
   meta.compression = {
-    .kind = CompressionKind{
-      d.ReadPropertyWithExplicitDefault<uint8_t>(8, "compression", 0)},
-    .ns_per_bit =
-      d.ReadPropertyWithExplicitDefault<float>(9, "ns_per_bit",
-                                               Compression::kOfStorage)};
+    .kind = CompressionKind{d.ReadPropertyWithExplicitDefault<uint8_t>(
+      8, "compression", 0)},
+    .ns_per_bit = d.ReadPropertyWithExplicitDefault<float>(
+      9, "ns_per_bit", Compression::kOfStorage)};
   return meta;
 }
 

@@ -87,9 +87,8 @@ uint64_t VariantColumnReader::CollectBlocks(
       auto local_end =
         vrg.unshredded->CollectBlocks(local, local + run - 1, {}, out);
       if (vrg.shredded) {
-        local_end = std::min(
-          local_end,
-          vrg.shredded->CollectBlocks(local, local + run - 1, {}, out));
+        local_end = std::min(local_end, vrg.shredded->CollectBlocks(
+                                          local, local + run - 1, {}, out));
       }
       const auto rg_begin = _variant_offsets[rg];
       const auto rg_end = _variant_offsets[rg + 1];

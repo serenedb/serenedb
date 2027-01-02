@@ -165,8 +165,8 @@ class RowGroupsTest : public TestBase {};
 TEST_F(RowGroupsTest, RowGroupsOfEverySmallSizeReadBack) {
   for (const uint32_t group : {1, 2, 63, 64, 65, 127, 128, 129, 700}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(
-        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression.kind)));
+      SCOPED_TRACE(absl::StrCat(group, " rows, ",
+                                magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(CheckWritten(
         TableOf(uint64_t{group} * 3 + group / 2 + 1, group, compression),
         /*every_read=*/group <= 129));
@@ -178,8 +178,8 @@ TEST_F(RowGroupsTest, RowGroupsAroundTheSizeOfABlockReadBack) {
   for (const uint32_t group :
        {1023, 1024, 1025, 1151, 1153, 2047, 2049, 3000}) {
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(
-        absl::StrCat(group, " rows, ", magic_enum::enum_name(compression.kind)));
+      SCOPED_TRACE(absl::StrCat(group, " rows, ",
+                                magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(CheckWritten(
         TableOf(uint64_t{group} * 2 + group / 2 + 1, group, compression),
         /*every_read=*/group == 1025));
@@ -479,8 +479,8 @@ TEST_F(RowGroupsTest, HundredsOfVeryLongTextsInARowGroupReadBack) {
   for (const auto& shape : LongTexts()) {
     const auto rows = RowsOf(2 * kGroup + 170, shape.value);
     for (const auto compression : kCompressions) {
-      SCOPED_TRACE(
-        absl::StrCat(shape.name, ", ", magic_enum::enum_name(compression.kind)));
+      SCOPED_TRACE(absl::StrCat(shape.name, ", ",
+                                magic_enum::enum_name(compression.kind)));
       ASSERT_NO_FATAL_FAILURE(
         CheckWritten({{shape.name, shape.type, rows, compression, kGroup}},
                      /*every_read=*/compression == Compression::Default));

@@ -99,8 +99,7 @@ class MarkedRuns {
     const size_t run =
       first == 0 ? 0 : CountBitRange(starts.data(), 0, first + 1);
     const size_t more =
-      rows == 1 ? 0
-                : CountBitRange(starts.data(), first + 1, first + rows);
+      rows == 1 ? 0 : CountBitRange(starts.data(), first + 1, first + rows);
     const bool goes_on =
       _size != 0 && std::memcmp(to - 1, to + run, sizeof(T)) == 0;
     if (_size != 0 && !goes_on) {
@@ -116,8 +115,8 @@ class MarkedRuns {
       const auto at = first + row;
       const auto shift = at % kBits;
       const uint64_t bits =
-        (starts[at / kBits] >> shift |
-         starts[at / kBits + 1] << 1 << (kBits - 1 - shift)) &
+        (starts[at / kBits] >> shift | starts[at / kBits + 1]
+                                         << 1 << (kBits - 1 - shift)) &
         LowBits(rows - row);
       const auto end = done + row - 1;
       changes[end / kBits] |= bits << end % kBits;

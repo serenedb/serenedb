@@ -98,13 +98,13 @@ class NeedleMarks {
   void Want(const Touching& touching);
 
   std::string _text;
-  bool _prefix;
   size_t _size;
   std::array<byte_type, kMost + kPieceReach> _needle{};
   std::vector<Kind> _kinds;
   ScratchVector<Mark> _marks;
   Kind _wanted{.finishes = kWithin};
   std::vector<uint32_t> _wanted_pieces;
+  bool _prefix;
   bool _everywhere = false;
 };
 

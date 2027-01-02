@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+CREATE TYPE copy_color AS ENUM ('red', 'green');
+
+statement ok
+CREATE TABLE scalar_source AS
+SELECT i::INT AS id, (i / 100.0)::DECIMAL(10,2) AS amount,
+       INTERVAL '1 day 2 hours' AS elapsed,
+       CASE WHEN i % 3 = 0 THEN NULL WHEN i % 3 = 1 THEN 'x' ELSE repeat('abc', 10) END AS label,
+       CASE WHEN i % 2 = 0 THEN 'red' ELSE 'green' END::copy_color AS color,
+       '00112233-4455-6677-8899-aabbccddeeff'::UUID AS identifier,
+       '10101'::BIT AS flags, decode('0001ff', 'hex') AS payload,
+       '0101000000000000000000F03F0000000000000040'::GEOMETRY AS pt
+FROM range(4099) t(i);
+
+statement ok
+CREATE TABLE scalar_back AS SELECT * FROM scalar_source WHERE false;
+
+foreach fmt text binary
+
+statement count 4099
+COPY scalar_source TO '${__TEST_DIR__}/scalars.${fmt}' (FORMAT ${fmt});
+
+statement count 4099
+COPY scalar_back FROM '${__TEST_DIR__}/scalars.${fmt}' (FORMAT ${fmt});
+
+query
+SELECT count(*) AS matching FROM scalar_back b JOIN scalar_source s USING (id)
+WHERE b.amount = s.amount AND b.label IS NOT DISTINCT FROM s.label AND b.color = s.color
+  AND b.identifier = s.identifier AND b.flags = s.flags AND b.payload = s.payload
+  AND b.elapsed = s.elapsed AND ST_AsText(b.pt) = ST_AsText(s.pt);
+----
+matching
+4099
+
+statement ok
+TRUNCATE scalar_back;
+
+endloop

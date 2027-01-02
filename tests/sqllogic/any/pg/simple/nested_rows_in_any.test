@@ -1,0 +1,45 @@
+# a row inside of a row compares as one value, also with the rows of a subquery
+statement ok
+CREATE TABLE nria (id INT, a TEXT, b INT, c INT);
+
+
+statement ok
+INSERT INTO nria VALUES (1, 'mid', NULL, 4), (2, 'mid', 100, 4), (3, NULL, 100, 4), (4, 'top', 1, 1), (5, 'mid', NULL, NULL);
+
+
+statement ok
+CREATE TABLE nria_one (a TEXT, b INT, c INT);
+
+
+statement ok
+INSERT INTO nria_one VALUES ('mid', 100, 4);
+
+
+query
+SELECT id, (a, row(b, c)) <> ANY (SELECT a, row(b, c) FROM nria_one) AS differs, (a, row(b, c)) = ANY (SELECT a, row(b, c) FROM nria_one) AS equals, (a, row(b, c)) = ALL (SELECT a, row(b, c) FROM nria_one) AS all_equal, (a, row(b, c)) NOT IN (SELECT a, row(b, c) FROM nria_one) AS outside, (a, row(b, c)) = ('mid', row(100, 4)) AS direct FROM nria ORDER BY id;
+----
+id	differs	equals	all_equal	outside	direct
+1	t	f	f	t	f
+2	f	t	t	f	t
+3	NULL	NULL	NULL	NULL	NULL
+4	t	f	f	t	f
+5	t	f	f	t	f
+
+
+statement ok
+INSERT INTO nria_one VALUES ('mid', NULL, 4), (NULL, 1, 1);
+
+
+query
+SELECT id, (a, row(b, c)) <> ANY (SELECT a, row(b, c) FROM nria_one) AS differs, (a, row(b, c)) = ANY (SELECT a, row(b, c) FROM nria_one) AS equals, (a, row(b, c)) = ALL (SELECT a, row(b, c) FROM nria_one) AS all_equal, (a, row(b, c)) NOT IN (SELECT a, row(b, c) FROM nria_one) AS outside FROM nria ORDER BY id;
+----
+id	differs	equals	all_equal	outside
+1	t	t	f	f
+2	t	t	f	f
+3	t	NULL	f	NULL
+4	t	NULL	f	NULL
+5	t	f	f	t
+
+
+statement ok
+DROP TABLE nria, nria_one;

@@ -1,0 +1,30 @@
+# A row in which every argument is NULL is NULL in its tag and members too
+
+statement ok
+CREATE TABLE lgu AS SELECT i, CASE WHEN i % 3 = 0 THEN union_value(i := 7)::UNION(i INTEGER, s VARCHAR) WHEN i % 3 = 1 THEN union_value(s := 'text ' || i % 2)::UNION(i INTEGER, s VARCHAR) END AS c FROM range(3000) r(i);
+
+
+query
+SELECT i % 3 AS k, greatest(c, c)::VARCHAR AS g, least(c, c)::VARCHAR AS l, count(*) AS n FROM lgu GROUP BY ALL ORDER BY ALL;
+----
+k	g	l	n
+0	7	7	1000
+1	text 0	text 0	500
+1	text 1	text 1	500
+2	NULL	NULL	1000
+
+
+query
+SELECT i % 3 AS k, count(union_tag(greatest(c, c))) AS tags, count(union_extract(least(c, c), 'i')) AS numbers, count(union_extract(least(c, c), 's')) AS texts FROM lgu GROUP BY k ORDER BY k;
+----
+k	tags	numbers	texts
+0	1000	1000	0
+1	1000	0	1000
+2	0	0	0
+
+
+query
+SELECT count(*) AS n FROM (SELECT greatest(s, s) AS g FROM (SELECT CASE WHEN i % 2 = 0 THEN {'a': i, 'b': [i], 'c': [i, i]::INTEGER[2]} END AS s FROM range(3000) r(i)) q) q WHERE g IS NULL AND g.a IS NULL AND g.b IS NULL AND g.c IS NULL;
+----
+n
+1500

@@ -137,6 +137,7 @@ sdb_unity_sources(
     query_node/insert.cpp
     query_node/merge.cpp
     query_node/recursive_cte.cpp
+    query_node/returning.cpp
     query_node/select.cpp
     query_node/set_operation.cpp
     query_node/update.cpp

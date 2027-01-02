@@ -20,13 +20,11 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
-#include <optional>
+#include <span>
 #include <vector>
 
-#include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/cast/variant/leaves.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/variant/builder.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -34,43 +32,38 @@
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
-#include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
 class VariantTextWriter {
  public:
-  explicit VariantTextWriter(optional_ptr<ClientContext> client)
-    : client(client) {
-    leaves_of_type.fill(NO_LEAVES);
+  explicit VariantTextWriter(VariantLeaves& leaves) : _leaves{leaves} {}
+
+  void Add(idx_t position, const VariantNode& value) {
+    _rows.push_back({position, _pieces.size()});
+    _emitter.Emit(value, *this);
   }
 
-  void Add(idx_t row, const VariantNode& value) {
-    rows.push_back({row, pieces.size()});
-    emitter.Emit(value, *this);
-  }
-
-  void Write(Vector& result);
+  void Write(std::span<const string_t* const> texts_of_leaves, Vector& result);
 
  private:
   friend class VariantEmitter<VariantNode>;
   friend class VariantEmitter<PlainVariantNode>;
 
   enum Kind : uint32_t {
-    NULL_VALUE,
-    TRUE_VALUE,
-    FALSE_VALUE,
-    OBJECT,
-    ARRAY,
-    KEY,
-    TEXT,
-    FIRST_LEAVES,
+    kNull,
+    kTrue,
+    kFalse,
+    kObject,
+    kArray,
+    kKey,
+    kText,
+    kFirstLeaves,
   };
 
   struct Row {
-    idx_t row;
+    idx_t position;
     idx_t first_piece;
   };
 
@@ -79,116 +72,65 @@ class VariantTextWriter {
     uint32_t index;
   };
 
-  struct Leaves {
-    LogicalType type;
-    bool is_number = type.IsNumeric();
-    idx_t count = 0;
-    irs::ScratchVector<data_t> values;
-    std::optional<Vector> cast;
-    const string_t* texts = nullptr;
-  };
-
   struct Container {
     uint32_t size;
     uint32_t left;
     bool is_object;
   };
 
-  static constexpr uint32_t NO_LEAVES = std::numeric_limits<uint32_t>::max();
+  void EmitNull() { _pieces.push_back({kNull, 0}); }
 
-  void EmitNull() { pieces.push_back({NULL_VALUE, 0}); }
-
-  template<typename NODE>
-  void EmitPrimitiveNode(const NODE& node, VariantLogicalType type_id) {
-    irs::ResolveOr<FixedVariantTypes>(
-      type_id,
-      [&]<typename T> IRS_FORCE_INLINE {
-        AddLeaf(LeavesOf(type_id), node.template GetData<T>());
-      },
-      [&] { AddOther(node, type_id); });
-  }
-
-  idx_t BeginObject(idx_t n) { return Begin(OBJECT, n); }
-  idx_t BeginArray(idx_t n) { return Begin(ARRAY, n); }
-
-  void SetKey(idx_t, idx_t, const string_t& key) {
-    pieces.push_back({KEY, static_cast<uint32_t>(strings.size())});
-    strings.push_back(key);
-  }
-
-  void BeginChild(idx_t, idx_t) {}
-
-  idx_t Begin(Kind kind, idx_t n) {
-    pieces.push_back({kind, static_cast<uint32_t>(n)});
-    return 0;
-  }
-
-  template<typename NODE>
-  void AddOther(const NODE& node, VariantLogicalType type_id) {
+  template<typename Node>
+  void EmitPrimitiveNode(const Node& node, VariantLogicalType type_id) {
     switch (type_id) {
       case VariantLogicalType::VARIANT_NULL:
         EmitNull();
         break;
       case VariantLogicalType::BOOL_TRUE:
-        pieces.push_back({TRUE_VALUE, 0});
+        _pieces.push_back({kTrue, 0});
         break;
       case VariantLogicalType::BOOL_FALSE:
-        pieces.push_back({FALSE_VALUE, 0});
+        _pieces.push_back({kFalse, 0});
         break;
       case VariantLogicalType::VARCHAR:
-        pieces.push_back({TEXT, static_cast<uint32_t>(strings.size())});
-        strings.push_back(node.GetString());
+        _pieces.push_back({kText, static_cast<uint32_t>(_strings.size())});
+        _strings.push_back(node.GetString());
         break;
-      case VariantLogicalType::DECIMAL: {
-        const auto decimal = node.GetDecimal();
-        const auto index = LeavesOf(decimal);
-        irs::Resolve<DecimalTypes>(
-          decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
-            AddLeaf(index, decimal.template GetValue<T>());
-          });
+      default: {
+        const auto [group, index] = _leaves.Add(node, type_id);
+        _pieces.push_back({kFirstLeaves + group, index});
         break;
       }
-      default:
-        AddLeaf(LeavesOf(type_id), node.GetString());
-        break;
     }
   }
 
-  template<typename T>
-  void AddLeaf(uint32_t index, const T& value) {
-    auto& group = leaves[index];
-    const auto begin = group.values.size();
-    group.values.resize(begin + sizeof(T));
-    Store(value, group.values.data() + begin);
-    pieces.push_back(
-      {FIRST_LEAVES + index, static_cast<uint32_t>(group.count++)});
+  idx_t BeginObject(idx_t n) { return Begin(kObject, n); }
+  idx_t BeginArray(idx_t n) { return Begin(kArray, n); }
+
+  void SetKey(idx_t, idx_t, const string_t& key) {
+    _pieces.push_back({kKey, static_cast<uint32_t>(_strings.size())});
+    _strings.push_back(key);
   }
 
-  uint32_t LeavesOf(VariantLogicalType type_id) {
-    auto& index = leaves_of_type[static_cast<uint8_t>(type_id)];
-    if (index == NO_LEAVES) [[unlikely]] {
-      index = AddLeaves(VariantTypes::ToSQL(type_id));
-    }
-    return index;
-  }
-  uint32_t LeavesOf(const VariantDecimalData& decimal);
-  uint32_t AddLeaves(LogicalType type);
+  void BeginChild(idx_t, idx_t) {}
 
-  void CastLeaves();
+  idx_t Begin(Kind kind, idx_t n) {
+    _pieces.push_back({kind, static_cast<uint32_t>(n)});
+    return 0;
+  }
+
   const string_t& TextOf(Piece piece) const;
   idx_t MaxLength(std::span<const Piece> row) const;
   char* WriteNested(std::span<const Piece> row, char* out);
 
-  optional_ptr<ClientContext> client;
-  VariantEmitter<VariantNode> emitter;
-  std::vector<Row> rows;
-  std::vector<Piece> pieces;
-  std::vector<string_t> strings;
-  std::vector<Leaves> leaves;
-  std::array<uint32_t, static_cast<size_t>(VariantLogicalType::ENUM_SIZE)>
-    leaves_of_type;
-  std::vector<Container> containers;
-  irs::ScratchVector<char> long_text;
+  VariantLeaves& _leaves;
+  std::span<const string_t* const> _leaf_texts;
+  VariantEmitter<VariantNode> _emitter;
+  std::vector<Row> _rows;
+  std::vector<Piece> _pieces;
+  std::vector<string_t> _strings;
+  std::vector<Container> _containers;
+  irs::ScratchVector<char> _long_text;
 };
 
 }  // namespace duckdb

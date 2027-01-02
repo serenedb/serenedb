@@ -69,7 +69,7 @@ RESULT_COLLECTOR (rows=0)
           TABLE_SCAN (est=24576, rows=2403) Table: rep_length; Projections: "\\"left\\"(f, 3)"
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=24576, rows=2) Groups: #0; Counted Groups: #0
+        PERFECT_HASH_GROUP_BY (est=24576, rows=2) Groups: #0
           PROJECTION (est=24576, rows=1803) Projections: (z != '')
             TABLE_SCAN (est=24576, rows=1803) Table: rep_length; Projections: z
               Index Filter Prepare: Segments: 1 of 1

@@ -123,17 +123,19 @@ Runs NonSpaceRuns(std::string_view v) {
   return out;
 }
 
-template<bool Wide, bool Letters>
+template<bool Wide, bool Letters, bool IsValid = true>
 Runs AlnumRuns(std::string_view v) {
   Runs out;
   auto on_run = [&](size_t begin, size_t end) { out.emplace_back(begin, end); };
   const auto* data = reinterpret_cast<const irs::byte_type*>(v.data());
   if constexpr (Wide) {
 #if defined(__x86_64__)
-    irs::analysis::words::ForEachAlnumRunWide<Letters>(data, v.size(), on_run);
+    irs::analysis::words::ForEachAlnumRunWide<Letters, IsValid>(data, v.size(),
+                                                                on_run);
 #endif
   } else {
-    irs::analysis::words::ForEachAlnumRun<Letters>(data, v.size(), on_run);
+    irs::analysis::words::ForEachAlnumRun<Letters, IsValid>(data, v.size(),
+                                                            on_run);
   }
   return out;
 }
@@ -685,6 +687,63 @@ TEST(split_by_non_alpha_tokenizer_test, unicode_oracle_all_sizes) {
             ASSERT_EQ(runs[i].second, tokens[i].offs_end);
           }
         }
+      }
+    }
+  }
+}
+
+TEST(split_by_non_alpha_tokenizer_test, broken_sequences_separate_words) {
+  constexpr std::string_view kWords[] = {
+    "a",
+    "Z",
+    "\xC3\xA9",
+    "\xD0\x96",
+    "\xCC\x81",
+    "\xE5\x8C\x97",
+    "\xE4\xB8\x80",
+    "\xF0\x9D\x90\x80",
+  };
+  constexpr std::string_view kBroken[] = {
+    "\xC3",     "\xD0",         "\xE4", "\xE4\xB8", "\xE5\x8C", "\xF0",
+    "\xF0\x9D", "\xF0\x9D\x90", "\xF8", "\xFF",     "_",        " \x80",
+  };
+  const auto tokenizer = SplitByNonAlphaTokenizer::Make(
+    {.chars = Chars::Alnum}, tests::MakeCtx(duckdb::LogicalTypeId::BLOB));
+  uint64_t seed = 0xb2b2;
+  const auto next = [&] {
+    seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+    return static_cast<size_t>(seed >> 33);
+  };
+  for (size_t pieces = 0; pieces <= 160; ++pieces) {
+    for (size_t iter = 0; iter < 20; ++iter) {
+      SCOPED_TRACE(testing::Message()
+                   << "pieces=" << pieces << " iter=" << iter);
+      std::string v;
+      Runs runs;
+      bool open = false;
+      for (size_t i = 0; i < pieces; ++i) {
+        const bool word = next() % 4 != 0;
+        if (word && !open) {
+          runs.emplace_back(v.size(), 0);
+        }
+        open = word;
+        v += word ? kWords[next() % std::size(kWords)]
+                  : kBroken[next() % std::size(kBroken)];
+        if (word) {
+          runs.back().second = v.size();
+        }
+      }
+      ASSERT_EQ(runs, (AlnumRuns<false, false, false>(v)));
+      ASSERT_EQ(runs, (AlnumRuns<false, true, false>(v)));
+      if (HasWideKernels()) {
+        ASSERT_EQ(runs, (AlnumRuns<true, false, false>(v)));
+        ASSERT_EQ(runs, (AlnumRuns<true, true, false>(v)));
+      }
+      const auto tokens = Pull(*tokenizer, v);
+      ASSERT_EQ(runs.size(), tokens.size());
+      for (size_t i = 0; i < runs.size(); ++i) {
+        ASSERT_EQ(v.substr(runs[i].first, runs[i].second - runs[i].first),
+                  tokens[i].term);
       }
     }
   }

@@ -298,22 +298,29 @@ struct ArgMinMaxOverloads {
     auto& arguments = input.GetArguments();
     ExpressionBinder::PushCollation(input.GetClientContext(), arguments[1],
                                     arguments[1]->GetReturnType());
-    function.GetArguments()[0] = arguments[0]->GetReturnType();
-    function.GetArguments()[1] = arguments[1]->GetReturnType();
-    function.SetReturnType(arguments[0]->GetReturnType());
+    auto& types = function.GetArguments();
+    for (size_t i = 0; i < 2; ++i) {
+      const auto& given = arguments[i]->GetReturnType();
+      if (given.id() != LogicalTypeId::SQLNULL || !types[i].IsComplete()) {
+        types[i] = given;
+      }
+    }
+    function.SetReturnType(types[0]);
     return std::make_unique<ArgMinMaxFunctionData>(NULL_HANDLING);
   }
 
-  static std::unique_ptr<FunctionData> BindDecimal(
+  static std::unique_ptr<FunctionData> BindAnyType(
     BindAggregateFunctionInput& input) {
-    auto& function = input.GetBoundFunction();
     const auto type = input.GetArguments()[0]->GetReturnType();
-    const auto by_type = function.GetArguments()[1];
-    auto name = function.GetName();
-    function.ReplaceImplementation(irs::Resolve<DecimalTypes>(
-      type.InternalType(),
-      [&]<typename T> { return Typed<T>(type, by_type); }));
-    function.SetName(std::move(name));
+    if (type.id() == LogicalTypeId::DECIMAL) {
+      auto& function = input.GetBoundFunction();
+      const auto by_type = function.GetArguments()[1];
+      auto name = function.GetName();
+      function.ReplaceImplementation(irs::Resolve<DecimalTypes>(
+        type.InternalType(),
+        [&]<typename T> { return Typed<T>(type, by_type); }));
+      function.SetName(std::move(name));
+    }
     return Bind(input);
   }
 
@@ -366,19 +373,12 @@ struct ArgMinMaxOverloads {
       });
     }
     for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
-      AggregateFunction function({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                 nullptr, nullptr, nullptr, nullptr,
-                                 BindDecimal);
-      function.GetSignature()
-        .AddParameter("arg", LogicalTypeId::DECIMAL)
-        .AddParameter("val", by_type);
-      set.AddFunction(function);
-    }
-    for (const auto& by_type : ArgMinMaxByLogicalTypes()) {
       irs::Resolve<ArgMinMaxByTypes>(by_type.InternalType(), [&]<typename B> {
-        set.AddFunction(
+        auto function =
           SortKeyed<ArgMinMaxVectorState<ORDER, B>, ArgMinMaxBase<COMPARATOR>>(
-            by_type));
+            by_type);
+        function.SetBindCallback(BindAnyType);
+        set.AddFunction(std::move(function));
       });
     }
     // we always use LessThan when using sort keys because the ORDER takes care

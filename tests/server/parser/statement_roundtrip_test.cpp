@@ -565,6 +565,7 @@ TEST(StatementRoundTripTest, PrintedStatementsPrintTheSameAgain) {
     "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY DEFERRABLE;",
     "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;",
     "TRUNCATE a, b RESTART IDENTITY CASCADE;",
+    "UNLISTEN *;",
     "UPDATE t SET v = s.v FROM s WHERE (t.id = s.id) RETURNING id",
     R"(USE "my""db"."my""schema";)",
     "VACUUM t (i);",

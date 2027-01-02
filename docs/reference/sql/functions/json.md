@@ -195,13 +195,11 @@ Text becomes a JSON string, even when it holds JSON. Cast such text to `JSON` to
 
 `to_json(NULL)` is SQL `NULL`. Inside an object or an array, a `NULL` becomes the JSON value `null`.
 
-The name of a table or of a subquery stands for its whole row, as in `to_json(orders)`, which turns each row into an object:
+The name of a table or of a subquery stands for its whole row, as in `to_json(orders)`, which turns each row into an object. `to_json(orders.*)` is the same:
 
 <SqlLogicTest id="reference/sql/functions/json/rows" />
 
 Where an outer join finds no row of `orders`, `to_json(orders)` is `NULL`.
-
-PostgreSQL also accepts `to_json(orders.*)`, which fails in SereneDB with `STAR expression is only allowed as the root element of an expression`.
 
 ### Build a JSON object with json_object {#json-object}
 

@@ -16,6 +16,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
@@ -29,6 +30,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -65,6 +67,7 @@
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -816,6 +819,20 @@ void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
   moves_failing_casts = false;
 }
 
+bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
+  if (!write.return_chunk ||
+      !std::holds_alternative<sdb::catalog::LocalRelation>(write.relation)) {
+    return false;
+  }
+  const auto count = write.GetColumnBindings().size();
+  auto returned = irs::Indexes<idx_t>(count);
+  ClearUnusedExpressions(returned, write.table_index);
+  if (returned.empty()) {
+    returned.push_back(0);
+  }
+  return returned.size() != count && write.ReturnOnly(std::move(returned));
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
@@ -1163,15 +1180,15 @@ void RemoveUnusedColumns::PruneOperator(
     case LogicalOperatorType::LOGICAL_UPDATE:
     case LogicalOperatorType::LOGICAL_DELETE:
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      //! When RETURNING is used, a PROJECTION is the top level operator for
-      //! INSERTS, UPDATES, and DELETES We still need to project all values from
-      //! these operators so the projection on top of them can select from only
-      //! the table values being inserted.
-      //! TODO: Push down the projections from the returning statement
-      //! TODO: Be careful because you might be adding expressions when a user
-      //! returns *
-      RemoveUnusedColumns remove(*this, true);
+      const bool reads_less =
+        op.type != LogicalOperatorType::LOGICAL_MERGE_INTO && !analyze &&
+        !everything_referenced && PruneReturned(static_cast<LogicalWrite&>(op));
+      RemoveUnusedColumns remove(*this, !reads_less);
       remove.VisitOperatorExpressions(op);
+      if (reads_less && op.type == LogicalOperatorType::LOGICAL_UPDATE) {
+        remove.column_references.try_emplace(
+          op.children[0]->GetColumnBindings().back());
+      }
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -1812,6 +1829,18 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   // Clear unused ids, exclude filter columns that are projected out immediately
   ClearUnusedExpressions(proj_sel, get.table_index, false);
 
+  struct UseAbove {
+    idx_t extracts = 0;
+    bool is_used = false;
+  };
+  std::vector<UseAbove> above(old_column_ids.size());
+  for (auto proj_idx : proj_sel) {
+    auto& column =
+      column_references.at(ColumnBinding(get.table_index, proj_idx));
+    above[proj_idx] = {.extracts = column.struct_extracts.size(),
+                       .is_used = true};
+  }
+
   //! for each filter that was pushed down - convert them into an expression
   std::vector<std::unique_ptr<Expression>> filter_expressions;
   for (auto& entry : get.table_filters) {
@@ -1861,6 +1890,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   ClearUnusedExpressions(col_sel, get.table_index);
 
   bool has_pushdown_extract = false;
+  std::vector<bool> is_output;
   // Now set the column ids in the LogicalGet using the "selection vector"
   for (auto& col_sel_idx : col_sel) {
     auto& logical_column_id = old_column_ids[col_sel_idx];
@@ -1876,6 +1906,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         entry->second.supports_pushdown_extract !=
           PushdownExtractSupport::ENABLED) {
       original_ids.emplace_back(col_sel_idx);
+      is_output.push_back(above[col_sel_idx].is_used);
       if (logical_column_id.IsPushdownExtract()) {
         //! RemoveUnusedColumns is also used by other optimizers,
         //! so we have to deal with this case and preserve the PushdownExtract
@@ -1893,6 +1924,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     }
     auto struct_column_index = logical_column_id.GetPrimaryIndex();
 
+    idx_t extract = 0;
     //! Pushdown Extract is supported, emit a column for every field
     WritePushdownExtractColumns(
       entry->second,
@@ -1906,6 +1938,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         if (is_new) {
           new_column_ids.emplace_back(std::move(new_index));
           original_ids.emplace_back(col_sel_idx);
+          is_output.push_back(false);
+        }
+        if (extract++ < above[col_sel_idx].extracts) {
+          is_output[child_entry->second] = true;
         }
         has_pushdown_extract = true;
         return child_entry->second;
@@ -1965,29 +2001,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   }
 
   if (get.function.filter_prune) {
-    // Now set the projection cols by matching the "selection vector" that
-    // excludes filter columns with the "selection vector" that includes filter
-    // columns
-    idx_t col_idx = 0;
     get.projection_ids.clear();
-    std::vector<ProjectionIndex> filtered_original_ids;
-    //! Find matching indices between the proj_sel and the col_sel
-    for (auto to_keep : proj_sel) {
-      for (; col_idx < col_sel.size(); col_idx++) {
-        if (to_keep == col_sel[col_idx]) {
-          filtered_original_ids.push_back(to_keep);
-          break;
-        }
-      }
-    }
-    col_idx = 0;
-    for (auto col : filtered_original_ids) {
-      for (; col_idx < original_ids.size(); col_idx++) {
-        if (original_ids[col_idx] == col) {
-          get.projection_ids.emplace_back(col_idx);
-        } else if (original_ids[col_idx] > col) {
-          break;
-        }
+    for (idx_t i = 0; i < is_output.size(); i++) {
+      if (is_output[i]) {
+        get.projection_ids.emplace_back(i);
       }
     }
     if (get.projection_ids.empty() && !col_sel.empty() &&

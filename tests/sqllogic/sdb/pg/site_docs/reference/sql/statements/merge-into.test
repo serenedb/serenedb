@@ -60,7 +60,7 @@ MERGE INTO stock
     WHEN MATCHED AND recount.qty = 0 THEN DELETE
     WHEN MATCHED THEN UPDATE SET qty = recount.qty
     WHEN NOT MATCHED THEN INSERT BY NAME
-    RETURNING merge_action, *;
+    RETURNING merge_action(), stock.*;
 ----
 merge_action	sku	item	qty
 DELETE	102	wrench	60
@@ -120,7 +120,7 @@ MERGE INTO shelf
     USING (slot)
     WHEN MATCHED THEN UPDATE
     WHEN NOT MATCHED BY SOURCE THEN DELETE
-    RETURNING merge_action, *;
+    RETURNING merge_action, shelf.*;
 ----
 merge_action	slot
 DELETE	2

@@ -32,6 +32,7 @@ enum class DiscardTarget : uint8_t {
   PLANS,
   SEQUENCES,
   TEMP,
+  LISTENERS,
 };
 
 class DiscardStatement final

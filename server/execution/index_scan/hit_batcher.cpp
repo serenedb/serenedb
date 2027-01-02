@@ -150,8 +150,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
       c.reader = r;
       c.out_type = p.type;
       c.list_like = IsListLike(c.out_type);
-      c.extract_binding = std::make_unique<ExtractBinding>();
-      c.extract_binding->Bind(*r, *_ctx, p.extract_path, p.type, context);
+      c.extract_binding = std::make_unique<ExtractBinding>(
+        *r, *_ctx, p.extract_path, p.type, *context, _filters.Variants());
       if (!_rg_col) {
         _rg_col = r;
       }
@@ -371,6 +371,7 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
       _scratch.resize(_projections.size());
     }
   }
+  _filters.Variants().NextWindow();
   for (auto& c : _columns) {
     auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
     auto& out =
@@ -388,8 +389,9 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     duckdb::ListVector::SetListSize(out, 0);
   }
   if (c.extract) {
-    const DocRows rows{std::span<const irs::doc_id_t>{&_docs[first], hits}};
-    c.extract_binding->MaterializeRows(rows, out, at, dense);
+    c.extract_binding->Read(
+      {.anchor = anchor, .sel = _sel, .count = hits, .span = span}, out, at,
+      dense);
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
@@ -471,6 +473,7 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
   if (_ready == Pending::Dense) {
     const auto [anchor, span] = BuildSel(0, _batch);
     PrefetchColumns(anchor, span);
+    _filters.Variants().NextWindow();
     for (auto& c : _columns) {
       auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
       MaterializeColumn(c, anchor, span, _batch, 0, out, 0, /*dense=*/true);

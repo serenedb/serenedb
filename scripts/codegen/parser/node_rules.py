@@ -326,6 +326,8 @@ class NodeRules:
     def print_named(self, part):
         ast, is_optional = part.child, isinstance(part.child, OptionalNode)
         inner = ast.child if is_optional else ast
+        if is_dropped(part):
+            return self.print_words(inner)
         if part.constant:
             words = self.print_words(inner)
             return [f"if ({self.condition(part)}) {{", *indent(words), "}"] if is_optional else words

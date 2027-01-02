@@ -21,6 +21,7 @@
 #include "server/catalog/secret/secret.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
@@ -30,6 +31,8 @@
 #include <optional>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -41,6 +44,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/view.hpp"
+#include "server/remote/cloud/refresh.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -157,60 +161,85 @@ SecretValues::Ptr SecretValues::Known() const {
   return _values;
 }
 
+SecretValues::Ptr SecretValues::Fetched(const duckdb::KeyValueSecret* seen,
+                                        absl::FunctionRef<Ptr()> fetch) {
+  const auto account = duckdb::TaskScheduler::CurrentAccount();
+  const duckdb::InterruptFlag interrupted{
+    account ? &account->interrupts : nullptr, _mutex};
+  {
+    absl::MutexLock lock{_mutex};
+    irs::cloud::AwaitFetched(_mutex, _fetching, interrupted);
+    if (_values.get() != seen) {
+      return _values;
+    }
+    _fetching = true;
+  }
+  Ptr fetched;
+  absl::Cleanup store = [&] {
+    absl::MutexLock lock{_mutex};
+    _fetching = false;
+    if (fetched) {
+      _values = fetched;
+    }
+  };
+  {
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    fetched = fetch();
+  }
+  return fetched;
+}
+
 SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
                                     const Object& secret) {
-  if (auto known = Known(); known && !known->pending) {
+  auto known = Known();
+  if (known && !known->pending) {
     return RenewInTime(std::move(known),
                        [&](const duckdb::KeyValueSecret& seen) {
                          return Renew(context, secret, seen);
                        });
   }
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  absl::MutexLock lock{_mutex};
-  if (!_values || _values->pending) {
-    _values = Fetch(context, secret.header.name, secret.As<SecretDefinition>());
-  }
-  return _values;
+  return Fetched(known.get(), [&] {
+    return Fetch(context, secret.header.name, secret.As<SecretDefinition>());
+  });
 }
 
 SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
                                       const Object& secret,
                                       const duckdb::KeyValueSecret& seen) {
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  absl::MutexLock lock{_mutex};
-  if (_values.get() != &seen) {
-    return _values;
-  }
   duckdb::Value refresh;
   if (!seen.TryGetValue("refresh_info", refresh)) {
-    return _values;
+    return Known();
   }
-  try {
-    Options options;
-    const auto& children = duckdb::StructValue::GetChildren(refresh);
-    for (size_t i = 0; i != children.size(); ++i) {
-      options.emplace(
-        duckdb::StructType::GetChildName(refresh.type(), i).GetIdentifierName(),
-        children[i]);
+  return Fetched(&seen, [&] {
+    try {
+      Options options;
+      const auto& children = duckdb::StructValue::GetChildren(refresh);
+      for (size_t i = 0; i != children.size(); ++i) {
+        options.emplace(duckdb::StructType::GetChildName(refresh.type(), i)
+                          .GetIdentifierName(),
+                        children[i]);
+      }
+      auto renewed = Fetch(context, secret.header.name,
+                           BindSecret(seen.GetType(), seen.GetProvider(),
+                                      seen.GetScope(), options));
+      if (SameValues(*renewed, seen)) {
+        renewed = Known();
+      } else {
+        LogRenewed(context, *renewed);
+      }
+      renewed->WaitWithRenewal();
+      return renewed;
+    } catch (const irs::SqlError& ex) {
+      auto error = ex.Error();
+      error.errmsg = absl::StrCat(
+        "Exception thrown while trying to refresh secret \"",
+        secret.header.name,
+        "\". To fix this, please recreate or remove the secret and try again. "
+        "Error: '",
+        error.errmsg, "'");
+      irs::ThrowSqlError(std::move(error));
     }
-    auto renewed = Fetch(
-      context, secret.header.name,
-      BindSecret(seen.GetType(), seen.GetProvider(), seen.GetScope(), options));
-    if (!SameValues(*renewed, seen)) {
-      _values = std::move(renewed);
-      LogRenewed(context, *_values);
-    }
-  } catch (const irs::SqlError& ex) {
-    auto error = ex.Error();
-    error.errmsg = absl::StrCat(
-      "Exception thrown while trying to refresh secret \"", secret.header.name,
-      "\". To fix this, please recreate or remove the secret and try again. "
-      "Error: '",
-      error.errmsg, "'");
-    irs::ThrowSqlError(std::move(error));
-  }
-  _values->WaitWithRenewal();
-  return _values;
+  });
 }
 
 SecretValues::Ptr RenewInTime(

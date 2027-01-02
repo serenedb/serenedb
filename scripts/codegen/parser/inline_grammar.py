@@ -23,6 +23,7 @@ FILENAME_TO_CATEGORY = {
     "func_name.list": "TYPE_FUNC_NAME_KEYWORD",
     "type_name.list": "TYPE_FUNC_NAME_KEYWORD",
     "bare_label.list": "BARE_LABEL_KEYWORD",
+    "table_operator.list": "TABLE_OPERATOR_KEYWORD",
 }
 
 

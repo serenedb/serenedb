@@ -116,6 +116,9 @@ void WriteNoticeResponse(message::Buffer& out,
 
 void WriteReadyForQuery(message::Buffer& out, char txn_status);
 
+void WriteBackendKeyData(message::Buffer& out, uint32_t pid,
+                         std::span<const uint8_t> secret);
+
 // NegotiateProtocolVersion ('v'): tells a client that requested a newer minor
 // version (or sent unrecognized _pq_ protocol options) the full protocol
 // version we support (the whole int, e.g. 196608 for 3.0 -- libpq rejects a

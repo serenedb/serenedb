@@ -149,20 +149,14 @@ class PhraseSlots {
     _matcher.Finish();
   }
 
-  template<typename... Args>
+  template<typename MakeLeaf, typename... Args>
   PhraseSlots(std::span<const PostingMeta> metas,
-              std::span<const PostingPositions> positions,
               std::span<const uint32_t> offsets,
               std::span<const score_t> boosts,
-              std::span<const TermInterval> intervals,
-              const duckdb::InputFile* doc_in, IndexFeatures layout,
-              bool bounds, const duckdb::InputFile& pos_in,
-              const duckdb::InputFile* pay_in, Args&&... args)
+              std::span<const TermInterval> intervals, MakeLeaf&& make_leaf,
+              Args&&... args)
     : _terms{metas.size(), std::piecewise_construct,
-             [&](size_t i) {
-               return std::forward_as_tuple(metas[i], positions[i], doc_in,
-                                            layout, bounds, pos_in, pay_in);
-             }},
+             std::forward<MakeLeaf>(make_leaf)},
       _matcher{intervals.size(), std::forward<Args>(args)...},
       _leaves{intervals.size(),
               [&](uint32_t j) {

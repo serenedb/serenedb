@@ -23,8 +23,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDeleteStatement(
   std::unique_ptr<BaseTableRef> target_opt_alias,
   std::optional<std::vector<std::unique_ptr<TableRef>>> delete_using_clause,
   std::optional<std::unique_ptr<ParsedExpression>> where_clause,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
-    returning_clause) {
+  std::optional<ReturningClause> returning_clause) {
   auto result = std::make_unique<DeleteStatement>();
   auto& node = *result->node;
   if (with_clause && !with_clause->map.empty()) {
@@ -38,7 +37,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDeleteStatement(
     node.condition = std::move(*where_clause);
   }
   if (returning_clause) {
-    node.returning_list = std::move(*returning_clause);
+    node.SetReturning(std::move(*returning_clause));
   }
   return std::move(result);
 }

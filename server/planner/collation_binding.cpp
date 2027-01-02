@@ -52,10 +52,13 @@ using Expressions = std::vector<std::unique_ptr<Expression>>;
 
 constexpr std::string_view kSchemaPrefix = "pg_catalog.";
 constexpr std::string_view kElement = "x";
+constexpr std::string_view kByCodePoint[]{
+  "",          "binary",          "c",     "default",
+  "pg_c_utf8", "pg_unicode_fast", "posix", "ucs_basic",
+};
 
 bool IsBinary(std::string_view collation) {
-  return collation.empty() || collation == "binary" || collation == "c" ||
-         collation == "posix" || collation == "default";
+  return absl::c_linear_search(kByCodePoint, collation);
 }
 
 const CollationDefinition& FindCollation(ClientContext& context,

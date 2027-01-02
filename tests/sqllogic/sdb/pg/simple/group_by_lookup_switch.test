@@ -4,7 +4,7 @@ statement ok
 SET threads = 4
 
 query
-SELECT count(*) AS groups, count(DISTINCT g) AS different_groups, sum(c) AS counted_rows
+SELECT count(*) AS groups, count(DISTINCT -g) AS different_groups, sum(c) AS counted_rows
 FROM (
   SELECT i // 100 AS g, count(*) AS c
   FROM (SELECT unnest(generate_series(0, 1499999)) AS i)

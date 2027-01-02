@@ -88,7 +88,7 @@ EXPLAIN WITH RECURSIVE t(x) AS
 (
   SELECT 1
     UNION ALL
-  SELECT t.x + 1
+  SELECT coalesce(p, t.x) + 1
   FROM   (VALUES (3)) AS v(p) FULL OUTER JOIN t ON t.x = p
   WHERE  t.x < 3
 ) SELECT * FROM t;

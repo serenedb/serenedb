@@ -21,7 +21,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
-#include "server/parser/statement/discard.hpp"
 
 namespace duckdb {
 
@@ -35,11 +34,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformNotifyStatement(
   PEGTransformer& transformer, ParseResult& parse_result) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("NOTIFY is not supported by SereneDB yet"));
-}
-
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUnlistenStatement(
-  PEGTransformer& transformer, ParseResult& parse_result) {
-  return std::make_unique<DiscardStatement>(DiscardTarget::LISTENERS);
 }
 
 }  // namespace duckdb

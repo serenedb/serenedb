@@ -73,25 +73,6 @@ std::string Rights(const ParsedGrant& grant) {
 
 }  // namespace
 
-std::string AlterTarget::ToString() const {
-  return absl::StrCat(magic_enum::enum_name(type),
-                      if_exists ? " IF EXISTS" : "", " ", object.ToString());
-}
-
-std::string RenameInfo::ToString() const {
-  return Alter(target,
-               absl::StrCat("RENAME TO ", SQLIdentifier::ToString(new_name)));
-}
-
-std::string SetSchemaInfo::ToString() const {
-  return Alter(target,
-               absl::StrCat("SET SCHEMA ", SQLIdentifier::ToString(schema)));
-}
-
-std::string SetOwnerInfo::ToString() const {
-  return Alter(target, absl::StrCat("OWNER TO ", owner.ToString()));
-}
-
 std::string CommentInfo::ToString() const {
   const auto of = target.object.ToString();
   const auto on = [&] {
@@ -325,15 +306,6 @@ std::string MembershipInfo::ToString() const {
     granted_by.empty() ? "" : " GRANTED BY ",
     granted_by.empty() ? std::string{} : granted_by.ToString(),
     revoke && cascade ? " CASCADE" : "", ";");
-}
-
-std::string AlterOwnedInfo::ToString() const {
-  if (new_owner) {
-    return absl::StrCat("REASSIGN OWNED BY ", RoleSpec::ToString(roles), " TO ",
-                        new_owner->ToString(), ";");
-  }
-  return absl::StrCat("DROP OWNED BY ", RoleSpec::ToString(roles),
-                      cascade ? " CASCADE" : "", ";");
 }
 
 std::string ParsedGrant::ToString(std::string_view on,

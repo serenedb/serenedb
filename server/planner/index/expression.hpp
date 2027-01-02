@@ -37,6 +37,9 @@
 
 namespace sdb::connector {
 
+std::string WithCurrentLabels(std::string_view bytes,
+                              duckdb::ClientContext& context);
+
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
 

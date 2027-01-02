@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <cstdint>
-#include <magic_enum/magic_enum.hpp>
 #include <string>
 
 #include "server/parser/statement/statement_of.hpp"
@@ -41,15 +38,9 @@ enum class DiscardTarget : uint8_t {
 class DiscardStatement final
   : public StatementOf<DiscardStatement, StatementType::DISCARD_STATEMENT> {
  public:
-  explicit DiscardStatement(DiscardTarget target) : target{target} {}
+  std::string ToString() const final;
 
-  std::string ToString() const final {
-    return target == DiscardTarget::LISTENERS
-             ? "UNLISTEN *;"
-             : absl::StrCat("DISCARD ", magic_enum::enum_name(target), ";");
-  }
-
-  DiscardTarget target;
+  DiscardTarget target = DiscardTarget::ALL;
 };
 
 }  // namespace duckdb

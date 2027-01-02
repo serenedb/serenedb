@@ -65,22 +65,6 @@ DropInfo PEGTransformerFactory::TransformDropTable(
   return Drop(type, if_exists, names);
 }
 
-DropInfo PEGTransformerFactory::TransformDropMacroTable(
-  PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const std::vector<ObjectName>& macros) {
-  return {.objects = macros,
-          .if_exists = if_exists.value_or(false),
-          .type = ObjectType::TableMacro};
-}
-
-DropInfo PEGTransformerFactory::TransformDropFunction(
-  PEGTransformer& transformer, const ObjectType& type,
-  const std::optional<bool>& if_exists,
-  const std::vector<ObjectName>& routines) {
-  return {
-    .objects = routines, .if_exists = if_exists.value_or(false), .type = type};
-}
-
 DropInfo PEGTransformerFactory::TransformDropSchema(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const std::vector<QualifiedName>& names) {

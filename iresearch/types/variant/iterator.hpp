@@ -333,31 +333,32 @@ class VariantObjectIterator {
         object.kind == VariantNode::Kind::SHREDDED && !object.has_leftover
           ? VariantNestedData{}
           : object.unshredded.GetNestedData()),
-      shredded(object.shredded),
-      typed_field_count(object.kind == VariantNode::Kind::SHREDDED
-                          ? shredded.Layer().children.size()
-                          : 0) {}
+      shredded(object.shredded) {
+    if (object.kind == VariantNode::Kind::SHREDDED) {
+      typed_fields = StructType::GetChildTypes(shredded.Layer().logical_type);
+    }
+  }
 
  public:
-  idx_t size() const { return typed_field_count + unshredded_fields.size(); }
+  idx_t size() const { return typed_fields.size() + unshredded_fields.size(); }
   //! Only a shredded typed field can be missing, i.e. absent for this row
   bool IsMissing(idx_t position) const {
-    return position < typed_field_count &&
+    return position < typed_fields.size() &&
            VariantNode::IsMissing(shredded.Layer().children[position],
                                   shredded.Index());
   }
   string_t Key(idx_t position) const {
-    return position < typed_field_count
-             ? TypedKey(position)
-             : unshredded_fields.Key(position - typed_field_count);
+    return position < typed_fields.size()
+             ? string_t(typed_fields[position].first.GetIdentifierName())
+             : unshredded_fields.Key(position - typed_fields.size());
   }
   VariantNode Value(idx_t position) const {
-    return position < typed_field_count
+    return position < typed_fields.size()
              ? VariantNode::ResolveShredded(unshredded_fields.Object(),
                                             shredded.Layer().children[position],
                                             shredded.Index())
              : VariantNode(
-                 unshredded_fields.Value(position - typed_field_count));
+                 unshredded_fields.Value(position - typed_fields.size()));
   }
 
   //! A single (key, value) entry of the object
@@ -399,15 +400,11 @@ class VariantObjectIterator {
   }
 
  private:
-  string_t TypedKey(idx_t position) const;
-
- private:
   //! UNSHREDDED: all fields; SHREDDED: the leftover (overlay) ones
   PlainVariantObject unshredded_fields;
-  //! SHREDDED: the object in its typed struct layer, and the number of typed
-  //! fields
+  //! SHREDDED: the object in its typed struct layer, and the typed fields
   ShreddedVariantNode shredded;
-  idx_t typed_field_count;
+  std::span<const std::pair<Identifier, LogicalType>> typed_fields;
 };
 
 inline VariantObjectIterator VariantNode::GetObjectChildren() const {

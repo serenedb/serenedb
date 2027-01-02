@@ -245,15 +245,4 @@ VariantNode VariantNode::GetField(const string_t& key) const {
            : Missing();
 }
 
-//===--------------------------------------------------------------------===//
-// VariantObjectIterator
-//===--------------------------------------------------------------------===//
-string_t VariantObjectIterator::TypedKey(idx_t position) const {
-  //! A shredded (typed) field - struct fields preserve the (logical) index of
-  //! the parent
-  const auto& name =
-    StructType::GetChildTypes(shredded.Layer().logical_type)[position].first;
-  return string_t(name.c_str(), NumericCast<uint32_t>(name.size()));
-}
-
 }  // namespace duckdb

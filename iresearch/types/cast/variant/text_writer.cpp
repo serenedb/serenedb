@@ -147,7 +147,10 @@ char* VariantTextWriter::WriteNested(std::span<const Piece> row, char* out) {
         break;
       default: {
         const auto text = TextOf(piece).AsView();
-        out = WriteString(out, text, NeedsQuotes(text, QUOTE_BYTES));
+        const bool is_number =
+          piece.kind != TEXT && leaves[piece.kind - FIRST_LEAVES].is_number;
+        out =
+          WriteString(out, text, !is_number && NeedsQuotes(text, QUOTE_BYTES));
         break;
       }
     }

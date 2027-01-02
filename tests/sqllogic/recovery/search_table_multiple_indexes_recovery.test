@@ -5,7 +5,7 @@
 control substitution on
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY mr_en AS
@@ -49,7 +49,7 @@ statement ok
 VACUUM (FLUSH_TABLE) mr;
 
 statement ok
-SET sdb_faults = 'crash_after_commit';
+SET GLOBAL sdb_faults = 'crash_after_commit';
 
 statement error connection closed
 INSERT INTO mr SELECT * FROM mr_ref WHERE id >= 1000;
@@ -104,7 +104,7 @@ hits
 
 connection after_crash
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 connection after_crash
 statement error connection closed

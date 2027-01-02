@@ -52,6 +52,6 @@ RESULT_COLLECTOR (rows=0)
     STREAMING_LIMIT (est=1000, rows=1000) Limit: 1000
       PROJECTION (est=1000000, rows=1000) Projections: __internal_decompress_string(#0)
         HASH_GROUP_BY (est=1000000, rows=1000) Groups: #0; Group Limit: 1000
-          PROJECTION (est=1000000, rows=10240) Projections: __internal_compress_string_uhugeint(category)
-            TABLE_SCAN (est=1000000, rows=10240) Table: sold; Projections: category
+          PROJECTION (est=1000000, rows=1000) Projections: __internal_compress_string_uhugeint(category)
+            TABLE_SCAN (est=1000000, rows=1000) Table: sold; Projections: category
               Index Filter Prepare: Segments: 1 of 1

@@ -1,0 +1,190 @@
+control substitution on
+
+# A row fails a second after it arrived, while more changes wait behind it than
+# the subscription takes at once. Nothing of it is applied, and once the row is
+# accepted, everything is.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rfap_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name LIKE ''rfap\_%''');
+
+
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE rfap_slow (id int PRIMARY KEY); CREATE TABLE rfap_rest (id int PRIMARY KEY); CREATE TABLE rfap_wide (id int PRIMARY KEY, v text); ALTER TABLE rfap_wide ALTER v SET STORAGE EXTERNAL; CREATE PUBLICATION rfap_pub FOR TABLE rfap_slow, rfap_rest, rfap_wide; END $$');
+
+
+statement ok
+CREATE TABLE rfap_slow (id INTEGER PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE rfap_rest (id INTEGER PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE rfap_wide (id INTEGER PRIMARY KEY, v TEXT);
+
+
+statement ok
+CREATE TABLE rfap_log (id INTEGER CONSTRAINT rfap_refused CHECK (id <> 1));
+
+
+statement ok
+CREATE TRIGGER rfap_wait AFTER INSERT ON rfap_slow REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT
+INSERT INTO rfap_log SELECT id FROM new_rows WHERE coalesce(pg_sleep(1 * ${SDB_SLOWDOWN})::TEXT, '') = '';
+
+
+statement ok
+ALTER TABLE rfap_slow ENABLE REPLICA TRIGGER rfap_wait;
+
+
+# a transaction of 10,000 rows waits behind it
+
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'SELECT pg_create_logical_replication_slot(''rfap_whole'', ''pgoutput'')');
+
+
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'INSERT INTO rfap_slow VALUES (1)');
+
+
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'INSERT INTO rfap_rest SELECT generate_series(1, 10000)');
+
+
+statement ok
+CREATE SUBSCRIPTION rfap_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rfap_pub WITH (slot_name = 'rfap_whole', create_slot = false, copy_data = false, streaming = off);
+
+
+query ok retry 240 backoff 250ms
+SELECT apply_error_count > 0 AS failed FROM pg_stat_subscription_stats WHERE subname = 'rfap_sub';
+----
+failed
+t
+
+
+query
+SELECT (SELECT count(*) FROM rfap_slow) AS slow, (SELECT count(*) FROM rfap_rest) AS rest, (SELECT count(*) FROM rfap_log) AS log;
+----
+slow	rest	log
+0	0	0
+
+
+statement ok
+ALTER TABLE rfap_log DROP CONSTRAINT rfap_refused;
+
+
+query ok retry 240 backoff 250ms
+SELECT (SELECT count(*) FROM rfap_slow) AS slow, (SELECT count(*) FROM rfap_rest) AS rest, (SELECT count(*) FROM rfap_log) AS log;
+----
+slow	rest	log
+1	10000	1
+
+
+statement ok
+DROP SUBSCRIPTION rfap_sub;
+
+
+# it is part of a transaction that is still open, and another one commits
+
+statement ok
+ALTER TABLE rfap_log ADD CONSTRAINT rfap_refused CHECK (id <> 2);
+
+
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'SELECT pg_create_logical_replication_slot(''rfap_streamed'', ''pgoutput'')');
+
+
+connection writer
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rfap_writer (TYPE postgres);
+
+
+connection writer
+statement ok
+BEGIN;
+
+
+connection writer
+statement ok
+CALL postgres_execute('rfap_writer', 'INSERT INTO rfap_slow VALUES (2)');
+
+
+connection writer
+statement ok
+CALL postgres_execute('rfap_writer', 'INSERT INTO rfap_wide SELECT g, repeat(''x'', 1100000) FROM generate_series(1, 2) g');
+
+
+connection default
+statement ok
+CALL postgres_execute('rfap_${__DATABASE__}', 'INSERT INTO rfap_rest VALUES (10001)');
+
+
+statement ok
+CREATE SUBSCRIPTION rfap_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rfap_pub WITH (slot_name = 'rfap_streamed', create_slot = false, copy_data = false, streaming = on);
+
+
+query ok retry 240 backoff 250ms
+SELECT apply_error_count > 0 AS failed FROM pg_stat_subscription_stats WHERE subname = 'rfap_sub';
+----
+failed
+t
+
+
+query
+SELECT (SELECT count(*) FROM rfap_slow) AS slow, (SELECT count(*) FROM rfap_rest) AS rest, (SELECT count(*) FROM rfap_wide) AS wide;
+----
+slow	rest	wide
+1	10000	0
+
+
+statement ok
+ALTER TABLE rfap_log DROP CONSTRAINT rfap_refused;
+
+
+connection writer
+statement ok
+COMMIT;
+
+
+connection default
+query ok retry 240 backoff 250ms
+SELECT (SELECT count(*) FROM rfap_slow) AS slow, (SELECT count(*) FROM rfap_rest) AS rest, (SELECT sum(length(v)) FROM rfap_wide) AS wide, (SELECT count(*) FROM rfap_log) AS log;
+----
+slow	rest	wide	log
+2	10001	2200000	2
+
+
+statement ok
+DROP SUBSCRIPTION rfap_sub;
+
+
+connection writer
+statement ok
+DETACH rfap_writer;
+
+
+connection default
+statement ok
+DETACH rfap_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

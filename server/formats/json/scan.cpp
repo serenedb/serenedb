@@ -115,10 +115,8 @@ idx_t LimitOption(const Value& value, int64_t least, std::string_view refusal) {
     return std::numeric_limits<idx_t>::max();
   }
   if (limit < least) {
-    // LCOV_EXCL_START
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(refusal));
-    // LCOV_EXCL_STOP
   }
   return static_cast<idx_t>(limit);
 }
@@ -423,23 +421,19 @@ void JSONScan::BindSchema(
   if (!options.auto_detect) {
     // Need to specify columns if RECORDS and not auto-detecting
     if (return_types.empty()) {
-      // LCOV_EXCL_START
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("When auto_detect=false, read_json requires columns to be "
                 "specified through the \"columns\" parameter."));
-      // LCOV_EXCL_STOP
     }
     // If we are reading VALUES, we can only have one column
     if (options.record_type == JSONRecordType::VALUES &&
         return_types.size() != 1) {
-      // LCOV_EXCL_START
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(
           "read_json requires a single column to be specified through the "
           "\"columns\" parameter when \"records\" is set to 'false'."));
-      // LCOV_EXCL_STOP
     }
   }
 

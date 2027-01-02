@@ -1,0 +1,37 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY highlights AS split_text_csv(' ') WITH (frequency, position);
+
+statement ok
+CREATE TABLE clips(id INTEGER PRIMARY KEY, chant TEXT, captain TEXT, replay TEXT)
+WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX reel ON clips USING inverted (id, chant highlights) INCLUDE (captain);
+
+statement ok
+INSERT INTO clips SELECT i, 'hook hook hook', 'Pudge', 'pull-' || i FROM range(1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) clips;
+
+statement ok
+INSERT INTO clips SELECT i, 'hook miss miss', 'Chinchopa', 'miss-' || i FROM range(1000, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) clips;
+
+statement ok
+SET sdb_faults = 'TopKFetchBudget';
+
+query
+SELECT count(*) AS clips, count(DISTINCT replay) AS replays, count(*) FILTER (WHERE captain = 'Pudge') AS hooks
+FROM (
+    SELECT captain, replay FROM reel WHERE chant @@ ts_phrase('hook')
+    ORDER BY bm25(reel.tableoid) DESC LIMIT 10 OFFSET 995
+) finalists;
+----
+clips	replays	hooks
+10	10	5
+
+statement ok
+RESET sdb_faults;

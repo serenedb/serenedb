@@ -57,6 +57,7 @@
 #include "server/parser/statement/set.hpp"
 #include "server/parser/statement/transaction.hpp"
 #include "server/parser/tableref/show.hpp"
+#include "server/planner/index/expression.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/planner.hpp"
@@ -74,6 +75,7 @@
 #include "server/session/result/format.hpp"
 #include "server/session/result/simple_buffered_data.hpp"
 #include "server/session/settings/settings.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb {
 namespace {
@@ -533,15 +535,13 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   auto prepared =
     std::make_shared<duckdb::PreparedStatementData>(statement->type);
   duckdb::Planner planner{*this};
-  for (const auto& [name, value] : ArgumentsOf(parameters)) {
-    planner.parameter_data.emplace(name, value);
-  }
+  const auto& arguments = ArgumentsOf(parameters);
   const absl::Cleanup restore = [&, outer = SwapUses(nullptr)] {
     SwapUses(outer);
   };
   {
     auto timer = profiler->StartTimer<duckdb::MetricPlannerTotalTime>();
-    planner.CreatePlan(std::move(statement));
+    planner.CreatePlan(std::move(statement), arguments);
   }
   const PlanningGuard planning{*this, planner.properties};
   if (planner.properties.bound_all_parameters) {
@@ -568,10 +568,12 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   prepared->properties = planner.properties;
   prepared->names = std::move(planner.names);
   prepared->types = std::move(planner.types);
-  prepared->value_map = std::move(planner.value_map);
   if (!prepared->properties.bound_all_parameters) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Not all parameters were bound"));
+  }
+  if (!planner.value_map.empty()) {
+    duckdb::PreparedStatement::VerifyParameters(arguments, planner.value_map);
   }
   {
     auto timer = profiler->StartTimer<duckdb::MetricPhysicalPlannerTotalTime>();
@@ -663,9 +665,15 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
   }
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
-  executor.SetDriverOnly(statement.properties.parallel_unsafe ||
-                         statement.physical_plan->IsParallelUnsafe());
-  statement.physical_plan->SeedSamples(random_engine);
+  auto& plan = *statement.physical_plan;
+  executor.SetDriverOnly(
+    statement.properties.parallel_unsafe || plan.IsParallelUnsafe() ||
+    absl::c_any_of(plan.FilledTables(), [&](catalog::Oid table) {
+      const auto& store = View().Get(table).RunningAs<search::Store>();
+      return connector::IsParallelUnsafe(*this,
+                                         *store.CurrentLayout()->Config());
+    }));
+  plan.SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   SDB_ASSERT(executor.GetTypes() == statement.types);
 
@@ -680,7 +688,6 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
 std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitPlan(
   ConnectionLock& lock, std::shared_ptr<duckdb::PreparedStatementData> prepared,
   const duckdb::QueryParameters& parameters) {
-  prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
     get_result_collector
       ? get_result_collector(*this, *prepared)
@@ -1016,9 +1023,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(
     const PlanningGuard planning{*this, binder.GetStatementProperties()};
     auto plan = duckdb::Planner::Decorrelate(binder, std::move(statement.plan));
     duckdb::Optimizer optimizer{binder, *this};
-    plan = duckdb::Settings::Get<duckdb::EnableOptimizerSetting>(*this)
-             ? optimizer.Optimize(std::move(plan))
-             : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
+    plan = optimizer.Optimize(std::move(plan));
     prepared->names = std::move(statement.names);
     prepared->types = std::move(statement.types);
     prepared->properties = binder.GetStatementProperties();
@@ -1034,7 +1039,6 @@ void ConnectionContext::RunToEnd(
   duckdb::QueryParameters parameters;
   parameters.format = duckdb::ChunkFormat::BufferManaged();
   parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
-  prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
     duckdb::PhysicalResultCollector::GetResultCollector(*this, *prepared);
   StartExecutor(std::move(prepared), parameters, std::move(collector));

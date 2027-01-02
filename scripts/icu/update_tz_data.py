@@ -25,10 +25,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import generate_tz_data as gen  # noqa: E402
-from generator import Stamp, output  # noqa: E402
+from generator import output  # noqa: E402
+import generated_from  # noqa: E402
 
 GENERATED = output("datetime", "tz_data.cpp")
-STAMP = Stamp(__file__, [gen.__file__], [GENERATED])
 
 
 def load(source):
@@ -159,8 +159,6 @@ def compare(old, new):
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
-        return STAMP.check()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", help="the IANA release to update to, or a local zoneinfo64.txt")
     parser.add_argument(
@@ -186,7 +184,7 @@ def main():
     windows_zones = gen.parse_windows_zones(gen.strip_comments(windows_text))
     with open(GENERATED, "w", encoding="utf-8") as handle:
         handle.write(gen.generate(version, zones, rules, windows_zones))
-    STAMP.write()
+    generated_from.record(__file__)
     print("wrote %s (%s)" % (GENERATED, version))
     print("")
     print("Now rebuild and run the time zone tests:")

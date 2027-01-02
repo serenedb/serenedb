@@ -1,0 +1,133 @@
+statement ok
+CREATE TEMP TABLE candidates AS
+SELECT i, CASE WHEN i % 7 <> 0 THEN (i % 5)::VARCHAR END AS k
+FROM range(4097) t(i);
+
+statement ok
+CREATE TEMP TABLE choices AS
+SELECT j::VARCHAR AS k, n, [j, n] AS payload
+FROM range(4) a(j), range(4) b(n);
+
+query
+SELECT count(*) AS total, count(payload) AS matched,
+       sum(i) FILTER (WHERE payload IS NULL) AS missing_ids,
+       sum(i * payload[1] + payload[2]) AS weighted
+FROM candidates p JOIN BY (TYPE SINGLE) choices b
+ON p.k = b.k AND p.i % 5 >= b.n AND (p.i + b.n) % 4 = 0;
+----
+total	matched	missing_ids	weighted
+4097	1756	4793189	7194625
+
+query
+SELECT count(*) AS total, count(b.k) AS matched, sum(b.k) AS ids
+FROM range(4097) p(i) JOIN BY (TYPE SINGLE) range(4097) b(k) ON p.i = b.k;
+----
+total	matched	ids
+4097	4097	8390656
+
+skipif duckdb
+statement error
+SELECT p.i, b.n FROM candidates p JOIN BY (TYPE SINGLE) choices b
+ON p.k = b.k AND p.i % 5 >= b.n;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+onlyif duckdb
+statement error
+SELECT p.i, b.n FROM candidates p JOIN BY (TYPE SINGLE) choices b
+ON p.k = b.k AND p.i % 5 >= b.n;
+----
+Invalid Input Error: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+Use "SET scalar_subquery_error_on_multiple_rows=false" to revert to previous behavior of returning a random row.
+
+
+skipif duckdb
+statement error
+SELECT p.i, b.n FROM candidates p JOIN BY (TYPE SINGLE) choices b
+ON p.k = b.k AND (p.i + b.n) % 2 = 0;
+----
+db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
+
+
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT count(v) AS matched, sum(i * v) AS weighted
+FROM (SELECT i, 'match' AS k FROM range(4097) t(i)) p
+JOIN BY (TYPE SINGLE) (VALUES ('match', 0), ('match', 1), ('match', 2), ('match', 3)) b(k, v)
+ON p.k = b.k AND (p.i + b.v) % 4 = 0;
+----
+matched	weighted
+4097	12580864
+
+query
+SELECT count(b.id) AS matched, sum(p.i * b.id) AS weighted
+FROM (
+    SELECT f.i, d.label
+    FROM range(4096) f(i)
+    JOIN (SELECT j, 'code_' || j AS label FROM range(25) t(j)) d ON f.i % 25 = d.j
+    UNION ALL
+    SELECT i + 4096, 'code_1' FROM range(2049) t(i)
+) p
+JOIN BY (TYPE SINGLE) (SELECT id, 'code_' || id AS label FROM range(20) t(id)) b
+ON p.label = b.label;
+----
+matched	weighted
+5329	74384460
+
+query
+SELECT count(*) AS total, count(i) AS probes, sum(i) AS ids, sum(v) AS vals
+FROM (SELECT i, 'match' AS k FROM range(4097) t(i)) p
+RIGHT JOIN (VALUES ('match', 1), ('match', 2), ('absent', 3), (NULL, 4)) b(k, v)
+ON p.k = b.k;
+----
+total	probes	ids	vals
+8196	8194	16781312	12298
+
+query
+SELECT count(*) AS total, count(v) AS matched, sum(i) AS ids
+FROM (SELECT i, 'absent' AS k FROM range(4097) t(i)) p
+JOIN BY (TYPE SINGLE) (VALUES ('match', 1), (NULL, 4)) b(k, v) ON p.k = b.k;
+----
+total	matched	ids
+4097	0	8390656
+
+query
+SELECT count(*) AS total, count(v) AS matched, sum(i + v) AS weighted
+FROM (SELECT i, NULL::VARCHAR AS k FROM range(4097) t(i)) p
+JOIN BY (TYPE SINGLE) (VALUES ('match', 1), (NULL, 4)) b(k, v)
+ON p.k IS NOT DISTINCT FROM b.k;
+----
+total	matched	weighted
+4097	4097	8407044
+
+query
+SELECT count(*) AS total, count(v) AS matched, sum(i + v) AS weighted
+FROM (SELECT i, [1, NULL] AS k FROM range(4097) t(i)) p
+JOIN (VALUES ([1, NULL], 2), ([0, NULL], 4)) b(k, v) ON p.k = b.k;
+----
+total	matched	weighted
+4097	4097	8398850
+
+query
+SELECT count(*) AS total, count(v) AS matched, sum(i) AS ids
+FROM (SELECT i, NULL::VARCHAR AS k FROM range(4097) t(i)) p
+LEFT JOIN (VALUES ('match', 1), (NULL, 4)) b(k, v) ON p.k = b.k;
+----
+total	matched	ids
+4097	0	8390656
+
+query
+SELECT count(*) AS total, count(i) AS probes, sum(i) AS ids, sum(v) AS vals
+FROM (SELECT i, CASE WHEN i % 2 = 0 THEN 'match' END AS k FROM range(4097) t(i)) p
+FULL JOIN (VALUES ('match', 1), ('match', 2), ('absent', 3), (NULL, 4)) b(k, v)
+ON p.k = b.k;
+----
+total	probes	ids	vals
+6148	6146	12587008	6154
+
+statement ok
+PRAGMA enable_optimizer;

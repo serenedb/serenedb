@@ -1,0 +1,26 @@
+control substitution on
+
+statement count 5
+COPY (
+    SELECT note FROM (VALUES
+        (1, '{"captain":"Pudge","vote":{"pick":"Riki"}}'),
+        (2, '{"captain":"Meepo","vote":nul}'),
+        (3, '{"captain":"Invoker","vote":null}'),
+        (4, '{"captain":"Silencer","vote":{}}'),
+        (5, '{"captain":"Rubick","vote":{"ban":"Chinchopa"}}')
+    ) draft(turn, note) ORDER BY turn
+) TO '${__TEST_DIR__}/draft.ndjson' (FORMAT csv, HEADER false, DELIMITER '|', QUOTE '', ESCAPE '');
+
+query
+SELECT captain, union_tag(vote) AS decision, union_extract(vote, 'pick') AS chosen,
+       union_extract(vote, 'ban') AS banned
+FROM read_ndjson('${__TEST_DIR__}/draft.ndjson', ignore_errors = true,
+                 columns = {captain: 'VARCHAR', vote: 'UNION(pick VARCHAR, ban VARCHAR)'})
+ORDER BY captain NULLS LAST;
+----
+captain	decision	chosen	banned
+Invoker	NULL	NULL	NULL
+Pudge	pick	Riki	NULL
+Rubick	ban	NULL	Chinchopa
+Silencer	NULL	NULL	NULL
+NULL	NULL	NULL	NULL

@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE scoreboard (hero TEXT, hooks INTEGER, misses INTEGER);
+
+statement count 2
+INSERT INTO scoreboard VALUES ('Pudge', 1, 322), ('Chinchopa', 17, 0);
+
+statement ok
+SET VARIABLE overlay_fields = ['hero', 'hooks'];
+
+statement ok
+CREATE VIEW caster_overlay AS SELECT COLUMNS(getvariable('overlay_fields')) FROM scoreboard;
+
+statement ok
+SET VARIABLE overlay_fields = ['hero', 'misses'];
+
+query
+SELECT COLUMNS(getvariable('overlay_fields')) FROM scoreboard ORDER BY hero;
+----
+hero	misses
+Chinchopa	0
+Pudge	322
+
+onlyif serenedb
+query
+SELECT * FROM caster_overlay ORDER BY hero;
+----
+hero	hooks
+Chinchopa	17
+Pudge	1
+
+onlyif duckdb
+query
+SELECT * FROM caster_overlay ORDER BY hero;
+----
+hero	misses
+Chinchopa	0
+Pudge	322
+
+statement error
+SELECT COLUMNS(random()::VARCHAR) FROM scoreboard;
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): Unsupported expression in COLUMNS.*
+
+
+statement error
+SELECT COLUMNS(list_filter(* RENAME (misses AS hooks), lambda col: col = 'hero')) FROM scoreboard;
+----
+<REGEX>:^(?:db error: ERROR|Binder Error): STAR expression with RENAME list is only allowed as the root element of COLUMNS.*

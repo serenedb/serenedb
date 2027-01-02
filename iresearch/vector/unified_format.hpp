@@ -67,6 +67,9 @@ struct UnifiedVectorFormat {
     VerifyVectorType<T>();
     return GetDataUnsafe<T>(*this);
   }
+
+  idx_t SelectValid(const SelectionVector& rows, idx_t count,
+                    SelectionVector& valid) const;
 };
 
 struct RecursiveUnifiedVectorFormat {
@@ -117,13 +120,6 @@ struct UnifiedVariantVector {
     const RecursiveUnifiedVectorFormat& vec) {
     return vec.children[3].unified;
   }
-};
-
-struct ConsecutiveChildListInfo {
-  ConsecutiveChildListInfo() : child_list_info(list_entry_t(0, 0)) {}
-  bool is_constant{true};
-  bool needs_slicing{false};
-  list_entry_t child_list_info;
 };
 
 }  // namespace duckdb

@@ -20,7 +20,7 @@ statement ok
 SET debug_verification_mode = 'verify_vectors';
 
 statement ok
-SET sdb_faults = 'verify_vector_dictionary_operator';
+SET GLOBAL sdb_faults = 'verify_vector_dictionary_operator';
 
 query
 SELECT hero, pouch IS NULL AS rejected, (pouch).charges AS charges, (pouch).lane AS lane
@@ -49,7 +49,7 @@ riki	NULL	1
 rubick	NULL	NULL
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification_mode;

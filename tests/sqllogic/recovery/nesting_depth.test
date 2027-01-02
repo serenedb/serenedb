@@ -36,7 +36,7 @@ COPY (SELECT (repeat('{"a":', 5000) || '1' || repeat('}', 5000))::JSON AS j) TO 
 
 
 statement ok
-SET sdb_faults = 'small_stack';
+SET GLOBAL sdb_faults = 'small_stack';
 
 
 statement error
@@ -235,7 +235,7 @@ control substitution on
 
 
 statement ok
-SET sdb_faults = '-small_stack';
+SET GLOBAL sdb_faults = '-small_stack';
 
 
 statement error

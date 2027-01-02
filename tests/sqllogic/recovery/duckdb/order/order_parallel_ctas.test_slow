@@ -15,7 +15,7 @@ statement ok
 create table sorted_integers as select i from integers order by i
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -55,7 +55,7 @@ with p1 as (
 select * from p1 union all select * from p2
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

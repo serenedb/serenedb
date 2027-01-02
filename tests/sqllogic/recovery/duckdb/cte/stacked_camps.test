@@ -1,5 +1,5 @@
 statement ok
-SET sdb_faults = 'verify_statement_reparse';
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
 
 query
 SELECT hero,
@@ -18,4 +18,4 @@ Chinchopa	2	NULL	3
 Pudge	5	3	6
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

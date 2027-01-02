@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/struct/utils.hpp"
 #include "server/function/scalar/union/functions.hpp"
@@ -20,11 +19,9 @@ namespace duckdb {
 namespace {
 
 std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput& input) {
-  const auto type = input.GetArguments()[0]->GetReturnType().id();
-  if (type == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
-  if (type != LogicalTypeId::UNION) {
+  const auto& type = input.GetArguments()[0]->GetReturnType();
+  RequireKnown(type);
+  if (type.id() != LogicalTypeId::UNION) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("union_extract can only take a union parameter"));
   }

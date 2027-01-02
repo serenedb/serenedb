@@ -1,5 +1,5 @@
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -15,7 +15,7 @@ FORCE CHECKPOINT;
 
 
 statement ok
-SET sdb_faults = 'SegmentSession::Flush';
+SET GLOBAL sdb_faults = 'SegmentSession::Flush';
 
 
 statement error
@@ -25,7 +25,7 @@ db error: ERROR: intentional debug error
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query

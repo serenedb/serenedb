@@ -17,7 +17,7 @@ Two kinds of code, with these rules in common: our own (`server/`, `iresearch/`,
 - Upstream behaviour that our faster code dropped on purpose isn't brought back, neither in a submodule nor in the code from DuckDB: an upstream test that pins it changes to ours.
 - Our libc++ defaults `std::map`/`std::set` to `std::less<>`: their lookups (`find`, `contains`, `count`, `lower_bound`, `upper_bound`, `equal_range`) take the key you have, never a temporary; `operator[]`, `at`, `try_emplace` and `erase` still need a `key_type`.
 - Formatting comes from each code's own tooling, never by hand: pre-commit for our code, a submodule's own `.clang-format` where it has one.
-- Generated files change only through their generator. A generator whose outputs are committed has a check mode, listed in `scripts/check_generated.py`, which pre-commit runs: never a hook of its own.
+- Generated files change only through their generator. What a checkout can generate in a moment, the build generates, and it is never committed. The rest is committed in a `third_party/<name>-cmake` of its own, with a record of what it was made from, so that pre-commit fails when someone forgets to regenerate it ([third_party/README.md](../../third_party/README.md), "Generated code"): never beside hand-written files, never with a hook of its own.
 - A check of single files is a function of `scripts/check_sources.py`, which reads each file once for all of them: never a hook of its own either. A check of the whole tree finds its files with `files_with` (`scripts/sources.py`).
 - No forward declarations to avoid an include: include the header that defines the type.
 - A header changes nothing for the code after it: it saves the setting a `#pragma` changes and restores it at its end.

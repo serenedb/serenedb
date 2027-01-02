@@ -42,7 +42,7 @@ statement ok
 SELECT MIN(i), MAX(i), MIN(strlen(v)), MAX(strlen(v)) FROM tbl
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

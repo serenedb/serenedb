@@ -1,0 +1,32 @@
+statement ok
+CREATE TYPE jpl_inner AS (x int, y text);
+
+statement ok
+CREATE TYPE jpl_row AS (a int, l int[], r jpl_inner);
+
+query
+SELECT * FROM json_populate_recordset(ROW(9, NULL, ROW(8, 'base')::jpl_inner)::jpl_row, '[{"a": 1, "l": [1, 2], "r": {"x": 1}}, {"l": [3, 4, 5], "r": "(6,six)"}, {"a": 3, "l": [6,], "r": {"y": "three",}},]') ORDER BY a;
+----
+a	l	r
+1	{1,2}	(1,base)
+3	{6}	(8,three)
+9	{3,4,5}	(6,six)
+
+query
+SELECT * FROM json_populate_record(ROW(9, NULL, ROW(8, 'base')::jpl_inner)::jpl_row, '{"l": [1, 2], "r": {"y": "given"}, "a": 5,}');
+----
+a	l	r
+5	{1,2}	(8,given)
+
+statement error
+SELECT * FROM json_populate_record(NULL::jpl_row, '{"l": 5, "a": 5,}');
+----
+db error: ERROR: expected JSON array
+HINT: See the value of key "l".
+
+
+statement ok
+DROP TYPE jpl_row;
+
+statement ok
+DROP TYPE jpl_inner;

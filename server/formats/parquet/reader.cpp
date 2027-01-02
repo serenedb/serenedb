@@ -58,6 +58,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/selection_cache.hpp"
 #include "iresearch/vector/size.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "parquet_types.h"

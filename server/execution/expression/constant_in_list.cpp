@@ -20,6 +20,8 @@
 
 #include "server/execution/expression/constant_in_list.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <array>
 #include <span>
 
@@ -36,8 +38,8 @@ namespace duckdb {
 namespace {
 
 template<typename T>
-void Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
-             Vector& result, bool negate) {
+IRS_NO_INLINE void Execute(const BoundOperatorExpression& expr, Vector& left,
+                           idx_t count, Vector& result, bool negate) {
   std::array<T, ConstantInList::MAX_CONSTANTS> values;
   size_t value_count = 0;
   bool has_null = false;
@@ -103,23 +105,28 @@ bool ConstantInList::Supports(const LogicalType& type) {
           StringType::GetCollation(type).empty());
 }
 
-bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,
-                                Vector& left, idx_t count, Vector& result) {
-  auto& children = expr.GetChildren();
-  auto& type = left.GetType();
-  if (children.size() < 2 || children.size() - 1 > MAX_CONSTANTS ||
-      !Supports(type)) {
+bool ConstantInList::Supports(const BoundOperatorExpression& expr) {
+  const auto& children = expr.GetChildren();
+  if (children.size() < 2 || children.size() - 1 > MAX_CONSTANTS) {
     return false;
   }
-  for (idx_t i = 1; i < children.size(); i++) {
-    if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
-        children[i]->GetReturnType() != type) {
-      return false;
-    }
+  const auto& type = children[0]->GetReturnType();
+  return Supports(type) &&
+         absl::c_all_of(std::span{children}.subspan(1), [&](const auto& child) {
+           return child->GetExpressionClass() ==
+                    ExpressionClass::BOUND_CONSTANT &&
+                  child->GetReturnType() == type;
+         });
+}
+
+bool ConstantInList::TryExecute(const BoundOperatorExpression& expr,
+                                Vector& left, idx_t count, Vector& result) {
+  if (!Supports(expr)) {
+    return false;
   }
   const bool negate =
     expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN;
-  irs::Resolve<ListTypes>(type.InternalType(),
+  irs::Resolve<ListTypes>(left.GetType().InternalType(),
                           [&]<typename T> IRS_FORCE_INLINE {
                             Execute<T>(expr, left, count, result, negate);
                           });

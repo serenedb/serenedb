@@ -1,0 +1,56 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'hebrew';
+
+query
+SELECT hero, strftime(make_timestamptz(season, 6, 1, 0, 0, 0), '%Y-%m-%d') AS respawn
+FROM (VALUES ('Faceless Void', 5784), ('Weaver', 5785)) spells(hero, season)
+ORDER BY season;
+----
+hero	respawn
+Faceless Void	5784-06-01
+Weaver	5785-07-01
+
+statement error
+SELECT make_timestamptz(-10000000, 1, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+statement error
+SELECT make_timestamptz(-2147483648, -235, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+statement error
+SELECT make_timestamptz(5350000, 7000000, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+statement ok
+SET SESSION Calendar = 'chinese';
+
+statement error
+SELECT make_timestamptz(-2147483648, -120000, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+statement ok
+SET SESSION Calendar = 'islamic';
+
+statement error
+SELECT make_timestamptz(-2147483648, 1, 1, 0, 0, 0);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error): ICU date overflows timestamp range.*
+
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

@@ -1,0 +1,48 @@
+statement ok
+CREATE TABLE stolen ("Spellbook" STRUCT(spell TEXT, mana INTEGER));
+
+statement count 2
+INSERT INTO stolen VALUES ({'spell': 'Hook', 'mana': 110}), ({'spell': 'Rot', 'mana': 0});
+
+query
+SELECT spellbook.* FROM stolen ORDER BY 2;
+----
+spell	mana
+Rot	0
+Hook	110
+
+query
+SELECT spellbook.* EXCLUDE (mana) FROM stolen ORDER BY 1;
+----
+spell
+Hook
+Rot
+
+onlyif serenedb
+statement error
+SELECT (SELECT spellbook.* FROM (SELECT {'spell': 'Rot'} AS "Spellbook") inner_book)
+FROM (SELECT {'spell': 'Hook'} AS spellbook) outer_book;
+----
+db error: ERROR: column reference "spellbook" is ambiguous
+DETAIL: It could refer to "Spellbook", which is nearer, or to "spellbook", which is written the same way.
+HINT: Write "Spellbook" with quotes, or "spellbook" with the name of its table or function.
+
+
+onlyif duckdb
+query
+SELECT (SELECT spellbook.* FROM (SELECT {'spell': 'Rot'} AS "Spellbook") inner_book) AS copied
+FROM (SELECT {'spell': 'Hook'} AS spellbook) outer_book;
+----
+copied
+Rot
+
+query
+SELECT (SELECT "Spellbook".* FROM (SELECT {'spell': 'Rot'} AS "Spellbook") inner_book) AS copied,
+       spellbook.spell AS original
+FROM (SELECT {'spell': 'Hook'} AS spellbook) outer_book;
+----
+copied	original
+Rot	Hook
+
+statement ok
+DROP TABLE stolen;

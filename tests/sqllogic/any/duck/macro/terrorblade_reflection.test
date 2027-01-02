@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE reflections (owner TEXT, damage INTEGER, armor INTEGER);
+
+statement count 1
+INSERT INTO reflections VALUES ('Terrorblade', 40, 8);
+
+statement ok
+CREATE MACRO reflection(hit) AS TABLE
+SELECT enemy.hero, hit AS total
+FROM (VALUES ('Terrorblade', 10), ('Rubick', 15)) AS enemy(hero, "Damage")
+LEFT JOIN reflections AS illusion(owner, stat, stat)
+ON enemy.hero = illusion.owner;
+
+query
+SELECT * FROM reflection(
+    CASE WHEN illusion.rowid IS NULL THEN damage ELSE damage + illusion.stat END
+)
+ORDER BY hero;
+----
+hero	total
+Rubick	15
+Terrorblade	50
+
+statement ok
+DROP MACRO TABLE reflection;
+
+statement ok
+DROP TABLE reflections;

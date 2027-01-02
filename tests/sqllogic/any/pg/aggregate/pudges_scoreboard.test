@@ -1,0 +1,61 @@
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'grouping_sets,common_subplan';
+
+query
+WITH scoreboard(lane, hero, kills) AS (
+    VALUES ('mid', 'Pudge', 0), ('mid', 'Pudge', 2), ('top', NULL, 3)
+)
+SELECT lane, hero, grouping(lane, hero) AS rolled_up,
+       grouping(hero, lane) AS reversed, sum(kills) AS kills
+FROM scoreboard GROUP BY GROUPING SETS ((hero), (lane), ())
+ORDER BY rolled_up, lane, hero NULLS LAST;
+----
+lane	hero	rolled_up	reversed	kills
+mid	NULL	1	2	2
+top	NULL	1	2	3
+NULL	Pudge	2	1	2
+NULL	NULL	2	1	3
+NULL	NULL	3	3	5
+
+onlyif serenedb
+query
+EXPLAIN (SQL)
+WITH scoreboard(lane, hero, kills) AS (
+    VALUES ('mid', 'Pudge', 0), ('mid', 'Pudge', 2), ('top', NULL, 3)
+)
+SELECT lane, hero, grouping(lane, hero) AS rolled_up,
+       grouping(hero, lane) AS reversed, sum(kills) AS kills
+FROM scoreboard GROUP BY GROUPING SETS ((hero), (lane), ())
+ORDER BY rolled_up, lane, hero NULLS LAST;
+----
+QUERY PLAN
+<REGEX>:.*GROUPING\(r4\.c4, r4\.c3\) AS c3, GROUPING\(r4\.c3, r4\.c4\) AS c4 .*GROUP BY GROUPING SETS \(\(r4\.c3\),\(r4\.c4\),\(\)\).*
+
+query
+SELECT count(hero) AS credited, sum(tip) AS gold
+FROM (
+    SELECT hero, tip
+    FROM (SELECT hero, 322 AS tip FROM (VALUES ('Pudge'), ('Rubick')) AS winners(hero)) AS payouts
+    GROUP BY GROUPING SETS ((hero, tip), (hero), ())
+) AS ledger;
+----
+credited	gold
+4	644
+
+onlyif serenedb
+query
+EXPLAIN (SQL)
+SELECT count(hero) AS credited, sum(tip) AS gold
+FROM (
+    SELECT hero, tip
+    FROM (SELECT hero, 322 AS tip FROM (VALUES ('Pudge'), ('Rubick')) AS winners(hero)) AS payouts
+    GROUP BY GROUPING SETS ((hero, tip), (hero), ())
+) AS ledger;
+----
+QUERY PLAN
+<REGEX>:SELECT count\(r[0-9]+\.c0\) AS credited, sum\(r[0-9]+\.c1\) AS gold .*GROUP BY GROUPING SETS .*
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

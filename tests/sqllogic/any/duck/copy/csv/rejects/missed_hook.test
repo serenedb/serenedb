@@ -1,0 +1,24 @@
+control substitution on
+
+statement count 2
+COPY (SELECT hero, kills, report FROM (VALUES
+    ('Lina', '7', 'mid'),
+    ('Pudge', 'AFK', repeat('hook', 2500) || ' missed')
+) AS team(hero, kills, report) ORDER BY hero)
+TO '${__TEST_DIR__}/team.csv' (FORMAT csv, HEADER);
+
+query
+SELECT hero, kills, report
+FROM read_csv('${__TEST_DIR__}/team.csv', header = true, auto_detect = false,
+              columns = {'hero':'VARCHAR', 'kills':'INTEGER', 'report':'VARCHAR'},
+              store_rejects = true, rejects_line_size_limit = 0);
+----
+hero	kills	report
+Lina	7	mid
+
+query
+SELECT line, column_name, error_type, length(csv_line) AS chars, right(csv_line, 11) AS tail
+FROM reject_errors;
+----
+line	column_name	error_type	chars	tail
+3	kills	CAST	10017	hook missed

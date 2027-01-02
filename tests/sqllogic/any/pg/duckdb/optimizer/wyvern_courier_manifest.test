@@ -1,0 +1,58 @@
+statement ok
+CREATE TABLE deliveries(ticket INT, lane SMALLINT, route INT[], hero TEXT, item TEXT, gold INT, cost INT);
+
+statement count 8
+INSERT INTO deliveries VALUES
+    (1, 1, ARRAY[2,3], 'Pudge', 'Blink Dagger', 2600, 2250),
+    (2, 1, ARRAY[2,3], 'Chinchopa', 'Boots of Speed', 900, 500),
+    (3, 1, ARRAY[3,2], 'Axe', 'Vanguard', 2200, 1850),
+    (4, 2, ARRAY[4,5], 'Winter Wyvern', 'Aghanim''s Scepter', 5100, 4200),
+    (5, 2, ARRAY[5,4], 'Rubick', 'Force Staff', 2250, 2200),
+    (6, 3, ARRAY[5,4], 'Riki', 'Smoke of Deceit', 200, 50),
+    (7, 2, ARRAY[4,5], 'Phantom Assassin', 'Black King Bar', 3500, 4050),
+    (8, 1, NULL, 'Crystal Maiden', 'Observer Ward', NULL, 0);
+
+statement ok
+CREATE TABLE flights(courier INT, lane INT, route INT[], fee INT);
+
+statement count 4
+INSERT INTO flights VALUES
+    (10, 1, ARRAY[2,3], 350), (11, 1, ARRAY[2,3], 375),
+    (12, 1, ARRAY[3,2], 100), (13, 2, ARRAY[5,4], 50);
+
+query
+WITH paid AS (
+    SELECT ticket, lane, route, hero, item, gold - cost AS change_left
+    FROM deliveries WHERE gold >= cost
+    ORDER BY change_left DESC, ticket LIMIT 4 OFFSET 1
+)
+SELECT p.hero, p.item, f.courier,
+       sum(p.change_left - f.fee) OVER (PARTITION BY f.courier ORDER BY p.ticket) AS balance
+FROM paid p LEFT JOIN flights f
+  ON p.lane = f.lane AND p.route = f.route AND p.change_left >= f.fee
+ORDER BY p.ticket, f.courier;
+----
+hero	item	courier	balance
+Pudge	Blink Dagger	10	0
+Chinchopa	Boots of Speed	10	50
+Chinchopa	Boots of Speed	11	25
+Axe	Vanguard	12	250
+Riki	Smoke of Deceit	NULL	NULL
+
+query
+SELECT d.hero, f.courier, d.gold - d.cost - f.fee AS change_left
+FROM deliveries d JOIN flights f
+  ON d.lane = f.lane AND (d.route = f.route OR d.gold >= 5000)
+ AND d.gold - d.cost >= f.fee
+WHERE NOT EXISTS (
+    SELECT 1 FROM flights cheaper
+    WHERE cheaper.lane = f.lane AND cheaper.route = f.route AND cheaper.fee < f.fee
+)
+ORDER BY d.ticket, f.courier;
+----
+hero	courier	change_left
+Pudge	10	0
+Chinchopa	10	50
+Axe	12	250
+Winter Wyvern	13	850
+Rubick	13	0

@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE reviews(id INT PRIMARY KEY, message TEXT, endorsed BOOL, weight FLOAT, measure TEXT);
+
+statement ok
+INSERT INTO reviews VALUES
+    (1, 'pudge', true, 0.3, 'standardized'), (2, 'chinchopa', false, 0.7, 'saturated');
+
+statement ok
+CREATE INDEX behavior ON reviews USING inverted(message, endorsed);
+
+statement error
+SELECT tfidf(behavior.tableoid, endorsed) FROM behavior WHERE message = 'pudge';
+----
+db error: ERROR: tfidf() arguments must be constants
+
+
+statement error
+SELECT lm_jm(behavior.tableoid, weight) FROM behavior WHERE message = 'pudge';
+----
+db error: ERROR: lm_jm() arguments must be constants
+
+
+statement error
+SELECT lm_dirichlet(behavior.tableoid, weight) FROM behavior WHERE message = 'pudge';
+----
+db error: ERROR: lm_dirichlet() arguments must be constants
+
+
+statement error
+SELECT indri_dirichlet(behavior.tableoid, weight) FROM behavior WHERE message = 'pudge';
+----
+db error: ERROR: indri_dirichlet() arguments must be constants
+
+
+statement error
+SELECT dfi(behavior.tableoid, measure) FROM behavior WHERE message = 'pudge';
+----
+db error: ERROR: dfi() arguments must be constants
+
+
+query
+SELECT id, tfidf(behavior.tableoid, true) > 0 AS scored
+FROM behavior WHERE message = 'pudge';
+----
+id	scored
+1	t

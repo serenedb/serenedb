@@ -1,0 +1,48 @@
+control substitution on
+
+statement count 966
+COPY (SELECT CASE WHEN i < 322 THEN 'Meepo' WHEN i < 644 THEN 'Morphling' ELSE 'Rubick' END AS hero
+      FROM range(966) t(i) ORDER BY i)
+TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+query
+SELECT hero, count(*) AS picks FROM read_parquet('${__TEST_DIR__}/draft.parquet')
+GROUP BY hero ORDER BY hero;
+----
+hero	picks
+Meepo	322
+Morphling	322
+Rubick	322
+
+statement ok
+CREATE TEMP TABLE picks AS
+SELECT hex(content) AS draft FROM read_blob('${__TEST_DIR__}/draft.parquet');
+
+statement count 1
+COPY (SELECT unhex(replace(draft, '02840500840501', '40840500840501')) FROM picks)
+TO '${__TEST_DIR__}/too_wide.parquet' (FORMAT blob);
+
+statement error
+SELECT hero FROM read_parquet('${__TEST_DIR__}/too_wide.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Decode bit width too large\n$
+
+
+statement count 1
+COPY (SELECT unhex(replace(draft, '02840500840501', '02840500840504')) FROM picks)
+TO '${__TEST_DIR__}/fourth_hero.parquet' (FORMAT blob);
+
+statement error
+SELECT hero FROM read_parquet('${__TEST_DIR__}/fourth_hero.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Payload value bigger than allowed\. Corrupted file\?\n$
+
+
+statement count 1
+COPY (SELECT unhex(replace(draft, '02840500840501', '02808080808000')) FROM picks)
+TO '${__TEST_DIR__}/too_many_picks.parquet' (FORMAT blob);
+
+statement error
+SELECT hero FROM read_parquet('${__TEST_DIR__}/too_many_picks.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Error): Varint-decoding found too large number\n$

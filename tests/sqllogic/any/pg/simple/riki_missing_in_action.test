@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE missing_heroes (hero text);
+
+statement count 4
+INSERT INTO missing_heroes VALUES ('Riki'), ('Bounty'), (''), (NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT count(*) AS visible FROM missing_heroes WHERE starts_with(hero, '');
+----
+visible
+3
+
+query
+SELECT count(*) AS found FROM missing_heroes WHERE starts_with(substr(hero, 1, 3), 'Bounty Hunter');
+----
+found
+0
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DROP TABLE missing_heroes;

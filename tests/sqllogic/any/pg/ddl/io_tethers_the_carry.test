@@ -1,0 +1,33 @@
+control substitution on
+
+statement ok
+CREATE TABLE carries AS SELECT 'Luna'::text AS hero, 'bottom'::text AS lane;
+
+statement ok
+CREATE TABLE supports AS SELECT 'Io'::text AS ally;
+
+statement ok
+CREATE VIEW tether AS
+SELECT lane, hero, ally, rival FROM carries CROSS JOIN supports
+JOIN (VALUES ('bottom', 'Axe'), ('top', 'Mars')) AS dire(lane, rival) USING (lane);
+
+statement ok
+ALTER TABLE supports ADD COLUMN lane text DEFAULT 'top';
+
+let replay
+SELECT pg_get_viewdef('tether'::regclass);
+
+statement ok
+CREATE VIEW relocate AS ${replay}
+
+query
+SELECT * FROM relocate;
+----
+lane	hero	ally	rival
+bottom	Luna	Io	Axe
+
+statement ok
+DROP VIEW relocate, tether;
+
+statement ok
+DROP TABLE supports, carries;

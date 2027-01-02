@@ -1,0 +1,105 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD markdown;
+
+query
+WITH replay AS (
+    SELECT md_extract_metadata(E'---\nhero: "Pudge"\n  - missed\nexcuse: "pord weather\n---\nGG') AS notes
+)
+SELECT cardinality(notes) AS fields, notes['hero'] AS hero, notes['excuse'] AS excuse,
+       trim(md_to_text(E'---\n\n---\nChinchopa'), chr(10)) AS captain
+FROM replay;
+----
+fields	hero	excuse	captain
+2	Pudge	"pord weather	Chinchopa
+
+query
+WITH replay AS (
+    SELECT E'#\n## Hooks\n[](miss) [Pudge](mid) [Chinchopa]' AS note
+)
+SELECT md_stats(note).heading_count AS titles, md_stats(note).link_count AS links,
+       md_stats(note, true).heading_count AS parsed_titles, md_stats(note, true).link_count AS parsed_links
+FROM replay;
+----
+titles	links	parsed_titles	parsed_links
+1	1	2	2
+
+query
+SELECT play.text AS hero, play.url AS lane, play.title AS call, play.is_reference AS linked
+FROM (SELECT unnest(md_extract_links(
+    E'[Pudge][hook] [Chinchopa][ward]\n\n[hook]: <mid> "Get over here!"\n[ward]: bot "We need vision"\n[roshan]:  '
+)) AS play)
+ORDER BY hero;
+----
+hero	lane	call	linked
+Chinchopa	bot	We need vision	t
+Pudge	mid	Get over here!	t
+
+query
+SELECT play.target, play.anchor, play.alias, play.line_number
+FROM (SELECT unnest(md_extract_wikilinks(
+    E'[[Pudge#Mid\n[[Chinchopa|Captain\n[[Riki] gone\n![[Roshan^pit|Free Aegis]]'
+)) AS play)
+ORDER BY play.line_number;
+----
+target	anchor	alias	line_number
+Roshan	^pit	Free Aegis	4
+
+statement ok
+CREATE VIEW picks AS
+WITH draft AS (
+    SELECT E'# Draft\n## Pudge\nBan\n## Pudge-1\nPick\n## Pudge\nReport' AS note
+)
+SELECT section.section_id AS id, section.section_path AS path, trim(section.content, chr(10)) AS verdict
+FROM (SELECT unnest(md_extract_sections(note)) AS section FROM draft)
+WHERE section.level = 2;
+
+onlyif duckdb
+query
+SELECT * FROM picks ORDER BY id;
+----
+id	path	verdict
+pudge	draft/pudge	Ban
+pudge-1	draft/pudge-1	Pick
+pudge-1-1	draft/pudge-1-1	Report
+
+skipif duckdb
+query
+SELECT * FROM picks ORDER BY id;
+----
+id	path	verdict
+pudge	draft/pudge	Ban
+pudge-1	draft/pudge-1	Pick
+pudge-2	draft/pudge-2	Report
+
+query
+SELECT md_section_breadcrumb('# Draft', '') = '' AS no_pick;
+----
+no_pick
+t
+
+statement count 1
+COPY (SELECT E'# Draft\n## Pudge\n### Hook\nMissed again\n# Pord weather\nGG\nAnother hook in the fog'::BLOB)
+TO '${__TEST_DIR__}/draft.md' (FORMAT blob);
+
+query
+SELECT section_id, replace(content, chr(10), '|') AS summary
+FROM read_markdown_sections('${__TEST_DIR__}/draft.md', content_mode = 'smart', max_content_length = 10)
+WHERE level = 1 ORDER BY start_line;
+----
+section_id	summary
+draft	## Pudge|... (see #pudge)|
+pord-weather	GG|Another
+
+statement error
+SELECT * FROM read_markdown('${__TEST_DIR__}/lost_hook.md');
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )File or directory does not exist: [^\n]+/lost_hook\.md(\n\nLINE 1: [^\n]+\n +\^+)?\n$
+
+
+statement error
+SELECT * FROM read_markdown('file://${__TEST_DIR__}/missing_wards.md');
+----
+<REGEX>:^(db error: ERROR: |Invalid Input Error: )File or directory does not exist: file://[^\n]+/missing_wards\.md(\n\nLINE 1: [^\n]+\n +\^+)?\n$

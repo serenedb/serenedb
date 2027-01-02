@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE buyback_fund (hero text, gold bigint);
+
+statement count 8
+INSERT INTO buyback_fund VALUES
+    ('Alchemist', 9223372036854775807), ('Alchemist', 322),
+    ('Pudge', 9223372036854775807), ('Pudge', 0),
+    ('Riki', 9223372036854775807), ('Riki', -322),
+    ('Meepo', NULL), ('Meepo', NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'filter_pushdown';
+
+query
+SELECT hero, sum(gold) AS hoard FROM buyback_fund
+GROUP BY hero HAVING sum(gold) > 9223372036854775807
+ORDER BY hero;
+----
+hero	hoard
+Alchemist	9223372036854776129
+
+query
+SELECT hero, sum(gold) AS hoard FROM buyback_fund
+GROUP BY hero HAVING sum(gold) > 10 AND sum(gold) >= 9223372036854775807 AND min(gold) < 322
+ORDER BY hero;
+----
+hero	hoard
+Pudge	9223372036854775807
+
+query
+SELECT hero, sum(gold) AS hoard FROM buyback_fund
+GROUP BY hero HAVING 9223372036854775807 <= sum(gold) AND 10 < sum(gold) AND count(gold) >= 2
+ORDER BY hoard DESC, hero;
+----
+hero	hoard
+Alchemist	9223372036854776129
+Pudge	9223372036854775807
+
+statement ok
+DROP TABLE buyback_fund;

@@ -1,0 +1,11 @@
+query
+SELECT make_type('DECIMAL', scale := 2, width := 6)::VARCHAR AS mana,
+       make_type('MAP', UNPACK(get_type(COLUMNS(*))))::VARCHAR AS spells
+FROM (VALUES (4, 'Ogre')) AS draft("value", "key");
+----
+mana	spells
+DECIMAL(6,2)	MAP(VARCHAR, INTEGER)
+
+statement error cannot follow a named type parameter
+SELECT make_type('MAP', UNPACK(get_type(COLUMNS(*))), get_type(4))
+FROM (VALUES ('Ogre')) AS draft("key");

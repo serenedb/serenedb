@@ -1,0 +1,24 @@
+statement ok
+CREATE TABLE reports (hero varchar, reason varchar);
+
+statement count 2
+INSERT INTO reports VALUES ('Pudge', NULL), ('Rubick', NULL);
+
+query
+SELECT hero, error(reason) IS NULL AS muted FROM reports ORDER BY hero;
+----
+hero	muted
+Pudge	t
+Rubick	t
+
+statement count 1
+UPDATE reports SET reason = 'Pudge missed every hook' WHERE hero = 'Pudge';
+
+statement error
+SELECT error(reason) FROM reports;
+----
+<REGEX>:.*Pudge missed every hook.*
+
+
+statement ok
+DROP TABLE reports;

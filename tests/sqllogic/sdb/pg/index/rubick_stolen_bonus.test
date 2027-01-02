@@ -1,0 +1,80 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY spell_names AS split_text() WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE steals(id INT PRIMARY KEY, spell TEXT NOT NULL);
+
+statement count 6
+INSERT INTO steals VALUES
+    (1, 'rubick stole hook'), (2, 'rubick stole blink'), (3, 'rubick stole nothing'),
+    (4, 'pudge hook'), (5, 'axe blink'), (6, 'hook stole rubick');
+
+statement ok
+CREATE INDEX spellbook ON steals USING inverted(id, spell spell_names);
+
+query
+SELECT id, bm25(spellbook.tableoid) AS bonus, ts_explain(spellbook.tableoid).value::INT AS explained
+FROM spellbook
+WHERE spell @@ ts_compound(
+    ts_phrase('rubick stole')::score(NULL), NULL,
+    [ts_between(NULL, NULL, true, true)::score('constant(4)'),
+     ts_phrase('hook')::score('constant(3)'), ts_phrase('blink')::score('constant(2)')], 1)
+ORDER BY id;
+----
+id	bonus	explained
+1	7	7
+2	6	6
+3	4	4
+
+query
+SELECT id, bm25(spellbook.tableoid) AS bonus
+FROM spellbook
+WHERE spell @@ ts_compound(
+    ts_phrase('rubick stole')::score(NULL), NULL,
+    [ts_between(NULL, NULL, true, true)::score('constant(0)'),
+     ts_phrase('hook')::score('constant(3)'), ts_phrase('blink')::score('constant(2)')], 1)
+ORDER BY bonus DESC LIMIT 3;
+----
+id	bonus
+1	3
+2	2
+3	0
+
+query
+SELECT id, bm25(spellbook.tableoid) AS bonus
+FROM spellbook
+WHERE spell @@ ts_compound(
+    ts_phrase('rubick stole')::score('constant(1)'), NULL,
+    [ts_between(NULL, NULL, true, true)::score('constant(0)'), ts_phrase('hook')::score(NULL)], 1)
+ORDER BY id;
+----
+id	bonus
+1	1
+2	1
+3	1
+
+query
+SELECT id, bm25(spellbook.tableoid) AS bonus
+FROM spellbook
+WHERE spell @@ ts_compound(
+    ts_phrase('rubick stole')::score(NULL), NULL,
+    [ts_between(NULL, NULL, true, true)::score('constant(4)'), ts_phrase('hook')::score(NULL)], 1)
+ORDER BY id;
+----
+id	bonus
+1	4
+2	4
+3	4
+
+query
+SELECT id, bm25(spellbook.tableoid) AS bonus
+FROM spellbook
+WHERE spell @@ ts_compound(
+    ts_phrase('rubick stole')::score('constant(1)'), NULL,
+    [ts_between(NULL, NULL, true, true)::score('constant(4)'), ts_phrase('hook')::score(NULL)], 1)
+ORDER BY id;
+----
+id	bonus
+1	5
+2	5
+3	5

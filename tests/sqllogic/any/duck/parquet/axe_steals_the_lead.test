@@ -1,0 +1,19 @@
+control substitution on
+
+statement count 4096
+COPY (SELECT (2 * i)::INTEGER AS kills, 'Pudge' AS hero FROM range(4096) t(i))
+TO '${__TEST_DIR__}/safe.parquet' (FORMAT parquet);
+
+statement count 4096
+COPY (SELECT (2 * i + 1)::SMALLINT AS kills, 'Axe' AS hero FROM range(4096) t(i))
+TO '${__TEST_DIR__}/off.parquet' (FORMAT parquet);
+
+query
+SELECT hero, kills, kills::BIGINT AS streak
+FROM read_parquet(['${__TEST_DIR__}/safe.parquet', '${__TEST_DIR__}/off.parquet'])
+ORDER BY streak DESC NULLS LAST LIMIT 3;
+----
+hero	kills	streak
+Axe	8191	8191
+Pudge	8190	8190
+Axe	8189	8189

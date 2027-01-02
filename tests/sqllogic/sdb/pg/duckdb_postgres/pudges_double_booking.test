@@ -1,0 +1,29 @@
+control substitution on
+
+statement error
+ATTACH 'postgres:application_name=Radiant' AS queue_${__DATABASE__} (application_name 'Dire');
+----
+db error: ERROR: option "application_name" provided more than once
+
+
+statement error
+ATTACH '' AS queue_${__DATABASE__} (TYPE postgres, application_name NULL);
+----
+db error: ERROR: NULL is not supported as a valid option for ATTACH option "application_name"
+
+
+statement ok
+SET VARIABLE queue_dsn = 'postgres:host=127.0.0.1 port=' || inet_server_port()
+    || ' user=' || current_user || ' password=postgres dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('queue_dsn') AS queue_${__DATABASE__} (application_name 'Radiant');
+
+query
+SELECT team FROM postgres_query('queue_${__DATABASE__}', 'SELECT current_setting(''application_name'') AS team');
+----
+team
+Radiant
+
+statement ok
+DETACH queue_${__DATABASE__};

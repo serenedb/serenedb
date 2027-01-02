@@ -1,0 +1,33 @@
+statement ok
+CREATE VIEW dust_shop AS
+SELECT count(*) AS stored FROM pragma_storage_info('pg_class');
+
+statement ok
+CREATE SCHEMA smoke;
+
+statement ok
+CREATE TABLE smoke.pg_class (hero text, cost int);
+
+statement count 2
+INSERT INTO smoke.pg_class VALUES ('Riki', 80), ('Bounty Hunter', 80);
+
+statement ok
+VACUUM (FLUSH_TABLE) smoke.pg_class;
+
+statement ok
+CREATE VIEW dust_trap AS SELECT count(*) AS stored FROM pragma_storage_info('smoke.pg_class');
+
+statement ok
+ALTER TABLE smoke.pg_class RENAME TO decoy;
+
+query
+SELECT s.stored, d.stored > 0 AS decoy FROM dust_shop s CROSS JOIN dust_trap d;
+----
+stored	decoy
+0	t
+
+statement ok
+DROP VIEW dust_shop, dust_trap;
+
+statement ok
+DROP SCHEMA smoke CASCADE;

@@ -1,0 +1,38 @@
+control substitution on
+
+statement ok
+COPY (SELECT i AS slot, 'Meepo clone #' || i AS hero, i * 10 AS gold FROM range(1, 9) t(i))
+TO '${__TEST_DIR__}/meepo.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW clones AS SELECT * FROM read_parquet('${__TEST_DIR__}/meepo.parquet');
+
+onlyif serenedb
+statement ok
+CREATE INDEX bounty ON clones USING inverted(slot) INCLUDE (slot);
+
+onlyif duckdb
+statement ok
+CREATE VIEW bounty AS SELECT * FROM clones;
+
+onlyif serenedb
+statement ok
+SET SESSION sdb_lookup_join_source_hop = true;
+
+query
+SELECT count(*) AS clones, count(*) FILTER (WHERE hero = 'Meepo clone #' || (gold // 10)) AS paid
+FROM (SELECT hero, gold FROM bounty LIMIT 3 OFFSET 6) AS payouts;
+----
+clones	paid
+2	2
+
+query
+SELECT slot, hero FROM bounty ORDER BY gold DESC LIMIT 2 OFFSET 3;
+----
+slot	hero
+5	Meepo clone #5
+4	Meepo clone #4
+
+onlyif serenedb
+statement ok
+RESET sdb_lookup_join_source_hop;

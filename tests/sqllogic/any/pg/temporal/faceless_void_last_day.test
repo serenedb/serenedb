@@ -1,0 +1,16 @@
+query
+SELECT hero, date_bin(INTERVAL '106751991 days 04:00:54.775807',
+                      alarm, TIMESTAMP '1969-12-31') AS last_patch
+FROM (VALUES ('Faceless Void', TIMESTAMP '294247-01-09 04:00:54.775806'),
+             ('Pudge', TIMESTAMP '1969-12-31')) AS calls(hero, alarm)
+ORDER BY hero;
+----
+hero	last_patch
+Faceless Void	1969-12-31 00:00:00
+Pudge	1969-12-31 00:00:00
+
+statement error
+SELECT date_bin(INTERVAL '106751991 days 04:00:54.775807',
+                TIMESTAMP '1969-12-30 23:59:59.999999', TIMESTAMP '1969-12-31');
+----
+db error: ERROR: timestamp out of range

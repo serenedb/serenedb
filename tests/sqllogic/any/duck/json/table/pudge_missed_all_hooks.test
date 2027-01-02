@@ -1,0 +1,21 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode('{"wave":1,"casts":{"Pudge":[],"Luna":[1,2],"Techies":[3]},"lanes":{"mid":{},"bot":{"dps":52},"top":{"dps":17}}}'))
+TO '${__TEST_DIR__}/draft.ndjson' (FORMAT blob);
+
+query
+SELECT wave, len(casts['Pudge']) AS hooks, casts['Luna'][2] AS beam, casts['Techies'][1] AS mine,
+       lanes['mid'].dps AS mid, lanes['bot'].dps AS bot, lanes['top'].dps AS top
+FROM read_ndjson('${__TEST_DIR__}/draft.ndjson', map_inference_threshold = 3);
+----
+wave	hooks	beam	mine	mid	bot	top
+1	0	2	3	NULL	52	17
+
+query
+SELECT wave, to_json(casts['Pudge']) AS hooks, to_json(lanes['mid']) AS mid,
+       to_json(lanes['bot']) AS bot
+FROM read_ndjson('${__TEST_DIR__}/draft.ndjson', map_inference_threshold = 3, maximum_depth = 3);
+----
+wave	hooks	mid	bot
+1	[]	{}	{"dps":52}

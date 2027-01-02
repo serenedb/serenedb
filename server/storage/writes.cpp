@@ -1934,6 +1934,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
 void Writes::CheckKeysAtEnd(catalog::Oid table) {
   absl::MutexLock lock{&_mutex};
   if (const auto it = _writes.find(table); it != _writes.end()) {
+    absl::MutexLock own{&it->second.mutex};
     it->second.checks_keys_at_end = true;
   }
 }

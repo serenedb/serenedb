@@ -54,22 +54,10 @@ class SnapIndex {
   Point Snap(const Point& point);
 
  private:
-  struct Cell {
-    friend bool operator==(const Cell&, const Cell&) noexcept = default;
-
-    template<typename H>
-    friend H AbslHashValue(H state, const Cell& cell) {
-      return H::combine(std::move(state), cell.x, cell.y);
-    }
-
-    double x;
-    double y;
-  };
-
-  Cell CellOf(const Point& point) const noexcept {
-    return _tolerance > 0 ? Cell{std::floor(point.x / _tolerance),
-                                 std::floor(point.y / _tolerance)}
-                          : Cell{point.x, point.y};
+  Point CellOf(const Point& point) const noexcept {
+    return _tolerance > 0 ? Point{std::floor(point.x / _tolerance),
+                                  std::floor(point.y / _tolerance)}
+                          : point;
   }
 
   static constexpr uint32_t kLast = static_cast<uint32_t>(-1);
@@ -79,7 +67,7 @@ class SnapIndex {
     uint32_t next;
   };
 
-  containers::FlatHashMap<Cell, uint32_t> _cells;
+  containers::FlatHashMap<Point, uint32_t> _cells;
   std::vector<Entry> _entries;
   double _tolerance = 0;
 };
@@ -126,25 +114,13 @@ class HotPixels {
     bool is_node;
   };
 
-  struct Key {
-    friend bool operator==(const Key&, const Key&) noexcept = default;
-
-    template<typename H>
-    friend H AbslHashValue(H state, const Key& key) {
-      return H::combine(std::move(state), key.x, key.y);
-    }
-
-    double x;
-    double y;
-  };
-
   bool Holds(const Point& pixel, const Point& point) const noexcept;
   bool Crosses(const Point& pixel, const Point& from,
                const Point& to) const noexcept;
 
   Grid _grid{1};
   std::vector<Pixel> _pixels;
-  containers::FlatHashMap<Key, uint32_t> _by_place;
+  containers::FlatHashMap<Point, uint32_t> _by_place;
   std::vector<double> _xs;
   std::vector<double> _ys;
   EdgeTree _tree;

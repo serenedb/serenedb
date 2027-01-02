@@ -29,6 +29,8 @@
 #include "iresearch/utils/geo/line_set.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/spokes.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
@@ -104,12 +106,6 @@ class LineGraph {
                    LineSet& to) const;
 
  private:
-  struct Spoke {
-    Point origin;
-    Point toward;
-    uint32_t half;
-  };
-
   Spoke SpokeOf(uint32_t half) const noexcept;
   bool IsCanonical(uint32_t half) const noexcept;
   bool Merge(uint32_t into, uint32_t half);
@@ -119,11 +115,11 @@ class LineGraph {
   const LineSet* _pieces = nullptr;
   std::vector<GraphEdge> _edges;
   std::vector<uint8_t> _is_merged;
-  std::vector<Spoke> _spokes;
+  Spokes _spokes;
   std::vector<uint32_t> _nodes;
-  std::vector<uint32_t> _around;
-  std::vector<uint32_t> _next;
-  std::vector<uint32_t> _node_of;
+  ScratchVector<uint32_t> _around;
+  ScratchVector<uint32_t> _next;
+  ScratchVector<uint32_t> _node_of;
   bool _has_merged = false;
 };
 

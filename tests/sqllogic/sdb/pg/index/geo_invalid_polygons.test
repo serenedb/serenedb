@@ -127,7 +127,7 @@ SELECT (SELECT array_agg(id ORDER BY id) FROM plane WHERE ST_Intersects(geo, 'LI
        (SELECT array_agg(id ORDER BY id) FROM globe_indexed WHERE ST_Intersects(geo, 'LINESTRING(60 60, 60 60)')) AS globe_indexed;
 ----
 plane	plane_indexed	globe	globe_indexed
-{10}	{10}	{6,10}	{6,10}
+{6,10}	{6,10}	{6,10}	{6,10}
 
 
 statement ok

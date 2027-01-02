@@ -29,24 +29,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
-namespace {
-
-struct PlaceKey {
-  friend bool operator==(const PlaceKey&, const PlaceKey&) noexcept = default;
-
-  template<typename H>
-  friend H AbslHashValue(H state, const PlaceKey& key) {
-    return H::combine(std::move(state), key.x, key.y);
-  }
-
-  double x;
-  double y;
-};
-
-PlaceKey KeyOf(const Point& point) noexcept { return {point.x, point.y}; }
-
-}  // namespace
-
 void AddLinesOf(const PlaneShape& shape, uint8_t input, LineSet& lines) {
   for (uint32_t at = 0; at != shape.Runs().size(); ++at) {
     const auto& run = shape.Runs()[at];
@@ -86,7 +68,7 @@ void Linework::Node(const PlaneShape& shape, LineSet& nodes) {
 bool Linework::Split(const PlaneShape& lines, const PlaneShape& blade,
                      LineSet& parts) {
   Read(lines, &blade);
-  containers::FlatHashSet<PlaceKey> cuts;
+  containers::FlatHashSet<Point> cuts;
   for (const auto& edge : _graph.Edges()) {
     if (edge.claims[1].kind == EdgeClaim::Kind::None) {
       continue;
@@ -94,8 +76,8 @@ bool Linework::Split(const PlaneShape& lines, const PlaneShape& blade,
     if (edge.claims[0].kind != EdgeClaim::Kind::None) {
       return false;
     }
-    cuts.insert(KeyOf(_pieces.At(edge.first)));
-    cuts.insert(KeyOf(_pieces.At(edge.Last())));
+    cuts.insert(_pieces.At(edge.first));
+    cuts.insert(_pieces.At(edge.Last()));
   }
   uint32_t line = 0;
   for (const auto& piece : _pieces.Lines()) {
@@ -103,7 +85,7 @@ bool Linework::Split(const PlaneShape& lines, const PlaneShape& blade,
       continue;
     }
     const bool goes_on = parts.OpenSize() != 0 && piece.source.line == line &&
-                         !cuts.contains(KeyOf(_pieces.At(piece.first)));
+                         !cuts.contains(_pieces.At(piece.first));
     if (parts.OpenSize() != 0 && !goes_on) {
       parts.Close({});
     }

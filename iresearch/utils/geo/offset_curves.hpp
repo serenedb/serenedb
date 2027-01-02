@@ -60,8 +60,8 @@ struct BufferStyle {
 
 class OffsetCurves {
  public:
-  OffsetCurves(const BufferStyle& style, double distance,
-               bool is_exact = false) noexcept;
+  void Reset(const BufferStyle& style, double distance,
+             bool is_exact = false) noexcept;
 
   void AroundPoint(const Point& center);
   void AroundLine(std::span<const Point> line);
@@ -107,8 +107,8 @@ class OffsetCurves {
   void AddEndCap(const Point& from, const Point& to);
 
   BufferStyle _style;
-  double _distance;
-  double _quantum;
+  double _distance = 0;
+  double _quantum = 0;
   std::vector<Point> _curve;
   std::vector<Point> _simplified;
   std::vector<uint8_t> _dropped;
@@ -118,9 +118,9 @@ class OffsetCurves {
   Edge _incoming{};
   Edge _outgoing{};
   std::array<Point, 2> _ends{};
-  int32_t _closing_factor;
+  int32_t _closing_factor = 1;
   bool _on_left = true;
-  bool _is_exact;
+  bool _is_exact = false;
   bool _has_flat_ends = false;
   bool _misses_parts = false;
 };

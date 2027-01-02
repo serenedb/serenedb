@@ -148,22 +148,22 @@ class EdgeTreeOf : public EdgeTreeParts {
     }
   }
 
-  template<typename Meets, typename OnLeaf>
-  void ForEachLeaf(std::vector<Node>& open, Meets&& meets,
-                   OnLeaf&& on_leaf) const {
+  template<typename Open, typename Meets, typename OnLeaf>
+  bool AnyLeaf(Open& open, Meets&& meets, OnLeaf&& on_leaf) const {
     if (IsEmpty() || !meets(BoxOf(Root()))) {
-      return;
+      return false;
     }
     if (Root().level == 0) {
-      on_leaf(LeafOf(Root()));
-      return;
+      return on_leaf(LeafOf(Root()));
     }
     open.assign(1, Root());
     while (!open.empty()) {
       const auto node = open.back();
       open.pop_back();
       if (node.level == 0) {
-        on_leaf(LeafOf(node));
+        if (on_leaf(LeafOf(node))) {
+          return true;
+        }
         continue;
       }
       ForEachChild(node, [&](const Node& child) {
@@ -172,6 +172,16 @@ class EdgeTreeOf : public EdgeTreeParts {
         }
       });
     }
+    return false;
+  }
+
+  template<typename Meets, typename OnLeaf>
+  void ForEachLeaf(std::vector<Node>& open, Meets&& meets,
+                   OnLeaf&& on_leaf) const {
+    AnyLeaf(open, meets, [&](const Leaf& leaf) {
+      on_leaf(leaf);
+      return false;
+    });
   }
 
   template<typename Meets, typename OnLeaves>

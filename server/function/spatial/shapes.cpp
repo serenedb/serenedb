@@ -29,7 +29,6 @@
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/hull.hpp"
 #include "iresearch/utils/geo/normalize.hpp"
-#include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/point_inside.hpp"
 #include "iresearch/vector/string.hpp"
@@ -223,8 +222,7 @@ void Boundary(DataChunk& args, ExpressionState&, Vector& result) {
 void Hull(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::ConvexHull hull;
-  irs::geo::PlaneShapeZ shape;
-  irs::geo::PlaneResult area;
+  irs::geo::PlaneShape shape{irs::geo::Heights::Keep};
   Evaluate<string_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
       shape.Read(row);
@@ -233,28 +231,13 @@ void Hull(DataChunk& args, ExpressionState&, Vector& result) {
         return writer.Finish();
       }
       shape.CheckCoordinates("ST_ConvexHull");
-      const auto vertices = hull.Compute(shape);
-      area.Clear(shape.HasZ());
-      auto& into = vertices.size() == 1
-                     ? area.Points()
-                     : (vertices.size() == 2 ? area.Lines() : area.Rings());
-      for (const auto& vertex : vertices) {
-        into.Add(vertex.at, vertex.z);
-      }
-      if (vertices.size() > 1) {
-        into.Close({});
-      }
-      if (vertices.size() > 2) {
-        area.ClosePolygon(1);
-      }
-      area.Write(writer, irs::geo::PartOrder::AreasLinesPoints);
-      return writer.Finish();
+      return irs::geo::WriteHull(hull.Compute(shape), shape.HasZ(), writer);
     });
 }
 
 void PointOnSurface(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
-  irs::geo::PlaneShapeZ shape;
+  irs::geo::PlaneShape shape{irs::geo::Heights::Keep};
   Evaluate<string_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
       shape.Read(row);

@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/utils/geo/line_set.hpp"
+#include "iresearch/utils/geo/spokes.hpp"
 
 namespace irs::geo {
 
@@ -32,17 +33,11 @@ class LineMerger {
   void Merge(const LineSet& lines, bool is_directed, LineSet& merged);
 
  private:
-  struct End {
-    Point at;
-    Point toward;
-    uint32_t half;
-  };
-
   static constexpr uint32_t kNone = static_cast<uint32_t>(-1);
 
   void Walk(const LineSet& lines, uint32_t start, LineSet& merged);
 
-  std::vector<End> _ends;
+  Spokes _ends;
   std::vector<uint32_t> _after;
   std::vector<uint8_t> _used;
 };

@@ -24,6 +24,7 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -33,6 +34,14 @@ using enum Location;
 constexpr std::array kLocations{Interior, Boundary, Exterior};
 
 constexpr size_t IndexOf(bool first) noexcept { return first ? 0 : 1; }
+
+bool ComesBefore(const NodeSection& left, const NodeSection& right) noexcept {
+  if (left.first != right.first) {
+    return left.first;
+  }
+  return std::tie(left.dimension, left.element, left.run, left.ends) <
+         std::tie(right.dimension, right.element, right.run, right.ends);
+}
 
 class NodeBuilder {
  public:
@@ -182,14 +191,15 @@ class NodeBuilder {
 
   void Convert(std::span<NodeSection> sections,
                std::vector<NodeSection>& converted) const {
-    const auto key = [](const NodeSection& section) {
-      return std::tuple{section.run, section.ends[0], section.ends[1]};
-    };
-    absl::c_stable_sort(
+    ordering::UnstableSort(
       sections, [&](const NodeSection& left, const NodeSection& right) {
-        return CompareAngles(_node, *left.ends[0], *right.ends[0]) < 0;
+        const auto order = CompareAngles(_node, *left.ends[0], *right.ends[0]);
+        return order != 0 ? order < 0 : ComesBefore(left, right);
       });
-    const auto repeated = std::ranges::unique(sections, {}, key);
+    const auto repeated = std::ranges::unique(
+      sections, [](const NodeSection& left, const NodeSection& right) {
+        return left.run == right.run && left.ends == right.ends;
+      });
     const auto count = sections.size() - repeated.size();
     if (count == 1) {
       converted.push_back(sections[0]);
@@ -612,12 +622,15 @@ class Evaluation {
 
   void LocatePointsOf(bool first) {
     LocatePoints(first);
-    if (_verdict.IsKnown() ||
-        (!Of(!first).Has(2) && !_verdict.RequiresExteriorCheck(first))) {
+    if (_verdict.IsKnown()) {
       return;
     }
-    LocateLineEnds(first);
-    if (!_verdict.IsKnown()) {
+    const bool edges_decide =
+      !Of(!first).Has(2) && !_verdict.RequiresExteriorCheck(first);
+    if (!edges_decide || Of(first).HasFlatLines()) {
+      LocateLineEnds(first, /*only_flat=*/edges_decide);
+    }
+    if (!edges_decide && !_verdict.IsKnown()) {
       LocateRings(first);
     }
   }
@@ -660,7 +673,7 @@ class Evaluation {
     }
   }
 
-  void LocateLineEnds(bool first) {
+  void LocateLineEnds(bool first, bool only_flat) {
     const auto& own = Of(first);
     if (!own.Has(1)) {
       return;
@@ -688,6 +701,7 @@ class Evaluation {
     };
     for (const auto& run : shape.Runs()) {
       if (run.role != Role::Line ||
+          (only_flat && run.box.low != run.box.high) ||
           (interior_leaves && boundary_leaves && !run.box.Meets(box))) {
         continue;
       }
@@ -931,26 +945,33 @@ class Evaluation {
   }
 
   void EvaluateNodes() {
-    auto& sections = _scratch.sections;
-    const auto key = [](const NodeSection& section) {
-      return std::tuple{section.node,    !section.first, section.dimension,
-                        section.element, section.run,    section.ends[0],
-                        section.ends[1]};
-    };
-    absl::c_sort(sections,
-                 [&](const NodeSection& left, const NodeSection& right) {
-                   return key(left) < key(right);
-                 });
-    for (auto rest = std::span{sections};
-         !rest.empty() && !_verdict.IsKnown();) {
-      const auto end = absl::c_find_if(rest, [&](const NodeSection& section) {
-        return section.node != rest.front().node;
-      });
-      const auto node = rest.first(static_cast<size_t>(end - rest.begin()));
-      if (node.front().first && !node.back().first) {
-        EvaluateNode(node);
+    const auto& sections = _scratch.sections;
+    auto& order = _scratch.order;
+    order.clear();
+    order.reserve(sections.size());
+    for (uint32_t at = 0; at != sections.size(); ++at) {
+      order.push_back({sections[at].node, at});
+    }
+    ordering::UnstableSort(std::span{order}, [](const Relate::SectionAt& left,
+                                                const Relate::SectionAt& right) {
+      return left.node < right.node;
+    });
+    auto& node = _scratch.node;
+    for (size_t at = 0; at != order.size() && !_verdict.IsKnown();) {
+      std::array<bool, 2> has{};
+      const auto first = at;
+      for (; at != order.size() && order[at].node == order[first].node; ++at) {
+        has[IndexOf(sections[order[at].at].first)] = true;
       }
-      rest = rest.subspan(node.size());
+      if (!has[0] || !has[1]) {
+        continue;
+      }
+      node.clear();
+      for (auto section = first; section != at; ++section) {
+        node.push_back(sections[order[section].at]);
+      }
+      ordering::UnstableSort(std::span{node}, ComesBefore);
+      EvaluateNode(node);
     }
   }
 
@@ -1053,15 +1074,19 @@ void RelateShape::Classify() noexcept {
   _has_points = false;
   _has_line_ends = false;
   _without_length = true;
+  _has_flat_lines = false;
   for (const auto& run : _shape.Runs()) {
     switch (run.role) {
       case Role::Point:
         _has[0] = true;
         break;
-      case Role::Line:
+      case Role::Line: {
+        const bool is_flat = run.box.low == run.box.high;
         _has[1] = true;
-        _without_length &= run.box.low == run.box.high;
+        _without_length &= is_flat;
+        _has_flat_lines |= is_flat;
         break;
+      }
       default:
         _has[2] = true;
     }
@@ -1070,7 +1095,7 @@ void RelateShape::Classify() noexcept {
 }
 
 bool RelateShape::NeedsSelfNoding() const noexcept {
-  return HasEdges() && (!_has[2] || _shape.Runs().size() != 1);
+  return HasEdges() && !IsPolygonal();
 }
 
 std::span<const Point> RelateShape::UniquePoints() const {
@@ -1109,7 +1134,7 @@ std::span<const Point> RelateShape::LineEnds() const {
         _line_ends.push_back(_shape.At(run.first + run.size - 1));
       }
     }
-    absl::c_sort(_line_ends);
+    ordering::UnstableSort(std::span{_line_ends});
     size_t kept = 0;
     for (size_t at = 0; at != _line_ends.size();) {
       auto end = at + 1;
@@ -1131,49 +1156,6 @@ bool RelateShape::HasLineEnds() const { return !LineEnds().empty(); }
 
 bool RelateShape::IsLineEnd(const Point& point) const {
   return absl::c_binary_search(LineEnds(), point);
-}
-
-bool RelateShape::IsPoint(const Point& point) const {
-  return absl::c_any_of(_shape.Runs(), [&](const Run& run) {
-    if (run.role != Role::Point || !run.box.Covers(point)) {
-      return false;
-    }
-    for (auto at = run.first; at != run.first + run.size; ++at) {
-      if (_shape.At(at) == point) {
-        return true;
-      }
-    }
-    return false;
-  });
-}
-
-bool RelateShape::IsOnLine(const Point& point) const {
-  const auto& tree = _shape.Tree();
-  const auto is_on = [&](auto&& self, const EdgeTree::Node& node) -> bool {
-    if (!tree.BoxOf(node).Covers(point)) {
-      return false;
-    }
-    if (node.level != 0) {
-      bool found = false;
-      tree.ForEachChild(node, [&](const EdgeTree::Node& child) {
-        found = found || self(self, child);
-      });
-      return found;
-    }
-    const auto& leaf = tree.LeafOf(node);
-    if (_shape.Runs()[leaf.run].role != Role::Line) {
-      return false;
-    }
-    for (auto at = leaf.first; at != leaf.first + leaf.edges; ++at) {
-      const auto from = _shape.At(at);
-      const auto to = _shape.At(at + 1);
-      if (Box::Of(from, to).Covers(point) && Side(from, to, point) == 0) {
-        return true;
-      }
-    }
-    return false;
-  };
-  return is_on(is_on, tree.Root());
 }
 
 Location RelateShape::LocateBetweenAreas(const Point& point) const {
@@ -1210,9 +1192,7 @@ Location RelateShape::LocateBetweenAreas(const Point& point) const {
       });
     }
   }
-  absl::c_sort(sections, [](const NodeSection& left, const NodeSection& right) {
-    return left.ends < right.ends;
-  });
+  ordering::UnstableSort(std::span{sections}, ComesBefore);
   std::vector<NodeEdge> edges;
   std::vector<NodeSection> converted;
   NodeBuilder node{point, edges};
@@ -1251,11 +1231,11 @@ RelateShape::Place RelateShape::LocateIn(
     if (IsLineEnd(point)) {
       return {Boundary, 1};
     }
-    if (is_node || IsOnLine(point)) {
+    if (is_node || _shape.IsOnLine(point)) {
       return {Interior, 1};
     }
   }
-  if (_has[0] && IsPoint(point)) {
+  if (_has[0] && _shape.HoldsPoint(point)) {
     return {Interior, 0};
   }
   return {};

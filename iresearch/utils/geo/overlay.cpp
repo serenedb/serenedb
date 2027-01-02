@@ -42,18 +42,7 @@ bool Covers(const PlaneShape& shape, const Point& point) {
   if (shape.HasAreas()) {
     return shape.Locate(point) != Location::Exterior;
   }
-  bool found = false;
-  std::vector<EdgeTree::Node> open;
-  shape.Tree().ForEachLeaf(
-    open, [&](const Box& box) { return !found && box.Covers(point); },
-    [&](const EdgeTree::Leaf& leaf) {
-      for (auto at = leaf.first; at != leaf.first + leaf.edges; ++at) {
-        const auto from = shape.At(at);
-        const auto to = shape.At(at + 1);
-        found |= Box::Of(from, to).Covers(point) && Side(from, to, point) == 0;
-      }
-    });
-  return found;
+  return shape.IsOnLine(point);
 }
 
 void FillHeights(std::span<const PlaneShape* const> known,
@@ -178,6 +167,7 @@ void EdgeOverlay::FindClip(OverlayKind kind, const Noding& noding) {
       }
     }
   }
+  _reach = Grown(*_clip, noding);
 }
 
 LineSource EdgeOverlay::SourceOf(const PlaneShape& shape, uint32_t at,
@@ -191,11 +181,11 @@ LineSource EdgeOverlay::SourceOf(const PlaneShape& shape, uint32_t at,
 
 void EdgeOverlay::AddRing(const PlaneShape& shape, uint32_t at, uint8_t input) {
   const auto& run = shape.Runs()[at];
-  if (_clip && !_clip->Covers(run.box)) {
+  if (_clip && !_reach.Covers(run.box)) {
     _is_cut[input] = true;
-    if (_clip->Meets(run.box)) {
+    if (_reach.Meets(run.box)) {
       _near.clear();
-      AddNearEdges(shape, at, *_clip);
+      AddNearEdges(shape, at, _reach);
       AddChains(shape, input);
     }
     return;
@@ -257,7 +247,7 @@ void EdgeOverlay::AddChains(const PlaneShape& shape, uint8_t input) {
 void EdgeOverlay::AddThroughTree(const PlaneShape& shape, uint8_t input) {
   _is_cut[input] = true;
   _near.clear();
-  AddNearThroughTree(shape, *_clip);
+  AddNearThroughTree(shape, _reach);
   ordering::UnstableSort(std::span{_near},
                          [](const EdgeAt& left, const EdgeAt& right) {
                            return left.edge < right.edge;
@@ -268,7 +258,7 @@ void EdgeOverlay::AddThroughTree(const PlaneShape& shape, uint8_t input) {
 void EdgeOverlay::AddLine(const PlaneShape& shape, const Run& run,
                           uint8_t input) {
   constexpr uint32_t kFewVertices = 20;
-  if (_clip && !_clip->Meets(run.box)) {
+  if (_clip && !_reach.Meets(run.box)) {
     return;
   }
   const LineSource source{.input = input};
@@ -283,7 +273,7 @@ void EdgeOverlay::AddLine(const PlaneShape& shape, const Run& run,
     _lines.AddUnlessRepeated(shape.At(at), shape.ZAt(at));
   };
   const auto end = run.first + run.size;
-  if (!_clip || run.size <= kFewVertices || _clip->Covers(run.box)) {
+  if (!_clip || run.size <= kFewVertices || _reach.Covers(run.box)) {
     for (auto at = run.first; at != end; ++at) {
       add(at);
     }
@@ -309,12 +299,12 @@ void EdgeOverlay::AddLine(const PlaneShape& shape, const Run& run,
   };
   for (auto at = run.first; at != end; ++at) {
     const auto point = shape.At(at);
-    if (_clip->Covers(point)) {
+    if (_reach.Covers(point)) {
       continue_with(at);
       continue;
     }
     const bool meets = outside
-                         ? _clip->Meets(Box::Of(shape.At(*outside), point))
+                         ? _reach.Meets(Box::Of(shape.At(*outside), point))
                          : _lines.OpenSize() != 0;
     if (meets) {
       continue_with(at);
@@ -328,7 +318,7 @@ void EdgeOverlay::AddLine(const PlaneShape& shape, const Run& run,
 
 void EdgeOverlay::AddShape(const PlaneShape& shape, uint8_t input) {
   if (_is_area[input] && _clip && shape.HasTree() &&
-      !_clip->Covers(shape.Bounds())) {
+      !_reach.Covers(shape.Bounds())) {
     AddThroughTree(shape, input);
     return;
   }
@@ -390,9 +380,13 @@ void EdgeOverlay::LabelConnected(size_t input) {
       _open.push_back(half);
     }
   }
+  _is_walked.assign(_graph.NodeCount(), 0);
   while (!_open.empty()) {
     const auto half = _open.back();
     _open.pop_back();
+    if (std::exchange(_is_walked[_graph.NodeOf(half)], 1) != 0) {
+      continue;
+    }
     const auto where = ViewsOf(half)[input].on;
     for (auto other = _graph.NextAround(half); other != half;
          other = _graph.NextAround(other)) {
@@ -517,21 +511,13 @@ bool EdgeOverlay::IsResultLine(OverlayKind kind, bool strict, bool has_areas,
   return IsInResult(kind, where(left), where(right));
 }
 
-uint32_t EdgeOverlay::LinesAround(uint32_t half) const noexcept {
-  uint32_t lines = 0;
-  for (const auto other : _graph.Around(_graph.NodeOf(half))) {
-    lines += (_flags[other / 2] & kInLine) != 0;
-  }
-  return lines;
-}
-
 void EdgeOverlay::AddJoinedLine(uint32_t start, PlaneResult& result) {
   auto& lines = result.Lines();
   for (auto half = start; half != LineGraph::kNone;) {
     _flags[half / 2] |= kVisited;
     _graph.AddVertices(half, lines);
     const auto twin = LineGraph::Twin(half);
-    if (LinesAround(twin) != 2) {
+    if (_lines_at[_graph.NodeOf(twin)] != 2) {
       break;
     }
     half = LineGraph::kNone;
@@ -552,10 +538,13 @@ void EdgeOverlay::AddJoinedLine(uint32_t start, PlaneResult& result) {
 void EdgeOverlay::AddLines(OverlayKind kind, bool strict, bool has_areas,
                            PlaneResult& result) {
   bool found = false;
+  _lines_at.assign(_graph.NodeCount(), 0);
   for (uint32_t edge = 0; edge != _views.size(); ++edge) {
     if ((_in_area[2 * edge] | _in_area[2 * edge + 1]) == 0 &&
         IsResultLine(kind, strict, has_areas, _views[edge])) {
       _flags[edge] |= kInLine;
+      ++_lines_at[_graph.NodeOf(2 * edge)];
+      ++_lines_at[_graph.NodeOf(2 * edge + 1)];
       found = true;
     }
   }
@@ -563,7 +552,7 @@ void EdgeOverlay::AddLines(OverlayKind kind, bool strict, bool has_areas,
     return;
   }
   for (uint32_t half = 0; half != _graph.HalfCount(); ++half) {
-    if (_flags[half / 2] == kInLine && LinesAround(half) != 2) {
+    if (_flags[half / 2] == kInLine && _lines_at[_graph.NodeOf(half)] != 2) {
       AddJoinedLine(half, result);
     }
   }

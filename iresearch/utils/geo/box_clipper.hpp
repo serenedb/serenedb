@@ -32,10 +32,10 @@ namespace irs::geo {
 class BoxClipper {
  public:
   void Clip(const ShapeLayers& shapes, const Box& box, double grid_size,
-            PlaneResult& result);
+            PlaneResult& result, bool holds_low_sides = false);
 
   static void ClipLines(const PlaneShape& lines, const Box& box,
-                        LineSet& clipped);
+                        LineSet& clipped, bool holds_low_sides = false);
 
  private:
   void ClipAreas(const PlaneShape& areas, const Box& box, double grid_size,
@@ -68,9 +68,10 @@ class Subdivider {
       on_part(shapes);
       return;
     }
-    for (const auto& half : {low, high}) {
+    for (const bool is_high : {false, true}) {
       ShapeLayers part;
-      _clipper.Clip(shapes, half, grid_size, _result);
+      _clipper.Clip(shapes, is_high ? high : low, grid_size, _result,
+                    /*holds_low_sides=*/is_high);
       _result.Write(part, PartOrder::AreasLinesPoints);
       Divide(part, most_vertices, grid_size, depth + 1, on_part);
     }

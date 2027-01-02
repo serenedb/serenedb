@@ -62,45 +62,6 @@ void Dissolver::AddItems(const PlaneShape& areas,
   }
 }
 
-void Dissolver::Order(const double* xs, const double* ys, uint32_t vertices) {
-  const auto by = [&](double Point::* major, double Point::* minor) {
-    return [xs, ys, major, minor](const AreaItem& left, const AreaItem& right) {
-      const auto center = [](const Box& box, double Point::* axis) {
-        return box.low.*axis + box.high.*axis;
-      };
-      const auto order = std::tuple{center(left.box, major),
-                                    center(left.box, minor), left.vertices} <=>
-                         std::tuple{center(right.box, major),
-                                    center(right.box, minor), right.vertices};
-      if (order != 0) {
-        return order < 0;
-      }
-      for (const auto* axis : {xs, ys}) {
-        const auto* from = axis + left.first_vertex;
-        const auto* to = axis + right.first_vertex;
-        const auto same = std::lexicographical_compare_three_way(
-          from, from + left.vertices, to, to + right.vertices);
-        if (same != 0) {
-          return same < 0;
-        }
-      }
-      return false;
-    };
-  };
-  const auto strips = static_cast<size_t>(std::ceil(
-    std::sqrt(std::max({1.0, static_cast<double>(_items.size()) / kBatchItems,
-                        static_cast<double>(vertices) / kBatch}))));
-  if (strips > 1) {
-    absl::c_sort(_items, by(&Point::x, &Point::y));
-  }
-  const auto strip = (_items.size() + strips - 1) / strips;
-  for (size_t at = 0; at < _items.size(); at += strip) {
-    std::sort(_items.begin() + at,
-              _items.begin() + std::min(at + strip, _items.size()),
-              by(&Point::y, &Point::x));
-  }
-}
-
 double Dissolver::OverlapOf(const Box& left, const Box& right) noexcept {
   const auto width =
     std::min(left.high.x, right.high.x) - std::max(left.low.x, right.low.x);
@@ -469,7 +430,7 @@ bool Dissolver::Unite(const PlaneShape& areas, double grid_size,
     _rule = FillRule::Covered;
     return UniteItems(areas, _items, grid_size, result);
   }
-  _groups.OrderAlongCurve(areas, _items, parallel);
+  _groups.OrderAlongCurve(areas.Xs(), areas.Ys(), _items, parallel);
   const auto snapping = SmallestSnapping(areas.Bounds());
   constexpr double kMargin = 4;
   if (grid_size <= 0 &&
@@ -484,7 +445,7 @@ bool Dissolver::Unite(const PlaneShape& areas, double grid_size,
     }
     _items.clear();
     AddItems(areas, _items);
-    _groups.OrderAlongCurve(areas, _items, parallel);
+    _groups.OrderAlongCurve(areas.Xs(), areas.Ys(), _items, parallel);
   }
   _group_ends.assign(1, static_cast<uint32_t>(_items.size()));
   return UniteGroups(areas, grid_size, parallel, result);
@@ -551,7 +512,7 @@ void Dissolver::UniteCurves(const LineSet& curves,
     unite(_items);
     return;
   }
-  Order(curves.Xs(), curves.Ys(), curves.VertexCount());
+  _groups.OrderAlongCurve(curves.Xs(), curves.Ys(), _items, Serial);
   auto& next = _levels[1];
   next.Clear();
   _next_items.clear();
@@ -608,6 +569,9 @@ bool Dissolver::SetDepths(uint32_t outer, int32_t outside) {
         std::min(RightDepth(start), LeftDepth(start)) < 0) {
       return conflict(start);
     }
+    if (std::exchange(_is_walked[_graph.NodeOf(start)], 1) != 0) {
+      continue;
+    }
     auto depth = LeftDepth(start);
     for (auto half = _graph.NextAround(start); half != start;
          half = _graph.NextAround(half)) {
@@ -654,6 +618,7 @@ bool Dissolver::Compute(const Noding& noding, PlaneResult& result) {
   }
   _parts.Find(_graph);
   _depths.assign(_graph.HalfCount(), kUnknown);
+  _is_walked.assign(_graph.NodeCount(), 0);
   const bool grows = _rule == FillRule::Grown;
   _faces.Reset(grows ? _graph.HalfCount() : 0);
   for (const auto& part : _parts.All()) {

@@ -138,7 +138,7 @@ void MakeValid::AddAreasOfRings() {
   ShapeLayers parts;
   PlaneResult step;
   const auto fill = [&](const Run& run, PlaneShape& filled) {
-    PlaneShapeZ ring;
+    PlaneShape ring{Heights::Keep};
     ring.Begin({duckdb::GeometryType::POLYGON, _result.Axes()}, 1);
     LineSet line;
     line.Clear(_shape.HasZ());
@@ -155,7 +155,7 @@ void MakeValid::AddAreasOfRings() {
     step.Write(filled, PartOrder::AreasLinesPoints);
   };
   ForEachPolygon(_shape.Runs(), [&](std::span<const Run> rings) {
-    PlaneShapeZ shell;
+    PlaneShape shell{Heights::Keep};
     fill(rings[0], shell);
     if (shell.IsEmpty()) {
       if (_keeps_collapsed) {
@@ -174,9 +174,9 @@ void MakeValid::AddAreasOfRings() {
       }
       return true;
     }
-    PlaneShapeZ holes;
+    PlaneShape holes{Heights::Keep};
     for (const auto& run : rings.subspan(1)) {
-      PlaneShapeZ hole;
+      PlaneShape hole{Heights::Keep};
       fill(run, hole);
       if (hole.IsEmpty()) {
         continue;
@@ -195,7 +195,7 @@ void MakeValid::AddAreasOfRings() {
       step.Clear(shell.HasZ());
       step.Add(shell, shell.Runs());
     } else {
-      PlaneShapeZ united;
+      PlaneShape united{Heights::Keep};
       _overlay.UniteAreas(holes, 0, step);
       step.Write(united, PartOrder::AreasLinesPoints);
       _overlay.ComputePair(OverlayKind::Difference, shell, united, 0, step);
@@ -263,7 +263,7 @@ duckdb::string_t MakeValid::Compute(const GeometryRow& row, RepairMethod method,
   }
   _method = method;
   _keeps_collapsed = keeps_collapsed;
-  row.Read(ElementSink{_writer, _shape,
+  row.Read(ElementSink{&_writer, _shape,
                        [&](duckdb::GeometryShape shape) { Repair(shape); }});
   return _writer.Finish();
 }

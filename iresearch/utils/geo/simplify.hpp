@@ -26,9 +26,11 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/geo/corner_queue.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
@@ -40,9 +42,21 @@ struct Path {
   bool is_ring;
 };
 
-void KeepFarVertices(const double* xs, const double* ys, uint32_t count,
-                     double tolerance, uint32_t least,
-                     std::vector<uint8_t>& kept);
+class FarVertices {
+ public:
+  std::span<const uint8_t> Keep(const double* xs, const double* ys,
+                                uint32_t count, double tolerance,
+                                uint32_t least);
+
+ private:
+  struct Section {
+    uint32_t from;
+    uint32_t to;
+  };
+
+  std::vector<uint8_t> _kept;
+  std::vector<Section> _open;
+};
 
 class EffectiveAreas {
  public:
@@ -53,21 +67,8 @@ class EffectiveAreas {
                                   uint32_t least, double enough);
 
  private:
-  struct Triangle {
-    bool operator<(const Triangle& other) const noexcept {
-      return area != other.area ? area > other.area : vertex > other.vertex;
-    }
-
-    double area;
-    uint32_t vertex;
-    uint32_t before;
-    uint32_t after;
-  };
-
-  std::vector<double> _areas;
-  std::vector<uint32_t> _before;
-  std::vector<uint32_t> _after;
-  std::vector<Triangle> _queue;
+  ScratchVector<double> _areas;
+  CornerQueue _corners;
 };
 
 class TopologySimplifier {

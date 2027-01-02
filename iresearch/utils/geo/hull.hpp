@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <vector>
 
+#include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 
 namespace irs::geo {
 
@@ -38,10 +41,18 @@ class ConvexHull {
   std::span<const HullVertex> Compute(const PlaneShape& shape);
 
  private:
-  void Prune();
+  struct Candidate {
+    Point at;
+    uint32_t vertex;
+  };
 
-  std::vector<HullVertex> _vertices;
+  void CollectOutside(const PlaneShape& shape);
+
+  std::vector<Candidate> _candidates;
   std::vector<HullVertex> _hull;
 };
+
+duckdb::string_t WriteHull(std::span<const HullVertex> hull, bool has_z,
+                           ShapeWriter& writer);
 
 }  // namespace irs::geo

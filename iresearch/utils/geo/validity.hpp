@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/containers/disjoint_sets.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -95,7 +96,7 @@ class Validity {
   std::vector<EdgeTree::Pair> _open;
   std::vector<Touch> _touches;
   std::optional<Point> _inner_touch;
-  std::vector<uint32_t> _joined;
+  containers::DisjointSets _joined;
   std::vector<Point> _points;
 };
 

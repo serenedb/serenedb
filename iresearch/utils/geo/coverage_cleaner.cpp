@@ -16,11 +16,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
+#include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/point_inside.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -58,28 +61,42 @@ void CoverageCleaner::FindFaces() {
     }
     _face_areas.push_back(area);
   }
-  _borders.assign(polygons.size(), {});
-  for (uint32_t half = 0; half < _graph.HalfCount(); half += 2) {
-    if (_kept[half] == 0) {
-      continue;
+  const auto for_each_border = [&](auto&& on_border) {
+    for (uint32_t half = 0; half < _graph.HalfCount(); half += 2) {
+      if (_kept[half] == 0) {
+        continue;
+      }
+      const auto right = _face_of_ring[_faces.RingOf(half)];
+      const auto left = _face_of_ring[_faces.RingOf(LineGraph::Twin(half))];
+      if (right != left && right != kNone && left != kNone) {
+        on_border(half, right, left);
+      }
     }
-    const auto right = _face_of_ring[_faces.RingOf(half)];
-    const auto left = _face_of_ring[_faces.RingOf(LineGraph::Twin(half))];
-    if (right == left || right == kNone || left == kNone) {
-      continue;
-    }
+  };
+  _first_borders.assign(polygons.size() + 1, 0);
+  for_each_border([&](uint32_t, uint32_t right, uint32_t left) {
+    ++_first_borders[right];
+    ++_first_borders[left];
+  });
+  uint32_t borders = 0;
+  for (auto& first : _first_borders) {
+    borders += std::exchange(first, borders);
+  }
+  _borders.resize(borders);
+  std::vector<uint32_t> next{_first_borders};
+  for_each_border([&](uint32_t half, uint32_t right, uint32_t left) {
     const auto& edge = _graph.EdgeOf(half);
     double length = 0;
     for (auto vertex = edge.first; vertex != edge.Last(); ++vertex) {
       length += std::sqrt(
         SquaredGap(_graph.Pieces().At(vertex), _graph.Pieces().At(vertex + 1)));
     }
-    _borders[right].push_back({left, length});
-    _borders[left].push_back({right, length});
-  }
+    _borders[next[right]++] = {left, length};
+    _borders[next[left]++] = {right, length};
+  });
 }
 
-void CoverageCleaner::FindParents(uint32_t face) {
+void CoverageCleaner::DrawFace(uint32_t face) {
   _face.Clear(/*has_z=*/false);
   const auto& polygon = _faces.Polygons()[face];
   _faces.AddRing(polygon.shell, _face);
@@ -89,6 +106,10 @@ void CoverageCleaner::FindParents(uint32_t face) {
   _face.ClosePolygon(1 + polygon.holes);
   _face_shape.Clear();
   _face.Write(_face_shape, PartOrder::AreasLinesPoints);
+}
+
+void CoverageCleaner::FindParents(uint32_t face) {
+  DrawFace(face);
   _parents.clear();
   const auto place = PointInside(_face_shape);
   SDB_ASSERT(place);
@@ -96,32 +117,33 @@ void CoverageCleaner::FindParents(uint32_t face) {
   _rows.ForEachLeaf(
     _open, [&](const Box& box) { return box.Covers(place->at); },
     [&](const EdgeTree::Leaf& leaf) {
-      AreaLocator locator;
-      const auto found =
-        locator.Locate(_coverage->RunsOf(leaf.run), shape.Xs(), shape.Ys(),
-                       _row_boxes[leaf.run], place->at);
+      const auto found = _locators[leaf.run].Locate(
+        _coverage->RunsOf(leaf.run), shape.Xs(), shape.Ys(),
+        _row_boxes[leaf.run], place->at);
       if (found.Merged() != Location::Exterior) {
         _parents.push_back(leaf.run);
       }
     });
-  absl::c_sort(_parents);
+  ordering::UnstableSort(std::span{_parents});
 }
 
 double CoverageCleaner::BorderWith(uint32_t face, uint32_t row) const {
   double length = 0;
-  for (const auto& border : _borders[face]) {
+  for (const auto& border : BordersOf(face)) {
     length += _owners[border.face] == row ? border.length : 0;
   }
   return length;
 }
 
-uint32_t CoverageCleaner::PickOwner(uint32_t face, OverlapMerge merge) const {
+uint32_t CoverageCleaner::PickOwner(uint32_t face,
+                                    std::span<const uint32_t> parents,
+                                    OverlapMerge merge) const {
   if (merge == OverlapMerge::MinIndex) {
-    return _parents.front();
+    return parents.front();
   }
   auto best = kNone;
   double most = 0;
-  for (const auto row : _parents) {
+  for (const auto row : parents) {
     const auto value = merge == OverlapMerge::LongestBorder
                          ? BorderWith(face, row)
                          : _row_areas[row];
@@ -144,22 +166,34 @@ bool CoverageCleaner::IsNarrow(uint32_t face, double max_gap) {
   if (max_gap <= 0) {
     return false;
   }
-  FindParents(face);
+  DrawFace(face);
   const auto radius = max_gap / 2;
   const auto circle = _circles.FarthestWithin(_face_shape, _face_shape, radius);
   return !circle || circle->radius <= radius;
 }
 
-uint32_t CoverageCleaner::PickNeighbor(uint32_t face) const {
+uint32_t CoverageCleaner::PickNeighbor(uint32_t face) {
+  const auto borders = BordersOf(face);
+  _shares.clear();
+  for (uint32_t at = 0; at != borders.size(); ++at) {
+    if (const auto row = _owners[borders[at].face]; row != kNone) {
+      _shares.push_back({row, at});
+    }
+  }
+  ordering::UnstableSort(std::span{_shares},
+                         [](const Share& left, const Share& right) {
+                           return std::tie(left.row, left.border) <
+                                  std::tie(right.row, right.border);
+                         });
   auto best = kNone;
   double most = 0;
-  for (const auto& border : _borders[face]) {
-    const auto row = _owners[border.face];
-    if (row == kNone) {
-      continue;
+  for (size_t at = 0; at != _shares.size();) {
+    const auto row = _shares[at].row;
+    double length = 0;
+    for (; at != _shares.size() && _shares[at].row == row; ++at) {
+      length += borders[_shares[at].border].length;
     }
-    const auto length = BorderWith(face, row);
-    if (best == kNone || length > most || (length == most && row < best)) {
+    if (best == kNone || length > most) {
       best = row;
       most = length;
     }
@@ -182,10 +216,11 @@ void CoverageCleaner::CollectBorders() {
       _owned.push_back({row, half});
     }
   }
-  absl::c_stable_sort(_owned,
-                      [](const OwnedHalf& left, const OwnedHalf& right) {
-                        return left.row < right.row;
-                      });
+  ordering::UnstableSort(std::span{_owned},
+                         [](const OwnedHalf& left, const OwnedHalf& right) {
+                           return std::tie(left.row, left.half) <
+                                  std::tie(right.row, right.half);
+                         });
 }
 
 void CoverageCleaner::Clean(const Coverage& coverage, double max_gap,
@@ -214,7 +249,10 @@ void CoverageCleaner::Clean(const Coverage& coverage, double max_gap,
   const auto faces = static_cast<uint32_t>(_face_areas.size());
   _owners.assign(faces, kNone);
   _row_areas.assign(coverage.Rows(), 0);
-  std::vector<uint32_t> overlaps;
+  _locators.clear();
+  _locators.resize(coverage.Rows());
+  std::vector<Overlap> overlaps;
+  std::vector<uint32_t> parents;
   std::vector<uint32_t> gaps;
   for (uint32_t face = 0; face != faces; ++face) {
     FindParents(face);
@@ -223,12 +261,15 @@ void CoverageCleaner::Clean(const Coverage& coverage, double max_gap,
     } else if (_parents.size() == 1) {
       Give(face, _parents.front());
     } else {
-      overlaps.push_back(face);
+      overlaps.push_back({.face = face,
+                          .first_parent = static_cast<uint32_t>(parents.size()),
+                          .parents = static_cast<uint32_t>(_parents.size())});
+      parents.append_range(_parents);
     }
   }
-  for (const auto face : overlaps) {
-    FindParents(face);
-    Give(face, PickOwner(face, merge));
+  for (const auto& [face, first, count] : overlaps) {
+    Give(face,
+         PickOwner(face, std::span{parents}.subspan(first, count), merge));
   }
   std::erase_if(gaps, [&](uint32_t face) { return !IsNarrow(face, max_gap); });
   for (const auto face : gaps) {

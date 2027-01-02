@@ -110,34 +110,31 @@ Farthest FarthestOf(const double* __restrict xs, const double* __restrict ys,
 
 }  // namespace
 
-void KeepFarVertices(const double* xs, const double* ys, uint32_t count,
-                     double tolerance, uint32_t least,
-                     std::vector<uint8_t>& kept) {
-  struct Section {
-    uint32_t from;
-    uint32_t to;
-  };
+std::span<const uint8_t> FarVertices::Keep(const double* xs, const double* ys,
+                                           uint32_t count, double tolerance,
+                                           uint32_t least) {
   SDB_ASSERT(count > 1);
-  kept.assign(count, 0);
-  kept.front() = 1;
-  kept.back() = 1;
+  _kept.assign(count, 0);
+  _kept.front() = 1;
+  _kept.back() = 1;
   const auto squared = tolerance * tolerance;
   uint32_t total = 2;
-  std::vector<Section> open{{0, count - 1}};
-  while (!open.empty()) {
-    const auto [from, to] = open.back();
-    open.pop_back();
+  _open.assign(1, {0, count - 1});
+  while (!_open.empty()) {
+    const auto [from, to] = _open.back();
+    _open.pop_back();
     if (to - from < 2) {
       continue;
     }
     const auto farthest = FarthestOf<SquaredGaps>(xs, ys, from, to);
     if (farthest.gap > squared || total < least) {
-      kept[farthest.vertex] = 1;
+      _kept[farthest.vertex] = 1;
       ++total;
-      open.push_back({farthest.vertex, to});
-      open.push_back({from, farthest.vertex});
+      _open.push_back({farthest.vertex, to});
+      _open.push_back({from, farthest.vertex});
     }
   }
+  return _kept;
 }
 
 std::span<const double> EffectiveAreas::Compute(const double* xs,
@@ -145,60 +142,50 @@ std::span<const double> EffectiveAreas::Compute(const double* xs,
                                                 const double* zs,
                                                 uint32_t count, uint32_t least,
                                                 double enough) {
-  _areas.assign(count, kKept);
-  _queue.clear();
-  _before.resize(count);
-  _after.resize(count);
+  _areas.resize(count);
+  absl::c_fill(_areas, kKept);
+  _corners.Reset(count);
   double reached = 0;
-  const auto triangle = [&](uint32_t vertex) -> Triangle {
-    const auto before = _before[vertex];
-    const auto after = _after[vertex];
+  const auto area_at = [&](uint32_t vertex) {
+    const auto before = _corners.Before(vertex);
+    const auto after = _corners.After(vertex);
     const auto x = xs[vertex] - xs[before];
     const auto y = ys[vertex] - ys[before];
     const auto to_x = xs[after] - xs[vertex];
     const auto to_y = ys[after] - ys[vertex];
     const auto flat = x * to_y - y * to_x;
     if (!zs) {
-      return {std::max(std::abs(flat) / 2, reached), vertex, before, after};
+      return std::max(std::abs(flat) / 2, reached);
     }
     const auto z = zs[vertex] - zs[before];
     const auto to_z = zs[after] - zs[vertex];
     const auto over_x = y * to_z - z * to_y;
     const auto over_y = z * to_x - x * to_z;
-    const auto area =
-      std::sqrt(over_x * over_x + over_y * over_y + flat * flat) / 2;
-    return {std::max(area, reached), vertex, before, after};
+    return std::max(
+      std::sqrt(over_x * over_x + over_y * over_y + flat * flat) / 2, reached);
   };
-  for (uint32_t vertex = 1; vertex + 1 < count; ++vertex) {
-    _before[vertex] = vertex - 1;
-    _after[vertex] = vertex + 1;
-    _queue.push_back(triangle(vertex));
+  for (uint32_t vertex = 0; vertex + 1 < count; ++vertex) {
+    _corners.Link(vertex, vertex + 1);
   }
-  absl::c_make_heap(_queue);
+  for (uint32_t vertex = 1; vertex + 1 < count; ++vertex) {
+    _corners.Collect(area_at(vertex), vertex);
+  }
+  _corners.Order();
   const auto offer = [&](uint32_t vertex) {
     if (vertex != 0 && vertex + 1 != count) {
-      _queue.push_back(triangle(vertex));
-      absl::c_push_heap(_queue);
+      _corners.Offer(area_at(vertex), vertex);
     }
   };
-  for (auto left = count; left > least && !_queue.empty();) {
-    absl::c_pop_heap(_queue);
-    const auto [area, vertex, before, after] = _queue.back();
-    _queue.pop_back();
-    if (_areas[vertex] != kKept || _before[vertex] != before ||
-        _after[vertex] != after) {
-      continue;
-    }
-    reached = area;
-    if (reached >= enough) {
+  for (auto left = count; left > least; --left) {
+    const auto corner = _corners.Next();
+    if (!corner || corner->area >= enough) {
       break;
     }
-    _areas[vertex] = reached;
-    --left;
-    _after[before] = after;
-    _before[after] = before;
-    offer(before);
-    offer(after);
+    reached = corner->area;
+    _areas[corner->vertex] = reached;
+    _corners.Drop(*corner);
+    offer(corner->before);
+    offer(corner->after);
   }
   return _areas;
 }
@@ -279,19 +266,18 @@ bool TopologySimplifier::Crosses(uint32_t path, uint32_t from, uint32_t to,
             (run != path && own.is_ring && _paths[run].is_ring &&
              SwitchesSide(own, from, to, other_start, other_end)));
   };
-  bool crosses = false;
   uint32_t last = kNone;
-  _tree.ForEachLeaf(
-    _open_nodes,
-    [&](const Box& other) { return !crosses && reach.Meets(other); },
+  return _tree.AnyLeaf(
+    _open_nodes, [&](const Box& other) { return reach.Meets(other); },
     [&](const EdgeTree::Leaf& leaf) {
       for (auto edge = leaf.first; edge != leaf.first + leaf.edges; ++edge) {
         const auto flat = _flat_of[edge];
         if (flat == kNone) {
           const bool is_replaced =
             replaces_own && leaf.run == path && edge >= from && edge < to;
-          crosses = crosses ||
-                    (!is_replaced && meets(leaf.run, At(edge), At(edge + 1)));
+          if (!is_replaced && meets(leaf.run, At(edge), At(edge + 1))) {
+            return true;
+          }
           continue;
         }
         if (flat == last) {
@@ -299,10 +285,12 @@ bool TopologySimplifier::Crosses(uint32_t path, uint32_t from, uint32_t to,
         }
         last = flat;
         const auto& other = _flat[flat];
-        crosses = crosses || meets(leaf.run, At(other.from), At(other.to));
+        if (meets(leaf.run, At(other.from), At(other.to))) {
+          return true;
+        }
       }
+      return false;
     });
-  return crosses;
 }
 
 Crossings TopologySimplifier::Pocket::Locate(

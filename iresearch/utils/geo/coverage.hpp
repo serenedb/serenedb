@@ -90,7 +90,7 @@ class Coverage {
   bool Unite(PlaneResult& result);
 
  private:
-  PlaneShapeZ _shape;
+  PlaneShape _shape{Heights::Keep};
   std::vector<duckdb::GeometryType> _types;
   std::vector<uint32_t> _first_runs;
   std::vector<uint32_t> _row_of;

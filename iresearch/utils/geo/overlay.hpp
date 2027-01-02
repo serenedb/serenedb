@@ -121,7 +121,6 @@ class EdgeOverlay {
                 PlaneResult& result);
   bool IsResultLine(OverlayKind kind, bool strict, bool has_areas,
                     const Views& views) const noexcept;
-  uint32_t LinesAround(uint32_t half) const noexcept;
   void AddJoinedLine(uint32_t half, PlaneResult& result);
   void AddPoints(PlaneResult& result) const;
   bool IsAreaPlausible(OverlayKind kind, const PlaneResult& result) const;
@@ -131,6 +130,7 @@ class EdgeOverlay {
   std::array<bool, 2> _has_edges{};
   std::array<bool, 2> _is_cut{};
   std::optional<Box> _clip;
+  Box _reach;
   std::vector<EdgeAt> _near;
   std::vector<EdgeTree::Node> _open_nodes;
   LineSet _lines;
@@ -140,6 +140,8 @@ class EdgeOverlay {
   RingBuilder _rings;
   std::vector<Views> _views;
   std::vector<uint8_t> _flags;
+  std::vector<uint8_t> _is_walked;
+  std::vector<uint32_t> _lines_at;
   std::vector<uint8_t> _in_area;
   std::vector<uint32_t> _open;
   RingClipper _clipper;
@@ -148,6 +150,9 @@ class EdgeOverlay {
 
 class ShapeLayers {
  public:
+  explicit ShapeLayers(Heights heights = Heights::Keep) noexcept
+    : _layers{PlaneShape{heights}, PlaneShape{heights}, PlaneShape{heights}} {}
+
   void Clear();
   void Read(const GeometryRow& row) {
     Clear();
@@ -162,7 +167,7 @@ class ShapeLayers {
             absl::FunctionRef<void(ShapeLayers&, size_t)> read);
   void PrepareToReuse() const;
 
-  const std::array<PlaneShapeZ, 3>& All() const noexcept { return _layers; }
+  const std::array<PlaneShape, 3>& All() const noexcept { return _layers; }
   const PlaneShape& Points() const noexcept { return _layers[0]; }
   const PlaneShape& Lines() const noexcept { return _layers[1]; }
   template<typename Self>
@@ -179,7 +184,7 @@ class ShapeLayers {
   void CheckCoordinates(const char* function) const;
 
  private:
-  std::array<PlaneShapeZ, 3> _layers;
+  std::array<PlaneShape, 3> _layers;
   PlaneShape* _target = nullptr;
   uint8_t _dimension = 0;
   bool _is_collection = false;
@@ -257,10 +262,11 @@ class Overlay {
   Dissolver _dissolver;
   ShapeLayers _parts;
   ShapeLayers _rest;
-  PlaneShapeZ _areas;
-  PlaneShapeZ _lines;
-  PlaneShapeZ _place;
-  std::array<PlaneShapeZ, 2> _snapped;
+  PlaneShape _areas{Heights::Keep};
+  PlaneShape _lines{Heights::Keep};
+  PlaneShape _place{Heights::Keep};
+  std::array<PlaneShape, 2> _snapped{PlaneShape{Heights::Keep},
+                                 PlaneShape{Heights::Keep}};
   PlaneResult _result;
   PlaneResult _snapped_parts;
   std::array<std::vector<PointAt>, 2> _points;

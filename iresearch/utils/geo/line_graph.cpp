@@ -19,11 +19,10 @@
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/geo/orientation.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
-#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
-LineGraph::Spoke LineGraph::SpokeOf(uint32_t half) const noexcept {
+Spoke LineGraph::SpokeOf(uint32_t half) const noexcept {
   const auto& edge = EdgeOf(half);
   return IsForward(half)
            ? Spoke{_pieces->At(edge.first), _pieces->At(edge.first + 1), half}
@@ -71,10 +70,7 @@ bool LineGraph::OrderAround(std::span<Spoke> spokes) {
     return true;
   }
   const auto origin = spokes[0].origin;
-  absl::c_sort(spokes, [&](const Spoke& left, const Spoke& right) {
-    const auto order = CompareAngles(origin, left.toward, right.toward);
-    return order != 0 ? order < 0 : left.half < right.half;
-  });
+  SortByAngle(spokes);
   const auto* first = &spokes.front();
   for (const auto& spoke : spokes.subspan(1)) {
     if (first->toward != spoke.toward) {
@@ -110,13 +106,13 @@ void LineGraph::Compact(bool drops_inner) {
     renumbered[at] = kept++;
   }
   _edges.resize(kept);
-  std::erase_if(_spokes, [&](Spoke& spoke) {
+  _spokes.KeepIf([&](Spoke& spoke) {
     const auto edge = renumbered[spoke.half / 2];
     if (edge == kNone) {
-      return true;
+      return false;
     }
     spoke.half = 2 * edge + spoke.half % 2;
-    return false;
+    return true;
   });
 }
 
@@ -146,30 +142,12 @@ bool LineGraph::Build(const LineSet& pieces, bool drops_inner) {
     _edges.push_back(edge);
   }
   _is_merged.assign(_edges.size(), 0);
-  _spokes.clear();
-  _spokes.reserve(2 * _edges.size());
+  _spokes.Clear(size_t{2} * _edges.size());
   for (uint32_t half = 0; half != HalfCount(); ++half) {
-    _spokes.push_back(SpokeOf(half));
+    _spokes.Add(SpokeOf(half));
   }
-  ordering::UnstableSort(std::span{_spokes},
-                         [](const Spoke& left, const Spoke& right) {
-                           return left.origin < right.origin;
-                         });
-  const auto for_each_node = [&](auto&& on_node) {
-    for (size_t at = 0; at != _spokes.size();) {
-      auto end = at + 1;
-      while (end != _spokes.size() &&
-             _spokes[end].origin == _spokes[at].origin) {
-        ++end;
-      }
-      if (!on_node(std::span{_spokes}.subspan(at, end - at))) {
-        return false;
-      }
-      at = end;
-    }
-    return true;
-  };
-  if (!for_each_node(
+  _spokes.SortByPlace();
+  if (!_spokes.ForEachNode(
         [&](std::span<Spoke> spokes) { return OrderAround(spokes); })) {
     return false;
   }
@@ -177,10 +155,10 @@ bool LineGraph::Build(const LineSet& pieces, bool drops_inner) {
     Compact(drops_inner);
   }
   _nodes.assign(1, 0);
-  _around.resize(_spokes.size());
-  _next.resize(_spokes.size());
-  _node_of.resize(_spokes.size());
-  return for_each_node([&](std::span<const Spoke> spokes) {
+  _around.resize(_spokes.Size());
+  _next.resize(_spokes.Size());
+  _node_of.resize(_spokes.Size());
+  return _spokes.ForEachNode([&](std::span<const Spoke> spokes) {
     const auto first = _nodes.back();
     for (uint32_t at = 0; at != spokes.size(); ++at) {
       const auto half = spokes[at].half;

@@ -12,13 +12,13 @@
 
 #include "iresearch/utils/geo/point_inside.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
-#include <cmath>
 #include <limits>
 #include <span>
-#include <vector>
+
+#include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/geo/centroid.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -29,13 +29,19 @@ double ScanHeight(const PlaneShape& shape, std::span<const Run> rings) {
   auto high = box.high.y;
   const auto center = (low + high) / 2;
   for (const auto& ring : rings) {
-    for (auto at = ring.first; at != ring.first + ring.size; ++at) {
-      const auto y = shape.At(at).y;
-      if (y <= center) {
-        low = std::max(low, y);
-      } else {
-        high = std::min(high, y);
-      }
+    if (ring.box.high.y <= center) {
+      low = std::max(low, ring.box.high.y);
+      continue;
+    }
+    if (ring.box.low.y > center) {
+      high = std::min(high, ring.box.low.y);
+      continue;
+    }
+    const auto* const ys = shape.Ys() + ring.first;
+    for (uint32_t at = 0; at != ring.size; ++at) {
+      const auto y = ys[at];
+      low = y <= center ? std::max(low, y) : low;
+      high = y <= center ? high : std::min(high, y);
     }
   }
   return (high + low) / 2;
@@ -48,8 +54,11 @@ struct Widest {
 
 Widest WidestAt(const PlaneShape& shape, std::span<const Run> rings) {
   const auto y = ScanHeight(shape, rings);
-  std::vector<double> crossings;
+  containers::SmallVector<double, 32> crossings;
   for (const auto& ring : rings) {
+    if (ring.box.high.y <= y || ring.box.low.y > y) {
+      continue;
+    }
     for (auto at = ring.first; at != ring.first + ring.size - 1; ++at) {
       const auto from = shape.At(at);
       const auto to = shape.At(at + 1);
@@ -62,7 +71,7 @@ Widest WidestAt(const PlaneShape& shape, std::span<const Run> rings) {
                                          ((to.y - from.y) / (to.x - from.x)));
     }
   }
-  absl::c_sort(crossings);
+  ordering::UnstableSort(std::span{crossings});
   Widest widest{.at = shape.At(rings[0].first), .width = 0};
   for (size_t at = 0; at + 1 < crossings.size(); at += 2) {
     const auto width = crossings[at + 1] - crossings[at];
@@ -95,45 +104,6 @@ class Nearest {
   std::optional<PlaceInside> _found;
 };
 
-Point CenterOfLines(const PlaneShape& shape) {
-  double x = 0;
-  double y = 0;
-  double total = 0;
-  for (const auto& run : shape.Runs()) {
-    if (run.role != Role::Line) {
-      continue;
-    }
-    for (auto at = run.first; at != run.first + run.size - 1; ++at) {
-      const auto from = shape.At(at);
-      const auto to = shape.At(at + 1);
-      const auto length = std::sqrt(SquaredGap(from, to));
-      x += length * (from.x + to.x) / 2;
-      y += length * (from.y + to.y) / 2;
-      total += length;
-    }
-  }
-  for (const auto& run : shape.Runs()) {
-    if (total == 0 && run.role == Role::Line) {
-      return shape.At(run.first);
-    }
-  }
-  return {x / total, y / total};
-}
-
-Point CenterOfPoints(const PlaneShape& shape) {
-  double x = 0;
-  double y = 0;
-  double count = 0;
-  for (const auto& run : shape.Runs()) {
-    for (auto at = run.first; at != run.first + run.size; ++at) {
-      x += shape.At(at).x;
-      y += shape.At(at).y;
-      ++count;
-    }
-  }
-  return {x / count, y / count};
-}
-
 }  // namespace
 
 std::optional<PlaceInside> PointInside(const PlaneShape& shape) {
@@ -151,14 +121,13 @@ std::optional<PlaceInside> PointInside(const PlaneShape& shape) {
     });
     return PlaceInside{.at = widest.at, .vertex = std::nullopt};
   }
+  Nearest nearest{*CentroidOnPlane(shape)};
   if (!shape.HasLines()) {
-    Nearest nearest{CenterOfPoints(shape)};
     for (uint32_t at = 0; at != shape.VertexCount(); ++at) {
       nearest.Add(shape, at);
     }
     return nearest.Found();
   }
-  Nearest nearest{CenterOfLines(shape)};
   for (const bool ends : {false, true}) {
     for (const auto& run : shape.Runs()) {
       if (run.role != Role::Line) {

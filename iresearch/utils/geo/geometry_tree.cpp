@@ -24,6 +24,8 @@
 
 #include <array>
 
+#include "iresearch/utils/containers/small_vector.hpp"
+
 namespace irs::geo {
 
 bool GeometryTree::IsEmpty(const Node& node) const noexcept {
@@ -44,12 +46,23 @@ bool GeometryTree::IsEmpty(const Node& node) const noexcept {
 }
 
 void GeometryTree::Write(const Node& node, ShapeWriter& writer) const {
-  writer.Begin(node.shape, node.parts);
-  for (const auto& run : RunsOf(node)) {
-    writer.Part(run);
+  containers::SmallVector<uint32_t, 16> ends;
+  const auto end_until = [&](uint32_t at) {
+    while (!ends.empty() && ends.back() == at) {
+      writer.End();
+      ends.pop_back();
+    }
+  };
+  for (auto at = static_cast<uint32_t>(&node - _nodes.data()); at != node.end;
+       ++at) {
+    const auto& own = _nodes[at];
+    writer.Begin(own.shape, own.parts);
+    for (const auto& run : RunsOf(own)) {
+      writer.Part(run);
+    }
+    ends.push_back(own.end);
+    end_until(at + 1);
   }
-  ForEachChild(node, [&](const Node& child) { Write(child, writer); });
-  writer.End();
 }
 
 void Write(const GeometryTree& tree, const Member& member,

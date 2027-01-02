@@ -45,6 +45,7 @@ class OffsetLine {
   void AddSections(std::span<const Point> ring, std::span<const Point> curve,
                    double most_gap);
 
+  OffsetCurves _curves;
   Buffer _buffer;
   PlaneResult _area;
   EdgeTree _tree;

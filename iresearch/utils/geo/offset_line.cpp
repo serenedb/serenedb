@@ -156,9 +156,9 @@ void OffsetLine::Compute(std::span<const Point> line, double distance,
   own_style.quadrant_segments =
     std::max(style.quadrant_segments, kLeastSegments);
   const bool on_right = distance < 0;
-  OffsetCurves curves{own_style, distance};
-  curves.AlongLine(line, on_right);
-  std::vector<Point> curve{curves.Curve().begin(), curves.Curve().end()};
+  _curves.Reset(own_style, distance);
+  _curves.AlongLine(line, on_right);
+  std::vector<Point> curve{_curves.Curve().begin(), _curves.Curve().end()};
   if (on_right) {
     absl::c_reverse(curve);
   }

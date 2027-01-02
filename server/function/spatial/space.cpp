@@ -40,8 +40,9 @@ namespace {
 
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
+using irs::geo::Heights;
 using irs::geo::PlaneDistance;
-using irs::geo::PlaneShapeZ;
+using irs::geo::PlaneShape;
 using irs::geo::Point;
 using irs::geo::ShapeWriter;
 using irs::geo::SpaceAxes;
@@ -65,7 +66,7 @@ class SpaceArgument {
     return _space;
   }
 
-  const PlaneShapeZ& Flat(const GeometryRow& row) {
+  const PlaneShape& Flat(const GeometryRow& row) {
     if (!_has_flat) {
       _flat.Read(row);
       _has_flat = true;
@@ -75,12 +76,12 @@ class SpaceArgument {
 
  private:
   SpaceShape _space;
-  PlaneShapeZ _flat;
+  PlaneShape _flat{Heights::Keep};
   std::optional<SpaceAxes> _axes;
   bool _has_flat = false;
 };
 
-double HeightAt(const PlaneShapeZ& shape, const Point& at) {
+double HeightAt(const PlaneShape& shape, const Point& at) {
   auto least = std::numeric_limits<double>::infinity();
   auto height = std::numeric_limits<double>::quiet_NaN();
   for (const auto& run : shape.Runs()) {

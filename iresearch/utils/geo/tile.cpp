@@ -23,7 +23,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
 
@@ -62,24 +64,19 @@ void CloseLine(LineSet& line) {
   }
 }
 
-bool IsCounterClockwise(const PlaneShape& shape, const Run& ring) {
-  double area = 0;
-  const auto origin = shape.At(ring.first);
-  for (auto at = ring.first + 1; at + 1 < ring.first + ring.size; ++at) {
-    const auto from = shape.At(at);
-    const auto to = shape.At(at + 1);
-    area += (from.x - origin.x) * (to.y - origin.y) -
-            (to.x - origin.x) * (from.y - origin.y);
-  }
-  return area > 0;
+[[noreturn]] IRS_NO_INLINE void ThrowBeyondTile(double value) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("coordinate ", value, " is out of range for a vector tile"));
 }
 
 }  // namespace
 
 class TileShaper::Placing {
  public:
-  Placing(const Tile& tile, PlaneShape& placed) noexcept
+  Placing(const Tile& tile, const Box* clip, PlaneShape& placed) noexcept
     : _placed{placed},
+      _clip{clip ? std::optional{clip->Grown(1)} : std::nullopt},
       _x_scale{tile.extent / (tile.bounds.high.x - tile.bounds.low.x)},
       _y_scale{tile.extent / (tile.bounds.high.y - tile.bounds.low.y)},
       _x_shift{-tile.bounds.low.x * _x_scale},
@@ -87,6 +84,9 @@ class TileShaper::Placing {
 
   void Read(const PlaneShape& shape) {
     ForEachPolygon(shape.Runs(), [&](std::span<const Run> rings) {
+      if (IsAside(rings[0].box)) {
+        return true;
+      }
       _placed.Begin({POLYGON, duckdb::VertexType::XY},
                     static_cast<uint32_t>(rings.size()));
       for (const auto& ring : rings) {
@@ -96,7 +96,7 @@ class TileShaper::Placing {
       return true;
     });
     for (const auto& run : shape.Runs()) {
-      if (run.IsRing()) {
+      if (run.IsRing() || IsAside(run.box)) {
         continue;
       }
       _placed.Begin({run.role == Role::Line ? LINESTRING : MULTIPOINT,
@@ -108,22 +108,46 @@ class TileShaper::Placing {
   }
 
  private:
+  Point CellOf(const Point& point) const noexcept {
+    return Rounded(
+      {point.x * _x_scale + _x_shift, point.y * _y_scale + _y_shift});
+  }
+
+  bool IsAside(const Box& box) const noexcept {
+    return _clip && !_clip->Meets(Box::Of(CellOf(box.low), CellOf(box.high)));
+  }
+
+  uint8_t SidesOf(const Point& cell) const noexcept {
+    return _clip ? uint8_t{cell.x < _clip->low.x} |
+                     uint8_t{cell.x > _clip->high.x} << 1 |
+                     uint8_t{cell.y < _clip->low.y} << 2 |
+                     uint8_t{cell.y > _clip->high.y} << 3
+                 : 0;
+  }
+
   void Add(const PlaneShape& shape, const Run& run) {
     _line.Clear(/*has_z=*/false);
     for (auto at = run.first; at != run.first + run.size; ++at) {
-      const auto point = shape.At(at);
-      const auto cell =
-        Rounded({point.x * _x_scale + _x_shift, point.y * _y_scale + _y_shift});
+      const auto cell = CellOf(shape.At(at));
       if (run.role == Role::Point) {
         _line.AddUnlessRepeated(cell, 0);
-      } else {
-        AddCorner(cell, _line);
+        continue;
       }
+      if (const auto sides = SidesOf(cell);
+          sides != 0 && _line.OpenSize() > 1) {
+        const auto last = _line.VertexCount() - 1;
+        if ((sides & SidesOf(_line.At(last)) & SidesOf(_line.At(last - 1))) !=
+            0) {
+          _line.DropLast();
+        }
+      }
+      AddCorner(cell, _line);
     }
     _placed.Part(PlaneResult::VerticesOf(_line, 0, _line.VertexCount()));
   }
 
   PlaneShape& _placed;
+  std::optional<Box> _clip;
   double _x_scale;
   double _y_scale;
   double _x_shift;
@@ -223,7 +247,7 @@ void TileShaper::AddAreas(const Box* box, PlaneResult& result) {
       rings.Add(areas.Xs() + ring.first, areas.Ys() + ring.first, nullptr,
                 ring.size);
       const bool is_hole = ring.role == Role::Hole;
-      if (IsCounterClockwise(areas, ring) != is_hole) {
+      if (areas.TurnsCounterClockwise(ring) != is_hole) {
         rings.ReverseOpen();
       }
       rings.Close({.is_ring = true, .is_hole = is_hole});
@@ -253,14 +277,14 @@ void TileShaper::Compute(const GeometryRow& row, const Tile& tile,
   if (!is_visible) {
     return;
   }
-  _placed.Clear();
-  Placing{tile, _placed}.Read(shape);
-  if (_placed.IsEmpty()) {
-    return;
-  }
   const double extent = tile.extent;
   const double buffer = tile.buffer;
   const Box box{{-buffer, -extent - buffer}, {extent + buffer, buffer}};
+  _placed.Clear();
+  Placing{tile, tile.clips ? &box : nullptr, _placed}.Read(shape);
+  if (_placed.IsEmpty()) {
+    return;
+  }
   const auto& bounds = _placed.Bounds();
   if (tile.clips && !(box.low.x <= box.high.x && box.Meets(bounds))) {
     return;
@@ -285,7 +309,7 @@ void TileCommands::Add(Command command, uint32_t count) {
                     ERR_MSG("a vector tile holds at most ", kMostParts,
                             " vertices of a line or ring"));
   }
-  commands.push_back(static_cast<uint32_t>(command) | count << 3);
+  _commands.push_back(static_cast<uint32_t>(command) | count << 3);
 }
 
 void TileCommands::MoveBy(const Vertices& vertices, duckdb::idx_t first,
@@ -293,36 +317,41 @@ void TileCommands::MoveBy(const Vertices& vertices, duckdb::idx_t first,
   const auto cell_of = [](double value) {
     constexpr double kLow = std::numeric_limits<int32_t>::min();
     constexpr double kHigh = std::numeric_limits<int32_t>::max();
-    if (!(value > kLow - 1 && value < kHigh + 1)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-        ERR_MSG("coordinate ", value, " is out of range for a vector tile"));
+    if (!(value > kLow - 1 && value < kHigh + 1)) [[unlikely]] {
+      ThrowBeyondTile(value);
     }
     return static_cast<int32_t>(value);
   };
+  const auto step = [](int32_t from, int32_t to) {
+    return duckdb::EncodingUtil::ZigZagEncode(static_cast<int32_t>(
+      static_cast<uint32_t>(to) - static_cast<uint32_t>(from)));
+  };
+  const auto size = _commands.size();
+  _commands.resize(size + 2 * count);
+  auto* out = _commands.data() + size;
+  auto from = _at;
   for (auto at = first; at != first + count; ++at) {
     const Cell to{cell_of(vertices.X(at)), cell_of(vertices.Y(at))};
-    commands.push_back(duckdb::EncodingUtil::ZigZagEncode(static_cast<int32_t>(
-      static_cast<uint32_t>(to.x) - static_cast<uint32_t>(_at.x))));
-    commands.push_back(duckdb::EncodingUtil::ZigZagEncode(static_cast<int32_t>(
-      static_cast<uint32_t>(to.y) - static_cast<uint32_t>(_at.y))));
-    _at = to;
+    *out++ = step(from.x, to.x);
+    *out++ = step(from.y, to.y);
+    from = to;
   }
+  _at = from;
 }
 
 void TileCommands::Begin(duckdb::GeometryShape shape, uint32_t) {
   switch (shape.type) {
     case POINT:
     case MULTIPOINT:
-      type = Type::Points;
+      _type = Type::Points;
       break;
     case LINESTRING:
     case MULTILINESTRING:
-      type = Type::Lines;
+      _type = Type::Lines;
       break;
     case POLYGON:
     case MULTIPOLYGON:
-      type = Type::Areas;
+      _type = Type::Areas;
       break;
     default:
       THROW_SQL_ERROR(
@@ -336,7 +365,7 @@ void TileCommands::Begin(duckdb::GeometryShape shape, uint32_t) {
 void TileCommands::Part(const Vertices& vertices) {
   constexpr duckdb::idx_t kSmallestRing = 4;
   const auto count = vertices.size();
-  switch (type) {
+  switch (_type) {
     case Type::Points: {
       uint32_t points = 0;
       for (duckdb::idx_t at = 0; at != count; ++at) {

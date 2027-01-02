@@ -25,10 +25,13 @@
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/plane_shape.hpp"
 
 namespace irs::geo {
 
 std::optional<Point> CentroidOnPlane(const GeometryRow& row);
+
+std::optional<Point> CentroidOnPlane(const PlaneShape& shape);
 
 std::optional<Point> CentroidOnGlobe(const GlobeShape& shape);
 

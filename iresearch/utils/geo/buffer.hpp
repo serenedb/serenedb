@@ -71,6 +71,7 @@ class Buffer {
   std::vector<Point> _reversed;
   std::vector<Point> _path;
   std::vector<uint32_t> _kept;
+  OffsetCurves _offset;
   CurveSet _curves;
   CurveSet _strips;
   Dissolver _dissolver;

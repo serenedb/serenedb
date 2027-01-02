@@ -46,9 +46,23 @@ inline void CheckNumber(double number, const char* function) {
 
 [[noreturn]] void ThrowCrossesItself(const char* function, const Point& near);
 
+enum class Heights : uint8_t {
+  Drop,
+  Keep,
+};
+
+enum class UnknownCorners : uint8_t {
+  Split,
+  Span,
+};
+
 class PlaneShape {
  public:
   PlaneShape() = default;
+  explicit PlaneShape(
+    Heights heights,
+    UnknownCorners unknown = UnknownCorners::Split) noexcept
+    : _keeps_z{heights == Heights::Keep}, _spans_unknown{unknown == UnknownCorners::Span} {}
   explicit PlaneShape(const GeometryRow& row) { Read(row); }
 
   void Read(const GeometryRow& row);
@@ -88,6 +102,7 @@ class PlaneShape {
   uint32_t PolygonalCount() const noexcept { return _polygonals; }
 
   double Area() const;
+  double AreaOf(std::span<const Run> runs) const noexcept;
 
   void CheckCoordinates(const char* function) const;
 
@@ -99,6 +114,9 @@ class PlaneShape {
   Location Locate(const Point& point) const {
     return LocateInAreas(point, std::nullopt).Merged();
   }
+
+  bool HoldsPoint(const Point& point) const;
+  bool IsOnLine(const Point& point) const;
 
   const Stripes* PreparedStripes() const noexcept {
     return _locator.Prepared();
@@ -113,10 +131,6 @@ class PlaneShape {
 
   bool IsCounterClockwise(uint32_t run) const;
   bool TurnsCounterClockwise(const Run& ring) const noexcept;
-
- protected:
-  bool _keeps_z = false;
-  bool _spans_gaps = false;
 
  private:
   enum class Turn : uint8_t {
@@ -150,6 +164,8 @@ class PlaneShape {
   bool _has_nan = false;
   Role _role = Role::Point;
   bool _skipped = false;
+  bool _keeps_z = false;
+  bool _spans_unknown = false;
 };
 
 struct RingsWithInside {
@@ -169,19 +185,6 @@ struct RingsWithInside {
   void End() noexcept { shape.End(); }
 
   PlaneShape& shape;
-};
-
-class PlaneShapeZ : public PlaneShape {
- public:
-  PlaneShapeZ() noexcept { _keeps_z = true; }
-};
-
-class MendedShape : public PlaneShape {
- public:
-  MendedShape() noexcept {
-    _keeps_z = true;
-    _spans_gaps = true;
-  }
 };
 
 }  // namespace irs::geo

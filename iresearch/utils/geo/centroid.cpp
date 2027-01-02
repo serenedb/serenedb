@@ -275,6 +275,22 @@ std::optional<Point> CentroidOnPlane(const GeometryRow& row) {
   return centroid.Result();
 }
 
+std::optional<Point> CentroidOnPlane(const PlaneShape& shape) {
+  using enum duckdb::GeometryType;
+  PlaneCentroid centroid;
+  for (const auto& run : shape.Runs()) {
+    if (run.role != Role::Hole) {
+      const auto type = run.role == Role::Point  ? MULTIPOINT
+                        : run.role == Role::Line ? LINESTRING
+                                                 : POLYGON;
+      centroid.Begin({type, duckdb::VertexType::XY}, 1);
+    }
+    centroid.Part(
+      {shape.Xs() + run.first, shape.Ys() + run.first, run.size});
+  }
+  return centroid.Result();
+}
+
 std::optional<Point> CentroidOnGlobe(const GlobeShape& shape) {
   if (shape.IsEmpty()) {
     return std::nullopt;

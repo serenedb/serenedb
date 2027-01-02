@@ -71,17 +71,21 @@ std::optional<Point> CrossingWithEdge(const Point& from, const Point& to,
 
 }  // namespace
 
-OffsetCurves::OffsetCurves(const BufferStyle& style, double distance,
-                           bool is_exact) noexcept
-  : _style{style},
-    _distance{std::abs(distance)},
-    _quantum{kQuarterTurn /
-             std::clamp(style.quadrant_segments, 1, kMostSegments)},
-    _closing_factor{style.join == LineJoin::Round &&
+void OffsetCurves::Reset(const BufferStyle& style, double distance,
+                         bool is_exact) noexcept {
+  _style = style;
+  _distance = std::abs(distance);
+  _quantum =
+    kQuarterTurn / std::clamp(style.quadrant_segments, 1, kMostSegments);
+  _closing_factor = style.join == LineJoin::Round &&
                         style.quadrant_segments >= kManySegments
                       ? kLongClosing
-                      : 1},
-    _is_exact{is_exact} {}
+                      : 1;
+  _is_exact = is_exact;
+  _curve.clear();
+  _has_flat_ends = false;
+  _misses_parts = false;
+}
 
 bool OffsetCurves::Drop(std::span<const Point> line, double tolerance,
                         bool is_ring) {

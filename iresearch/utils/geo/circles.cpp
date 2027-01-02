@@ -28,8 +28,11 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <span>
+#include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/point_inside.hpp"
 
@@ -68,21 +71,41 @@ Disk Through(const Point& a, const Point& b, const Point& c) noexcept {
                             SquaredGap(center, c)})};
 }
 
-Disk SmallestDisk(std::span<const HullVertex> points) noexcept {
-  Disk disk{points[0].at, 0};
+std::vector<Point> Scattered(std::span<const HullVertex> ring) {
+  constexpr size_t kFew = 64;
+  constexpr double kGoldenPart = 0.6180339887498949;
+  const auto size = ring.size();
+  size_t step = 1;
+  if (size > kFew) {
+    step = static_cast<size_t>(kGoldenPart * static_cast<double>(size));
+    while (std::gcd(step, size) != 1) {
+      ++step;
+    }
+  }
+  std::vector<Point> points;
+  points.reserve(size);
+  for (size_t at = 0; points.size() != size;
+       at += at + step < size ? step : step - size) {
+    points.push_back(ring[at].at);
+  }
+  return points;
+}
+
+Disk SmallestDisk(std::span<const Point> points) noexcept {
+  Disk disk{points[0], 0};
   for (size_t i = 1; i != points.size(); ++i) {
-    if (disk.Holds(points[i].at)) {
+    if (disk.Holds(points[i])) {
       continue;
     }
-    disk = {points[i].at, 0};
+    disk = {points[i], 0};
     for (size_t j = 0; j != i; ++j) {
-      if (disk.Holds(points[j].at)) {
+      if (disk.Holds(points[j])) {
         continue;
       }
-      disk = Through(points[i].at, points[j].at);
+      disk = Through(points[i], points[j]);
       for (size_t k = 0; k != j; ++k) {
-        if (!disk.Holds(points[k].at)) {
-          disk = Through(points[i].at, points[j].at, points[k].at);
+        if (!disk.Holds(points[k])) {
+          disk = Through(points[i], points[j], points[k]);
         }
       }
     }
@@ -167,7 +190,7 @@ std::optional<Circle> Circles::Around(const PlaneShape& shape) {
   if (hull.size() > 1 && hull.front().at == hull.back().at) {
     hull = hull.first(hull.size() - 1);
   }
-  const auto disk = SmallestDisk(hull);
+  const auto disk = SmallestDisk(Scattered(hull));
   double squared = 0;
   auto farthest = hull[0].at;
   for (const auto& vertex : hull) {
@@ -180,9 +203,11 @@ std::optional<Circle> Circles::Around(const PlaneShape& shape) {
 }
 
 void Circles::Start(const PlaneShape& obstacles, const PlaneShape& region) {
+  constexpr double kFinest = 4 * std::numeric_limits<double>::epsilon();
   _obstacles = &obstacles;
   _region = &region;
   _farthest = -1;
+  _finest = kFinest * region.Bounds().Magnitude();
 }
 
 std::optional<Circle> Circles::Best() const {
@@ -225,7 +250,7 @@ void Circles::Push(const Point& center, double half) {
     Keep(center, FootOn(center, edge.from, edge.to), gap);
   }
   const auto most = is_outside && is_own ? reach - gap : reach + gap;
-  if (most <= _farthest || most <= 0) {
+  if (most <= _farthest || most <= 0 || half < _finest) {
     return;
   }
   _cells.push_back({center, half, most});
@@ -353,9 +378,15 @@ void Circles::Search(double tolerance, double enough) {
   }
   constexpr double kMostCells = 32;
   const auto cell = std::max(side, std::max(width, height) / kMostCells);
-  for (auto x = low.x + cell / 2; x < high.x + cell / 2; x += cell) {
-    for (auto y = low.y + cell / 2; y < high.y + cell / 2; y += cell) {
-      Push({x, y}, cell / 2);
+  const auto cells_in = [&](double size) {
+    return std::min(std::ceil(size / cell), kMostCells);
+  };
+  const auto columns = cells_in(width);
+  const auto rows = cells_in(height);
+  for (double column = 0; column != columns; ++column) {
+    for (double row = 0; row != rows; ++row) {
+      Push({low.x + (column + 0.5) * cell, low.y + (row + 0.5) * cell},
+           cell / 2);
     }
   }
   constexpr double kThinPart = 1e-2;
@@ -539,16 +570,27 @@ std::vector<Point> OrientedEnvelope(const PlaneShape& shape) {
       const auto point = at(vertex);
       return (point.x - from.x) * uy - (point.y - from.y) * ux;
     };
+    const auto goes_along = [&](size_t vertex) {
+      const auto before = at(vertex);
+      const auto after = at(vertex + 1);
+      return (after.x - before.x) * ux + (after.y - before.y) * uy;
+    };
+    const auto goes_across = [&](size_t vertex) {
+      const auto before = at(vertex);
+      const auto after = at(vertex + 1);
+      return (after.x - before.x) * uy - (after.y - before.y) * ux;
+    };
+    const auto end = edge + count;
     right = std::max(right, edge + 1);
-    while (along(right + 1) > along(right)) {
+    while (right != end && goes_along(right) > 0) {
       ++right;
     }
     top = std::max(top, right);
-    while (across(top + 1) > across(top)) {
+    while (top != end && goes_across(top) > 0) {
       ++top;
     }
     left = std::max(left, top);
-    while (along(left + 1) < along(left)) {
+    while (left != end && goes_along(left) < 0) {
       ++left;
     }
     const auto most = along(right);
@@ -608,17 +650,23 @@ void ForEachPlace(const PlaneShape& shape, double fraction,
 
 std::optional<double> HausdorffDistance(const PlaneShape& left,
                                         const PlaneShape& right,
-                                        double fraction) {
+                                        double fraction,
+                                        duckdb::ClientContext& context) {
+  constexpr uint32_t kPlacesPerCheck = 4096;
   if (left.IsEmpty() || right.IsEmpty()) {
     return std::nullopt;
   }
   NearestEdge edges;
   double most = 0;
+  uint32_t places = 0;
   for (const bool is_left : {true, false}) {
     const auto& from = is_left ? left : right;
     const auto& to = is_left ? right : left;
     ForEachPlace(from, fraction, [&](const Point& point) {
       most = std::max(most, edges.Find(to, point, kInfinity, most).squared);
+      if (++places % kPlacesPerCheck == 0) {
+        context.InterruptCheck();
+      }
     });
   }
   return std::isinf(most) ? std::nullopt : std::optional{std::sqrt(most)};

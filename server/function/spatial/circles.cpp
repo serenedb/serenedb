@@ -278,19 +278,29 @@ void ClearanceLines(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-[[noreturn]] void ThrowFraction(const char* function) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(function, " takes a fraction above 0 and up to 1"));
+void CheckFraction(const char* function, double fraction, double least) {
+  if (!(fraction > 0 && fraction <= 1)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes a fraction above 0 and up to 1"));
+  }
+  if (fraction < least) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, " takes no fraction below ", least, ", not even ",
+              fraction));
+  }
 }
 
-void HausdorffDistances(DataChunk& args, ExpressionState&, Vector& result) {
+void HausdorffDistances(DataChunk& args, ExpressionState& state,
+                        Vector& result) {
   PlaneShape left;
   PlaneShape right;
   const auto measure = [&](const GeometryRow& left_row,
                            const GeometryRow& right_row, double fraction) {
     left.Read(left_row);
     right.Read(right_row);
-    return irs::geo::HausdorffDistance(left, right, fraction);
+    return irs::geo::HausdorffDistance(left, right, fraction,
+                                       state.GetContext());
   };
   if (args.ColumnCount() == 2) {
     Evaluate<double, GeometryRow, GeometryRow>(
@@ -304,9 +314,8 @@ void HausdorffDistances(DataChunk& args, ExpressionState&, Vector& result) {
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left_row, const GeometryRow& right_row,
         double fraction) {
-      if (!(fraction > 0 && fraction <= 1)) {
-        ThrowFraction("ST_HausdorffDistance");
-      }
+      constexpr double kFinest = 1e-6;
+      CheckFraction("ST_HausdorffDistance", fraction, kFinest);
       return measure(left_row, right_row, fraction);
     });
 }
@@ -319,8 +328,8 @@ void FrechetDistances(DataChunk& args, ExpressionState&, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row,
         double fraction) {
       constexpr double kFinest = 1e-3;
-      if (fraction > 1 || (fraction > 0 && fraction < kFinest)) {
-        ThrowFraction("ST_FrechetDistance");
+      if (fraction > 0) {
+        CheckFraction("ST_FrechetDistance", fraction, kFinest);
       }
       left.Read(left_row);
       right.Read(right_row);

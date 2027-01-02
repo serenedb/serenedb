@@ -72,20 +72,7 @@ uint32_t CoverageSimplifier::LargestShell(uint32_t row) const {
   uint32_t largest = 0;
   double most = -1;
   ForEachPolygon(runs, [&](std::span<const Run> polygon) {
-    double area = 0;
-    for (const auto& run : polygon) {
-      double ring = 0;
-      const auto start = shape.At(run.first);
-      for (auto vertex = run.first + 1; vertex + 1 < run.first + run.size;
-           ++vertex) {
-        const auto from = shape.At(vertex);
-        const auto to = shape.At(vertex + 1);
-        ring += (from.x - start.x) * (to.y - start.y) -
-                (to.x - start.x) * (from.y - start.y);
-      }
-      area += run.role == Role::Hole ? -std::abs(ring) : std::abs(ring);
-    }
-    if (area > most) {
+    if (const auto area = shape.AreaOf(polygon); area > most) {
       most = area;
       largest = first + static_cast<uint32_t>(polygon.data() - runs.data());
     }
@@ -174,54 +161,36 @@ double CoverageSimplifier::AreaOf(const Edge& edge) const noexcept {
 void CoverageSimplifier::Link(const Edge& edge) noexcept {
   const auto last = edge.is_loop ? edge.Last() - 1 : edge.Last();
   for (auto place = edge.first; place <= last; ++place) {
-    _before[place] = place == edge.first ? last : place - 1;
-    _after[place] = place == last ? edge.first : place + 1;
+    _corners.Link(place, place == last ? edge.first : place + 1);
   }
+}
+
+Triangle CoverageSimplifier::TriangleAt(uint32_t place) const noexcept {
+  return {At(_corners.Before(place)), At(place), At(_corners.After(place))};
 }
 
 void CoverageSimplifier::Offer(const Edge& edge, uint32_t place, double most) {
   if (!edge.is_free && (place == edge.first || place == edge.Last())) {
     return;
   }
-  const auto before = _before[place];
-  const auto after = _after[place];
-  const auto from = At(before);
-  const auto at = At(place);
-  const auto to = At(after);
-  const auto area = std::abs((at.x - from.x) * (to.y - from.y) -
-                             (at.y - from.y) * (to.x - from.x)) /
-                    2;
-  if (area <= most) {
-    _queue.push_back({area, place, before, after});
-    absl::c_push_heap(_queue);
+  if (const auto area = TriangleAt(place).Area(); area <= most) {
+    _corners.Offer(area, place);
   }
 }
 
 bool CoverageSimplifier::CanDrop(const Corner& corner) {
-  const std::array ids{_ids[corner.before], _ids[corner.place],
+  const std::array ids{_ids[corner.before], _ids[corner.vertex],
                        _ids[corner.after]};
   if (_flat.contains(Coverage::KeyOf(ids[0], ids[2]))) {
     return false;
   }
-  const auto from = At(corner.before);
-  const auto at = At(corner.place);
-  const auto to = At(corner.after);
-  auto box = Box::Of(from, to);
-  box.Add(at);
-  bool holds = false;
-  _tree.ForEachLeaf(
-    _open, [&](const Box& other) { return !holds && box.Meets(other); },
-    [&](const EdgeTree::Leaf& leaf) {
-      if (_dropped[leaf.run] != 0 ||
-          absl::c_linear_search(ids, _ids[leaf.run])) {
-        return;
-      }
-      const auto point = At(leaf.run);
-      const auto [least, most] = std::minmax(
-        {Side(from, at, point), Side(at, to, point), Side(to, from, point)});
-      holds = holds || least * most >= 0;
-    });
-  return !holds;
+  return !TriangleAt(corner.vertex)
+            .HoldsAny(
+              _tree, _open, [&](uint32_t place) { return At(place); },
+              [&](uint32_t place) {
+                return _corners.IsDropped(place) ||
+                       absl::c_linear_search(ids, _ids[place]);
+              });
 }
 
 void CoverageSimplifier::CountFlat(const Edge& edge) {
@@ -237,25 +206,23 @@ void CoverageSimplifier::Reduce(uint32_t at, double tolerance) {
   const auto most = tolerance * tolerance;
   const auto vertices = edge.is_loop ? edge.size - 1 : edge.size;
   const auto fewest = edge.is_loop ? kSmallestRing : kSmallestLine;
-  _queue.clear();
+  _corners.Clear();
   for (auto place = edge.first; place != edge.first + vertices; ++place) {
     Offer(edge, place, most);
   }
-  for (auto left = vertices; left > fewest && !_queue.empty();) {
-    absl::c_pop_heap(_queue);
-    const auto corner = _queue.back();
-    _queue.pop_back();
-    if (_before[corner.place] != corner.before ||
-        _after[corner.place] != corner.after || !CanDrop(corner)) {
+  for (auto left = vertices; left > fewest;) {
+    const auto corner = _corners.Next();
+    if (!corner) {
+      break;
+    }
+    if (!CanDrop(*corner)) {
       continue;
     }
-    _dropped[corner.place] = 1;
-    _after[corner.before] = corner.after;
-    _before[corner.after] = corner.before;
+    _corners.Drop(*corner);
     --left;
     edge.left = left;
-    Offer(edge, corner.before, most);
-    Offer(edge, corner.after, most);
+    Offer(edge, corner->before, most);
+    Offer(edge, corner->after, most);
   }
   if (edge.left != edge.size) {
     CountFlat(edge);
@@ -281,14 +248,21 @@ void CoverageSimplifier::Simplify(const Coverage& coverage, double inner,
     }
   }
   _first_uses.push_back(static_cast<uint32_t>(_uses.size()));
-  _before.resize(_ids.size());
-  _after.resize(_ids.size());
-  _dropped.assign(_ids.size(), 0);
+  const auto places = static_cast<uint32_t>(_ids.size());
+  _corners.Reset(places);
+  _xs.resize(places);
+  _ys.resize(places);
+  for (uint32_t place = 0; place != places; ++place) {
+    const auto& at = coverage.Points()[_ids[place]];
+    _xs[place] = at.x;
+    _ys[place] = at.y;
+  }
   const auto tolerance_of = [&](const Edge& edge) {
     return edge.rings == 2 ? inner : outer;
   };
   _tree.Clear();
-  for (auto& edge : _edges) {
+  for (uint32_t at = 0; at != _edges.size(); ++at) {
+    auto& edge = _edges[at];
     const auto tolerance = tolerance_of(edge);
     edge.is_removed = edge.is_loop && !edge.is_primary && tolerance > 0 &&
                       AreaOf(edge) < tolerance * tolerance;
@@ -297,10 +271,8 @@ void CoverageSimplifier::Simplify(const Coverage& coverage, double inner,
     }
     Link(edge);
     CountFlat(edge);
-    const auto end = edge.is_loop ? edge.Last() : edge.Last() + 1;
-    for (auto place = edge.first; place != end; ++place) {
-      _tree.Add(place, Box::Of(At(place), At(place)));
-    }
+    _tree.Add(at, edge.first, edge.is_loop ? edge.size - 1 : edge.size,
+              /*connected=*/false, _xs.data(), _ys.data());
   }
   _tree.Finish();
   for (uint32_t at = 0; at != _edges.size(); ++at) {
@@ -322,7 +294,7 @@ void CoverageSimplifier::AddRow(uint32_t row, PlaneResult& result) const {
       return false;
     }
     const auto add = [&](uint32_t place) {
-      if (_dropped[place] == 0) {
+      if (!_corners.IsDropped(place)) {
         rings.AddUnlessRepeated(points[_ids[place]], zs[_ids[place]]);
       }
     };

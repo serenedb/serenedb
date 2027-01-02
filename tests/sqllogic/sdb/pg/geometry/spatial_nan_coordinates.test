@@ -314,7 +314,8 @@ polygon	line	reason
 t	t	Invalid Coordinate[1 inf]
 
 
-# An edge that ends nowhere meets nothing, but a point at infinity is where another one like it is.
+# An edge that ends nowhere meets nothing, but the corner it starts from does, and
+# a point at infinity is where another one like it is.
 query
 SELECT ST_Intersects('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS line, ST_Touches('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS touches, ST_Intersects('POINT(inf 1)'::GEOMETRY, 'POINT(inf 1)'::GEOMETRY) AS points;
 ----

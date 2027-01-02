@@ -142,12 +142,15 @@ void GeometryTree::ForEachMember(const Node& node, OnMember&& on_member) const {
 template<typename OnMember>
 void ForEachLeaf(const GeometryTree& tree, const GeometryTree::Node& node,
                  OnMember&& on_member) {
-  if (node.Type() == duckdb::GeometryType::GEOMETRYCOLLECTION) {
-    tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
-      ForEachLeaf(tree, child, on_member);
-    });
-  } else {
-    tree.ForEachMember(node, on_member);
+  const auto nodes = tree.Nodes();
+  for (auto at = static_cast<uint32_t>(&node - nodes.data()); at != node.end;) {
+    const auto& own = nodes[at];
+    if (own.Type() == duckdb::GeometryType::GEOMETRYCOLLECTION) {
+      ++at;
+      continue;
+    }
+    tree.ForEachMember(own, on_member);
+    at = own.end;
   }
 }
 

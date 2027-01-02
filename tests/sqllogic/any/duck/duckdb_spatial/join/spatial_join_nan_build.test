@@ -26,12 +26,14 @@ INSERT INTO build_nan VALUES
 	('LINESTRING(nan nan, nan nan)'::GEOMETRY),
 	(ST_Point(90.2, 90.2));
 
+# SereneDB leaves the unknown corner out of both, PostGIS out of one of them, and
+# finds the point again when the line is written the other way around.
 skipif duckdb
 query
 SELECT ST_DWithin(ST_Point(5, 5), 'LINESTRING(5 5, nan nan)'::GEOMETRY, 1.0),
        ST_Intersects(ST_Point(5, 5), 'LINESTRING(5 5, nan nan)'::GEOMETRY);
 ----
-t	f
+t	t
 
 onlyif duckdb
 query

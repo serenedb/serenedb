@@ -55,6 +55,8 @@ class NearShapes {
   class Probe;
 
   bool HasPlace(uint32_t row) const noexcept { return !_boxes[row].IsEmpty(); }
+  void Load(uint32_t row, PlaneShape& shape) const;
+  void PrepareLarge(Parallel parallel);
   void ClusterShapes(size_t fewest, Parallel parallel);
   void AddNowhere(bool is_shape);
   void Number();
@@ -62,6 +64,7 @@ class NearShapes {
   std::vector<Box> _boxes;
   std::vector<uint8_t> _is_shape;
   std::vector<duckdb::string_t> _blobs;
+  std::vector<std::unique_ptr<const PlaneShape>> _large;
   duckdb::StringHeap _heap;
   ShapeWriter _writer{_heap};
   Box _bounds = Box::Nothing();
@@ -90,25 +93,48 @@ class CenterClusters {
  private:
   using Place = std::array<double, 3>;
 
+  struct Places {
+    void Clear();
+    void Add(const Place& at);
+    size_t Size() const noexcept { return xs.size(); }
+    Place At(size_t at) const noexcept { return {xs[at], ys[at], zs[at]}; }
+    void Set(size_t at, const Place& place) noexcept;
+
+    std::vector<double> xs;
+    std::vector<double> ys;
+    std::vector<double> zs;
+  };
+
+  struct Share {
+    Place sum;
+    double weight;
+    uint64_t members;
+  };
+
   static constexpr uint32_t kNowhere = static_cast<uint32_t>(-1);
 
-  static double Gap(const Place& left, const Place& right) noexcept;
-  void Seed(uint32_t count);
+  size_t MembersPerTask() const noexcept;
+  void Seed(uint32_t count, Parallel parallel);
+  size_t TakeNearer(const Place& center, Parallel parallel);
   void Assign(uint32_t member) noexcept;
-  void AssignAll() noexcept;
-  void FillEmpty();
-  bool MoveCenters();
-  void Settle(duckdb::ClientContext& context);
+  void AssignAll(Parallel parallel);
+  void Sum(Parallel parallel);
+  void FillEmpty(Parallel parallel);
+  bool MoveCenters(Parallel parallel);
+  void MeasureHalfGaps(Parallel parallel);
+  void Settle(Parallel parallel);
   bool SplitWide(double max_radius);
 
   std::vector<uint32_t> _rows;
-  std::vector<Place> _places;
+  Places _places;
   std::vector<double> _weights;
-  std::vector<Place> _centers;
+  Places _centers;
   std::vector<uint32_t> _center_of;
   std::vector<double> _upper;
   std::vector<double> _lower;
   std::vector<double> _half_gaps;
+  std::vector<double> _moved;
+  std::vector<Share> _shares;
   std::vector<int32_t> _numbers;
 };
 

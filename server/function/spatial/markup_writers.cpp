@@ -38,6 +38,7 @@
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/degrees.hpp"
@@ -580,6 +581,7 @@ class X3dWriter {
       _geographic{(options & kGeographic) != 0} {}
 
   void Write(const GeometryTree& tree, const GeometryTree::Node& node) {
+    StackDepth::Check();
     if (tree.IsEmpty(node)) {
       return;
     }

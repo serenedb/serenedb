@@ -177,30 +177,29 @@ bool Voronoi::Leaves(const Point& at, const Point& way) const noexcept {
          (at.y == _frame.low.y && way.y < 0);
 }
 
-template<typename OnWall>
-void Voronoi::ForEachWall(uint32_t site, OnWall&& on_wall) const {
+template<typename Wants, typename OnWall>
+void Voronoi::ForEachWall(uint32_t site, Wants&& wants,
+                          OnWall&& on_wall) const {
   const auto place = _place[site];
   if (place == kNone) {
     return;
   }
   if (_mesh.IsFlat()) {
     const auto chain = _mesh.Chain();
-    if (place + 1 != chain.size()) {
-      on_wall(chain[place + 1],
-              WallBetween(site, chain[place + 1], kNone, kNone));
+    if (place + 1 != chain.size() && wants(chain[place + 1])) {
+      on_wall(WallBetween(site, chain[place + 1], kNone, kNone));
     }
-    if (place != 0) {
-      on_wall(chain[place - 1],
-              WallBetween(site, chain[place - 1], kNone, kNone));
+    if (place != 0 && wants(chain[place - 1])) {
+      on_wall(WallBetween(site, chain[place - 1], kNone, kNone));
     }
     return;
   }
   auto half = place;
   do {
     const auto other = _mesh.To(half);
-    if (!_mesh.IsGhostCorner(other)) {
-      on_wall(other, WallBetween(site, other, _center_of[_mesh.Twin(half) / 3],
-                                 _center_of[half / 3]));
+    if (!_mesh.IsGhostCorner(other) && wants(other)) {
+      on_wall(WallBetween(site, other, _center_of[_mesh.Twin(half) / 3],
+                          _center_of[half / 3]));
     }
     half = _mesh.Twin(Triangulation::Before(half));
   } while (half != place);
@@ -241,19 +240,21 @@ void Voronoi::AddCell(uint32_t site, PlaneResult& result) {
   };
   std::optional<End> first;
   auto last = FrameSide::None;
-  ForEachWall(site, [&](uint32_t, const std::optional<Wall>& wall) {
-    if (!wall) {
-      return;
-    }
-    if (first) {
-      go_to(wall->from, last);
-    } else {
-      first = wall->from;
-    }
-    add(wall->from.at);
-    add(wall->to.at);
-    last = wall->to.side;
-  });
+  ForEachWall(
+    site, [](uint32_t) { return true; },
+    [&](const std::optional<Wall>& wall) {
+      if (!wall) {
+        return;
+      }
+      if (first) {
+        go_to(wall->from, last);
+      } else {
+        first = wall->from;
+      }
+      add(wall->from.at);
+      add(wall->to.at);
+      last = wall->to.side;
+    });
   if (_ring.empty()) {
     return;
   }
@@ -279,13 +280,15 @@ void Voronoi::AddCells(PlaneResult& result) {
 
 void Voronoi::AddEdges(LineSet& lines) {
   for (uint32_t site = 0; site != _place.size(); ++site) {
-    ForEachWall(site, [&](uint32_t other, const std::optional<Wall>& wall) {
-      if (wall && site < other && wall->from.at != wall->to.at) {
-        lines.Add(wall->from.at, 0);
-        lines.Add(wall->to.at, 0);
-        lines.Close({.line = site});
-      }
-    });
+    ForEachWall(
+      site, [&](uint32_t other) { return site < other; },
+      [&](const std::optional<Wall>& wall) {
+        if (wall && wall->from.at != wall->to.at) {
+          lines.Add(wall->from.at, 0);
+          lines.Add(wall->to.at, 0);
+          lines.Close({.line = site});
+        }
+      });
   }
 }
 

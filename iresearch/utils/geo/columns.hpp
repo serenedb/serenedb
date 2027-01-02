@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cstring>
 
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
@@ -63,9 +65,15 @@ class Columns {
     Resize(first + vertices.size());
     for (size_t axis = 0; axis != kAxes; ++axis) {
       auto* out = _axes[axis].data() + first;
-      const bool has = vertices.Has(axis);
-      for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
-        out[at] = has ? vertices.At(axis, at) : 0.0;
+      if (!vertices.Has(axis)) {
+        std::fill_n(out, vertices.size(), 0.0);
+      } else if (vertices.Stride() == sizeof(double)) {
+        std::memcpy(out, vertices.Column(axis),
+                    vertices.size() * sizeof(double));
+      } else {
+        for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
+          out[at] = vertices.At(axis, at);
+        }
       }
     }
   }

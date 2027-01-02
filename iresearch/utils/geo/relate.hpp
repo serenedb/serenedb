@@ -165,6 +165,7 @@ class RelateShape {
   int8_t RealDimension() const noexcept {
     return _dimension == 1 && _without_length ? 0 : _dimension;
   }
+  bool HasFlatLines() const noexcept { return _has_flat_lines; }
   bool NeedsSelfNoding() const noexcept;
   bool HasLineEnds() const;
 
@@ -180,8 +181,6 @@ class RelateShape {
     return _has[2] && !_has[0] && !_has[1] && _shape.PolygonalCount() == 1;
   }
   bool IsLineEnd(const Point& point) const;
-  bool IsOnLine(const Point& point) const;
-  bool IsPoint(const Point& point) const;
   Location LocateInAreas(const Point& point,
                          std::optional<uint32_t> polygonal) const;
   Location LocateBetweenAreas(const Point& point) const;
@@ -196,6 +195,7 @@ class RelateShape {
   mutable bool _has_line_ends = false;
   std::array<bool, 3> _has{};
   bool _without_length = false;
+  bool _has_flat_lines = false;
   int8_t _dimension = -1;
   BoundaryRule _boundary = BoundaryRule::OddEnds;
 };
@@ -235,8 +235,15 @@ class Relate {
   IntersectionMatrix MatrixOf(const RelateShape& left,
                               const RelateShape& right);
 
+  struct SectionAt {
+    Point node;
+    uint32_t at;
+  };
+
   struct Scratch {
     std::vector<NodeSection> sections;
+    std::vector<SectionAt> order;
+    std::vector<NodeSection> node;
     std::vector<NodeSection> converted;
     std::vector<NodeEdge> edges;
     std::vector<EdgeTree::Pair> pairs;

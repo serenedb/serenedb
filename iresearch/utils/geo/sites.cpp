@@ -20,12 +20,7 @@
 
 #include "iresearch/utils/geo/sites.hpp"
 
-#include <array>
-#include <cmath>
-#include <utility>
-
-#include "iresearch/utils/containers/find.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/geo/snapping.hpp"
 
 namespace irs::geo {
 
@@ -41,40 +36,22 @@ void Sites::Read(const PlaneShape& shape, std::span<const Run> runs) {
 }
 
 void Sites::DropNear(double tolerance) {
-  constexpr uint32_t kNone = static_cast<uint32_t>(-1);
-  constexpr std::array kAround{-1.0, 0.0, 1.0};
-  containers::FlatHashMap<std::pair<double, double>, uint32_t> last_in_cell;
-  std::vector<uint32_t> before;
-  uint32_t kept = 0;
-  const auto is_near = [&](const Point& point, double column, double row) {
-    for (const auto dx : kAround) {
-      for (const auto dy : kAround) {
-        const auto* last =
-          FindIn(last_in_cell, std::pair{column + dx, row + dy});
-        for (auto at = last ? *last : kNone; at != kNone; at = before[at]) {
-          if (SquaredGap(point, _points[at]) < tolerance * tolerance) {
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  };
+  SnapIndex kept;
+  kept.Clear(tolerance);
+  uint32_t count = 0;
   for (size_t at = 0; at != _points.size(); ++at) {
     const auto point = _points[at];
-    const auto column = std::floor(point.x / tolerance);
-    const auto row = std::floor(point.y / tolerance);
-    if (is_near(point, column, row)) {
+    if (const auto* const near = kept.Nearest(point);
+        near && SquaredGap(*near, point) < tolerance * tolerance) {
       continue;
     }
-    _points[kept] = point;
-    _zs[kept] = _zs[at];
-    auto& last = last_in_cell.try_emplace({column, row}, kNone).first->second;
-    before.push_back(last);
-    last = kept++;
+    kept.Add(point);
+    _points[count] = point;
+    _zs[count] = _zs[at];
+    ++count;
   }
-  _points.resize(kept);
-  _zs.resize(kept);
+  _points.resize(count);
+  _zs.resize(count);
 }
 
 }  // namespace irs::geo

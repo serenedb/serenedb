@@ -18,46 +18,22 @@
 #include <cmath>
 #include <utility>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/geo/element_sink.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
+
 namespace irs::geo {
 namespace {
 
 template<typename OnElement>
-class Elements {
- public:
-  Elements(PlaneShape& shape, OnElement& on_element)
-    : _shape{shape}, _on_element{on_element} {}
-
-  void Begin(duckdb::GeometryShape shape, uint32_t parts) {
-    if (shape.type == duckdb::GeometryType::GEOMETRYCOLLECTION) {
-      return;
-    }
-    if (_open++ == 0) {
-      _shape.Clear();
-    }
-    _shape.Begin(shape, parts);
-  }
-
-  void Part(const Vertices& vertices) { _shape.Part(vertices); }
-
-  void End() {
-    if (_open != 0 && --_open == 0 && !_done &&
-        (!_shape.IsEmpty() || _shape.HasNaN())) {
-      _done = !_on_element(std::as_const(_shape));
-    }
-  }
-
- private:
-  PlaneShape& _shape;
-  OnElement& _on_element;
-  uint32_t _open = 0;
-  bool _done = false;
-};
-
-template<typename OnElement>
 void ForEachElement(const GeometryRow& row, OnElement&& on_element) {
   PlaneShape shape;
-  Elements elements{shape, on_element};
-  row.Read(elements);
+  bool goes_on = true;
+  row.Read(ElementSink{nullptr, shape, [&](duckdb::GeometryShape) {
+                         if (goes_on && (!shape.IsEmpty() || shape.HasNaN())) {
+                           goes_on = on_element(std::as_const(shape));
+                         }
+                       }});
 }
 
 struct Corner {
@@ -273,13 +249,19 @@ std::optional<FlawAt> Validity::CheckHoles(const PlaneShape& shape) {
       _tree.Add(at, rings[at].box);
     }
     _tree.Finish();
+    std::vector<AreaLocator> locators(rings.size());
     std::optional<uint32_t> nested;
     const auto check = [&](uint32_t inner, uint32_t outer) {
-      if ((!nested || inner < *nested) &&
-          rings[outer].box.Covers(rings[inner].box) &&
-          IsInRing(
-            shape, rings[inner], rings[outer],
-            LocateInRing(shape, rings[outer], shape.At(rings[inner].first)))) {
+      if ((nested && inner >= *nested) ||
+          !rings[outer].box.Covers(rings[inner].box)) {
+        return;
+      }
+      auto around = rings[outer];
+      around.role = Role::Shell;
+      const auto found =
+        locators[outer].Locate({&around, 1}, shape.Xs(), shape.Ys(), around.box,
+                               shape.At(rings[inner].first));
+      if (IsInRing(shape, rings[inner], rings[outer], found.Merged())) {
         nested = inner;
       }
     };
@@ -367,37 +349,25 @@ std::optional<FlawAt> Validity::CheckInterior() {
   if (_inner_touch) {
     return FlawAt{Flaw::DisconnectedInterior, *_inner_touch};
   }
-  absl::c_sort(_touches);
-  _touches.erase(std::unique(_touches.begin(), _touches.end()), _touches.end());
+  containers::SortUnique(_touches);
   containers::FlatHashMap<uint32_t, uint32_t> nodes;
-  _joined.clear();
-  const auto add = [&] {
-    _joined.push_back(static_cast<uint32_t>(_joined.size()));
-    return _joined.back();
-  };
-  const auto root_of = [&](uint32_t node) {
-    while (_joined[node] != node) {
-      node = _joined[node] = _joined[_joined[node]];
-    }
-    return node;
-  };
+  _joined.Reset(2 * static_cast<uint32_t>(_touches.size()));
+  uint32_t count = 0;
   uint32_t place = 0;
   for (size_t at = 0; at != _touches.size(); ++at) {
     const auto& touch = _touches[at];
     if (at == 0 || _touches[at - 1].element != touch.element ||
         _touches[at - 1].at != touch.at) {
-      place = add();
+      place = count++;
     }
     const auto [ring, added] = nodes.try_emplace(touch.run, 0);
     if (added) {
-      ring->second = add();
+      ring->second = count++;
     }
-    const auto left = root_of(ring->second);
-    const auto right = root_of(place);
-    if (left == right) {
+    if (_joined.Find(ring->second) == _joined.Find(place)) {
       return FlawAt{Flaw::DisconnectedInterior, touch.at};
     }
-    _joined[left] = right;
+    _joined.Unite(ring->second, place);
   }
   return std::nullopt;
 }
@@ -493,9 +463,7 @@ bool Validity::IsSimple(const PlaneShape& shape) {
     for (uint32_t at = 0; at != shape.VertexCount(); ++at) {
       _points.push_back(shape.At(at));
     }
-    absl::c_sort(_points, [](const Point& left, const Point& right) {
-      return left < right;
-    });
+    ordering::UnstableSort(std::span{_points});
     return absl::c_adjacent_find(_points) == _points.end();
   }
   bool is_simple = true;

@@ -34,7 +34,7 @@ const Point* SnapIndex::Nearest(const Point& point) const {
   const double reach = _tolerance > 0 ? 1 : 0;
   for (auto dx = -reach; dx <= reach; ++dx) {
     for (auto dy = -reach; dy <= reach; ++dy) {
-      const auto* first = FindIn(_cells, Cell{own.x + dx, own.y + dy});
+      const auto* first = FindIn(_cells, Point{own.x + dx, own.y + dy});
       for (auto at = first ? *first : kLast; at != kLast;
            at = _entries[at].next) {
         const auto& known = _entries[at].point;
@@ -75,8 +75,8 @@ void HotPixels::Clear(const Grid& grid) {
 
 void HotPixels::Add(const Point& point, double z, bool is_node) {
   const auto at = _grid.Round(point);
-  const auto [known, added] = _by_place.try_emplace(
-    Key{at.x, at.y}, static_cast<uint32_t>(_pixels.size()));
+  const auto [known, added] =
+    _by_place.try_emplace(at, static_cast<uint32_t>(_pixels.size()));
   if (added) {
     _pixels.push_back({at, z, is_node});
   } else {
@@ -105,7 +105,7 @@ void HotPixels::Finish() {
     const auto& place = _pixels[at].at;
     _xs[at] = place.x;
     _ys[at] = place.y;
-    _by_place[Key{place.x, place.y}] = at;
+    _by_place[place] = at;
   }
   _tree.Clear();
   _tree.Add(0, 0, static_cast<uint32_t>(_pixels.size()), /*connected=*/false,
@@ -114,7 +114,7 @@ void HotPixels::Finish() {
 }
 
 bool HotPixels::IsNode(const Point& rounded) const {
-  const auto* pixel = FindIn(_by_place, Key{rounded.x, rounded.y});
+  const auto* pixel = FindIn(_by_place, rounded);
   return pixel && _pixels[*pixel].is_node;
 }
 

@@ -68,6 +68,7 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::GeometryRows;
 using irs::geo::Grouping;
+using irs::geo::Heights;
 using irs::geo::LineMerger;
 using irs::geo::LineSet;
 using irs::geo::Linework;
@@ -76,7 +77,6 @@ using irs::geo::Overlay;
 using irs::geo::PartOrder;
 using irs::geo::PlaneResult;
 using irs::geo::PlaneShape;
-using irs::geo::PlaneShapeZ;
 using irs::geo::Point;
 using irs::geo::Polygonizer;
 using irs::geo::RepairMethod;
@@ -94,7 +94,7 @@ string_t WriteLines(const PlaneResult& result, ShapeWriter& writer) {
 void Node(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Linework linework;
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   PlaneResult nodes;
   Evaluate<string_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
@@ -121,7 +121,7 @@ void Node(DataChunk& args, ExpressionState&, Vector& result) {
 void MergeLines(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   LineMerger merger;
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   LineSet lines;
   PlaneResult merged;
   Evaluate<string_t, GeometryRow, bool>(
@@ -152,7 +152,7 @@ void PolygonizeLists(const Vector& lists, idx_t count, Vector& result,
   irs::geo::ResultColumn<string_t> out{result};
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Polygonizer polygonizer;
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   LineSet lines;
   PlaneResult faces;
   for (idx_t row = 0; row != count; ++row) {
@@ -188,7 +188,7 @@ void PolygonizeLists(const Vector& lists, idx_t count, Vector& result,
 void BuildArea(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Polygonizer polygonizer;
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   LineSet lines;
   PlaneResult area;
   Evaluate<string_t, GeometryRow>(
@@ -278,8 +278,8 @@ void RepairShapes(DataChunk& args, ExpressionState&, Vector& result) {
 void SharedPaths(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Linework linework;
-  PlaneShapeZ left;
-  PlaneShapeZ right;
+  PlaneShape left{Heights::Keep};
+  PlaneShape right{Heights::Keep};
   std::array<PlaneResult, 2> shared;
   Evaluate<string_t, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -799,7 +799,7 @@ void Subdivide(DataChunk& args, ExpressionState&, Vector& result) {
 void ReducePrecision(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Overlay overlay{"ST_ReducePrecision"};
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   PlaneResult reduced;
   Evaluate<string_t, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
@@ -810,7 +810,7 @@ void ReducePrecision(DataChunk& args, ExpressionState&, Vector& result) {
       }
       const irs::geo::Grid grid{grid_size};
       row.Read(ElementSink{
-        writer, shape, [&](GeometryShape own) {
+        &writer, shape, [&](GeometryShape own) {
           shape.CheckCoordinates("ST_ReducePrecision");
           reduced.Clear(shape.HasZ());
           if (shape.HasAreas()) {

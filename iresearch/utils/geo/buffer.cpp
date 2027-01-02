@@ -20,17 +20,11 @@
 #include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/geo/measures.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 
 namespace irs::geo {
 namespace {
-
-double SignedArea(std::span<const Point> ring) noexcept {
-  double sum = 0;
-  for (size_t at = 1; at + 1 < ring.size(); ++at) {
-    sum += (ring[at].x - ring[0].x) * (ring[at + 1].y - ring[at - 1].y);
-  }
-  return sum / 2;
-}
 
 bool IsEroded(std::span<const Point> ring, double distance) noexcept {
   if (ring.size() < 4) {
@@ -59,7 +53,7 @@ bool IsEroded(std::span<const Point> ring, double distance) noexcept {
 
 bool MayInvert(std::span<const Point> ring, double distance,
                bool on_left) noexcept {
-  const auto area = SignedArea(ring);
+  const auto area = SignedRingArea(VerticesOf(ring));
   if (on_left != (area > 0)) {
     return false;
   }
@@ -112,7 +106,7 @@ bool IsConvexArea(const LineSet& lines, const Line& ring) noexcept {
 }
 
 bool IsConvexRing(std::span<const Point> ring) noexcept {
-  return IsConvex(static_cast<uint32_t>(ring.size()) - 1, SignedArea(ring) < 0,
+  return IsConvex(static_cast<uint32_t>(ring.size()) - 1, SignedRingArea(VerticesOf(ring)) < 0,
                   [&](uint32_t at) { return ring[at]; });
 }
 
@@ -143,9 +137,9 @@ void Buffer::AddCurve(std::span<const Point> curve, int32_t area_on_right) {
 
 void Buffer::AddPoint(const Point& point) {
   if (_distance > 0 && std::isfinite(point.x) && std::isfinite(point.y)) {
-    OffsetCurves curves{_style, _distance};
-    curves.AroundPoint(point);
-    AddCurve(curves.Curve(), 1);
+    _offset.Reset(_style, _distance);
+    _offset.AroundPoint(point);
+    AddCurve(_offset.Curve(), 1);
   }
 }
 
@@ -179,7 +173,7 @@ void Buffer::AddLine() {
     return;
   }
   const bool has_hole = !IsEroded(_line, _distance);
-  const bool turns_left = SignedArea(_line) > 0;
+  const bool turns_left = SignedRingArea(VerticesOf(_line)) > 0;
   if (!turns_left || has_hole) {
     AddRingSide(_distance, /*on_left=*/true, 1);
   }
@@ -196,16 +190,16 @@ void Buffer::AddLine() {
 void Buffer::AddFarLine(std::span<const Point> line) {
   auto style = _style;
   style.cap = EndCap::Round;
-  OffsetCurves curves{style, _distance};
-  curves.AroundLine(line);
-  AddCurve(curves.Curve(), 1);
+  _offset.Reset(style, _distance);
+  _offset.AroundLine(line);
+  AddCurve(_offset.Curve(), 1);
 }
 
 void Buffer::AddOpenLine() {
-  OffsetCurves curves{_style, _distance};
-  curves.AroundLine(_line);
-  if (!curves.MissesPartsAtEnds()) {
-    AddCurve(curves.Curve(), 1);
+  _offset.Reset(_style, _distance);
+  _offset.AroundLine(_line);
+  if (!_offset.MissesPartsAtEnds()) {
+    AddCurve(_offset.Curve(), 1);
     return;
   }
   constexpr double kReach = 2.1;
@@ -241,19 +235,20 @@ void Buffer::AddStripsOnBothSides(std::span<const Point> line) {
 }
 
 void Buffer::AddStrips(std::span<const Point> line, CurveSet& into) {
-  OffsetCurves{_style, std::abs(_distance)}.Keep(line, _kept);
+  _offset.Reset(_style, _distance);
+  _offset.Keep(line, _kept);
   ForEachRun(std::span<const uint32_t>{_kept},
              [&](std::span<const uint32_t> run) {
                _path.clear();
                for (const auto at : run) {
                  _path.push_back(line[at]);
                }
-               OffsetCurves curves{_style, _distance, /*is_exact=*/true};
-               curves.AlongLine(_path, /*on_right=*/true);
+               _offset.Reset(_style, _distance, /*is_exact=*/true);
+               _offset.AlongLine(_path, /*on_right=*/true);
                for (auto at = run.front(); at <= run.back(); ++at) {
                  into.lines.Add(line[at], 0);
                }
-               for (const auto& point : curves.Curve()) {
+               for (const auto& point : _offset.Curve()) {
                  into.lines.AddUnlessRepeated(point, 0);
                }
                into.lines.AddUnlessRepeated(line[run.front()], 0);
@@ -298,7 +293,7 @@ void Buffer::AddRing(bool is_hole) {
   }
   auto on_left = is_hole ? _distance < 0 : _distance >= 0;
   auto area_on_right = is_hole ? -1 : 1;
-  if (_line.size() >= 4 && SignedArea(_line) > 0) {
+  if (_line.size() >= 4 && SignedRingArea(VerticesOf(_line)) > 0) {
     on_left = !on_left;
     area_on_right = -area_on_right;
   }
@@ -310,13 +305,13 @@ void Buffer::AddRingSide(double distance, bool on_left, int32_t area_on_right) {
     AddCurve(_line, area_on_right);
     return;
   }
-  OffsetCurves curves{_style, distance};
+  _offset.Reset(_style, distance);
   if (_line.size() == 1) {
-    curves.AroundPoint(_line[0]);
+    _offset.AroundPoint(_line[0]);
   } else {
-    curves.BesideRing(_line, on_left, MayInvert(_line, distance, on_left));
+    _offset.BesideRing(_line, on_left, MayInvert(_line, distance, on_left));
   }
-  AddCurve(curves.Curve(), area_on_right);
+  AddCurve(_offset.Curve(), area_on_right);
 }
 
 void Buffer::AddRun(const PlaneShape& shape, uint32_t at) {

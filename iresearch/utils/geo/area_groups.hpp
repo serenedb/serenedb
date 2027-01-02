@@ -48,8 +48,8 @@ struct AreaItem {
 
 class AreaGroups {
  public:
-  void OrderAlongCurve(const PlaneShape& areas, std::vector<AreaItem>& items,
-                       Parallel parallel);
+  void OrderAlongCurve(const double* xs, const double* ys,
+                       std::vector<AreaItem>& items, Parallel parallel);
 
   bool Find(const PlaneShape& areas, std::span<const AreaItem> items,
             double margin, Parallel parallel);
@@ -68,7 +68,7 @@ class AreaGroups {
   };
 
   std::unique_ptr<const Index> IndexOf(const AreaItem& item) const;
-  size_t UniteMeeting(std::span<const ShapePair> pairs, Open& open);
+  void UniteMeeting(std::span<const ShapePair> pairs, Open& open);
   bool Meet(uint32_t one, uint32_t other, Open& open) const;
   bool AreNear(const Point& from, const Point& to, const Point& other_from,
                const Point& other_to) const noexcept;

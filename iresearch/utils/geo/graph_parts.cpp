@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <utility>
 
 namespace irs::geo {
 namespace {
@@ -97,6 +98,7 @@ void GraphParts::Find(const LineGraph& graph) {
   _has_tree = false;
   _parts.clear();
   _seen.assign(graph.Edges().size(), 0);
+  _is_walked.assign(graph.NodeCount(), 0);
   for (uint32_t start = 0; start != _seen.size(); ++start) {
     if (_seen[start] != 0) {
       continue;
@@ -110,8 +112,11 @@ void GraphParts::Find(const LineGraph& graph) {
       _open.pop_back();
       FindWest(graph, edge, part);
       for (const auto half : {2 * edge, 2 * edge + 1}) {
-        for (auto other = graph.NextAround(half); other != half;
-             other = graph.NextAround(other)) {
+        const auto node = graph.NodeOf(half);
+        if (std::exchange(_is_walked[node], 1) != 0) {
+          continue;
+        }
+        for (const auto other : graph.Around(node)) {
           if (_seen[other / 2] == 0) {
             _seen[other / 2] = 1;
             _open.push_back(other / 2);

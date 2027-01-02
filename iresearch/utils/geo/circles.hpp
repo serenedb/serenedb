@@ -89,6 +89,7 @@ class Circles {
   LineSet _walls;
   Circle _best{};
   double _farthest = -1;
+  double _finest = 0;
 };
 
 struct Clearance {
@@ -103,7 +104,8 @@ std::vector<Point> OrientedEnvelope(const PlaneShape& shape);
 
 std::optional<double> HausdorffDistance(const PlaneShape& left,
                                         const PlaneShape& right,
-                                        double fraction);
+                                        double fraction,
+                                        duckdb::ClientContext& context);
 
 std::optional<double> FrechetDistance(const PlaneShape& left,
                                       const PlaneShape& right, double fraction);

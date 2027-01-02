@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/geo/box_clipper.hpp"
@@ -54,7 +55,7 @@ class TileShaper {
   void ClipAreas(const Box& box);
   void AddAreas(const Box* box, PlaneResult& result);
 
-  ShapeLayers _layers;
+  ShapeLayers _layers{Heights::Drop};
   PlaneShape _placed;
   PlaneShape _cut;
   RingClipper _ring_clipper;
@@ -64,7 +65,8 @@ class TileShaper {
   LineSet _clipped;
 };
 
-struct TileCommands {
+class TileCommands {
+ public:
   enum class Type : uint32_t {
     Unknown = 0,
     Points = 1,
@@ -73,17 +75,17 @@ struct TileCommands {
   };
 
   void Clear() {
-    commands.clear();
-    type = Type::Unknown;
+    _commands.clear();
+    _type = Type::Unknown;
     _at = {};
   }
+
+  std::span<const uint32_t> Commands() const noexcept { return _commands; }
+  Type OfType() const noexcept { return _type; }
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts);
   void Part(const Vertices& vertices);
   void End() noexcept {}
-
-  std::vector<uint32_t> commands;
-  Type type = Type::Unknown;
 
  private:
   struct Cell {
@@ -101,6 +103,8 @@ struct TileCommands {
   void MoveBy(const Vertices& vertices, duckdb::idx_t first,
               duckdb::idx_t count);
 
+  ScratchVector<uint32_t> _commands;
+  Type _type = Type::Unknown;
   Cell _at;
 };
 

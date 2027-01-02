@@ -85,11 +85,11 @@ class DistanceSimplifier {
     }
     _line.Clear();
     _line.Add(vertices);
-    irs::geo::KeepFarVertices(_line.Axis(0), _line.Axis(1), count, tolerance,
-                              least, _kept);
+    const auto far = _far.Keep(_line.Axis(0), _line.Axis(1), count, tolerance,
+                               least);
     const auto first = kept.size();
     for (uint32_t at = 0; at != count; ++at) {
-      if (_kept[at] != 0) {
+      if (far[at] != 0) {
         kept.Add(vertices, at);
       }
     }
@@ -106,7 +106,7 @@ class DistanceSimplifier {
   ShapeWriter _writer;
   ShapeFilter _filter;
   Columns _line;
-  std::vector<uint8_t> _kept;
+  irs::geo::FarVertices _far;
 };
 
 void Simplify(DataChunk& args, ExpressionState&, Vector& result) {

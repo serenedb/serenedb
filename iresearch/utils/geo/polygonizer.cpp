@@ -141,7 +141,7 @@ void Polygonizer::AddArea(PlaneResult& result) {
       AddFace(polygons[at], faces);
     }
   }
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   faces.Write(shape, PartOrder::AreasLinesPoints);
   if (!shape.IsEmpty()) {
     _dissolver.Unite(shape, -1, result);

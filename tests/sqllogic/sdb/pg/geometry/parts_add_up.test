@@ -1,0 +1,89 @@
+control substitution on
+
+# The parts of a shape that is cut hold all of it, also points and edges that lie
+# on a cut, and overlays on a grid take every valid shape.
+
+query
+SELECT count(*) AS parts, sum(ST_NPoints(part)) AS points FROM (SELECT ST_Subdivide('MULTIPOINT(0 0, 1 0, 1 1, 2 1, 2 2, 3 2, 3 3, 4 3, 4 4, 5 4, 5 5)'::GEOMETRY, 5) AS part);
+----
+parts	points
+3	11
+
+query
+SELECT count(*) AS points, count(DISTINCT ST_AsText(point.geom)) AS different
+FROM (SELECT ST_Subdivide(ST_Collect(list(ST_Point((i + 1) // 2, i // 2) ORDER BY i)), 8) AS part FROM range(100) t(i)) parts, LATERAL (SELECT (ST_DumpPoints(part)).geom) point;
+----
+points	different
+100	100
+
+query
+SELECT sum(ST_Length(part)) AS length, max(ST_NPoints(part)) <= 8 AS small
+FROM (SELECT ST_Subdivide(ST_MakeLine(list(ST_Point((i + 1) // 2, i // 2) ORDER BY i)), 8) AS part FROM range(201) t(i));
+----
+length	small
+200	t
+
+query
+SELECT abs(sum(ST_Area(part)) - 81 * 3.1214451522580524::FLOAT8) < 1e-9 AS area, max(ST_NPoints(part)) <= 20 AS small FROM (SELECT ST_Subdivide(ST_Buffer('POINT(0 0)'::GEOMETRY, 9, 8), 20) AS part);
+----
+area	small
+t	t
+
+# --- Overlays on a grid ---
+
+query
+SELECT ST_AsText(ST_Intersection('MULTIPOLYGON(((5.531378468 7.293924685,2.035232516 6.283410636,4.23883197 8.537644876,5.531378468 7.293924685)),((5.531378468 7.293924685,5.534545537 7.294840083,5.998262635 2.030168732,5.531378468 7.293924685)))'::GEOMETRY,
+                                 'LINESTRING(3.520574014 6.491868035,0.674333415 6.561627805)'::GEOMETRY, 0.1)) AS far_from_the_line;
+----
+far_from_the_line
+LINESTRING(2.8 6.5,2.3 6.5)
+
+statement ok
+CREATE TABLE outline AS SELECT ST_Buffer('POINT(0 0)'::GEOMETRY, 177, 1250) AS shape;
+
+query
+SELECT count(ST_Intersection(shape, box, 0.5)) AS boxes, count(ST_Difference(shape, box, 0.5)) AS differences, count(ST_Intersection(shape, ST_Boundary(box), 0.5)) AS lines
+FROM outline, (SELECT ST_MakeEnvelope(177 * cos(i) - 1, 177 * sin(i) - 1, 177 * cos(i) + 1, 177 * sin(i) + 1) AS box FROM range(100) t(i));
+----
+boxes	differences	lines
+100	100	100
+
+# --- Unions don't depend on the number of threads ---
+
+statement ok
+CREATE TABLE crowd AS
+SELECT i, CASE WHEN i = 0 THEN ST_MakeEnvelope(900, 900, 901, 901) ELSE ST_Rotate(ST_MakeEnvelope(-10, -7, 10, 7), i * 0.01, ST_Point(0, 0)) END AS shape FROM range(1000) t(i);
+
+foreach rows 150 160 170 320
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE OR REPLACE TABLE alone AS SELECT ST_AsBinary(ST_Union(shape)) AS united FROM crowd WHERE i < ${rows};
+
+statement ok
+SET threads = 8;
+
+query
+SELECT ST_AsBinary(ST_Union(shape)) = (SELECT united FROM alone) AS same FROM crowd WHERE i < ${rows};
+----
+same
+t
+
+endloop
+
+# --- Many lines and wedges that share one place ---
+
+query
+SELECT round(ST_Area(ST_Union(wedge)), 6) AS area, ST_NumGeometries(ST_Union(wedge)) AS parts FROM (SELECT ST_MakePolygon(ST_MakeLine([ST_Point(0, 0), ST_Point(cos(i * 0.002), sin(i * 0.002)), ST_Point(cos(i * 0.002 + 0.001), sin(i * 0.002 + 0.001)), ST_Point(0, 0)])) AS wedge FROM range(1000) t(i));
+----
+area	parts
+0.5	1000
+
+query
+SELECT round(ST_Length(ST_Intersection(star, box)), 6) AS length, ST_NumGeometries(ST_Intersection(star, box)) AS lines
+FROM (SELECT ST_Collect(list(ST_MakeLine(ST_Point(0, 0), ST_Point(2 * cos(i * 0.001), 2 * sin(i * 0.001))))) AS star, ST_Buffer('POINT(0 0)'::GEOMETRY, 1, 2000) AS box FROM range(1500) t(i));
+----
+length	lines
+1499.999923	1500

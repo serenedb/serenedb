@@ -48,6 +48,7 @@ class GraphParts {
   const LineGraph* _graph = nullptr;
   std::vector<Part> _parts;
   std::vector<uint8_t> _seen;
+  std::vector<uint8_t> _is_walked;
   std::vector<uint32_t> _open;
   EdgeTree _tree;
   std::vector<EdgeTree::Node> _open_nodes;

@@ -63,8 +63,8 @@ class Voronoi {
   void FindCenters();
   std::optional<Wall> WallBetween(uint32_t site, uint32_t other, uint32_t right,
                                   uint32_t left) const;
-  template<typename OnWall>
-  void ForEachWall(uint32_t site, OnWall&& on_wall) const;
+  template<typename Wants, typename OnWall>
+  void ForEachWall(uint32_t site, Wants&& wants, OnWall&& on_wall) const;
   void AddCell(uint32_t site, PlaneResult& result);
   Point CornerAfter(FrameSide side) const noexcept;
   FrameSide SideOf(const Point& at) const noexcept;

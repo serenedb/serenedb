@@ -86,5 +86,5 @@ db error: ERROR: ST_Intersection needs one of two geographies to lie on one half
 statement error
 SELECT ST_Intersection('POLYGON((0 0, 0 1, 1 0, 2 3, 0 0))'::geography, 'POLYGON((0 0, 0 2, 2 2, 2 0, 0 0))'::geography);
 ----
-db error: ERROR: ST_Intersection: the boundary of a shape crosses itself near (0.399766 0.600293)
+db error: ERROR: ST_Intersection: the boundary of a shape crosses itself near (0.3997659304 0.6002925559)
 HINT: Such a shape is not valid. ST_MakeValid repairs it.

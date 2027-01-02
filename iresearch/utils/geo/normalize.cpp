@@ -26,6 +26,7 @@
 #include <compare>
 
 #include "iresearch/utils/geo/orientation.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace irs::geo {
 namespace {
@@ -64,15 +65,34 @@ void TurnRing(const Vertices& ring, bool clockwise, Columns& out) {
       first = at;
     }
   }
-  out.Clear();
-  for (idx_t at = 0; at <= count; ++at) {
-    out.Add(ring, (first + at) % count);
-  }
-  const auto view = out.View();
-  if (IsCounterClockwise(static_cast<uint32_t>(view.size()), [&](uint32_t at) {
-        return At(view, at);
-      }) == clockwise) {
-    Reverse(out);
+  const bool is_reversed =
+    IsCounterClockwise(static_cast<uint32_t>(ring.size()), [&](uint32_t at) {
+      const auto vertex = first + at;
+      return At(ring, vertex < count ? vertex : vertex - count);
+    }) == clockwise;
+  out.Resize(ring.size());
+  for (size_t axis = 0; axis != kAxes; ++axis) {
+    if (!ring.Has(axis)) {
+      continue;
+    }
+    auto* to = out.Axis(axis);
+    const auto copy = [&](idx_t from, idx_t end) {
+      for (; from != end; ++from) {
+        *to++ = ring.At(axis, from);
+      }
+    };
+    const auto copy_back = [&](idx_t from, idx_t end) {
+      while (from != end) {
+        *to++ = ring.At(axis, --from);
+      }
+    };
+    if (is_reversed) {
+      copy_back(first + 1, 0);
+      copy_back(count, first);
+    } else {
+      copy(first, count);
+      copy(0, first + 1);
+    }
   }
 }
 
@@ -117,6 +137,7 @@ class PartComparison {
 
   std::strong_ordering Compare() {
     using enum GeometryType;
+    duckdb::StackDepth::Check();
     const auto [left, vertex] = _left.ReadHeader();
     const auto [right, _] = _right.ReadHeader();
     _width = duckdb::GetDimensions(vertex) * sizeof(double);
@@ -193,6 +214,7 @@ string_t Normalizer::PartOf(const Member& member) {
 
 void Normalizer::Write(const GeometryTree::Node& node, ShapeWriter& writer) {
   using enum GeometryType;
+  duckdb::StackDepth::Check();
   switch (node.Type()) {
     case POINT:
       _tree.Write(node, writer);

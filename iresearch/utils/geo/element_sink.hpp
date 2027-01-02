@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
@@ -30,15 +31,17 @@ namespace irs::geo {
 template<typename OnElement>
 class ElementSink {
  public:
-  ElementSink(ShapeWriter& writer, PlaneShape& shape, OnElement&& on_element)
-    : _writer{writer}, _shape{shape}, _on_element{on_element} {}
+  ElementSink(ShapeWriter* writer, PlaneShape& shape, OnElement on_element)
+    : _writer{writer}, _shape{shape}, _on_element{std::move(on_element)} {}
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts) {
     const duckdb::GeometryShape flat{shape.type, duckdb::HasZ(shape.vertex)
                                                    ? duckdb::VertexType::XYZ
                                                    : duckdb::VertexType::XY};
     if (shape.type == duckdb::GeometryType::GEOMETRYCOLLECTION) {
-      _writer.Begin(flat, parts);
+      if (_writer) {
+        _writer->Begin(flat, parts);
+      }
       return;
     }
     if (_open++ == 0) {
@@ -52,16 +55,18 @@ class ElementSink {
 
   void End() {
     if (_open == 0) {
-      _writer.End();
+      if (_writer) {
+        _writer->End();
+      }
     } else if (--_open == 0) {
       _on_element(_own);
     }
   }
 
  private:
-  ShapeWriter& _writer;
+  ShapeWriter* _writer;
   PlaneShape& _shape;
-  OnElement& _on_element;
+  OnElement _on_element;
   duckdb::GeometryShape _own;
   uint32_t _open = 0;
 };

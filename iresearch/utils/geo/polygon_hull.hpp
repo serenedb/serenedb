@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/utils/geo/edge_tree.hpp"
+#include "iresearch/utils/geo/corner_queue.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 
@@ -28,17 +29,6 @@ class PolygonHull {
                PlaneResult& result);
 
  private:
-  struct Corner {
-    bool operator<(const Corner& other) const noexcept {
-      return area != other.area ? area > other.area : vertex > other.vertex;
-    }
-
-    double area;
-    uint32_t vertex;
-    uint32_t before;
-    uint32_t after;
-  };
-
   struct Range {
     bool Has(uint32_t vertex) const noexcept {
       return vertex >= first && vertex < end;
@@ -48,6 +38,7 @@ class PolygonHull {
     uint32_t end;
   };
 
+  Triangle TriangleAt(uint32_t vertex) const noexcept;
   void Offer(uint32_t vertex);
   bool HoldsVertex(const Corner& corner, const Range& others);
   void ReduceRing(const Run& run, double fraction, const Range& others);
@@ -55,10 +46,7 @@ class PolygonHull {
   const PlaneShape* _areas = nullptr;
   EdgeTree _tree;
   std::vector<EdgeTree::Node> _open;
-  std::vector<uint32_t> _before;
-  std::vector<uint32_t> _after;
-  std::vector<uint8_t> _dropped;
-  std::vector<Corner> _queue;
+  CornerQueue _corners;
 };
 
 }  // namespace irs::geo

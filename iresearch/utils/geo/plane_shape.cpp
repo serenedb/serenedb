@@ -21,6 +21,7 @@
 #include "iresearch/utils/geo/plane_shape.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_format.h>
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,7 @@
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/orientation.hpp"
@@ -252,7 +254,7 @@ void PlaneShape::AddKnown(Role role, uint32_t first) {
       if (_has_z) {
         _zs.push_back(zs[at]);
       }
-    } else if (role == Role::Line && !_spans_gaps) {
+    } else if (role == Role::Line && !_spans_unknown) {
       finish();
     }
   }
@@ -332,6 +334,53 @@ const EdgeTree& PlaneShape::Tree() const {
   return _tree;
 }
 
+bool PlaneShape::HoldsPoint(const Point& point) const {
+  constexpr uint32_t kFewVertices = 64;
+  if (!_has_points || !_bounds.Covers(point)) {
+    return false;
+  }
+  const auto is_among = [&](uint32_t first, uint32_t count) {
+    for (auto at = first; at != first + count; ++at) {
+      if (At(at) == point) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (VertexCount() <= kFewVertices) {
+    return absl::c_any_of(_runs, [&](const Run& run) {
+      return run.role == Role::Point && is_among(run.first, run.size);
+    });
+  }
+  containers::SmallVector<EdgeTree::Node, 64> open;
+  return Tree().AnyLeaf(
+    open, [&](const Box& box) { return box.Covers(point); },
+    [&](const EdgeTree::Leaf& leaf) {
+      return !leaf.connected && is_among(leaf.first, leaf.edges);
+    });
+}
+
+bool PlaneShape::IsOnLine(const Point& point) const {
+  containers::SmallVector<EdgeTree::Node, 64> open;
+  return _has_lines &&
+         Tree().AnyLeaf(
+           open, [&](const Box& box) { return box.Covers(point); },
+           [&](const EdgeTree::Leaf& leaf) {
+             if (_runs[leaf.run].role != Role::Line) {
+               return false;
+             }
+             for (auto at = leaf.first; at != leaf.first + leaf.edges; ++at) {
+               const auto from = At(at);
+               const auto to = At(at + 1);
+               if (Box::Of(from, to).Covers(point) &&
+                   Side(from, to, point) == 0) {
+                 return true;
+               }
+             }
+             return false;
+           });
+}
+
 void PlaneShape::PrepareToShare() const {
   Tree();
   if (_has_areas) {
@@ -344,24 +393,23 @@ void PlaneShape::PrepareToShare() const {
   }
 }
 
-double PlaneShape::Area() const {
-  if (_area) {
-    return *_area;
-  }
+double PlaneShape::AreaOf(std::span<const Run> runs) const noexcept {
   double area = 0;
-  for (const auto& run : _runs) {
+  for (const auto& run : runs) {
     if (run.IsRing()) {
       const auto ring =
-        RingArea({{duckdb::const_data_ptr_cast(_xs.data() + run.first),
-                   duckdb::const_data_ptr_cast(_ys.data() + run.first), nullptr,
-                   nullptr},
-                  sizeof(double),
-                  run.size});
+        RingArea({Xs() + run.first, Ys() + run.first, run.size});
       area += run.role == Role::Hole ? -ring : ring;
     }
   }
-  _area = area;
   return area;
+}
+
+double PlaneShape::Area() const {
+  if (!_area) {
+    _area = AreaOf(_runs);
+  }
+  return *_area;
 }
 
 void PlaneShape::CheckCoordinates(const char* function) const {
@@ -387,8 +435,8 @@ void ThrowUnusable(double number, const char* function) {
 void ThrowCrossesItself(const char* function, const Point& near) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG(function, ": the boundary of a shape crosses itself near (", near.x,
-            " ", near.y, ")"),
+    ERR_MSG(function, ": the boundary of a shape crosses itself near ",
+            absl::StrFormat("(%.10g %.10g)", near.x, near.y)),
     ERR_HINT("Such a shape is not valid. ST_MakeValid repairs it."));
 }
 

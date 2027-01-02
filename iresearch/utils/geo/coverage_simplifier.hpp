@@ -17,10 +17,12 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/geo/corner_queue.hpp"
 #include "iresearch/utils/geo/coverage.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
@@ -49,20 +51,7 @@ class CoverageSimplifier {
     bool is_forward;
   };
 
-  struct Corner {
-    bool operator<(const Corner& other) const noexcept {
-      return area != other.area ? area > other.area : place > other.place;
-    }
-
-    double area;
-    uint32_t place;
-    uint32_t before;
-    uint32_t after;
-  };
-
-  Point At(uint32_t place) const noexcept {
-    return _coverage->Points()[_ids[place]];
-  }
+  Point At(uint32_t place) const noexcept { return {_xs[place], _ys[place]}; }
 
   void FindNodes();
   uint32_t LargestShell(uint32_t row) const;
@@ -72,6 +61,7 @@ class CoverageSimplifier {
 
   double AreaOf(const Edge& edge) const noexcept;
   void Link(const Edge& edge) noexcept;
+  Triangle TriangleAt(uint32_t place) const noexcept;
   void Offer(const Edge& edge, uint32_t place, double most);
   bool CanDrop(const Corner& corner);
   void Reduce(uint32_t edge, double tolerance);
@@ -88,10 +78,9 @@ class CoverageSimplifier {
   std::vector<uint32_t> _first_uses;
   containers::FlatHashMap<uint64_t, uint32_t> _edge_of;
   containers::FlatHashMap<uint64_t, uint32_t> _flat;
-  std::vector<uint32_t> _before;
-  std::vector<uint32_t> _after;
-  std::vector<uint8_t> _dropped;
-  std::vector<Corner> _queue;
+  ScratchVector<double> _xs;
+  ScratchVector<double> _ys;
+  CornerQueue _corners;
   EdgeTree _tree;
   std::vector<EdgeTree::Node> _open;
 };

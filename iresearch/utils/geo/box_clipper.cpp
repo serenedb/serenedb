@@ -35,9 +35,11 @@ struct Cut {
   double part;
 };
 
-bool Holds(const Box& box, const Point& point) noexcept {
-  return point.x > box.low.x && point.x < box.high.x && point.y > box.low.y &&
-         point.y < box.high.y;
+bool Holds(const Box& box, bool holds_low_sides, const Point& point) noexcept {
+  const bool is_above = holds_low_sides
+                          ? point.x >= box.low.x && point.y >= box.low.y
+                          : point.x > box.low.x && point.y > box.low.y;
+  return is_above && point.x < box.high.x && point.y < box.high.y;
 }
 
 void AddRectangle(const Box& box, PlaneShape& shape) {
@@ -54,7 +56,7 @@ void AddRectangle(const Box& box, PlaneShape& shape) {
 }  // namespace
 
 void BoxClipper::ClipLines(const PlaneShape& lines, const Box& box,
-                           LineSet& clipped) {
+                           LineSet& clipped, bool holds_low_sides) {
   const auto finish = [&] {
     if (clipped.OpenSize() > 1) {
       clipped.Close({});
@@ -76,9 +78,10 @@ void BoxClipper::ClipLines(const PlaneShape& lines, const Box& box,
       auto entry = from;
       auto exit = to;
       bool misses = false;
-      const auto limit = [&](double distance, double speed, const Point& at) {
+      const auto limit = [&](double distance, double speed, const Point& at,
+                             bool holds_side) {
         if (speed == 0) {
-          misses |= distance <= 0;
+          misses |= holds_side ? distance < 0 : distance <= 0;
           return;
         }
         const auto part = distance / speed;
@@ -98,10 +101,14 @@ void BoxClipper::ClipLines(const PlaneShape& lines, const Box& box,
       const auto on_y = [&](double y) {
         return Point{from.x + (y - from.y) / dy * dx, y};
       };
-      limit(from.x - box.low.x, -dx, dx != 0 ? on_x(box.low.x) : from);
-      limit(box.high.x - from.x, dx, dx != 0 ? on_x(box.high.x) : from);
-      limit(from.y - box.low.y, -dy, dy != 0 ? on_y(box.low.y) : from);
-      limit(box.high.y - from.y, dy, dy != 0 ? on_y(box.high.y) : from);
+      limit(from.x - box.low.x, -dx, dx != 0 ? on_x(box.low.x) : from,
+            holds_low_sides);
+      limit(box.high.x - from.x, dx, dx != 0 ? on_x(box.high.x) : from,
+            /*holds_side=*/false);
+      limit(from.y - box.low.y, -dy, dy != 0 ? on_y(box.low.y) : from,
+            holds_low_sides);
+      limit(box.high.y - from.y, dy, dy != 0 ? on_y(box.high.y) : from,
+            /*holds_side=*/false);
       if (misses || !(enters < leaves)) {
         finish();
         continue;
@@ -152,17 +159,18 @@ void BoxClipper::ClipAreas(const PlaneShape& areas, const Box& box,
 }
 
 void BoxClipper::Clip(const ShapeLayers& shapes, const Box& box,
-                      double grid_size, PlaneResult& result) {
+                      double grid_size, PlaneResult& result,
+                      bool holds_low_sides) {
   result.Clear(shapes.HasZ());
   if (!shapes.Areas().IsEmpty() && box.Meets(shapes.Areas().Bounds())) {
     ClipAreas(shapes.Areas(), box, grid_size, result);
   }
   if (!shapes.Lines().IsEmpty()) {
-    ClipLines(shapes.Lines(), box, result.Lines());
+    ClipLines(shapes.Lines(), box, result.Lines(), holds_low_sides);
   }
   const auto& points = shapes.Points();
   for (uint32_t at = 0; at != points.VertexCount(); ++at) {
-    if (Holds(box, points.At(at))) {
+    if (Holds(box, holds_low_sides, points.At(at))) {
       result.Points().Add(points.At(at), points.ZAt(at));
     }
   }

@@ -24,12 +24,18 @@
 #include <absl/functional/function_ref.h>
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
 #include <cmath>
 #include <limits>
-#include <numeric>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 
@@ -37,6 +43,64 @@ namespace irs::geo {
 namespace {
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
+
+using Lanes = simd::Vec<double, 4>;
+
+template<typename Number>
+using Numbers = std::array<double, sizeof(Number) / sizeof(double)>;
+
+template<typename Number>
+inline constexpr size_t kLanesOf = std::tuple_size_v<Numbers<Number>>;
+
+template<typename OnFew>
+IRS_FORCE_INLINE void ForEachFew(size_t begin, size_t end, OnFew&& on_few) {
+  for (; begin + kLanesOf<Lanes> <= end; begin += kLanesOf<Lanes>) {
+    on_few(begin, Lanes{});
+  }
+  for (; begin != end; ++begin) {
+    on_few(begin, double{});
+  }
+}
+
+template<typename Number>
+IRS_FORCE_INLINE bool AnyBelow(const Number& numbers, double limit) noexcept {
+  if constexpr (std::is_same_v<Number, double>) {
+    return numbers < limit;
+  } else {
+    return simd::AnyLane(numbers < limit);
+  }
+}
+
+template<typename Places>
+struct SquaredGapsTo {
+  template<typename Number>
+  IRS_FORCE_INLINE Number At(size_t at) const noexcept {
+    const auto dx = simd::Load<Number>(places.xs.data() + at) - from[0];
+    const auto dy = simd::Load<Number>(places.ys.data() + at) - from[1];
+    const auto dz = simd::Load<Number>(places.zs.data() + at) - from[2];
+    return dx * dx + dy * dy + dz * dz;
+  }
+
+  std::array<double, 3> from;
+  const Places& places;
+};
+
+double GapOf(const std::array<double, 3>& left,
+             const std::array<double, 3>& right) noexcept {
+  const auto x = left[0] - right[0];
+  const auto y = left[1] - right[1];
+  const auto z = left[2] - right[2];
+  return std::sqrt(x * x + y * y + z * z);
+}
+
+auto Interruptible(duckdb::ClientContext& context) {
+  return [&context](size_t tasks, absl::FunctionRef<void(size_t)> run) {
+    ParallelFor(context, tasks, [&](size_t task) {
+      context.InterruptCheck();
+      run(task);
+    });
+  };
+}
 
 }  // namespace
 
@@ -93,50 +157,68 @@ class NearShapes::Probe {
              _shapes._squared;
     }
     if (_loaded != row) {
-      Load(row, _shape);
+      _own = &ShapeOf(row, _shape);
       _loaded = row;
     }
-    Load(other, _other);
-    return _distances.Within(_shape, _other, _shapes._distance);
+    return _distances.Within(*_own, ShapeOf(other, _other), _shapes._distance);
   }
 
   template<typename OnNear>
   void ForEachCandidate(uint32_t row, OnNear&& on_near) {
     const auto& own = _shapes._boxes[row];
     const auto squared = _shapes._squared;
-    bool goes_on = true;
-    _shapes._tree.ForEachLeaf(
+    _shapes._tree.AnyLeaf(
       _open,
-      [&](const Box& box) {
-        return goes_on && own.SquaredDistance(box) <= squared;
-      },
-      [&](const EdgeTree::Leaf& leaf) {
-        if (goes_on) {
-          goes_on = on_near(leaf.run);
-        }
-      });
+      [&](const Box& box) { return own.SquaredDistance(box) <= squared; },
+      [&](const EdgeTree::Leaf& leaf) { return !on_near(leaf.run); });
   }
 
  private:
-  void Load(uint32_t row, PlaneShape& shape) const {
-    shape.Clear();
-    const auto& blob = _shapes._blobs[row];
-    if (blob.GetSize() != 0) {
-      BlobStream{blob, shape}.Read();
-      return;
+  const PlaneShape& ShapeOf(uint32_t row, PlaneShape& scratch) const {
+    if (const auto* const large = _shapes._large[row].get()) {
+      return *large;
     }
-    shape.Begin({duckdb::GeometryType::POINT, duckdb::VertexType::XY}, 1);
-    shape.Part(VerticesOf({&_shapes._boxes[row].low, 1}));
-    shape.End();
+    _shapes.Load(row, scratch);
+    return scratch;
   }
 
   const NearShapes& _shapes;
   std::vector<EdgeTree::Node> _open;
   PlaneShape _shape;
   PlaneShape _other;
+  const PlaneShape* _own = nullptr;
   uint32_t _loaded = kNoOwner;
   PlaneDistance _distances;
 };
+
+void NearShapes::Load(uint32_t row, PlaneShape& shape) const {
+  shape.Clear();
+  if (const auto& blob = _blobs[row]; blob.GetSize() != 0) {
+    BlobStream{blob, shape}.Read();
+    return;
+  }
+  shape.Begin({duckdb::GeometryType::POINT, duckdb::VertexType::XY}, 1);
+  shape.Part(VerticesOf({&_boxes[row].low, 1}));
+  shape.End();
+}
+
+void NearShapes::PrepareLarge(Parallel parallel) {
+  constexpr size_t kRowsPerTask = 256;
+  constexpr size_t kLargeBlob = 1024;
+  _large.clear();
+  _large.resize(_blobs.size());
+  ForEachRange(parallel, _blobs.size(), kRowsPerTask,
+               [&](size_t begin, size_t end) {
+                 for (auto row = begin; row != end; ++row) {
+                   if (_blobs[row].GetSize() > kLargeBlob) {
+                     auto shape = std::make_unique<PlaneShape>();
+                     Load(static_cast<uint32_t>(row), *shape);
+                     shape->PrepareToShare();
+                     _large[row] = std::move(shape);
+                   }
+                 }
+               });
+}
 
 void NearShapes::ClusterShapes(size_t fewest, Parallel parallel) {
   constexpr size_t kRowsPerTask = 256;
@@ -150,6 +232,7 @@ void NearShapes::ClusterShapes(size_t fewest, Parallel parallel) {
     }
   }
   _tree.Finish();
+  PrepareLarge(parallel);
   const auto for_each_row = [&](auto&& on_row) {
     ForEachRange(parallel, count, kRowsPerTask, [&](size_t begin, size_t end) {
       Probe probe{*this};
@@ -205,12 +288,7 @@ void NearShapes::ClusterShapes(size_t fewest, Parallel parallel) {
 std::span<const int32_t> NearShapes::Cluster(duckdb::ClientContext& context,
                                              double distance, int64_t fewest) {
   const auto count = _boxes.size();
-  const auto parallel = [&](size_t tasks, absl::FunctionRef<void(size_t)> run) {
-    ParallelFor(context, tasks, [&](size_t task) {
-      context.InterruptCheck();
-      run(task);
-    });
-  };
+  const auto parallel = Interruptible(context);
   const auto needed = static_cast<size_t>(std::max<int64_t>(fewest, 1));
   _distance = distance;
   _squared = SquareWithin(distance);
@@ -245,215 +323,323 @@ void NearShapes::Number() {
   }
 }
 
+void CenterClusters::Places::Clear() {
+  xs.clear();
+  ys.clear();
+  zs.clear();
+}
+
+void CenterClusters::Places::Add(const Place& at) {
+  xs.push_back(at[0]);
+  ys.push_back(at[1]);
+  zs.push_back(at[2]);
+}
+
+void CenterClusters::Places::Set(size_t at, const Place& place) noexcept {
+  xs[at] = place[0];
+  ys[at] = place[1];
+  zs[at] = place[2];
+}
+
 void CenterClusters::Clear() {
   _rows.clear();
-  _places.clear();
+  _places.Clear();
   _weights.clear();
 }
 
 void CenterClusters::Add(const Place& at, double weight) {
-  _rows.push_back(static_cast<uint32_t>(_places.size()));
-  _places.push_back(at);
+  _rows.push_back(static_cast<uint32_t>(_places.Size()));
+  _places.Add(at);
   _weights.push_back(weight);
 }
 
-double CenterClusters::Gap(const Place& left, const Place& right) noexcept {
-  const auto x = left[0] - right[0];
-  const auto y = left[1] - right[1];
-  const auto z = left[2] - right[2];
-  return std::sqrt(x * x + y * y + z * z);
+size_t CenterClusters::MembersPerTask() const noexcept {
+  constexpr size_t kFewest = 16384;
+  constexpr size_t kPerCenter = 8;
+  return std::max(kFewest, kPerCenter * _centers.Size());
 }
 
-void CenterClusters::Seed(uint32_t count) {
+size_t CenterClusters::TakeNearer(const Place& center, Parallel parallel) {
+  struct Farthest {
+    size_t member = 0;
+    double gap = -1;
+  };
+  const auto size = MembersPerTask();
+  const auto count = _places.Size();
+  std::vector<Farthest> farthest((count + size - 1) / size);
+  ForEachRange(parallel, count, size, [&](size_t begin, size_t end) {
+    const SquaredGapsTo<Places> gaps{center, _places};
+    auto& own = farthest[begin / size];
+    ForEachFew(begin, end, [&](size_t at, auto few) {
+      using Number = decltype(few);
+      const auto known = simd::Load<Number>(_upper.data() + at);
+      const auto gap = gaps.template At<Number>(at);
+      const Number least = gap < known ? gap : known;
+      simd::Store(_upper.data() + at, least);
+      if (!AnyBelow<Number>(-least, -own.gap)) {
+        return;
+      }
+      for (size_t lane = 0; lane != kLanesOf<Number>; ++lane) {
+        if (_upper[at + lane] > own.gap) {
+          own = {.member = at + lane, .gap = _upper[at + lane]};
+        }
+      }
+    });
+  });
+  const auto* most = &farthest.front();
+  for (const auto& own : farthest) {
+    most = own.gap > most->gap ? &own : most;
+  }
+  return most->member;
+}
+
+void CenterClusters::Seed(uint32_t count, Parallel parallel) {
+  const auto members = _places.Size();
   Place mean{};
   double total = 0;
-  for (size_t at = 0; at != _places.size(); ++at) {
+  for (size_t at = 0; at != members; ++at) {
+    const auto place = _places.At(at);
     total += _weights[at];
     for (size_t axis = 0; axis != mean.size(); ++axis) {
-      mean[axis] += (_places[at][axis] - mean[axis]) * _weights[at] / total;
+      mean[axis] += (place[axis] - mean[axis]) * _weights[at] / total;
     }
   }
-  _centers.assign(1, mean);
-  _center_of.assign(_places.size(), 0);
-  _upper.resize(_places.size());
-  absl::c_transform(_places, _upper.begin(),
-                    [&](const Place& place) { return Gap(place, mean); });
+  _centers.Clear();
+  _centers.Add(mean);
   if (count == 1) {
     return;
   }
-  const auto farthest = [&] {
-    return static_cast<size_t>(absl::c_max_element(_upper) - _upper.begin());
-  };
-  _centers.assign(1, _places[farthest()]);
+  _upper.assign(members, kInfinity);
+  const auto first = TakeNearer(mean, parallel);
+  _centers.Set(0, _places.At(first));
   absl::c_fill(_upper, kInfinity);
   while (true) {
-    const auto& center = _centers.back();
-    for (size_t at = 0; at != _places.size(); ++at) {
-      _upper[at] = std::min(_upper[at], Gap(_places[at], center));
-    }
-    const auto next = farthest();
-    if (_centers.size() == count || _upper[next] == 0) {
+    const auto next =
+      TakeNearer(_centers.At(_centers.Size() - 1), parallel);
+    if (_centers.Size() == count || _upper[next] == 0) {
       return;
     }
-    _centers.push_back(_places[next]);
+    _centers.Add(_places.At(next));
   }
 }
 
 void CenterClusters::Assign(uint32_t member) noexcept {
+  const SquaredGapsTo<Places> gaps{_places.At(member), _centers};
   auto best = kInfinity;
   auto second = kInfinity;
-  uint32_t center = 0;
-  for (uint32_t at = 0; at != _centers.size(); ++at) {
-    const auto gap = Gap(_places[member], _centers[at]);
-    if (gap < best) {
-      second = best;
-      best = gap;
-      center = at;
-    } else {
-      second = std::min(second, gap);
+  size_t center = 0;
+  ForEachFew(0, _centers.Size(), [&](size_t at, auto few) {
+    using Number = decltype(few);
+    const auto squared = gaps.template At<Number>(at);
+    if (!AnyBelow(squared, second)) {
+      return;
     }
-  }
-  _center_of[member] = center;
-  _upper[member] = best;
-  _lower[member] = second;
+    const auto own = std::bit_cast<Numbers<Number>>(squared);
+    for (size_t lane = 0; lane != own.size(); ++lane) {
+      const auto gap = own[lane];
+      if (gap < best) {
+        second = best;
+        best = gap;
+        center = at + lane;
+      } else {
+        second = std::min(second, gap);
+      }
+    }
+  });
+  _center_of[member] = static_cast<uint32_t>(center);
+  _upper[member] = std::sqrt(best);
+  _lower[member] = std::sqrt(second);
 }
 
-void CenterClusters::AssignAll() noexcept {
-  for (uint32_t member = 0; member != _places.size(); ++member) {
-    Assign(member);
-  }
+void CenterClusters::AssignAll(Parallel parallel) {
+  constexpr size_t kGapsPerTask = 1 << 18;
+  const auto members = std::max<size_t>(kGapsPerTask / _centers.Size(), 1);
+  ForEachRange(parallel, _places.Size(), members,
+               [&](size_t begin, size_t end) {
+                 for (auto member = begin; member != end; ++member) {
+                   Assign(static_cast<uint32_t>(member));
+                 }
+               });
 }
 
-void CenterClusters::FillEmpty() {
-  std::vector<uint8_t> is_used;
+void CenterClusters::Sum(Parallel parallel) {
+  const auto size = MembersPerTask();
+  const auto count = _places.Size();
+  const auto centers = _centers.Size();
+  _shares.assign((count + size - 1) / size * centers, Share{});
+  ForEachRange(parallel, count, size, [&](size_t begin, size_t end) {
+    auto* const own = _shares.data() + begin / size * centers;
+    for (auto at = begin; at != end; ++at) {
+      auto& share = own[_center_of[at]];
+      const auto place = _places.At(at);
+      for (size_t axis = 0; axis != place.size(); ++axis) {
+        share.sum[axis] += _weights[at] * place[axis];
+      }
+      share.weight += _weights[at];
+      ++share.members;
+    }
+  });
+  for (auto at = centers; at != _shares.size(); ++at) {
+    auto& total = _shares[at % centers];
+    for (size_t axis = 0; axis != total.sum.size(); ++axis) {
+      total.sum[axis] += _shares[at].sum[axis];
+    }
+    total.weight += _shares[at].weight;
+    total.members += _shares[at].members;
+  }
+  _shares.resize(centers);
+}
+
+void CenterClusters::FillEmpty(Parallel parallel) {
   while (true) {
-    is_used.assign(_centers.size(), 0);
-    for (const auto center : _center_of) {
-      is_used[center] = 1;
-    }
-    const auto empty = absl::c_find(is_used, 0);
-    if (empty == is_used.end()) {
+    Sum(parallel);
+    const auto empty = absl::c_find_if(
+      _shares, [](const Share& share) { return share.members == 0; });
+    if (empty == _shares.end()) {
       return;
     }
     size_t farthest = 0;
     double most = 0;
-    for (size_t member = 0; member != _places.size(); ++member) {
-      const auto gap = Gap(_places[member], _centers[_center_of[member]]);
+    for (size_t member = 0; member != _places.Size(); ++member) {
+      const auto gap =
+        GapOf(_places.At(member), _centers.At(_center_of[member]));
       if (gap > most) {
         most = gap;
         farthest = member;
       }
     }
     SDB_ASSERT(most > 0);
-    _centers[static_cast<size_t>(empty - is_used.begin())] = _places[farthest];
-    AssignAll();
+    _centers.Set(static_cast<size_t>(empty - _shares.begin()),
+                 _places.At(farthest));
+    AssignAll(parallel);
   }
 }
 
-bool CenterClusters::MoveCenters() {
-  std::vector<Place> sums(_centers.size(), Place{});
-  std::vector<double> totals(_centers.size(), 0);
-  for (size_t at = 0; at != _places.size(); ++at) {
-    const auto center = _center_of[at];
-    totals[center] += _weights[at];
-    for (size_t axis = 0; axis != 3; ++axis) {
-      sums[center][axis] += _weights[at] * _places[at][axis];
-    }
-  }
-  std::vector<double> moved(_centers.size());
+bool CenterClusters::MoveCenters(Parallel parallel) {
+  _moved.resize(_centers.Size());
   double most = 0;
-  for (size_t at = 0; at != _centers.size(); ++at) {
-    auto next = sums[at];
+  for (size_t at = 0; at != _centers.Size(); ++at) {
+    auto next = _shares[at].sum;
     for (auto& value : next) {
-      value /= totals[at];
+      value /= _shares[at].weight;
     }
-    moved[at] = Gap(next, _centers[at]);
-    most = std::max(most, moved[at]);
-    _centers[at] = next;
+    _moved[at] = GapOf(next, _centers.At(at));
+    most = std::max(most, _moved[at]);
+    _centers.Set(at, next);
   }
-  for (size_t at = 0; at != _places.size(); ++at) {
-    _upper[at] += moved[_center_of[at]];
-    _lower[at] -= most;
-  }
+  ForEachRange(parallel, _places.Size(), MembersPerTask(),
+               [&](size_t begin, size_t end) {
+                 for (auto at = begin; at != end; ++at) {
+                   _upper[at] += _moved[_center_of[at]];
+                   _lower[at] -= most;
+                 }
+               });
   return most > 0;
 }
 
-void CenterClusters::Settle(duckdb::ClientContext& context) {
+void CenterClusters::MeasureHalfGaps(Parallel parallel) {
+  constexpr size_t kGapsPerTask = 1 << 18;
+  const auto centers = _centers.Size();
+  _half_gaps.resize(centers);
+  ForEachRange(
+    parallel, centers, std::max<size_t>(kGapsPerTask / centers, 1),
+    [&](size_t begin, size_t end) {
+      for (auto own = begin; own != end; ++own) {
+        const SquaredGapsTo<Places> gaps{_centers.At(own), _centers};
+        auto least = kInfinity;
+        ForEachFew(0, centers, [&](size_t at, auto few) {
+          using Number = decltype(few);
+          const auto squared = gaps.template At<Number>(at);
+          if (!AnyBelow(squared, least)) {
+            return;
+          }
+          const auto others = std::bit_cast<Numbers<Number>>(squared);
+          for (size_t lane = 0; lane != others.size(); ++lane) {
+            least =
+              at + lane == own ? least : std::min(least, others[lane]);
+          }
+        });
+        _half_gaps[own] = std::sqrt(least) / 2;
+      }
+    });
+}
+
+void CenterClusters::Settle(Parallel parallel) {
   constexpr int kMostRounds = 1000;
-  const auto count = static_cast<uint32_t>(_places.size());
+  const auto count = _places.Size();
   _center_of.resize(count);
   _upper.resize(count);
   _lower.resize(count);
-  AssignAll();
-  _half_gaps.resize(_centers.size());
+  AssignAll(parallel);
   for (int round = 0; round != kMostRounds; ++round) {
-    context.InterruptCheck();
-    FillEmpty();
-    if (!MoveCenters()) {
+    FillEmpty(parallel);
+    if (!MoveCenters(parallel)) {
       break;
     }
-    for (size_t at = 0; at != _centers.size(); ++at) {
-      auto least = kInfinity;
-      for (size_t other = 0; other != _centers.size(); ++other) {
-        if (other != at) {
-          least = std::min(least, Gap(_centers[at], _centers[other]));
+    MeasureHalfGaps(parallel);
+    std::atomic_bool changed = false;
+    ForEachRange(
+      parallel, count, MembersPerTask(), [&](size_t begin, size_t end) {
+        bool has_changed = false;
+        for (auto member = static_cast<uint32_t>(begin); member != end;
+             ++member) {
+          const auto center = _center_of[member];
+          const auto safe = std::max(_half_gaps[center], _lower[member]);
+          if (_upper[member] <= safe) {
+            continue;
+          }
+          _upper[member] = GapOf(_places.At(member), _centers.At(center));
+          if (_upper[member] > safe) {
+            Assign(member);
+            has_changed |= _center_of[member] != center;
+          }
         }
-      }
-      _half_gaps[at] = least / 2;
-    }
-    bool changed = false;
-    for (uint32_t member = 0; member != count; ++member) {
-      const auto center = _center_of[member];
-      const auto safe = std::max(_half_gaps[center], _lower[member]);
-      if (_upper[member] <= safe) {
-        continue;
-      }
-      _upper[member] = Gap(_places[member], _centers[center]);
-      if (_upper[member] > safe) {
-        Assign(member);
-        changed = changed || _center_of[member] != center;
-      }
-    }
-    if (!changed) {
+        if (has_changed) {
+          changed.store(true, std::memory_order_relaxed);
+        }
+      });
+    if (!changed.load(std::memory_order_relaxed)) {
       break;
     }
   }
 }
 
 bool CenterClusters::SplitWide(double max_radius) {
-  std::vector<uint32_t> farthest(_centers.size(), kNowhere);
-  std::vector<double> most(_centers.size(), max_radius);
-  for (uint32_t member = 0; member != _places.size(); ++member) {
+  const auto before = _centers.Size();
+  std::vector<uint32_t> farthest(before, kNowhere);
+  std::vector<double> most(before, max_radius);
+  for (uint32_t member = 0; member != _places.Size(); ++member) {
     const auto center = _center_of[member];
-    const auto gap = Gap(_places[member], _centers[center]);
+    const auto gap = GapOf(_places.At(member), _centers.At(center));
     if (gap > most[center]) {
       most[center] = gap;
       farthest[center] = member;
     }
   }
-  const auto before = _centers.size();
   for (const auto member : farthest) {
     if (member != kNowhere) {
-      _centers.push_back(_places[member]);
+      _centers.Add(_places.At(member));
     }
   }
-  return _centers.size() != before;
+  return _centers.Size() != before;
 }
 
 std::span<const int32_t> CenterClusters::Cluster(duckdb::ClientContext& context,
                                                  uint32_t count,
                                                  double max_radius) {
   _numbers.assign(_rows.size(), kNoCluster);
-  if (_places.empty()) {
+  const auto members = _places.Size();
+  if (members == 0) {
     return _numbers;
   }
-  Seed(std::min<uint32_t>(count, _places.size()));
-  Settle(context);
-  while (max_radius > 0 && _centers.size() < _places.size() &&
+  const auto parallel = Interruptible(context);
+  Seed(static_cast<uint32_t>(std::min<size_t>(count, members)), parallel);
+  Settle(parallel);
+  while (max_radius > 0 && _centers.Size() < members &&
          SplitWide(max_radius)) {
-    Settle(context);
+    Settle(parallel);
   }
-  std::vector<int32_t> number_of(_centers.size(), kNoCluster);
+  std::vector<int32_t> number_of(_centers.Size(), kNoCluster);
   int32_t next = 0;
   for (size_t row = 0; row != _rows.size(); ++row) {
     if (_rows[row] == kNowhere) {

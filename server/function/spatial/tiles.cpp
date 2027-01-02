@@ -358,7 +358,7 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
     }
     shape.Clear();
     rows.Geometry(*at).Read(shape);
-    if (shape.commands.empty()) {
+    if (shape.Commands().empty()) {
       continue;
     }
     auto& state = *states[row].GetValue();
@@ -390,12 +390,12 @@ void AddFeatures(Vector inputs[], AggregateInputData& input, idx_t,
         }
       });
     }
-    layer.commands.append_range(shape.commands);
+    layer.commands.append_range(shape.Commands());
     layer.features.push_back(
       {.id = id,
        .tags = static_cast<uint32_t>(layer.tags.size() - first_tag),
-       .commands = static_cast<uint32_t>(shape.commands.size()),
-       .type = shape.type});
+       .commands = static_cast<uint32_t>(shape.Commands().size()),
+       .type = shape.OfType()});
   }
 }
 

@@ -80,7 +80,6 @@ class Dissolver {
   static double OverlapOf(const Box& left, const Box& right) noexcept;
   static uint32_t CountVertices(std::span<const AreaItem> items) noexcept;
   static size_t BatchOf(std::span<const AreaItem> items) noexcept;
-  void Order(const double* xs, const double* ys, uint32_t vertices);
   void AddResult(const PlaneResult& result, PlaneShape& next);
   bool UniteTogether(const PlaneShape* from, double grid_size,
                      PlaneResult& result);
@@ -127,7 +126,8 @@ class Dissolver {
   std::vector<PlaneResult> _results;
   PlaneResult _part;
   PlaneResult _united;
-  std::array<PlaneShapeZ, 2> _levels;
+  std::array<PlaneShape, 2> _levels{PlaneShape{Heights::Keep},
+                                 PlaneShape{Heights::Keep}};
   std::optional<Point> _first_conflict;
   LineSet _lines;
   LineSet _pieces;
@@ -135,6 +135,7 @@ class Dissolver {
   LineGraph _graph;
   RingBuilder _rings;
   std::vector<int32_t> _depths;
+  std::vector<uint8_t> _is_walked;
   std::vector<uint8_t> _in_area;
   std::vector<uint8_t> _is_grown;
   containers::DisjointSets _faces;

@@ -49,9 +49,9 @@ namespace {
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Grouping;
+using irs::geo::Heights;
 using irs::geo::PlaneResult;
 using irs::geo::PlaneShape;
-using irs::geo::PlaneShapeZ;
 using irs::geo::ShapeWriter;
 using irs::geo::Sites;
 using irs::geo::Triangulation;
@@ -103,7 +103,7 @@ void DelaunayTriangles(DataChunk& args, ExpressionState&, Vector& result) {
   constexpr int32_t kEdges = 1;
   constexpr int32_t kTin = 2;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   Sites sites;
   Triangulation mesh;
   PlaneResult parts;
@@ -224,7 +224,7 @@ void VoronoiLines(DataChunk& args, ExpressionState&, Vector& result) {
 void TrianglesOfPolygons(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::PolygonTriangles triangles{"ST_TriangulatePolygon"};
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   PlaneResult parts;
   Evaluate<string_t, GeometryRow>(
     ArgumentsOf(args), args.size(), result, [&](const GeometryRow& row) {
@@ -243,27 +243,12 @@ void TrianglesOfPolygons(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-string_t WriteConvexHull(const PlaneShape& shape, ShapeWriter& writer) {
-  irs::geo::ConvexHull convex_hull;
-  const auto hull = convex_hull.Compute(shape);
-  const auto type = hull.size() == 1   ? POINT
-                    : hull.size() == 2 ? LINESTRING
-                                       : POLYGON;
-  const auto* first = const_data_ptr_cast(hull.data());
-  writer.Begin({type, shape.HasZ() ? VertexType::XYZ : VertexType::XY}, 1);
-  writer.Part(
-    {{first, first + sizeof(double), first + 2 * sizeof(double), nullptr},
-     sizeof(irs::geo::HullVertex),
-     hull.size()});
-  writer.End();
-  return writer.Finish();
-}
-
 void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
   static constexpr const char* kName = "ST_ConcaveHull";
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::ConcaveHull hull{kName};
-  PlaneShapeZ shape;
+  irs::geo::ConvexHull convex_hull;
+  PlaneShape shape{Heights::Keep};
   PlaneResult area;
   Evaluate<string_t, GeometryRow, double, bool>(
     ArgumentsOf(args), args.size(), result,
@@ -286,7 +271,8 @@ void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
           return writer.Finish();
         }
       } else if (!hull.AroundPoints(shape, ratio, allows_holes, area)) {
-        return WriteConvexHull(shape, writer);
+        return irs::geo::WriteHull(convex_hull.Compute(shape), shape.HasZ(),
+                                   writer);
       }
       area.WritePolygons(writer, Grouping::Many);
       return writer.Finish();
@@ -297,7 +283,7 @@ void PolygonHulls(DataChunk& args, ExpressionState&, Vector& result) {
   static constexpr const char* kName = "ST_SimplifyPolygonHull";
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::PolygonHull hull;
-  PlaneShapeZ shape;
+  PlaneShape shape{Heights::Keep};
   PlaneResult area;
   Evaluate<string_t, GeometryRow, double, bool>(
     ArgumentsOf(args), args.size(), result,

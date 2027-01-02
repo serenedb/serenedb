@@ -37,15 +37,14 @@ namespace {
 
 constexpr size_t kItemsPerTask = 1024;
 constexpr uint32_t kFewVertices = 64;
-constexpr size_t kWorkPerTest = 16;
-constexpr size_t kMostWorkPerVertex = 64;
+constexpr size_t kMostPairsPerVertex = 32;
 
 FloatBox<2> RoundedOut(const Box& box) noexcept {
   return {.low = {RoundedDown(box.low.x), RoundedDown(box.low.y)},
           .high = {RoundedUp(box.high.x), RoundedUp(box.high.y)}};
 }
 
-bool ComesBefore(const PlaneShape& areas, const AreaItem& left,
+bool ComesBefore(const double* xs, const double* ys, const AreaItem& left,
                  const AreaItem& right) noexcept {
   const auto by_box = [](const AreaItem& item) {
     return std::tuple{item.box.low.x, item.box.low.y, item.box.high.x,
@@ -55,7 +54,7 @@ bool ComesBefore(const PlaneShape& areas, const AreaItem& left,
   if (order != 0) {
     return order < 0;
   }
-  for (const auto* axis : {areas.Xs(), areas.Ys()}) {
+  for (const auto* axis : {xs, ys}) {
     const auto* from = axis + left.first_vertex;
     const auto* to = axis + right.first_vertex;
     const auto same = std::lexicographical_compare_three_way(
@@ -69,7 +68,7 @@ bool ComesBefore(const PlaneShape& areas, const AreaItem& left,
 
 }  // namespace
 
-void AreaGroups::OrderAlongCurve(const PlaneShape& areas,
+void AreaGroups::OrderAlongCurve(const double* xs, const double* ys,
                                  std::vector<AreaItem>& items,
                                  Parallel parallel) {
   const auto count = items.size();
@@ -93,7 +92,7 @@ void AreaGroups::OrderAlongCurve(const PlaneShape& areas,
     if (end - first > 1) {
       absl::c_sort(std::span{_places}.subspan(first, end - first),
                    [&](const BoxPlace<2>& left, const BoxPlace<2>& right) {
-                     return ComesBefore(areas, item_of(left), item_of(right));
+                     return ComesBefore(xs, ys, item_of(left), item_of(right));
                    });
     }
     first = end;
@@ -127,8 +126,8 @@ bool AreaGroups::Find(const PlaneShape& areas, std::span<const AreaItem> items,
   });
   const BoxTree<2> tree{count, [&](uint32_t at) { return _boxes[at]; },
                         duckdb::Allocator::DefaultAllocator(), parallel};
-  const auto most_work = kMostWorkPerVertex * areas.VertexCount();
-  std::atomic<size_t> work = 0;
+  const auto most_pairs = kMostPairsPerVertex * areas.VertexCount();
+  std::atomic<size_t> pairs_met = 0;
   ForEachRange(parallel, count, kItemsPerTask, [&](size_t begin, size_t end) {
     BoxWalk<2> walk;
     Open open;
@@ -136,15 +135,16 @@ bool AreaGroups::Find(const PlaneShape& areas, std::span<const AreaItem> items,
     absl::c_iota(rows, static_cast<uint32_t>(begin));
     std::array<ShapePair, 1024> pairs;
     walk.Begin(tree, _boxes.data(), rows);
-    while (work <= most_work) {
+    while (pairs_met.load(std::memory_order_relaxed) <= most_pairs) {
       const auto found = walk.Next(pairs, [](uint32_t) { return false; });
       if (found == 0) {
         break;
       }
-      work += UniteMeeting(std::span{pairs}.first(found), open);
+      pairs_met.fetch_add(found, std::memory_order_relaxed);
+      UniteMeeting(std::span{pairs}.first(found), open);
     }
   });
-  return work <= most_work;
+  return pairs_met <= most_pairs;
 }
 
 std::unique_ptr<const AreaGroups::Index> AreaGroups::IndexOf(
@@ -160,18 +160,14 @@ std::unique_ptr<const AreaGroups::Index> AreaGroups::IndexOf(
   return index;
 }
 
-size_t AreaGroups::UniteMeeting(std::span<const ShapePair> pairs, Open& open) {
-  size_t work = pairs.size();
+void AreaGroups::UniteMeeting(std::span<const ShapePair> pairs, Open& open) {
   for (const auto [item, other] : pairs) {
     if (item < other && _groups.Find(item) != _groups.Find(other) &&
-        _items[item].box.Grown(_margin).Meets(_items[other].box)) {
-      work += kWorkPerTest;
-      if (Meet(item, other, open)) {
-        _groups.UniteShared(item, other);
-      }
+        _items[item].box.Grown(_margin).Meets(_items[other].box) &&
+        Meet(item, other, open)) {
+      _groups.UniteShared(item, other);
     }
   }
-  return work;
 }
 
 template<typename OnEdge>
@@ -192,13 +188,11 @@ bool AreaGroups::AnyEdgeOf(uint32_t item, const Box& box,
                            std::vector<EdgeTree::Node>& open,
                            OnEdge&& on_edge) const {
   if (const auto* const index = _indexes[item].get()) {
-    bool found = false;
-    index->tree.ForEachLeaf(
-      open, [&](const Box& part) { return !found && part.Meets(box); },
+    return index->tree.AnyLeaf(
+      open, [&](const Box& part) { return part.Meets(box); },
       [&](const EdgeTree::Leaf& leaf) {
-        found = found || AnyEdge(leaf.first, leaf.edges, box, on_edge);
+        return AnyEdge(leaf.first, leaf.edges, box, on_edge);
       });
-    return found;
   }
   return absl::c_any_of(RunsOf(_items[item]), [&](const Run& run) {
     return run.box.Meets(box) && AnyEdge(run.first, run.size - 1, box, on_edge);

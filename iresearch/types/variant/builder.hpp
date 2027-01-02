@@ -297,7 +297,7 @@ class VariantBuilder {
   struct Key {
     string_t text;
     idx_t object = 0;
-    uint32_t child = 0;
+    uint32_t place = 0;
     uint32_t next = 0;
   };
 
@@ -306,8 +306,7 @@ class VariantBuilder {
     idx_t child = 0;
     idx_t slot = 0;
     idx_t value = 0;
-    idx_t object = 0;
-    idx_t repeated = 0;
+    idx_t keys = 0;
   };
 
   void HaveNoKeys(idx_t block, idx_t n) {
@@ -330,7 +329,8 @@ class VariantBuilder {
     }
   }
 
-  static void LeaveOutRepeated(const Level& object, const Row& row);
+  bool KeysDiffer(std::span<const uint32_t> indexes);
+  void LeaveOutRepeated(const Level& object, const Row& row);
 
   IRS_FORCE_INLINE void BeginValue(VariantLogicalType type_id) {
     Reserve(1, 0, 0, 0);

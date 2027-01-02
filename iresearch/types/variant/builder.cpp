@@ -176,7 +176,7 @@ void VariantBuilder::EmitJSON(const JSONNode& root, idx_t text_size) {
         level = {.members = node->size,
                  .slot = out.key_count,
                  .value = out.value_count,
-                 .object = ++object_count};
+                 .keys = node->size};
         level.child = out.AddContainer(VariantLogicalType::OBJECT, node->size);
         out.key_count += node->size;
         break;
@@ -191,51 +191,59 @@ void VariantBuilder::EmitJSON(const JSONNode& root, idx_t text_size) {
         row = out;
         return;
       }
-      if (level.repeated != 0) [[unlikely]] {
+      if (level.keys > 1 &&
+          !KeysDiffer({out.key_slots + level.slot - level.keys, level.keys}))
+        [[unlikely]] {
         LeaveOutRepeated(level, out);
       }
       level = levels.back();
       levels.pop_back();
     }
     --level.members;
-    auto child = level.child;
-    if (level.object == 0) {
-      ++level.child;
-    } else {
-      const auto index = KeyIndex(string_t(node->GetString()));
+    if (level.keys != 0) {
+      out.child_keys[level.child] = static_cast<uint32_t>(level.slot);
+      out.key_slots[level.slot++] = KeyIndex(string_t(node->GetString()));
       ++node;
-      auto& key = keys[index];
-      if (key.object == level.object) [[unlikely]] {
-        child = key.child;
-        ++level.repeated;
-      } else {
-        key.object = level.object;
-        key.child = static_cast<uint32_t>(child);
-        out.child_keys[child] = static_cast<uint32_t>(level.slot);
-        out.key_slots[level.slot] = index;
-        ++level.slot;
-        ++level.child;
-      }
     }
-    out.child_values[child] = static_cast<uint32_t>(out.value_count);
+    out.child_values[level.child++] = static_cast<uint32_t>(out.value_count);
   }
 }
 
-void VariantBuilder::LeaveOutRepeated(const Level& object, const Row& row) {
-  const auto first = row.child_keys[object.child - 1];
-  std::fill_n(row.child_keys + object.child, object.repeated, first);
-  std::fill_n(row.child_values + object.child, object.repeated,
-              static_cast<uint32_t>(object.value));
-  std::fill_n(row.key_slots + object.slot, object.repeated,
-              row.key_slots[first]);
+bool VariantBuilder::KeysDiffer(std::span<const uint32_t> indexes) {
+  const auto object = ++object_count;
+  for (const auto index : indexes) {
+    if (std::exchange(keys[index].object, object) == object) [[unlikely]] {
+      return false;
+    }
+  }
+  return true;
+}
 
-  auto* const count = row.bytes + row.byte_offsets[object.value];
-  uint32_t size;
-  const auto width = EncodingUtil::DecodeUnsignedLEB128(count, size);
-  size -= static_cast<uint32_t>(object.repeated);
+void VariantBuilder::LeaveOutRepeated(const Level& object, const Row& row) {
+  auto* const indexes = row.key_slots + object.slot - object.keys;
+  auto* const values = row.child_values + object.child - object.keys;
+  const auto number = ++object_count;
+  uint32_t count = 0;
+  for (idx_t i = 0; i < object.keys; i++) {
+    auto& key = keys[indexes[i]];
+    if (std::exchange(key.object, number) == number) {
+      values[key.place] = values[i];
+      continue;
+    }
+    key.place = count;
+    values[count] = values[i];
+    indexes[count] = indexes[i];
+    ++count;
+  }
+  std::fill(values + count, values + object.keys, values[0]);
+  std::fill(indexes + count, indexes + object.keys, indexes[0]);
+
+  auto* const size = row.bytes + row.byte_offsets[object.value];
+  const auto width =
+    EncodingUtil::LEB128Size(static_cast<uint32_t>(object.keys));
   for (idx_t i = 0; i < width; i++) {
     const uint32_t more = i + 1 < width ? 0x80 : 0;
-    count[i] = static_cast<uint8_t>(((size >> (7 * i)) & 0x7F) | more);
+    size[i] = static_cast<uint8_t>(((count >> (7 * i)) & 0x7F) | more);
   }
 }
 

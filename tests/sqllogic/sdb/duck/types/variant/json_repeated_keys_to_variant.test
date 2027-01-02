@@ -12,7 +12,9 @@ CREATE TABLE texts AS SELECT * FROM (VALUES
 	(8, '{"a": {}, "b": [], "a": [], "b": {}}'),
 	(9, '{"b": 1, "a": 2, "c": 3}'),
 	(10, '{"a": "x", "b": "y", "b": "a text that is longer than twelve", "c": true}'),
-	(11, '{"\u0061": 1, "a": 2, "z": 3}')) t(i, j);
+	(11, '{"\u0061": 1, "a": 2, "z": 3}'),
+	(12, '{"a": 1, "b": null, "c": {"a": 2, "b": {"b": 3, "a": 4}}, "b": "x"}'),
+	(13, '{"a": {"a": 1, "b": [{"a": 2, "b": 3}, {"b": 4}]}, "b": {"a": 5}, "c": 6, "a": 7, "b": 8}')) t(i, j);
 
 query
 SELECT i, j::JSON::VARIANT::JSON::VARCHAR AS json, variant_typeof(j::JSON::VARIANT) AS kind FROM texts ORDER BY i;
@@ -29,6 +31,8 @@ i	json	kind
 9	{"a":2,"b":1,"c":3}	OBJECT(a, b, c)
 10	{"a":"x","b":"a text that is longer than twelve","c":true}	OBJECT(a, b, c)
 11	{"a":2,"z":3}	OBJECT(a, z)
+12	{"a":1,"b":"x","c":{"a":2,"b":{"a":4,"b":3}}}	OBJECT(a, b, c)
+13	{"a":7,"b":8,"c":6}	OBJECT(a, b, c)
 
 query
 SELECT i, variant_normalize(j::JSON::VARIANT)::VARCHAR AS text, variant_keys(j::JSON::VARIANT) AS keys FROM texts ORDER BY i;
@@ -45,6 +49,28 @@ i	text	keys
 9	{'a': 2, 'b': 1, 'c': 3}	{a,b,c}
 10	{'a': x, 'b': a text that is longer than twelve, 'c': true}	{a,b,c}
 11	{'a': 2, 'z': 3}	{a,z}
+12	{'a': 1, 'b': x, 'c': {'a': 2, 'b': {'a': 4, 'b': 3}}}	{a,b,c}
+13	{'a': 7, 'b': 8, 'c': 6}	{a,b,c}
+
+query
+SELECT i, v['a']::JSON::VARCHAR AS a, v['b']::JSON::VARCHAR AS b, v['c']::JSON::VARCHAR AS c, v['c']['b']['a']::JSON::VARCHAR AS cba, v['']::JSON::VARCHAR AS empty
+FROM (SELECT i, j::JSON::VARIANT AS v FROM texts)
+ORDER BY i;
+----
+i	a	b	c	cba	empty
+1	2	NULL	NULL	NULL	NULL
+2	3	2	NULL	NULL	NULL
+3	{"c":7}	{"a":5}	NULL	NULL	NULL
+4	{"a":2,"b":{"b":[3]}}	NULL	{"a":4}	NULL	NULL
+5	NULL	NULL	NULL	NULL	NULL
+6	NULL	NULL	NULL	NULL	NULL
+7	NULL	NULL	NULL	NULL	3
+8	[]	{}	NULL	NULL	NULL
+9	2	1	3	NULL	NULL
+10	"x"	"a text that is longer than twelve"	true	NULL	NULL
+11	2	NULL	NULL	NULL	NULL
+12	1	"x"	{"a":2,"b":{"a":4,"b":3}}	4	NULL
+13	7	8	6	NULL	NULL
 
 query
 SELECT count(*) AS n FROM texts a, texts b WHERE (a.j::JSON::VARIANT = b.j::JSON::VARIANT) <> (a.i = b.i);
@@ -56,9 +82,9 @@ query
 SELECT j::JSON::VARIANT::JSON::VARCHAR AS json FROM texts ORDER BY i DESC LIMIT 3;
 ----
 json
+{"a":7,"b":8,"c":6}
+{"a":1,"b":"x","c":{"a":2,"b":{"a":4,"b":3}}}
 {"a":2,"z":3}
-{"a":"x","b":"a text that is longer than twelve","c":true}
-{"a":2,"b":1,"c":3}
 
 # The number of fields takes two bytes before the repeated ones are left out, and one after that
 query

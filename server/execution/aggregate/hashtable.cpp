@@ -122,7 +122,8 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
     D_ASSERT(!partitioned_data || partitioned_data->Count() == 0);
     partitioned_data = std::make_unique<PartitionedTupleData>(
       buffer_manager, layout_ptr, MemoryTag::HASH_TABLE, radix_bits,
-      layout_ptr->ColumnCount() - 1, context);
+      layout_ptr->ColumnCount() - 1, context, 0,
+      shares_blocks && radix_bits > MAXIMUM_INITIAL_SINK_RADIX_BITS);
   } else {
     partitioned_data->Reset();
   }
@@ -135,6 +136,15 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
     partitioned_append, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
   ForgetNewRows();
   state.dict_state.dictionary_addresses.Forget();
+}
+
+void GroupedAggregateHashTable::ShareBlocks() {
+  D_ASSERT(partitioned_data->Count() == 0);
+  shares_blocks = true;
+  if (radix_bits > MAXIMUM_INITIAL_SINK_RADIX_BITS) {
+    partitioned_data.reset();
+    InitializePartitionedData();
+  }
 }
 
 void GroupedAggregateHashTable::AppendGroups(const SelectionVector& sel,

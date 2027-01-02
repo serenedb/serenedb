@@ -178,20 +178,31 @@ class SubqueryAggregates {
   Expressions _aggregates;
 };
 
+std::unique_ptr<Expression> Compare(ExpressionType comparison,
+                                    const Expression& left,
+                                    std::unique_ptr<Expression> right) {
+  return BoundComparisonExpression::Create(comparison, left.Copy(),
+                                           std::move(right));
+}
+
+std::unique_ptr<Expression> When(std::unique_ptr<Expression> condition,
+                                 std::unique_ptr<Expression> value,
+                                 std::unique_ptr<Expression> otherwise) {
+  return std::make_unique<BoundCaseExpression>(
+    std::move(condition), std::move(value), std::move(otherwise));
+}
+
 //! ANY is the OR of its comparisons, false over no rows
 std::unique_ptr<Expression> AnswerOfAny(const Expression& row_count,
                                         std::unique_ptr<Expression> is_true,
                                         std::unique_ptr<Expression> has_null,
                                         std::unique_ptr<Expression> if_null) {
-  return std::make_unique<BoundCaseExpression>(
-    BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN,
-                                      row_count.Copy(),
-                                      Constant(Value::BIGINT(0))),
-    BoundConjunctionExpression::Combine(
-      ExpressionType::CONJUNCTION_OR, std::move(is_true),
-      BoundConjunctionExpression::Combine(ExpressionType::CONJUNCTION_AND,
-                                          std::move(has_null),
-                                          std::move(if_null))),
+  auto with_null =
+    When(is_true->Copy(), Constant(Value::BOOLEAN(true)), std::move(if_null));
+  return When(
+    Compare(ExpressionType::COMPARE_GREATERTHAN, row_count,
+            Constant(Value::BIGINT(0))),
+    When(std::move(has_null), std::move(with_null), std::move(is_true)),
     Constant(Value::BOOLEAN(false)));
 }
 
@@ -205,97 +216,171 @@ bool ComparesWithExtremes(const BoundSubqueryExpression& expr) {
          !((is_row || !expr.IsCorrelated()) && HoldsUnion(types));
 }
 
-bool ComparesWithGreatest(ExpressionType comparison) {
-  return comparison == ExpressionType::COMPARE_LESSTHAN ||
-         comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
-}
+//! Aggregates of a subquery that answer `x op ANY (subquery)` for every op but
+//! =: some row differs from a row, is smaller or is greater exactly when the
+//! smallest or the greatest one is
+class Extremes {
+ public:
+  Extremes(Binder& binder, const BoundSubqueryExpression& expr,
+           LogicalOperator& plan)
+    : _context(binder.context),
+      _comparison(expr.ComparisonType()),
+      _values(ValuesToCompare(binder, expr, plan, false)),
+      _aggregates(binder) {}
 
-//! Compares the fields with the smallest or the greatest row of the columns.
-//! Where NULL loses against all values, this is true if any comparison is true.
-//! Where it wins, this is false only if all of them are false
-std::unique_ptr<Expression> CompareWithExtremeRow(
-  ClientContext& context, ExpressionType comparison,
-  SubqueryAggregates& aggregates, const ComparedValues& values,
-  bool null_wins) {
-  const bool is_max = ComparesWithGreatest(comparison);
-  const bool nulls_first = is_max != null_wins;
-  Expressions entries;
-  for (const auto& column : values.inner) {
-    if (nulls_first) {
-      entries.push_back(std::make_unique<BoundOperatorExpression>(
-        ExpressionType::OPERATOR_IS_NOT_NULL, column->Copy()));
+  //! Whether a comparison is true. Where none is, this can be false or NULL
+  std::unique_ptr<Expression> AnyIsTrue() {
+    std::unique_ptr<Expression> answer;
+    if (_comparison == ExpressionType::COMPARE_NOTEQUAL) {
+      for (idx_t i = 0; i < _values.outer.size(); i++) {
+        answer = BoundConjunctionExpression::Combine(
+          ExpressionType::CONJUNCTION_OR, std::move(answer),
+          std::make_unique<BoundOperatorExpression>(
+            ExpressionType::OPERATOR_NOT, IsOnlyValue(i)));
+      }
+      return answer;
     }
-    entries.push_back(column->Copy());
+    return CompareWithExtreme(_comparison, false);
   }
-  const auto row = aggregates.Add(
-    is_max ? MaxFun::Name : MinFun::Name,
-    BindBuiltinScalarFunction(context, RowFun::Name, std::move(entries)));
-  Expressions fields;
-  Expressions columns;
-  for (idx_t i = 0; i < values.outer.size(); i++) {
-    fields.push_back(values.outer[i]->Copy());
-    Expressions position;
-    position.push_back(row->Copy());
-    position.push_back(
-      Constant(Value::BIGINT(nulls_first ? 2 * i + 2 : i + 1)));
-    columns.push_back(BindBuiltinScalarExpression(
-      context, StructExtractFun::Name, std::move(position)));
-  }
-  return RowComparison::Create(comparison, std::move(fields),
-                               std::move(columns));
-}
 
-//! Plans every comparison but =. Some row differs from a row, is smaller or is
-//! greater exactly when the smallest or the greatest one does
+  //! Whether all comparisons are false. Where one isn't, this can be false or
+  //! NULL
+  std::unique_ptr<Expression> AllAreFalse(const Expression& row_count) {
+    std::unique_ptr<Expression> answer;
+    if (_comparison == ExpressionType::COMPARE_NOTEQUAL) {
+      for (idx_t i = 0; i < _values.outer.size(); i++) {
+        answer = BoundConjunctionExpression::Combine(
+          ExpressionType::CONJUNCTION_AND, std::move(answer), IsOnlyValue(i));
+      }
+    } else {
+      answer =
+        CompareWithExtreme(NegateComparisonExpression(_comparison), true);
+      if (IsRow()) {
+        return answer;
+      }
+    }
+    return BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_AND, std::move(answer),
+      CompareCounts(ExpressionType::COMPARE_EQUAL,
+                    ExpressionType::CONJUNCTION_AND, row_count));
+  }
+
+  //! What the rows with a NULL say where no comparison is true
+  std::unique_ptr<Expression> AnyOfNulls() {
+    return IsRow() && _comparison != ExpressionType::COMPARE_NOTEQUAL
+             ? CompareWithExtreme(_comparison, true)
+             : Constant(Value(LogicalType::BOOLEAN));
+  }
+
+  std::unique_ptr<Expression> HasNull(const Expression& row_count) {
+    return CompareCounts(ExpressionType::COMPARE_GREATERTHAN,
+                         ExpressionType::CONJUNCTION_OR, row_count);
+  }
+
+  std::unique_ptr<Expression> RowCount() {
+    return _aggregates.Add(CountStarFun::Name);
+  }
+
+  void PlaceAbove(std::unique_ptr<LogicalOperator>& plan) && {
+    std::move(_aggregates).PlaceAbove(plan);
+  }
+
+ private:
+  bool IsRow() const { return _values.outer.size() > 1; }
+
+  std::unique_ptr<Expression> IsOnlyValue(idx_t i) {
+    const auto& column = *_values.inner[i];
+    return BoundBetweenExpression::Create(
+      _values.outer[i]->Copy(), _aggregates.Add(MaxFun::Name, column.Copy()),
+      _aggregates.Add(MinFun::Name, column.Copy()), true, true);
+  }
+
+  std::unique_ptr<Expression> CompareCounts(ExpressionType comparison,
+                                            ExpressionType conjunction,
+                                            const Expression& row_count) {
+    std::unique_ptr<Expression> answer;
+    for (const auto& column : _values.inner) {
+      answer = BoundConjunctionExpression::Combine(
+        conjunction, std::move(answer),
+        Compare(comparison, row_count,
+                _aggregates.Add(CountFun::Name, column->Copy())));
+    }
+    return answer;
+  }
+
+  //! With the smallest or the greatest row, the one that makes `_comparison`
+  //! true if any does. Where NULL wins against all values, it is the one that
+  //! makes it false only if all do
+  std::unique_ptr<Expression> CompareWithExtreme(ExpressionType comparison,
+                                                 bool null_wins) {
+    const bool is_max =
+      _comparison == ExpressionType::COMPARE_LESSTHAN ||
+      _comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+    const std::string_view function = is_max ? MaxFun::Name : MinFun::Name;
+    if (!IsRow()) {
+      return Compare(comparison, *_values.outer[0],
+                     _aggregates.Add(function, _values.inner[0]->Copy()));
+    }
+    const bool nulls_first = is_max != null_wins;
+    Expressions entries;
+    for (const auto& column : _values.inner) {
+      if (nulls_first) {
+        entries.push_back(std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL, column->Copy()));
+      }
+      entries.push_back(column->Copy());
+    }
+    const auto row = _aggregates.Add(
+      function,
+      BindBuiltinScalarFunction(_context, RowFun::Name, std::move(entries)));
+    Expressions fields;
+    Expressions columns;
+    for (idx_t i = 0; i < _values.outer.size(); i++) {
+      fields.push_back(_values.outer[i]->Copy());
+      Expressions position;
+      position.push_back(row->Copy());
+      position.push_back(
+        Constant(Value::BIGINT(nulls_first ? 2 * i + 2 : i + 1)));
+      columns.push_back(BindBuiltinScalarExpression(
+        _context, StructExtractFun::Name, std::move(position)));
+    }
+    return RowComparison::Create(comparison, std::move(fields),
+                                 std::move(columns));
+  }
+
+  ClientContext& _context;
+  const ExpressionType _comparison;
+  const ComparedValues _values;
+  SubqueryAggregates _aggregates;
+};
+
 std::unique_ptr<Expression> PlanAgainstExtremes(
   Binder& binder, const BoundSubqueryExpression& expr,
   std::unique_ptr<LogicalOperator>& plan) {
-  const auto comparison = expr.ComparisonType();
-  const auto values = ValuesToCompare(binder, expr, *plan, false);
-  const bool tells_null = expr.GetNullAnswer() != NullAnswer::ReadAsFalse;
-  SubqueryAggregates aggregates(binder);
-  std::unique_ptr<Expression> answer;
-  auto if_null = Constant(Value(LogicalType::BOOLEAN));
-  if (comparison == ExpressionType::COMPARE_NOTEQUAL) {
-    for (idx_t i = 0; i < values.outer.size(); i++) {
-      const auto& column = *values.inner[i];
-      answer = BoundConjunctionExpression::Combine(
-        ExpressionType::CONJUNCTION_OR, std::move(answer),
-        std::make_unique<BoundOperatorExpression>(
-          ExpressionType::OPERATOR_NOT,
-          BoundBetweenExpression::Create(
-            values.outer[i]->Copy(),
-            aggregates.Add(MaxFun::Name, column.Copy()),
-            aggregates.Add(MinFun::Name, column.Copy()), true, true)));
+  Extremes extremes(binder, expr, *plan);
+  auto answer = [&] -> std::unique_ptr<Expression> {
+    if (expr.GetNullAnswer() == NullAnswer::ReadAsFalse) {
+      return extremes.AnyIsTrue();
     }
-  } else if (values.outer.size() == 1) {
-    answer = BoundComparisonExpression::Create(
-      comparison, values.outer[0]->Copy(),
-      aggregates.Add(
-        ComparesWithGreatest(comparison) ? MaxFun::Name : MinFun::Name,
-        values.inner[0]->Copy()));
-  } else {
-    answer = CompareWithExtremeRow(binder.context, comparison, aggregates,
-                                   values, false);
-    if (tells_null && !IsVolatileRow(expr)) {
-      if_null = CompareWithExtremeRow(binder.context, comparison, aggregates,
-                                      values, true);
+    const auto row_count = extremes.RowCount();
+    if (expr.GetNullAnswer() == NullAnswer::ReadAsTrue) {
+      auto has_no_rows =
+        Compare(ExpressionType::COMPARE_DISTINCT_FROM,
+                *Compare(ExpressionType::COMPARE_GREATERTHAN, *row_count,
+                         Constant(Value::BIGINT(0))),
+                Constant(Value::BOOLEAN(true)));
+      return std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_NOT,
+        BoundConjunctionExpression::Combine(ExpressionType::CONJUNCTION_OR,
+                                            extremes.AllAreFalse(*row_count),
+                                            std::move(has_no_rows)));
     }
-  }
-  if (tells_null) {
-    const auto row_count = aggregates.Add(CountStarFun::Name);
-    std::unique_ptr<Expression> has_null;
-    for (const auto& column : values.inner) {
-      has_null = BoundConjunctionExpression::Combine(
-        ExpressionType::CONJUNCTION_OR, std::move(has_null),
-        BoundComparisonExpression::Create(
-          ExpressionType::COMPARE_GREATERTHAN, row_count->Copy(),
-          aggregates.Add(CountFun::Name, column->Copy())));
-    }
-    answer = AnswerOfAny(*row_count, std::move(answer), std::move(has_null),
-                         std::move(if_null));
-  }
-  std::move(aggregates).PlaceAbove(plan);
+    return AnswerOfAny(
+      *row_count, extremes.AnyIsTrue(), extremes.HasNull(*row_count),
+      IsVolatileRow(expr) ? Constant(Value(LogicalType::BOOLEAN))
+                          : extremes.AnyOfNulls());
+  }();
+  std::move(extremes).PlaceAbove(plan);
   return answer;
 }
 

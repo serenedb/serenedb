@@ -170,6 +170,13 @@ a	other
 5	f
 
 
+query
+SELECT old.a, greatest(old.*, new.*) = new.* AS later, least(old.*, new.*) = old.* AS earlier, concat(old.*, '!') = (old.*)::text || '!' AS joined, concat(old.*, new.*, 1) = concat(old.*::text, new.*::text, 1) AS three FROM wre_new AS old JOIN wre_new AS new ON new.a = old.a + 1 ORDER BY old.a;
+----
+a	later	earlier	joined	three
+1	t	t	t	t
+
+
 statement error (42P01)
 SELECT nothing.* IS NULL FROM wre_new;
 

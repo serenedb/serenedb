@@ -312,6 +312,9 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
                                                  "like_escape"};
   if (!absl::c_linear_search(kSupported,
                              std::string_view{function.FunctionName()})) {
+    if (StarExpression::IsRow(star)) {
+      return;
+    }
     // unsupported op for * expression
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

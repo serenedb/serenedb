@@ -82,9 +82,11 @@ class ExtractBinding {
 
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
+  void Rewind();
 
  private:
-  const irs::ColumnReader* _leaf;
+  const irs::ColumnReader& _leaf;
+  irs::ReadContext& _ctx;
   irs::ColumnReader::ScanState _state;
   const duckdb::LogicalType _field_type;
   const duckdb::LogicalType _scan_type;

@@ -47,6 +47,7 @@ class VariantFieldReader {
 
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
+  void Rewind();
 
  private:
   struct RowGroup {

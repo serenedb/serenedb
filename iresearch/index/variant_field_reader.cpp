@@ -126,7 +126,7 @@ void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
   }
   for (duckdb::idx_t i = 0; i < rows.count;) {
     const auto first = rows.Row(i);
-    if (!_open || first >= _open->end) {
+    if (!_open || first < _open->begin || first >= _open->end) {
       Open(*std::prev(absl::c_upper_bound(
         _row_groups, first, [](uint64_t row, const RowGroup& group) {
           return row < group.begin;
@@ -154,6 +154,14 @@ void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
                   .span = rows.Row(i + count - 1) - first + 1},
                  out, at + i, is_all);
     i += count;
+  }
+}
+
+void VariantFieldReader::Rewind() {
+  SDB_ASSERT(&_shared == &_own);
+  _own.Rewind(_ctx);
+  if (_values) {
+    _state = _values->InitScan(_ctx);
   }
 }
 
@@ -230,7 +238,8 @@ void VariantFieldReader::ReadRowGroup(const SelectedRows& rows,
   auto& parts = _parts->Reset();
   auto& entries = duckdb::StructVector::GetEntries(parts);
   if (_has_leftovers) {
-    entries[0].Reference(_shared.Read(*_open->unshredded, _ctx, local));
+    entries[0].Reference(
+      _shared.Read(*_open->unshredded, *_open->unshredded, _ctx, local));
   } else {
     duckdb::ConstantVector::SetNull(entries[0], duckdb::count_t{rows.count});
   }
@@ -255,8 +264,9 @@ void VariantFieldReader::ReadRowGroup(const SelectedRows& rows,
 void VariantFieldReader::ReadWhole(const SelectedRows& rows,
                                    duckdb::Vector& out, duckdb::idx_t at,
                                    bool entire) {
-  ExtractRest(_shared.Read(_column, _ctx, rows), 0, rows.count, out, at,
-              entire);
+  const auto& row_group = _open ? *_open->unshredded : _column;
+  ExtractRest(_shared.Read(row_group, _column, _ctx, rows), 0, rows.count, out,
+              at, entire);
 }
 
 void VariantFieldReader::ExtractRest(const duckdb::Vector& variants,

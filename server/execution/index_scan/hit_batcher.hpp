@@ -160,6 +160,7 @@ class HitBatcher {
   uint32_t _seg_idx = 0;
 
   std::unique_ptr<irs::ReadContext> _ctx;
+  SharedVariants _variants;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
   std::vector<std::array<std::unique_ptr<ColumnReader::VectorScratch>, 2>>

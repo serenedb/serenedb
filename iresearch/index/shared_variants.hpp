@@ -41,11 +41,20 @@ class SharedVariants {
     });
   }
 
-  const duckdb::Vector& Read(const ColumnReader& column, ReadContext& ctx,
+  void Rewind(ReadContext& ctx) {
+    for (auto& [_, shared] : _columns) {
+      shared.state = shared.column->InitScan(ctx);
+    }
+  }
+
+  void Clear() { _columns.clear(); }
+
+  const duckdb::Vector& Read(const ColumnReader& row_group,
+                             const ColumnReader& column, ReadContext& ctx,
                              const SelectedRows& rows) {
-    auto [it, is_new] = _columns.try_emplace(&column);
-    auto& shared = it->second;
-    if (is_new) {
+    auto& shared = _columns[&row_group];
+    if (!shared.column) {
+      shared.column = &column;
       shared.state = column.InitScan(ctx);
     }
     if (shared.batch != _batch) {
@@ -59,6 +68,7 @@ class SharedVariants {
 
  private:
   struct Column {
+    const ColumnReader* column = nullptr;
     ColumnReader::ScanState state;
     std::unique_ptr<ColumnReader::VectorScratch> values;
     uint64_t batch = 0;

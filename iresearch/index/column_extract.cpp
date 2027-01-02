@@ -55,16 +55,17 @@ ExtractBinding::ExtractBinding(const irs::ColumnReader& column,
                                const duckdb::LogicalType& scan_type,
                                duckdb::ClientContext& context,
                                SharedVariants* shared)
-  : _leaf{&LeafOf(column, path)},
+  : _leaf{LeafOf(column, path)},
+    _ctx{ctx},
     _field_type{path.field_type},
     _scan_type{scan_type},
     _context{context} {
-  if (_leaf->Type().id() == duckdb::LogicalTypeId::VARIANT) {
+  if (_leaf.Type().id() == duckdb::LogicalTypeId::VARIANT) {
     _variant = std::make_unique<VariantFieldReader>(
-      *_leaf, ctx, path.variant_keys, scan_type, context, shared);
+      _leaf, ctx, path.variant_keys, scan_type, context, shared);
   } else {
     SDB_ASSERT(path.variant_keys.empty());
-    _state = _leaf->InitScan(ctx);
+    _state = _leaf.InitScan(ctx);
   }
 }
 
@@ -79,14 +80,14 @@ void ExtractBinding::Read(const SelectedRows& rows, duckdb::Vector& out,
   }
   const auto gather = [&](duckdb::Vector& target, duckdb::idx_t at,
                           bool entire) {
-    column_internal::GatherSelected(*_leaf, _state, rows.anchor, rows.sel,
+    column_internal::GatherSelected(_leaf, _state, rows.anchor, rows.sel,
                                     rows.count, rows.span, target, at, entire);
   };
   if (_field_type == _scan_type) {
-    SDB_ASSERT(duckdb::FlatVector::Validity(out).CheckAllValid(
-                 at + rows.count, at),
-               "columnstore extract leaf requires an all-valid target; "
-               "validity codec AND-combines into out");
+    SDB_ASSERT(
+      duckdb::FlatVector::Validity(out).CheckAllValid(at + rows.count, at),
+      "columnstore extract leaf requires an all-valid target; "
+      "validity codec AND-combines into out");
     gather(out, at, entire);
     return;
   }
@@ -99,6 +100,14 @@ void ExtractBinding::Read(const SelectedRows& rows, duckdb::Vector& out,
   auto& casted = ResetScratch(_casted, _scan_type);
   duckdb::VectorOperations::Cast(_context, fields, casted, rows.count);
   duckdb::VectorOperations::Copy(casted, out, rows.count, 0, at);
+}
+
+void ExtractBinding::Rewind() {
+  if (_variant) {
+    _variant->Rewind();
+  } else {
+    _state = _leaf.InitScan(_ctx);
+  }
 }
 
 }  // namespace irs

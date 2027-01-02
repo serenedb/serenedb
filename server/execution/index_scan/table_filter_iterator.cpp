@@ -309,7 +309,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .nested = nested,
       .row_gather = spec.row_gather,
       .state = &states.State(context, *spec.filter),
-      .scan = reader->InitScan(ctx),
+      .scan = extract ? irs::ColumnReader::ScanState{} : reader->InitScan(ctx),
       .extract_path = spec.extract_path,
       .type = spec.type,
       .extract = std::move(extract),
@@ -952,11 +952,12 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
+    if (f.extract) {
+      f.extract->Rewind();
+      continue;
+    }
     f.scan = f.reader->InitScan(ctx);
     ConfigureScan(f);
-    if (f.extract) {
-      f.extract->Bind(*f.reader, ctx, *f.extract_path, *f.type, _context);
-    }
   }
   for (auto& r : _rows) {
     for (size_t j = 0; j < r.readers.size(); ++j) {

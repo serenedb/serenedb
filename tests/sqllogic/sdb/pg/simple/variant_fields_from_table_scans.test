@@ -1,0 +1,68 @@
+# description: A table scan reads only the fields of a VARIANT that a query asks for, whatever types their values have
+
+control substitution on
+
+statement ok
+CREATE TABLE wanted AS
+SELECT id,
+	CASE WHEN id % 11 = 4 THEN NULL WHEN id % 1000 = 17 OR id BETWEEN 30720 AND 61439 THEN 'n' || id ELSE id::TEXT END AS n,
+	CASE WHEN id % 11 <> 4 THEN 'text ' || id % 100 END AS t,
+	CASE WHEN id % 11 <> 4 AND id % 7 <> 2 THEN id % 50 END AS x,
+	CASE WHEN id % 11 <> 4 AND id % 500 = 3 THEN id END AS rare
+FROM range(64000) r(id);
+
+statement ok
+CREATE TABLE f (id BIGINT PRIMARY KEY, v VARIANT) WITH (row_group_size = 30720, compaction_interval = 0);
+
+statement ok
+INSERT INTO f SELECT id, ('{"n": ' || n::JSON::TEXT || ', "t": "' || t || '", "o": ' || CASE WHEN x IS NULL THEN '"none"' ELSE '{"x": ' || x || ', "y": "y' || x || '", "z": null}' END || CASE WHEN rare IS NULL THEN '' ELSE ', "rare": {"id": ' || rare || '}' END || ', "l": [' || id || ', "e"]}')::JSON::VARIANT
+FROM (SELECT * REPLACE (CASE WHEN n LIKE 'n%' THEN '"' || n || '"' ELSE n END AS n) FROM wanted) q ORDER BY id;
+
+foreach stored memory disk
+
+query
+SELECT count(*) AS rows,
+	count(*) FILTER (WHERE v['n']::TEXT IS DISTINCT FROM n) AS n,
+	count(*) FILTER (WHERE TRY_CAST(v['n'] AS BIGINT) IS DISTINCT FROM TRY_CAST(n AS BIGINT)) AS n_bigint,
+	count(*) FILTER (WHERE v['t']::TEXT IS DISTINCT FROM t) AS t,
+	count(*) FILTER (WHERE v['o']['x']::INTEGER IS DISTINCT FROM x) AS x,
+	count(*) FILTER (WHERE v['o']['y']::TEXT IS DISTINCT FROM 'y' || x) AS y,
+	count(*) FILTER (WHERE v['rare']['id']::BIGINT IS DISTINCT FROM rare) AS rare,
+	count(*) FILTER (WHERE TRY_CAST(v['l'] AS TEXT[]) IS DISTINCT FROM CASE WHEN n IS NOT NULL THEN [id::TEXT, 'e'] END) AS l,
+	count(v['none']) + count(v['n']['none']) + count(v['o']['z']) + count(v['rare']['none']['id']) AS none
+FROM f JOIN wanted USING (id);
+----
+
+query
+SELECT variant_typeof(v['n']) AS n, variant_typeof(v['o']) AS o, variant_typeof(v['rare']) AS rare, count(*) AS rows FROM f GROUP BY ALL ORDER BY ALL;
+----
+
+query
+SELECT id, v['n'] AS n, v['o'] AS o, v['o']['x'] AS x, v['rare'] AS rare, v['l'] AS l FROM f WHERE id IN (2, 3, 4, 17, 30719, 30720, 61439, 61440, 61503) ORDER BY id;
+----
+
+query
+SELECT v['t']::TEXT AS t, v FROM f WHERE id BETWEEN 30718 AND 30721 ORDER BY id;
+----
+
+query
+SELECT (SELECT sum(id) FROM f WHERE v['n']::TEXT LIKE '%17') = (SELECT sum(id) FROM wanted WHERE n LIKE '%17') AS n,
+	(SELECT sum(id) FROM f WHERE v['o']['x']::INTEGER = 7 AND v['t']::TEXT < 'text 3') = (SELECT sum(id) FROM wanted WHERE x = 7 AND t < 'text 3') AS x_t,
+	(SELECT sum(id) FROM f WHERE v['rare'] IS NOT NULL) = (SELECT sum(id) FROM wanted WHERE rare IS NOT NULL) AS rare,
+	(SELECT sum(id) FROM f WHERE v['o']['x'] IS NULL) = (SELECT sum(id) FROM wanted WHERE x IS NULL) AS no_x,
+	(SELECT sum(id) FROM f WHERE variant_typeof(v['n']) = 'VARCHAR') = (SELECT sum(id) FROM wanted WHERE n LIKE 'n%') AS texts,
+	(SELECT sum(v['o']['x']::INTEGER) FROM f WHERE rowid >= 0 AND v['t']::TEXT = 'text 5') = (SELECT sum(x) FROM wanted WHERE t = 'text 5') AS by_rowid;
+----
+
+query
+SELECT v['t']::TEXT AS t, count(*) AS rows, sum(v['o']['x']::INTEGER) AS x FROM f GROUP BY t ORDER BY t NULLS FIRST LIMIT 3;
+----
+
+query
+SELECT v['n']::TEXT AS n, v['rare']['id']::INTEGER AS rare FROM f ORDER BY rare DESC NULLS LAST, n LIMIT 2;
+----
+
+statement ok
+VACUUM (FLUSH_TABLE) f;
+
+endloop

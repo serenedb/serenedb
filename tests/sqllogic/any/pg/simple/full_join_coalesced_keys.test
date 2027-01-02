@@ -1,0 +1,94 @@
+statement ok
+CREATE TABLE l (id INT, k INT);
+
+statement ok
+CREATE TABLE r (id INT, k INT);
+
+statement ok
+INSERT INTO l VALUES (1, 1), (2, 2), (3, NULL);
+
+statement ok
+INSERT INTO r VALUES (10, 1), (20, 4), (30, NULL);
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON COALESCE(l.k, 0) = r.k
+WHERE COALESCE(l.k, 0, r.k) = 0
+ORDER BY 1, 2;
+----
+lid	rid
+3	NULL
+NULL	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON l.k = COALESCE(r.k, 0)
+WHERE COALESCE(l.k, r.k, 0) = 0
+ORDER BY 1, 2;
+----
+lid	rid
+3	NULL
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON NULLIF(1, l.k) = r.k
+WHERE COALESCE(NULLIF(1, l.k), r.k) < 2
+ORDER BY 1, 2;
+----
+lid	rid
+2	10
+3	10
+NULL	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON ARRAY[l.k] = ARRAY[r.k]
+WHERE (COALESCE(ARRAY[l.k], ARRAY[r.k]))[1] IS NULL
+ORDER BY 1, 2;
+----
+lid	rid
+3	30
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON (l.k IS NULL) = (r.k = 4)
+WHERE COALESCE(l.k IS NULL, r.k = 4)
+ORDER BY 1, 2;
+----
+lid	rid
+3	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r USING (k)
+WHERE k = 1 OR COALESCE(l.id, r.id) = 20
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+NULL	20
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r ON l.k = r.k AND l.id < r.id AND (l.id + r.id < 15 OR l.k = r.id)
+WHERE COALESCE(l.id, r.id) > 10
+ORDER BY 1, 2;
+----
+lid	rid
+NULL	20
+NULL	30
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l FULL JOIN r USING (k)
+WHERE 5 / k >= 2
+ORDER BY 1, 2;
+----
+lid	rid
+1	10
+2	NULL

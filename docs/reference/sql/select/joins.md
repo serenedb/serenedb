@@ -120,7 +120,7 @@ Outer joins can be one of:
 
 A join that is not `OUTER` is `INNER` (only rows that get paired are returned).
 
-When an unpaired row is returned, the attributes from the other table are set to `NULL`.
+When an unpaired row is returned, the columns from the other table are set to `NULL`. The `WHERE` clause evaluates expressions on those `NULL` values. For example, `COALESCE(l.k, 0)` returns `0` for a row from `r` with no match in `l`, even when the same expression appears in `ON`.
 
 ### Cross Product Joins (Cartesian Product)
 

@@ -17,11 +17,13 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/generic/functions.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -38,6 +40,17 @@ static bool BecomesNull(const Expression& expr,
                         absl::FunctionRef<bool(const Expression&)> is_null) {
   if (is_null(expr)) {
     return true;
+  }
+  if (expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
+    return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+      return BecomesNull(child, is_null);
+    });
+  }
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
+    const auto& function = downCast<BoundFunctionExpression>(expr);
+    if (function.Function().GetName() == NullIfFun::Name) {
+      return BecomesNull(*function.GetChildren().front(), is_null);
+    }
   }
   if (expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
       expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN) {

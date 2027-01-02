@@ -159,17 +159,30 @@ ON nullif(t4.id, t4.a) = nullif(t5.id, t5.a)
 WHERE coalesce(nullif(t4.id, t4.a), nullif(t5.id, t5.a)) < 3;
 ----
 
-query nosort list_func_join_keys
+query
+SELECT count(*) FROM t4 FULL JOIN t5 ON t4.id = t5.id OR t4.a = t5.a
+WHERE coalesce(t4.id, t5.id) = 1;
+----
+2
+
+query
+SELECT count(*) FROM t4 FULL JOIN t5 ON nullif(2, t4.id) = t5.id
+WHERE coalesce(nullif(2, t4.id), t5.id) = 2;
+----
+4
+
+query
 EXPLAIN SELECT * FROM
 (SELECT id, a FROM t4) AS t4
 FULL OUTER JOIN (SELECT id, a FROM t5) AS t5
 ON [t4.id, t4.a] = [t5.id, t5.a]
-WHERE coalesce([t4.id, t4.a], [t5.id, t5.a])[0] < 4;
+WHERE coalesce([t4.id, t4.a], [t5.id, t5.a])[1] < 4;
 ----
+logical_opt	<REGEX>:.*FILTER.*array_extract.*COMPARISON_JOIN.*Join Type: FULL.*
 
-query nosort list_func_join_keys
-EXPLAIN SELECT * FROM
-(SELECT id, a FROM t4, WHERE [id, a][0] < 4) AS t4
-FULL OUTER JOIN (SELECT id, a FROM t5 WHERE [id, a][0] < 4) AS t5
+query
+SELECT count(*) FROM t4 FULL OUTER JOIN t5
 ON [t4.id, t4.a] = [t5.id, t5.a]
+WHERE coalesce([t4.id, t4.a], [t5.id, t5.a])[1] < 4;
 ----
+3

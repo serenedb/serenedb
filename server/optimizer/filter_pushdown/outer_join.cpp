@@ -18,6 +18,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression_nullability.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 
 namespace duckdb {
@@ -101,11 +102,6 @@ static bool ExprIsFunctionOnlyOf(const Expression& expr,
   return expr_to_check->IsScalar();
 }
 
-//! Whenever a filter is of the form `P(coalesce(l, r))` or `P(coalesce(r, l))`
-//! where `P` is some predicate that depends only on `coalesce(l, r)` and there
-//! is a join condition of the form `l = r` where `l` and `r` are join keys for
-//! the left and right table respectively, then pushdown `P(l)` to the left
-//! table, `P(r)` to the right table, and remove the original filter.
 static bool PushDownFiltersOnCoalescedEqualJoinKeys(
   std::vector<std::unique_ptr<Filter>>& filters,
   std::vector<JoinCondition>& join_conditions,
@@ -122,6 +118,11 @@ static bool PushDownFiltersOnCoalescedEqualJoinKeys(
         cond.GetComparisonType() == ExpressionType::COMPARE_EQUAL) {
       auto& left = cond.GetLHS();
       auto& right = cond.GetRHS();
+      const auto missing = [](const BoundColumnRefExpression&) { return true; };
+      if (!ExpressionBecomesNull(left, missing) ||
+          !ExpressionBecomesNull(right, missing)) {
+        continue;
+      }
       join_cond_by_coalesced_join_keys.emplace(
         FlattenedCoalesce::Of({left, right}), cond);
       join_cond_by_coalesced_join_keys.emplace(

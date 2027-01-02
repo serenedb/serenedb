@@ -19,9 +19,13 @@ namespace duckdb {
 
 class GroupTopNTable final : public GroupingSetTable {
  public:
-  GroupTopNTable(GroupingSet& grouping_set, const GroupedAggregateData& op,
-                 TupleDataValidityType group_validity, GroupLimit group_limit,
-                 bool is_sorted, idx_t offset);
+  GroupTopNTable(GroupingSet& grouping_set_p, const GroupedAggregateData& op_p,
+                 TupleDataValidityType group_validity_p,
+                 GroupLimit group_limit_p, bool is_sorted_p, idx_t offset_p)
+    : GroupingSetTable(grouping_set_p, op_p, group_validity_p),
+      group_limit(std::move(group_limit_p)),
+      is_sorted(is_sorted_p),
+      offset(offset_p) {}
 
   static bool Fits(ClientContext& context, const GroupedAggregateData& data,
                    const TupleDataLayout& layout);
@@ -47,14 +51,15 @@ class GroupTopNTable final : public GroupingSetTable {
   void ResetGlobalSinkState(ClientContext& context, GlobalSinkState& gstate,
                             idx_t thread_count) const;
   void AdjustScheduledWorkers(ClientContext& context, GlobalSinkState& gstate,
-                              idx_t scheduled_workers) const;
+                              idx_t scheduled_workers) const {
+    ResetGlobalSinkState(context, gstate, scheduled_workers);
+  }
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input,
-                      DataChunk& aggregate_input_chunk,
-                      const std::vector<idx_t>& filter) const;
+                      DataChunk& aggregate_input_chunk) const;
   void Combine(ExecutionContext& context, GlobalSinkState& gstate,
                LocalSinkState& lstate) const;
   void Finalize(ClientContext& context, GlobalSinkState& gstate) const;

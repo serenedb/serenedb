@@ -12,16 +12,16 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/string/functions.hpp"
+#include "server/function/scalar/string/string_common.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 namespace {
 
-static bool SuffixFunction(const string_t& str, const string_t& suffix) {
+bool SuffixFunction(const string_t& str, const string_t& suffix) {
   auto suffix_size = suffix.GetSize();
   auto str_size = str.GetSize();
   if (suffix_size > str_size) {
@@ -34,53 +34,30 @@ static bool SuffixFunction(const string_t& str, const string_t& suffix) {
 
 struct SuffixOperator {
   template<typename TA, typename TB, typename TR>
-  static inline TR Operation(const TA& left, const TB& right) {
+  static TR Operation(const TA& left, const TB& right) {
     return SuffixFunction(left, right);
   }
 };
 
 FilterPropagateResult SuffixFilterPrune(
   const FunctionStatisticsPruneInput& input) {
-  auto& children = input.function.GetChildren();
-  if (children.size() != 2 ||
-      children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-
-  auto string_stats = input.ChildStats(0);
-  if (!string_stats ||
-      string_stats->GetStatsType() != StatisticsType::STRING_STATS) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!string_stats->CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-
-  auto& suffix_value =
-    downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (suffix_value.IsNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  auto& suffix = StringValue::Get(suffix_value);
-  if (StringStats::HasMaxStringLength(*string_stats) &&
-      StringStats::MaxStringLength(*string_stats) < suffix.size()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-
-  if (StringStats::GetMinType(*string_stats) != StringStatsType::EXACT_STATS ||
-      StringStats::GetMaxType(*string_stats) != StringStatsType::EXACT_STATS) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto min = StringStats::Min(*string_stats);
-  if (min != StringStats::Max(*string_stats)) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!SuffixFunction(string_t(min), string_t(suffix))) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  return string_stats->CanHaveNull()
-           ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-           : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+  return PruneByPattern(
+    input, [](const BaseStatistics& stats, const std::string& suffix) {
+      if (LongerThanEveryText(stats, suffix.size())) {
+        return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+      }
+      if (StringStats::GetMinType(stats) != StringStatsType::EXACT_STATS ||
+          StringStats::GetMaxType(stats) != StringStatsType::EXACT_STATS) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      const auto min = StringStats::Min(stats);
+      if (min != StringStats::Max(stats)) {
+        return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+      }
+      return SuffixFunction(string_t(min), string_t(suffix))
+               ? TrueUnlessNull(stats.CanHaveNull())
+               : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+    });
 }
 
 }  // namespace

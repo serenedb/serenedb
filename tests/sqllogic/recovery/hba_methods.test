@@ -127,7 +127,7 @@ map_number	line_number	map_name	sys_name	pg_username	error
 2	2	office	/^(.*)@corp\\.example$	\\1	NULL
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;

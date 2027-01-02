@@ -12,6 +12,8 @@
 #include "server/formats/multi_file/adaptive_filter_cache.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/expression/filter_order.hpp"
 #include "server/formats/multi_file/base_file_reader.hpp"
 #include "server/planner/filter/set.hpp"
@@ -42,9 +44,10 @@ AdaptiveFilter& MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(
 
 AdaptiveFilter& MultiFileAdaptiveFilterCache::GetAdaptiveFilter() const {
   if (!filter) {
-    throw InternalException(
-      "Filter from MultiFileAdaptiveFilterCache must be initialized by "
-      "'InitializeAdaptiveFilter' first.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Filter from MultiFileAdaptiveFilterCache must be initialized by "
+              "'InitializeAdaptiveFilter' first."));
   }
   return *filter;
 }

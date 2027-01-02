@@ -19,8 +19,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "server/remote/iceberg/statistics/metrics_mode.hpp"
-#include "server/remote/iceberg/statistics/statistics.hpp"
 
 namespace duckdb {
 
@@ -50,36 +50,6 @@ struct DeserializeResult {
   std::string error;
 };
 
-struct SerializeResult {
- public:
-  SerializeResult(const LogicalType& column_type, Value serialized_value)
-    : original_type(column_type), value(serialized_value) {}
-
-  SerializeResult() : original_type(LogicalType::INVALID), value(Value()) {}
-
-  explicit SerializeResult(const std::string& error) : error(error) {}
-
- public:
-  bool HasError() const { return !error.empty(); }
-  std::string GetError() const {
-    D_ASSERT(HasError());
-    return error;
-  }
-  const Value& GetValue() const {
-    D_ASSERT(!HasError());
-    D_ASSERT(value.type() == LogicalType::BLOB);
-    return value;
-  }
-  // some returned stats are known to be incorrect. For that we do not serialize
-  // them
-  bool HasValue() const { return !value.IsNull(); }
-
- public:
-  std::string error;
-  LogicalType original_type;
-  Value value;
-};
-
 struct IcebergValue {
  public:
   static constexpr idx_t MAX_STRING_UPPERBOUND_LENGTH =
@@ -87,19 +57,26 @@ struct IcebergValue {
   IcebergValue() = delete;
 
  public:
-  //! Convert a decoded manifest partition value to its source column type.
-  static Value TransformPartitionValue(const Value& value,
-                                       const LogicalType& type);
+  static bool IsNaN(const Value& value) {
+    switch (value.type().id()) {
+      case LogicalTypeId::FLOAT:
+        return Value::IsNan(value.GetValueUnsafe<float>());
+      case LogicalTypeId::DOUBLE:
+        return Value::IsNan(value.GetValueUnsafe<double>());
+      default:
+        return false;
+    }
+  }
+
   //! Pass 'bound' when deserializing a lower/upper bound: invalid UTF-8 string
   //! bounds are then repaired where possible.
   static DeserializeResult DeserializeValue(
     const string_t& blob, const LogicalType& target,
     std::optional<SerializeBound> bound = std::nullopt);
-  static SerializeResult SerializeValue(IcebergColumnStats& stats,
-                                        const LogicalType& column_type,
-                                        SerializeBound bound_type);
-  static SerializeResult SerializeValue(
-    Value input_value, const LogicalType& column_type,
+  // some returned stats are known to be incorrect. For that we do not serialize
+  // them: the result is NULL
+  static Value SerializeValue(
+    const Value& input_value, const LogicalType& column_type,
     SerializeBound bound_type,
     const IcebergMetricsConfig& metrics_config = IcebergMetricsConfig());
   static std::string_view TruncateString(

@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE routes (hero TEXT PRIMARY KEY, destination TEXT, cost INT DEFAULT 17);
+
+statement ok
+INSERT INTO routes VALUES ('Pudge', 'mid', 322), ('Chen', 'jungle', 42);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_serialize';
+
+query rowsort
+WITH redirect(hero, destination) AS (VALUES ('Pudge', 'bot'), ('Chen', 'mid'), ('Chinchopa', 'top'))
+INSERT INTO routes AS r BY NAME
+SELECT destination, hero FROM redirect
+ON CONFLICT (hero) DO UPDATE SET destination = excluded.destination, cost = DEFAULT
+WHERE r.cost > 100 RETURNING hero, destination, cost;
+----
+hero	destination	cost
+Chinchopa	top	17
+Pudge	bot	17
+
+query rowsort
+WITH missed(lane, debt) AS (VALUES ('bot', 1), ('jungle', 43), ('top', 17))
+DELETE FROM routes AS r USING missed AS m
+WHERE (r.destination, r.cost) = (m.lane, m.debt)
+RETURNING r.hero, r.cost;
+----
+hero	cost
+Chinchopa	17
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+query
+SELECT * FROM routes ORDER BY hero;
+----
+hero	destination	cost
+Chen	jungle	42
+Pudge	bot	17

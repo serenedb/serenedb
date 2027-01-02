@@ -13,6 +13,9 @@
 
 #include <absl/strings/str_split.h>
 
+#include <iterator>
+#include <string_view>
+
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "server/execution/operator.hpp"
@@ -25,11 +28,6 @@ namespace duckdb {
 void YAMLTreeRenderer::Render(const ProfilingNode& op, BaseTreeRenderer& ss) {
   auto tree = RenderTree::CreateRenderTree(op);
   ToStream(*tree, ss);
-}
-
-void YAMLTreeRenderer::ToStreamInternal(RenderTree& root,
-                                        BaseTreeRenderer& ss) {
-  RenderRecursive(root, ss, 0, 0, 0);
 }
 
 void YAMLTreeRenderer::RenderRecursive(RenderTree& node, BaseTreeRenderer& ss,
@@ -48,15 +46,14 @@ void YAMLTreeRenderer::RenderRecursive(RenderTree& node, BaseTreeRenderer& ss,
     for (const auto& info : current_node.extra_text) {
       auto& key = info.first;
       auto value = info.second.ToString();
-      std::vector<std::string_view> splits =
-        absl::StrSplit(value, '\n', absl::SkipEmpty());
+      const auto lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
       ss << std::string(indent, ' ') << JSONStringWriter::EscapedString(key)
          << ":";
-      if (splits.size() > 1) {  // list
+      if (std::distance(lines.begin(), lines.end()) > 1) {  // list
         ss << '\n';
-        for (const auto& split : splits) {
+        for (const std::string_view line : lines) {
           ss << std::string(indent + 2, ' ') << "- "
-             << JSONStringWriter::EscapedString(split) << '\n';
+             << JSONStringWriter::EscapedString(line) << '\n';
         }
       } else {
         ss << ' ' << JSONStringWriter::EscapedString(value) << '\n';

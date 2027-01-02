@@ -109,7 +109,7 @@ LogicalType PartitionTypeOf(const IcebergScanInfo& scan) {
       }
       if (auto type = IcebergPartitionConstants::GetType(
             field.source_id, scan.schema, scan.metadata.GetSchemas())) {
-        sources.emplace(field.source_id, std::move(*type));
+        sources.emplace(field.source_id, *type);
       }
     }
   }

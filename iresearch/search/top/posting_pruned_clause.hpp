@@ -22,7 +22,9 @@
 
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/leaf/masked.hpp"
+#include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::top {
 
@@ -72,11 +74,8 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   }
 
   ScoreFunction PrepareScore() {
-    const auto& recipe = _provider.recipe;
-    SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
     _provider.freq.value = _gather;
-    return irs::detail::PrepareScore(recipe.args, *recipe.segment,
-                                     recipe.field->meta(), _provider);
+    return irs::detail::PrepareScore(_provider);
   }
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot) noexcept {

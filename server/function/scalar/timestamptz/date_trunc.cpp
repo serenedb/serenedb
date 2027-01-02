@@ -13,10 +13,11 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
-#include "server/catalog/transaction.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/date/date_trunc_fast.hpp"
@@ -25,7 +26,6 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/session/connection_context.hpp"
 
 namespace duckdb {
 
@@ -55,8 +55,7 @@ struct ICUDateTrunc : public ICUDateFunc {
   }
 
   static void TruncISOYear(Calendar* calendar, uint64_t& micros) {
-    calendar->SetFirstDayOfWeek(CAL_MONDAY);
-    calendar->SetMinimalDaysInFirstWeek(4);
+    UseISOWeeks(calendar);
     TruncDay(calendar, micros);
     calendar->Set(CAL_DAY_OF_WEEK, CAL_MONDAY);
     calendar->Set(CAL_WEEK_OF_YEAR, 1);
@@ -269,17 +268,9 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(
     case DatePartSpecifier::ISOYEAR:
       return ICUDateTrunc::TruncISOYear;
     default:
-      throw InternalException("Unsupported ICU truncation part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ICU truncation part"));
   }
-}
-
-timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar* calendar,
-                                            ExpressionState& state) {
-  auto current_micros = SetTime(
-    calendar,
-    sdb::ConnectionContext::Get(state.GetContext()).Transaction().Start());
-  ICUDateTrunc::TruncDay(calendar, current_micros);
-  return GetTime(calendar);
 }
 
 void RegisterICUDateTruncFunctions(BuiltinFunctions& loader) {

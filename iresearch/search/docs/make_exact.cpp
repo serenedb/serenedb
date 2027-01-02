@@ -23,6 +23,7 @@
 #include "iresearch/search/ann/exact_scan.hpp"
 #include "iresearch/search/docs/family.hpp"
 #include "iresearch/search/docs/make.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::docs {
 namespace {

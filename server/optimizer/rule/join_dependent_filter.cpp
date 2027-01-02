@@ -15,26 +15,15 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
-#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/operator/join.hpp"
 
 namespace duckdb {
 
-static void GetTableIndices(
-  const Expression& root_expr,
-  irs::containers::FlatHashSet<TableIndex>& table_idxs) {
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    root_expr, [&](const BoundColumnRefExpression& colref) {
-      table_idxs.insert(colref.Binding().table_index);
-    });
-}
-
 static inline bool ExpressionReferencesMultipleTables(
   const Expression& binding) {
   irs::containers::FlatHashSet<TableIndex> table_idxs;
-  GetTableIndices(binding, table_idxs);
+  LogicalJoin::GetExpressionBindings(binding, table_idxs);
   return table_idxs.size() > 1;
 }
 
@@ -49,7 +38,7 @@ static inline void ExtractConjunctedExpressions(
     }
   } else if (!expression.IsVolatile() && !expression.CanThrow()) {
     irs::containers::FlatHashSet<TableIndex> table_idxs;
-    GetTableIndices(expression, table_idxs);
+    LogicalJoin::GetExpressionBindings(expression, table_idxs);
     if (table_idxs.size() != 1) {
       return;  // Needs to reference exactly one table
     }
@@ -118,8 +107,7 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
                                  conjuncted_expressions[child_idx]);
   }
 
-  auto derived_filter = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> derived;
   for (auto& entry : conjuncted_expressions[0]) {
     auto derived_entry_filter = std::make_unique<BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_OR);
@@ -146,29 +134,18 @@ std::unique_ptr<Expression> JoinDependentFilterRule::Apply(
       continue;  // Expression must show up in every entry
     }
 
-    derived_filter->GetChildrenMutable().push_back(
-      std::move(derived_entry_filter));
+    derived.push_back(std::move(derived_entry_filter));
   }
 
-  if (derived_filter->GetChildrenMutable().empty()) {
+  if (derived.empty()) {
     return nullptr;  // Could not derive filters that can be pushed down
   }
 
   // Add the derived expression to the original expression with an AND
-  std::unique_ptr<Expression> result =
-    std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND);
-  auto& result_conjunction = downCast<BoundConjunctionExpression>(*result);
-  result_conjunction.GetChildrenMutable().push_back(conjunction.Copy());
-
-  if (derived_filter->GetChildrenMutable().size() == 1) {
-    result_conjunction.GetChildrenMutable().push_back(
-      std::move(derived_filter->GetChildrenMutable()[0]));
-  } else {
-    result_conjunction.GetChildrenMutable().push_back(
-      std::move(derived_filter));
-  }
-  return result;
+  return std::make_unique<BoundConjunctionExpression>(
+    ExpressionType::CONJUNCTION_AND, conjunction.Copy(),
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                       std::move(derived)));
 }
 
 }  // namespace duckdb

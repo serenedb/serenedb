@@ -20,14 +20,14 @@
 
 #include "server/catalog/tokenizer/filter_tokens_tokenizer.hpp"
 
-#include <simdutf.h>
-
 #include <algorithm>
 #include <limits>
 
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/catalog/tokenizer/config.hpp"
 #include "server/catalog/tokenizer/sql.hpp"
@@ -79,10 +79,6 @@ void FilterTokensTokenizer::Unbind() noexcept {
   }
 }
 
-size_t FilterTokensTokenizer::MemoryUsage() const noexcept {
-  return _predicate ? _predicate->MemoryUsage() : 0;
-}
-
 template<bool KnownAscii>
 bool FilterTokensTokenizer::FitsLength(
   const duckdb::string_t& term) const noexcept {
@@ -97,7 +93,7 @@ bool FilterTokensTokenizer::FitsLength(
     if (size <= _max && least >= _min) {
       return true;
     }
-    const size_t chars = simdutf::count_utf8(term.GetData(), size);
+    const size_t chars = duckdb::Utf8CharacterCount(term.GetData(), size);
     return chars >= _min && chars <= _max;
   }
 }

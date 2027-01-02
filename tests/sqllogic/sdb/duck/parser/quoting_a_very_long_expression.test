@@ -1,0 +1,47 @@
+# An error that quotes a very long expression ends the statement, not the server
+statement error
+FROM query('CREATE SEQUENCE qle START 1' || repeat(' + 1', 100000));
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('CREATE SEQUENCE qle INCREMENT ' || repeat('NOT ', 100000) || 'true');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('CREATE SEQUENCE qle START ' || repeat('(1 COLLATE "C") || ', 100000) || '1');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('EXPLAIN (ANALYZE 1' || repeat(' + 1', 100000) || ') SELECT 1');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('VACUUM (FULL 1' || repeat(' + 1', 100000) || ')');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('ATTACH 1' || repeat(' + 1', 100000));
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('CREATE SEQUENCE qle START (SELECT 1 FROM a' || repeat(' CROSS JOIN a', 100000) || ')');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement error
+FROM query('CREATE SEQUENCE qle START 1 + 1');
+----
+<REGEX>:.*Expected an integer constant instead of [(]1 [+] 1[)].*

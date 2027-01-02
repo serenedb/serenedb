@@ -171,7 +171,8 @@ Columns: `table_catalog`, `table_schema`, `table_name`, `specific_catalog`, `spe
 One row for each constraint on a table that the role owns or holds a privilege other than `SELECT` on. `constraint_type` is `PRIMARY KEY`, `UNIQUE`, `FOREIGN KEY` or `CHECK`.
 
 - Each `NOT NULL` column, the columns of a primary key included, has a `CHECK` constraint named `<table>_<column>_not_null`.
-- Constraints are always enforced and never deferrable: `enforced` is `YES`, and `is_deferrable` and `initially_deferred` are `NO`.
+- Constraints are always enforced: `enforced` is `YES`.
+- `is_deferrable` and `initially_deferred` say when a key or a foreign key is [checked](../sql/constraints.md#deferred-checking), and are `NO` for the other types.
 - `nulls_distinct` is `YES` for a `UNIQUE` constraint and empty for the other types.
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/table_constraints" />

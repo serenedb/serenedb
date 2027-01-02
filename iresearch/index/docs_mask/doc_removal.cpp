@@ -179,15 +179,6 @@ DocumentMaskBuilder& DocRemovalBuilder::Group(uint32_t index) {
   return it->second;
 }
 
-void DocRemovalBuilder::Add(uint32_t index, doc_id_t doc) {
-  Group(index).Add(doc);
-}
-
-void DocRemovalBuilder::AddRange(uint32_t index, doc_id_t first,
-                                 doc_id_t last) {
-  Group(index).AddRange(first, last);
-}
-
 DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
                                            Parallel parallel) {
   absl::btree_map<uint32_t, std::vector<DocumentMaskBuilder>> indexed;
@@ -256,29 +247,26 @@ bool MapDocs(std::span<const DocMap> maps, const DocumentMask& docs,
   uint64_t masked = 0;
   bool mapped = false;
   size_t next = 0;
-  DocumentMask::Cursor cursor{kept ? *kept : docs};
-  std::array<MaskRun, 64> runs;
-  while (const auto count = cursor.ReadRuns(runs)) {
-    for (const auto& run : std::span{runs}.first(count)) {
-      masked += holes.SkipBefore(run.min);
-      const uint64_t rank = run.min - masked;
-      const uint64_t end = rank + (uint64_t{run.max} - run.min + 1);
-      while (next != maps.size() && maps[next].rank_end <= rank) {
-        ++next;
-      }
-      if (next == maps.size()) {
-        return mapped;
-      }
-      for (auto m = next; m != maps.size() && maps[m].rank_begin < end; ++m) {
-        const auto from = std::max<uint64_t>(rank, maps[m].rank_begin);
-        const auto to = std::min<uint64_t>(end, maps[m].rank_end);
-        if (from < to) {
-          AddRanks(maps[m], from, to, out(maps[m]));
-          mapped = true;
-        }
+  (kept ? *kept : docs).ForEachRun([&](doc_id_t first, doc_id_t last) {
+    masked += holes.SkipBefore(first);
+    const uint64_t rank = first - masked;
+    const uint64_t end = rank + (last - first);
+    while (next != maps.size() && maps[next].rank_end <= rank) {
+      ++next;
+    }
+    if (next == maps.size()) {
+      return false;
+    }
+    for (auto m = next; m != maps.size() && maps[m].rank_begin < end; ++m) {
+      const auto from = std::max<uint64_t>(rank, maps[m].rank_begin);
+      const auto to = std::min<uint64_t>(end, maps[m].rank_end);
+      if (from < to) {
+        AddRanks(maps[m], from, to, out(maps[m]));
+        mapped = true;
       }
     }
-  }
+    return true;
+  });
   return mapped;
 }
 

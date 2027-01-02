@@ -9,249 +9,205 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <array>
+#include <cstring>
+#include <limits>
+#include <utility>
+#include <vector>
+
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/vector.hpp"
-#include "server/function/scalar/interval_range.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/list.hpp"
 #include "server/function/scalar/list/functions.hpp"
+#include "server/function/series.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 namespace {
 
-struct NumericRangeInfo {
-  using TYPE = int64_t;
-  using INCREMENT_TYPE = int64_t;
-
-  static int64_t DefaultStart() { return 0; }
-  static int64_t DefaultIncrement() { return 1; }
-
-  static uint64_t ListLength(int64_t start_value, int64_t end_value,
-                             int64_t increment_value, bool inclusive_bound,
-                             ExpressionState& state) {
-    if (increment_value == 0) {
-      return 0;
-    }
-    if (start_value > end_value && increment_value > 0) {
-      return 0;
-    }
-    if (start_value < end_value && increment_value < 0) {
-      return 0;
-    }
-    hugeint_t total_diff =
-      Hugeint::Abs(hugeint_t(end_value) - hugeint_t(start_value));
-    hugeint_t increment = Hugeint::Abs(hugeint_t(increment_value));
-    hugeint_t total_values = total_diff / increment;
-    if (total_diff % increment == 0) {
-      if (inclusive_bound) {
-        total_values += 1;
-      }
-    } else {
-      total_values += 1;
-    }
-    if (total_values > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Lists larger than 2^32 elements are not supported");
-    }
-    return Hugeint::Cast<uint64_t>(total_values);
-  }
-
-  static void Increment(int64_t& input, int64_t increment) {
-    input += increment;
-  }
-};
-struct TimestampRangeInfo {
-  using TYPE = timestamp_t;
-  using INCREMENT_TYPE = interval_t;
-
-  static timestamp_t DefaultStart() {
-    throw InternalException(
-      "Default start not implemented for timestamp range");
-  }
-  static interval_t DefaultIncrement() {
-    throw InternalException(
-      "Default increment not implemented for timestamp range");
-  }
-  static uint64_t ListLength(timestamp_t start_value, timestamp_t end_value,
-                             interval_t increment_value, bool inclusive_bound,
-                             ExpressionState& state) {
-    return IntervalRangeLength(start_value, end_value, increment_value,
-                               inclusive_bound, state,
-                               [](timestamp_t value, interval_t step) {
-                                 return Interval::Add(value, step);
-                               });
-  }
-
-  static void Increment(timestamp_t& input, interval_t increment) {
-    input = Interval::Add(input, increment);
-  }
-};
-
-template<typename OP, bool INCLUSIVE_BOUND>
-class RangeInfoStruct {
+class SeriesLists {
  public:
-  explicit RangeInfoStruct(DataChunk& args_p) : args(args_p) {
-    switch (args.ColumnCount()) {
-      case 1:
-        args.data[0].ToUnifiedFormat(vdata[0]);
-        break;
-      case 2:
-        args.data[0].ToUnifiedFormat(vdata[0]);
-        args.data[1].ToUnifiedFormat(vdata[1]);
-        break;
-      case 3:
-        args.data[0].ToUnifiedFormat(vdata[0]);
-        args.data[1].ToUnifiedFormat(vdata[1]);
-        args.data[2].ToUnifiedFormat(vdata[2]);
-        break;
-      default:
-        throw InternalException("Unsupported number of parameters for range");
-    }
+  static constexpr idx_t VALUES_PER_CHECK = 1 << 20;
+
+  SeriesLists(Vector& result, idx_t count, ExpressionState& state)
+    : _result{result},
+      _lists{FlatVector::GetDataMutable<list_entry_t>(result)},
+      _state{state} {
+    FlatVector::SetSize(result, count_t(count));
   }
 
-  bool RowIsValid(idx_t row_idx) {
-    for (idx_t i = 0; i < args.ColumnCount(); i++) {
-      auto idx = vdata[i].sel->get_index(row_idx);
-      if (!vdata[i].validity.RowIsValid(idx)) {
-        return false;
+  void AddNull(idx_t row) {
+    FlatVector::SetNull(_result, row, true);
+    _lists[row] = {};
+  }
+
+  template<typename WRITE>
+  void Add(idx_t row, idx_t count, WRITE&& write) {
+    if (count > std::numeric_limits<uint32_t>::max()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Lists larger than 2^32 elements are not supported"));
+    }
+    const auto offset = ListVector::AppendList(_result, row, count);
+    auto* const values = FlatVector::GetDataMutable<int64_t>(
+                           ListVector::GetChildMutable(_result)) +
+                         offset;
+    for (idx_t from = 0; from < count;) {
+      const auto size = std::min(count - from, VALUES_PER_CHECK - _unchecked);
+      write(from, size, values + from);
+      from += size;
+      _unchecked += size;
+      if (_unchecked == VALUES_PER_CHECK) {
+        _state.InterruptCheck();
+        _unchecked = 0;
       }
     }
-    return true;
   }
 
-  typename OP::TYPE StartListValue(idx_t row_idx) {
-    if (args.ColumnCount() == 1) {
-      return OP::DefaultStart();
-    } else {
-      auto data = (typename OP::TYPE*)vdata[0].data;
-      auto idx = vdata[0].sel->get_index(row_idx);
-      return data[idx];
-    }
-  }
-
-  typename OP::TYPE EndListValue(idx_t row_idx) {
-    idx_t vdata_idx = args.ColumnCount() == 1 ? 0 : 1;
-    auto data = (typename OP::TYPE*)vdata[vdata_idx].data;
-    auto idx = vdata[vdata_idx].sel->get_index(row_idx);
-    return data[idx];
-  }
-
-  typename OP::INCREMENT_TYPE ListIncrementValue(idx_t row_idx) {
-    if (args.ColumnCount() < 3) {
-      return OP::DefaultIncrement();
-    } else {
-      auto data = (typename OP::INCREMENT_TYPE*)vdata[2].data;
-      auto idx = vdata[2].sel->get_index(row_idx);
-      return data[idx];
-    }
-  }
-
-  void GetListValues(idx_t row_idx, typename OP::TYPE& start_value,
-                     typename OP::TYPE& end_value,
-                     typename OP::INCREMENT_TYPE& increment_value) {
-    start_value = StartListValue(row_idx);
-    end_value = EndListValue(row_idx);
-    increment_value = ListIncrementValue(row_idx);
-  }
-
-  uint64_t ListLength(idx_t row_idx, ExpressionState& state) {
-    typename OP::TYPE start_value;
-    typename OP::TYPE end_value;
-    typename OP::INCREMENT_TYPE increment_value;
-    GetListValues(row_idx, start_value, end_value, increment_value);
-    return OP::ListLength(start_value, end_value, increment_value,
-                          INCLUSIVE_BOUND, state);
+  void Add(idx_t row, const Series& series) {
+    Add(row, series.count, [&](idx_t from, idx_t size, int64_t* values) {
+      series.Write(from, size, values);
+    });
   }
 
  private:
-  DataChunk& args;
-  UnifiedVectorFormat vdata[3];
+  Vector& _result;
+  list_entry_t* _lists;
+  ExpressionState& _state;
+  idx_t _unchecked = 0;
 };
 
-template<typename OP, bool INCLUSIVE_BOUND>
-void ListRangeFunction(DataChunk& args, ExpressionState& state,
-                       Vector& result) {
-  D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
-
-  RangeInfoStruct<OP, INCLUSIVE_BOUND> info(args);
-  auto args_size = args.size();
-  auto list_writer =
-    FlatVector::Writer<VectorListType<typename OP::TYPE>>(result, args_size);
-  idx_t written = 0;
-  for (idx_t i = 0; i < args_size; i++) {
-    if (!info.RowIsValid(i)) {
-      list_writer.WriteNull();
+template<size_t PARAMETERS, bool INCLUSIVE>
+void IntegerRange(DataChunk& args, ExpressionState& state, Vector& result) {
+  D_ASSERT(args.ColumnCount() == PARAMETERS);
+  constexpr bool HAS_START = PARAMETERS > 1;
+  constexpr bool HAS_STEP = PARAMETERS > 2;
+  const auto columns = [&]<size_t... I>(std::index_sequence<I...>) {
+    return std::array{VectorIterator<int64_t>{args.data[I]}...};
+  }(std::make_index_sequence<PARAMETERS>{});
+  const auto& starts = columns.front();
+  const auto& ends = columns[HAS_START];
+  const auto& steps = columns.back();
+  SeriesLists lists{result, args.size(), state};
+  for (idx_t row = 0; row < args.size(); ++row) {
+    if (!ends[row].IsValid() || (HAS_START && !starts[row].IsValid()) ||
+        (HAS_STEP && !steps[row].IsValid())) {
+      lists.AddNull(row);
       continue;
     }
-    typename OP::TYPE start_value = info.StartListValue(i);
-    typename OP::INCREMENT_TYPE increment = info.ListIncrementValue(i);
-    const auto length = info.ListLength(i, state);
+    lists.Add(row, Series::Of(HAS_START ? starts[row].GetValue() : 0,
+                              ends[row].GetValue(),
+                              HAS_STEP ? steps[row].GetValue() : 1, INCLUSIVE));
+  }
+}
 
-    typename OP::TYPE range_value = start_value;
-    bool seen_value = false;
-    for (auto& child_writer : list_writer.WriteList(length)) {
-      if (seen_value) {
-        OP::Increment(range_value, increment);
-      }
-      child_writer.WriteValue(range_value);
-      seen_value = true;
-      if (++written == RANGE_CHECK_ELEMENTS) {
+template<typename STEP>
+STEP StepOf(ExpressionState& state) {
+  if constexpr (std::is_same_v<STEP, ZonedStep>) {
+    return ZonedStep{&downCast<ICUDateFunc::BindData>(
+      *downCast<BoundFunctionExpression>(state.expr).BindInfo())};
+  } else {
+    return STEP{nullptr};
+  }
+}
+
+bool KeepsDirection(const interval_t& step) {
+  const auto [least, most] =
+    std::minmax<int64_t>({step.months, step.days, step.micros});
+  return least >= 0 || most <= 0;
+}
+
+template<typename STEP, bool INCLUSIVE>
+void TimestampRange(DataChunk& args, ExpressionState& state, Vector& result) {
+  using T = STEP::Type;
+  D_ASSERT(args.ColumnCount() == 3);
+  const VectorIterator<T> starts{args.data[0]};
+  const VectorIterator<T> ends{args.data[1]};
+  const VectorIterator<interval_t> steps{args.data[2]};
+  auto add = StepOf<STEP>(state);
+  std::vector<int64_t> walked;
+  SeriesLists lists{result, args.size(), state};
+  for (idx_t row = 0; row < args.size(); ++row) {
+    if (!starts[row].IsValid() || !ends[row].IsValid() ||
+        !steps[row].IsValid()) {
+      lists.AddNull(row);
+      continue;
+    }
+    const T start = starts[row].GetValue();
+    const SeriesEnd<T> end{ends[row].GetValue(), steps[row].GetValue(),
+                           INCLUSIVE};
+    const interval_t step = steps[row].GetValue();
+    if (step == NO_STEP) {
+      lists.Add(row, Series{});
+      continue;
+    }
+    if (!start.IsFinite() || !end.end.IsFinite()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Interval infinite bounds not supported"));
+    }
+    if (const auto series =
+          TryEvenSeries<STEP>(start, end.end, step, INCLUSIVE)) {
+      lists.Add(row, *series);
+      continue;
+    }
+    if (!KeepsDirection(step)) {
+      CheckSeriesEnds(add, start, end, step, state);
+    }
+    walked.clear();
+    for (auto value = start; !end.Reached(value); value = add(value, step)) {
+      walked.push_back(value.value);
+      if (walked.size() % SeriesLists::VALUES_PER_CHECK == 0) {
         state.InterruptCheck();
-        written = 0;
       }
     }
+    lists.Add(row, walked.size(), [&](idx_t from, idx_t size, int64_t* values) {
+      memcpy(values, walked.data() + from, size * sizeof(int64_t));
+    });
   }
+}
+
+template<bool INCLUSIVE>
+ScalarFunctionSet RangeFunctions() {
+  ScalarFunctionSet set;
+  const auto add = [&](const LogicalType& bound, const LogicalType& step,
+                       idx_t parameters, scalar_function_t execute,
+                       bind_scalar_function_t bind = nullptr) {
+    ScalarFunction function({}, LogicalType::LIST(bound), std::move(execute),
+                            bind);
+    auto& signature = function.GetSignature();
+    if (parameters > 1) {
+      signature.AddParameter("start", bound);
+    }
+    signature.AddParameter("stop", bound);
+    if (parameters > 2) {
+      signature.AddParameter("step", step);
+    }
+    set.AddFunction(function);
+  };
+  add(LogicalType::BIGINT, LogicalType::BIGINT, 1, IntegerRange<1, INCLUSIVE>);
+  add(LogicalType::BIGINT, LogicalType::BIGINT, 2, IntegerRange<2, INCLUSIVE>);
+  add(LogicalType::BIGINT, LogicalType::BIGINT, 3, IntegerRange<3, INCLUSIVE>);
+  add(LogicalType::TIMESTAMP, LogicalType::INTERVAL, 3,
+      TimestampRange<TimestampStep, INCLUSIVE>);
+  add(LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL, 3,
+      TimestampRange<ZonedStep, INCLUSIVE>, ICUDateFunc::Bind);
+  set.SetFallible();
+  return set;
 }
 
 }  // namespace
 
-template<bool GENERATE_SERIES>
-static void AddRangeFunctions(ScalarFunctionSet& set) {
-  ScalarFunction stop_only(
-    {}, LogicalType::LIST(LogicalType::BIGINT),
-    ListRangeFunction<NumericRangeInfo, GENERATE_SERIES>);
-  stop_only.GetSignature().AddParameter("stop", LogicalType::BIGINT);
-  set.AddFunction(stop_only);
-
-  ScalarFunction start_stop(
-    {}, LogicalType::LIST(LogicalType::BIGINT),
-    ListRangeFunction<NumericRangeInfo, GENERATE_SERIES>);
-  start_stop.GetSignature()
-    .AddParameter("start", LogicalType::BIGINT)
-    .AddParameter("stop", LogicalType::BIGINT);
-  set.AddFunction(start_stop);
-
-  ScalarFunction start_stop_step(
-    {}, LogicalType::LIST(LogicalType::BIGINT),
-    ListRangeFunction<NumericRangeInfo, GENERATE_SERIES>);
-  start_stop_step.GetSignature()
-    .AddParameter("start", LogicalType::BIGINT)
-    .AddParameter("stop", LogicalType::BIGINT)
-    .AddParameter("step", LogicalType::BIGINT);
-  set.AddFunction(start_stop_step);
-
-  ScalarFunction timestamp_range(
-    {}, LogicalType::LIST(LogicalType::TIMESTAMP),
-    ListRangeFunction<TimestampRangeInfo, GENERATE_SERIES>);
-  timestamp_range.GetSignature()
-    .AddParameter("start", LogicalType::TIMESTAMP)
-    .AddParameter("stop", LogicalType::TIMESTAMP)
-    .AddParameter("step", LogicalType::INTERVAL);
-  set.AddFunction(timestamp_range);
-
-  set.SetFallible();
-}
-
 ScalarFunctionSet ListRangeFun::GetFunctions() {
-  // the arguments and return types are actually set in the binder function
-  ScalarFunctionSet range_set;
-  AddRangeFunctions<false>(range_set);
-  return range_set;
+  return RangeFunctions<false>();
 }
 
 ScalarFunctionSet GenerateSeriesFun::GetFunctions() {
-  ScalarFunctionSet generate_series;
-  AddRangeFunctions<true>(generate_series);
-  return generate_series;
+  return RangeFunctions<true>();
 }
 
 }  // namespace duckdb

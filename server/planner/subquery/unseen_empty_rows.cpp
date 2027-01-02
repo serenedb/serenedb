@@ -37,8 +37,19 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression_nullability.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/join.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/unnest.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -71,25 +82,23 @@ struct EmptyRow {
   }
 
   bool IsNotTrue(const Expression& expr) const {
-    const auto is_not_true = [&](const Expression& child) {
-      return IsNotTrue(child);
-    };
-    switch (expr.GetExpressionType()) {
-      case ExpressionType::BOUND_COLUMN_REF: {
-        auto& column = downCast<BoundColumnRefExpression>(expr);
-        return IsNull(expr) ||
-               (column.Depth() == 0 && not_true.contains(column.Binding()));
-      }
-      case ExpressionType::CONJUNCTION_AND:
-        return ExpressionIterator::AnyChild(expr, is_not_true);
-      case ExpressionType::CONJUNCTION_OR:
-        return !ExpressionIterator::AnyChild(expr, std::not_fn(is_not_true));
-      case ExpressionType::OPERATOR_IS_NOT_NULL:
-        return ExpressionIterator::AnyChild(
-          expr, [&](const Expression& child) { return IsNull(child); });
-      default:
-        return IsNull(expr);
-    }
+    return IsNull(expr) ||
+           (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+            downCast<BoundColumnRefExpression>(expr).Depth() == 0 &&
+            not_true.contains(
+              downCast<BoundColumnRefExpression>(expr).Binding()));
+  }
+
+  bool Rejects(const Expression& condition) const {
+    return ConditionIsNotTrue(
+      condition, [&](const Expression& expr) { return IsNull(expr); },
+      [&](const Expression& expr) { return IsNotTrue(expr); });
+  }
+
+  bool Rejects(std::span<const JoinCondition> conditions) const {
+    return ConditionsAreNotTrue(
+      conditions, [&](const Expression& expr) { return IsNull(expr); },
+      [&](const Expression& expr) { return IsNotTrue(expr); });
   }
 
   bool HasNulls(const std::vector<ColumnBinding>& columns) const {
@@ -176,33 +185,22 @@ class EqualColumns {
 };
 
 bool IsRepeatable(LogicalOperator& op) {
-  bool result = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      result = result && !(*expr)->IsVolatile() && !(*expr)->HasSubquery();
-    });
-  return result;
+  return LogicalOperatorVisitor::AllExpressions(op, [](const Expression& expr) {
+    return !expr.IsVolatile() && !expr.HasSubquery();
+  });
 }
 
 bool RejectsRow(const LogicalJoin& join, const EmptyRow& row) {
   if (join.type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
-    return row.IsNotTrue(*downCast<LogicalAnyJoin>(join).condition);
+    return row.Rejects(*downCast<LogicalAnyJoin>(join).condition);
   }
   if (join.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& condition = downCast<LogicalDependentJoin>(join).condition;
-    if (condition && row.IsNotTrue(*condition)) {
+    if (condition && row.Rejects(*condition)) {
       return true;
     }
   }
-  return absl::c_any_of(
-    downCast<LogicalComparisonJoin>(join).conditions,
-    [&](const JoinCondition& condition) {
-      if (!condition.IsComparison()) {
-        return row.IsNotTrue(condition.GetJoinExpression());
-      }
-      return !ComparisonAcceptsNulls(condition.GetComparisonType()) &&
-             (row.IsNull(condition.GetLHS()) || row.IsNull(condition.GetRHS()));
-    });
+  return row.Rejects(downCast<LogicalComparisonJoin>(join).conditions);
 }
 
 void AddRepeater(LogicalOperator& other, EmptyRow& row) {
@@ -228,7 +226,7 @@ void AddRepeater(const LogicalJoin& join, LogicalOperator& other,
   if (keeps_unmatched_row) {
     repeaters_t added{other};
     equal_columns.FixRepeaters(added);
-    row.repeaters.insert(row.repeaters.end(), added.begin(), added.end());
+    row.repeaters.append_range(added);
     return;
   }
   row.repeaters.emplace_back(other);
@@ -245,7 +243,7 @@ bool SkipsRow(const BoundAggregateExpression& aggregate, const EmptyRow& row) {
     "quantile_disc", "stddev_pop", "stddev_samp",
     "string_agg",    "sum",        "sum_no_overflow",
     "var_pop",       "var_samp"};
-  if (aggregate.GetFilter() && row.IsNotTrue(*aggregate.GetFilter())) {
+  if (aggregate.GetFilter() && row.Rejects(*aggregate.GetFilter())) {
     return true;
   }
   const auto& arguments = aggregate.GetChildren();
@@ -473,12 +471,8 @@ bool EmptyRowTracer::CanThrow(const Expression& expr,
 
 bool EmptyRowTracer::AnyCanThrow(LogicalOperator& op,
                                  const EmptyRow& row) const {
-  bool result = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      result = result || CanThrow(**expr, row);
-    });
-  return result;
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [&](const Expression& expr) { return CanThrow(expr, row); });
 }
 
 bool AreNullWithoutRows(const LogicalAggregate& aggregate) {
@@ -618,7 +612,7 @@ Effect EmptyRowTracer::Publish(LogicalOperator& op, EmptyRow& row) const {
 
 Effect EmptyRowTracer::PassFilter(LogicalFilter& filter, EmptyRow& row) const {
   const auto rejects = [&](const std::unique_ptr<Expression>& expr) {
-    return row.IsNotTrue(*expr) && !CanThrow(*expr, row);
+    return row.Rejects(*expr) && !CanThrow(*expr, row);
   };
   if (absl::c_any_of(filter.expressions, rejects)) {
     return Effect::NONE;
@@ -645,7 +639,7 @@ Effect EmptyRowTracer::PassProjection(LogicalProjection& projection,
     auto& expression = *projection.expressions[i];
     if (row.IsNull(expression)) {
       projected.nulls.insert(outputs[i]);
-    } else if (row.IsNotTrue(expression)) {
+    } else if (row.Rejects(expression)) {
       projected.not_true.insert(outputs[i]);
     }
   }
@@ -655,8 +649,7 @@ Effect EmptyRowTracer::PassProjection(LogicalProjection& projection,
 
 Effect EmptyRowTracer::PassAggregate(LogicalAggregate& aggregate,
                                      EmptyRow& row) const {
-  if (aggregate.grouping_sets.size() > 1 ||
-      !aggregate.grouping_functions.empty() || AnyCanThrow(aggregate, row)) {
+  if (!aggregate.HasOneGrouping() || AnyCanThrow(aggregate, row)) {
     return Effect::SHOWS;
   }
   const bool skips_row = absl::c_all_of(

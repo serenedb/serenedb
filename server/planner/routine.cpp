@@ -36,6 +36,7 @@
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/catalog/types/mapping.hpp"
+#include "server/function/binder.hpp"
 #include "server/function/builtin/types.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -355,7 +356,7 @@ std::string_view KindOf(const catalog::Object& routine) {
                    "arguments.\nIn order to select one, please supply all "
                    "arguments by name, and/or add explicit type casts.",
             "\nCandidate ", absl::AsciiStrToLower(kind), "s:", candidates),
-    CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+    CURSOR_POS(call.GetQueryLocation()));
 }
 
 }  // namespace
@@ -402,6 +403,27 @@ bool TakesTypes(std::span<const catalog::Object* const> overloads) {
   });
 }
 
+bool IsExactType(const LogicalType& result) {
+  return result.IsValid() &&
+         !TypeVisitor::Contains(result, [](const LogicalType& type) {
+           switch (type.id()) {
+             case LogicalTypeId::SQLNULL:
+             case LogicalTypeId::UNKNOWN:
+             case LogicalTypeId::ANY:
+             case LogicalTypeId::TEMPLATE:
+             case LogicalTypeId::UNBOUND:
+             case LogicalTypeId::DECIMAL:
+             case LogicalTypeId::TIMESTAMP:
+             case LogicalTypeId::TIMESTAMP_SEC:
+             case LogicalTypeId::TIMESTAMP_MS:
+             case LogicalTypeId::TIMESTAMP_NS:
+               return true;
+             default:
+               return false;
+           }
+         });
+}
+
 LogicalType ResultTypeOf(const catalog::FunctionDefinition& function) {
   if (function.result.empty()) {
     return LogicalType::INVALID;
@@ -418,24 +440,25 @@ LogicalType ResultTypeOf(const catalog::FunctionDefinition& function) {
 }
 
 LogicalType WithoutModifiers(const LogicalType& type) {
-  if (type.IsNamed()) {
-    return type;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL:
-      return DefaultNumericType();
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return LogicalType::TIMESTAMP;
-    case LogicalTypeId::LIST:
-      return LogicalType::LIST(WithoutModifiers(ListType::GetChildType(type)));
-    case LogicalTypeId::ARRAY:
-      return LogicalType::ARRAY(WithoutModifiers(ArrayType::GetChildType(type)),
-                                ArrayType::GetSize(type));
-    default:
-      return type;
-  }
+  return TypeVisitor::Replace(
+    type, [](const LogicalType& part) -> std::optional<LogicalType> {
+      if (part.IsNamed()) {
+        return part;
+      }
+      switch (part.id()) {
+        case LogicalTypeId::DECIMAL:
+          return DefaultNumericType();
+        case LogicalTypeId::TIMESTAMP_SEC:
+        case LogicalTypeId::TIMESTAMP_MS:
+        case LogicalTypeId::TIMESTAMP_NS:
+          return LogicalType::TIMESTAMP;
+        case LogicalTypeId::LIST:
+        case LogicalTypeId::ARRAY:
+          return std::nullopt;
+        default:
+          return part;
+      }
+    });
 }
 
 LogicalType CurrentType(Binder& binder, const LogicalType& type) {
@@ -521,7 +544,7 @@ RoutineCall ChooseRoutine(Binder& binder,
     auto& expression = each.GetExpressionMutable();
     if (typed && how.binder && index < how.bind_in_place.size() &&
         how.bind_in_place[index] && !expression->HasParameter()) {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       auto copy = expression->Copy();
       argument.bound = how.binder.get_mutable()->BindChild(copy, depth, error);
       if (argument.bound) {
@@ -545,7 +568,7 @@ RoutineCall ChooseRoutine(Binder& binder,
           ERR_MSG(KindOf(*overloads.front()), " ",
                   SQLQuotedIdentifier::ToString(name),
                   "() has positional argument following named argument"),
-          CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+          CURSOR_POS(call.GetQueryLocation()));
       }
       continue;
     }
@@ -556,7 +579,7 @@ RoutineCall ChooseRoutine(Binder& binder,
                               SQLQuotedIdentifier::ToString(name),
                               "() has named argument repeated ",
                               SQLQuotedIdentifier::ToString(each.GetName())),
-                      CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+                      CURSOR_POS(call.GetQueryLocation()));
     }
     ++named;
   }
@@ -599,8 +622,10 @@ RoutineCall ChooseRoutine(Binder& binder,
       expression = std::make_unique<CastExpression>(*parameter.type,
                                                     std::move(expression));
       if (bound) {
-        bound = BoundCastExpression::AddCastToType(binder, std::move(bound),
-                                                   *parameter.type);
+        const auto type = FunctionBinder::KeepCollations(bound->GetReturnType(),
+                                                         *parameter.type);
+        bound =
+          BoundCastExpression::AddCastToType(binder, std::move(bound), type);
       }
     }
     result.arguments.push_back(std::move(expression));

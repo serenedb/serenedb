@@ -766,7 +766,7 @@ SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = 'publi
 ----
 def
 nextval('tesp_sq.tesp_seq1'::regclass)
-nextval(CAST('tesp_sq.tesp_seq2' AS regclass))
+nextval('tesp_sq.tesp_seq2'::regclass)
 currval('tesp_sq.tesp_seq1')
 
 

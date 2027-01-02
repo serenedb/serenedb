@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -74,9 +75,10 @@ constexpr std::optional<RegKind> RegKindOf(int32_t oid) noexcept {
 
 template<int32_t kNumber, typename Structure>
 const duckdb::LogicalType& NamedType(Structure&& structure) {
+  static_assert(sdb::catalog::NumbersObjects(kNumber) ==
+                (kNumber == kOid || RegKindOf(kNumber)));
   static const auto kType = duckdb::LogicalType::Builtin(
-    structure(), kNumber, std::string{FindBaseType(kNumber)->name},
-    kNumber == kOid || RegKindOf(kNumber));
+    structure(), kNumber, std::string{FindBaseType(kNumber)->name});
   return kType;
 }
 
@@ -129,25 +131,7 @@ DECLARE_PG_TYPE(VOID,            Void,           kVoid,           SQLNULL)
 #undef DECLARE_PG_TYPE
 
 constexpr bool IsOidLike(int32_t oid) noexcept {
-  switch (oid) {
-    case kOid:
-    case kRegproc:
-    case kRegprocedure:
-    case kRegoper:
-    case kRegoperator:
-    case kRegclass:
-    case kRegtype:
-    case kRegrole:
-    case kRegnamespace:
-    case kRegconfig:
-    case kRegdictionary:
-    case kRegcollation:
-    case kXid:
-    case kCid:
-      return true;
-    default:
-      return false;
-  }
+  return oid == kOid || oid == kXid || oid == kCid || RegKindOf(oid);
 }
 
 inline bool IsOidLike(const duckdb::LogicalType& type) {
@@ -211,6 +195,8 @@ inline duckdb::LogicalType INT2VECTOR() {
 inline duckdb::LogicalType OIDVECTOR() {
   return NamedType<kOidvector>([] { return duckdb::LogicalType::LIST(OID()); });
 }
+
+inline constexpr size_t kNameDataLen = 64;
 
 inline constexpr duckdb::idx_t kInetIpTypeChild = 0;
 inline constexpr duckdb::idx_t kInetAddressChild = 1;

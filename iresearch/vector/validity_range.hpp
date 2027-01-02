@@ -21,34 +21,25 @@
 #pragma once
 
 #include <algorithm>
-#include <bit>
 
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/validity_mask.hpp"
 
 namespace duckdb {
 
-//! The number of valid rows of the mask in [from, to).
-inline idx_t CountValid(const ValidityMask& mask, idx_t from, idx_t to) {
-  D_ASSERT(from <= to);
-  if (mask.CannotHaveNull() || from == to) {
-    return to - from;
+template<typename T>
+IRS_FORCE_INLINE T ValueOr(const T& slot, bool is_valid, T other) {
+  if constexpr (std::is_same_v<T, bool>) {
+    const auto byte = reinterpret_cast<const uint8_t&>(slot);
+    return is_valid ? byte != 0 : other;
+  } else if constexpr (requires { T(slot.upper, slot.lower); }) {
+    const T value = slot;
+    return T(is_valid ? value.upper : other.upper,
+             is_valid ? value.lower : other.lower);
+  } else {
+    const T value = slot;
+    return is_valid ? value : other;
   }
-  constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  constexpr auto ALL = ValidityMask::ValidityBuffer::MAX_ENTRY;
-  const auto* data = mask.GetData();
-  auto entry = from / BITS;
-  const auto last = (to - 1) / BITS;
-  auto word = data[entry] & (ALL << (from % BITS));
-  idx_t valid = 0;
-  while (entry != last) {
-    valid += static_cast<idx_t>(std::popcount(word));
-    word = data[++entry];
-  }
-  if (const auto ragged = to % BITS; ragged != 0) {
-    word &= ALL >> (BITS - ragged);
-  }
-  return valid + static_cast<idx_t>(std::popcount(word));
 }
 
 class ValidityWords {

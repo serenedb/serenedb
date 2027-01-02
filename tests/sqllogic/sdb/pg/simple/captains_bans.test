@@ -1,0 +1,21 @@
+statement ok
+SET VARIABLE picks = [1, 2];
+
+statement error
+SELECT switch(1, map(getvariable('picks'), ['Pudge', 'Chinchopa']), 'banned');
+----
+db error: ERROR: Expected a function for the cases
+
+
+query
+SELECT turn, switch(turn, map([1, 2], ['Pudge', 'Chinchopa']), 'banned') AS hero
+FROM unnest(list_append(getvariable('picks'), 3)) AS draft(turn)
+ORDER BY turn;
+----
+turn	hero
+1	Pudge
+2	Chinchopa
+3	banned
+
+statement ok
+RESET VARIABLE picks;

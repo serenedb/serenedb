@@ -1,0 +1,49 @@
+control substitution on
+
+system ok
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c "CREATE TABLE chat(hero TEXT PRIMARY KEY, message TEXT, bounty INTEGER);
+        INSERT INTO chat VALUES ('Pudge', 'It''s a' || chr(13) || chr(10) || 'hook', 322), ('Meepo', NULL, 0);" \
+    -c ".dump chat" > "$__TEST_DIR__/replay.sql"
+
+query
+SELECT contains(content, 'chr(13)') AND contains(content, 'chr(10)') AS escaped
+FROM read_text('${__TEST_DIR__}/replay.sql');
+----
+escaped
+t
+
+let replay
+SELECT content FROM read_text('${__TEST_DIR__}/replay.sql');
+
+statement ok
+${replay}
+
+query
+SELECT hero, replace(message, chr(13) || chr(10), ' / ') AS all_chat,
+       length(message) AS chars, bounty FROM chat ORDER BY hero;
+----
+hero	all_chat	chars	bounty
+Meepo	NULL	NULL	0
+Pudge	It's a / hook	12	322
+
+statement ok
+DROP TABLE chat;
+
+system ok
+"${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail \
+    -c ".read '$__TEST_DIR__/replay.sql'" -c ".dump --newlines chat" > "$__TEST_DIR__/raw.sql"
+
+let raw
+SELECT content FROM read_text('${__TEST_DIR__}/raw.sql');
+
+statement ok
+${raw}
+
+query
+SELECT message = 'It''s a' || chr(13) || chr(10) || 'hook' AS intact,
+       strpos(get_file.content, chr(13) || chr(10)) > 0 AS literal_newline
+FROM chat, read_text('${__TEST_DIR__}/raw.sql') AS get_file WHERE hero = 'Pudge';
+----
+intact	literal_newline
+t	t

@@ -12,8 +12,10 @@
 #include "server/optimizer/rule/move_constants.hpp"
 
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -212,18 +214,6 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(
   return nullptr;
 }
 
-static bool IsOrderedComparison(ExpressionType comparison_type) {
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_GREATERTHAN:
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return true;
-    default:
-      return false;
-  }
-}
-
 static bool CanDuplicateForNaNGuard(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF ||
          expr.GetExpressionClass() == ExpressionClass::BOUND_REF;
@@ -239,10 +229,8 @@ static std::unique_ptr<Expression> CreateIsNanCall(ClientContext& context,
 
 static std::unique_ptr<Expression> CreateNotIsNanGuard(ClientContext& context,
                                                        const Expression& expr) {
-  auto not_isnan = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
-  not_isnan->GetChildrenMutable().push_back(CreateIsNanCall(context, expr));
-  return std::move(not_isnan);
+  return std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_NOT, CreateIsNanCall(context, expr));
 }
 
 //! -NaN is still NaN, and DuckDB orders NaN above every other value, so [-x >
@@ -287,7 +275,7 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
     } else {
       val = DoubleValue::Get(outer_constant.GetValue());
     }
-    if (IsOrderedComparison(comparison.GetExpressionType())) {
+    if (IsOrderingComparison(comparison.GetExpressionType())) {
       if (Value::IsNan(val)) {
         return nullptr;
       }
@@ -321,25 +309,10 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
     }
     auto width = DecimalType::GetWidth(constant_type);
     auto scale = DecimalType::GetScale(constant_type);
-    switch (constant_type.InternalType()) {
-      case PhysicalType::INT16:
-        outer_constant.SetValue(Value::DECIMAL(
-          Cast::Operation<hugeint_t, int16_t>(negated_value), width, scale));
-        break;
-      case PhysicalType::INT32:
-        outer_constant.SetValue(Value::DECIMAL(
-          Cast::Operation<hugeint_t, int32_t>(negated_value), width, scale));
-        break;
-      case PhysicalType::INT64:
-        outer_constant.SetValue(Value::DECIMAL(
-          Cast::Operation<hugeint_t, int64_t>(negated_value), width, scale));
-        break;
-      case PhysicalType::INT128:
-        outer_constant.SetValue(Value::DECIMAL(negated_value, width, scale));
-        break;
-      default:
-        throw InternalException("Unknown DECIMAL physical type");
-    }
+    irs::Resolve<DecimalTypes>(constant_type.InternalType(), [&]<typename T> {
+      outer_constant.SetValue(Value::DECIMAL(
+        Cast::Operation<hugeint_t, T>(negated_value), width, scale));
+    });
   } else {
     // integer path
     hugeint_t negated_value;

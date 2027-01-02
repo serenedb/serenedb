@@ -40,13 +40,16 @@ namespace {
 
 const duckdb::ConfigurationOption& StoredAs(
   const duckdb::ConfigurationOption& option) {
-  return option.to_stored
-           ? duckdb::RuntimeConfig::GetOptions()[option.stored_as]
-           : option;
+  return duckdb::RuntimeConfig::GetOptions()[option.StoredIndex()];
 }
 
 void RefuseInBlock(duckdb::ClientContext& context, std::string_view name,
                    duckdb::SetScope scope, std::string_view change) {
+#ifdef SDB_FAULT_INJECTION
+  if (name == duckdb::SdbFaultsSetting::Name) {
+    return;
+  }
+#endif
   if (scope == duckdb::SetScope::GLOBAL &&
       ConnectionContext::Get(context).Session().InTransactionBlock()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -139,15 +142,10 @@ void StoreCustom(duckdb::ClientContext& context, std::string_view name,
                     ERR_MSG("parameter \"", name, "\" cannot be set globally"));
   }
   SessionSettings::CheckLock(context, name);
-  auto& settings = context.config.custom_settings;
-  const auto previous = settings.find(name);
-  ConnectionContext::Get(context).OnSettingChange(
-    name, scope,
-    previous == settings.end() ? duckdb::OwnSetting{} : previous->second);
-  settings.insert_or_assign(
-    name, duckdb::OwnSetting{
-            duckdb::Value{value.IsNull() ? std::string{} : value.ToString()},
-            chosen});
+  auto& own = context.config.custom_settings[name];
+  ConnectionContext::Get(context).OnSettingChange(name, scope, own);
+  own = {duckdb::Value{value.IsNull() ? std::string{} : value.ToString()},
+         chosen};
 }
 
 void ResetOption(duckdb::ClientContext& context,
@@ -315,8 +313,7 @@ void SessionSettings::CheckLock(const duckdb::ClientContext& context,
   const auto& allowed = config.options.allowed_configs;
   if (option && (option->name == duckdb::SearchPathSetting::Name ||
                  option->name == duckdb::SchemaSetting::Name ||
-                 allowed.contains(option->index) ||
-                 allowed.contains(StoredAs(*option).index))) {
+                 allowed.contains(option->StoredIndex()))) {
     return;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
@@ -346,19 +343,28 @@ duckdb::Value SessionSettings::ValueOf(duckdb::ClientContext& context,
 
 static duckdb::Value StoredValue(duckdb::ClientContext& context,
                                  const duckdb::ConfigurationOption& option,
+                                 std::string_view name,
                                  const duckdb::Value& value) {
   auto input =
     SessionSettings::ValueOf(context, option.name, option.type, value);
+  if (input.IsNull() && option.refuses_null) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(name, " setting cannot be NULL"));
+  }
   return option.to_stored ? option.to_stored(input) : input;
 }
 
 void SessionSettings::Check(duckdb::ClientContext& context,
                             std::string_view name, const duckdb::Value& value) {
   if (const auto* option = duckdb::RuntimeConfig::GetOptionByName(name)) {
-    auto input = StoredValue(context, *option, value);
+    auto input = StoredValue(context, *option, name, value);
+    const auto& stored = StoredAs(*option);
     if (option->scope != duckdb::SettingScopeTarget::GLOBAL_ONLY) {
-      RunCallback(context, StoredAs(*option), duckdb::SetScope::SESSION, input,
+      RunCallback(context, stored, duckdb::SetScope::SESSION, input,
                   /*is_reset=*/false, /*only_checks=*/true);
+    }
+    if (stored.number && !input.IsNull()) {
+      stored.number(stored.name, input);
     }
   }
 }
@@ -377,11 +383,7 @@ void SessionSettings::Change(duckdb::ClientContext& context,
     CheckChange(*check_as, name, option->access, scope);
   }
   RefuseInBlock(context, name, scope, "set");
-  if (value.IsNull() && option->refuses_null) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(name, " setting cannot be NULL"));
-  }
-  auto input = StoredValue(context, *option, value);
+  auto input = StoredValue(context, *option, name, value);
   const auto& stored = StoredAs(*option);
   CheckLock(context, option->name);
   if (scope == duckdb::SetScope::GLOBAL) {

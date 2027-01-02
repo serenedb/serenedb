@@ -13,20 +13,21 @@
 
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/variant/blob_writer.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
-namespace duckdb {
-namespace variant {
+namespace duckdb::variant {
 
 void InitializeOffsets(DataChunk& offsets, idx_t count);
 
@@ -41,18 +42,8 @@ struct OffsetData {
   static uint32_t* GetValues(DataChunk& offsets) {
     return FlatVector::GetDataMutable<uint32_t>(offsets.data[2]);
   }
-  static uint32_t* GetBlob(DataChunk& offsets) {
-    return FlatVector::GetDataMutable<uint32_t>(offsets.data[3]);
-  }
-  //! Adds len to offset, throwing if the running total would exceed what a
-  //! uint32_t blob offset can represent.
-  static void AddBlobOffset(uint32_t& offset, uint32_t len) {
-    if (!TryAddOperator::Operation(offset, len, offset)) {
-      throw InvalidInputException(
-        "Cannot convert value to VARIANT: encoded row size exceeds the maximum "
-        "supported %u bytes",
-        std::numeric_limits<uint32_t>::max());
-    }
+  static idx_t* GetBlob(DataChunk& offsets) {
+    return FlatVector::GetDataMutable<idx_t>(offsets.data[3]);
   }
 };
 
@@ -107,14 +98,6 @@ struct ToVariantGlobalResultData {
       json_inputs(json_inputs) {}
 
  public:
-  uint32_t GetOrCreateIndex(const string_t& key) {
-    auto unsorted_idx = dictionary.size();
-    //! This will later be remapped to the sorted idx (see FinalizeVariantKeys
-    //! in 'to_variant.cpp')
-    return dictionary.emplace(std::make_pair(key, unsorted_idx)).first->second;
-  }
-
- public:
   VariantVectorData& variant;
   DataChunk& offsets;
   //! The dictionary to populate with the (unique and sorted) keys
@@ -125,26 +108,35 @@ struct ToVariantGlobalResultData {
   JSONVariantInputs& json_inputs;
 };
 
-template<bool WRITE_DATA>
-void WriteContainerData(VariantVectorData& result, idx_t result_index,
-                        uint32_t& blob_offset, idx_t length,
-                        idx_t children_offset) {
-  const auto length_varint_size = EncodingUtil::LEB128Size(length);
-  const auto child_offset_varint_size = NumericCast<uint32_t>(
-    length ? EncodingUtil::LEB128Size(children_offset) : 0);
-
-  if (WRITE_DATA) {
-    auto& blob_value = result.blob_data[result_index];
-    auto blob_value_data = data_ptr_cast(blob_value.GetDataWriteable());
-    EncodingUtil::EncodeUnsignedLEB128(blob_value_data + blob_offset, length);
-    if (length) {
-      EncodingUtil::EncodeUnsignedLEB128(
-        blob_value_data + blob_offset + length_varint_size, children_offset);
-    }
+struct ToVariantSourceData {
+ public:
+  explicit ToVariantSourceData(
+    Vector& source, optional_ptr<const SelectionVector> sel = nullptr)
+    : vec(source), source_sel(sel) {
+    vec.ToUnifiedFormat(source_format);
   }
 
-  blob_offset += length_varint_size + child_offset_varint_size;
-}
+ public:
+  uint32_t operator[](idx_t i) const {
+    return static_cast<uint32_t>(
+      source_format.sel->get_index(source_sel ? source_sel->get_index(i) : i));
+  }
+  uint32_t GetMappedIndex(idx_t i) const {
+    return static_cast<uint32_t>(source_sel ? source_sel->get_index(i) : i);
+  }
+
+ public:
+  Vector& vec;
+  UnifiedVectorFormat source_format;
+  optional_ptr<const SelectionVector> source_sel;
+};
+
+template<bool WRITE_DATA>
+bool ConvertToVariant(ToVariantSourceData& source,
+                      ToVariantGlobalResultData& result, idx_t count,
+                      optional_ptr<const SelectionVector> selvec,
+                      optional_ptr<const SelectionVector> values_index_selvec,
+                      const bool is_root);
 
 struct ContainerSelectionVectors {
  public:
@@ -164,6 +156,13 @@ struct ContainerSelectionVectors {
   //! Create a selection vector that maps to the children.values_index entry of
   //! the parent
   SelectionVector children_selection;
+
+  template<bool WRITE_DATA>
+  bool Convert(Vector& child, ToVariantGlobalResultData& result) const {
+    ToVariantSourceData source(child, non_null_selection);
+    return ConvertToVariant<WRITE_DATA>(source, result, count, new_selection,
+                                        children_selection, false);
+  }
 };
 
 template<bool WRITE_DATA>
@@ -175,7 +174,7 @@ void WriteArrayChildren(VariantVectorData& result,
   for (idx_t child_idx = 0; child_idx < source_entry.length; child_idx++) {
     //! Set up the selection vector for the child of the list vector
     sel.new_selection.set_index(child_idx + sel.count, result_index);
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       idx_t children_index = children_list_entry.offset + children_offset_data;
       sel.children_selection.set_index(child_idx + sel.count,
                                        children_index + child_idx);
@@ -191,18 +190,19 @@ void WriteArrayChildren(VariantVectorData& result,
 template<bool WRITE_DATA>
 void WriteVariantMetadata(
   ToVariantGlobalResultData& result, idx_t result_index,
-  uint32_t* values_offsets, uint32_t blob_offset,
+  uint32_t* values_offsets, idx_t blob_offset,
   optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
   VariantLogicalType type_id) {
   auto& values_offset_data = values_offsets[result_index];
-  if (WRITE_DATA) {
+  if constexpr (WRITE_DATA) {
     auto& variant = result.variant;
     auto& values_list_entry = variant.values_data[result_index];
     auto values_offset = values_list_entry.offset;
 
     values_offset = values_list_entry.offset + values_offset_data;
     variant.type_ids_data[values_offset] = static_cast<uint8_t>(type_id);
-    variant.byte_offset_data[values_offset] = blob_offset;
+    variant.byte_offset_data[values_offset] =
+      UnsafeNumericCast<uint32_t>(blob_offset);
     if (value_index_selvec) {
       variant.values_index_data[value_index_selvec->get_index(i)] =
         values_offset_data;
@@ -211,13 +211,32 @@ void WriteVariantMetadata(
   values_offset_data++;
 }
 
+template<bool WRITE_DATA, typename T, typename PAYLOAD = PlainPayload>
+IRS_FORCE_INLINE void WriteValue(
+  ToVariantGlobalResultData& result, idx_t result_index,
+  uint32_t* values_offsets, idx_t& blob_offset,
+  optional_ptr<const SelectionVector> value_index_selvec, idx_t i,
+  VariantLogicalType type_id, const T& value, const PAYLOAD& payload = {}) {
+  WriteVariantMetadata<WRITE_DATA>(result, result_index, values_offsets,
+                                   blob_offset, value_index_selvec, i, type_id);
+  if constexpr (WRITE_DATA) {
+    auto* const begin =
+      data_ptr_cast(result.variant.blob_data[result_index].GetDataWriteable()) +
+      blob_offset;
+    const auto* const end = WriteVariantValue(begin, value, payload);
+    blob_offset += end - begin;
+  } else {
+    blob_offset += VariantValueSize(value, payload);
+  }
+}
+
 template<bool WRITE_DATA>
 void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
-                       uint32_t* values_offsets, uint32_t blob_offset,
+                       uint32_t* values_offsets, idx_t blob_offset,
                        optional_ptr<const SelectionVector> value_index_selvec,
                        idx_t i, const bool is_root) {
   if (is_root) {
-    if (WRITE_DATA) {
+    if constexpr (WRITE_DATA) {
       FlatVector::SetNull(result.variant.variant, result_index, true);
     }
     return;
@@ -227,45 +246,4 @@ void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
                                    VariantLogicalType::VARIANT_NULL);
 }
 
-struct ToVariantSourceData {
- public:
-  ToVariantSourceData(Vector& source, idx_t source_size)
-    : vec(source), source_size(source_size) {
-    vec.ToUnifiedFormat(source_format);
-  }
-  ToVariantSourceData(Vector& source, idx_t source_size,
-                      const SelectionVector& sel)
-    : vec(source), source_size(source_size), source_sel(sel) {
-    vec.ToUnifiedFormat(source_format);
-  }
-  ToVariantSourceData(Vector& source, idx_t source_size,
-                      optional_ptr<const SelectionVector> sel)
-    : vec(source), source_size(source_size), source_sel(sel) {
-    vec.ToUnifiedFormat(source_format);
-  }
-
- public:
-  uint32_t operator[](idx_t i) const {
-    return static_cast<uint32_t>(
-      source_format.sel->get_index(source_sel ? source_sel->get_index(i) : i));
-  }
-  uint32_t GetMappedIndex(idx_t i) {
-    return static_cast<uint32_t>(source_sel ? source_sel->get_index(i) : i);
-  }
-
- public:
-  Vector& vec;
-  UnifiedVectorFormat source_format;
-  idx_t source_size;
-  optional_ptr<const SelectionVector> source_sel = nullptr;
-};
-
-template<bool WRITE_DATA, bool IGNORE_NULLS = false>
-bool ConvertToVariant(ToVariantSourceData& source,
-                      ToVariantGlobalResultData& result, idx_t count,
-                      optional_ptr<const SelectionVector> selvec,
-                      optional_ptr<const SelectionVector> values_index_selvec,
-                      const bool is_root);
-
-}  // namespace variant
-}  // namespace duckdb
+}  // namespace duckdb::variant

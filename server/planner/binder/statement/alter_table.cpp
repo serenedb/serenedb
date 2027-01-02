@@ -34,8 +34,8 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -44,11 +44,13 @@
 #include "server/catalog/names.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/statement/drop.hpp"
+#include "server/catalog/statement/sequence.hpp"
 #include "server/catalog/statement/table.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/dml/table_rewrite.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/tableref/base_table.hpp"
@@ -109,6 +111,7 @@ enum class Pass : uint8_t {
 Pass PassOf(const Action& action) {
   return std::visit(absl::Overload{
                       [](const Info::DropConstraint&) { return Pass::Drop; },
+                      [](const Info::DropIdentity&) { return Pass::Drop; },
                       [](const Info::DropColumn& drop) {
                         return drop.column.size() == 1 ? Pass::Drop
                                                        : Pass::Type;
@@ -147,6 +150,13 @@ std::string_view NameOf(const Action& action) {
         return set.not_null ? "ALTER COLUMN ... SET NOT NULL"
                             : "ALTER COLUMN ... DROP NOT NULL";
       },
+      [](const Info::AddIdentity&) -> Name {
+        return "ALTER COLUMN ... ADD IDENTITY";
+      },
+      [](const Info::SetIdentity&) -> Name { return "ALTER COLUMN ... SET"; },
+      [](const Info::DropIdentity&) -> Name {
+        return "ALTER COLUMN ... DROP IDENTITY";
+      },
       [](const Info::SetCompression&) -> Name {
         return "ALTER COLUMN ... SET COMPRESSION";
       },
@@ -155,6 +165,7 @@ std::string_view NameOf(const Action& action) {
         return "VALIDATE CONSTRAINT";
       },
       [](const Info::DropConstraint&) -> Name { return "DROP CONSTRAINT"; },
+      [](const Info::AlterConstraint&) -> Name { return "ALTER CONSTRAINT"; },
       [](const Info::RenameConstraint&) -> Name { return "RENAME CONSTRAINT"; },
       [](const Info::SetTriggerFiring& set) -> Name {
         return set.firing == TriggerFiring::DISABLED ? "DISABLE TRIGGER"
@@ -188,14 +199,56 @@ const Identifier& TopLevel(const Info::Path& path, std::string_view change) {
   return path.front();
 }
 
+[[noreturn]] void ThrowIsIdentity(const Object& table, const Column& column,
+                                  std::string_view hint = {}) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_MSG("column \"", column.name, "\" of relation \"",
+                          table.header.name, "\" is an identity column"),
+                  ERR_HINT(hint));
+}
+
+[[noreturn]] void ThrowNoIdentity(const Object& table, const Column& column) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                  ERR_MSG("column \"", column.name, "\" of relation \"",
+                          table.header.name, "\" is not an identity column"));
+}
+
+const Object& SequenceOf(const sdb::catalog::CatalogView& view,
+                         const Column& column) {
+  return view.Get(sdb::catalog::UsesOf(*column.value).front());
+}
+
+void DropIdentity(Change& change, const Object& table,
+                  const Info::DropIdentity& drop) {
+  const auto& column = sdb::catalog::RequireColumn(
+    table, TopLevel(drop.column, "Dropping the identity of a nested field"));
+  if (column.identity == Column::Identity::None) {
+    if (!drop.if_exists) {
+      ThrowNoIdentity(table, column);
+    }
+    change.Notice(absl::StrCat("column \"", column.name, "\" of relation \"",
+                               table.header.name,
+                               "\" is not an identity column, skipping"));
+    return;
+  }
+  const Dropped dropped[] = {{&table, column.oid, true},
+                             {&SequenceOf(change.View(), column)}};
+  Drop(change, dropped, false);
+}
+
 void DropDefault(Change& change, const Object& table,
                  const Info::SetDefault& set) {
   const auto& column = sdb::catalog::RequireColumn(
     table, TopLevel(set.column, "Setting a default value on a nested field"));
   if (column.IsGenerated()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("cannot set a default for generated column \"",
                             column.name, "\""));
+  }
+  if (column.identity != Column::Identity::None) {
+    ThrowIsIdentity(
+      table, column,
+      "Use ALTER TABLE ... ALTER COLUMN ... DROP IDENTITY instead.");
   }
   if (column.value) {
     const Dropped dropped{&table, column.oid, true};
@@ -208,6 +261,9 @@ void DropNotNull(Change& change, const Object& table,
   const auto& column = sdb::catalog::RequireColumn(
     table,
     TopLevel(set.column, "Dropping a NOT NULL constraint on a nested field"));
+  if (column.identity != Column::Identity::None) {
+    ThrowIsIdentity(table, column);
+  }
   const auto& definition = table.As<TableDefinition>();
   if (const auto* key = sdb::connector::PrimaryKeyOf(definition);
       key && absl::c_linear_search(key->columns, column.oid)) {
@@ -258,6 +314,9 @@ void DropParts(ClientContext& context, const RunScope* scope, Oid oid,
                                   : &sdb::catalog::RequireColumn(table, name),
                    drop.if_exists, drop.cascade);
         },
+        [&](const Info::DropIdentity& drop) {
+          DropIdentity(change, table, drop);
+        },
         [&](const Info::DropConstraint& drop) {
           DropPart(change, table, "constraint", drop.name,
                    drop.if_exists
@@ -299,6 +358,12 @@ std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
   return RowBinder::BindOfRow(binder.context, binder.GetRunScope().get(), table,
                               *constraint.check, LogicalType::BOOLEAN,
                               RowBinder::kCheck);
+}
+
+bool TakesTypeOfColumn(const ParsedExpression& value) {
+  return value.GetExpressionClass() == ExpressionClass::CONSTANT &&
+         downCast<ConstantExpression>(value).GetLiteral().kind ==
+           LiteralKind::STRING;
 }
 
 class TableAlteration final {
@@ -381,6 +446,9 @@ class TableAlteration final {
     for (auto& [trigger, definition] : _triggers) {
       change.Put(change.Get(trigger), std::move(definition));
     }
+    for (const auto& [sequence, wanted] : _sequences) {
+      ChangeSequence(change, change.Get(sequence), wanted);
+    }
     for (const auto& notice : _notices) {
       change.Notice(notice);
     }
@@ -404,11 +472,7 @@ class TableAlteration final {
   }
 
   Conversion* ConversionOf(Oid column) {
-    const auto it =
-      absl::c_find_if(_conversions, [&](const Conversion& conversion) {
-        return conversion.column == column;
-      });
-    return it == _conversions.end() ? nullptr : &*it;
+    return irs::FindBy(_conversions, &Conversion::column, column);
   }
 
   bool IsTouched(const Constraint& constraint) {
@@ -500,10 +564,7 @@ class TableAlteration final {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
       return true;
-    } catch (const std::exception& e) {
-      if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return false;
     }
   }
@@ -570,6 +631,15 @@ class TableAlteration final {
     if (set.type) {
       RequireCast(column, type, set.expression.get());
     }
+    if (column.value && column.type.id() != LogicalTypeId::VARCHAR &&
+        TakesTypeOfColumn(*column.value)) {
+      _table.SetValue(column,
+                      CastExpression{column.type, column.value->Copy()});
+    }
+    if (column.identity != Column::Identity::None) {
+      sdb::catalog::RequireIdentityType(type);
+      ChangeSequenceOf(column, {.options = {.type = type}});
+    }
     Convert(column, std::move(type), std::move(value));
     if (column.value) {
       CheckDefault(column);
@@ -609,7 +679,7 @@ class TableAlteration final {
     _table.AddValues({&add.column, 1});
     const auto& column = Definition().columns.back();
     _added.push_back({column.oid, column.value});
-    if (add.column.serial) {
+    if (add.column.serial || add.column.identity) {
       _never_null.push_back(column.oid);
     }
     for (const auto& constraint : add.constraints) {
@@ -634,12 +704,57 @@ class TableAlteration final {
     auto& column = ColumnToChange(
       TopLevel(set.column, "Setting a default value on a nested field"));
     if (column.IsGenerated()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("cannot set a default for generated column \"",
                               column.name, "\""));
     }
+    if (column.identity != Column::Identity::None) {
+      ThrowIsIdentity(_before, column);
+    }
     column.content = Column::Content::Default;
     _table.SetValue(column, *set.value);
+  }
+
+  void ChangeSequenceOf(const Column& column, SequenceChange wanted) {
+    _sequences.emplace_back(SequenceOf(_draft.View(), column).header.oid,
+                            std::move(wanted));
+  }
+
+  void Take(const Info::AddIdentity& add) {
+    auto& column = ColumnToChange(
+      TopLevel(add.column, "Adding an identity to a nested field"));
+    sdb::catalog::RequireIdentityType(column.type);
+    const auto refuse = [&](std::string_view why) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                      ERR_MSG("column \"", column.name, "\" of relation \"",
+                              _before.header.name, "\" ", why));
+    };
+    if (absl::c_none_of(Definition().constraints,
+                        [&](const Constraint& constraint) {
+                          return constraint.type == Constraint::Type::NotNull &&
+                                 constraint.columns.front() == column.oid;
+                        })) {
+      refuse("must be declared NOT NULL before identity can be added");
+    }
+    if (column.identity != Column::Identity::None) {
+      refuse("is already an identity column");
+    }
+    if (column.value) {
+      refuse("already has a default value");
+    }
+    _table.AddIdentity(column, add.identity);
+  }
+
+  void Take(const Info::SetIdentity& set) {
+    auto& column = ColumnToChange(
+      TopLevel(set.column, "Changing the identity of a nested field"));
+    if (column.identity == Column::Identity::None) {
+      ThrowNoIdentity(_before, column);
+    }
+    if (set.kind) {
+      column.identity = *set.kind;
+    }
+    ChangeSequenceOf(column, set.change);
   }
 
   void Take(const Info::SetNotNull& set) {
@@ -667,12 +782,26 @@ class TableAlteration final {
     }
   }
 
-  void Take(const Info::ValidateConstraint& validate) {
-    const auto oid =
-      sdb::catalog::RequireConstraint(_table.Table(), validate.name).oid;
-    auto& constraint = *absl::c_find_if(
+  Constraint& ConstraintNamed(const Identifier& name) {
+    const auto oid = sdb::catalog::RequireConstraint(_table.Table(), name).oid;
+    return *absl::c_find_if(
       Definition().constraints,
       [&](const Constraint& candidate) { return candidate.oid == oid; });
+  }
+
+  void Take(const Info::AlterConstraint& alter) {
+    auto& constraint = ConstraintNamed(alter.name);
+    if (constraint.type != Constraint::Type::Foreign) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+        ERR_MSG("constraint \"", constraint.name, "\" of relation \"",
+                _before.header.name, "\" is not a foreign key constraint"));
+    }
+    constraint.check_mode = alter.check_mode;
+  }
+
+  void Take(const Info::ValidateConstraint& validate) {
+    auto& constraint = ConstraintNamed(validate.name);
     if (constraint.IsKey()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
@@ -683,7 +812,7 @@ class TableAlteration final {
     }
     if (!constraint.validated) {
       constraint.validated = true;
-      _validated.push_back(oid);
+      _validated.push_back(constraint.oid);
     }
   }
 
@@ -963,7 +1092,7 @@ class TableAlteration final {
     for (const auto& spec : sdb::search::KeysOf(
            sdb::ConnectionContext::Get(_context).View().VersionOf(oid),
            after.As<TableDefinition>(), oid)) {
-      if (!absl::c_linear_search(wanted, spec.oid)) {
+      if (!spec.validated || !absl::c_linear_search(wanted, spec.oid)) {
         continue;
       }
       if (spec.kind == sdb::search::KeyKind::Unique) {
@@ -979,9 +1108,7 @@ class TableAlteration final {
     std::vector<Oid> keys;
     for (const auto& constraint : Definition().constraints) {
       if (!IsOld(constraint.oid)
-            ? constraint.IsKey() ||
-                (constraint.type == Constraint::Type::Foreign &&
-                 constraint.validated)
+            ? constraint.IsKey() || constraint.type == Constraint::Type::Foreign
             : constraint.type == Constraint::Type::Foreign &&
                 absl::c_linear_search(_validated, constraint.oid)) {
         keys.push_back(constraint.oid);
@@ -1025,6 +1152,7 @@ class TableAlteration final {
   std::vector<Object> _indexes;
   irs::containers::FlatHashMap<Oid, std::shared_ptr<const TriggerDefinition>>
     _triggers;
+  std::vector<std::pair<Oid, SequenceChange>> _sequences;
   std::vector<std::string> _notices;
 };
 
@@ -1101,8 +1229,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
   std::vector<std::unique_ptr<Expression>> violated;
   const auto add = [&](ExpressionType test, std::unique_ptr<Expression> of) {
     auto expression =
-      std::make_unique<BoundOperatorExpression>(test, LogicalType::BOOLEAN);
-    expression->GetChildrenMutable().push_back(std::move(of));
+      std::make_unique<BoundOperatorExpression>(test, std::move(of));
     violated.push_back(std::move(expression));
   };
   for (const auto& constraint : definition.constraints) {
@@ -1123,10 +1250,10 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
       });
     add(ExpressionType::OPERATOR_NOT, std::move(check));
   }
-  auto filter =
-    std::make_unique<LogicalFilter>(BoundConjunctionExpression::Create(
-      ExpressionType::CONJUNCTION_OR, std::move(violated)));
-  filter->children.push_back(std::move(rows));
+  auto filter = std::make_unique<LogicalFilter>(
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_OR,
+                                       std::move(violated)),
+    std::move(rows));
   auto first = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1),
                                               BoundLimitNode{});
   first->children.push_back(std::move(filter));
@@ -1215,7 +1342,7 @@ void RenameViewColumn(const Object& view, ViewDefinition& definition,
                     ERR_MSG("column \"", rename.new_name, "\" of relation \"",
                             view.header.name, "\" already exists"));
   }
-  renamed->name = std::string{rename.new_name};
+  renamed->name = rename.new_name;
   definition.names.clear();
   for (const auto& column : columns) {
     definition.names.push_back(column.name);

@@ -123,26 +123,6 @@ IRS_FORCE_INLINE inline bool IsValid(const uint64_t* valid,
   return ((valid[i >> 6] >> (i & 63)) & 1) != 0;
 }
 
-IRS_FORCE_INLINE inline uint32_t CountValid(const uint64_t* valid,
-                                            uint32_t begin,
-                                            uint32_t end) noexcept {
-  if (begin == end) {
-    return 0;
-  }
-  const uint32_t first = begin >> 6;
-  const uint32_t last = (end - 1) >> 6;
-  const uint64_t head = ~uint64_t{0} << (begin & 63);
-  const uint64_t tail = ~uint64_t{0} >> (63 - ((end - 1) & 63));
-  if (first == last) {
-    return static_cast<uint32_t>(std::popcount(valid[first] & head & tail));
-  }
-  auto count = static_cast<uint32_t>(std::popcount(valid[first] & head));
-  for (uint32_t w = first + 1; w < last; ++w) {
-    count += static_cast<uint32_t>(std::popcount(valid[w]));
-  }
-  return count + static_cast<uint32_t>(std::popcount(valid[last] & tail));
-}
-
 struct TokenConsumer {
   virtual void Consume(TokenBatch& batch, DocRuns runs) = 0;
   virtual bool OnProgress(TokenBatch&) { return true; }

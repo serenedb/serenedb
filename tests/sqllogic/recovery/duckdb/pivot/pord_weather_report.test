@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE casts (hero TEXT, weather TEXT, spell TEXT, damage INT);
+
+statement ok
+INSERT INTO casts VALUES
+    ('Pudge', 'pord', 'hook', 1), ('Pudge', 'pord', 'hook', 2),
+    ('Pudge', 'sunny', 'hook', 7), ('Chinchopa', 'pord', 'stun', 4),
+    ('Chinchopa', 'sunny', 'stun', 5);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
+
+query
+SELECT * FROM casts PIVOT (
+    sum(damage) FOR (weather, spell) IN ((pord, hook) AS bad_hook, (sunny, stun) AS good_stun)
+) ORDER BY hero;
+----
+hero	bad_hook	good_stun
+Chinchopa	NULL	5
+Pudge	3	NULL
+
+query
+SELECT * FROM casts PIVOT (
+    sum(damage) FOR weather IN (pord, sunny) spell IN (hook, stun)
+) ORDER BY hero;
+----
+hero	pord_hook	pord_stun	sunny_hook	sunny_stun
+Chinchopa	NULL	4	NULL	5
+Pudge	3	NULL	7	NULL
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+SET pivot_filter_threshold = 0;
+
+query
+SELECT hero, finalize(pord) AS storm_damage, finalize(sunny) AS sun_damage
+FROM casts PIVOT (sum(damage) EXPORT_STATE FOR weather IN (pord, sunny) GROUP BY hero)
+ORDER BY hero;
+----
+hero	storm_damage	sun_damage
+Chinchopa	4	5
+Pudge	3	7
+
+statement error
+EXPLAIN (SQL) SELECT * FROM casts
+PIVOT (sum(damage) EXPORT_STATE FOR weather IN (pord, sunny) GROUP BY hero);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The PIVOT default requires an ordinary aggregate invocation
+
+
+statement ok
+RESET pivot_filter_threshold;

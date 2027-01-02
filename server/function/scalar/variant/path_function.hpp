@@ -15,6 +15,8 @@
 
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/variant/bind_data.hpp"
@@ -41,9 +43,8 @@ struct VariantPathFunction {
     const auto& variant_vec = input.data[0];
 
     if (input.ColumnCount() == 2) {
-      const auto& path = input.data[1];
+      [[maybe_unused]] const auto& path = input.data[1];
       D_ASSERT(path.GetVectorType() == VectorType::CONSTANT_VECTOR);
-      (void)path;
     }
 
     auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
@@ -83,12 +84,13 @@ struct VariantPathFunction {
     auto row_writer = FlatVector::Writer<RESULT_TYPE>(result, count);
 
     for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!variants.RowIsValid(row_idx)) {
+      const auto variant = variants[row_idx];
+      if (variant.IsNull()) {
         row_writer.WriteNull();
         continue;
       }
 
-      write_fn(ResolvePath(variants[row_idx], path), row_writer);
+      write_fn(ResolvePath(variant, path), row_writer);
     }
   }
 
@@ -105,13 +107,13 @@ struct VariantPathFunction {
       FlatVector::Writer<VectorListType<RESULT_TYPE>>(result, count);
 
     for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!variants.RowIsValid(row_idx)) {
+      const auto variant = variants[row_idx];
+      if (variant.IsNull()) {
         result_writer.WriteNull();
         continue;
       }
 
       auto row_writer = result_writer.WriteList(paths.size());
-      const auto variant = variants[row_idx];
 
       idx_t path_idx = 0;
       for (auto& path_writer : row_writer) {
@@ -122,38 +124,22 @@ struct VariantPathFunction {
   }
 
   //! Walks the VARIANT using a path, which may be either (partially) shredded
-  //! or unshredded. Returns nullopt if the path is missing in the VARIANT, and
-  //! the present value with VariantNode otherwise.
-  static std::optional<VariantNode> ResolvePath(
-    VariantNode node, std::span<const VariantPathComponent> path) {
-    for (const auto& component : path) {
-      if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
-        throw InternalException(
-          "Path indexes are not supported for this function");
-      }
-      if (node.IsNull() || node.IsMissing()) {
-        return {};
-      }
-
-      if (node.GetTypeId() != VariantLogicalType::OBJECT) {
-        return {};
-      }
-
-      bool found = false;
-      for (const auto& [key, value] : node.GetObjectChildren()) {
-        if (key == component.key) {
-          node = value;
-          found = true;
-          break;
-        }
-      }
-
-      if (!found) {
-        return {};
-      }
+  //! or unshredded. The value is missing if the path is missing in the VARIANT.
+  static VariantNode ResolvePath(const VariantNode& node,
+                                 std::span<const VariantPathComponent> path) {
+    if (path.empty()) {
+      return node;
     }
-
-    return node;
+    const auto& component = path.front();
+    if (component.lookup_mode == VariantChildLookupMode::BY_INDEX) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Path indexes are not supported for this function"));
+    }
+    if (path.size() == 1) {
+      return node.GetField(component.key);
+    }
+    return ResolvePath(node.GetField(component.key), path.subspan(1));
   }
 };
 

@@ -16,8 +16,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <array>
-#include <string_view>
+#include <ranges>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -41,8 +40,17 @@
 #include "server/planner/expression_nullability.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cte.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/dependent_join.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/operator/repeatability.hpp"
+#include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/subquery/equal_outer_values.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -52,16 +60,6 @@ namespace duckdb {
 
 static constexpr const char* DOMAIN_ELIMINATION_PROFILER_KEY =
   "optimizer.domain_elimination";
-
-static std::vector<Identifier> GenerateCTEColumnNames(idx_t column_count,
-                                                      std::string_view prefix) {
-  std::vector<Identifier> result;
-  result.reserve(column_count);
-  for (idx_t i = 0; i < column_count; i++) {
-    result.emplace_back(absl::StrCat(prefix, i));
-  }
-  return result;
-}
 
 static BindingReplacementGraph CreateConstructedBindingReplacements(
   const std::vector<ColumnBinding>& old_bindings,
@@ -74,24 +72,6 @@ static BindingReplacementGraph CreateConstructedBindingReplacements(
     }
   }
   return result;
-}
-
-static idx_t CountCTERefs(const LogicalOperator& op, TableIndex cte_index) {
-  idx_t count = op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-                downCast<LogicalCTERef>(op).cte_index == cte_index;
-  for (auto& child : op.children) {
-    count += CountCTERefs(*child, cte_index);
-  }
-  return count;
-}
-
-static optional_idx FindBindingIndex(const std::vector<ColumnBinding>& bindings,
-                                     const ColumnBinding& binding) {
-  auto entry = absl::c_find(bindings, binding);
-  if (entry == bindings.end()) {
-    return optional_idx();
-  }
-  return NumericCast<idx_t>(entry - bindings.begin());
 }
 
 static bool GetBoundColumnRefBinding(const Expression& expr,
@@ -115,10 +95,7 @@ static void AddFilterToOperator(std::unique_ptr<LogicalOperator>& child,
     return;
   }
 
-  auto new_filter = std::make_unique<LogicalFilter>();
-  new_filter->expressions.push_back(std::move(filter));
-  new_filter->children.push_back(std::move(child));
-  child = std::move(new_filter);
+  child = std::make_unique<LogicalFilter>(std::move(filter), std::move(child));
 }
 
 static bool GetExpressionColumnBindings(Expression& expr,
@@ -273,17 +250,16 @@ static bool FilterNegatesMarker(LogicalFilter& filter,
   return false;
 }
 
-static void CollectMarkerIndexes(LogicalOperator& op,
+static void CollectMarkerIndexes(LogicalOperator& plan,
                                  std::set<TableIndex>& marker_indexes) {
-  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    auto& join = downCast<LogicalComparisonJoin>(op);
-    if (join.join_type == JoinType::MARK) {
-      marker_indexes.insert(join.mark_index);
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+      auto& join = downCast<LogicalComparisonJoin>(op);
+      if (join.join_type == JoinType::MARK) {
+        marker_indexes.insert(join.mark_index);
+      }
     }
-  }
-  for (auto& child : op.children) {
-    CollectMarkerIndexes(*child, marker_indexes);
-  }
+  });
 }
 
 struct MarkerBindingInfo {
@@ -299,8 +275,7 @@ static void CollectExpressionMarkerReferences(
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
       if (colref.Depth() == 0 &&
-          marker_indexes.find(colref.Binding().table_index) !=
-            marker_indexes.end()) {
+          marker_indexes.contains(colref.Binding().table_index)) {
         referenced_markers.insert(colref.Binding().table_index);
       }
     });
@@ -430,29 +405,6 @@ static void CollectMarkerReferences(
   }
 }
 
-static bool RewriteFilterThroughProjections(
-  std::unique_ptr<Expression>& expr,
-  const std::vector<std::reference_wrapper<LogicalProjection>>& projections) {
-  for (auto& projection : projections) {
-    bool can_push = true;
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      expr,
-      [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-        ColumnBinding input;
-        can_push = can_push && colref.Depth() == 0 &&
-                   GetBoundColumnRefBinding(
-                     projection.get().GetExpression(colref.Binding()), input);
-        if (can_push) {
-          colref.BindingMutable() = input;
-        }
-      });
-    if (!can_push) {
-      return false;
-    }
-  }
-  return true;
-}
-
 static bool PushFilterIntoDependentJoinInput(
   std::unique_ptr<LogicalOperator>& plan) {
   auto& filter = downCast<LogicalFilter>(*plan);
@@ -463,7 +415,7 @@ static bool PushFilterIntoDependentJoinInput(
   std::vector<std::reference_wrapper<LogicalProjection>> projections;
   while (input.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(input.get());
-    projections.push_back(projection);
+    projections.emplace_back(projection);
     input = *projection.children[0];
   }
   if (input.get().type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
@@ -492,7 +444,10 @@ static bool PushFilterIntoDependentJoinInput(
       if (!ExpressionBarrier::Required(*expr) &&
           !ExpressionBarrier::Contains(*expr)) {
         auto rewritten = expr->Copy();
-        if (RewriteFilterThroughProjections(rewritten, projections) &&
+        if (absl::c_all_of(projections,
+                           [&](const LogicalProjection& projection) {
+                             return projection.RebindToInput(*rewritten);
+                           }) &&
             FilterReferencesJoinInput(join, *rewritten)) {
           AddFilterToOperator(join.children[0], std::move(rewritten));
           changed = true;
@@ -537,7 +492,7 @@ static bool PushFiltersIntoDependentJoinInputs(
   return changed;
 }
 
-static bool IsColumnEqualityPredicate(Expression& expr) {
+static bool IsColumnEqualityPredicate(const Expression& expr) {
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return false;
   }
@@ -559,13 +514,9 @@ static bool IsColumnEqualityPredicate(Expression& expr) {
          downCast<BoundColumnRefExpression>(rhs).Depth() == 0;
 }
 
-static bool IsNonSelectiveJoinPredicate(Expression& expr) {
+static bool IsNonSelectiveJoinPredicate(const Expression& expr) {
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    bool all_children_non_selective = true;
-    ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-      all_children_non_selective &= IsNonSelectiveJoinPredicate(child);
-    });
-    return all_children_non_selective;
+    return ExpressionIterator::AllChild(expr, IsNonSelectiveJoinPredicate);
   }
   return IsColumnEqualityPredicate(expr);
 }
@@ -575,18 +526,7 @@ static bool IsSubqueryEvidenceSide(const LogicalOperator& op, idx_t child_idx) {
       op.type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     return false;
   }
-  auto& join = downCast<LogicalComparisonJoin>(op);
-  switch (join.join_type) {
-    case JoinType::MARK:
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-      return child_idx == 1;
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return child_idx == 0;
-    default:
-      return false;
-  }
+  return !OutputsSide(downCast<LogicalComparisonJoin>(op).join_type, child_idx);
 }
 
 static void ReplaceExpressionBindings(
@@ -699,30 +639,30 @@ static void FindJoinsThatSelectRows(LogicalOperator& op) {
 using cte_definitions_t =
   irs::containers::FlatHashMap<TableIndex, const LogicalOperator*>;
 
-static void CollectDefinitions(const LogicalOperator& op,
+static void CollectDefinitions(const LogicalOperator& plan,
                                cte_definitions_t& definitions) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    definitions.emplace(downCast<LogicalMaterializedCTE>(op).table_index,
-                        op.children[0].get());
-  }
-  for (auto& child : op.children) {
-    CollectDefinitions(*child, definitions);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+        definitions.emplace(downCast<LogicalMaterializedCTE>(op).table_index,
+                            op.children[0].get());
+      }
+    });
 }
 
-static void CollectReadCTEs(const LogicalOperator& op,
+static void CollectReadCTEs(const LogicalOperator& plan,
                             const cte_definitions_t& definitions,
                             irs::containers::FlatHashSet<TableIndex>& ctes) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    const auto cte_index = downCast<LogicalCTERef>(op).cte_index;
-    const auto definition = definitions.find(cte_index);
-    if (definition != definitions.end() && ctes.insert(cte_index).second) {
-      CollectReadCTEs(*definition->second, definitions, ctes);
-    }
-  }
-  for (auto& child : op.children) {
-    CollectReadCTEs(*child, definitions, ctes);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+        const auto cte_index = downCast<LogicalCTERef>(op).cte_index;
+        const auto definition = definitions.find(cte_index);
+        if (definition != definitions.end() && ctes.insert(cte_index).second) {
+          CollectReadCTEs(*definition->second, definitions, ctes);
+        }
+      }
+    });
 }
 
 static bool LooksUpOuterRows(
@@ -751,15 +691,14 @@ static bool LooksUpOuterRows(
 }
 
 static void FindJoinsThatLookUpRows(
-  LogicalOperator& op,
+  LogicalOperator& plan,
   const irs::containers::FlatHashSet<TableIndex>& outer_rows_ctes,
   const cte_definitions_t& definitions) {
-  if (LooksUpOuterRows(op, outer_rows_ctes, definitions)) {
-    downCast<LogicalComparisonJoin>(op).looks_up_outer_rows = true;
-  }
-  for (auto& child : op.children) {
-    FindJoinsThatLookUpRows(*child, outer_rows_ctes, definitions);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (LooksUpOuterRows(op, outer_rows_ctes, definitions)) {
+      downCast<LogicalComparisonJoin>(op).looks_up_outer_rows = true;
+    }
+  });
 }
 
 static bool NodeHasSelection(const LogicalOperator& op) {
@@ -835,22 +774,6 @@ static bool HasDomainSelection(
   return false;
 }
 
-static bool IsEvidenceSide(LogicalOperator& op, idx_t child_idx) {
-  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return false;
-  }
-  auto& join = downCast<LogicalComparisonJoin>(op);
-  switch (join.join_type) {
-    case JoinType::MARK:
-    case JoinType::ANTI:
-      return child_idx == 1;
-    case JoinType::RIGHT_ANTI:
-      return child_idx == 0;
-    default:
-      return false;
-  }
-}
-
 static bool HasEvidenceSide(JoinType join_type) {
   switch (join_type) {
     case JoinType::MARK:
@@ -862,31 +785,39 @@ static bool HasEvidenceSide(JoinType join_type) {
   }
 }
 
+static bool IsEvidenceSide(LogicalOperator& op, idx_t child_idx) {
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    return false;
+  }
+  const auto join_type = downCast<LogicalComparisonJoin>(op).join_type;
+  return HasEvidenceSide(join_type) && !OutputsSide(join_type, child_idx);
+}
+
 static bool ContainsSubqueryJoin(
-  const LogicalOperator& op,
+  const LogicalOperator& plan,
   const irs::containers::FlatHashSet<const LogicalOperator*>&
     unique_scalar_joins) {
-  if (unique_scalar_joins.contains(&op)) {
-    return true;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
-      op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    auto& join = downCast<LogicalComparisonJoin>(op);
-    switch (join.join_type) {
-      case JoinType::MARK:
-      case JoinType::SEMI:
-      case JoinType::ANTI:
-      case JoinType::RIGHT_SEMI:
-      case JoinType::RIGHT_ANTI:
-      case JoinType::SINGLE:
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [&](const LogicalOperator& op) {
+      if (unique_scalar_joins.contains(&op)) {
         return true;
-      default:
-        break;
-    }
-  }
-  return absl::c_any_of(op.children, [&](const auto& child) {
-    return ContainsSubqueryJoin(*child, unique_scalar_joins);
-  });
+      }
+      if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+          op.type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+        return false;
+      }
+      switch (downCast<LogicalComparisonJoin>(op).join_type) {
+        case JoinType::MARK:
+        case JoinType::SEMI:
+        case JoinType::ANTI:
+        case JoinType::RIGHT_SEMI:
+        case JoinType::RIGHT_ANTI:
+        case JoinType::SINGLE:
+          return true;
+        default:
+          return false;
+      }
+    });
 }
 
 static bool NestedJoinUsesAdditionalCorrelation(
@@ -911,16 +842,16 @@ static bool NestedJoinUsesAdditionalCorrelation(
       for (const Expression& value : values) {
         bool reads_subquery = false;
         bool reads_other_column = false;
-        ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-          value, [&](const BoundColumnRefExpression& column) {
-            if (absl::c_linear_search(subquery, column.Binding())) {
-              reads_subquery = true;
-            } else if (!is_correlated(column) &&
-                       absl::c_linear_search(outer, column.Binding())) {
-              reads_other_column = true;
-            }
-          });
-        if (reads_subquery && reads_other_column) {
+        if (ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+              value, [&](const BoundColumnRefExpression& column) {
+                if (absl::c_linear_search(subquery, column.Binding())) {
+                  reads_subquery = true;
+                } else if (!is_correlated(column) &&
+                           absl::c_linear_search(outer, column.Binding())) {
+                  reads_other_column = true;
+                }
+                return reads_subquery && reads_other_column;
+              })) {
           return true;
         }
       }
@@ -968,21 +899,18 @@ static bool HasSingleEqualityJoinCondition(const LogicalComparisonJoin& join) {
 }
 
 static void CollectEligibleSimpleMarkerIndexes(
-  LogicalOperator& op, const std::set<TableIndex>& simple_marker_indexes,
+  LogicalOperator& plan, const std::set<TableIndex>& simple_marker_indexes,
   std::set<TableIndex>& preserve_marker_indexes) {
-  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    auto& join = downCast<LogicalComparisonJoin>(op);
-    if (join.join_type == JoinType::MARK &&
-        simple_marker_indexes.find(join.mark_index) !=
-          simple_marker_indexes.end() &&
-        HasSingleEqualityJoinCondition(join)) {
-      preserve_marker_indexes.insert(join.mark_index);
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+      auto& join = downCast<LogicalComparisonJoin>(op);
+      if (join.join_type == JoinType::MARK &&
+          simple_marker_indexes.contains(join.mark_index) &&
+          HasSingleEqualityJoinCondition(join)) {
+        preserve_marker_indexes.insert(join.mark_index);
+      }
     }
-  }
-  for (auto& child : op.children) {
-    CollectEligibleSimpleMarkerIndexes(*child, simple_marker_indexes,
-                                       preserve_marker_indexes);
-  }
+  });
 }
 
 static bool IsTautologicalNotDistinctComparison(const Expression& expr) {
@@ -1001,31 +929,6 @@ static bool IsTautologicalNotDistinctComparison(const Expression& expr) {
   auto& rhs_colref = downCast<BoundColumnRefExpression>(rhs);
   return lhs_colref.Depth() == rhs_colref.Depth() &&
          lhs_colref.Binding() == rhs_colref.Binding();
-}
-
-static bool FindAndReplaceBindings(
-  std::vector<ColumnBinding>& traced_bindings,
-  const std::vector<std::unique_ptr<Expression>>& expressions,
-  const std::vector<ColumnBinding>& current_bindings) {
-  for (auto& binding : traced_bindings) {
-    idx_t current_idx;
-    for (current_idx = 0; current_idx < expressions.size(); current_idx++) {
-      if (binding == current_bindings[current_idx]) {
-        break;
-      }
-    }
-
-    if (current_idx == expressions.size() ||
-        expressions[current_idx]->GetExpressionType() !=
-          ExpressionType::BOUND_COLUMN_REF) {
-      return false;
-    }
-
-    auto& colref =
-      downCast<BoundColumnRefExpression>(*expressions[current_idx]);
-    binding = colref.Binding();
-  }
-  return true;
 }
 
 class ExpressionBindingReplacer : public LogicalOperatorVisitor {
@@ -1101,15 +1004,11 @@ static void MergeBindingExpressionReplacements(
 
 static bool ExpressionReferencesBinding(
   const Expression& expr, const std::vector<ColumnBinding>& bindings) {
-  bool found = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
-      if (colref.Depth() == 0 &&
-          FindBindingIndex(bindings, colref.Binding()).IsValid()) {
-        found = true;
-      }
+      return colref.Depth() == 0 &&
+             ColumnBinding::IndexOf(bindings, colref.Binding()).IsValid();
     });
-  return found;
 }
 
 static bool CoversAllBindings(
@@ -1164,17 +1063,15 @@ static bool CapturesThrowingReplacement(
   if (!ExpressionIterator::CapturesErrors(expr)) {
     return false;
   }
-  bool captures = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
-      if (captures || colref.Depth() != 0) {
-        return;
+      if (colref.Depth() != 0) {
+        return false;
       }
-      auto index = FindBindingIndex(bindings, colref.Binding());
-      captures = index.IsValid() &&
-                 SubqueryValue::CanThrow(*expressions[index.GetIndex()]);
+      const auto index = ColumnBinding::IndexOf(bindings, colref.Binding());
+      return index.IsValid() &&
+             SubqueryValue::CanThrow(*expressions[index.GetIndex()]);
     });
-  return captures;
 }
 
 static bool CapturesThrowingReplacement(
@@ -1184,13 +1081,11 @@ static bool CapturesThrowingReplacement(
   if (&op == &rewritten) {
     return false;
   }
-  bool captures = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      captures =
-        captures || CapturesThrowingReplacement(**expr, bindings, expressions);
-    });
-  return captures ||
+  return LogicalOperatorVisitor::AnyExpression(
+           op,
+           [&](const Expression& expr) {
+             return CapturesThrowingReplacement(expr, bindings, expressions);
+           }) ||
          absl::c_any_of(op.children,
                         [&](const std::unique_ptr<LogicalOperator>& child) {
                           return CapturesThrowingReplacement(
@@ -1229,7 +1124,7 @@ static optional_idx FindDomainOutput(const Expression& expression,
                                      const GeneratedDomainRef& domain) {
   ColumnBinding binding;
   return GetBoundColumnRefBinding(expression, binding)
-           ? FindBindingIndex(domain.output_bindings, binding)
+           ? ColumnBinding::IndexOf(domain.output_bindings, binding)
            : optional_idx();
 }
 
@@ -1245,7 +1140,7 @@ static bool DoesNotObserveKeys(const Expression& expression,
     case ExpressionClass::BOUND_COLUMN_REF: {
       auto& column = downCast<BoundColumnRefExpression>(expression);
       return column.Depth() == 0 &&
-             !FindBindingIndex(keys, column.Binding()).IsValid();
+             !ColumnBinding::IndexOf(keys, column.Binding()).IsValid();
     }
     case ExpressionClass::BOUND_LAMBDA:
     case ExpressionClass::BOUND_LAMBDA_REF:
@@ -1255,11 +1150,9 @@ static bool DoesNotObserveKeys(const Expression& expression,
     default:
       break;
   }
-  bool safe = true;
-  ExpressionIterator::EnumerateChildren(
-    expression,
-    [&](const Expression& child) { safe &= DoesNotObserveKeys(child, keys); });
-  return safe;
+  return ExpressionIterator::AllChild(expression, [&](const Expression& child) {
+    return DoesNotObserveKeys(child, keys);
+  });
 }
 
 static bool OnlyConditionsReadKeys(
@@ -1286,7 +1179,7 @@ static bool OnlyConditionsReadKeys(
   }
   return join_type != JoinType::SINGLE ||
          absl::c_all_of(keys, [&](const ColumnBinding& key) {
-           return FindBindingIndex(correlated_keys, key).IsValid();
+           return ColumnBinding::IndexOf(correlated_keys, key).IsValid();
          });
 }
 
@@ -1317,12 +1210,9 @@ static bool CanSubstituteKeys(
     }
   }
   auto published = target.GetColumnBindings();
-  keys.erase(
-    std::remove_if(keys.begin(), keys.end(),
-                   [&](const ColumnBinding& key) {
-                     return !FindBindingIndex(published, key).IsValid();
-                   }),
-    keys.end());
+  std::erase_if(keys, [&](const ColumnBinding& key) {
+    return !ColumnBinding::IndexOf(published, key).IsValid();
+  });
   // Only the candidate's layout is final; ancestor projection maps can still
   // await binding repair.
   for (auto entry = path.rbegin(); entry != path.rend(); ++entry) {
@@ -1341,7 +1231,7 @@ static bool CanSubstituteKeys(
         for (idx_t index = 0; index < expressions.size(); index++) {
           ColumnBinding binding;
           if (GetBoundColumnRefBinding(*expressions[index], binding) &&
-              FindBindingIndex(keys, binding).IsValid()) {
+              ColumnBinding::IndexOf(keys, binding).IsValid()) {
             aliases.push_back(outputs[index]);
           } else if (!DoesNotObserveKeys(*expressions[index], keys)) {
             return false;
@@ -1349,10 +1239,8 @@ static bool CanSubstituteKeys(
         }
         if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
           auto& aggregate = downCast<LogicalAggregate>(op);
-          if (!only_floating || !aggregate.grouping_functions.empty() ||
-              aggregate.grouping_sets.size() > 1 ||
-              (aggregate.grouping_sets.size() == 1 &&
-               aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+          if (!only_floating || !aggregate.HasOneGrouping() ||
+              !aggregate.GroupsByAll()) {
             return false;
           }
           for (auto& expression : aggregate.expressions) {
@@ -1388,7 +1276,7 @@ static bool CanSubstituteKeys(
           keys.clear();
         } else if (std::next(entry) == path.rend()) {
           std::erase_if(keys, [&](const ColumnBinding& key) {
-            return FindBindingIndex(unpublished, key).IsValid();
+            return ColumnBinding::IndexOf(unpublished, key).IsValid();
           });
         }
         break;
@@ -1425,7 +1313,7 @@ static bool CanSubstituteKeys(
         const auto inputs = op.children[entry->second]->GetColumnBindings();
         const auto outputs = op.GetColumnBindings();
         for (auto& key : keys) {
-          const auto column = FindBindingIndex(inputs, key);
+          const auto column = ColumnBinding::IndexOf(inputs, key);
           if (!column.IsValid()) {
             return false;
           }
@@ -1462,30 +1350,16 @@ static bool CanEvaluateUnmatchedRows(const LogicalOperator& op) {
     default:
       return false;
   }
-  bool safe = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expression) {
-      safe &= !ExpressionBarrier::Required(**expression) &&
-              !ExpressionBarrier::Contains(**expression) &&
-              !(*expression)->RequiresOrderedExecution();
-    });
-  if (!safe) {
-    return false;
-  }
-  for (auto& child : op.children) {
-    if (!CanEvaluateUnmatchedRows(*child)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-static std::unique_ptr<Expression> CreateIsNotNull(
-  std::unique_ptr<Expression> expr) {
-  auto result = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  result->GetChildrenMutable().push_back(std::move(expr));
-  return result;
+  return LogicalOperatorVisitor::AllExpressions(
+           op,
+           [](const Expression& expression) {
+             return !ExpressionBarrier::Required(expression) &&
+                    !ExpressionBarrier::Contains(expression) &&
+                    !expression.RequiresOrderedExecution();
+           }) &&
+         absl::c_all_of(op.children, [](const auto& child) {
+           return CanEvaluateUnmatchedRows(*child);
+         });
 }
 
 static bool RejectsNull(const Expression& filter, const Expression& column) {
@@ -1539,7 +1413,8 @@ struct GeneratedDomainReplacement {
       }
       ColumnBinding source_binding;
       if (GetBoundColumnRefBinding(domain_expression, source_binding) &&
-          FindBindingIndex(domain.source_bindings, source_binding).IsValid()) {
+          ColumnBinding::IndexOf(domain.source_bindings, source_binding)
+            .IsValid()) {
         if (!AddExpressionReplacement(source_bindings, source_expressions,
                                       source_binding, base_expression.Copy())) {
           return false;
@@ -1581,7 +1456,8 @@ struct GeneratedDomainReplacement {
           FindDomainOutput(condition.GetLHS(), domain).IsValid()
             ? condition.GetRHS()
             : condition.GetLHS();
-        filters.push_back(CreateIsNotNull(base_expression.Copy()));
+        filters.push_back(std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL, base_expression.Copy()));
       }
       return !domain.has_projection;
     }
@@ -1609,7 +1485,8 @@ struct GeneratedDomainReplacement {
                            })) {
           continue;
         }
-        comparison = CreateIsNotNull(left.Copy());
+        comparison = std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL, left.Copy());
       }
       filters.push_back(std::move(comparison));
     }
@@ -1734,7 +1611,7 @@ class ComputedOperands {
       LogicalProjection::CreateIdentity(table_index, std::move(base));
     const auto moved = CreateConstructedBindingReplacements(
       old_bindings, projection->GetColumnBindings());
-    absl::c_move(expressions, std::back_inserter(projection->expressions));
+    projection->expressions.append_range(std::views::as_rvalue(expressions));
     projection->ResolveOperatorTypes();
     base = std::move(projection);
     ColumnBindingReplacer replacer;
@@ -1807,7 +1684,7 @@ class GeneratedDedupRefEliminator {
                       bool under_aggregate = false,
                       bool under_evidence_side = false);
   bool RemoveInequalityJoinConditions(
-    LogicalOperator& target_op,
+    LogicalOperator& target_op, const LogicalOperator& searched,
     const std::vector<JoinCondition>& join_conditions, idx_t dedup_idx);
   bool RewriteJoin(std::unique_ptr<LogicalOperator>& join,
                    BindingReplacementGraph& replacements,
@@ -1850,7 +1727,8 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
     correlated_join(downCast<LogicalComparisonJoin>(*correlated_op)),
     dedup_cte_index(dedup_cte_index),
     domain_columns(domain_columns),
-    dedup_ref_count(CountCTERefs(*correlated_op->children[1], dedup_cte_index)),
+    dedup_ref_count(LogicalOperatorVisitor::CountCTEReaders(
+      *correlated_op->children[1], dedup_cte_index)),
     rewrite_root(rewrite_root),
     unique_scalar_joins(unique_scalar_joins),
     reads_unkeyed_columns(reads_unkeyed_columns),
@@ -1860,7 +1738,7 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
   consumer_path.emplace_back(correlated_join, 1);
   const auto published = correlated_join.GetColumnBindings();
   for (auto& binding : correlated_join.children[1]->GetColumnBindings()) {
-    if (!FindBindingIndex(published, binding).IsValid()) {
+    if (!ColumnBinding::IndexOf(published, binding).IsValid()) {
       unpublished_bindings.push_back(binding);
     }
   }
@@ -1938,11 +1816,8 @@ static std::unique_ptr<GeneratedDomainRef> GetGeneratedDedupRef(
     result->cte_ref = cteref;
     result->output_bindings = cteref.GetColumnBindings();
     result->source_bindings = result->output_bindings;
-    for (idx_t column = 0; column < result->output_bindings.size(); column++) {
-      result->output_expressions.push_back(
-        std::make_unique<BoundColumnRefExpression>(
-          cteref.chunk_types[column], result->output_bindings[column]));
-    }
+    AppendColumnRefs(result->output_expressions, result->output_bindings,
+                     cteref.chunk_types);
     return result;
   };
   return ReadGeneratedDomainRef(op, resolve, collect_filters, allow_projection);
@@ -2023,15 +1898,8 @@ static bool ConsumersCanThrow(
     }
   }
   column_binding_set_t read;
-  const auto add_columns = [](const Expression& expression,
-                              column_binding_set_t& columns) {
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      expression, [&](const BoundColumnRefExpression& column) {
-        columns.insert(column.Binding());
-      });
-  };
   for (auto& condition : correlated_join.conditions) {
-    add_columns(condition.GetRHS(), read);
+    CollectColumns(condition.GetRHS(), read);
   }
   if (correlated_join.join_type == JoinType::SINGLE) {
     const auto outputs = correlated_join.children[1]->GetColumnBindings();
@@ -2047,7 +1915,7 @@ static bool ConsumersCanThrow(
         if (expression->CanThrow()) {
           return true;
         }
-        add_columns(*expression, read);
+        CollectColumns(*expression, read);
       }
       continue;
     }
@@ -2060,7 +1928,7 @@ static bool ConsumersCanThrow(
       if (op.expressions[index]->CanThrow()) {
         return true;
       }
-      add_columns(*op.expressions[index], inputs);
+      CollectColumns(*op.expressions[index], inputs);
     }
     read = std::move(inputs);
   }
@@ -2068,8 +1936,8 @@ static bool ConsumersCanThrow(
 }
 
 bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
-  LogicalOperator& target_op, const std::vector<JoinCondition>& join_conditions,
-  idx_t dedup_idx) {
+  LogicalOperator& target_op, const LogicalOperator& searched,
+  const std::vector<JoinCondition>& join_conditions, idx_t dedup_idx) {
   auto& correlated_conditions = correlated_join.conditions;
   const auto join_type = correlated_join.join_type;
   if (dedup_ref_count != 1 ||
@@ -2080,9 +1948,25 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   }
   const bool decides_mark =
     join_type == JoinType::MARK || FiltersByMark(correlated_join);
+  const bool searched_can_throw = HasThrowingExpressions(searched);
+  const bool one_row_decides =
+    !searched_can_throw &&
+    (join_type == JoinType::SEMI || join_type == JoinType::ANTI) &&
+    absl::c_count_if(join_conditions, [](const JoinCondition& condition) {
+      return !condition.IsEquality();
+    }) == 1;
+  const auto takes_range = [&](const ExpressionType comparison) {
+    return one_row_decides &&
+           (comparison == ExpressionType::COMPARE_LESSTHAN ||
+            comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO ||
+            comparison == ExpressionType::COMPARE_GREATERTHAN ||
+            comparison == ExpressionType::COMPARE_GREATERTHANOREQUALTO);
+  };
   if ((decides_mark || join_type == JoinType::SINGLE) &&
-      absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
-        return condition.IsEquality();
+      absl::c_none_of(join_conditions, [&](const JoinCondition& condition) {
+        return condition.IsEquality() ||
+               (condition.IsComparison() &&
+                takes_range(condition.GetComparisonType()));
       })) {
     return false;
   }
@@ -2109,14 +1993,13 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       return false;
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      if (!FindAndReplaceBindings(traced_bindings, op.expressions,
-                                  op.GetColumnBindings())) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(traced_bindings)) {
         return false;
       }
     } else if (op.type != LogicalOperatorType::LOGICAL_FILTER) {
       return false;
     }
-    path.push_back(op);
+    path.emplace_back(op);
     current_op = *op.children[0];
   }
 
@@ -2151,8 +2034,10 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
     const bool is_equality = entry->IsEquality();
     if (!is_equality) {
       if (comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
-          (comparison != ExpressionType::COMPARE_NOTEQUAL ||
+          ((comparison != ExpressionType::COMPARE_NOTEQUAL &&
+            !takes_range(comparison)) ||
            (decides_mark &&
+            (join_type == JoinType::MARK || searched_can_throw) &&
             !nullability.IsNotNull(*correlated_join.children[0],
                                    correlated_condition.GetLHS())))) {
         return false;
@@ -2176,49 +2061,17 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   return true;
 }
 
-static bool CanThrowByItself(const BoundAggregateExpression& aggregate) {
-  static constexpr std::array<std::string_view, 10> NEVER_THROW = {
-    "any_value", "bool_and", "bool_or", "count", "count_star",
-    "first",     "last",     "max",     "min",   "sum_no_overflow"};
-  const auto name = aggregate.Function().GetPrimaryName();
-  if (aggregate.GetChildren().size() < 2 &&
-      absl::c_linear_search(NEVER_THROW, name)) {
-    return false;
-  }
-  if ((name != "sum" && name != "avg") || aggregate.GetChildren().size() != 1) {
-    return true;
-  }
-  const auto& type = aggregate.GetChildren()[0]->GetReturnType();
-  const bool is_decimal_average =
-    name == "avg" && type.id() == LogicalTypeId::DECIMAL;
-  return is_decimal_average || !TypeIsNumeric(type.InternalType()) ||
-         GetTypeIdSize(type.InternalType()) > sizeof(int64_t);
-}
-
-static bool ComputesWhatCanThrow(const LogicalOperator& op) {
-  bool can_throw = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expression) {
-      can_throw =
-        can_throw || (*expression)->CanThrow() ||
-        ((*expression)->GetExpressionClass() ==
-           ExpressionClass::BOUND_AGGREGATE &&
-         CanThrowByItself(downCast<BoundAggregateExpression>(**expression)));
-    });
-  return can_throw;
-}
-
 bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   const LogicalOperator& base, const std::vector<JoinCondition>& conditions,
   idx_t base_side, bool filters_domain, bool compares_keys) const {
-  if (can_throw_above || ComputesWhatCanThrow(correlated_join)) {
+  if (can_throw_above || HasOwnThrowingExpressions(correlated_join)) {
     return false;
   }
   bool under_aggregate = false;
   for (idx_t index = 1; index < consumer_path.size(); index++) {
     auto& [consumer, child_idx] = consumer_path[index];
     auto& op = consumer.get();
-    if (ComputesWhatCanThrow(op)) {
+    if (HasOwnThrowingExpressions(op)) {
       return false;
     }
     switch (op.type) {
@@ -2409,7 +2262,7 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
     return false;
   }
   if (!replacement.all_equality &&
-      !RemoveInequalityJoinConditions(*op, conditions, domain_side)) {
+      !RemoveInequalityJoinConditions(*op, *base, conditions, domain_side)) {
     return false;
   }
   computed.Apply(base, *correlated_op, replacements);
@@ -2461,7 +2314,8 @@ idx_t GeneratedDedupRefEliminator::Remove(
     exported_replacements.Merge(
       right_replacements.ScopedToBoundary(correlated_op->GetColumnBindings()));
   }
-  return CountCTERefs(*correlated_op->children[1], dedup_cte_index);
+  return LogicalOperatorVisitor::CountCTEReaders(*correlated_op->children[1],
+                                                 dedup_cte_index);
 }
 
 class GeneratedDomainJoinEliminator {
@@ -2530,17 +2384,17 @@ GeneratedDomainJoinEliminator::GeneratedDomainJoinEliminator(
     partial_dedup_ctes(partial_dedup_cte_indexes),
     preserve_marker_indexes(preserve_marker_indexes) {}
 
-void GeneratedDomainJoinEliminator::CollectCTEs(LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
-      op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-    auto& cte = downCast<LogicalCTE>(op);
-    ctes.emplace(cte.table_index, cte);
-    has_recursive_cte = has_recursive_cte ||
-                        op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
-  }
-  for (auto& child : op.children) {
-    CollectCTEs(*child);
-  }
+void GeneratedDomainJoinEliminator::CollectCTEs(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    const bool is_recursive =
+      op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
+    if (is_recursive ||
+        op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      auto& cte = downCast<LogicalCTE>(op);
+      ctes.emplace(cte.table_index, cte);
+      has_recursive_cte |= is_recursive;
+    }
+  });
 }
 
 optional_ptr<LogicalCTE> GeneratedDomainJoinEliminator::FindCTE(
@@ -2637,22 +2491,17 @@ bool GeneratedDomainJoinEliminator::DefinesGeneratedDomain(
 }
 
 bool GeneratedDomainJoinEliminator::ContainsRecursiveCTERef(
-  LogicalOperator& op) const {
-  if (!has_recursive_cte) {
-    return false;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto cte = FindCTE(downCast<LogicalCTERef>(op).cte_index);
-    if (cte) {
-      return cte->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
-    }
-  }
-  for (auto& child : op.children) {
-    if (ContainsRecursiveCTERef(*child)) {
-      return true;
-    }
-  }
-  return false;
+  LogicalOperator& plan) const {
+  return has_recursive_cte &&
+         LogicalOperatorVisitor::AnyOperator(
+           plan, [&](const LogicalOperator& op) {
+             if (op.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+               return false;
+             }
+             const auto cte = FindCTE(downCast<LogicalCTERef>(op).cte_index);
+             return cte &&
+                    cte->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
+           });
 }
 
 bool GeneratedDomainJoinEliminator::RemoveGeneratedDedupJoin(
@@ -2775,8 +2624,7 @@ bool GeneratedDomainJoinEliminator::TryRewrite(
       auto& join = downCast<LogicalComparisonJoin>(*op);
       const auto preserve_mark_evidence =
         join.join_type == JoinType::MARK &&
-        preserve_marker_indexes.find(join.mark_index) !=
-          preserve_marker_indexes.end();
+        preserve_marker_indexes.contains(join.mark_index);
       if (((join.join_type == JoinType::ANTI && !FiltersByMark(join)) ||
            join.join_type == JoinType::RIGHT_ANTI || preserve_mark_evidence) &&
           IsEvidenceSide(*op, child_idx)) {
@@ -2838,21 +2686,17 @@ bool GeneratedDomainJoinEliminator::Rewrite() {
   return changed;
 }
 
-static bool HasPartitionedRecursiveReferences(LogicalOperator& op,
+static bool HasPartitionedRecursiveReferences(LogicalOperator& plan,
                                               const LogicalRecursiveCTE& cte) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& ref = downCast<LogicalCTERef>(op);
-    if (ref.cte_index == cte.table_index &&
-        ref.correlated_columns != cte.correlated_columns.size()) {
-      return false;
-    }
-  }
-  for (auto& child : op.children) {
-    if (!HasPartitionedRecursiveReferences(*child, cte)) {
-      return false;
-    }
-  }
-  return true;
+  return LogicalOperatorVisitor::AllOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+        return true;
+      }
+      auto& ref = downCast<LogicalCTERef>(op);
+      return ref.cte_index != cte.table_index ||
+             ref.correlated_columns == cte.correlated_columns.size();
+    });
 }
 
 static bool HasPartitionedRecursiveKeys(LogicalRecursiveCTE& cte) {
@@ -2941,22 +2785,15 @@ static bool CanRestrictCorrelationDomain(
     default:
       return false;
   }
-  bool repeatable = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      repeatable &= !(*expr)->IsVolatile() &&
-                    !(*expr)->RequiresOrderedExecution() &&
-                    !ExpressionBarrier::Contains(**expr);
-    });
-  if (!repeatable) {
-    return false;
-  }
-  for (auto& child : op.children) {
-    if (!CanRestrictCorrelationDomain(*child, local_ctes)) {
-      return false;
-    }
-  }
-  return true;
+  return LogicalOperatorVisitor::AllExpressions(
+           op,
+           [](const Expression& expr) {
+             return !expr.IsVolatile() && !expr.RequiresOrderedExecution() &&
+                    !ExpressionBarrier::Contains(expr);
+           }) &&
+         absl::c_all_of(op.children, [&](const auto& child) {
+           return CanRestrictCorrelationDomain(*child, local_ctes);
+         });
 }
 
 DependentJoinCTERewriter::DependentJoinCTERewriter(Binder& binder)
@@ -2965,15 +2802,14 @@ DependentJoinCTERewriter::DependentJoinCTERewriter(Binder& binder)
     binder.context, OptimizerType::DOMAIN_ELIMINATION);
 }
 
-static void RetargetDomainRefs(LogicalOperator& op, TableIndex original,
+static void RetargetDomainRefs(LogicalOperator& plan, TableIndex original,
                                TableIndex shared) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      downCast<LogicalCTERef>(op).cte_index == original) {
-    downCast<LogicalCTERef>(op).cte_index = shared;
-  }
-  for (auto& child : op.children) {
-    RetargetDomainRefs(*child, original, shared);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+        downCast<LogicalCTERef>(op).cte_index == original) {
+      downCast<LogicalCTERef>(op).cte_index = shared;
+    }
+  });
 }
 
 struct DependentJoinCTERewriter::RewriteResult {
@@ -3008,44 +2844,45 @@ class OuterRowsInPlaceOfKeys {
     join.children[0]->ResolveOperatorTypes();
     const auto outer_types = join.children[0]->types;
 
+    const auto keys = (*keys_slot)->GetColumnBindings();
+    const auto key_sources = KeySources();
     ColumnBindingReplacer key_replacer;
-    key_replacer.AddReplacements((*keys_slot)->GetColumnBindings(),
-                                 KeySources());
+    key_replacer.AddReplacements(keys, key_sources);
     column_binding_map_t<ColumnBinding> current;
     for (idx_t i = 0; i < key_columns.size(); i++) {
-      current.emplace((*keys_slot)->GetColumnBindings()[i], KeySources()[i]);
+      current.emplace(keys[i], key_sources[i]);
     }
     for (auto& column : outer_columns) {
       current.emplace(column, column);
     }
     *keys_slot = std::move(join.children[0]);
-    for (auto op = path.rbegin(); op != path.rend(); ++op) {
-      key_replacer.VisitOperatorBindings(*op);
-      if (op->get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
+    for (auto& op : std::views::reverse(path)) {
+      key_replacer.VisitOperatorBindings(op);
+      if (op.get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
         continue;
       }
-      auto& projection = downCast<LogicalProjection>(op->get());
+      auto& projection = downCast<LogicalProjection>(op.get());
       for (idx_t i = 0; i < outer_columns.size(); i++) {
         const ColumnBinding output(
           projection.table_index,
           ProjectionIndex(projection.expressions.size()));
+        auto& source = current[outer_columns[i]];
         projection.expressions.push_back(
-          std::make_unique<BoundColumnRefExpression>(
-            outer_types[i], current[outer_columns[i]]));
-        current[outer_columns[i]] = output;
+          std::make_unique<BoundColumnRefExpression>(outer_types[i], source));
+        source = output;
       }
       key_replacer = ColumnBindingReplacer();
     }
 
     auto result = std::make_unique<LogicalProjection>(
-      binder.GenerateTableIndex(), std::vector<std::unique_ptr<Expression>>());
-    result->children.push_back(std::move(join.children[1]));
+      binder.GenerateTableIndex(), std::vector<std::unique_ptr<Expression>>(),
+      std::move(join.children[1]));
     result->children[0]->ResolveOperatorTypes();
     const auto inputs = result->children[0]->GetColumnBindings();
     for (auto& output : old_outputs) {
       const auto entry = current.find(output);
       const auto source = entry == current.end() ? output : entry->second;
-      const auto index = FindBindingIndex(inputs, source);
+      const auto index = ColumnBinding::IndexOf(inputs, source);
       D_ASSERT(index.IsValid());
       replacements.Add(
         output, ColumnBinding(result->table_index,
@@ -3078,21 +2915,17 @@ class OuterRowsInPlaceOfKeys {
   }
 
   bool ReadsKeys(const Expression& expr) const {
-    bool reads_keys = false;
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
       expr, [&](const BoundColumnRefExpression& column) {
-        reads_keys = reads_keys || keys.contains(column.Binding());
+        return keys.contains(column.Binding());
       });
-    return reads_keys;
   }
 
   bool ReadsOnlyKeys(const Expression& expr) const {
-    bool reads_other = false;
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
       expr, [&](const BoundColumnRefExpression& column) {
-        reads_other = reads_other || !keys.contains(column.Binding());
+        return keys.contains(column.Binding());
       });
-    return !reads_other;
   }
 
   bool IsExpensiveKey(const Expression& expr) const {
@@ -3175,13 +3008,9 @@ class OuterRowsInPlaceOfKeys {
         op->HasProjectionMap()) {
       return false;
     }
-    bool can_move = true;
-    LogicalOperatorVisitor::EnumerateExpressions(
-      *op, [&](std::unique_ptr<Expression>* expr) {
-        can_move = can_move && !(*expr)->IsVolatile() &&
-                   !ExpressionBarrier::Contains(**expr);
-      });
-    if (!can_move) {
+    if (LogicalOperatorVisitor::AnyExpression(*op, [](const Expression& expr) {
+          return expr.IsVolatile() || ExpressionBarrier::Contains(expr);
+        })) {
       return false;
     }
     path.emplace_back(*op);
@@ -3273,7 +3102,8 @@ DependentJoinCTERewriter::MaterializeDomain(
       }
     }
   } else {
-    dedup_ref_count = CountCTERefs(*plan->children[1], dedup_cte_index);
+    dedup_ref_count = LogicalOperatorVisitor::CountCTEReaders(
+      *plan->children[1], dedup_cte_index);
   }
   if (dedup_ref_count == 0) {
     return result;
@@ -3329,8 +3159,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   dedup_column_indices.reserve(domain_columns.size());
   for (auto& expr : domain_columns) {
     dedup_column_indices.push_back(
-      FindBindingIndex(left_bindings,
-                       downCast<BoundColumnRefExpression>(*expr).Binding())
+      ColumnBinding::IndexOf(
+        left_bindings, downCast<BoundColumnRefExpression>(*expr).Binding())
         .GetIndex());
   }
 
@@ -3346,7 +3176,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   auto left_cte_ref_index = binder.GenerateTableIndex();
   auto left_cte_ref = std::make_unique<LogicalCTERef>(
     left_cte_ref_index, cte_index, left_types,
-    GenerateCTEColumnNames(left_column_count, "__correlated_column_"));
+    LogicalCTERef::GenerateColumnNames("__correlated_column",
+                                       left_column_count));
   auto new_left_bindings = left_cte_ref->GetColumnBindings();
   auto binding_replacements = CreateConstructedBindingReplacements(
     cte_source_bindings, new_left_bindings);
@@ -3366,7 +3197,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   auto dedup_child_index = binder.GenerateTableIndex();
   auto dedup_child = std::make_unique<LogicalCTERef>(
     dedup_child_index, cte_index, left_types,
-    GenerateCTEColumnNames(left_column_count, "__correlated_column_"));
+    LogicalCTERef::GenerateColumnNames("__correlated_column",
+                                       left_column_count));
   auto dedup_child_bindings = dedup_child->GetColumnBindings();
   for (idx_t i = 0; i < domain_columns.size(); i++) {
     auto& column = *domain_columns[i];

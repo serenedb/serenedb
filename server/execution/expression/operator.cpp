@@ -12,9 +12,10 @@
 #include "server/planner/expression/operator.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/string_map_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -128,7 +129,7 @@ struct InState : public ExpressionState {
   bool use_set = false;
   bool list_has_null = false;
   std::unique_ptr<Vector> keys;
-  irs::containers::FlatHashSet<string_t, StringHash> set;
+  irs::containers::FlatHashSet<string_t> set;
 };
 
 }  // namespace
@@ -142,6 +143,12 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   if (expression_type == ExpressionType::OPERATOR_COALESCE) {
     result = std::make_unique<CoalesceState>(expr, root);
   } else if (is_in) {
+    if (ConstantInList::Supports(expr)) {
+      result = std::make_unique<ExpressionState>(expr, root);
+      result->AddChild(*expr.GetChildren()[0]);
+      result->Finalize();
+      return result;
+    }
     result = std::make_unique<InState>(expr, root);
   } else {
     result = std::make_unique<ExpressionState>(expr, root);
@@ -151,7 +158,7 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   }
   if (is_in) {
     for (idx_t i = 0; i < 3; i++) {
-      result->types.push_back(LogicalType::BOOLEAN);
+      result->types.emplace_back(LogicalType::BOOLEAN);
       result->initialize.push_back(true);
     }
   }
@@ -171,11 +178,8 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       expression_type == ExpressionType::COMPARE_NOT_IN) {
     auto& children = expr.GetChildren();
     if (children.size() < 2) {
-      throw InvalidInputException("IN needs at least two children");
-    }
-    auto& in_state = downCast<InState>(*state);
-    if (!in_state.initialized) {
-      in_state.Initialize(expr);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("IN needs at least two children"));
     }
     auto& chunk = state->intermediate_chunk;
     chunk.Reset();
@@ -186,6 +190,10 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       return;
     }
 
+    auto& in_state = downCast<InState>(*state);
+    if (!in_state.initialized) {
+      in_state.Initialize(expr);
+    }
     if (in_state.use_set &&
         left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       Vector left_keys(LogicalType::BLOB, count);
@@ -246,6 +254,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       result.Reference(intermediate);
     }
   } else if (expression_type == ExpressionType::OPERATOR_COALESCE) {
+    SDB_ASSERT(!sel || FlatVector::GetCapacity(result) >= STANDARD_VECTOR_SIZE);
     auto& coalesce_state = downCast<CoalesceState>(*state);
     coalesce_state.Reserve(count);
     auto& sel_a = coalesce_state.sel_a;
@@ -303,10 +312,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       Execute(*expr.GetChildren()[0], &child_state, sel, count, try_result);
       result.Reference(try_result);
       return;
-    } catch (const std::exception& ex) {
-      if (!irs::pg::IsCausedByValue(ex)) {
-        throw;
-      }
+    } catch (const irs::InputError&) {
     }
 
     // On error, evaluate per row
@@ -330,10 +336,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
         Execute(*expr.GetChildren()[0], &child_state, &selvec, 1,
                 intermediate.data[0]);
         val = intermediate.GetValue(0, 0);
-      } catch (const std::exception& ex) {
-        if (!irs::pg::IsCausedByValue(ex)) {
-          throw;
-        }
+      } catch (const irs::InputError&) {
       }
       result.SetValue(i, val);
     }
@@ -360,11 +363,11 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
         break;
       }
       default:
-        throw NotImplementedException(
-          "Unsupported operator type with 1 child!");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported operator type with 1 child!"));
     }
   } else {
-    throw NotImplementedException("operator");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("operator"));
   }
 }
 

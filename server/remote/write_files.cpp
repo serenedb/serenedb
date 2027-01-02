@@ -27,6 +27,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/execution/order/order.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -76,16 +77,15 @@ duckdb::PhysicalOperator& Order(duckdb::ClientContext& context,
 
 CopyToFiles::CopyToFiles(duckdb::PhysicalPlan& plan,
                          duckdb::CopyFunction function, duckdb::idx_t rows)
-  : PhysicalCopyToFile{
-      plan,
-      duckdb::GetCopyFunctionReturnLogicalTypes(
-        duckdb::CopyFunctionReturnType::WRITTEN_FILE_STATISTICS),
-      std::move(function), nullptr, rows} {
-  use_tmp_file = false;
+  : PhysicalCopyToFile{plan,
+                       duckdb::GetCopyFunctionReturnLogicalTypes(
+                         duckdb::CopyFunctionReturnType::WRITTEN_FILES),
+                       std::move(function), nullptr, rows} {
+  temp_file = duckdb::CopyTempFile::Never;
   per_thread_output = false;
   parallel = true;
   overwrite_mode = duckdb::CopyOverwriteMode::COPY_OVERWRITE_OR_IGNORE;
-  return_type = duckdb::CopyFunctionReturnType::WRITTEN_FILE_STATISTICS;
+  return_type = duckdb::CopyFunctionReturnType::WRITTEN_FILES;
   filename_pattern.SetFilenamePattern("{uuidv7}");
 }
 
@@ -139,7 +139,10 @@ duckdb::SinkResultType WriteSink::Sink(duckdb::ExecutionContext& context,
     if (!state.sink) {
       state.sink = &Open(context.client, state.own);
     }
-    state.sink->Written(chunk);
+    const auto files =
+      irs::utils::downCast<CopyToFiles>(children[0].get()).WrittenFiles();
+    const auto first = duckdb::FlatVector::GetData<uint64_t>(chunk.data[0])[0];
+    state.sink->Written(files.subspan(first, chunk.size()));
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
   auto& local = irs::utils::downCast<ThreadSinkState>(input.local_state);
@@ -183,10 +186,6 @@ duckdb::SourceResultType WriteSink::GetDataInternal(
          sink_state ? irs::utils::downCast<SinkState>(*sink_state).done : 0);
   chunk.SetChildCardinality(1);
   return duckdb::SourceResultType::FINISHED;
-}
-
-void WriteSink::Answer(duckdb::DataChunk& chunk, uint64_t done) const {
-  chunk.data[0].Append(duckdb::Value::BIGINT(static_cast<int64_t>(done)));
 }
 
 void Pick(duckdb::DataChunk& from, const std::vector<duckdb::idx_t>& columns,

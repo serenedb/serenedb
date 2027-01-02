@@ -11,6 +11,10 @@
 
 #include "iresearch/vector/map.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/sort/key_columns.hpp"
+#include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -28,44 +32,66 @@ Vector& MapVector::GetValues(Vector& vector) {
   return entries[1];
 }
 
-const Vector& MapVector::GetKeys(const Vector& vector) {
-  return GetKeys((Vector&)vector);
-}
-const Vector& MapVector::GetValues(const Vector& vector) {
-  return GetValues((Vector&)vector);
+void MapKeyTexts::Make() {
+  if (_keys.GetType().InternalType() == PhysicalType::VARCHAR) {
+    _texts.emplace(_keys);
+    return;
+  }
+  _sort_keys.emplace(LogicalType::BLOB, _keys.size());
+  CreateSortKeyHelpers::CreateSortKey(_keys, OrderModifiers(), *_sort_keys);
+  _texts.emplace(*_sort_keys);
 }
 
 MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
   : entries(lists.Values<list_entry_t>()),
     keys(keys),
-    key_validity(keys.Validity()) {}
+    key_validity(keys.Validity()),
+    words_per_key(keys.GetType().id() == LogicalTypeId::INTERVAL
+                    ? 0
+                    : irs::OrderedWordsOf(keys.GetType().InternalType())),
+    key_texts(keys) {}
+
+void MapValidityChecker::MakeWords() {
+  key_words.resize(words_per_key * keys.size());
+  irs::OrderedWords(keys, keys.size(), key_words.data());
+}
+
+IRS_FORCE_INLINE bool MapValidityChecker::AreDifferent(idx_t first,
+                                                       idx_t count) {
+  if (words_per_key == 0) {
+    const auto& texts = key_texts.Get();
+    return row_texts.AreDifferent(count,
+                                  [&texts, first](idx_t i) -> const string_t& {
+                                    return texts[first + i].GetValue();
+                                  });
+  }
+  if (key_words.empty()) [[unlikely]] {
+    MakeWords();
+  }
+  const uint64_t* const words = key_words.data() + first;
+  if (words_per_key == 1) {
+    return row_words.AreDifferent(count, [words](idx_t i) { return words[i]; });
+  }
+  const uint64_t* const low_words = words + keys.size();
+  return row_wide_words.AreDifferent(count, [words, low_words](idx_t i) {
+    return absl::MakeUint128(words[i], low_words[i]);
+  });
+}
 
 MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
-  auto entry = entries[row];
+  const auto entry = entries[row];
   if (!entry.IsValid()) {
     return MapInvalidReason::VALID;
   }
-  auto& list = entry.GetValue();
-  const bool check_duplicates = list.length > 1;
-  if (check_duplicates) {
-    if (!sort_keys) {
-      sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
-                                          *sort_key_data);
-      sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
-    }
-    seen.clear();
+  const auto [offset, length] = entry.GetValue();
+  idx_t valid = 0;
+  while (valid < length && key_validity.IsValid(offset + valid)) {
+    valid++;
   }
-  for (idx_t i = 0; i < list.length; i++) {
-    const auto key = list.offset + i;
-    if (!key_validity.IsValid(key)) {
-      return MapInvalidReason::NULL_KEY;
-    }
-    if (check_duplicates && !seen.insert((*sort_keys)[key].GetValue()).second) {
-      return MapInvalidReason::DUPLICATE_KEY;
-    }
+  if (valid > 1 && !AreDifferent(offset, valid)) {
+    return MapInvalidReason::DUPLICATE_KEY;
   }
-  return MapInvalidReason::VALID;
+  return valid == length ? MapInvalidReason::VALID : MapInvalidReason::NULL_KEY;
 }
 
 MapInvalidReason MapVector::CheckMapValidity(const Vector& map, idx_t count,
@@ -94,20 +120,24 @@ void MapVector::EvalMapInvalidReason(MapInvalidReason reason) {
     case MapInvalidReason::VALID:
       return;
     case MapInvalidReason::DUPLICATE_KEY:
-      throw InvalidInputException("Map keys must be unique.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Map keys must be unique."));
     case MapInvalidReason::NULL_KEY:
-      throw InvalidInputException("Map keys can not be NULL.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Map keys can not be NULL."));
     case MapInvalidReason::NOT_ALIGNED:
-      throw InvalidInputException(
-        "The map key list does not align with the map value list.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("The map key list does not align with the map value list."));
     case MapInvalidReason::INVALID_PARAMS:
-      throw InvalidInputException(
-        "Invalid map argument(s). Valid map arguments are a list of key-value "
-        "pairs (MAP "
-        "{'key1': 'val1', ...}), two lists (MAP ([1, 2], [10, 11])), or no "
-        "arguments.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid map argument(s). Valid map arguments are a list of "
+                "key-value pairs (MAP {'key1': 'val1', ...}), two lists (MAP "
+                "([1, 2], [10, 11])), or no arguments."));
     default:
-      throw InternalException("MapInvalidReason not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("MapInvalidReason not implemented"));
   }
 }
 

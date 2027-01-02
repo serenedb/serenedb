@@ -68,10 +68,6 @@ std::shared_ptr<CSVBufferManager> CSVBufferManager::Open(
     context, options, file, per_file_single_threaded, std::move(file_handle));
 }
 
-bool CSVBufferManager::HasKnownBufferRanges() const {
-  return file_handle->HasKnownBufferRanges();
-}
-
 idx_t CSVBufferManager::KnownBufferCount() const {
   D_ASSERT(HasKnownBufferRanges());
   const idx_t file_size = file_handle->FileSize();
@@ -88,8 +84,6 @@ idx_t CSVBufferManager::KnownBufferSize(const idx_t buffer_idx) const {
   const idx_t buffer_start = buffer_idx * buffer_size;
   return std::min<idx_t>(buffer_size, file_size - buffer_start);
 }
-
-idx_t CSVBufferManager::GetBufferSize() const { return buffer_size; }
 
 idx_t CSVBufferManager::ReadBuffered(char* data, idx_t count, idx_t offset,
                                      bool cached_only) {
@@ -108,8 +102,6 @@ idx_t CSVBufferManager::ReadBuffered(char* data, idx_t count, idx_t offset,
   }
   return read;
 }
-
-std::string CSVBufferManager::GetFilePath() const { return file.path; }
 
 bool CSVBufferManager::AnyBufferUnpinned() const {
   for (auto& buffer : cached_buffers) {

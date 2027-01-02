@@ -3,8 +3,23 @@
     "class": "TableRef",
     "class_type": "type",
     "includes": [
-      "server/parser/tableref/list.hpp",
+      "server/parser/tableref/base_table.hpp",
+      "server/parser/tableref/bound_ref_wrapper.hpp",
+      "server/parser/tableref/column_data.hpp",
+      "server/parser/tableref/empty.hpp",
+      "server/parser/tableref/expression_list.hpp",
+      "server/parser/tableref/file_ref.hpp",
+      "server/parser/tableref/join.hpp",
+      "server/parser/tableref/match_recognize.hpp",
+      "server/parser/tableref/pivot.hpp",
+      "server/parser/tableref/show.hpp",
+      "server/parser/tableref/subquery.hpp",
+      "server/parser/tableref/table_function.hpp",
       "server/parser/text_form.hpp"
+    ],
+    "functions": [
+      "Equals",
+      "Copy"
     ],
     "members": [
       {
@@ -26,7 +41,8 @@
         "id": 103,
         "name": "query_location",
         "type": "optional_idx",
-        "default": "optional_idx()"
+        "default": "optional_idx()",
+        "equals_skip": true
       },
       {
         "id": 104,
@@ -34,8 +50,18 @@
         "type": "uint32_t",
         "property": "query_location.length",
         "default": "0",
-        "equals_skip": true,
-        "hash_skip": true
+        "equals_skip": true
+      },
+      {
+        "name": "column_name_alias",
+        "type": "std::vector<Identifier>",
+        "serialize_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ]
   },
@@ -53,13 +79,15 @@
         "id": 201,
         "name": "reference",
         "type": "Reference",
-        "default": "Reference()"
+        "default": "Reference()",
+        "equals_skip": true
       },
       {
         "id": 202,
         "name": "seen",
         "type": "SeenRelation",
-        "default": "SeenRelation()"
+        "default": "SeenRelation()",
+        "equals_skip": true
       },
       {
         "id": 203,
@@ -70,6 +98,18 @@
         "id": 204,
         "name": "at_clause",
         "type": "AtClause*"
+      },
+      {
+        "name": "in_text",
+        "type": "uint32_t",
+        "serialize_skip": true,
+        "equals_skip": true
+      },
+      {
+        "name": "of_copy",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ],
     "text": [
@@ -163,7 +203,14 @@
         "id": 208,
         "name": "is_implicit",
         "type": "bool",
-        "default": "true"
+        "default": "true",
+        "equals_skip": true
+      },
+      {
+        "name": "left_per_outer_row",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
       },
       {
         "id": 209,
@@ -239,6 +286,14 @@
         "name": "column_name_alias",
         "type": "std::vector<Identifier>"
       }
+    ],
+    "children": [
+      "config",
+      "input"
+    ],
+    "scoped_children": [
+      "input",
+      "config"
     ]
   },
   {
@@ -267,7 +322,19 @@
         "id": 203,
         "name": "seen",
         "type": "SeenRelation",
-        "default": "SeenRelation()"
+        "default": "SeenRelation()",
+        "equals_skip": true
+      },
+      {
+        "name": "bind_info",
+        "type": "std::shared_ptr<TableFunctionInfo>",
+        "serialize_skip": true
+      },
+      {
+        "name": "in_select_list",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ],
     "text": [
@@ -311,6 +378,7 @@
     "class": "ColumnDataRef",
     "base": "TableRef",
     "enum": "COLUMN_DATA",
+    "functions": [],
     "members": [
       {
         "id": 200,
@@ -342,7 +410,8 @@
       {
         "id": 201,
         "name": "aggregates",
-        "type": "std::vector<ParsedExpression*>"
+        "type": "std::vector<ParsedExpression*>",
+        "named": true
       },
       {
         "id": 202,
@@ -430,6 +499,10 @@
   },
   {
     "class": "AtClause",
+    "functions": [
+      "Equals",
+      "Copy"
+    ],
     "includes": [
       "server/parser/tableref/at_clause.hpp"
     ],
@@ -442,7 +515,8 @@
       {
         "id": 2,
         "name": "expr",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "accessor_mut": "GetExpression()"
       }
     ],
     "constructor": [

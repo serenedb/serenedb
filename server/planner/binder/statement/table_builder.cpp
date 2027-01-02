@@ -108,8 +108,7 @@ void ForEachColumn(const ParsedExpression& expression, const Visit& visit) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
       ERR_MSG("cannot use whole-row variable in column generation expression"),
-      ERR_DETAIL(kDependsOnItself),
-      CURSOR_POS(expression.GetQueryLocation().CursorPosition()));
+      ERR_DETAIL(kDependsOnItself), CURSOR_POS(expression.GetQueryLocation()));
   }
   if (expression.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
     const auto& column = downCast<ColumnRefExpression>(expression);
@@ -151,7 +150,7 @@ const Column& RequireColumn(const TableDefinition& table,
 const Constraint& ReferencedKey(const TableDefinition& parent,
                                 std::string_view table,
                                 const std::vector<Oid>& columns) {
-  const auto throw_deferred = [&](std::string_view noun) {
+  const auto throw_deferrable = [&](std::string_view noun) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                     ERR_MSG("cannot use a deferrable ", noun,
                             " for referenced table \"", table, "\""));
@@ -163,23 +162,23 @@ const Constraint& ReferencedKey(const TableDefinition& parent,
                       ERR_MSG("there is no primary key for referenced table \"",
                               table, "\""));
     }
-    if (key->IsDeferred()) {
-      throw_deferred("primary key");
+    if (key->IsDeferrable()) {
+      throw_deferrable("primary key");
     }
     return *key;
   }
-  const Constraint* deferred = nullptr;
+  const Constraint* deferrable = nullptr;
   for (const auto& key : parent.constraints) {
     if (!key.IsKey() || !absl::c_is_permutation(key.columns, columns)) {
       continue;
     }
-    if (!key.IsDeferred()) {
+    if (!key.IsDeferrable()) {
       return key;
     }
-    deferred = &key;
+    deferrable = &key;
   }
-  if (deferred) {
-    throw_deferred("unique constraint");
+  if (deferrable) {
+    throw_deferrable("unique constraint");
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
                   ERR_MSG("there is no unique constraint matching given keys "
@@ -197,10 +196,6 @@ TableBuilder::TableBuilder(Binder& binder, sdb::catalog::Change& change,
     _definition{std::make_shared<TableDefinition>(definition)},
     _table{std::move(header), _definition},
     _constraints_before{definition.constraints.size()} {}
-
-Oid TableBuilder::NewOid() const {
-  return _change.NewOid(sdb::catalog::IsSession(_table.header.oid));
-}
 
 LogicalType TableBuilder::BindType(const LogicalType& type,
                                    std::string_view column) {
@@ -224,8 +219,25 @@ void TableBuilder::AddColumn(const ParsedColumn& parsed, Oid oid) {
     .compression = parsed.compression,
   });
   if (parsed.serial) {
-    AddSerial(column);
+    AddSequence(column, {}, {});
+    AddNotNull(column.oid);
+  } else if (parsed.identity) {
+    AddIdentity(column, *parsed.identity);
+    AddNotNull(column.oid);
   }
+}
+
+void TableBuilder::AddIdentity(Column& column, const ParsedIdentity& identity) {
+  sdb::catalog::RequireIdentityType(column.type);
+  const auto& name = identity.sequence;
+  if (!name.schema.empty() &&
+      name.schema != _change.Get(_table.header.parent).header.name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("sequence must be in same schema as table it is linked to"));
+  }
+  AddSequence(column, name.name, identity.options);
+  column.identity = identity.kind;
 }
 
 void TableBuilder::RequireNewName() const {
@@ -234,30 +246,35 @@ void TableBuilder::RequireNewName() const {
     .Require();
 }
 
-void TableBuilder::AddSerial(Column& column) {
+void TableBuilder::AddSequence(Column& column, const Identifier& name,
+                               SequenceOptions options) {
   RequireNewName();
   const auto& table = _table.header;
   const auto oid = NewOid();
+  if (!options.type) {
+    options.type = column.type;
+  }
   auto definition = std::make_shared<sdb::catalog::SequenceDefinition>(
-    sdb::catalog::NewSequence({.type = column.type}));
+    sdb::catalog::NewSequence(options));
   definition->table = table.oid;
   definition->column = column.oid;
   definition->counter = oid;
   auto header = sdb::catalog::NewHeader(
     _change, Kind::Sequence, oid, table.parent,
-    sdb::catalog::FreeRelationName(
-      _change, table.parent,
-      absl::StrCat(table.name, "_", column.name, "_seq")),
+    name.empty() ? sdb::catalog::FreeRelationName(
+                     _change, table.parent,
+                     absl::StrCat(table.name, "_", column.name, "_seq"))
+                 : std::string{name},
     table.owner);
   header.owner = 0;
-  auto name = ConstantExpression::String(SQLIdentifier::ToString(header.name));
-  name->GetLiteralMutable().named_oid = oid;
+  auto sequence =
+    ConstantExpression::String(SQLIdentifier::ToString(header.name));
+  sequence->GetLiteralMutable().named_oid = oid;
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
-  arguments.push_back(std::move(name));
+  arguments.push_back(std::move(sequence));
   column.value =
     FunctionExpression::Builtin(Identifier{"nextval"}, std::move(arguments));
   column.content = Column::Content::Default;
-  AddNotNull(column.oid);
   sequences.push_back(
     _change.PutNamed({std::move(header), std::move(definition)}));
 }
@@ -562,6 +579,7 @@ void TableBuilder::AddReference(const ParsedConstraint& parsed) {
     .referenced_table = parent.header.oid,
     .type = Constraint::Type::Foreign,
     .validated = parsed.validated,
+    .check_mode = parsed.check_mode,
     .name = std::string{parsed.name},
   };
   constexpr std::string_view kUse = " referenced in foreign key constraint";

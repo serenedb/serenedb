@@ -11,9 +11,11 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/algebraic/power_sums.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -31,50 +33,7 @@ struct SkewState {
   double sum_cub;
 };
 
-struct SkewnessOperation {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
-                                AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const INPUT_TYPE& input,
-                        AggregateUnaryInput& unary_input) {
-    if (state.n == 0) {
-      state.shift = static_cast<double>(input);
-    }
-    state.n++;
-    const double value = static_cast<double>(input) - state.shift;
-    state.sum += value;
-    const double square = value * value;
-    state.sum_sqr += square;
-    state.sum_cub += square * value;
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    if (source.n == 0) {
-      return;
-    }
-    if (target.n == 0) {
-      target = source;
-      return;
-    }
-    const double n = static_cast<double>(source.n);
-    const double d = source.shift - target.shift;
-    const double d2 = d * d;
-    target.n += source.n;
-    target.sum_cub += source.sum_cub + 3 * d * source.sum_sqr +
-                      3 * d2 * source.sum + n * d2 * d;
-    target.sum_sqr += source.sum_sqr + 2 * d * source.sum + n * d2;
-    target.sum += source.sum + n * d;
-  }
-
+struct SkewnessOperation : PowerSumOperation {
   template<typename TARGET_TYPE, typename STATE>
   static void Finalize(STATE& state, TARGET_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
@@ -102,21 +61,18 @@ struct SkewnessOperation {
               2 * pow(state.sum, 3) * temp * temp) /
              div;
     if (!std::isfinite(target)) {
-      throw OutOfRangeException("SKEW is out of range!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("SKEW is out of range!"));
     }
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 }  // namespace
 
 AggregateFunction SkewnessFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<SkewState, double, double,
-                                               SkewnessOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<SkewState, double, double,
+                                           SkewnessOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 }  // namespace duckdb

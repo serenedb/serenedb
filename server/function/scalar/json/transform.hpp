@@ -11,11 +11,12 @@
 
 #pragma once
 
-#include "iresearch/types/cast/default.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/vector/vector.hpp"
 #include "server/formats/values/codecs.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
@@ -25,14 +26,6 @@ struct DateFormatMap;
 
 //! Options for error handling while transforming JSON
 struct JSONTransformOptions {
- public:
-  JSONTransformOptions();
-  JSONTransformOptions(bool strict_cast, bool error_duplicate_key,
-                       bool error_missing_key, bool error_unknown_key);
-  JSONTransformOptions(const JSONTransformOptions& other);
-  JSONTransformOptions& operator=(const JSONTransformOptions& other);
-
- public:
   //! Throws an error if the cast doesn't work (instead of NULL-ing it)
   bool strict_cast = false;
   //! Throws an error if there is a duplicate key (instead of ignoring it)
@@ -48,35 +41,16 @@ struct JSONTransformOptions {
   ValueRendering rendering = ValueRendering::NATIVE;
   //! Date format used for parsing (can be NULL)
   optional_ptr<const DateFormatMap> date_format_map = nullptr;
+  optional_ptr<ClientContext> context;
   //! String to store errors in
   std::string error_message;
   //! Index of the object where the error occurred
   idx_t object_index = DConstants::INVALID_INDEX;
-  //! Cast parameters
-  CastParameters parameters;
-};
-
-struct TryParseDate {
-  template<typename T>
-  static inline bool Operation(const StrpTimeFormat& format,
-                               const string_t& input, T& result,
-                               std::string& error_message) {
-    return format.TryParseDate(input, result, error_message);
-  }
-};
-
-struct TryParseTimeStamp {
-  template<typename T>
-  static inline bool Operation(const StrpTimeFormat& format,
-                               const string_t& input, T& result,
-                               std::string& error_message) {
-    return format.TryParseTimestamp(input, result, error_message);
-  }
 };
 
 struct JSONTransform {
   static bool TransformStrings(Vector& string_vector, Vector& result,
-                               const idx_t count,
+                               const idx_t count, uint32_t fitting_formats,
                                JSONTransformOptions& options);
   static bool CastValues(Vector& source, Vector& result, const idx_t count,
                          JSONTransformOptions& options, bool success);

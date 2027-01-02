@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "iresearch/types/statistics/base.hpp"
@@ -33,7 +34,6 @@ class Optimizer;
 class ClientContext;
 class LogicalOperator;
 class TableFilter;
-struct BoundOrderByNode;
 
 enum class StatisticsPropagationMode : uint8_t {
   FILTER_SIMPLIFICATION,
@@ -60,18 +60,21 @@ class StatisticsPropagator {
   //! statistics.
   static std::unique_ptr<BaseStatistics> PropagateConstantInputs(
     ClientContext& context, const BoundFunctionExpression& func,
-    const std::vector<BaseStatistics>& child_stats);
+    std::span<const BaseStatistics> child_stats);
   //! Derive output statistics of a monotone function by evaluating it at the
   //! corners of its argument ranges (see ArgProperties). Returns nullptr when
   //! the bounds cannot be derived.
   static std::unique_ptr<BaseStatistics> PropagateMonotoneBounds(
     ClientContext& context, const BoundFunctionExpression& func,
-    const std::vector<BaseStatistics>& child_stats);
+    std::span<const BaseStatistics> child_stats);
   //! Compare two sets of statistics and return whether the comparison is always
   //! true or false
   static FilterPropagateResult PropagateComparison(const BaseStatistics& left,
                                                    const BaseStatistics& right,
                                                    ExpressionType comparison);
+  static double MatchingShareOfRange(const BaseStatistics& column,
+                                     const BaseStatistics& other,
+                                     ExpressionType comparison);
 
  private:
   //! Propagate statistics through an operator
@@ -119,14 +122,17 @@ class StatisticsPropagator {
     LogicalOperator& node, std::unique_ptr<LogicalOperator>& node_ptr);
 
   //! Return statistics from a constant value
-  std::unique_ptr<BaseStatistics> StatisticsFromValue(const Value& input);
+  std::unique_ptr<BaseStatistics> StatisticsFromValue(const Value& input) {
+    return BaseStatistics::FromConstant(input).ToUnique();
+  }
   //! Update filter statistics from a filter with a constant
   void UpdateFilterStatistics(BaseStatistics& input,
                               ExpressionType comparison_type,
                               const Value& constant);
   //! Update statistics from a filter between two stats
-  void UpdateFilterStatistics(BaseStatistics& lstats, BaseStatistics& rstats,
-                              ExpressionType comparison_type);
+  static void UpdateFilterStatistics(BaseStatistics& lstats,
+                                     BaseStatistics& rstats,
+                                     ExpressionType comparison_type);
   //! Update filter statistics from a generic comparison
   void UpdateFilterStatistics(const Expression& left, const Expression& right,
                               ExpressionType comparison_type);
@@ -164,12 +170,12 @@ class StatisticsPropagator {
 
   //! Add cardinalities together (i.e. new max is stats.max + new_stats.max):
   //! used for union
-  void AddCardinalities(std::unique_ptr<NodeStatistics>& stats,
-                        NodeStatistics& new_stats);
+  static void AddCardinalities(std::unique_ptr<NodeStatistics>& stats,
+                               const NodeStatistics& other);
   //! Multiply the cardinalities together (i.e. new max cardinality is stats.max
   //! * new_stats.max): used for joins/cross products
-  void MultiplyCardinalities(std::unique_ptr<NodeStatistics>& stats,
-                             NodeStatistics& new_stats);
+  static void MultiplyCardinalities(std::unique_ptr<NodeStatistics>& stats,
+                                    const NodeStatistics& other);
   std::unique_ptr<NodeStatistics> JoinCardinalities(
     JoinType join_type, std::unique_ptr<NodeStatistics> left,
     std::unique_ptr<NodeStatistics> right);
@@ -180,6 +186,8 @@ class StatisticsPropagator {
                                  const BaseStatistics& stats_after,
                                  double max_kept_share);
 
+  std::vector<BaseStatistics> PropagateArguments(
+    std::span<std::unique_ptr<Expression>> arguments);
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
   std::unique_ptr<BaseStatistics> PropagateExpression(
@@ -203,7 +211,7 @@ class StatisticsPropagator {
   std::unique_ptr<BaseStatistics> PropagateExpression(
     BoundOperatorExpression& expr, std::unique_ptr<Expression>& expr_ptr);
   std::unique_ptr<BaseStatistics> PropagateInvoke(
-    BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats);
+    BoundFunctionExpression& invoke);
 
   std::unique_ptr<BaseStatistics> PropagateComparison(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>& expr_ptr);
@@ -250,6 +258,9 @@ class StatisticsPropagator {
   //! Whether statistics changed which relations a filter depends on
   bool filter_bindings_changed = false;
   bool inside_try = false;
+  //! False inside an expression without volatile parts, so that its parts
+  //! aren't asked again
+  bool may_be_volatile = true;
   bool statistics_hidden = false;
   bool whole_columns = false;
 };

@@ -11,11 +11,18 @@
 
 #include "iresearch/vector/struct.hpp"
 
+#include <absl/strings/str_cat.h>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -39,8 +46,11 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
 
   auto is_unnamed = target_is_unnamed || source_is_unnamed;
   if (is_unnamed && source_children.size() != target_children.size()) {
-    throw TypeMismatchException(input.query_location, source, target,
-                                "Cannot cast STRUCTs of different size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
+      ERR_MSG("Type ", source.ToString(), " does not match with ",
+              target.ToString(), ". Cannot cast STRUCTs of different size"),
+      CURSOR_POS(input.query_location));
   }
 
   const auto matches = MatchFields(target, source);
@@ -63,10 +73,11 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
   }
 
   if (!is_unnamed && source_indexes.empty()) {
-    throw BinderException(
-      "STRUCT to STRUCT cast must have at least one matching member, inputs "
-      "are (%s) and (%s)",
-      source.ToString(), target.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
+      ERR_MSG("STRUCT to STRUCT cast must have at least one matching member, "
+              "inputs are (",
+              source.ToString(), ") and (", target.ToString(), ")"));
   }
 
   // The remaining target children have no match in the source struct.
@@ -83,21 +94,47 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
     std::move(target_indexes), std::move(target_null_indexes));
 }
 
+std::unique_ptr<BoundCastData> StructBoundCastData::BindText(
+  BindCastInput& input, const LogicalType& source) {
+  const auto& children = StructType::GetChildTypes(source);
+  std::vector<BoundCastInfo> casts;
+  std::vector<NestedChildText> texts;
+  std::vector<std::string> frame;
+  casts.reserve(children.size());
+  texts.reserve(children.size());
+  frame.reserve(children.size() + 1);
+  const bool named = source.id() != LogicalTypeId::TUPLE;
+  std::string_view before = named ? "{" : "(";
+  for (const auto& [name, type] : children) {
+    casts.push_back(input.GetCastFunction(type, LogicalType::VARCHAR));
+    texts.push_back(
+      NestedToVarcharCast::BindChildText(input, type, casts.back()));
+    frame.push_back(
+      named ? absl::StrCat(
+                before,
+                NestedToVarcharCast::QuotedText(name.GetIdentifierName()), ": ")
+            : std::string(before));
+    before = ", ";
+  }
+  if (!children.empty()) {
+    // a single-element tuple needs a trailing comma to round-trip: "(x,)"
+    before = !named && children.size() == 1 ? "," : "";
+  }
+  frame.push_back(absl::StrCat(before, named ? "}" : ")"));
+  auto data = std::make_unique<StructBoundCastData>(std::move(casts),
+                                                    LogicalType::VARCHAR);
+  data->child_texts = std::move(texts);
+  data->text_frame = std::move(frame);
+  NestedToVarcharCast::WrapChildCasts(input, children, *data);
+  return data;
+}
+
 std::unique_ptr<FunctionLocalState>
 StructBoundCastData::InitStructCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
-  auto result = std::make_unique<StructCastLocalState>();
-
-  for (auto& entry : cast_data.child_cast_info) {
-    std::unique_ptr<FunctionLocalState> child_state;
-    if (entry.HasInitLocalState()) {
-      CastLocalStateParameters child_params(parameters, entry.GetCastData());
-      child_state = entry.InitLocalState(child_params);
-    }
-    result->local_states.push_back(std::move(child_state));
-  }
-  return std::move(result);
+  return std::make_unique<StructCastLocalState>(
+    parameters,
+    downCast<StructBoundCastData>(*parameters.cast_data).child_cast_info);
 }
 
 bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
@@ -128,8 +165,7 @@ bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
   }
 
   if (!cast_data.target_null_indexes.empty()) {
-    for (idx_t i = 0; i < cast_data.target_null_indexes.size(); i++) {
-      auto target_idx = cast_data.target_null_indexes[i];
+    for (const auto target_idx : cast_data.target_null_indexes) {
       auto& target_vector = target_children[target_idx];
 
       ConstantVector::SetNull(target_vector, count_t(count));
@@ -143,104 +179,41 @@ bool StructBoundCastData::StructToStructCast(Vector& source, Vector& result,
 
 static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
                                 CastParameters& parameters) {
-  // renders a named STRUCT as "{'name': value, ...}" - unnamed structs (TUPLEs)
-  // are handled by TupleToVarcharCast first cast all child elements to varchar
-  auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
-  Vector varchar_struct(cast_data.target, count);
-  FlatVector::SetSize(varchar_struct, count);
-  StructBoundCastData::StructToStructCast(source, varchar_struct, count,
-                                          parameters);
-
-  // now construct the actual varchar vector
-  auto& child_types = StructType::GetChildTypes(source.GetType());
-  auto& children = StructVector::GetEntries(varchar_struct);
-  auto source_validity = varchar_struct.Validity();
-  std::vector<VectorIterator<string_t>> child_iterators;
-  child_iterators.reserve(children.size());
-  for (auto& child : children) {
-    child_iterators.emplace_back(child.Values<string_t>());
-  }
-  static constexpr idx_t SEP_LENGTH = 2;
-  static constexpr idx_t NAME_SEP_LENGTH = 2;
-  static constexpr idx_t NULL_LENGTH = 4;
-  auto key_needs_quotes =
-    std::make_unique_for_overwrite<bool[]>(children.size());
-  auto value_needs_quotes =
-    std::make_unique_for_overwrite<bool[]>(children.size());
-  auto& child_texts = cast_data.child_texts;
-  idx_t keys_length = 0;
-  for (idx_t c = 0; c < children.size(); c++) {
-    keys_length += VectorCastHelpers::CalculateEscapedStringLength<true>(
-      child_types[c].first.GetIdentifierName(), key_needs_quotes[c]);
-  }
-
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t r = 0; r < count; r++) {
-    if (!source_validity.IsValid(r)) {
-      result_data.WriteNull();
-      continue;
+  const auto& cast_data = downCast<StructBoundCastData>(*parameters.cast_data);
+  auto& states =
+    downCast<StructCastLocalState>(*parameters.local_state).local_states;
+  auto& children = StructVector::GetEntries(source);
+  return NestedToVarcharCast::WriteRows(source, result, count, [&](idx_t rows) {
+    std::vector<Vector> strings;
+    strings.reserve(children.size());
+    std::vector<NestedField> fields;
+    fields.reserve(children.size());
+    for (idx_t i = 0; i < children.size(); i++) {
+      auto& field = fields.emplace_back(&children[i], cast_data.child_texts[i]);
+      if (!field.text.NeedsCast()) {
+        continue;
+      }
+      const auto& child_cast = cast_data.child_cast_info[i];
+      CastParameters child_parameters(parameters, child_cast.GetCastData(),
+                                      states[i]);
+      auto& texts = strings.emplace_back(LogicalType::VARCHAR, rows);
+      child_cast.Cast(children[i], texts, rows, child_parameters);
+      field.values = &texts;
+      field.text.is_string = true;
     }
-
-    //! Calculate the total length of the row
-    idx_t string_length = 2 + keys_length;  // {}
-    for (idx_t c = 0; c < children.size(); c++) {
-      if (c > 0) {
-        string_length += SEP_LENGTH;
-      }
-      auto& child_data = child_iterators[c];
-      string_length += NAME_SEP_LENGTH;  // ": "
-      auto child_entry = child_data[r];
-      if (child_entry.IsValid()) {
-        //! Skip the `\`, not a special character outside quotes
-        string_length +=
-          child_texts[c].length(child_entry.GetValue(), value_needs_quotes[c]);
-      } else {
-        string_length += NULL_LENGTH;
-      }
-    }
-
-    auto& result_str = result_data.WriteEmptyString(string_length);
-    auto dataptr = result_str.GetDataWriteable();
-
-    //! Serialize the struct to the string
-    idx_t offset = 0;
-    dataptr[offset++] = '{';
-    for (idx_t c = 0; c < children.size(); c++) {
-      if (c > 0) {
-        memcpy(dataptr + offset, ", ", SEP_LENGTH);
-        offset += SEP_LENGTH;
-      }
-      auto write_string_func = child_texts[c].write;
-
-      auto& name = child_types[c].first;
-      // "{<name>: <value>}"
-      offset += VectorCastHelpers::WriteEscapedString<true>(
-        dataptr + offset, name.GetIdentifierName(), key_needs_quotes[c]);
-      dataptr[offset++] = ':';
-      dataptr[offset++] = ' ';
-      // value
-      auto& child_data = child_iterators[c];
-      auto child_entry = child_data[r];
-      if (child_entry.IsValid()) {
-        //! Skip the `\`, not a special character outside quotes
-        offset += write_string_func(dataptr + offset, child_entry.GetValue(),
-                                    value_needs_quotes[c]);
-      } else {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-      }
-    }
-    dataptr[offset++] = '}';
-    result_str.Finalize();
-  }
-  return true;
+    NestedToVarcharCast::WriteStructs(source, fields, cast_data.text_frame,
+                                      result, rows);
+  });
 }
 
 std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(
   BindCastInput& input, const LogicalType& source, const LogicalType& target) {
   if (StructType::IsUnnamed(source)) {
-    throw TypeMismatchException(input.query_location, source, target,
-                                "Cannot cast unnamed STRUCTs to MAP");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
+      ERR_MSG("Type ", source.ToString(), " does not match with ",
+              target.ToString(), ". Cannot cast unnamed STRUCTs to MAP"),
+      CURSOR_POS(input.query_location));
   }
   // Get a cast function for the keys (struct has varchar keys, map has
   // single-type keys)
@@ -262,24 +235,8 @@ std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(
 std::unique_ptr<FunctionLocalState>
 StructToMapBoundCastData::InitStructToMapCastLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<StructToMapBoundCastData>(*parameters.cast_data);
-  auto result = std::make_unique<StructToMapCastLocalState>();
-
-  if (cast_data.key_cast.HasInitLocalState()) {
-    CastLocalStateParameters child_params(parameters,
-                                          cast_data.key_cast.GetCastData());
-    result->key_state = cast_data.key_cast.InitLocalState(child_params);
-  }
-
-  for (auto& entry : cast_data.value_casts) {
-    std::unique_ptr<FunctionLocalState> child_state;
-    if (entry.HasInitLocalState()) {
-      CastLocalStateParameters child_params(parameters, entry.GetCastData());
-      child_state = entry.InitLocalState(child_params);
-    }
-    result->value_states.push_back(std::move(child_state));
-  }
-  return std::move(result);
+  return std::make_unique<StructToMapCastLocalState>(
+    parameters, downCast<StructToMapBoundCastData>(*parameters.cast_data));
 }
 
 static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
@@ -338,7 +295,7 @@ static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
     Vector temp_converted(MapType::ValueType(result.GetType()), count);
     CastParameters child_params(parameters,
                                 cast_data.value_casts[field_idx].GetCastData(),
-                                local_state.value_states[field_idx]);
+                                local_state.values.local_states[field_idx]);
     auto success = cast_data.value_casts[field_idx].Cast(
       source_field, temp_converted, count, child_params);
     if (!success) {
@@ -380,27 +337,10 @@ BoundCastInfo DefaultCasts::StructCastSwitch(BindCastInput& input,
         StructBoundCastData::StructToStructCast,
         StructBoundCastData::BindStructToStructCast(input, source, target),
         StructBoundCastData::InitStructCastLocalState);
-    case LogicalTypeId::VARCHAR: {
-      // bind a cast in which we convert all child entries to VARCHAR entries
-      auto& struct_children = StructType::GetChildTypes(source);
-      child_list_t<LogicalType> varchar_children;
-      varchar_children.reserve(struct_children.size());
-      for (auto& child_entry : struct_children) {
-        varchar_children.emplace_back(child_entry.first, LogicalType::VARCHAR);
-      }
-      auto varchar_type = LogicalType::STRUCT(std::move(varchar_children));
-      auto data = StructBoundCastData::BindStructToStructCast(input, source,
-                                                              varchar_type);
-      auto& struct_data = downCast<StructBoundCastData>(*data);
-      struct_data.child_texts.reserve(struct_children.size());
-      for (auto& child_entry : struct_children) {
-        struct_data.child_texts.push_back(
-          VectorCastHelpers::BindChildText(input, child_entry.second));
-      }
-      NestedToVarcharCast::WrapChildCasts(input, struct_children, struct_data);
-      return BoundCastInfo(StructToVarcharCast, std::move(data),
+    case LogicalTypeId::VARCHAR:
+      return BoundCastInfo(StructToVarcharCast,
+                           StructBoundCastData::BindText(input, source),
                            StructBoundCastData::InitStructCastLocalState);
-    }
     case LogicalTypeId::MAP: {
       return BoundCastInfo(
         StructToMapCast,

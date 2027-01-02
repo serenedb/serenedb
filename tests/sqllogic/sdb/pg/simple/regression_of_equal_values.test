@@ -1,0 +1,65 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE same AS SELECT n, CASE WHEN n = 0 THEN 5 ELSE 0.1 END::float8 AS x, (n * 7919 % 1000)::float8 / 8 AS y, CASE WHEN n < 7000 THEN 0 ELSE n % 2 + 1 END AS g FROM generate_series(0, 9999) AS n;
+
+query
+SELECT stddev(x) AS stddev, var_pop(x) AS var_pop, sem(x) AS sem, corr(y, x) AS corr, regr_slope(y, x) AS slope, regr_intercept(y, x) AS intercept, regr_r2(y, x) AS r2, regr_sxx(y, x) AS sxx, covar_pop(y, x) AS covar, regr_sxy(y, x) AS sxy FROM same WHERE n > 0;
+----
+stddev	var_pop	sem	corr	slope	intercept	r2	sxx	covar	sxy
+0	0	0	NULL	NULL	NULL	NULL	0	0	0
+
+
+query
+SELECT g, stddev(x) AS stddev, var_pop(x) AS var_pop, sem(x) AS sem, corr(y, x) AS corr, regr_slope(y, x) AS slope, regr_intercept(y, x) AS intercept, regr_r2(y, x) AS r2, regr_sxx(y, x) AS sxx, covar_pop(y, x) AS covar, regr_sxy(y, x) AS sxy FROM same WHERE n > 0 AND n % 11 <> 0 GROUP BY g ORDER BY g;
+----
+g	stddev	var_pop	sem	corr	slope	intercept	r2	sxx	covar	sxy
+0	0	0	0	NULL	NULL	NULL	NULL	0	0	0
+1	0	0	0	NULL	NULL	NULL	NULL	0	0	0
+2	0	0	0	NULL	NULL	NULL	NULL	0	0	0
+
+
+query
+SELECT g, stddev(x) AS stddev, corr(y, x) AS corr, regr_slope(y, x) AS slope, regr_intercept(y, x) AS intercept, regr_r2(y, x) AS r2, covar_pop(y, x) AS covar FROM (SELECT g, y, 0.3::float8 AS x FROM same WHERE n % 11 <> 0) AS q GROUP BY g ORDER BY g;
+----
+g	stddev	corr	slope	intercept	r2	covar
+0	0	NULL	NULL	NULL	NULL	0
+1	0	NULL	NULL	NULL	NULL	0
+2	0	NULL	NULL	NULL	NULL	0
+
+
+query
+SELECT count(corr) AS corr, count(slope) AS slope, count(intercept) AS intercept, count(r2) AS r2, max(sxx) AS sxx, max(abs(covar)) AS covar, max(stddev) AS stddev FROM (SELECT corr(y, x) OVER w AS corr, regr_slope(y, x) OVER w AS slope, regr_intercept(y, x) OVER w AS intercept, regr_r2(y, x) OVER w AS r2, regr_sxx(y, x) OVER w AS sxx, covar_pop(y, x) OVER w AS covar, stddev(x) OVER w AS stddev FROM same WHERE n > 0 WINDOW w AS (ORDER BY n ROWS BETWEEN 1000 PRECEDING AND CURRENT ROW)) AS q;
+----
+corr	slope	intercept	r2	sxx	covar	stddev
+0	0	0	0	0	0	0
+
+
+query
+SELECT max(stddev) AS stddev, max(var_samp) AS var_samp, count(corr) AS corr FROM (SELECT stddev(x) OVER w AS stddev, var_samp(x) OVER w AS var_samp, corr(y, x) OVER w AS corr FROM same WHERE n > 0 WINDOW w AS (PARTITION BY n / 1000)) AS q;
+----
+stddev	var_samp	corr
+0	0	0
+
+
+query
+SELECT stddev(x) AS with_nulls, stddev(x) FILTER (WHERE n > 5) AS filtered, var_pop(x::numeric(6,2)) AS of_numeric, var_pop(x::real) AS of_real, stddev(NULL::float8) AS of_nulls FROM (SELECT n, CASE WHEN n % 3 <> 1 THEN x END AS x FROM same WHERE n > 0) AS q;
+----
+with_nulls	filtered	of_numeric	of_real	of_nulls
+0	0	0	0	NULL
+
+
+query
+SELECT n / 2000 % 2 AS half, count(*) > 0 AS rows, stddev(CASE WHEN n / 1000 % 2 = 0 THEN x END) AS some_nulls, stddev(CASE WHEN n / 2000 % 2 = 0 THEN x END) AS all_nulls FROM same WHERE n > 0 GROUP BY 1 ORDER BY 1;
+----
+half	rows	some_nulls	all_nulls
+0	t	0	0
+1	t	0	NULL
+
+
+statement ok
+RESET threads;
+
+statement ok
+DROP TABLE same;

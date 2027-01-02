@@ -11,12 +11,17 @@
 
 #pragma once
 
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/sort/ordered_bytes.hpp"
 
 namespace duckdb {
-
-class VariantNode;
 
 //! The sort-key rank of a variant value - determines the cross-type ordering
 //! (type-first). Ranks start at 1 so that every rank is strictly greater than
@@ -51,14 +56,6 @@ enum class VariantComparisonType : uint8_t {
 };
 
 VariantComparisonType GetVariantComparisonType(VariantLogicalType type);
-template<typename T>
-void VariantAppendFixedKey(T value, std::string& key) {
-  data_t bytes[sizeof(T)];
-  Radix::EncodeData<T>(bytes, value);
-  key.append(const_char_ptr_cast(bytes), sizeof(T));
-}
-void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
-                            std::string& key);
 bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,
                          VariantLogicalType right_type,
                          const VariantNode& right);
@@ -72,5 +69,47 @@ hugeint_t VariantGetTimestampTZValue(VariantLogicalType type_id,
 //! Compute the nanoseconds since midnight for any TIME rank value
 int64_t VariantGetTimeValue(VariantLogicalType type_id,
                             const VariantNode& node);
+
+//! Encodes the *logical* value of a VARIANT into a byte-comparable key: equal
+//! values have equal keys, and the keys order the values.
+//!
+//! VARIANT is physically a STRUCT (keys/children/values/data), but ordering it
+//! by that physical representation does not match the logical ordering of the
+//! values it stores. Instead we traverse the variant and emit a key per value
+//! as [type-rank][value]. Sorting is performed by type first and value second.
+//! Object keys are processed in string-sorted order so that objects that only
+//! differ in key order (e.g. {'b': 10, 'a': 1} and {'a': 1, 'b': 10}) compare
+//! equal.
+//!
+//! Types are grouped into "ranks": all numbers fold into a single NUMBER rank
+//! (compared by numeric value). Everything else keeps its own rank.
+//!
+//! The key is self-contained - it is only ever compared against other keys of
+//! this encoder - and intentionally not reversible.
+class VariantKeyEncoder {
+ public:
+  //! The key of a value that is not NULL. It lives until the next call
+  std::string_view Encode(const VariantNode& root);
+
+ private:
+  struct OpenValue {
+    template<typename CHILDREN>
+    OpenValue(std::in_place_type_t<CHILDREN> type, const VariantNode& node)
+      : children(type, node) {}
+
+    std::variant<VariantArrayIterator, VariantObjectIterator> children;
+    std::span<const VariantObjectKey> keys;
+    idx_t next = 0;
+  };
+
+  //! Whether the children of the node have to follow
+  bool AppendNode(const VariantNode& node);
+  //! Whether the innermost open value has no children left
+  bool AppendChildren();
+
+  std::string key;
+  std::vector<OpenValue> open;
+  VariantKeySorter key_sorter;
+};
 
 }  // namespace duckdb

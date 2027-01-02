@@ -1,0 +1,70 @@
+query
+SELECT id, s LIKE p ESCAPE esc AS literal, s ILIKE p ESCAPE esc AS folded,
+       s NOT LIKE p ESCAPE esc AS not_literal, s NOT ILIKE p ESCAPE esc AS not_folded
+FROM (VALUES (1, 'a_%', NULL, '§'),
+             (2, 'A_%', 'a§_§%', '§'),
+             (3, 'a_é', 'a§_%', '§'),
+             (4, 'a§_', 'a§_%', ''),
+             (5, 'ab%', 'a§_%', '§'),
+             (6, 'aê%z', 'aêé%_', 'é'),
+             (7, 'a\%Z', 'a\é%z', 'é'),
+             (8, 'a_%', 'a§_§%', NULL),
+             (9, 'aX%', 'axX%', 'X'),
+             (10, 'aX%', 'axX%', 'x'),
+             (11, 'aXabc', 'axX%', 'x'),
+             (12, NULL, '%', '')) t(id, s, p, esc)
+ORDER BY id
+----
+id	literal	folded	not_literal	not_folded
+1	NULL	NULL	NULL	NULL
+2	f	t	t	f
+3	t	t	f	f
+4	t	t	f	f
+5	f	f	t	t
+6	t	t	f	f
+7	f	t	t	f
+8	NULL	NULL	NULL	NULL
+9	f	t	t	f
+10	t	t	f	f
+11	t	t	f	f
+12	NULL	NULL	NULL	NULL
+
+query
+WITH patterns AS (
+    SELECT i, CASE i % 4 WHEN 0 THEN 'a%' WHEN 1 THEN 'A#foo' WHEN 2 THEN 'a#%' END AS s,
+           CASE WHEN i < 4096 THEN '#' WHEN i < 8192 THEN '' ELSE '§' END AS esc
+    FROM generate_series(0, 12287) t(i)
+)
+SELECT esc, count(*) FILTER (WHERE s LIKE 'a#%' ESCAPE esc) AS literal,
+       count(*) FILTER (WHERE s ILIKE 'a#%' ESCAPE esc) AS folded,
+       count(*) FILTER (WHERE s NOT ILIKE 'a#%' ESCAPE esc) AS not_folded
+FROM patterns GROUP BY esc ORDER BY esc COLLATE "C"
+----
+esc	literal	folded	not_folded
+(empty)	1024	2048	1024
+#	1024	1024	2048
+§	1024	2048	1024
+
+query
+SELECT id, s LIKE 'prefix%xy%xy%postfix' AS repeated,
+       s LIKE 'prefix%x%postfix' AS single,
+       s LIKE 'prefix%xy%xy_' AS final_char
+FROM (VALUES (1, 'prefixxypostfix'),
+             (2, 'prefixxyxypostfix'),
+             (3, 'prefix' || repeat('z', 40) || 'xy' || repeat('z', 40) || 'xypostfix'),
+             (4, 'prefix' || repeat('z', 40) || 'xy' || repeat('z', 40) || 'xy🦆'),
+             (5, 'prefixypostfix'),
+             (6, 'prefixxypostfixxy'),
+             (7, 'pre' || repeat('z', 40) || 'xyxypostfix'),
+             (8, NULL)) t(id, s)
+ORDER BY id
+----
+id	repeated	single	final_char
+1	f	t	f
+2	t	t	f
+3	t	t	f
+4	f	f	t
+5	f	f	f
+6	f	f	f
+7	f	f	f
+8	NULL	NULL	NULL

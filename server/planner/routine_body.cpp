@@ -35,6 +35,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/parse_number.hpp"
 #include "server/catalog/builtin_text.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/kind.hpp"
@@ -102,12 +103,7 @@ std::unique_ptr<ParsedExpression> ParameterReference(const Identifier& name) {
 }
 
 size_t PositionOf(const ParameterExpression& parameter) {
-  const std::string_view written = parameter.Identifier();
-  size_t position = 0;
-  const auto* end = written.data() + written.size();
-  const auto [parsed, error] =
-    fast_float::from_chars(written.data(), end, position);
-  return error == std::errc{} && parsed == end ? position : 0;
+  return irs::ParseNumber<size_t>(parameter.Identifier()).value_or(0);
 }
 
 void NameParameters(std::unique_ptr<ParsedExpression>& expression,
@@ -179,17 +175,13 @@ std::unique_ptr<QueryNode> RunForNothing(std::unique_ptr<QueryNode> body,
   row.push_back(std::make_unique<ColumnRefExpression>(alias));
   std::vector<std::unique_ptr<ParsedExpression>> hash;
   hash.push_back(FunctionExpression::Builtin("hash", std::move(row)));
-  auto all_rows_read = std::make_unique<CaseExpression>();
-  all_rows_read->CaseChecksMutable().push_back({
-    .when_expr = std::make_unique<OperatorExpression>(
-      ExpressionType::OPERATOR_IS_NULL,
-      FunctionExpression::Builtin("max", std::move(hash),
-                                  sdb::catalog::Kind::Aggregate)),
-    .then_expr = NullOf(type),
-  });
-  all_rows_read->ElseMutable() = NullOf(type);
+  auto all_rows_read = std::make_unique<OperatorExpression>(
+    ExpressionType::OPERATOR_IS_NULL,
+    FunctionExpression::Builtin("max", std::move(hash),
+                                sdb::catalog::Kind::Aggregate));
   return SelectNode::Of(
-    std::move(all_rows_read),
+    std::make_unique<CaseExpression>(std::move(all_rows_read), NullOf(type),
+                                     NullOf(type)),
     std::make_unique<SubqueryRef>(
       std::make_unique<SelectStatement>(std::move(body)), alias));
 }
@@ -220,13 +212,8 @@ std::unique_ptr<QueryNode> UnlessNull(std::unique_ptr<QueryNode> body,
 
 std::unique_ptr<ParsedExpression> UnlessNull(
   std::unique_ptr<ParsedExpression> body, std::span<const Identifier> names) {
-  auto checked = std::make_unique<CaseExpression>();
-  checked->CaseChecksMutable().push_back({
-    .when_expr = HasNullArgument(names),
-    .then_expr = ConstantExpression::Null(),
-  });
-  checked->ElseMutable() = std::move(body);
-  return checked;
+  return std::make_unique<CaseExpression>(
+    HasNullArgument(names), ConstantExpression::Null(), std::move(body));
 }
 
 bool Writes(const QueryNode& body) {
@@ -348,7 +335,7 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
 void ThrowNoParameter(const ParameterExpression& parameter) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
                   ERR_MSG("there is no parameter $", parameter.Identifier()),
-                  CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
+                  CURSOR_POS(parameter.GetQueryLocation()));
 }
 
 }  // namespace duckdb

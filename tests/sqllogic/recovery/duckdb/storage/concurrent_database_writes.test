@@ -1,0 +1,72 @@
+control substitution on
+
+concurrentloop db 0 4
+
+statement ok
+CREATE DATABASE "batch_${db}";
+
+statement ok
+CREATE TABLE "batch_${db}".public.records(i UBIGINT PRIMARY KEY, s VARCHAR, ts TIMESTAMP, obj STRUCT(k UBIGINT, v VARCHAR));
+
+statement ok
+INSERT INTO "batch_${db}".public.records SELECT i, 'v' || i, make_timestamp_ms(i), {'k': i, 'v': 'v' || i} FROM range(2050) t(i);
+
+statement ok
+INSERT INTO "batch_${db}".public.records
+SELECT i, 'v' || i, make_timestamp_ms(i), {'k': i, 'v': 'v' || i} FROM range(2050, 4098) t(i);
+
+statement ok
+BEGIN;
+
+statement ok
+MERGE INTO "batch_${db}".public.records
+USING (SELECT i, i::VARCHAR AS s, make_timestamp_ms(i) AS ts, {'k': i, 'v': i::VARCHAR} AS obj
+       FROM range(2049, 4099) t(i)) changes USING (i)
+WHEN MATCHED THEN UPDATE WHEN NOT MATCHED THEN INSERT;
+
+statement ok
+COMMIT;
+
+statement ok
+DESCRIBE "batch_${db}".public.records;
+
+query
+SELECT i, s, ts, obj.k AS k, obj.v AS v FROM "batch_${db}".public.records
+WHERE i IN (2048, 2049, 4097, 4098) ORDER BY i;
+----
+i	s	ts	k	v
+2048	v2048	1970-01-01 00:00:02.048	2048	v2048
+2049	2049	1970-01-01 00:00:02.049	2049	2049
+4097	4097	1970-01-01 00:00:04.097	4097	4097
+4098	4098	1970-01-01 00:00:04.098	4098	4098
+
+endloop
+
+statement ok
+CHECKPOINT;
+
+statement ok
+SET GLOBAL sdb_faults = 'crash_on_packet';
+
+statement error
+SELECT 1;
+----
+connection closed
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+concurrentloop db 0 4
+
+query
+SELECT count(*) AS rows_, count(*) FILTER (WHERE epoch_ms(ts) = i AND obj.k = i AND obj.v = s) AS intact
+FROM "batch_${db}".public.records;
+----
+rows_	intact
+4099	4099
+
+statement ok
+DROP DATABASE "batch_${db}";
+
+endloop

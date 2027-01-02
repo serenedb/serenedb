@@ -208,7 +208,7 @@ std::string HomePath(std::string_view relative) {
   if (home.empty()) {
     home = Env("USERPROFILE");
   }
-  return absl::StrCat(home, "/", relative);
+  return home.empty() ? home : absl::StrCat(home, "/", relative);
 }
 
 int64_t UnixNow() { return absl::ToUnixSeconds(absl::Now()); }

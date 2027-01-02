@@ -44,13 +44,60 @@ enum class JoinType : uint8_t {
 };
 
 //! True if join is left or full outer join
-bool IsLeftOuterJoin(JoinType type);
+constexpr bool IsLeftOuterJoin(JoinType type) {
+  return type == JoinType::LEFT || type == JoinType::OUTER;
+}
 
 //! True if join is rght or full outer join
-bool IsRightOuterJoin(JoinType type);
+constexpr bool IsRightOuterJoin(JoinType type) {
+  return type == JoinType::OUTER || type == JoinType::RIGHT;
+}
 
 //! Whether the build side is propagated out of the join
-bool PropagatesBuildSide(JoinType type);
+constexpr bool PropagatesBuildSide(JoinType type) {
+  return IsRightOuterJoin(type) || type == JoinType::RIGHT_ANTI ||
+         type == JoinType::RIGHT_SEMI;
+}
+
+//! Whether the columns of a side are in the output of the join, which for a
+//! MARK join are the marker and those of the left side
+constexpr bool OutputsSide(JoinType type, idx_t side) {
+  using enum JoinType;
+  return side == 0 ? type != RIGHT_SEMI && type != RIGHT_ANTI
+                   : type != SEMI && type != ANTI && type != MARK;
+}
+
+//! Whether the columns of a side are NULL for a row of the other side that has
+//! no match
+constexpr bool PadsSide(JoinType type, idx_t side) {
+  return side == 0 ? IsRightOuterJoin(type)
+                   : IsLeftOuterJoin(type) || type == JoinType::SINGLE;
+}
+
+//! Whether the columns of a side come out of the join as they went in
+constexpr bool KeepsSide(JoinType type, idx_t side) {
+  return OutputsSide(type, side) && !PadsSide(type, side);
+}
+
+//! Whether the join leaves out a row of this side that has no match
+constexpr bool DropsUnmatched(JoinType type, idx_t side) {
+  switch (type) {
+    case JoinType::INNER:
+    case JoinType::SEMI:
+    case JoinType::RIGHT_SEMI:
+      return true;
+    case JoinType::MARK:
+    case JoinType::ANTI:
+    case JoinType::LEFT:
+    case JoinType::SINGLE:
+      return side == 1;
+    case JoinType::RIGHT_ANTI:
+    case JoinType::RIGHT:
+      return side == 0;
+    default:
+      return false;
+  }
+}
 
 //! Whether the JoinType has an inverse
 bool HasInverseJoinType(JoinType type);

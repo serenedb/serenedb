@@ -23,14 +23,19 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
   optional_ptr<const LogicalOperator> reader;
   bool some_rows = false;
 
-  ScalarFnCollect(Analyses& analyses, const Projections& projections);
+  ScalarFnCollect(Analyses& analyses, const Projections& projections)
+    : analyses(analyses), projections(projections) {}
   void VisitOperator(LogicalOperator& op) override;
   std::unique_ptr<Expression> VisitReplace(
-    BoundCaseExpression& expr, std::unique_ptr<Expression>* ptr) final;
+    BoundCaseExpression&, std::unique_ptr<Expression>* ptr) final {
+    return VisitBranches(ptr);
+  }
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
-    BoundConjunctionExpression& expr, std::unique_ptr<Expression>* ptr) final;
+    BoundConjunctionExpression&, std::unique_ptr<Expression>* ptr) final {
+    return VisitBranches(ptr);
+  }
   std::unique_ptr<Expression> VisitReplace(
     BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
   std::unique_ptr<Expression> VisitReplace(
@@ -38,30 +43,12 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
   std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression>* ptr);
 };
 
-/*
- * For "col" in columns collected by ScalarFnCollect, replace fn(col) to "col"
- * if "col" doesn't have conflicting usage. Update return types for bound
- * columns and logical projections referencing this column.
- */
-struct ScalarFnReplace final : LogicalOperatorVisitor {
-  Analyses& analyses;
-  const Projections& projections;
-
-  ScalarFnReplace(Analyses& analyses, const Projections& aliases);
-  void VisitOperator(LogicalOperator& op) final;
-  std::unique_ptr<Expression> VisitReplace(
-    BoundColumnRefExpression& expr, std::unique_ptr<Expression>* ptr) override;
-  std::unique_ptr<Expression> VisitReplace(
-    BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
-};
-
 class ScalarFnPushdown {
  public:
-  explicit inline ScalarFnPushdown(ClientContext& context) : context(context) {}
+  explicit ScalarFnPushdown(ClientContext& context) : context(context) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op) {
-    return PushdownOptimize<ScalarFnCollect, ScalarFnReplace>(context,
-                                                              std::move(op));
+    return PushdownOptimize<ScalarFnCollect>(context, std::move(op));
   }
 
  private:

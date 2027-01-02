@@ -50,7 +50,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/log/log.hpp"
-#include "iresearch/utils/meta/attributes.hpp"
 #include "tests/gtest_command.hpp"
 #include "tests/iresearch/index/doc_generator.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -229,12 +228,7 @@ int TestEnv::initialize(int argc, char* argv[],
     (gResDir / kTemporaryDir).string());
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
-  ::testing::InitGoogleTest(&gArgc, gArgv);
-  if (!sdb::test::SelectTests(mine)) {
-    return -1;
-  }
-
-  return RUN_ALL_TESTS();
+  return sdb::test::RunGoogleTests(gArgc, gArgv, mine);
 }
 
 TestBase::TestBase()

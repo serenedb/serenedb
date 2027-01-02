@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE draft(hero VARCHAR, slot INTEGER);
+
+statement ok
+INSERT INTO draft VALUES ('Pudge', 1), ('Chinchopa', 2);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+statement error
+SELECT (CASE WHEN slot > 0 THEN [hero COLLATE nocase] ELSE ['Pudge' COLLATE nocase] END IS NULL)
+    OR (union_value(hit := slot) IS NULL)
+FROM draft;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: Nested result collations require a typed SQL representation
+
+
+statement error
+SELECT (union_value(hit := slot) IS NULL)
+    OR (CASE WHEN slot > 0 THEN [hero COLLATE nocase] ELSE ['Pudge' COLLATE nocase] END IS NULL)
+FROM draft;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement error
+EXPLAIN (SQL)
+WITH stolen AS (DELETE FROM draft WHERE slot = 1 RETURNING hero)
+SELECT hero FROM stolen;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The logical operator does not have a SQL AST representation in this exporter
+
+
+query
+SELECT slot, hero FROM draft ORDER BY slot;
+----
+slot	hero
+1	Pudge
+2	Chinchopa

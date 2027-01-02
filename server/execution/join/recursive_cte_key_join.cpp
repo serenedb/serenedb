@@ -16,6 +16,8 @@
 
 #include <chrono>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/collection/row_operations.hpp"
@@ -49,13 +51,15 @@ RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
       state_key_indices.size() > state_scan.distinct_idx.size() ||
       !absl::c_is_sorted(state_key_indices) ||
       absl::c_adjacent_find(state_key_indices) != state_key_indices.end()) {
-    throw InternalException("Invalid USING KEY join key layout");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid USING KEY join key layout"));
   }
   for (idx_t key_idx = 0; key_idx < state_scan.distinct_idx.size(); key_idx++) {
     const auto state_idx = state_scan.distinct_idx[key_idx];
     if (state_idx >= state_scan.GetTypes().size() ||
         key_idx >= state_scan.hash_key_types.size()) {
-      throw InternalException("Invalid USING KEY state key ordinal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY state key ordinal"));
     }
     state_key_map[state_idx] = key_idx;
     key_types.push_back(state_scan.hash_key_types[key_idx]);
@@ -66,17 +70,20 @@ RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
     const auto probe_key_idx = probe_key_indices[join_key_idx];
     if (state_key_idx >= key_types.size() ||
         probe_key_idx >= probe.GetTypes().size()) {
-      throw InternalException("Invalid USING KEY join key ordinal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY join key ordinal"));
     }
     const auto state_column_idx = state_scan.distinct_idx[state_key_idx];
     const auto& raw_probe_type = state_scan.GetTypes()[state_column_idx];
     if (raw_probe_type != probe.GetTypes()[probe_key_idx]) {
-      throw InternalException("Invalid USING KEY join key type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY join key type"));
     }
     if (key_comparisons[join_key_idx] != ExpressionType::COMPARE_EQUAL &&
         key_comparisons[join_key_idx] !=
           ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-      throw InternalException("Invalid USING KEY join comparison");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY join comparison"));
     }
     has_null_safe_comparisons =
       has_null_safe_comparisons || key_comparisons[join_key_idx] ==
@@ -86,12 +93,14 @@ RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
   }
   if (!probe_key_normalizers.empty()) {
     if (probe_key_normalizers.size() != probe_key_types.size()) {
-      throw InternalException("Invalid USING KEY probe key normalizers");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY probe key normalizers"));
     }
     for (idx_t key_idx = 0; key_idx < probe_key_normalizers.size(); key_idx++) {
       if (probe_key_normalizers[key_idx]->GetReturnType() !=
           probe_key_types[key_idx]) {
-        throw InternalException("Invalid USING KEY normalized probe key type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid USING KEY normalized probe key type"));
       }
     }
   }
@@ -99,7 +108,8 @@ RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
        payload_idx++) {
     const auto state_idx = state_scan.payload_idx[payload_idx];
     if (state_idx >= state_scan.GetTypes().size()) {
-      throw InternalException("Invalid USING KEY state payload ordinal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY state payload ordinal"));
     }
     state_payload_map[state_idx] = payload_idx;
     payload_types.push_back(state_scan.GetTypes()[state_idx]);
@@ -110,12 +120,14 @@ RecursiveCTEKeyJoinLayout::RecursiveCTEKeyJoinLayout(
     state_on_left ? probe.GetTypes() : state_scan.GetTypes();
   for (auto projection_idx : left_projection_map) {
     if (projection_idx >= left_types.size()) {
-      throw InternalException("Invalid USING KEY left projection ordinal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY left projection ordinal"));
     }
   }
   for (auto projection_idx : right_projection_map) {
     if (projection_idx >= right_types.size()) {
-      throw InternalException("Invalid USING KEY right projection ordinal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid USING KEY right projection ordinal"));
     }
   }
 }
@@ -318,8 +330,10 @@ void RecursiveCTEKeyJoinState::BindHashTable(
     return;
   }
   if (partial_input_initialized) {
-    throw InternalException(
-      "USING KEY direct probe changed hash tables while producing output");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "USING KEY direct probe changed hash tables while producing output"));
   }
   hash_table_state = std::make_unique<RecursiveCTEKeyJoinHashTableState>(
     hash_table, hash_table.GetLayoutPtr());
@@ -395,15 +409,11 @@ RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbePartialKey(
   }
   if (!hash_table_state->partial_matcher_initialized) {
     const auto& predicates = layout.KeyComparisons();
-    std::vector<column_t> columns;
-    for (auto key_idx : state_key_indices) {
-      columns.push_back(key_idx);
-    }
-    TupleDataCollection::InitializeChunkState(match_chunk_state,
-                                              layout.KeyTypes(), columns);
+    TupleDataCollection::InitializeChunkState(
+      match_chunk_state, layout.KeyTypes(), state_key_indices);
     partial_matcher.Initialize(false,
                                recursive_state.GetHashTable().GetLayout(),
-                               predicates, std::move(columns));
+                               predicates, state_key_indices);
     hash_table_state->partial_matcher_initialized = true;
   }
 
@@ -558,9 +568,9 @@ void RecursiveCTEKeyJoinState::EmitResult(
     emit_state(layout.RightProjectionMap());
   }
   if (output_idx != output.ColumnCount()) {
-    throw InternalException(
-      "USING KEY direct probe produced %d columns, expected %d", output_idx,
-      output.ColumnCount());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("USING KEY direct probe produced ", output_idx,
+                            " columns, expected ", output.ColumnCount()));
   }
   output.CheckCardinality(match_count);
 }
@@ -589,16 +599,9 @@ OperatorResultType RecursiveCTEKeyJoinState::ExecuteInternal(
   const auto gather_start = COLLECT_METRICS
                               ? std::chrono::steady_clock::now()
                               : std::chrono::steady_clock::time_point();
-  if (layout.IsPartial()) {
-    recursive_state.GetHashTable().GatherGroups(
-      hash_table_state->lookup_state, matched_addresses,
-      *FlatVector::IncrementalSelectionVector(), result.match_count,
-      state_keys);
-  } else {
-    recursive_state.GetHashTable().GatherGroups(hash_table_state->lookup_state,
-                                                found_key_sel,
-                                                result.match_count, state_keys);
-  }
+  recursive_state.GetHashTable().GatherGroups(hash_table_state->lookup_state,
+                                              matched_addresses,
+                                              result.match_count, state_keys);
   if constexpr (COLLECT_METRICS) {
     const auto gather_end = std::chrono::steady_clock::now();
     recursive_state.GetEpochMetrics().RecordDirectProbeKeyGather(
@@ -639,7 +642,8 @@ OperatorResultType PhysicalRecursiveCTEKeyJoin::ExecuteInternal(
   GlobalOperatorState& gstate, OperatorState& state_p) const {
   auto& state_scan = layout.StateScan();
   if (!state_scan.recursive_cte || !state_scan.recursive_cte->sink_state) {
-    throw InternalException("USING KEY direct probe has no recursive state");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("USING KEY direct probe has no recursive state"));
   }
   auto& recursive_state =
     downCast<RecursiveCTEKeyedState>(*state_scan.recursive_cte->sink_state);

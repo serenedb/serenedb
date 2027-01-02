@@ -12,16 +12,17 @@
 #include "server/remote/iceberg/planning/manifest_store.hpp"
 
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sync/single_attempt.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_list_reader.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
-#include "server/remote/iceberg/utils.hpp"
 
 namespace duckdb {
 
@@ -43,9 +44,7 @@ struct IcebergManifestScanningState {
 };
 
 struct IcebergDeleteManifestLoadState {
-  absl::Mutex lock;
-  bool complete = false;
-  ErrorData error;
+  irs::SingleAttempt attempt;
   std::vector<idx_t> manifest_indexes;
   std::vector<IcebergManifestListEntry> manifests;
   std::shared_ptr<IcebergManifestScanningState> scan_state;
@@ -56,17 +55,15 @@ namespace {
 class ManifestReadTask : public BaseExecutorTask {
  public:
   explicit ManifestReadTask(IcebergManifestScanningState& state)
-    : BaseExecutorTask(state.executor),
-      state(state),
-      reader(std::make_unique<manifest_file::ManifestReader>(*state.scan)) {}
+    : BaseExecutorTask(state.executor), state(state), reader(*state.scan) {}
 
   ~ManifestReadTask() override { AccountFinished(); }
 
   //! One manifest read per step. The wrapper loops this while draining and
   //! yields between steps.
   TaskExecutionResult ExecuteTaskStep() override {
-    if (!reader->Finished()) {
-      reader->Read();
+    if (!reader.Finished()) {
+      reader.Read();
       return TaskExecutionResult::TASK_NOT_FINISHED;
     }
     AccountFinished();
@@ -85,7 +82,7 @@ class ManifestReadTask : public BaseExecutorTask {
   }
 
   IcebergManifestScanningState& state;
-  std::unique_ptr<manifest_file::ManifestReader> reader;
+  AvroScanReader reader;
   std::atomic<bool> accounted{false};
 };
 
@@ -93,41 +90,21 @@ class ManifestReadTask : public BaseExecutorTask {
 
 IcebergManifestStore::IcebergManifestStore(absl::Mutex& lock_p,
                                            IcebergScanPlanContext context_p)
-  : lock(lock_p), context(std::move(context_p)) {}
+  : lock(lock_p), context(context_p) {}
 
 void IcebergManifestStore::LoadManifestList() {
   if (manifest_list_loaded) {
     return;
   }
 
-  auto& snapshot_info = context.snapshot;
-  if (snapshot_info.snapshot) {
-    auto& iceberg_path = context.path;
-    auto& snapshot = *snapshot_info.snapshot;
-    auto& metadata = context.metadata;
-
+  if (context.snapshot.snapshot) {
     std::vector<IcebergManifestListEntry> manifest_list_entries;
     if (context.pending) {
       manifest_list_entries = context.pending->base->entries;
     } else {
-      if (!snapshot.manifests.empty()) {
-        IcebergManifestList::LoadManifestFiles(
-          snapshot_info, metadata, context.context, manifest_list_entries);
-      } else {
-        auto manifest_list_full_path =
-          context.options.allow_moved_paths
-            ? IcebergUtils::GetFullPath(iceberg_path, metadata.location,
-                                        snapshot.manifest_list)
-            : snapshot.manifest_list;
-        auto scan = AvroScan::ScanManifestList(
-          snapshot_info, metadata, context.context, manifest_list_full_path,
-          manifest_list_entries);
-        auto manifest_list_reader =
-          std::make_unique<manifest_list::ManifestListReader>(*scan);
-        while (!manifest_list_reader->Finished()) {
-          manifest_list_reader->Read();
-        }
-      }
+      IcebergManifestList::LoadManifestFiles(
+        context.path, context.metadata, context.snapshot, context.context,
+        context.options, manifest_list_entries);
     }
 
     for (auto& manifest_list_entry : manifest_list_entries) {
@@ -168,13 +145,10 @@ void IcebergManifestStore::LoadManifestList() {
     }
 
     if (!manifests_to_eagerly_load.empty()) {
-      auto scan = AvroScan::ScanManifest(
-        context.snapshot, data_manifests, context.options, context.path,
-        context.metadata, context.context, nullptr, manifests_to_eagerly_load);
-      auto reader = std::make_unique<manifest_file::ManifestReader>(*scan);
-      while (!reader->Finished()) {
-        reader->Read();
-      }
+      AvroScan::ScanManifest(context.snapshot, data_manifests, context.options,
+                             context.path, context.metadata, context.context,
+                             nullptr, manifests_to_eagerly_load)
+        ->ReadAll();
       for (auto manifest_idx : manifests_to_eagerly_load) {
         auto& manifest = data_manifests[manifest_idx];
         manifest.file.SetCountsFromEntries(manifest.GetManifestEntries());
@@ -200,9 +174,10 @@ void IcebergManifestStore::LoadManifestList() {
               std::move(manifest_list_entry));
             break;
           default:
-            throw NotImplementedException(
-              "IcebergManifestContentType: %d",
-              static_cast<uint8_t>(manifest_list_entry.file.content));
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("IcebergManifestContentType: ",
+                      static_cast<int>(manifest_list_entry.file.content)));
         }
       }
       sequence_number++;
@@ -293,8 +268,9 @@ void IcebergManifestStore::ReadDeleteManifests(
       committed_manifest_count + transaction_delete_manifests.size();
     for (auto manifest_idx : manifest_indexes) {
       if (manifest_idx >= total_manifest_count) {
-        throw InternalException(
-          "Selected delete manifest index %llu is out of bounds", manifest_idx);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Selected delete manifest index ", manifest_idx,
+                                " is out of bounds"));
       }
       if (manifest_idx >= committed_manifest_count) {
         continue;
@@ -335,65 +311,50 @@ void IcebergManifestStore::ReadDeleteManifests(
     }
   }
 
-  if (new_load) {
-    //! At least one of the manifests we need aren't referenced yet, need to
-    //! start a scan for it/them
-    ErrorData load_error;
-    try {
-      auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests,
+  const auto read = [&](IcebergDeleteManifestLoadState& load) {
+    load.attempt.Call([&] {
+      auto scan = AvroScan::ScanManifest(context.snapshot, load.manifests,
                                          context.options, context.path,
                                          context.metadata, context.context);
-      new_load->scan_state = std::make_shared<IcebergManifestScanningState>(
-        context.context, std::move(scan), new_load->manifests);
+      load.scan_state = std::make_shared<IcebergManifestScanningState>(
+        context.context, std::move(scan), load.manifests);
 
-      auto& executor = new_load->scan_state->executor;
+      auto& executor = load.scan_state->executor;
       auto num_threads =
         std::min<idx_t>(TaskScheduler::QueryThreads(context.context),
-                        new_load->manifest_indexes.size());
-      new_load->scan_state->in_progress_tasks = num_threads;
+                        load.manifest_indexes.size());
+      load.scan_state->in_progress_tasks = num_threads;
       for (idx_t i = 0; i < num_threads; i++) {
         executor.ScheduleTask(
-          std::make_unique<ManifestReadTask>(*new_load->scan_state));
+          std::make_unique<ManifestReadTask>(*load.scan_state));
       }
 
       DUCKDB_LOG(context.context, IcebergLogType,
                  "Iceberg metadata phase=delete_manifest_scan_started "
                  "selected_delete_manifests=%llu "
                  "total_delete_manifests=%llu filters=%llu",
-                 new_load->manifest_indexes.size(), committed_manifest_count,
+                 load.manifest_indexes.size(), committed_manifest_count,
                  filter_count);
       executor.WorkOnTasks();
 
       absl::MutexLock guard(lock);
-      for (idx_t load_idx = 0; load_idx < new_load->manifest_indexes.size();
+      for (idx_t load_idx = 0; load_idx < load.manifest_indexes.size();
            load_idx++) {
-        auto manifest_idx = new_load->manifest_indexes[load_idx];
-        auto& target = committed_delete_manifests[manifest_idx];
-        auto& source = new_load->manifests[load_idx];
+        auto& target =
+          committed_delete_manifests[load.manifest_indexes[load_idx]];
         D_ASSERT(!target.HasManifestEntries());
-        target.manifest_entries = std::move(source.manifest_entries);
+        target.manifest_entries =
+          std::move(load.manifests[load_idx].manifest_entries);
       }
-    } catch (std::exception& ex) {
-      load_error = ErrorData(ex);
-    } catch (...) {  // LCOV_EXCL_START
-      load_error =
-        ErrorData("Unknown exception while reading Iceberg delete manifests");
-    }  // LCOV_EXCL_STOP
-
-    {
-      absl::MutexLock guard(new_load->lock);
-      new_load->error = std::move(load_error);
-      new_load->complete = true;
-    }
+    });
+  };
+  if (new_load) {
+    //! At least one of the manifests we need aren't referenced yet, need to
+    //! start a scan for it/them
+    read(*new_load);
   }
-
   for (auto& load : required_loads) {
-    absl::MutexLock guard(load->lock);
-    auto complete = [&load] { return load->complete; };
-    load->lock.Await(absl::Condition(&complete));
-    if (load->error.HasError()) {
-      load->error.Throw();
-    }
+    read(*load);
   }
 }
 
@@ -405,16 +366,18 @@ std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(
     committed_manifest_count + transaction_delete_manifests.size();
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= total_manifest_count) {
-      throw InternalException(
-        "Selected delete manifest index %llu is out of bounds", manifest_idx);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Selected delete manifest index ", manifest_idx,
+                              " is out of bounds"));
     }
     auto& manifest_list_entry =
       manifest_idx < committed_manifest_count
         ? committed_delete_manifests[manifest_idx]
         : transaction_delete_manifests[manifest_idx - committed_manifest_count];
     if (!manifest_list_entry.HasManifestEntries()) {
-      throw InternalException("Selected delete manifest %llu was not loaded",
-                              manifest_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Selected delete manifest ", manifest_idx, " was not loaded"));
     }
     auto& manifest_entries = manifest_list_entry.GetManifestEntries();
     for (idx_t entry_idx = 0; entry_idx < manifest_entries.size();
@@ -554,22 +517,12 @@ IcebergManifestStore::~IcebergManifestStore() {
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
 IcebergManifestStore::TransactionDataManifests() const {
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
-  result.reserve(transaction_data_manifests.size());
-  for (const auto& manifest : transaction_data_manifests) {
-    result.push_back(manifest);
-  }
-  return result;
+  return {std::from_range, transaction_data_manifests};
 }
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
 IcebergManifestStore::TransactionDeleteManifests() const {
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
-  result.reserve(transaction_delete_manifests.size());
-  for (const auto& manifest : transaction_delete_manifests) {
-    result.push_back(manifest);
-  }
-  return result;
+  return {std::from_range, transaction_delete_manifests};
 }
 
 }  // namespace duckdb

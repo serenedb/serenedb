@@ -1,0 +1,67 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'hebrew';
+
+query
+SELECT hero, strftime(paused, mask) AS queue,
+       strftime(paused, '%Y-%m-%d') AS lunar_date
+FROM (VALUES ('Pudge', TIMESTAMPTZ '2024-03-15 03:22:00+00', '%Y-%m-%d %H:%M'),
+             ('Chinchopa', TIMESTAMPTZ '2024-02-15 03:22:00+00', '%m/%d'),
+             ('Riki', TIMESTAMPTZ 'infinity', '%Y'),
+             ('Invoker', TIMESTAMPTZ '-infinity', '%m'),
+             ('Rubick', NULL, '%Y')) t(hero, paused, mask)
+ORDER BY hero;
+----
+hero	queue	lunar_date
+Chinchopa	06/06	5784-06-06
+Invoker	-infinity	-infinity
+Pudge	5784-07-05 03:22	5784-07-05
+Riki	infinity	infinity
+Rubick	NULL	NULL
+
+query
+WITH ban AS (SELECT make_timestamptz(5784, 8, 1, 0, 0, 0) AS queued)
+SELECT seasons, date_sub('month', queued, lifted) AS months_banned,
+       date_sub('month', lifted, queued) AS months_back
+FROM ban, (SELECT seasons, make_timestamptz(5784 + seasons, 8, 1, 0, 0, 0) AS lifted
+           FROM (VALUES (-38), (-1), (19), (38)) t(seasons)) appeal
+ORDER BY seasons;
+----
+seasons	months_banned	months_back
+-38	-470	470
+-1	-13	13
+19	235	-235
+38	470	-470
+
+query
+SELECT hero, strftime(spawn, '%Y-%m-%d') AS rune,
+       date_diff('month', spawn, previous) AS lost_months
+FROM (VALUES ('Pudge', TIMESTAMPTZ '2024-04-09 00:00:00+00', TIMESTAMPTZ '2024-02-10 00:00:00+00'),
+             ('Chinchopa', TIMESTAMPTZ '2023-03-23 00:00:00+00', TIMESTAMPTZ '2023-01-23 00:00:00+00')) t(hero, spawn, previous)
+ORDER BY hero;
+----
+hero	rune	lost_months
+Chinchopa	5783-08-01	-2
+Pudge	5784-08-01	-2
+
+statement ok
+SET SESSION Calendar = 'chinese';
+
+query
+SELECT hero, day(paused) AS paused_day, day(resumed) AS resumed_day,
+       date_sub('month', paused, resumed) AS elapsed_months
+FROM (VALUES ('Pudge', TIMESTAMPTZ '2024-02-09 12:00:00+00', TIMESTAMPTZ '2024-03-09 12:00:00+00'),
+             ('Chinchopa', TIMESTAMPTZ '2024-04-08 12:00:00+00', TIMESTAMPTZ '2024-05-07 12:00:00+00')) t(hero, paused, resumed)
+ORDER BY hero;
+----
+hero	paused_day	resumed_day	elapsed_months
+Chinchopa	30	29	1
+Pudge	30	29	1
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

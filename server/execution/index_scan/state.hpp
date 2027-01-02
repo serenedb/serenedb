@@ -67,6 +67,7 @@
 #include "server/execution/index_scan/offsets_collector.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/profile.hpp"
+#include "server/execution/index_scan/small_batches.hpp"
 #include "server/execution/index_scan/source/index_source.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
@@ -208,8 +209,7 @@ class ScanUnits {
     return _slots && worker < _workers ? &_slots[worker].range : nullptr;
   }
 
-  bool Claim(Slot& own, Range& range, uint32_t& run,
-             uint32_t& finished) noexcept;
+  bool Claim(Slot& own, Range& range, uint32_t& run) noexcept;
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
     const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
     if (unit >= _size) {
@@ -284,13 +284,14 @@ class ScanUnits {
     return unit.whole ||
            _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
   }
-  void Finished(uint32_t count) noexcept {
-    if (count != 0) {
-      _done.fetch_add(count, std::memory_order_acq_rel);
-    }
+  void PassHalf(const ScanUnit& unit) noexcept {
+    _half_groups += unit.rg_end - unit.rg_begin;
+  }
+  void Drop(const ScanUnit& unit) noexcept {
+    _dropped_groups += unit.rg_end - unit.rg_begin;
   }
   bool Done() const noexcept {
-    return _done.load(std::memory_order_acquire) == Size();
+    return _half_groups == 2 * (_run_groups.back() - _dropped_groups);
   }
   double Progress() const noexcept;
 
@@ -371,7 +372,8 @@ class ScanUnits {
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _half_groups{0};
+  std::atomic_uint64_t _dropped_groups{0};
 };
 
 struct ScanOrderBound {
@@ -442,7 +444,7 @@ class ScanBarrier {
 
   void Release(duckdb::TableFunctionInput& input);
 
-  void Abandon() noexcept;
+  void Abandon() noexcept { Finish(State::Failed); }
 
   bool Park(duckdb::TableFunctionInput& input);
 
@@ -493,6 +495,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
   duckdb::optional_idx row_limit;
+  std::optional<DistinctHint> distinct_hint;
+  duckdb::idx_t first_chunk = 0;
+  duckdb::idx_t largest_chunk = 0;
+  duckdb::idx_t short_chunks_until = 0;
 
   std::vector<duckdb::idx_t> projected_columns;
   std::vector<duckdb::LogicalType> projected_types;
@@ -710,7 +716,6 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   RowGroupChecks rg_checks;
   ScanUnits::Range claimed;
   uint32_t claimed_run = 0;
-  uint32_t finished = 0;
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   duckdb::optional_ptr<duckdb::BoundKeeper> bound_keeper;
@@ -781,6 +786,9 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;
+  duckdb::idx_t next_chunk = 0;
+  duckdb::idx_t handed_rows = 0;
+  std::vector<irs::codecs::CodesPlace> unread_codes;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
@@ -796,6 +804,7 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   bool started = false;
   uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  std::unique_ptr<SmallBatches> small;
 
   void ReleasePlans() final { root = nullptr; }
 };
@@ -848,8 +857,6 @@ struct AnnLocalState final : public VectorScanLocalState {
   void ReleasePlans() final { root = nullptr; }
 };
 
-struct TsDictLocalState;
-
 const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);
@@ -868,6 +875,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
                          RowGroupChecks& checks);
 void BuildMultiColumnChecks(const ScanGlobalState& g,
                             const irs::SegmentView& col_reader,
+                            irs::ColFilterStateCache& states,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);

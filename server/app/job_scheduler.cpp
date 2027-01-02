@@ -21,6 +21,7 @@
 #include "server/app/job_scheduler.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/numeric/int128.h>
 #include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
@@ -35,14 +36,12 @@
 #include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/date.hpp"
-#include "iresearch/types/hash.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/login.hpp"
@@ -67,7 +66,7 @@ class CallerScope final : public duckdb::InterruptListener {
   CallerScope(duckdb::ClientContext& context,
               const duckdb::ClientContext& caller)
     : _context{context}, _caller{caller.GetSchedulerAccount()} {
-    ConnectionContext::Get(_context).caller_deadline = caller.query_deadline;
+    ConnectionContext::Get(_context).caller_deadline = caller.Deadline();
     _caller->interrupts.Listen(*this);
   }
   ~CallerScope() { _caller->interrupts.Unlisten(*this); }
@@ -82,9 +81,8 @@ class CallerScope final : public duckdb::InterruptListener {
 };
 
 [[noreturn]] void ThrowInterrupted() {
-  duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                    duckdb::InterruptException::INTERRUPT_MESSAGE}
-    .Throw();
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                  ERR_MSG(irs::pg::kCanceledByUser));
 }
 
 bool IsNegative(const duckdb::interval_t& value) {
@@ -138,8 +136,7 @@ int64_t Jitter(catalog::Oid seed, duckdb::timestamp_t slot, int64_t spread) {
   if (spread == 0) {
     return 0;
   }
-  const auto hash =
-    duckdb::CombineHash(duckdb::Hash(seed), duckdb::Hash(slot.value));
+  const auto hash = absl::StableHash(seed, slot.value);
   return static_cast<int64_t>(hash % static_cast<uint64_t>(spread)) -
          spread / 2;
 }
@@ -160,7 +157,7 @@ duckdb::timestamp_t NextRun(const catalog::JobSchedule& schedule,
 }
 
 size_t HistorySize() {
-  return duckdb::Settings::Get<"sdb_job_history_size", size_t>(
+  return duckdb::Settings::Get<duckdb::SdbJobHistorySizeSetting>(
     irs::Runtime::Get().Config());
 }
 
@@ -305,7 +302,7 @@ void JobState::AwaitRuns() {
     _mutex.AssertHeld();
     return _status.running == 0;
   };
-  _mutex.Await(absl::Condition{&idle});
+  duckdb::TaskScheduler::Await(_mutex, idle);
 }
 
 void JobState::Arm() {
@@ -399,27 +396,27 @@ void JobState::Execute(duckdb::ClientContext& caller,
     ++_status.running;
     JobScheduler::Instance()->RunStarted();
   }
-  if (const auto error = Run(std::move(work), &caller, 0); error.HasError()) {
-    error.Throw();
+  if (auto error = Run(std::move(work), &caller, 0); error.errcode) {
+    irs::ThrowSqlError(std::move(error));
   }
 }
 
-duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
-                                uint64_t timer) {
+irs::pg::SqlErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
+                                    uint64_t timer) {
   SDB_PARK_ONCE_ON_FAILURE("pause_job_started");
   auto& run = work.run;
   run.manual = static_cast<bool>(caller);
   run.start = duckdb::Timestamp::GetCurrentTimestamp();
-  duckdb::ErrorData error;
+  irs::pg::SqlErrorData error;
   try {
     RunWork(work, caller);
   } catch (const std::exception& ex) {
-    error = duckdb::ErrorData{ex};
+    error = irs::pg::ToSqlError(ex);
   }
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
-  run.success = !error.HasError();
+  run.success = !error.errcode;
   if (!run.success) {
-    run.error = irs::pg::ToSqlError(error).errmsg;
+    run.error = error.errmsg;
   }
   auto& scheduler = *JobScheduler::Instance();
   scheduler.AddToHistory(run);
@@ -444,7 +441,7 @@ catalog::Login JobState::LoginOf(const Work& work) const {
   const auto& definition = *work.definition;
   const auto& stored = work.stored;
   if (!stored->Roles().Find(work.owner)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     ERR_MSG("role with OID ", work.owner, " does not exist"));
   }
   catalog::Login login{
@@ -482,7 +479,7 @@ void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
   if (caller) {
     depth += ConnectionContext::Get(*caller).job_depth;
     const auto max_depth =
-      duckdb::Settings::Get<"sdb_job_max_depth", uint32_t>(*caller);
+      duckdb::Settings::Get<duckdb::SdbJobMaxDepthSetting>(*caller);
     if (depth > max_depth) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
@@ -540,8 +537,8 @@ void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
   if (work.index) {
-    auto reindex =
-      std::make_unique<duckdb::ReindexStatement>(*work.index, false);
+    auto reindex = std::make_unique<duckdb::ReindexStatement>(
+      duckdb::ReindexScope::INDEX, *work.index);
     reindex->reference.oid = std::get<catalog::Oid>(definition.work);
     context.Query(std::move(reindex), parameters)->ThrowIfError();
     return;

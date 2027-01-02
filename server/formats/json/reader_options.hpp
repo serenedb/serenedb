@@ -11,94 +11,108 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_replace.h>
+
+#include <memory>
 #include <optional>
+#include <tuple>
 
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/types/type_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "server/formats/json/enums.hpp"
 #include "server/formats/values/codecs.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
+#include "server/function/scalar/json/structure.hpp"
 
 namespace duckdb {
 
-struct DateFormatMap {
-  friend class MutableDateFormatMap;
+struct JSONDateFormat {
+  StrpTimeFormat format;
+  idx_t group = 0;
+  uint32_t bit = 0;
+  //! The formats with this order of day, month and year: %Y reads the years
+  //! that %y reads, so the same format with %Y shows the order too
+  uint32_t shown_by = 0;
+  idx_t fitting_leaves = 0;
+};
 
+struct DateFormatMap {
  public:
   explicit DateFormatMap(
-    type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats_p)
+    type_id_map_t<std::vector<JSONDateFormat>> candidate_formats_p)
     : candidate_formats(std::move(candidate_formats_p)) {}
 
   bool HasFormats(LogicalTypeId type) const {
     return HasFormats(candidate_formats, type);
   }
 
-  const StrpTimeFormat& GetFormat(LogicalTypeId type) const {
-    D_ASSERT(candidate_formats.find(type) != candidate_formats.end());
-    return candidate_formats.find(type)->second.back();
-  }
-
-  const std::vector<StrpTimeFormat>& GetFormats(LogicalTypeId type) const {
+  const std::vector<JSONDateFormat>& GetFormats(LogicalTypeId type) const {
     D_ASSERT(candidate_formats.find(type) != candidate_formats.end());
     return candidate_formats.find(type)->second;
   }
 
+  void AddLeaf(LogicalTypeId type, uint32_t fitting_formats) {
+    const auto found = candidate_formats.find(type);
+    if (found == candidate_formats.end()) {
+      return;
+    }
+    for (auto& candidate : found->second) {
+      candidate.fitting_leaves += (fitting_formats & candidate.shown_by) != 0;
+    }
+  }
+
+  void PreferFittingFormats() {
+    for (auto& [type, formats] : candidate_formats) {
+      absl::c_sort(formats, [](const auto& a, const auto& b) {
+        return std::tie(a.group, a.fitting_leaves, a.bit) <
+               std::tie(b.group, b.fitting_leaves, b.bit);
+      });
+      for (auto& candidate : formats) {
+        candidate.fitting_leaves = 0;
+      }
+    }
+  }
+
  public:
   static void AddFormat(
-    type_id_map_t<std::vector<StrpTimeFormat>>& candidate_formats,
-    LogicalTypeId type, const std::string& format_string) {
+    type_id_map_t<std::vector<JSONDateFormat>>& candidate_formats,
+    LogicalTypeId type, const std::string& format_string, idx_t group = 0) {
     auto& formats = candidate_formats[type];
-    formats.emplace_back();
-    formats.back().format_specifier = format_string;
-    const auto error = StrpTimeFormat::ParseFormatSpecifier(
-      formats.back().format_specifier, formats.back());
+    const auto bit = uint32_t(1) << formats.size();
+    auto& candidate = formats.emplace_back();
+    candidate.group = group;
+    candidate.bit = bit;
+    candidate.shown_by = bit;
+    for (const auto& format : formats) {
+      if (format_string ==
+          absl::StrReplaceAll(format.format.format_specifier, {{"%Y", "%y"}})) {
+        candidate.shown_by |= format.bit;
+      }
+    }
+    const auto error =
+      StrpTimeFormat::ParseFormatSpecifier(format_string, candidate.format);
     if (!error.empty()) {
       formats.pop_back();
-      throw InvalidInputException(error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                      ERR_MSG(error));
     }
   }
 
   static bool HasFormats(
-    const type_id_map_t<std::vector<StrpTimeFormat>>& candidate_formats,
+    const type_id_map_t<std::vector<JSONDateFormat>>& candidate_formats,
     LogicalTypeId type) {
     return candidate_formats.find(type) != candidate_formats.end();
   }
 
- private:
-  type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats;
-};
-
-class MutableDateFormatMap {
- public:
-  explicit MutableDateFormatMap(DateFormatMap& date_format_map)
-    : date_format_map(date_format_map) {}
-
-  bool HasFormats(LogicalTypeId type) {
-    absl::MutexLock lock(format_lock);
-    return date_format_map.HasFormats(type);
-  }
-
-  idx_t NumberOfFormats(LogicalTypeId type) {
-    absl::MutexLock lock(format_lock);
-    return date_format_map.candidate_formats.at(type).size();
-  }
-
-  bool GetFormatAtIndex(LogicalTypeId type, idx_t index,
-                        StrpTimeFormat& format) {
-    absl::MutexLock lock(format_lock);
-    auto& formats = date_format_map.candidate_formats.at(type);
-    if (index >= formats.size()) {
-      return false;
-    }
-    format = formats[index];
-    return true;
-  }
+  std::shared_ptr<const JSONStructureNode> sampled;
 
  private:
-  absl::Mutex format_lock;
-  DateFormatMap& date_format_map;
+  type_id_map_t<std::vector<JSONDateFormat>> candidate_formats;
 };
 
 struct JSONReaderOptions {

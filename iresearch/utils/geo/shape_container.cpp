@@ -254,6 +254,7 @@ bool ShapeContainer::intersects(const ShapeContainer& other) const {
     case BinOpCase(Type::S2Polyline, Type::S2Multipoint):
     case BinOpCase(Type::S2Multipoint, Type::S2Multipolyline): {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("The case GEO_INTERSECTS(<some points>, <some polylines>)"
                 " is numerically unstable and thus not supported."));
     }

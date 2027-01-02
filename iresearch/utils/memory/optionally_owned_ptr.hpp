@@ -13,7 +13,6 @@
 
 #include <memory>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
@@ -21,7 +20,9 @@ namespace duckdb {
 template<typename T>
 class optionally_owned_ptr {  // NOLINT: mimic std casing
  public:
-  optionally_owned_ptr() {}
+  using element_type = T;
+
+  optionally_owned_ptr() = default;
   optionally_owned_ptr(T* ptr_p)
     : ptr(ptr_p) {  // NOLINT: allow implicit creation from pointer
   }
@@ -59,9 +60,8 @@ class optionally_owned_ptr {  // NOLINT: mimic std casing
     return ptr.get();
   }
   bool is_owned() const {  // NOLINT: mimic std casing
-    return owned != nullptr || owned_shared != nullptr;
+    return owned || owned_shared;
   }
-  const std::unique_ptr<T>& get_owned_unique() const { return owned; }
   const std::shared_ptr<T>& get_owned_shared() const { return owned_shared; }
   // this looks dirty - but this is the default behavior of raw pointers
   T* get_mutable() const {  // NOLINT: mimic std casing

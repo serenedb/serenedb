@@ -62,7 +62,7 @@ Returns today's date in the session time zone, as a `DATE`. It can also be writt
 
 ### current_time
 
-Returns the time of day the current transaction started, with the offset of the session time zone, as a `TIMETZ`. Also called `get_current_time()`.
+Returns the time of day the current transaction started, with the offset of the session time zone, as a `TIMETZ`. Also called `get_current_time()`. A number in parentheses rounds it to that many digits of a second, as in `current_time(0)`.
 
 ### current_timestamp
 
@@ -70,7 +70,7 @@ Returns the moment the current transaction started, as a `TIMESTAMPTZ`. Also cal
 
 ### localtime
 
-Returns the time of day the current transaction started in the session time zone, as a `TIME`. Also called `current_localtime()`.
+Returns the time of day the current transaction started in the session time zone, as a `TIME`. Also called `current_localtime()`. A number in parentheses rounds it to that many digits of a second, as in `localtime(3)`.
 
 ### localtimestamp
 
@@ -219,7 +219,7 @@ Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. 
 
 ### epoch_ms(value) {#epoch_mstimestamp}
 
-Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
+Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME` or `TIME_NS`, returns the whole milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
 
 <a id="epoch_ustimestamptz"></a>
 
@@ -688,7 +688,7 @@ Buckets a `TIMESTAMPTZ` in the time zone `timezone`, with the buckets starting a
 
 ### date_bin(stride, source, origin)
 
-Returns the start of the bin of width `stride` that holds the `TIMESTAMP` `source`, with the bins counted from the `TIMESTAMP` `origin`.
+Returns the start of the bin of width `stride` that holds `source`, with the bins counted from `origin`. Both are a `TIMESTAMP`, or both a `TIMESTAMPTZ`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_bin" />
 
@@ -793,6 +793,12 @@ Adding days, months or years to a `TIMESTAMPTZ` keeps the time of day in the ses
 Returns the value plus the interval, the same as `value + interval`. A `DATE` gives a `TIMESTAMP`.
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_add" />
+
+#### date_add(timestamptz, interval, timezone)
+
+Returns the `TIMESTAMPTZ` plus the interval, counted in the time zone `timezone`. When the clocks change that night, a day is not 24 hours:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/date_add_zone" />
 
 ### date_subtract
 
@@ -963,7 +969,9 @@ An offset without a sign, such as `'0200'`, is an error:
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone_error" />
 
-An `INTERVAL` works as the zone only for a `TIMETZ`, as in `timezone(offset, timetz)`.
+An `INTERVAL` as the zone is the offset itself, so `INTERVAL '2 hours'` is two hours ahead of UTC. An interval with days or months is an error:
+
+<SqlLogicTest id="reference/sql/functions/date-and-time/at_time_zone_interval" />
 
 ### timezone
 
@@ -985,7 +993,7 @@ Returns the same moment as a `TIMETZ` with the offset of `zone`. Same as `timetz
 
 #### timezone(offset, timetz)
 
-Returns the same moment as a `TIMETZ` with the fixed offset `offset`, an `INTERVAL` such as `INTERVAL '3 hours'`. Same as `timetz AT TIME ZONE offset`.
+Returns the same moment as a `TIMETZ` with the fixed offset `offset`, an `INTERVAL` such as `INTERVAL '3 hours'`. Same as `timetz AT TIME ZONE offset`. With a `TIMESTAMP` or a `TIMESTAMPTZ`, the offset works like a zone name.
 
 <a id="daylight-saving-time-dst-transitions"></a>
 
@@ -1062,7 +1070,7 @@ Tries the formats of the list in order and returns the timestamp from the first 
 
 ### try_strptime(text, format)
 
-Same as `strptime(text, format)`, but returns NULL for text that doesn't match.
+Same as `strptime(text, format)`, but returns `NULL` for text that doesn't match. With `'%Y-%m-%d'`, `'0000-00-00'` returns `NULL` because both the month and day are invalid. A valid date in year `0000` falls in 1 BC.
 
 ### try_strptime(text, format_list) {#try_strptimetext-format-list}
 

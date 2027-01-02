@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -66,10 +66,10 @@ class FunctionBinder {
   explicit FunctionBinder(Binder& binder) noexcept;
 
   template<typename T>
-  optional_idx BindFunction(const Identifier& name,
-                            const FunctionSet<T>& functions,
-                            std::span<const LogicalType> arguments,
-                            ErrorData& error) const {
+  optional_idx BindFunction(
+    const Identifier& name, const FunctionSet<T>& functions,
+    std::span<const LogicalType> arguments,
+    std::unique_ptr<irs::pg::SqlErrorData>& error) const {
     return ChooseOverload(_context, name, functions, ArgumentTypesOf(arguments),
                           error);
   }
@@ -81,7 +81,7 @@ class FunctionBinder {
     const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>&
       named,
     std::vector<Value>& parameters, named_argument_map_t& named_parameters,
-    ErrorData& error) const {
+    std::unique_ptr<irs::pg::SqlErrorData>& error) const {
     ArgumentTypes arguments;
     arguments.reserve(positional.size() + named.size());
     for (const auto& argument : positional) {
@@ -107,23 +107,31 @@ class FunctionBinder {
 
   static Value CastToParameterType(ClientContext& context, Value value,
                                    const LogicalType& type);
+  static LogicalType KeepCollations(const LogicalType& from,
+                                    const LogicalType& to);
   static void DropDomain(ClientContext& context,
                          std::unique_ptr<Expression>& argument);
+  static std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>
+  WithNames(std::span<const FunctionArgument> arguments,
+            std::vector<std::unique_ptr<Expression>> bound);
 
   std::unique_ptr<Expression> BindScalarFunction(
     std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
-    ErrorData& error, bool is_operator = false) const;
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
     bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     const sdb::catalog::Object& function,
-    std::vector<std::unique_ptr<Expression>> children, ErrorData& error,
+    std::vector<std::unique_ptr<Expression>> children,
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
     bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     const sdb::catalog::Object& function,
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-    ErrorData& error, bool is_operator = false) const;
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    bool is_operator = false) const;
   std::unique_ptr<Expression> BindScalarFunction(
     std::shared_ptr<const ScalarFunction> function,
     std::vector<std::unique_ptr<Expression>> children,
@@ -153,8 +161,12 @@ class FunctionBinder {
   std::unique_ptr<BoundAggregateExpression> BindAggregateFunction(
     const sdb::catalog::Object& function,
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-    ErrorData& error, std::unique_ptr<Expression> filter = nullptr,
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    std::unique_ptr<Expression> filter = nullptr,
     AggregateType type = AggregateType::NON_DISTINCT) const;
+
+  std::unique_ptr<BoundAggregateExpression> BindFirst(
+    std::unique_ptr<Expression> value) const;
 
   std::unique_ptr<BoundWindowExpression> BindWindowFunction(
     const WindowFunction& function,
@@ -164,7 +176,8 @@ class FunctionBinder {
   std::unique_ptr<BoundWindowExpression> BindWindowFunction(
     const sdb::catalog::Object& function,
     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-    ErrorData& error, const std::vector<LogicalType>& order_types,
+    std::unique_ptr<irs::pg::SqlErrorData>& error,
+    const std::vector<LogicalType>& order_types,
     const std::vector<LogicalType>& argument_order_types) const;
   std::unique_ptr<Expression> BindScalarWindowFunction(
     BoundWindowExpression& window,
@@ -185,6 +198,8 @@ class FunctionBinder {
     optional_ptr<std::vector<GroupingSet>> grouping_sets);
   static void BindSortedAggregate(ClientContext& context,
                                   BoundWindowExpression& expr);
+  static LogicalType SortedAggregateBufferType(
+    std::span<const LogicalType> columns);
   static void GetSortedAggregateStateLayout(
     const BoundAggregateExpression& expr, LogicalType& buffer_struct,
     std::vector<SortedAggregateStateOrder>& orders, idx_t& argument_count);

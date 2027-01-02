@@ -28,14 +28,12 @@
 #include <boost/asio/steady_timer.hpp>
 #include <boost/asio/streambuf.hpp>
 
-namespace boost {
-namespace asio {
+namespace boost::asio {
 
 using error_code = boost::system::error_code;
 using system_error = boost::system::system_error;
 
-}  // namespace asio
-}  // namespace boost
+}  // namespace boost::asio
 
 namespace asio_ns = boost::asio;
 

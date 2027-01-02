@@ -9,13 +9,19 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+#include <span>
+
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/types/variant/variant.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
-#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/shredded.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "iresearch/vector/variant.hpp"
 
 namespace duckdb {
@@ -35,11 +41,7 @@ bool TryShreddedExtractRecursive(
     Vector shredded_vector(shredded_type, count);
     auto& top_shredded = StructVector::GetEntries(shredded_vector);
     // NULL out everything in the unshredded part
-    auto& unshredded_child = top_shredded[0];
-    for (auto& unshredded_entry : StructVector::GetEntries(unshredded_child)) {
-      ConstantVector::SetNull(unshredded_entry, count_t(count));
-    }
-    ConstantVector::SetNull(unshredded_child, count_t(count));
+    ConstantVector::SetNull(top_shredded[0], count_t(count));
     auto& shredded_child = top_shredded[1];
     shredded_child.Reference(input);
 
@@ -68,19 +70,16 @@ bool TryShreddedExtractRecursive(
     return false;
   }
 
-  // find the type in the struct type
-  auto& child_types = StructType::GetChildTypes(typed_value.GetType());
-  auto& child_entries = StructVector::GetEntries(typed_value);
-  for (idx_t child_idx = 0; child_idx < child_types.size(); child_idx++) {
-    auto& entry = child_types[child_idx];
-    if (entry.first.GetIdentifierName() == component.key) {
-      // key found - move onto next component
-      return TryShreddedExtractRecursive(child_entries[child_idx], components,
-                                         result, count, path_index + 1);
-    }
+  const auto field =
+    VariantUtils::FindTypedField(typed_value.GetType(), component.key);
+  if (!field.IsValid()) {
+    // key not found - bail (FIXME: could we emit constant NULL here?)
+    return false;
   }
-  // key not found - bail (FIXME: could we emit constant NULL here?)
-  return false;
+  // key found - move onto next component
+  return TryShreddedExtractRecursive(
+    StructVector::GetEntries(typed_value)[field.GetIndex()], components, result,
+    count, path_index + 1);
 }
 
 bool TryFromShreddedExtract(const Vector& variant_vec,
@@ -103,6 +102,10 @@ bool TryFromShreddedExtract(const Vector& variant_vec,
 void VariantUtils::VariantExtract(
   const Vector& variant_vec, std::span<const VariantPathComponent> components,
   Vector& result, idx_t count) {
+  if (components.empty()) {
+    result.Slice(variant_vec, 0, count);
+    return;
+  }
   if (TryFromShreddedExtract(variant_vec, components, result, count)) {
     return;
   }
@@ -110,129 +113,96 @@ void VariantUtils::VariantExtract(
   RecursiveUnifiedVectorFormat source_format;
   Vector::RecursiveToUnifiedFormat(variant_vec, source_format);
 
-  UnifiedVariantVectorData variant(source_format);
+  const UnifiedVariantVectorData variant(source_format);
 
   //! Extract always starts by looking at value_index 0
-  SelectionVector value_index_sel;
-  value_index_sel.Initialize(count);
-
-  SelectionVector new_value_index_sel;
-  new_value_index_sel.Initialize(count);
-
+  SelectionVector value_index_sel(count);
+  SelectionVector new_value_index_sel(count);
+  ValidityMask validity(count);
   for (idx_t i = 0; i < count; i++) {
     value_index_sel[i] = 0;
+    if (!variant.RowIsValid(i)) {
+      validity.SetInvalid(i);
+    }
   }
 
   const auto owned_nested_data =
     std::make_unique_for_overwrite<VariantNestedData[]>(count);
   std::span nested_data(owned_nested_data.get(), count);
+  const auto& rows = *FlatVector::IncrementalSelectionVector();
 
   //! Perform the extract
-  ValidityMask validity(count);
-  for (idx_t i = 0; i < components.size(); i++) {
-    auto& component = components[i];
-    auto& input_indices = i % 2 == 0 ? value_index_sel : new_value_index_sel;
-    auto& output_indices = i % 2 == 0 ? new_value_index_sel : value_index_sel;
-
-    auto expected_type =
+  for (const auto& component : components) {
+    VariantUtils::CollectNestedData(
+      variant,
       component.lookup_mode == VariantChildLookupMode::BY_INDEX
         ? VariantLogicalType::ARRAY
-        : VariantLogicalType::OBJECT;
-
-    (void)VariantUtils::CollectNestedData(variant, expected_type, input_indices,
-                                          count, optional_idx(), 0, nested_data,
-                                          validity);
+        : VariantLogicalType::OBJECT,
+      rows, value_index_sel, count, nested_data, validity, [](idx_t) {});
     //! Look up the value_index of the child we're extracting
-    ValidityMask lookup_validity(count);
-    VariantUtils::FindChildValues(variant, component, nullptr, output_indices,
-                                  lookup_validity, nested_data, validity,
-                                  count);
-
-    for (idx_t j = 0; j < count; j++) {
-      if (!validity.RowIsValid(j)) {
-        continue;
-      }
-      if (lookup_validity.CanHaveNull() && !lookup_validity.RowIsValid(j)) {
-        //! No child could be extracted, set to NULL
-        validity.SetInvalid(j);
-        continue;
-      }
-      //! Get the index into 'values'
-      auto type_id = variant.GetTypeId(j, output_indices[j]);
-      if (type_id == VariantLogicalType::VARIANT_NULL) {
-        validity.SetInvalid(j);
-      }
-    }
+    ValidityMask found(count);
+    VariantUtils::FindChildValues(variant, component, rows, count, nested_data,
+                                  validity, new_value_index_sel, found);
+    //! No child could be extracted, set to NULL
+    validity.Combine(found, count);
+    std::swap(value_index_sel, new_value_index_sel);
   }
 
-  //! We reference the input, creating a dictionary over the 'values' list entry
-  //! to remap what value_index 0 points to. This way we can perform a zero-copy
-  //! extract on the variant column (when there are no nulls). The following
-  //! code looks complicated but is necessary to avoid modifying the 'input'
-
-  auto& values = UnifiedVariantVector::GetValues(source_format);
-  auto values_data = values.GetData<list_entry_t>(values);
-  auto& raw_values = VariantVector::GetValues(variant_vec);
-  auto values_list_size = ListVector::GetListSize(raw_values);
-
-  //! Create a new Variant that references the existing data of the input
-  //! Variant
-  result.Initialize(VectorDataInitialization::UNINITIALIZED, count);
-  VariantVector::GetKeys(result).Reference(VariantVector::GetKeys(variant_vec));
-  VariantVector::GetChildren(result).Reference(
-    VariantVector::GetChildren(variant_vec));
-  VariantVector::GetData(result).Reference(VariantVector::GetData(variant_vec));
-
-  //! Copy the existing 'values' list entry data
-  auto& result_values = VariantVector::GetValues(result);
-  result_values.Initialize(VectorDataInitialization::UNINITIALIZED, count);
-  ListVector::Reserve(result_values, values_list_size);
-  ListVector::SetListSize(result_values, values_list_size);
-  auto result_data = FlatVector::Writer<list_entry_t>(result_values, count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      result_data.WriteNull();
-      continue;
-    }
-    result_data.WriteValue(values_data[values.sel->get_index(i)]);
-  }
-
-  auto& result_indices =
-    components.size() % 2 == 0 ? value_index_sel : new_value_index_sel;
-
-  //! Prepare the selection vector to remap index 0 of each row
-  auto new_sel = SelectionVector::Incremental(values_list_size);
+  const auto& source_values =
+    ListVector::GetChild(VariantVector::GetValues(variant_vec));
+  auto selected = SelectionVector::Incremental(source_values.size());
+  auto& values = VariantVector::GetValues(result);
+  auto* out_values = FlatVector::GetDataMutable<list_entry_t>(values);
   for (idx_t i = 0; i < count; i++) {
     if (!validity.RowIsValid(i)) {
       continue;
     }
-    auto& list_entry = values_data[values.sel->get_index(i)];
-    new_sel.set_index(list_entry.offset, list_entry.offset + result_indices[i]);
+    const auto index = value_index_sel[i];
+    if (variant.GetTypeId(i, index) == VariantLogicalType::VARIANT_NULL) {
+      validity.SetInvalid(i);
+      continue;
+    }
+    const auto entry = variant.GetValuesListEntry(i);
+    out_values[i] = entry;
+    selected.set_index(entry.offset, entry.offset + index);
   }
+  ListVector::GetChildMutable(values).Slice(source_values, selected,
+                                            source_values.size());
 
-  auto& result_type_id = VariantVector::GetValuesTypeId(result);
-  auto& result_byte_offset = VariantVector::GetValuesByteOffset(result);
-
-  result_type_id.Slice(VariantVector::GetValuesTypeId(variant_vec), new_sel,
-                       values_list_size);
-  result_byte_offset.Slice(VariantVector::GetValuesByteOffset(variant_vec),
-                           new_sel, values_list_size);
-
-  if (validity.CanHaveNull()) {
-    //! Create a copy of the vector, because we used Reference before, and we
-    //! now need to adjust the data Which is a problem if we're still sharing
-    //! the memory with 'input'
-    Vector other(result.GetType(), count);
-    VectorOperations::Copy(result, other, count, 0, 0);
-    result.Reference(other);
-
+  auto& keys = VariantVector::GetKeys(result);
+  auto& children = VariantVector::GetChildren(result);
+  auto& data = VariantVector::GetData(result);
+  const auto& source_keys = VariantVector::GetKeys(variant_vec);
+  const auto& source_children = VariantVector::GetChildren(variant_vec);
+  const auto& source_data = VariantVector::GetData(variant_vec);
+  if (validity.CannotHaveNull()) {
+    keys.Reference(source_keys);
+    children.Reference(source_children);
+    data.Reference(source_data);
+  } else {
+    FlatVector::SetValidity(result, validity);
+    for (auto& field : StructVector::GetEntries(result)) {
+      FlatVector::SetValidity(field, validity);
+    }
+    ListVector::GetChildMutable(keys).Reference(
+      ListVector::GetChild(source_keys));
+    ListVector::GetChildMutable(children).Reference(
+      ListVector::GetChild(source_children));
+    data.AddHeapReference(source_data);
+    const auto& key_lists = UnifiedVariantVector::GetKeys(source_format);
+    const auto* key_entries = key_lists.GetData<list_entry_t>();
+    auto* out_keys = FlatVector::GetDataMutable<list_entry_t>(keys);
+    auto* out_children = FlatVector::GetDataMutable<list_entry_t>(children);
+    auto* out_data = FlatVector::GetDataMutable<string_t>(data);
     for (idx_t i = 0; i < count; i++) {
-      if (!validity.RowIsValid(i)) {
-        FlatVector::SetNull(result, i, true);
+      if (validity.RowIsValidUnsafe(i)) {
+        out_keys[i] = key_entries[key_lists.sel->get_index(i)];
+        out_children[i] = variant.GetChildrenListEntry(i);
+        out_data[i] = variant.GetData(i);
       }
     }
   }
-  FlatVector::SetSize(result, count_t(count));
+  FlatVector::SetSize(result, count);
 }
 
 }  // namespace duckdb

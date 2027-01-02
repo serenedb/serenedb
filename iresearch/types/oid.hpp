@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 
 namespace sdb::catalog {
@@ -38,5 +40,12 @@ constexpr bool IsBuiltin(Oid oid) noexcept {
 }
 
 constexpr bool IsSession(Oid oid) noexcept { return oid >= kFirstSessionOid; }
+
+constexpr bool NumbersObjects(Oid type) noexcept {
+  constexpr Oid kOid = 26;
+  constexpr Oid kRegTypes[] = {24,   2202, 2203, 2204, 2205, 2206,
+                               3734, 3769, 4089, 4096, 4191};
+  return type == kOid || absl::c_linear_search(kRegTypes, type);
+}
 
 }  // namespace sdb::catalog

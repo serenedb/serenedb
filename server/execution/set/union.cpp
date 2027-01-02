@@ -20,14 +20,12 @@ namespace duckdb {
 
 PhysicalUnion::PhysicalUnion(
   PhysicalPlan& physical_plan, std::vector<LogicalType> types_p,
-  const ArenaLinkedList<std::reference_wrapper<PhysicalOperator>>& children_p,
+  std::span<const std::reference_wrapper<PhysicalOperator>> children_p,
   idx_t estimated_cardinality, bool allow_out_of_order)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::UNION,
                      std::move(types_p), estimated_cardinality),
     allow_out_of_order(allow_out_of_order) {
-  for (auto& child : children_p) {
-    children.push_back(child);
-  }
+  children.append_range(children_p);
 }
 
 //===--------------------------------------------------------------------===//
@@ -81,7 +79,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
   for (idx_t i = 0; i + 1 < children.size(); i++) {
     auto& union_pipeline =
       meta_pipeline.CreateUnionPipeline(current, order_matters);
-    union_pipelines.push_back(union_pipeline);
+    union_pipelines.emplace_back(union_pipeline);
   }
   // continue with the current pipeline
   auto child = children.begin();
@@ -96,7 +94,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
     const auto union_idx = children.size() - i - 1;
     auto& union_pipeline = union_pipelines[union_idx].get();
     std::vector<std::shared_ptr<Pipeline>> dependencies;
-    optional_ptr<MetaPipeline> last_child_ptr;
+    optional_idx first_child;
     if (ContainsSink(previous) &&
         previous.CanSaturateThreads(current.GetClientContext())) {
       can_saturate_threads = true;
@@ -117,7 +115,7 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
       // threads in that case, we recursively make all RHS children depend on
       // the LHS. This prevents breadth-first plan evaluation
       if (can_saturate_threads) {
-        last_child_ptr = meta_pipeline.GetLastChild();
+        first_child = meta_pipeline.ChildCount();
       }
     }
     // Assign proper batch index to the union pipeline
@@ -126,9 +124,9 @@ void PhysicalUnion::BuildPipelines(Pipeline& current,
     previous_build_begin = meta_pipeline.PipelineCount();
     (*child).get().BuildPipelines(union_pipeline, meta_pipeline);
 
-    if (last_child_ptr) {
-      // the pointer was set, set up the dependencies
-      meta_pipeline.AddRecursiveDependencies(dependencies, *last_child_ptr);
+    if (first_child.IsValid()) {
+      meta_pipeline.AddRecursiveDependencies(dependencies,
+                                             first_child.GetIndex());
     }
   }
 }
@@ -138,7 +136,7 @@ PhysicalUnion::GetSources() const {
   std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   for (auto& child : children) {
     auto child_sources = child.get().GetSources();
-    result.insert(result.end(), child_sources.begin(), child_sources.end());
+    result.append_range(child_sources);
   }
   return result;
 }

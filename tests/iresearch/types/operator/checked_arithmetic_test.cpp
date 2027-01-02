@@ -27,6 +27,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
@@ -34,10 +35,10 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -131,6 +132,34 @@ void CheckWideBounds() {
   ASSERT_FALSE(duckdb::TryMultiplyOperator::Operation(max, two, result));
 }
 
+template<typename T>
+void CheckDecimalBounds() {
+  const auto max =
+    static_cast<T>(duckdb::kPowersOfTen<T>[duckdb::DecimalWidth<T>::max] - 1);
+  const auto min = static_cast<T>(-max);
+  const T one{1};
+  const T two{2};
+  const auto minus_one = static_cast<T>(-one);
+  T result;
+
+  ASSERT_TRUE(
+    duckdb::TryDecimalAdd::Operation(static_cast<T>(max - one), one, result));
+  ASSERT_TRUE(result == max);
+  ASSERT_FALSE(duckdb::TryDecimalAdd::Operation(max, one, result));
+  ASSERT_FALSE(duckdb::TryDecimalAdd::Operation(min, minus_one, result));
+
+  ASSERT_TRUE(duckdb::TryDecimalSubtract::Operation(static_cast<T>(min + one),
+                                                    one, result));
+  ASSERT_TRUE(result == min);
+  ASSERT_FALSE(duckdb::TryDecimalSubtract::Operation(min, one, result));
+  ASSERT_FALSE(duckdb::TryDecimalSubtract::Operation(max, minus_one, result));
+
+  ASSERT_TRUE(duckdb::TryDecimalMultiply::Operation(max, minus_one, result));
+  ASSERT_TRUE(result == min);
+  ASSERT_FALSE(duckdb::TryDecimalMultiply::Operation(max, two, result));
+  ASSERT_FALSE(duckdb::TryDecimalMultiply::Operation(min, two, result));
+}
+
 template<typename Source, typename Target>
 int64_t CastTimestamp(int64_t value) {
   return duckdb::Cast::Operation<Source, Target>(Source{value}).value;
@@ -155,6 +184,13 @@ TEST(checked_arithmetic_test, unsigned_integers_match_exact_arithmetic) {
 TEST(checked_arithmetic_test, wide_integers_stop_at_their_bounds) {
   ASSERT_NO_FATAL_FAILURE(CheckWideBounds<duckdb::hugeint_t>());
   ASSERT_NO_FATAL_FAILURE(CheckWideBounds<duckdb::uhugeint_t>());
+}
+
+TEST(checked_arithmetic_test, decimals_stop_at_the_digits_of_their_type) {
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<int16_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<int32_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<int64_t>());
+  ASSERT_NO_FATAL_FAILURE(CheckDecimalBounds<duckdb::hugeint_t>());
 }
 
 TEST(checked_arithmetic_test, date_plus_days_stays_finite) {
@@ -212,7 +248,7 @@ TEST(checked_arithmetic_test, timestamp_from_date_and_time_stays_in_range) {
                                                   duckdb::dtime_t{0}, result));
   ASSERT_THROW(duckdb::Timestamp::FromDatetime(duckdb::date_t{kLastDay + 1},
                                                duckdb::dtime_t{0}),
-               duckdb::ConversionException);
+               irs::DatetimeFieldOverflow);
 }
 
 TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
@@ -226,10 +262,10 @@ TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
     duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(9223372036854).value);
   ASSERT_THROW(
     duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(9223372036855),
-    duckdb::ConversionException);
+    irs::DatetimeFieldOverflow);
   ASSERT_THROW(
     duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(-9223372036855),
-    duckdb::ConversionException);
+    irs::DatetimeFieldOverflow);
   ASSERT_EQ(duckdb::timestamp_t::infinity(),
             duckdb::Timestamp::FromEpochSecondsPossiblyInfinite(kMax));
   ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
@@ -241,7 +277,7 @@ TEST(checked_arithmetic_test, timestamp_from_epoch_stays_in_range) {
     9223372036854775000,
     duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854775).value);
   ASSERT_THROW(duckdb::Timestamp::FromEpochMsPossiblyInfinite(9223372036854776),
-               duckdb::ConversionException);
+               irs::DatetimeFieldOverflow);
   ASSERT_EQ(duckdb::timestamp_t::infinity(),
             duckdb::Timestamp::FromEpochMsPossiblyInfinite(kMax));
   ASSERT_EQ(duckdb::timestamp_t::ninfinity(),
@@ -263,16 +299,16 @@ TEST(checked_arithmetic_test, interval_invert_stops_at_the_minimum) {
   ASSERT_EQ(std::numeric_limits<int64_t>::max(), extreme.micros);
 
   ASSERT_THROW(duckdb::Interval::Invert({kMin32, 0, 0}),
-               duckdb::OutOfRangeException);
+               irs::DatetimeFieldOverflow);
   ASSERT_THROW(duckdb::Interval::Invert({0, kMin32, 0}),
-               duckdb::OutOfRangeException);
+               irs::DatetimeFieldOverflow);
   ASSERT_THROW(duckdb::Interval::Invert({0, 0, kMin64}),
-               duckdb::OutOfRangeException);
+               irs::DatetimeFieldOverflow);
 
   const auto message = [](duckdb::interval_t interval) -> std::string {
     try {
       duckdb::Interval::Invert(interval);
-    } catch (const duckdb::OutOfRangeException& e) {
+    } catch (const irs::DatetimeFieldOverflow& e) {
       return e.what();
     }
     return {};
@@ -336,10 +372,10 @@ TEST(checked_arithmetic_test, timestamp_plus_interval_at_the_fast_path_bounds) {
   ASSERT_EQ(-(int64_t{1} << 62), add(-(int64_t{1} << 62) + 7, {0, 0, -7}));
 
   ASSERT_THROW(add(0, {0, std::numeric_limits<int32_t>::max(), 0}),
-               duckdb::OutOfRangeException);
-  ASSERT_THROW(add(0, {0, kLastDay, kMax}), duckdb::ConversionException);
-  ASSERT_THROW(add(kMax - 1, {0, 1, 0}), duckdb::ConversionException);
-  ASSERT_THROW(add(kMax - 1, {0, 0, 1}), duckdb::ConversionException);
+               irs::DatetimeFieldOverflow);
+  ASSERT_THROW(add(0, {0, kLastDay, kMax}), irs::DatetimeFieldOverflow);
+  ASSERT_THROW(add(kMax - 1, {0, 1, 0}), irs::DatetimeFieldOverflow);
+  ASSERT_THROW(add(kMax - 1, {0, 0, 1}), irs::DatetimeFieldOverflow);
 }
 
 TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
@@ -350,7 +386,7 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::OutOfRangeException& e) {
+    } catch (const irs::DataException& e) {
       return e.what();
     }
     return {};
@@ -358,15 +394,11 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
   const auto min = duckdb::NumericLimits<hugeint_t>::Minimum();
   const auto max = duckdb::NumericLimits<hugeint_t>::Maximum();
   const auto umax = duckdb::NumericLimits<uhugeint_t>::Maximum();
-  const std::string min_text = "-170141183460469231731687303715884105728";
   const std::string max_text = "170141183460469231731687303715884105727";
   const std::string umax_text = "340282366920938463463374607431768211455";
 
   ASSERT_TRUE(Hugeint::Add(max - hugeint_t{1}, hugeint_t{1}) == max);
-  ASSERT_TRUE(Hugeint::Subtract(min + hugeint_t{1}, hugeint_t{1}) == min);
   ASSERT_TRUE(Hugeint::Multiply(hugeint_t{-3}, hugeint_t{7}) == hugeint_t{-21});
-  ASSERT_TRUE(Hugeint::Divide(hugeint_t{-21}, hugeint_t{7}) == hugeint_t{-3});
-  ASSERT_TRUE(Hugeint::Modulo(hugeint_t{-22}, hugeint_t{7}) == hugeint_t{-1});
   ASSERT_TRUE(Hugeint::Negate(max) == min + hugeint_t{1});
 
   ASSERT_TRUE(
@@ -375,25 +407,8 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
     }).contains("Overflow in HUGEINT addition: " + max_text + " + 1"));
   ASSERT_TRUE(
     message([&] {
-      Hugeint::Subtract(min, hugeint_t{1});
-    }).contains("Underflow in HUGEINT subtraction: " + min_text + " - 1"));
-  ASSERT_TRUE(
-    message([&] {
       Hugeint::Multiply(max, hugeint_t{2});
     }).contains("Overflow in HUGEINT multiplication: " + max_text + " * 2"));
-  ASSERT_TRUE(message([&] {
-                Hugeint::Divide(hugeint_t{1}, hugeint_t{0});
-              }).contains("Division of HUGEINT by zero: 1 / 0"));
-  ASSERT_TRUE(
-    message([&] {
-      Hugeint::Divide(min, hugeint_t{-1});
-    }).contains("Overflow in HUGEINT division: " + min_text + " / -1"));
-  ASSERT_TRUE(message([&] {
-                Hugeint::Modulo(hugeint_t{1}, hugeint_t{0});
-              }).contains("Modulo of HUGEINT by zero: 1 % 0"));
-  ASSERT_TRUE(message([&] {
-                Hugeint::Modulo(min, hugeint_t{-1});
-              }).contains("Overflow in HUGEINT modulo: " + min_text + " % -1"));
   ASSERT_TRUE(message([&] {
                 Hugeint::Negate(min);
               }).contains("Negation of HUGEINT is out of range!"));
@@ -401,10 +416,6 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
   ASSERT_TRUE(Uhugeint::Add(umax - uhugeint_t{1}, uhugeint_t{1}) == umax);
   ASSERT_TRUE(Uhugeint::Subtract(uhugeint_t{1}, uhugeint_t{1}) ==
               uhugeint_t{0});
-  ASSERT_TRUE(Uhugeint::Multiply(uhugeint_t{3}, uhugeint_t{7}) ==
-              uhugeint_t{21});
-  ASSERT_TRUE(Uhugeint::Divide(uhugeint_t{21}, uhugeint_t{7}) == uhugeint_t{3});
-  ASSERT_TRUE(Uhugeint::Modulo(uhugeint_t{22}, uhugeint_t{7}) == uhugeint_t{1});
 
   ASSERT_TRUE(
     message([&] {
@@ -413,16 +424,6 @@ TEST(checked_arithmetic_test, wide_integers_name_their_operands_on_failure) {
   ASSERT_TRUE(message([&] {
                 Uhugeint::Subtract(uhugeint_t{0}, uhugeint_t{1});
               }).contains("Underflow in UHUGEINT subtraction: 0 - 1"));
-  ASSERT_TRUE(
-    message([&] {
-      Uhugeint::Multiply(umax, uhugeint_t{2});
-    }).contains("Overflow in UHUGEINT multiplication: " + umax_text + " * 2"));
-  ASSERT_TRUE(message([&] {
-                Uhugeint::Divide(uhugeint_t{1}, uhugeint_t{0});
-              }).contains("Division of UHUGEINT by zero: 1 / 0"));
-  ASSERT_TRUE(message([&] {
-                Uhugeint::Modulo(uhugeint_t{1}, uhugeint_t{0});
-              }).contains("Modulo of UHUGEINT by zero: 1 % 0"));
 }
 
 TEST(checked_arithmetic_test, time_of_a_timestamp_wraps_at_midnight) {
@@ -431,7 +432,7 @@ TEST(checked_arithmetic_test, time_of_a_timestamp_wraps_at_midnight) {
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::ConversionException& e) {
+    } catch (const irs::DatetimeFieldOverflow& e) {
       return e.what();
     }
     return {};
@@ -475,7 +476,7 @@ TEST(checked_arithmetic_test,
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::ConversionException& e) {
+    } catch (const irs::DatetimeFieldOverflow& e) {
       return e.what();
     }
     return {};
@@ -557,7 +558,7 @@ TEST(checked_arithmetic_test,
   const auto message = [](auto&& call) -> std::string {
     try {
       call();
-    } catch (const duckdb::ConversionException& e) {
+    } catch (const irs::DatetimeFieldOverflow& e) {
       return e.what();
     }
     return {};

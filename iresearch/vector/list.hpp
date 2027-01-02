@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/rows.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -29,37 +32,35 @@ class VectorListBuffer : public StandardVectorBuffer {
     capacity_t child_capacity = capacity_t(STANDARD_VECTOR_SIZE));
   explicit VectorListBuffer(data_ptr_t data, count_t count,
                             const Vector& vector);
-  explicit VectorListBuffer(data_ptr_t data, count_t count,
-                            const VectorListBuffer& parent);
   explicit VectorListBuffer(AllocatedData allocated_data, count_t count,
-                            const VectorListBuffer& parent);
-  ~VectorListBuffer() override;
+                            const Vector& vector);
 
  public:
   Vector& GetChild() { return *child; }
   const Vector& GetChild() const { return *child; }
   std::unique_ptr<Vector>& GetChildMutable() { return child; }
-  void Reserve(idx_t to_reserve);
+  void Reserve(idx_t to_reserve) { child->Reserve(to_reserve); }
 
-  void AppendToChild(const Vector& to_append, idx_t to_append_size);
+  void AppendToChild(const Vector& to_append, idx_t to_append_size) {
+    child->Append(to_append, to_append_size, VectorAppendMode::ALLOW_RESIZE);
+  }
   void AppendToChild(const Vector& to_append, const SelectionVector& sel,
                      idx_t to_append_size);
 
-  void PushBack(const Value& insert);
+  void PushBack(const Value& insert) {
+    child->Append(insert, VectorAppendMode::ALLOW_RESIZE);
+  }
 
   idx_t GetChildSize() const { return child->size(); }
 
-  idx_t GetChildCapacity() const;
-  void SetChildSize(idx_t new_size);
+  idx_t GetChildCapacity() const { return FlatVector::GetCapacity(*child); }
+  void SetChildSize(idx_t new_size) { FlatVector::SetSize(*child, new_size); }
 
  public:
   idx_t GetDataSize(const LogicalType& type, idx_t count) const override;
   idx_t GetAllocationSize() const override;
-  void ToUnifiedFormat(UnifiedVectorFormat& format) const override;
   std::shared_ptr<VectorBuffer> Flatten(const LogicalType& type) const override;
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
@@ -71,6 +72,8 @@ class VectorListBuffer : public StandardVectorBuffer {
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;
@@ -98,16 +101,22 @@ struct ListVector {
   static void Append(Vector& target, const Vector& source, idx_t source_size);
   static void Append(Vector& target, const Vector& source,
                      const SelectionVector& sel, idx_t source_size);
-  //! Returns information to only copy a section of a list child vector
-  static ConsecutiveChildListInfo GetConsecutiveChildListInfo(
-    const Vector& list, idx_t offset, idx_t count);
-  //! Slice and flatten a child vector to only contain a consecutive subsection
-  //! of the child entries
-  static void GetConsecutiveChildSelVector(const Vector& list,
-                                           SelectionVector& sel, idx_t offset,
-                                           idx_t count);
+  static list_entry_t Extend(Vector& vector, idx_t count);
+  static idx_t AppendList(Vector& vector, idx_t row, idx_t count);
+  static Vector ElementsOf(const Vector& child, const list_entry_t lists[],
+                           const VectorRows& rows, idx_t begin, idx_t end);
+  static idx_t PackLists(const list_entry_t lists[], const VectorRows& rows,
+                         idx_t begin, idx_t end, idx_t size,
+                         list_entry_t packed[]);
   //! Returns the total number of entries in the list
   static idx_t GetTotalEntryCount(const Vector& list);
+  static std::optional<Vector> SelectUsedElements(const Vector& vector,
+                                                  idx_t begin, idx_t end);
+  static void DropUnusedElements(Vector& vector, idx_t count) {
+    if (const auto selected = SelectUsedElements(vector, 0, count)) {
+      vector.Reference(*selected);
+    }
+  }
 
  private:
   template<typename T>

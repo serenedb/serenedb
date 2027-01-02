@@ -13,6 +13,9 @@
 
 #include <string>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -62,8 +65,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
     idx_t len = truncate_to_shortest ? std::numeric_limits<idx_t>::max() : 0;
     for (idx_t i = 0; i < args_size; i++) {
       idx_t curr_size = 0;
-      if (input_lists[i].has_value() &&
-          ListVector::GetListSize(args.data[i]) > 0) {
+      if (input_lists[i] && ListVector::GetListSize(args.data[i]) > 0) {
         auto list_entry = (*input_lists[i])[row_idx];
         if (list_entry.IsValid()) {
           curr_size = list_entry.GetValue().length;
@@ -87,16 +89,8 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
   std::vector<SelectionVector> selections;
   std::vector<ValidityMask> masks;
   for (idx_t i = 0; i < args_size; i++) {
-    selections.push_back(SelectionVector(result_size));
-    masks.push_back(ValidityMask(result_size));
-  }
-
-  // Ensure list children are flat so FlatVector::Validity can be used below
-  for (idx_t i = 0; i < args_size; i++) {
-    if (input_lists[i].has_value() &&
-        ListVector::GetListSize(args.data[i]) > 0) {
-      ListVector::GetChildMutable(args.data[i]).Flatten();
-    }
+    selections.emplace_back(result_size);
+    masks.emplace_back(result_size);
   }
 
   idx_t offset = 0;
@@ -107,7 +101,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
       idx_t curr_off = 0;
       idx_t curr_len = 0;
 
-      if (input_lists[i].has_value()) {
+      if (input_lists[i]) {
         auto list_entry = (*input_lists[i])[row_idx];
         if (list_entry.IsValid()) {
           auto list = list_entry.GetValue();
@@ -116,10 +110,6 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
           auto copy_len = len < curr_len ? len : curr_len;
           idx_t entry = offset;
           for (idx_t k = 0; k < copy_len; k++) {
-            if (!FlatVector::Validity(ListVector::GetChild(args.data[i]))
-                   .RowIsValid(curr_off + k)) {
-              masks[i].SetInvalid(entry + k);
-            }
             selections[i].set_index(entry + k, curr_off + k);
           }
         }
@@ -150,7 +140,8 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
         result_size);
     }
     struct_entries[child_idx].Flatten();
-    FlatVector::SetValidity((struct_entries[child_idx]), masks[child_idx]);
+    FlatVector::SetNulls(struct_entries[child_idx], masks[child_idx],
+                         result_size);
   }
 }
 
@@ -165,19 +156,18 @@ static std::unique_ptr<FunctionData> ListZipBind(
   // maximal list
   idx_t size = arguments.size();
   if (size == 0) {
-    throw BinderException(
-      absl::StrCat("Provide at least one argument to ",
-                   bound_function.GetName().GetIdentifierName()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("Provide at least one argument to ",
+                            bound_function.GetName().GetIdentifierName()));
   }
   if (arguments[size - 1]->GetReturnType().id() == LogicalTypeId::BOOLEAN) {
     if (--size == 0) {
-      throw BinderException(
-        absl::StrCat("Provide at least one list argument to ",
-                     bound_function.GetName().GetIdentifierName()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("Provide at least one list argument to ",
+                              bound_function.GetName().GetIdentifierName()));
     }
   }
 
-  identifier_set_t struct_names;
   for (idx_t i = 0; i < size; i++) {
     auto& child = arguments[i];
     switch (child->GetReturnType().id()) {
@@ -185,17 +175,17 @@ static std::unique_ptr<FunctionData> ListZipBind(
       case LogicalTypeId::ARRAY:
         child =
           BoundCastExpression::AddArrayCastToList(context, std::move(child));
-        struct_children.emplace_back(std::make_pair(
-          std::string(), ListType::GetChildType(child->GetReturnType())));
+        struct_children.emplace_back(
+          std::string(), ListType::GetChildType(child->GetReturnType()));
         break;
       case LogicalTypeId::SQLNULL:
-        struct_children.emplace_back(
-          std::make_pair(std::string(), LogicalTypeId::SQLNULL));
+        struct_children.emplace_back(std::string(), LogicalTypeId::SQLNULL);
         break;
       case LogicalTypeId::UNKNOWN:
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       default:
-        throw BinderException("Parameter type needs to be List");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                        ERR_MSG("Parameter type needs to be List"));
     }
   }
   bound_function.SetReturnType(

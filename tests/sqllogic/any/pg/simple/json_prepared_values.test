@@ -1,0 +1,53 @@
+statement ok
+PREPARE json_bound_array(integer[]) AS SELECT array_to_json($1) AS doc;
+
+query
+EXECUTE json_bound_array(ARRAY[3, NULL, 7]);
+----
+doc
+[3,null,7]
+
+query
+EXECUTE json_bound_array(NULL);
+----
+doc
+NULL
+
+statement ok
+DEALLOCATE json_bound_array;
+
+statement ok
+PREPARE json_bound_row(text) AS SELECT row_to_json(ROW(17, $1)) AS doc;
+
+query
+EXECUTE json_bound_row('first');
+----
+doc
+{"f1":17,"f2":"first"}
+
+query
+EXECUTE json_bound_row(NULL);
+----
+doc
+{"f1":17,"f2":null}
+
+statement ok
+DEALLOCATE json_bound_row;
+
+statement ok
+PREPARE json_bound_text(text) AS SELECT to_json($1) AS doc;
+
+query
+EXECUTE json_bound_text('a value longer than twelve');
+----
+doc
+"a value longer than twelve"
+
+query
+EXECUTE json_bound_text('');
+----
+doc
+""
+
+statement ok
+DEALLOCATE json_bound_text;

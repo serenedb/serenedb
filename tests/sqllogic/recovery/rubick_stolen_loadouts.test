@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE replays (tick INTEGER, loadout VARIANT);
+
+statement count 5
+INSERT INTO replays VALUES
+  (1, {'hero': 'Pudge', 'kills': 3, 'items': ['hook', 'ward']}::VARIANT),
+  (2, {'hero': 'Rubick', 'kills': '17', 'weather': 'pord weather'}::VARIANT),
+  (3, {'hero': 'Chinchopa', 'kills': 0, 'items': []::VARCHAR[]}::VARIANT),
+  (4, ['no', 'hero']::VARIANT),
+  (5, NULL);
+
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_vector_shredded_vector';
+
+query
+SELECT tick, (loadout.hero)::VARCHAR AS hero, (loadout.kills)::INTEGER AS kills,
+       (loadout.items)::VARCHAR[] AS items, (loadout.weather)::VARCHAR AS forecast
+FROM replays ORDER BY tick;
+----
+tick	hero	kills	items	forecast
+1	Pudge	3	{hook,ward}	NULL
+2	Rubick	17	NULL	pord weather
+3	Chinchopa	0	{}	NULL
+4	NULL	NULL	NULL	NULL
+5	NULL	NULL	NULL	NULL
+
+query
+SELECT tick, (loadout.hero)::VARCHAR AS hero, (loadout[1])::VARCHAR AS fallback
+FROM replays WHERE tick % 2 = 0 ORDER BY tick;
+----
+tick	hero	fallback
+2	Rubick	NULL
+4	NULL	no
+
+query
+SELECT (bundle.player)::VARCHAR AS caster, (bundle.hooks)::INTEGER[] AS landed
+FROM (SELECT {'player': player, 'hooks': hits}::VARIANT AS bundle
+      FROM (VALUES ('Rubick', [1, NULL, 3]), ('Pudge', [322]), ('Chinchopa', [])) t(player, hits)) q
+ORDER BY caster;
+----
+caster	landed
+Chinchopa	{}
+Pudge	{322}
+Rubick	{1,NULL,3}
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

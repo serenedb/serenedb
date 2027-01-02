@@ -14,6 +14,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -22,11 +24,51 @@
 #include "server/execution/plan/lower_equality_to_ilike.hpp"
 #include "server/execution/verify_vector.hpp"
 #include "server/parser/info/sample_options.hpp"
-#include "server/planner/expression/list.hpp"
-#include "server/planner/operator/extension_operator.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/any_join.hpp"
+#include "server/planner/operator/build_index.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/command.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/copy_to_file.hpp"
+#include "server/planner/operator/cross_product.hpp"
+#include "server/planner/operator/cteref.hpp"
+#include "server/planner/operator/delete.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/execute.hpp"
+#include "server/planner/operator/explain.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/fill_table.hpp"
+#include "server/planner/operator/filter.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/iceberg_files.hpp"
+#include "server/planner/operator/insert.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/lookup_join.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/merge_work.hpp"
+#include "server/planner/operator/order.hpp"
+#include "server/planner/operator/pivot.hpp"
+#include "server/planner/operator/positional_join.hpp"
+#include "server/planner/operator/pragma.hpp"
+#include "server/planner/operator/prepare.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
 #include "server/planner/operator/repeatability.hpp"
+#include "server/planner/operator/reset.hpp"
+#include "server/planner/operator/sample.hpp"
+#include "server/planner/operator/secure_view.hpp"
+#include "server/planner/operator/set.hpp"
+#include "server/planner/operator/set_operation.hpp"
+#include "server/planner/operator/spatial_join.hpp"
+#include "server/planner/operator/top_n.hpp"
+#include "server/planner/operator/trigger.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/update.hpp"
 #include "server/planner/operator/visitor.hpp"
+#include "server/planner/operator/window.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -34,12 +76,8 @@ namespace duckdb {
 
 void PhysicalPlan::AddSample(SampleOptions& sample) {
   if (sample.DrawsSeed()) {
-    samples.push_back(sample);
+    samples.emplace_back(sample);
   }
-}
-
-void PhysicalPlan::AddSamplesOf(const PhysicalPlan& other) {
-  samples.insert(samples.end(), other.samples.begin(), other.samples.end());
 }
 
 void PhysicalPlan::SeedSamples(RandomEngine& random) {
@@ -48,10 +86,11 @@ void PhysicalPlan::SeedSamples(RandomEngine& random) {
   }
 }
 
-PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext& context)
-  : context(context) {}
-
-PhysicalPlanGenerator::~PhysicalPlanGenerator() = default;
+void PhysicalPlan::Include(const PhysicalPlan& other) {
+  samples.append_range(other.samples);
+  filled_tables.append_range(other.filled_tables);
+  parallel_unsafe |= other.parallel_unsafe;
+}
 
 OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(
   PhysicalOperator& op) {
@@ -77,18 +116,10 @@ bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext& context,
   return Settings::Get<PreserveInsertionOrderSetting>(context);
 }
 
-bool PhysicalPlanGenerator::PreserveInsertionOrder(PhysicalOperator& plan) {
-  return PreserveInsertionOrder(context, plan);
-}
-
 bool PhysicalPlanGenerator::UseBatchIndex(ClientContext& context,
                                           PhysicalOperator& plan) {
   return TaskScheduler::QueryThreads(context) != 1 &&
          plan.AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
-}
-
-bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator& plan) {
-  return UseBatchIndex(context, plan);
 }
 
 std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(
@@ -214,6 +245,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalPositionalJoin>(op));
     case LogicalOperatorType::LOGICAL_LOOKUP_JOIN:
       return CreatePlan(downCast<LogicalLookupJoin>(op));
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
+      return CreatePlan(downCast<LogicalSpatialJoin>(op));
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
@@ -231,8 +264,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
     case LogicalOperatorType::LOGICAL_MERGE_INTO:
       return CreatePlan(downCast<LogicalMergeInto>(op));
     case LogicalOperatorType::LOGICAL_TRIGGER:
-      throw InternalException(
-        "LogicalTrigger must be rewritten before physical planning");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("LogicalTrigger must be rewritten before physical planning"));
     case LogicalOperatorType::LOGICAL_COMMAND:
       return CreatePlan(downCast<LogicalCommand>(op));
     case LogicalOperatorType::LOGICAL_FILL_TABLE:
@@ -261,17 +295,19 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalPivot>(op));
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return CreatePlan(downCast<LogicalSecureView>(op));
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& extension_op = downCast<LogicalExtensionOperator>(op);
-      return extension_op.CreatePlan(context, *this);
-    }
+    case LogicalOperatorType::LOGICAL_ICEBERG_FILES:
+      return CreatePlan(downCast<LogicalIcebergFiles>(op));
+    case LogicalOperatorType::LOGICAL_MERGE_WORK:
+      return CreatePlan(downCast<LogicalMergeWork>(op));
     case LogicalOperatorType::LOGICAL_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_INVALID: {
-      throw NotImplementedException("Unimplemented logical operator type!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented logical operator type!"));
     }
   }
-  throw InternalException("Physical plan generator - no plan generated");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Physical plan generator - no plan generated"));
 }
 
 }  // namespace duckdb

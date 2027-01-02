@@ -1,0 +1,17 @@
+statement error
+FROM read_csv('x.csv', heder := true);
+----
+db error: ERROR: Invalid named parameter "heder" for function read_csv
+Did you mean: "header"
+
+
+statement error
+FROM read_csv('x.csv', delim := ',', delim := '|');
+----
+db error: ERROR: Duplicate named argument "delim" in function call to "read_csv"
+
+
+statement error
+FROM read_csv('x.csv', all_varchar := ['a']);
+----
+db error: ERROR: Could not cast value ['a'] to named parameter "all_varchar" of type BOOLEAN: Unimplemented type for cast (VARCHAR[] -> BOOLEAN)

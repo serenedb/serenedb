@@ -1,0 +1,189 @@
+# the left side of IN, ANY and ALL is computed only for the rows its guard leaves open, also over a parameter or a subquery
+statement ok
+CREATE TABLE gdm_t (b INT, s TEXT);
+
+statement ok
+INSERT INTO gdm_t VALUES (0, 'x'), (4, '25'), (100, '1'), (NULL, NULL);
+
+statement ok
+CREATE TABLE gdm_values (v INT);
+
+statement ok
+INSERT INTO gdm_values VALUES (25), (3);
+
+statement ok
+CREATE SEQUENCE gdm_s;
+
+statement ok
+PREPARE gdm_and(INT[]) AS SELECT b, b <> 0 AND 100 / b = ANY ($1) AS r FROM gdm_t ORDER BY b;
+
+query
+EXECUTE gdm_and('{25}');
+----
+b	r
+0	f
+4	t
+100	f
+NULL	NULL
+
+
+query
+EXECUTE gdm_and('{7,NULL}');
+----
+b	r
+0	f
+4	NULL
+100	NULL
+NULL	NULL
+
+
+statement ok
+PREPARE gdm_or(INT[]) AS SELECT b, b = 0 OR 100 / b <> ALL ($1) AS r, NOT (b <> 0 AND 100 / b = ANY ($1)) AS n FROM gdm_t ORDER BY b;
+
+query
+EXECUTE gdm_or('{25}');
+----
+b	r	n
+0	t	t
+4	f	f
+100	t	t
+NULL	NULL	NULL
+
+
+statement ok
+PREPARE gdm_case(INT[]) AS SELECT b, CASE WHEN b = 0 THEN NULL WHEN s = '1' THEN s::int = ANY ($1) WHEN b IS NULL THEN true ELSE 100 / b = ANY ($1) END AS r,
+	CASE WHEN s = 'x' THEN 'text' WHEN s::int = ANY ($1) THEN 'found' ELSE 'other' END AS k, coalesce(b = 0, 1 / b = ANY ($1)) AS c FROM gdm_t ORDER BY b;
+
+query
+EXECUTE gdm_case('{25,1}');
+----
+b	r	k	c
+0	NULL	text	t
+4	t	found	f
+100	t	found	f
+NULL	t	other	NULL
+
+
+query
+SELECT b, b <> 0 AND 100 / b IN (SELECT v FROM gdm_values) AS a, b = 0 OR 100 / b NOT IN (SELECT v FROM gdm_values) AS o,
+	b <> 0 AND 100 / b > ALL (SELECT v FROM gdm_values) AS g, b <> 0 AND (100 / b, b) IN (SELECT v, 4 FROM gdm_values) AS pair FROM gdm_t ORDER BY b;
+----
+b	a	o	g	pair
+0	f	t	f	f
+4	t	f	f	t
+100	f	t	f	f
+NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT b, b <> 0 AND 100 / b IN (SELECT v FROM gdm_values WHERE v > b) AS correlated,
+	CASE WHEN b <> 0 AND 100 / b IN (SELECT v FROM gdm_values) THEN 100 / b IN (SELECT v FROM gdm_values WHERE v = 25) END AS nested FROM gdm_t ORDER BY b;
+----
+b	correlated	nested
+0	f	NULL
+4	t	t
+100	f	NULL
+NULL	f	NULL
+
+
+query
+SELECT b, b = 4 AND nextval('gdm_s') IN (SELECT v FROM gdm_values) AS r FROM gdm_t ORDER BY b;
+----
+b	r
+0	f
+4	f
+100	f
+NULL	f
+
+
+query
+SELECT sum(CASE WHEN b <> 0 AND 100 / b IN (SELECT v FROM gdm_values) THEN 1 ELSE 0 END) AS n FROM gdm_t;
+----
+n
+1
+
+
+# a volatile condition can't be asked a second time, the others still guard
+query
+SELECT b, b <> 0 AND random() < 2 AND 100 / b IN (SELECT v FROM gdm_values) AS r FROM gdm_t ORDER BY b NULLS LAST;
+----
+b	r
+0	f
+4	t
+100	f
+NULL	NULL
+
+
+query
+SELECT count(*) AS n FROM gdm_t WHERE b <> 0 AND CASE WHEN random() < 2 THEN 100 / nullif(b, 0) IN (SELECT v FROM gdm_values) END;
+----
+n
+1
+
+
+query
+SELECT b FROM gdm_t ORDER BY b <> 0 AND 100 / b IN (SELECT v FROM gdm_values) DESC NULLS LAST, b;
+----
+b
+4
+0
+100
+NULL
+
+
+query
+UPDATE gdm_t SET s = (b <> 0 AND 100 / b IN (SELECT v FROM gdm_values))::text WHERE b IS NOT NULL AND (b = 0 OR 100 / b IN (SELECT v FROM gdm_values)) RETURNING b, s;
+----
+b	s
+0	false
+4	true
+
+
+query
+SELECT b FROM (SELECT * FROM gdm_t ORDER BY b LIMIT 9) q GROUP BY b HAVING b <> 0 AND 100 / b IN (SELECT v FROM gdm_values);
+----
+b
+4
+
+
+query
+DELETE FROM gdm_t WHERE b <> 0 AND 100 / b IN (SELECT v FROM gdm_values) RETURNING b;
+----
+b
+4
+
+
+statement error (?i)division by zero
+SELECT 100 / b IN (SELECT v FROM gdm_values) FROM gdm_t;
+
+
+# in a part of a statement that changes data
+statement ok
+CREATE TABLE gmb_from (id INT PRIMARY KEY, b INT);
+
+
+statement ok
+CREATE TABLE gmb_to (id INT, b INT);
+
+
+statement ok
+INSERT INTO gmb_from VALUES (0, 7), (1, 4), (2, 50), (3, 5);
+
+
+statement count 2
+WITH moved AS (DELETE FROM gmb_from WHERE id = 0 OR 100 / id IN (SELECT b FROM gmb_from) RETURNING id, b)
+INSERT INTO gmb_to SELECT id, b FROM moved;
+
+
+query
+SELECT 'left' AS place, id FROM gmb_from UNION ALL SELECT 'moved', id FROM gmb_to ORDER BY id;
+----
+place	id
+moved	0
+left	1
+moved	2
+left	3
+
+
+statement ok
+DROP TABLE gmb_from, gmb_to;

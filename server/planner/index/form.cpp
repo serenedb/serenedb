@@ -36,7 +36,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/lookup.hpp"
@@ -57,8 +57,8 @@
 #include "server/planner/index/expression.hpp"
 #include "server/planner/index/options.hpp"
 #include "server/planner/index/view_fast_path.hpp"
-#include "server/session/settings/config_variable_names.hpp"
 #include "server/storage/index_terms.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -88,12 +88,7 @@ bool ReadsCatalog(const duckdb::Expression& expression) {
       *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
          .LambdaExpr());
   }
-  bool reads = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expression, [&](const duckdb::Expression& child) {
-      reads = reads || ReadsCatalog(child);
-    });
-  return reads;
+  return duckdb::ExpressionIterator::AnyChild(expression, ReadsCatalog);
 }
 
 void EvaluateConstants(duckdb::ClientContext& context,
@@ -128,11 +123,10 @@ void CheckExpression(duckdb::ClientContext& context,
       ERR_HINT("Index the OID column and compare it with a reg* value, such "
                "as oid_column = 'name'::regclass."));
   }
-  bool reads_column = false;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    expression,
-    [&](const duckdb::BoundColumnRefExpression&) { reads_column = true; });
-  if (!reads_column) {
+  if (!duckdb::ExpressionIterator::AnyExpression<
+        duckdb::BoundColumnRefExpression>(
+        expression,
+        [](const duckdb::BoundColumnRefExpression&) { return true; })) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
                     ERR_MSG("indexed expression must reference at least one "
                             "base table column"));
@@ -331,7 +325,7 @@ class FormBuilder final {
       _form.query_number = view->query_number;
     }
     _form.pk = RowKeyOf(_index.options, KeyOfRows(), _table);
-    if (const auto it = _index.options.find(kOptimizeTopKSetting);
+    if (const auto it = _index.options.find(search::kOptimizeTopKOption);
         it != _index.options.end() && !it->second.IsNull()) {
       _form.top_k_scorer =
         search::ParseScorerExpression(&_context, it->second.ToString());

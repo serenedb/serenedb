@@ -118,9 +118,8 @@ std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
 template<typename Bytes>
 Bytes ReadWhole(duckdb::QueryContext context, duckdb::FileHandle& handle) {
   Bytes bytes;
-  bytes.resize_and_overwrite(
-    duckdb::NumericCast<size_t>(handle.GetFileSize()),
-    [](typename Bytes::value_type*, size_t n) { return n; });
+  bytes.resize_and_overwrite(duckdb::NumericCast<size_t>(handle.GetFileSize()),
+                             [](Bytes::value_type*, size_t n) { return n; });
   if (!bytes.empty()) {
     handle.Read(context, bytes.data(), bytes.size(), 0);
     return bytes;
@@ -156,6 +155,8 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
 void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
                 absl::FunctionRef<void(duckdb::FileHandle&)> write,
                 bool durable);
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 std::string_view content);
 void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
                  absl::FunctionRef<void(duckdb::FileHandle&)> write);
 

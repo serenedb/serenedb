@@ -11,6 +11,9 @@
 
 #include "server/execution/plan/column_binding_resolver.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/function.hpp"
@@ -18,23 +21,15 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
-#include "server/planner/operator/extension_operator.hpp"
+#include "server/planner/operator/merge_into.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 
 namespace duckdb {
 
-ColumnBindingResolver::ColumnBindingResolver(bool verify_only)
-  : verify_only(verify_only) {}
-
-ColumnBindingResolver::ColumnBindingResolver(
-  std::vector<ColumnBinding> bindings_p, std::vector<LogicalType> types_p)
-  : bindings(std::move(bindings_p)),
-    types(std::move(types_p)),
-    verify_only(false) {}
-
 //! Combine the types of both join sides for resolving expressions against the
 //! combined bindings. An empty type vector for a non-empty binding set means
-//! type verification was skipped for that side (e.g., legacy extension
-//! operators), in which case we skip it for the combined set too.
+//! that the types of that side were not resolved, in which case we skip type
+//! verification for the combined set too.
 static std::vector<LogicalType> CombineJoinTypes(
   std::span<const ColumnBinding> left_bindings,
   const std::vector<LogicalType>& left_types,
@@ -45,7 +40,7 @@ static std::vector<LogicalType> CombineJoinTypes(
     return std::vector<LogicalType>();
   }
   auto result = left_types;
-  result.insert(result.end(), right_types.begin(), right_types.end());
+  result.append_range(right_types);
   return result;
 }
 
@@ -75,8 +70,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
 
       // combine bindings to resolve predicate
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), right_bindings.begin(),
-                               right_bindings.end());
+      combined_bindings.append_range(right_bindings);
       auto combined_types = CombineJoinTypes(left_bindings, left_types,
                                              right_bindings, right_types);
 
@@ -99,6 +93,16 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
+      auto& predicate = downCast<BoundFunctionExpression>(
+        *downCast<LogicalSpatialJoin>(op).spatial_predicate);
+      for (idx_t side = 0; side < op.children.size(); side++) {
+        VisitOperator(*op.children[side]);
+        VisitExpression(&predicate.GetChildrenMutable()[side]);
+      }
+      SetBindings(op.GetColumnBindings(), op.types);
+      return;
+    }
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
       // ANY join, this join is different because we evaluate the expression on
       // the bindings of BOTH join sides at once i.e. we set the bindings first
@@ -107,15 +111,15 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       auto& any_join = downCast<LogicalAnyJoin>(op);
       if (any_join.join_type == JoinType::RIGHT_SEMI ||
           any_join.join_type == JoinType::RIGHT_ANTI) {
-        throw InternalException("RIGHT SEMI/ANTI any join not supported yet");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("RIGHT SEMI/ANTI any join not supported yet"));
       }
       VisitOperator(*op.children[0]);
       auto left_bindings = bindings;
       auto left_types = types;
       VisitOperator(*op.children[1]);
       auto combined_bindings = left_bindings;
-      combined_bindings.insert(combined_bindings.end(), bindings.begin(),
-                               bindings.end());
+      combined_bindings.append_range(bindings);
       auto combined_types =
         CombineJoinTypes(left_bindings, left_types, bindings, types);
       SetBindings(std::move(combined_bindings), std::move(combined_types));
@@ -140,24 +144,39 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator& op) {
       VisitOperatorExpressions(op);
       return;
     }
-    case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {
-      auto& ext_op = downCast<LogicalExtensionOperator>(op);
-      if (ext_op.GetTypeBindingVerificationIdentifier()) {
-        SetBindings({}, {});
-        VisitOperatorChildren(op);
-        VisitOperatorExpressions(op);
-        SetBindings(op.GetColumnBindings(), op.types);
-        return;
+    case LogicalOperatorType::LOGICAL_MERGE_INTO: {
+      VisitOperatorChildren(op);
+      const auto row_bindings = bindings;
+      const auto row_types = types;
+      const auto resolve =
+        [&](std::vector<std::unique_ptr<Expression>>& values) {
+          for (auto& value : values) {
+            VisitExpression(&value);
+          }
+        };
+      for (auto& [_, actions] : downCast<LogicalMergeInto>(op).actions) {
+        for (auto& action : actions) {
+          if (action->condition) {
+            VisitExpression(&action->condition);
+          }
+          if (action->shared.empty()) {
+            resolve(action->expressions);
+            continue;
+          }
+          resolve(action->shared);
+          std::vector<LogicalType> shared_types;
+          shared_types.reserve(action->shared.size());
+          for (const auto& value : action->shared) {
+            shared_types.push_back(value->GetReturnType());
+          }
+          SetBindings(LogicalOperator::GenerateColumnBindings(
+                        action->shared_index, action->shared.size()),
+                      std::move(shared_types));
+          resolve(action->expressions);
+          SetBindings(row_bindings, row_types);
+        }
       }
-      // Just to be very sure, we clear before and after resolving extension
-      // operator column bindings This skips checks, but makes sure we don't
-      // break any extension operators with type verification
-      types.clear();
-      external_binding_updates++;
-      ext_op.ResolveColumnBindings(*this, bindings);
-      external_binding_updates--;
-      binding_positions_valid = false;
-      types.clear();
+      SetBindings(op.GetColumnBindings(), op.types);
       return;
     }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
@@ -191,7 +210,7 @@ void ColumnBindingResolver::SetBindings(std::vector<ColumnBinding> new_bindings,
 
 optional_idx ColumnBindingResolver::FindBinding(ColumnBinding binding) {
   static constexpr idx_t LINEAR_SCAN_BINDINGS = 16;
-  if (bindings.size() <= LINEAR_SCAN_BINDINGS || external_binding_updates > 0) {
+  if (bindings.size() <= LINEAR_SCAN_BINDINGS) {
     for (idx_t i = 0; i < bindings.size(); i++) {
       if (bindings[i] == binding) {
         return i;
@@ -233,23 +252,25 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
   if (position.IsValid()) {
     auto i = position.GetIndex();
     if (!types.empty()) {
-      // LCOV_EXCL_START
       if (bindings.size() != types.size()) {
-        throw InternalException(
-          "Failed to bind column reference %s [%d.%d]: inequal num "
-          "bindings/types (%llu != %llu)",
-          expr.GetAlias(), expr.Binding().table_index.index,
-          expr.Binding().column_index, bindings.size(), types.size());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Failed to bind column reference ",
+                                SQLQuotedIdentifier::ToString(expr.GetAlias()),
+                                " [", expr.Binding().table_index.index, ".",
+                                expr.Binding().column_index.GetIndex(),
+                                "]: inequal num bindings/types (",
+                                bindings.size(), " != ", types.size(), ")"));
       }
       if (expr.GetReturnType() != types[i]) {
-        throw InternalException(
-          "Failed to bind column reference %s [%d.%d]: inequal types (%s != "
-          "%s)",
-          expr.GetAlias(), expr.Binding().table_index.index,
-          expr.Binding().column_index, expr.GetReturnType().ToString(),
-          types[i].ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Failed to bind column reference ",
+                  SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+                  expr.Binding().table_index.index, ".",
+                  expr.Binding().column_index.GetIndex(), "]: inequal types (",
+                  expr.GetReturnType().ToString(), " != ", types[i].ToString(),
+                  ")"));
       }
-      // LCOV_EXCL_STOP
     }
     if (verify_only) {
       // in verification mode
@@ -258,15 +279,15 @@ std::unique_ptr<Expression> ColumnBindingResolver::VisitReplace(
     return std::make_unique<BoundReferenceExpression>(expr.GetAlias(),
                                                       expr.GetReturnType(), i);
   }
-  // LCOV_EXCL_START
   // could not bind the column reference, this should never happen and indicates
   // a bug in the code generate an error message
-  throw InternalException(
-    "Failed to bind column reference %s [%d.%d] (bindings: %s)",
-    expr.GetAlias(), expr.Binding().table_index.index,
-    expr.Binding().column_index,
-    LogicalOperator::ColumnBindingsToString(bindings));
-  // LCOV_EXCL_STOP
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Failed to bind column reference ",
+            SQLQuotedIdentifier::ToString(expr.GetAlias()), " [",
+            expr.Binding().table_index.index, ".",
+            expr.Binding().column_index.GetIndex(), "] (bindings: ",
+            LogicalOperator::ColumnBindingsToString(bindings), ")"));
 }
 
 }  // namespace duckdb

@@ -1,0 +1,14 @@
+query
+SELECT hero, try_cast(deadline AS TIMETZ) IS NULL AS missed_alarm,
+       try_cast(deadline AS TIMESTAMPTZ) IS NULL AS missed_instant
+FROM (VALUES
+    ('Chinchopa', '294247-01-10 04:00:53.775806-00:00:01'),
+    ('Oracle', '294247-01-10 04:00:54.775806-00:00:01'),
+    ('Pudge', '294247-01-10 04:00:54.775806+00:00:01')
+) saves(hero, deadline)
+ORDER BY hero;
+----
+hero	missed_alarm	missed_instant
+Chinchopa	f	f
+Oracle	t	t
+Pudge	f	f

@@ -40,6 +40,8 @@
 #include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/queries/vector_similarity.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -94,13 +96,11 @@ struct HnswCodeDist {
 
   void Batch(std::span<const uint32_t> ids, score_t* out,
              score_t threshold = kHnswNoThreshold) {
-    if (bound.rows &&
-        qr->ComputeGatheredBounded(
-          codes, record_size, ids, bound,
-          threshold == kHnswNoThreshold
-            ? threshold
-            : threshold - kHnswPanoramaMargin * (1.f + std::abs(threshold)),
-          out)) {
+    if (bound.rows && qr->ComputeGatheredBounded(codes, record_size, ids, bound,
+                                                 threshold == kHnswNoThreshold
+                                                   ? threshold
+                                                   : HnswPanoramaBar(threshold),
+                                                 out)) {
       return;
     }
     qr->ComputeGathered(codes, record_size, ids, threshold, out);
@@ -144,7 +144,7 @@ void WithHnswDist(const HnswData& data, std::span<const float> query,
     fn(dist);
     return;
   }
-  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M>() {
+  Resolve<RawMetricAxis>(metric, [&]<VectorMetric M> {
     if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
       if (panorama) {
         HnswPanoramaDist<M> dist{.base = data.vectors.data(),
@@ -187,8 +187,7 @@ std::vector<ScoreDoc> CollectHits(std::span<const HnswCandidate> found,
                                   std::span<const score_t> spreads,
                                   std::vector<score_t>& spread_out) {
   SDB_ASSERT(spreads.size() == found.size());
-  std::vector<uint32_t> order(found.size());
-  std::iota(order.begin(), order.end(), 0);
+  auto order = Indexes<uint32_t>(found.size());
   absl::c_sort(order, [&](uint32_t l, uint32_t r) {
     return found[l].node < found[r].node;
   });
@@ -258,8 +257,7 @@ class WalkFilter {
     if (ask.empty()) {
       return;
     }
-    absl::c_sort(ask);
-    ask.erase(std::unique(ask.begin(), ask.end()), ask.end());
+    containers::SortUnique(ask);
     for (const auto doc : ask) {
       _s.known.Set(doc);
     }
@@ -624,7 +622,7 @@ void HnswQuery::SetQuery(std::span<const float> query) {
 template<typename Dist>
 void HnswQuery::RunRadius(Dist& dist, detail::TableFilter* table,
                           HnswSearchScratch& scratch) const {
-  Resolve(_inclusive, [&]<bool Inclusive>() {
+  Resolve(_inclusive, [&]<bool Inclusive> {
     if (!_inner && !table) {
       HnswSearchRadius<Inclusive>(_data->graph, dist, _threshold, _max_results,
                                   scratch);
@@ -708,7 +706,7 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   const auto run = [&](const auto& acc) {
     bool done = false;
     if (plan.walks) {
-      Resolve(plan.walk, [&]<HnswWalk Walk>() {
+      Resolve(plan.walk, [&]<HnswWalk Walk> {
         done =
           walked(HnswSearchTopK<Walk>(graph, dist, _ef, scratch, acc, budget));
       });

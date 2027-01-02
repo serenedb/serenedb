@@ -17,7 +17,8 @@
 
 #include <span>
 
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -26,7 +27,7 @@ namespace duckdb {
 
 struct OrderModifiers {
   OrderModifiers() = default;
-  OrderModifiers(OrderType order_type, OrderByNullType null_type)
+  constexpr OrderModifiers(OrderType order_type, OrderByNullType null_type)
     : order_type(order_type), null_type(null_type) {}
 
   OrderType order_type = OrderType::ASCENDING;
@@ -42,8 +43,9 @@ struct OrderModifiers {
     } else if (absl::StartsWith(lcase, "desc")) {
       order_type = OrderType::DESCENDING;
     } else {
-      throw BinderException(
-        "create_sort_key modifier must start with either ASC or DESC");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("create_sort_key modifier must start with either ASC or DESC"));
     }
     OrderByNullType null_type;
     if (absl::EndsWith(lcase, "nulls first")) {
@@ -51,15 +53,16 @@ struct OrderModifiers {
     } else if (absl::EndsWith(lcase, "nulls last")) {
       null_type = OrderByNullType::NULLS_LAST;
     } else {
-      throw BinderException(
-        "create_sort_key modifier must end with either NULLS FIRST or NULLS "
-        "LAST");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("create_sort_key modifier must end with either "
+                              "NULLS FIRST or NULLS LAST"));
     }
     return OrderModifiers(order_type, null_type);
   }
 };
 
 struct CreateSortKeyHelpers {
+  static idx_t FixedWidth(PhysicalType type);
   static void CreateSortKey(DataChunk& input,
                             std::span<const OrderModifiers> modifiers,
                             Vector& result);
@@ -68,7 +71,9 @@ struct CreateSortKeyHelpers {
   static void AppendSortKey(const LogicalType& type, const_data_ptr_t value,
                             OrderModifiers modifiers, std::string& key);
   static void CreateSortKey(const Vector& input, OrderModifiers modifiers,
-                            Vector& result);
+                            Vector& result) {
+    CreateSortKey(input, input.size(), modifiers, result);
+  }
   static void CreateSortKey(const Vector& input, idx_t count,
                             OrderModifiers modifiers, Vector& result);
   static bool CreateCheckedSortKey(const Vector& input, idx_t count,
@@ -87,7 +92,7 @@ struct CreateSortKeyHelpers {
   static void CopyValidity(const Vector& input, idx_t count, Vector& result);
   static void CreateSortKeyOfArguments(
     DataChunk& arguments, std::span<const OrderModifiers> modifiers,
-    bool all_constant, Vector& result);
+    Vector& result);
 
   static void CreateExactSortKey(const Vector& input, idx_t count,
                                  OrderModifiers modifiers, Vector& result);

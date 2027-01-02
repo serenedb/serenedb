@@ -14,18 +14,24 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <algorithm>
 
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/io/files/concurrent_read.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/map_for_reading.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/codecs.hpp"
 #include "server/formats/arrow/ipc/file_format.hpp"
+#include "server/formats/arrow/schema_util.hpp"
 #include "server/formats/rows/input.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 //! Ranges nearer than this are read together, sized for one seek on a local
@@ -47,9 +53,10 @@ constexpr idx_t kFooterReadBytes = 64 * 1024;
 //! transfer
 constexpr idx_t kRemoteCoalesceGapBytes = 1024 * 1024;
 
-IOException UnexpectedToken(uint32_t token) {
-  return IOException(
-    absl::StrCat("Expected continuation token (0xFFFFFFFF) but got ", token));
+[[noreturn]] void ThrowUnexpectedToken(uint32_t token) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ", token));
 }
 
 //! Whether bytes end with the magic that closes every file, which a cut file
@@ -101,7 +108,7 @@ IPCFileStreamReader::IPCFileStreamReader(
   FileSystem& fs, std::unique_ptr<FileHandle> handle, Allocator& allocator,
   optional_ptr<TaskScheduler> scheduler, std::shared_ptr<MappedRowSource> rows,
   std::shared_ptr<RowSource> host_p, QueryContext context_p)
-  : IPCStreamReader(allocator),
+  : allocator(allocator),
     file_reader(fs, std::move(handle)),
     rows(std::move(rows)),
     host(std::move(host_p)),
@@ -116,6 +123,155 @@ IPCFileStreamReader::IPCFileStreamReader(
     remote || file_reader.handle->GetType() == FileType::FILE_TYPE_REGULAR;
   if (remote) {
     this->scheduler = scheduler;
+  }
+}
+
+const ArrowSchema* IPCFileStreamReader::GetBaseSchema() {
+  if (base_schema->release) {
+    return base_schema.get();
+  }
+  ReadNextMessage({ArrowIpcMessageType::SCHEMA}, /*end_of_stream_ok*/ false);
+  DecodeSchema();
+  return base_schema.get();
+}
+
+void IPCFileStreamReader::SetSchema(ArrowIpcSchema schema) {
+  auto new_decoder = std::make_unique<ArrowIpcDecoder>(schema, allocator);
+  new_decoder->SetValidation(validation);
+  if (decoder) {
+    new_decoder->ShareDictionaries(decoder->Dictionaries());
+  }
+  decoder = std::move(new_decoder);
+  big_endian = schema.big_endian;
+  base_schema = std::move(schema.schema);
+}
+
+const ArrowSchema* IPCFileStreamReader::GetOutputSchema() {
+  if (HasProjection()) {
+    return projected_schema.get();
+  }
+  return GetBaseSchema();
+}
+
+bool IPCFileStreamReader::GetNextBatch(ArrowArray* out) {
+  while (true) {
+    const auto message_type =
+      ReadNextMessage({ArrowIpcMessageType::RECORD_BATCH,
+                       ArrowIpcMessageType::DICTIONARY_BATCH});
+    if (message_type == ArrowIpcMessageType::NONE) {
+      out->release = nullptr;
+      return false;
+    }
+    if (message_type == ArrowIpcMessageType::RECORD_BATCH) {
+      break;
+    }
+    decoder->DecodeDictionary(message, GetBody());
+  }
+  decoder->DecodeBatch(message, GetBody(), projected_columns, *out);
+  return true;
+}
+
+void IPCFileStreamReader::SetColumnProjection(
+  std::span<const idx_t> column_indexes) {
+  if (column_indexes.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Can't request zero fields projected from IpcStreamReader"));
+  }
+  // Ensure we have a file schema to work with
+  GetBaseSchema();
+  ArrowSchemaWrapper schema;
+  ArrowSchemaInitOwned(schema.arrow_schema, "+s", std::string(),
+                       column_indexes.size());
+  for (idx_t i = 0; i < column_indexes.size(); i++) {
+    ArrowSchemaCopy(*base_schema->children[column_indexes[i]],
+                    *schema->children[i]);
+  }
+  projected_columns.assign_range(column_indexes);
+  projected_schema = std::move(schema);
+}
+
+idx_t IPCFileStreamReader::DecodeMetadata() {
+  // A stream written before Arrow 0.15 has no continuation token: its prefix is
+  // the size alone
+  if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
+    const auto size = static_cast<int32_t>(message_prefix.continuation_token);
+    if (size < 0) {
+      ThrowUnexpectedToken(message_prefix.continuation_token);
+    }
+    return sizeof(uint32_t) + static_cast<idx_t>(size);
+  }
+  if (message_prefix.metadata_size < 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Arrow IPC message metadata size ",
+                            message_prefix.metadata_size, " is negative"));
+  }
+  return sizeof(message_prefix) +
+         static_cast<idx_t>(message_prefix.metadata_size);
+}
+
+bool IPCFileStreamReader::DecodeHeaderBuffer(const_data_ptr_t header,
+                                             idx_t size) {
+  const idx_t prefix =
+    message_prefix.continuation_token == ARROW_IPC_CONTINUATION
+      ? sizeof(message_prefix)
+      : sizeof(uint32_t);
+  header_size_bytes = size;
+  if (size <= prefix) {
+    finished = true;
+    return true;
+  }
+  message = ArrowIpcMessage::Parse(header + prefix, size - prefix);
+  return false;
+}
+
+ArrowIpcMessageType IPCFileStreamReader::DecodeMessage() {
+  const auto message_header_size = DecodeMetadata();
+  if (DecodeHeader(message_header_size)) {
+    return ArrowIpcMessageType::NONE;
+  }
+  DecodeBody();
+  return message.type;
+}
+
+ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage(
+  std::span<const ArrowIpcMessageType> expected_types, bool end_of_stream_ok) {
+  const auto actual_type = ReadNextMessage();
+  if (end_of_stream_ok && actual_type == ArrowIpcMessageType::NONE) {
+    return actual_type;
+  }
+  for (const auto expected_type : expected_types) {
+    if (expected_type == actual_type) {
+      return actual_type;
+    }
+  }
+  const auto expected = absl::StrJoin(
+    expected_types, " or ", [](std::string* out, ArrowIpcMessageType type) {
+      out->append(MessageTypeString(type));
+    });
+  const char* actual = actual_type == ArrowIpcMessageType::NONE
+                         ? "end of stream"
+                         : MessageTypeString(actual_type);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+    ERR_MSG("Expected ", expected, " Arrow IPC message but got ", actual));
+}
+
+const char* IPCFileStreamReader::MessageTypeString(
+  ArrowIpcMessageType message_type) {
+  switch (message_type) {
+    case ArrowIpcMessageType::SCHEMA:
+      return "Schema";
+    case ArrowIpcMessageType::RECORD_BATCH:
+      return "RecordBatch";
+    case ArrowIpcMessageType::DICTIONARY_BATCH:
+      return "DictionaryBatch";
+    case ArrowIpcMessageType::TENSOR:
+      return "Tensor";
+    case ArrowIpcMessageType::SPARSE_TENSOR:
+      return "SparseTensor";
+    default:
+      return "Uninitialized";
   }
 }
 
@@ -162,7 +318,9 @@ bool IPCFileStreamReader::TryReadFooter() {
     }
   }
   if (base_schema->release) {
-    throw InternalException("TryReadFooter must run before the schema is read");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("TryReadFooter must run before the schema is read"));
   }
 
   // One read usually holds the whole footer, which saves a round trip on remote
@@ -218,13 +376,9 @@ std::unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(
   try {
     return std::make_unique<ArrowIpcFooter>(
       ArrowIpcDecodeFooter(window.data, footer_size));
-  } catch (IOException&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
-}
-
-IpcBytes IPCFileStreamReader::FooterWindow() const {
-  return IpcBytes(footer_window.get(), footer_window.GetSize());
 }
 
 void IPCFileStreamReader::LoadFooter(IpcBytes window) {
@@ -276,7 +430,7 @@ bool IPCFileStreamReader::TryIndexStream() {
       return false;
     }
     std::memcpy(&prefix, view(offset, sizeof(prefix)), sizeof(prefix));
-    return prefix.continuation_token == kContinuationToken &&
+    return prefix.continuation_token == ARROW_IPC_CONTINUATION &&
            prefix.metadata_size >= 0;
   };
   const_data_ptr_t header = nullptr;
@@ -286,7 +440,7 @@ bool IPCFileStreamReader::TryIndexStream() {
     try {
       scratch =
         ArrowIpcMessage::Parse(header + sizeof(prefix), size - sizeof(prefix));
-    } catch (IOException&) {
+    } catch (const irs::SqlError&) {
       return false;
     }
     return true;
@@ -331,7 +485,7 @@ bool IPCFileStreamReader::TryIndexStream() {
       try {
         lengths.push_back(static_cast<idx_t>(decoder->CountedLength(
           scratch, ArrowIpcBody{nullptr, nullptr, body_size}, count_column)));
-      } catch (IOException&) {
+      } catch (const irs::SqlError&) {
         counted = false;
       }
     } else {
@@ -363,8 +517,10 @@ void IPCFileStreamReader::LoadSchemaMessage(IpcBytes window) {
   std::memcpy(&message_prefix, window.data, sizeof(message_prefix));
   if (DecodeHeaderBuffer(window.data, window.size) ||
       message.type != ArrowIpcMessageType::SCHEMA) {
-    throw InternalException(
-      "LoadSchemaMessage needs the schema message TryIndexStream read");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "LoadSchemaMessage needs the schema message TryIndexStream read"));
   }
   DecodeSchema();
 }
@@ -381,11 +537,6 @@ void IPCFileStreamReader::ReadFileEnd() {
                            file_size - kArrowIPCFileMagicSize);
   missing_footer = !EndsWithMagic(reinterpret_cast<const_data_ptr_t>(magic) +
                                   kArrowIPCFileMagicSize);
-}
-
-void IPCFileStreamReader::TrackProgress(
-  std::shared_ptr<std::atomic<idx_t>> offset) {
-  progress_offset = std::move(offset);
 }
 
 ArrowIpcBody IPCFileStreamReader::GetBody() {
@@ -405,8 +556,8 @@ bool IPCFileStreamReader::DecodeHeader(const idx_t message_header_size) {
     message_header = allocator.Allocate(message_header_size);
   }
   std::memcpy(message_header.get(), &message_prefix, sizeof(message_prefix));
-  ReadData(message_header.get() + sizeof(message_prefix),
-           message_header_size - sizeof(message_prefix));
+  SequentialRead(message_header.get() + sizeof(message_prefix),
+                 message_header_size - sizeof(message_prefix));
 
   return DecodeHeaderBuffer(message_header.get(), message_header_size);
 }
@@ -418,8 +569,9 @@ void IPCFileStreamReader::CheckInFile(idx_t start, idx_t size) {
   }
   const auto file_size = file_reader.FileSize();
   if (start > file_size || size > file_size - start) {
-    throw IOException(
-      "Arrow IPC stream is truncated, it ends inside a message");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
   }
 }
 
@@ -429,7 +581,7 @@ void IPCFileStreamReader::ReadBodyPositionally(data_ptr_t body,
   // A body smaller than the buffer reads through it, which also buffers the
   // next header
   if (body_size < BufferedFileReader::BUFFER_SIZE) {
-    ReadData(body, body_size);
+    SequentialRead(body, body_size);
     return;
   }
   ReadFileAt(*file_reader.handle, FileRead{body, body_size, body_start},
@@ -437,9 +589,8 @@ void IPCFileStreamReader::ReadBodyPositionally(data_ptr_t body,
   file_reader.Seek(body_start + body_size);
 }
 
-bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
-                                          idx_t body_size,
-                                          std::vector<BodyRange>& merged) {
+bool IPCFileStreamReader::ProjectedRanges(idx_t body_size,
+                                          std::vector<FileRange>& ranges) {
   if (!HasProjection() || body_size < kMinBodyBytesForRanges) {
     return false;
   }
@@ -459,44 +610,23 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
     return false;
   }
 
-  std::vector<BodyRange> ranges;
-  {
+  try {
     // Compressed buffers are found at the same offsets, only their contents
     // differ
-    std::vector<std::pair<idx_t, idx_t>> spans;
-    try {
-      decoder->ColumnRanges(message, projected_columns, spans);
-    } catch (IOException&) {
-      return false;
-    }
-    for (auto& span : spans) {
-      if (span.second > body_size) {
-        return false;
-      }
-      ranges.push_back(BodyRange{span.first, span.second});
-    }
-  }
-  if (ranges.empty()) {
+    decoder->ColumnRanges(message, projected_columns, ranges);
+  } catch (const irs::SqlError&) {
     return false;
   }
-
-  absl::c_sort(ranges, [](const BodyRange& a, const BodyRange& b) {
-    return a.begin < b.begin;
-  });
-  const auto gap = CoalesceGap();
-  for (const auto& range : ranges) {
-    if (!merged.empty() && range.begin <= merged.back().end + gap) {
-      if (range.end > merged.back().end) {
-        merged.back().end = range.end;
-      }
-    } else {
-      merged.push_back(range);
-    }
+  if (ranges.empty() || absl::c_any_of(ranges, [&](const FileRange& range) {
+        return range.End() > body_size;
+      })) {
+    return false;
   }
+  JoinRanges(ranges, CoalesceGap());
 
   idx_t projected_bytes = 0;
-  for (const auto& range : merged) {
-    projected_bytes += range.end - range.begin;
+  for (const auto& range : ranges) {
+    projected_bytes += range.size;
   }
   return static_cast<double>(projected_bytes) <=
          static_cast<double>(body_size) * kMaxProjectedFraction;
@@ -505,15 +635,15 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
 bool IPCFileStreamReader::TryReadProjectedBody(data_ptr_t body,
                                                idx_t body_start,
                                                idx_t body_size) {
-  std::vector<BodyRange> merged;
-  if (!ProjectedRanges(body, body_size, merged)) {
+  std::vector<FileRange> ranges;
+  if (!ProjectedRanges(body_size, ranges)) {
     return false;
   }
-  for (const auto& range : merged) {
-    ReadFileAt(*file_reader.handle,
-               FileRead{body + range.begin, range.end - range.begin,
-                        body_start + range.begin},
-               context);
+  for (const auto& range : ranges) {
+    ReadFileAt(
+      *file_reader.handle,
+      FileRead{body + range.offset, range.size, body_start + range.offset},
+      context);
   }
   file_reader.Seek(body_start + body_size);
   return true;
@@ -552,14 +682,10 @@ void IPCFileStreamReader::DecodeBody() {
     return;
   }
   auto body = std::make_shared<AllocatedData>(allocator.Allocate(body_size));
-  if (scheduler || host) {
+  if (scheduler || host || !positional) {
     SequentialRead(body->get(), body_size);
-  } else if (positional) {
-    if (!TryReadProjectedBody(body->get(), body_start, body_size)) {
-      ReadBodyPositionally(body->get(), body_start, body_size);
-    }
-  } else {
-    ReadData(body->get(), body_size);
+  } else if (!TryReadProjectedBody(body->get(), body_start, body_size)) {
+    ReadBodyPositionally(body->get(), body_start, body_size);
   }
   cur_ptr = body->get();
   cur_size = static_cast<int64_t>(body_size);
@@ -574,11 +700,6 @@ void IPCFileStreamReader::SetUnreadBody(idx_t size) {
   }
   cur_ptr = unread_body.get();
   cur_size = static_cast<int64_t>(size);
-}
-
-data_ptr_t IPCFileStreamReader::ReadData(data_ptr_t ptr, idx_t size) {
-  SequentialRead(ptr, size);
-  return ptr;
 }
 
 bool IPCFileStreamReader::ViewHostBody(idx_t body_size) {
@@ -602,8 +723,9 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
       const auto got = host->Read(char_ptr_cast(target + done), size - done,
                                   read_offset + done);
       if (got == 0 && (host->End().IsValid() || !host->Live())) {
-        throw SerializationException(
-          "not enough data in file to deserialize result");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATA_CORRUPTED),
+          ERR_MSG("not enough data in file to deserialize result"));
       }
       done += got;
     }
@@ -625,13 +747,9 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
   const auto got = read_ahead->Read(char_ptr_cast(target), size, read_offset);
   read_offset += got;
   if (got < size) {
-    throw SerializationException(
-      "not enough data in file to deserialize result");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                    ERR_MSG("not enough data in file to deserialize result"));
   }
-}
-
-idx_t IPCFileStreamReader::SequentialOffset() {
-  return read_ahead || host ? read_offset : file_reader.CurrentOffset();
 }
 
 void IPCFileStreamReader::SequentialSeek(idx_t location) {
@@ -641,8 +759,8 @@ void IPCFileStreamReader::SequentialSeek(idx_t location) {
   }
   if (read_ahead) {
     if (location > file_reader.FileSize()) {
-      throw SerializationException(
-        "not enough data in file to deserialize result");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                      ERR_MSG("not enough data in file to deserialize result"));
     }
     read_offset = location;
   } else {
@@ -666,8 +784,9 @@ bool IPCFileStreamReader::CanCountWithoutBodies() {
 
 void IPCFileStreamReader::CountOnly() {
   if (!countable && !CanCountWithoutBodies()) {
-    throw InternalException(
-      "NextBatchLength needs a field without dictionaries");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("NextBatchLength needs a field without dictionaries"));
   }
   skip_bodies = true;
 }
@@ -684,9 +803,8 @@ bool IPCFileStreamReader::NextBatchLength(idx_t& length) {
   CountOnly();
   ArrowIpcMessageType message_type;
   do {
-    message_type =
-      IPCStreamReader::ReadNextMessage({ArrowIpcMessageType::RECORD_BATCH,
-                                        ArrowIpcMessageType::DICTIONARY_BATCH});
+    message_type = ReadNextMessage({ArrowIpcMessageType::RECORD_BATCH,
+                                    ArrowIpcMessageType::DICTIONARY_BATCH});
     if (message_type == ArrowIpcMessageType::NONE) {
       return false;
     }
@@ -724,8 +842,6 @@ bool IPCFileStreamReader::BlocksResident() const {
                    (skip_bodies ? 0 : static_cast<idx_t>(last.body_length));
   return rows->Mapping()->IsCached(begin, end - begin);
 }
-
-void IPCFileStreamReader::FetchBlocks(bool whole) { FetchBlocks(whole, false); }
 
 bool IPCFileStreamReader::TryFetchBlocksWithoutWaiting() {
   if (rows) {
@@ -852,20 +968,19 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock& block,
     fetched = FetchedBlock{std::move(data), body - metadata_size};
   }
 
-  std::vector<BodyRange> ranges;
+  std::vector<FileRange> ranges;
   // The header decodes here only to find the buffers, the scan decodes it again
   if (!DecodeBlockHeader(block, fetched) ||
-      !ProjectedRanges(fetched.ptr + metadata_size, body_size, ranges)) {
-    ranges.clear();
-    ranges.push_back(BodyRange{0, body_size});
+      !ProjectedRanges(body_size, ranges)) {
+    ranges.assign(1, {.offset = 0, .size = body_size});
   }
   const auto body_start = block_start + metadata_size;
   for (const auto& range : ranges) {
     if (rows) {
-      ReadInPlace(body_start + range.begin, range.end - range.begin);
+      ReadInPlace(body_start + range.offset, range.size);
     } else {
-      reads.push_back(FileRead{body + range.begin, range.end - range.begin,
-                               body_start + range.begin});
+      reads.push_back(
+        FileRead{body + range.offset, range.size, body_start + range.offset});
     }
   }
 }
@@ -897,25 +1012,17 @@ void IPCFileStreamReader::ReadInPlace(idx_t location, idx_t size) {
   file_reader.handle->ReadInPlace(context, size, location);
 }
 
-const_data_ptr_t IPCFileStreamReader::Mapped(idx_t location, idx_t size) const {
-  return rows->Mapping()->GetData(location, size);
-}
-
-std::shared_ptr<void> IPCFileStreamReader::MappedOwner(idx_t begin,
-                                                       idx_t end) const {
-  return std::make_shared<MappedRange>(rows->Mapping(), begin, end);
-}
-
 bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock& block,
                                             const FetchedBlock& fetched) {
   std::memcpy(&message_prefix, fetched.ptr, sizeof(message_prefix));
-  if (message_prefix.continuation_token != kContinuationToken) {
-    throw UnexpectedToken(message_prefix.continuation_token);
+  if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
+    ThrowUnexpectedToken(message_prefix.continuation_token);
   }
   const auto header_size = DecodeMetadata();
   if (header_size > static_cast<idx_t>(block.metadata_length)) {
-    throw IOException(
-      "Arrow IPC message header is larger than its footer block");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Arrow IPC message header is larger than its footer block"));
   }
   // An end of stream marker has no body, and a footer block should never name
   // one
@@ -931,8 +1038,10 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(
   // readers share
   if (!reading_dictionaries &&
       message.type == ArrowIpcMessageType::DICTIONARY_BATCH) {
-    throw IOException(
-      "Arrow IPC footer names a dictionary batch as a record batch block");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG(
+        "Arrow IPC footer names a dictionary batch as a record batch block"));
   }
   message_body.reset();
   cur_ptr = nullptr;
@@ -940,8 +1049,9 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(
   if (message.body_length > 0) {
     const auto body_size = static_cast<idx_t>(message.body_length);
     if (body_size > static_cast<idx_t>(block.body_length)) {
-      throw IOException(
-        "Arrow IPC message body is larger than its footer block");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG("Arrow IPC message body is larger than its footer block"));
     }
     if (skip_bodies && !NeedsEndianSwap() &&
         message.codec == ArrowIpcCodec::NONE) {
@@ -996,8 +1106,9 @@ void IPCFileStreamReader::LoadDictionaries(
   ArrowArrayWrapper none;
   reading_dictionaries = true;
   if (GetNextBatch(none.get())) {
-    throw IOException(
-      "Arrow IPC footer names a record batch as a dictionary block");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Arrow IPC footer names a record batch as a dictionary block"));
   }
   reading_dictionaries = false;
 }
@@ -1027,17 +1138,13 @@ bool IPCFileStreamReader::ClaimsStream() {
   return !positional && !HasDictionary(*GetBaseSchema());
 }
 
-IpcBytes IPCFileStreamReader::MessageWindow() const {
-  return IpcBytes(message_header.get(), header_size_bytes);
-}
-
 bool IPCFileStreamReader::ReadMessages(idx_t min_body_bytes,
                                        StreamMessages& out) {
   out = StreamMessages();
   idx_t body_bytes = 0;
   while (body_bytes < min_body_bytes &&
-         IPCStreamReader::ReadNextMessage(
-           {ArrowIpcMessageType::RECORD_BATCH}) != ArrowIpcMessageType::NONE) {
+         ReadNextMessage({ArrowIpcMessageType::RECORD_BATCH}) !=
+           ArrowIpcMessageType::NONE) {
     const auto header_size = static_cast<idx_t>(header_size_bytes);
     auto header =
       std::make_shared<AllocatedData>(allocator.Allocate(header_size));
@@ -1105,29 +1212,32 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
         ReadFileEnd();
       }
       if (missing_footer) {
-        throw IOException(
-          "Arrow IPC file \"%s\" is truncated, it has no footer",
-          file_reader.handle->GetPath());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+          ERR_MSG("Arrow IPC file \"", file_reader.handle->GetPath(),
+                  "\" is truncated, it has no footer"));
       }
       uint32_t token;
       do {
         SequentialRead(reinterpret_cast<data_ptr_t>(&token), sizeof(token));
-      } while (token != kContinuationToken);
+      } while (token != ARROW_IPC_CONTINUATION);
       // Read the metadata size
-      message_prefix.continuation_token = kContinuationToken;
+      message_prefix.continuation_token = ARROW_IPC_CONTINUATION;
       SequentialRead(
         reinterpret_cast<data_ptr_t>(&message_prefix.metadata_size),
         sizeof(message_prefix.metadata_size));
-    } else if (message_prefix.continuation_token != kContinuationToken) {
-      throw UnexpectedToken(message_prefix.continuation_token);
+    } else if (message_prefix.continuation_token != ARROW_IPC_CONTINUATION) {
+      ThrowUnexpectedToken(message_prefix.continuation_token);
     }
-  } catch (const SerializationException&) {
+  } catch (const irs::DataCorrupted&) {
     // A stream may stop at a message boundary, but a pipe has no size to
     // compare against
     if (SequentialOffset() > message_start ||
         message_start < file_reader.FileSize()) {
-      throw IOException(
-        "Arrow IPC stream is truncated, it ends inside a message prefix");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+        ERR_MSG(
+          "Arrow IPC stream is truncated, it ends inside a message prefix"));
     }
     finished = true;
     return ArrowIpcMessageType::NONE;
@@ -1135,9 +1245,10 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 
   try {
     return DecodeMessage();
-  } catch (const SerializationException&) {
-    throw IOException(
-      "Arrow IPC stream is truncated, it ends inside a message");
+  } catch (const irs::DataCorrupted&) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+      ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
   }
 }
 
@@ -1150,5 +1261,4 @@ void IPCFileStreamReader::EnsureInputStreamAligned() {
   D_ASSERT((SequentialOffset() % 8) == 0);
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

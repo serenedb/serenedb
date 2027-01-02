@@ -67,6 +67,22 @@ If one wants to disable materialization, use `NOT MATERIALIZED`:
 
 Generally, it is not recommended to use explicit materialization hints, as SereneDB's query optimizer is capable of deciding when to materialize or inline a CTE based on the query structure and the heuristics mentioned above. However, in some cases, it may be beneficial to use `MATERIALIZED` or `NOT MATERIALIZED` to control the behavior explicitly.
 
+## Changing Data in a `WITH` Clause
+
+A CTE can also be an `INSERT`, `UPDATE`, `DELETE` or `MERGE`, if the `WITH` clause is at the top level of the statement. Its `RETURNING` clause gives the rows that the rest of the statement reads. This moves rows from one table to another:
+
+<SqlLogicTest id="reference/sql/select/with/changing_data_move" />
+
+Such a CTE always runs to its end, even if nothing reads its rows. All parts of the statement read the tables as they were before the statement. A part sees what another one has changed only in the rows that the other one returns.
+
+A statement changes a row only once. If several of its parts reach the same row, the first one changes it, and the others skip it and don't return it. The CTEs that the main statement reads come first, in the order in which they are written. The main statement is next, and then the other CTEs, starting with the last one:
+
+<SqlLogicTest id="reference/sql/select/with/changing_data_once" />
+
+The `DELETE` comes first here, so only task 2 is left for the `UPDATE`.
+
+`ON CONFLICT` finds the rows that the parts before it have written, too. If one of them has taken the key of a new row, `DO NOTHING` skips the new row, and `DO UPDATE` fails, because it would change that row a second time.
+
 ## Recursive CTEs
 
 `WITH RECURSIVE` allows the definition of CTEs which can refer to themselves. Note that the query must be formulated in a way that ensures termination, otherwise, it may run into an infinite loop.

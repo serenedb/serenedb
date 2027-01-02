@@ -40,7 +40,7 @@ Root::ptr MakePrunedPosting(
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx) {
   SDB_ASSERT(posting.state.reader);
-  if (posting.stats.stats == nullptr) {
+  if (!posting.stats.stats) {
     return {};
   }
   const auto& meta = posting.state.cookie;

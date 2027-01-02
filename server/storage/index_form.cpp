@@ -36,11 +36,8 @@
 
 namespace sdb::search {
 
-IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields,
-                         std::vector<KeySource> key_sources)
-  : keys{std::move(index_keys)},
-    fields{std::move(index_fields)},
-    sources{std::move(key_sources)} {
+IndexConfig::IndexConfig(std::vector<IndexKey> index_keys, Fields index_fields)
+  : keys{std::move(index_keys)}, fields{std::move(index_fields)} {
   for (uint32_t i = 0; i < keys.size(); ++i) {
     const auto& key = keys[i];
     _field_keys.try_emplace(key.field, i);
@@ -80,39 +77,6 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields,
       }
     }
   }
-}
-
-const IndexConfig::Expressions& IndexConfig::BoundExpressions(
-  duckdb::ClientContext& context) const {
-  return _expressions.Get([&] {
-    Expressions result;
-    result.of_keys.resize(keys.size());
-    for (const auto& source : sources) {
-      absl::c_transform(source.expressions->Bound(context).expressions,
-                        result.of_keys.begin() + source.first,
-                        [](const BoundKey& key) { return &key; });
-    }
-    for (uint32_t i = 0; i < keys.size(); ++i) {
-      if (!keys[i].IsComputed()) {
-        continue;
-      }
-      const auto& entry = *FindEntry(keys[i].field);
-      auto& slots =
-        result.slots.try_emplace(result.of_keys[i]->identity).first->second;
-      if (slots.first == kNoKey) {
-        slots.first = i;
-      }
-      if (entry.IsStored() && slots.stored == kNoKey) {
-        slots.stored = i;
-      }
-      if (entry.IsTermDict() &&
-          (slots.term == kNoKey ||
-           (entry.IsStored() && !Stores(keys[slots.term])))) {
-        slots.term = i;
-      }
-    }
-    return result;
-  });
 }
 
 irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
@@ -227,9 +191,30 @@ IndexConfig::ExpressionSlots IndexConfig::SlotsOf(
   if (!_has_expression_keys) {
     return {};
   }
-  const auto& slots = BoundExpressions(context).slots;
-  const auto it = slots.find(identity);
-  return it == slots.end() ? ExpressionSlots{} : it->second;
+  const auto& known = _slots.Get([&] {
+    SlotsByIdentity result;
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      if (!keys[i].IsComputed()) {
+        continue;
+      }
+      const auto& entry = *FindEntry(keys[i].field);
+      auto& slots = result[keys[i].Bound(context).identity];
+      if (slots.first == kNoKey) {
+        slots.first = i;
+      }
+      if (entry.IsStored() && slots.stored == kNoKey) {
+        slots.stored = i;
+      }
+      if (entry.IsTermDict() &&
+          (slots.term == kNoKey ||
+           (entry.IsStored() && !Stores(keys[slots.term])))) {
+        slots.term = i;
+      }
+    }
+    return result;
+  });
+  const auto it = known.find(identity);
+  return it == known.end() ? ExpressionSlots{} : it->second;
 }
 
 irs::field_id IndexConfig::FindFieldIdByExpression(
@@ -244,23 +229,17 @@ ExpressionKeys IndexConfig::FindExpressionKeys(
   return {.term = KeyAt(slots.term), .stored = KeyAt(slots.stored)};
 }
 
-const BoundKey& IndexConfig::Bound(duckdb::ClientContext& context,
-                                   const FormKey& key) const {
-  SDB_ASSERT(key.IsComputed());
-  return *BoundExpressions(context).of_keys[&key - keys.data()];
-}
-
 bool IndexConfig::StoresExpressionOf(const duckdb::LogicalType& type) const {
   return absl::c_any_of(
     keys, [&](const FormKey& key) { return Stores(key) && key.type == type; });
 }
 
-const FormKey* IndexConfig::FindKey(irs::field_id field) const noexcept {
+const IndexKey* IndexConfig::FindKey(irs::field_id field) const noexcept {
   const auto it = _field_keys.find(field);
   return it == _field_keys.end() ? nullptr : &keys[it->second];
 }
 
-const FormKey* IndexConfig::StoredExpression(
+const IndexKey* IndexConfig::StoredExpression(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
   return key && Stores(*key) ? key : nullptr;

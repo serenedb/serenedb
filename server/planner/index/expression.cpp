@@ -242,8 +242,8 @@ void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
     }
     if (const auto* stored = stored_expressions.StoredExpression(
           static_cast<ColumnId>(column.GetIndex()))) {
-      expr = DeserializeBoundExpression(
-        stored_expressions.Bound(context, *stored).expression, context);
+      expr =
+        DeserializeBoundExpression(stored->Bound(context).expression, context);
     }
     return;
   }
@@ -306,15 +306,18 @@ bool IsParallelUnsafe(duckdb::ClientContext& context,
     return false;
   }
   const auto unsafe = [&](const search::BoundKey& key) {
-    return !key.expression.empty() &&
-           DeserializeBoundExpression(key.expression, context)
-             ->IsParallelUnsafe();
+    return DeserializeBoundExpression(key.expression, context)
+      ->IsParallelUnsafe();
   };
-  return absl::c_any_of(config.sources, [&](const search::KeySource& source) {
-    const auto& bound = source.expressions->Bound(context);
-    return absl::c_any_of(bound.expressions, unsafe) ||
-           absl::c_any_of(bound.predicate, unsafe);
-  });
+  const auto unsafe_key = [&](const search::IndexKey& key) {
+    return key.IsComputed() && unsafe(key.Bound(context));
+  };
+  const auto unsafe_predicate = [&](const search::ConstraintKey& key) {
+    return key.has_predicate &&
+           absl::c_any_of(key.expressions->Bound(context).predicate, unsafe);
+  };
+  return absl::c_any_of(config.keys, unsafe_key) ||
+         absl::c_any_of(config.constraint_keys, unsafe_predicate);
 }
 
 namespace {

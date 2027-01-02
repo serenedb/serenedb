@@ -170,25 +170,35 @@ std::vector<std::string> ExpressionTexts(
 }
 
 ConstraintKey KeyOf(const catalog::IndexDefinition& index,
-                    std::span<const KeySource> sources) {
+                    KeyExpressionsPtr expressions) {
   const auto& form = *index.form->unique;
   return {
     .field = form.field,
     .columns = form.columns,
-    .expressions = sources.empty() ? nullptr : sources.front().expressions,
+    .expressions = std::move(expressions),
     .predicate_columns = form.predicate_columns,
     .has_predicate = !!index.predicate,
   };
 }
 
-std::vector<KeySource> SourcesOf(const catalog::Object& relation,
-                                 const catalog::Object& index) {
+KeyExpressionsPtr ExpressionsOf(const catalog::Object& relation,
+                                const catalog::Object& index) {
   const auto& definition = index.As<catalog::IndexDefinition>();
   if (absl::c_none_of(definition.form->keys, &FormKey::IsComputed) &&
       !(definition.unique && definition.predicate)) {
-    return {};
+    return nullptr;
   }
-  return {{.expressions = std::make_shared<KeyExpressions>(relation, index)}};
+  return std::make_shared<const KeyExpressions>(relation, index);
+}
+
+std::vector<IndexKey> IndexKeysOf(const IndexForm& form,
+                                  const KeyExpressionsPtr& expressions) {
+  std::vector<IndexKey> keys;
+  keys.reserve(form.keys.size());
+  for (const auto& key : form.keys) {
+    keys.push_back({key, expressions, static_cast<uint32_t>(keys.size())});
+  }
+  return keys;
 }
 
 LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
@@ -209,8 +219,9 @@ LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
     }
   }
   const auto& form = *definition.form;
-  auto config = std::make_shared<IndexConfig>(form.keys, form.fields,
-                                              SourcesOf(relation, index));
+  auto expressions = ExpressionsOf(relation, index);
+  auto config =
+    std::make_shared<IndexConfig>(IndexKeysOf(form, expressions), form.fields);
   config->pk = form.pk;
   config->top_k_scorer = form.top_k_scorer;
   config->row_group_size = options.row_group_size;
@@ -220,7 +231,8 @@ LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
     return !object || object->header.kind == catalog::Kind::Type;
   });
   if (form.unique) {
-    config->constraint_keys.push_back(KeyOf(definition, config->sources));
+    config->constraint_keys.push_back(
+      KeyOf(definition, std::move(expressions)));
   }
   return {
     .oid = index.header.oid,
@@ -231,8 +243,7 @@ LayoutIndex MakeIndex(const catalog::CatalogVersion& version,
 
 std::shared_ptr<const IndexConfig> TableConfig(
   const StoreOptions& options, std::span<const LayoutParts* const> all) {
-  std::vector<FormKey> keys;
-  std::vector<KeySource> sources;
+  std::vector<IndexKey> keys;
   std::vector<std::string> texts;
   IndexConfig::Fields fields;
   std::vector<ConstraintKey> constraint_keys;
@@ -245,10 +256,6 @@ std::shared_ptr<const IndexConfig> TableConfig(
       for (const auto& [id, field] : index.config->fields) {
         fields.emplace(id, field);
       }
-      for (const auto& source : index.config->sources) {
-        sources.push_back({.expressions = source.expressions,
-                           .first = keys.size() + source.first});
-      }
       keys.append_range(index.config->keys);
       texts.append_range(index.config->expression_texts);
     }
@@ -256,7 +263,7 @@ std::shared_ptr<const IndexConfig> TableConfig(
   for (const auto* parts : all) {
     for (const auto column : parts->primary) {
       fields.emplace(column, FormField{.term_dictionary = true});
-      keys.push_back({.field = column, .column = column});
+      keys.push_back({{.field = column, .column = column}});
     }
     for (const auto& spec : parts->keys) {
       fields.emplace(spec.key.field, FormField{.term_dictionary = true});
@@ -270,8 +277,8 @@ std::shared_ptr<const IndexConfig> TableConfig(
     }
   }
   texts.resize(keys.size());
-  auto config = std::make_shared<IndexConfig>(
-    std::move(keys), std::move(fields), std::move(sources));
+  auto config =
+    std::make_shared<IndexConfig>(std::move(keys), std::move(fields));
   config->pk = PkColumnKind::None;
   config->uses_types = uses_types;
   if (!options.optimize_top_k.empty()) {
@@ -487,7 +494,8 @@ bool IsRule(const catalog::Constraint& constraint) noexcept {
 KeySpec UniqueKeyOf(const catalog::Object& table,
                     const catalog::Object& index) {
   return SpecOf(
-    index, KeyOf(index.As<catalog::IndexDefinition>(), SourcesOf(table, index)),
+    index,
+    KeyOf(index.As<catalog::IndexDefinition>(), ExpressionsOf(table, index)),
     table.As<catalog::TableDefinition>());
 }
 

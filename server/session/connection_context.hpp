@@ -480,6 +480,7 @@ class ConnectionContext final
 
   bool plans_ahead = false;
   catalog::VersionPtr replayed;
+  bool checks_domains = true;
   uint32_t job_depth = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;

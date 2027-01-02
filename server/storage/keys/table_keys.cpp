@@ -102,7 +102,7 @@ KeyExpressionsPtr ExpressionsOf(const catalog::Object& table,
     for (const auto* parts : {&layout->Committed(), &layout->Added()}) {
       const auto* own = FindIndex(*parts, index.header.oid);
       if (own && own->form == index.As<catalog::IndexDefinition>().form) {
-        return own->config->sources.front().expressions;
+        return own->config->constraint_keys.front().expressions;
       }
     }
   }

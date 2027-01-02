@@ -1014,7 +1014,7 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
     if (!key.IsComputed() || !config->WritesField(key)) {
       continue;
     }
-    indexed_exprs.emplace_back(context, config->Bound(context, key).expression,
+    indexed_exprs.emplace_back(context, key.Bound(context).expression,
                                key.field);
   }
   std::vector<ConstraintKeyEncoder> constraint_keys;

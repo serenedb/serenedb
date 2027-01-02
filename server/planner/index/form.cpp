@@ -692,6 +692,7 @@ const BoundKeys& KeyExpressions::Bound(duckdb::ClientContext& context) const {
     own->SetSetting(duckdb::DefaultCollationSetting::Name,
                     duckdb::Value{index.form->default_collation});
     own->replayed = caller.replayed;
+    own->checks_domains = false;
     BoundKeys keys;
     own->RunFunctionInTransaction([&] {
       own->Transaction().ReadAs(caller.Transaction());

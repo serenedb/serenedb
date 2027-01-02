@@ -34,9 +34,8 @@ TEST(IndexConfigTest, StoredExpressionNeedsAStoredField) {
     IndexConfig::Fields fields;
     fields.emplace(7, FormField{.store_values = store_values});
     return IndexConfig{
-      {{.field = 7, .type = duckdb::LogicalType::VARCHAR}},
+      {{{.field = 7, .type = duckdb::LogicalType::VARCHAR}}},
       std::move(fields),
-      {},
     };
   };
   const auto unstored = config_of(false);
@@ -59,11 +58,11 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   constexpr irs::field_id kBoth = 22;
   constexpr auto kNone = irs::field_limits::invalid();
   const auto key = [](irs::field_id field, irs::field_id column) {
-    return FormKey{
+    return IndexKey{{
       .field = field,
       .column = column,
       .type = duckdb::LogicalType::VARCHAR,
-    };
+    }};
   };
   IndexConfig::Fields fields;
   fields.emplace(kColumn, FormField{
@@ -83,7 +82,6 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
       key(kBoth, kNone),
     },
     std::move(fields),
-    {},
   };
 
   EXPECT_EQ(config.FindKey(kColumn), &config.keys[0]);

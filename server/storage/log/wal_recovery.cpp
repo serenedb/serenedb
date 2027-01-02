@@ -125,7 +125,11 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
   {
     auto& connection = ConnectionContext::Get(context);
     connection.replayed = version;
-    const absl::Cleanup replayed = [&] { connection.replayed.reset(); };
+    connection.checks_domains = false;
+    const absl::Cleanup replayed = [&] {
+      connection.replayed.reset();
+      connection.checks_domains = true;
+    };
     duckdb::TaskExecutor replays{scheduler};
     for (const auto& table : tables) {
       table->ScheduleRecovery(context, replays);

@@ -76,5 +76,5 @@ Introduction to Vector Search -- 4200 views
 
 ## Differences from PostgreSQL
 
-- SereneDB has no `SAVEPOINT`, so savepoints fail. `transaction.Save(name)` returns, because Npgsql sends the `SAVEPOINT` together with the next command, and that command fails with SQLSTATE `42601` and breaks the connection, so the open transaction is lost. Keep one transaction per unit of work.
+- SereneDB has no `SAVEPOINT`, so savepoints fail. `transaction.Save(name)` returns, because Npgsql sends the `SAVEPOINT` together with the next command, and that command fails with SQLSTATE `0A000` and breaks the connection, so the open transaction is lost. Keep one transaction per unit of work.
 - `LISTEN` and `NOTIFY` are not supported.

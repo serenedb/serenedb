@@ -106,7 +106,7 @@ In `psql`, `\dn` lists the schemas and their owners. In SQL, query `information_
 ## Differences from PostgreSQL
 
 - `OR REPLACE` is an addition to PostgreSQL.
-- `CREATE SCHEMA` takes no further `CREATE` or `GRANT` statements after the name. `CREATE SCHEMA hr CREATE TABLE staff (id INTEGER)` is a syntax error, so write the two statements separately.
+- `CREATE SCHEMA` takes no further `CREATE` or `GRANT` statements after the name. `CREATE SCHEMA hr CREATE TABLE staff (id INTEGER)` is not supported, so write the two statements separately.
 
 ## See also
 

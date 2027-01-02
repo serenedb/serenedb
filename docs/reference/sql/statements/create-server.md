@@ -356,7 +356,7 @@ A server and its grants are the same in every database. A session connected to a
 
 ## Differences from PostgreSQL
 
-- **No `USER MAPPING`.** Credentials live in the server's `OPTIONS` or in a secret, and the same login serves every authorized role, the way a ClickHouse connection is normally shared. `CREATE USER MAPPING` and `DROP USER MAPPING` are syntax errors; per-role remote identities are not available.
+- **No `USER MAPPING`.** Credentials live in the server's `OPTIONS` or in a secret, and the same login serves every authorized role, the way a ClickHouse connection is normally shared. `CREATE USER MAPPING` and `DROP USER MAPPING` are not supported; per-role remote identities are not available.
 - **No `CREATE FOREIGN TABLE`.** Remote tables are reached through the server's catalog (`server.schema.table`), discovered live, rather than declared one by one.
 - **A server belongs to the instance**, not to a database, and shares its set of names with the databases.
 - **There is no `CREATE OR REPLACE SERVER`**, and `ALTER SERVER` has no `VERSION` clause.

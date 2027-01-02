@@ -88,6 +88,6 @@ dbDisconnect(con)
 
 ## Differences from PostgreSQL
 
-- `dbWriteTable` fails with `syntax error at or near "dbWriteTable"`, with `copy = TRUE` or `FALSE`, with `append = TRUE` and with `overwrite = TRUE`: it wraps its work in `SAVEPOINT "dbWriteTable"`, and SereneDB has no `SAVEPOINT`. Use `dbCreateTable` and `dbAppendTable` instead. To replace a table, `DROP TABLE` it with `dbExecute` first.
+- `dbWriteTable` fails with `SAVEPOINT is not supported by SereneDB yet`, with `copy = TRUE` or `FALSE`, with `append = TRUE` and with `overwrite = TRUE`: it wraps its work in `SAVEPOINT "dbWriteTable"`, and SereneDB has no `SAVEPOINT`. Use `dbCreateTable` and `dbAppendTable` instead. To replace a table, `DROP TABLE` it with `dbExecute` first.
 - `dbBegin(con, name = ...)` inside a transaction fails, because it sets a savepoint. `dbBegin` and `dbCommit` without a name, and `dbWithTransaction`, work.
 - `LISTEN` and `NOTIFY` are not supported.

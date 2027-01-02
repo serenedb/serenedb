@@ -42,4 +42,4 @@ A server with `serenedb_fdw` opens a database from the server directory of anoth
 
 ## MySQL and SQLite
 
-SereneDB doesn't connect to MySQL databases or open SQLite files. `ATTACH ... (TYPE mysql)` and `ATTACH ... (TYPE sqlite)` fail with an error such as `foreign-data wrapper "mysql_fdw" does not exist`, and `sqlite_scan` doesn't exist. Export their tables to CSV or Parquet files and [load the files](../../data/index.md#query-and-load-files).
+SereneDB doesn't connect to MySQL databases or open SQLite files. `ATTACH ... (TYPE mysql)` and `ATTACH ... (TYPE sqlite)` fail with an error such as `unknown database type "mysql"`, and `sqlite_scan` doesn't exist. Export their tables to CSV or Parquet files and [load the files](../../data/index.md#query-and-load-files).

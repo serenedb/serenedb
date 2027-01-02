@@ -78,7 +78,7 @@ Search works in the shell too: text search dictionaries, inverted indexes and `@
 
 The system catalogs `pg_catalog` and `information_schema`, jobs, and the settings of a session, such as `statement_timeout` and `DateStyle`, work as they do on a server.
 
-Roles and privileges, tablespaces, subscriptions, persistent secrets and `CREATE SERVER` need a server. The shell refuses their statements with an error such as `CREATE ROLE needs a server`, and its hint says what to use instead: `ATTACH` for `CREATE SERVER`, and `CREATE SECRET` for a persistent secret. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+Roles and privileges, tablespaces, subscriptions, persistent secrets and `CREATE SERVER` need a server. The shell refuses their statements with an error such as `CREATE ROLE needs a server`, and its hint says what to use instead: `ATTACH` for `CREATE SERVER`, and `CREATE SECRET` for a persistent secret.
 
 ## Safe mode
 

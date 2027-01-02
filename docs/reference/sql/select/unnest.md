@@ -213,5 +213,5 @@ To change or sort the elements of an array, a [list function](../functions/lists
 - The columns of `unnest` with several arrays are named `unnest1`, `unnest2` and so on. In PostgreSQL, each of them is named `unnest`.
 - `unnest` with several arrays also works in the select list. PostgreSQL allows it only in `FROM`.
 - PostgreSQL accepts `INSERT INTO ... VALUES (unnest(...))`. In SereneDB it is an error. Use `INSERT INTO ... SELECT unnest(...)`.
-- PostgreSQL's `ROWS FROM (...)` is a syntax error. Pass several arrays to one `unnest`.
+- PostgreSQL's `ROWS FROM (...)` is not supported. Pass several arrays to one `unnest`.
 - PostgreSQL has no `STRUCT` type and none of the options `recursive`, `max_depth` and `keep_parent_names`.

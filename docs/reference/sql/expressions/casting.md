@@ -120,7 +120,7 @@ The error message says why the cast failed:
 | More digits than the `DECIMAL` holds | `CAST(12345.6 AS DECIMAL(4, 2))` | `Casting value "12345.6" to type DECIMAL(4,2) failed: value is out of range!` |
 | A date in another format | `CAST('03/15/2024' AS DATE)` | `invalid date field format: "03/15/2024", expected format is (YYYY-MM-DD)` |
 | A date that doesn't exist | `CAST('2024-02-30' AS DATE)` | `date field value out of range: "2024-02-30"` |
-| Two types with no cast between them | `CAST(1 AS DATE)` | `Unimplemented type for cast (INTEGER -> DATE)` |
+| Two types with no cast between them | `CAST(1 AS DATE)` | `cannot cast INTEGER to DATE` |
 
 Error messages use other names for some types. `INT8` in an error is a `TINYINT`, while `INT8` in SQL is a `BIGINT`:
 

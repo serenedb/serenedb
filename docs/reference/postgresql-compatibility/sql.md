@@ -12,15 +12,17 @@ sidebar_position: 1
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statement parses, and not all underlying functionality is implemented. Among the statements that fail to parse are:
+SereneDB implements the SQL dialect of PostgreSQL, but not every statement of it. A statement or clause that only PostgreSQL has fails with SQLSTATE `0A000` and an error that names it, such as `SAVEPOINT is not supported by SereneDB yet`. Among them are:
 
 - `SAVEPOINT`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
-- `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
-- `CREATE UNLOGGED TABLE`
+- `CREATE EXTENSION`, `CREATE MATERIALIZED VIEW` and `CREATE RULE`
+- `CREATE UNLOGGED TABLE`, `INHERITS` and `PARTITION BY`
+- triggers that call a function with `EXECUTE FUNCTION`
+- `LISTEN`, `NOTIFY` and `CREATE PUBLICATION`
 - `DO`
 
-SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY` and `CREATE PUBLICATION` parse and answer that they are not supported. `UNLISTEN` succeeds, as no session listens to anything. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `UNLISTEN` succeeds, as no session listens to anything.
 
 This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
 
@@ -43,7 +45,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
 | Deferrable Constraints  | Yes           | [`DEFERRABLE`, `INITIALLY DEFERRED`](../sql/constraints.md#deferred-checking) and `SET CONSTRAINTS` for primary keys, unique constraints and foreign keys |
 | Named Constraints       | Yes           |  |
-| Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is a syntax error |
+| Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is not supported |
 | System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
 
 ### Table Modification (ALTER TABLE)

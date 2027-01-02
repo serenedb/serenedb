@@ -1,0 +1,20 @@
+#!/bin/bash
+# cloud.sh <out> <serened with the timeline and the switches>: where do Q10 and Q11 lose 0.2 to 0.3 ms with 192 threads? On a machine of the cloud workflow, started in a folder on its data disk: loads the 100 files of ClickBench, then the way through both statements (path.py), every side on a server of its own: main's rule | asks the scan and never gets a yes | goes to 64 partitions | the same with first blocks in quarters, and four of them with used memory counted in larger steps per CPU; then a few larger statements, and the cycles by function (func.py). What it found goes to <out>
+# From outside: FRESH_FILES (100), FRESH_HITS (a folder that has them), FRESH_ROUNDS (20), FRESH_RUNS (6), FRESH_ONLY, FRESH_OTHERS, FRESH_FEWER (8), FRESH_THREADS, FRESH_TURNS (4), FRESH_MANY (60)
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); out=$1 program=$(readlink -f "$2"); mkdir -p "$out/results"; exec > >(tee "$out/run.log") 2>&1; step() { echo "=== $(date -u +%T) $*"; }
+rm -rf fresh-run; mkdir -p fresh-run/hits fresh-run/work/seed fresh-run/results fresh-run/builds/counted/bin; cd fresh-run; cp "$here"/*.py "$here"/*.tsv "$here"/queries.sql .; cp -r "$here"/sql .; export WORK=$PWD/work; server=
+trap '[ -z "$server" ] || kill $server 2> /dev/null || true; cp -r results/. "$out/results/" 2> /dev/null || true; rm -rf "$WORK" hits; echo "1 1 main 1 1 1" > "$out/tries.txt"' EXIT
+cp "$program" builds/counted/bin/serenedb; cp "$program" "$WORK/seed/serened"; n=${FRESH_THREADS:-$(nproc)} files=${FRESH_FILES:-100} port=${FRESH_PORT:-55433}
+step "$(uname -m), $n CPUs, $(free -g | awk '/Mem/ {print $2}') GB, kernel $(uname -r), huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled), perf $(command -v perf || echo none), paranoid $(cat /proc/sys/kernel/perf_event_paranoid), $(df -h . | awk 'NR==2{print $4}') free, shm $(df -h /dev/shm | awk 'NR==2{print $4}')"; lscpu | grep -E "Model name|Thread|NUMA node" || true
+if [ -n "${FRESH_HITS:-}" ]; then for i in $(seq 0 $((files - 1))); do ln -s "$FRESH_HITS/hits_$i.parquet" hits/; done; else seq 0 $((files - 1)) | xargs -P 16 -I{} curl -sSf --retry 5 -o hits/hits_{}.parquet https://datasets.clickhouse.com/hits_compatible/athena_partitioned/hits_{}.parquet; fi; step "$(ls hits | wc -l) files, $(du -shL hits | cut -f1)"
+"$WORK/seed/serened" "$WORK/loaded" --listen=postgres://127.0.0.1:$port --cpu_threads=$n > results/load.log 2>&1 & server=$!
+{ sed "s#{{files}}#[$(ls "$PWD"/hits/*.parquet | sed "s/.*/'&'/" | paste -sd,)]#" sql/load.sql; echo; echo "ALTER TABLE hits RESET (compaction_interval);"; } > results/load.sql
+step "$(SETTLE=1 ASK='SELECT count(*) FROM hits' python3 load.py $port sql/create.sql results/load.sql | paste -sd' ') rows, $(ls "$WORK"/loaded/segments/*.col | wc -l) segments"; kill $server; wait $server || true; server=; rm -rf hits
+ways=(main:SIX_GUESS=off asks:SIX_GUESS=bytes100000/8os rule:SIX_GUESS=bytes3/8os both:SIX_GUESS=bytes3/8os,SIX_SHARE=1 mainc:SIX_GUESS=off,SIX_COUNT=bi rulec:SIX_GUESS=bytes3/8os,SIX_COUNT=bi bothc:SIX_GUESS=bytes3/8os,SIX_SHARE=1,SIX_COUNT=bi bothb:SIX_GUESS=bytes3/8os,SIX_SHARE=1,SIX_COUNT=b bothf:SIX_GUESS=bytes3/8os,SIX_SHARE=1,SIX_COUNT=f); export PIN=$([ $n -lt $(nproc) ] && echo 1 || echo 0)
+four=(main:SIX_GUESS=off both:SIX_GUESS=bytes3/8os,SIX_SHARE=1 mainc:SIX_GUESS=off,SIX_COUNT=bi bothc:SIX_GUESS=bytes3/8os,SIX_SHARE=1,SIX_COUNT=bi)
+ONLY="${FRESH_ONLY:-^Q1[01]$}" python3 path.py "$WORK/loaded" path.tsv $n ${FRESH_ROUNDS:-20} ${FRESH_RUNS:-6} "${ways[@]}" | tee results/path.txt
+ONLY="${FRESH_OTHERS:-^(Q1[368]|Q3[23]|visits)}" python3 path.py "$WORK/loaded" path.tsv $n ${FRESH_FEWER:-8} ${FRESH_RUNS:-6} "${four[@]}" | tee results/others.txt
+for s in main both mainc bothc; do mkdir -p builds/$s/bin; ln -sf ../../counted/bin/serenedb builds/$s/bin/serenedb; done; step "cycles by function"
+ONLY="${FRESH_ONLY:-^Q1[01]$}" TOP=45 TRACES=$WORK python3 func.py "$WORK/loaded" path.tsv $n ${FRESH_TURNS:-4} ${FRESH_MANY:-60} "${four[@]}" | tee results/func.txt || true
+step "finished"

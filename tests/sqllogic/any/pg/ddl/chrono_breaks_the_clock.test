@@ -1,0 +1,18 @@
+statement ok
+CREATE VIEW chrono_cooldown AS
+SELECT '2 months'::"interval"(2) AS cooldown;
+
+query
+SELECT extract(month FROM cooldown)::INTEGER AS months FROM chrono_cooldown;
+----
+months
+2
+
+query
+SELECT position('interval' IN lower(pg_get_viewdef('chrono_cooldown'::regclass))) > 0 AS has_interval;
+----
+has_interval
+t
+
+statement ok
+DROP VIEW chrono_cooldown;

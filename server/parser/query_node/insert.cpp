@@ -24,7 +24,7 @@
 namespace duckdb {
 
 InsertQueryNode::InsertQueryNode()
-  : QueryNode(QueryNodeType::INSERT_QUERY_NODE),
+  : WriteQueryNode(QueryNodeType::INSERT_QUERY_NODE),
     column_order(InsertColumnOrder::INSERT_BY_POSITION) {}
 
 namespace {
@@ -69,7 +69,7 @@ std::string InsertQueryNode::ToString() const {
     columns.empty() ? " " : ") ", duckdb::ToString(overriding),
     select_statement ? select_statement->ToString() : "DEFAULT VALUES",
     has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
-    ReturningClause::ToString(returning_names, returning_list));
+    ReturningToString());
 }
 
 optional_ptr<ExpressionListRef> InsertQueryNode::GetValuesList() const {

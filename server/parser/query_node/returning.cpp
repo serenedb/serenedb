@@ -20,17 +20,44 @@
 
 #include "server/parser/query_node/returning.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/quoting.hpp"
-#include "server/parser/query_node.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 
-std::string ReturningClause::ToString(
-  const ReturningNames& names,
-  const std::vector<std::unique_ptr<ParsedExpression>>& list) {
-  if (list.empty()) {
+bool ReturningClause::MayRead(const ParsedExpression& item,
+                              const Identifier& row) {
+  switch (item.GetExpressionClass()) {
+    case ExpressionClass::SUBQUERY:
+      return true;
+    case ExpressionClass::STAR:
+      return downCast<StarExpression>(item).RelationName() == row;
+    case ExpressionClass::COLUMN_REF:
+      return downCast<ColumnRefExpression>(item).ColumnNames().front() == row;
+    default: {
+      bool reads = false;
+      ParsedExpressionIterator::EnumerateChildren(
+        item, [&](const ParsedExpression& child) {
+          reads = reads || MayRead(child, row);
+        });
+      return reads;
+    }
+  }
+}
+
+bool ReturningClause::MayRead(const Identifier& row) const {
+  return absl::c_any_of(list,
+                        [&](const auto& item) { return MayRead(*item, row); });
+}
+
+std::string WriteQueryNode::ReturningToString() const {
+  if (returning_list.empty()) {
     return {};
   }
   std::string rows;
@@ -40,10 +67,10 @@ std::string ReturningClause::ToString(
                       SQLIdentifier::ToString(name));
     }
   };
-  add("OLD", names.old_row);
-  add("NEW", names.new_row);
+  add("OLD", returning_names.old_row);
+  add("NEW", returning_names.new_row);
   return absl::StrCat(" RETURNING ", rows, rows.empty() ? "" : ") ",
-                      QueryNode::SelectListToString(list));
+                      SelectListToString(returning_list));
 }
 
 }  // namespace duckdb

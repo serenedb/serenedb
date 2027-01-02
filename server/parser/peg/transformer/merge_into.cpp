@@ -64,8 +64,7 @@ PEGTransformerFactory::TransformMergeIntoStatement(
     node.actions[action_condition].push_back(std::move(action));
   }
   if (returning_clause) {
-    node.returning_list = std::move(returning_clause->list);
-    node.returning_names = std::move(returning_clause->names);
+    node.SetReturning(std::move(*returning_clause));
   }
   return std::move(result);
 }

@@ -387,8 +387,7 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveUnqualified(
   const ColumnRefExpression& column) {
   const auto sought = Sought(column, 0);
   const auto& name = sought.name;
-  if (const auto* written = _binder.bind_context.Written();
-      written && written->NameOf(sought)) {
+  if (_binder.bind_context.IsWritten(sought)) {
     return ResolveInTables(column, sought);
   }
   if (auto merged = ResolveMerged(column, name)) {
@@ -489,17 +488,15 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
       return ReferenceTo(column, *binding, found, table_parts);
     }
     const int rank = [&] {
-      int found = 0;
-      for (const auto& known : scope.GetBindingsList()) {
-        if (known->GetBindingAlias().EndsWith(table) ||
-            known->function.EndsWith(table)) {
-          return 2;
-        }
-        if (known->GetAlias() == table.name) {
-          found = 1;
-        }
+      if (scope.KnowsTable(table)) {
+        return 2;
       }
-      return found;
+      return absl::c_any_of(scope.GetBindingsList(),
+                            [&](const auto& known) {
+                              return known->GetAlias() == table.name;
+                            })
+               ? 1
+               : 0;
     }();
     if (rank > best_rank) {
       best_rank = rank;

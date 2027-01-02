@@ -72,8 +72,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
     node.on_conflict_info->action_type = action;
   }
   if (returning_clause) {
-    node.returning_list = std::move(returning_clause->list);
-    node.returning_names = std::move(returning_clause->names);
+    node.SetReturning(std::move(*returning_clause));
   }
   return result;
 }

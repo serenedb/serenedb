@@ -21,7 +21,8 @@
 
 namespace duckdb {
 
-MergeQueryNode::MergeQueryNode() : QueryNode(QueryNodeType::MERGE_QUERY_NODE) {}
+MergeQueryNode::MergeQueryNode()
+  : WriteQueryNode(QueryNodeType::MERGE_QUERY_NODE) {}
 
 std::string_view MergeQueryNode::ActionConditionToString(
   MergeActionCondition condition) {
@@ -54,8 +55,7 @@ std::string MergeQueryNode::ToString() const {
     join_condition
       ? join_condition->ToString()
       : absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()),
-    join_condition ? "" : ")", action_list,
-    ReturningClause::ToString(returning_names, returning_list));
+    join_condition ? "" : ")", action_list, ReturningToString());
 }
 
 }  // namespace duckdb

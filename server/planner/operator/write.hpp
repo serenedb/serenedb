@@ -44,8 +44,9 @@ class LogicalWrite : public LogicalOperator {
   std::span<const std::unique_ptr<Expression>> PassedInputs() const {
     return std::span{expressions}.last(passed.size());
   }
+  bool ReturnOnly(std::vector<idx_t> columns);
   template<typename T>
-  std::vector<T> OfReturned(std::vector<T> columns) const {
+  std::vector<T> PickReturned(std::vector<T> columns) const {
     if (returned.empty()) {
       return columns;
     }
@@ -66,6 +67,10 @@ class LogicalWrite : public LogicalOperator {
   TableIndex table_index;
 
  protected:
+  virtual bool DropInputs(const std::vector<bool>& is_returned) {
+    return false;
+  }
+
   LogicalWrite(LogicalOperatorType type, sdb::catalog::Relation relation,
                std::shared_ptr<const sdb::catalog::RunScope> scope,
                TableIndex table_index)

@@ -37,8 +37,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDeleteStatement(
     node.condition = std::move(*where_clause);
   }
   if (returning_clause) {
-    node.returning_list = std::move(returning_clause->list);
-    node.returning_names = std::move(returning_clause->names);
+    node.SetReturning(std::move(*returning_clause));
   }
   return std::move(result);
 }

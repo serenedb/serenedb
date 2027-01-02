@@ -18,13 +18,12 @@ namespace duckdb {
 
 std::string DeleteQueryNode::ToString() const {
   const bool has_using = !using_clauses.empty();
-  return absl::StrCat(
-    cte_map.ToString(), "DELETE FROM ", table->ToString(),
-    has_using ? " USING " : "",
-    absl::StrJoin(using_clauses, ", ", ToStringFormatter()),
-    condition ? " WHERE " : "",
-    condition ? condition->ToString() : std::string(),
-    ReturningClause::ToString(returning_names, returning_list));
+  return absl::StrCat(cte_map.ToString(), "DELETE FROM ", table->ToString(),
+                      has_using ? " USING " : "",
+                      absl::StrJoin(using_clauses, ", ", ToStringFormatter()),
+                      condition ? " WHERE " : "",
+                      condition ? condition->ToString() : std::string(),
+                      ReturningToString());
 }
 
 }  // namespace duckdb

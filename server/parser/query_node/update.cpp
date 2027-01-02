@@ -18,13 +18,12 @@ namespace duckdb {
 std::string UpdateQueryNode::ToString() const {
   D_ASSERT(table && set_info);
   auto& condition = set_info->condition;
-  return absl::StrCat(
-    cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString(),
-    from_table ? " FROM " : "",
-    from_table ? from_table->ToString() : std::string(),
-    condition ? " WHERE " : "",
-    condition ? condition->ToString() : std::string(),
-    ReturningClause::ToString(returning_names, returning_list));
+  return absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ",
+                      set_info->ToString(), from_table ? " FROM " : "",
+                      from_table ? from_table->ToString() : std::string(),
+                      condition ? " WHERE " : "",
+                      condition ? condition->ToString() : std::string(),
+                      ReturningToString());
 }
 
 }  // namespace duckdb

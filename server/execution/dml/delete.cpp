@@ -97,7 +97,7 @@ SereneDBSearchDelete::SereneDBSearchDelete(duckdb::PhysicalPlan& plan,
     for (const auto& column : del.PassedInputs()) {
       inputs.push_back(InputOf(*column));
     }
-    _returned = del.OfReturned(std::move(inputs));
+    _returned = del.PickReturned(std::move(inputs));
     SDB_ASSERT(_returned.size() == GetTypes().size());
   }
   children.emplace_back(child);

@@ -168,28 +168,8 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
   }
 }
 
-template<typename Visitor>
-decltype(auto) VisitWrite(QueryNode& node, Visitor&& visit) {
-  switch (node.type) {
-    case QueryNodeType::INSERT_QUERY_NODE:
-      return visit(downCast<InsertQueryNode>(node));
-    case QueryNodeType::UPDATE_QUERY_NODE:
-      return visit(downCast<UpdateQueryNode>(node));
-    case QueryNodeType::MERGE_QUERY_NODE:
-      return visit(downCast<MergeQueryNode>(node));
-    default:
-      return visit(downCast<DeleteQueryNode>(node));
-  }
-}
-
-auto& ReturningOf(QueryNode& node) {
-  return VisitWrite(node,
-                    [](auto& write) -> auto& { return write.returning_list; });
-}
-
-auto& ReturningNamesOf(QueryNode& node) {
-  return VisitWrite(node,
-                    [](auto& write) -> auto& { return write.returning_names; });
+std::vector<std::unique_ptr<ParsedExpression>>& ReturningOf(QueryNode& write) {
+  return static_cast<WriteQueryNode&>(write).returning_list;
 }
 
 template<typename Node>
@@ -437,17 +417,15 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
                  return !trigger->As<TriggerDefinition>().old_table.empty();
                })};
   BoundStatement result;
-  auto returning = std::exchange(ReturningOf(node), {});
+  auto returning = static_cast<WriteQueryNode&>(node).TakeReturning();
   const auto index = GenerateTableIndex();
   std::vector<std::unique_ptr<ParsedExpression>> written_columns;
-  if (!returning.empty()) {
+  if (!returning.list.empty()) {
     auto returned = irs::Indexes<ColumnIndex>(target.columns.size());
-    const auto virtual_columns =
-      WrittenRows(node, target, index, returned, RowVersion::Written)
-        ->virtual_columns;
-    result = BindReturning(
-      {std::exchange(ReturningNamesOf(node), {}), std::move(returning)},
-      {.node = node, .target = target, .index = index, .columns = returned});
+    const ReturnedRows rows{
+      .node = node, .target = target, .index = index, .columns = returned};
+    const auto virtual_columns = WrittenRows(rows)->virtual_columns;
+    result = BindReturning(std::move(returning), rows);
     written_columns.reserve(returned.size());
     for (const auto& column : target.columns) {
       written_columns.push_back(

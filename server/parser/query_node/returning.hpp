@@ -22,15 +22,24 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
 #include "server/parser/parsed_expression.hpp"
+#include "server/parser/query_node.hpp"
 
 namespace duckdb {
 
 struct ReturningNames {
   bool operator==(const ReturningNames& other) const = default;
+
+  Identifier OldRow() const {
+    return old_row.empty() ? Identifier{"old"} : old_row;
+  }
+  Identifier NewRow() const {
+    return new_row.empty() ? Identifier{"new"} : new_row;
+  }
 
   void Serialize(Serializer& serializer) const;
   static ReturningNames Deserialize(Deserializer& deserializer);
@@ -40,12 +49,31 @@ struct ReturningNames {
 };
 
 struct ReturningClause {
-  static std::string ToString(
-    const ReturningNames& names,
-    const std::vector<std::unique_ptr<ParsedExpression>>& list);
+  static bool MayRead(const ParsedExpression& item, const Identifier& row);
+  bool MayRead(const Identifier& row) const;
 
   ReturningNames names;
   std::vector<std::unique_ptr<ParsedExpression>> list;
+};
+
+class WriteQueryNode : public QueryNode {
+ public:
+  void SetReturning(ReturningClause returning) {
+    returning_names = std::move(returning.names);
+    returning_list = std::move(returning.list);
+  }
+  ReturningClause TakeReturning() {
+    return {std::exchange(returning_names, {}),
+            std::exchange(returning_list, {})};
+  }
+
+  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
+  ReturningNames returning_names;
+
+ protected:
+  using QueryNode::QueryNode;
+
+  std::string ReturningToString() const;
 };
 
 }  // namespace duckdb

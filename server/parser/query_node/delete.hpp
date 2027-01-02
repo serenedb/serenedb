@@ -23,12 +23,12 @@ class Deserializer;
 
 //! DeleteQueryNode represents a DELETE DML statement as a QueryNode,
 //! enabling serialization and use as a CTE body.
-class DeleteQueryNode : public QueryNode {
+class DeleteQueryNode : public WriteQueryNode {
  public:
   static constexpr const QueryNodeType TYPE = QueryNodeType::DELETE_QUERY_NODE;
 
  public:
-  DeleteQueryNode() : QueryNode(QueryNodeType::DELETE_QUERY_NODE) {}
+  DeleteQueryNode() : WriteQueryNode(QueryNodeType::DELETE_QUERY_NODE) {}
 
   //! The condition for the DELETE (WHERE clause)
   std::unique_ptr<ParsedExpression> condition;
@@ -36,10 +36,6 @@ class DeleteQueryNode : public QueryNode {
   std::unique_ptr<TableRef> table;
   //! USING clauses
   std::vector<std::unique_ptr<TableRef>> using_clauses;
-  //! keep track of optional returningList if statement contains a RETURNING
-  //! keyword
-  std::vector<std::unique_ptr<ParsedExpression>> returning_list;
-  ReturningNames returning_names;
 
  public:
   std::string ToString() const override;

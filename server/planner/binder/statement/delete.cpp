@@ -86,20 +86,13 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   remove->return_chunk = true;
   remove->return_columns = BindOldRow(target, get, remove->expressions);
   remove->AddChild(std::move(root));
-  const auto index = remove->table_index;
   auto returned = target.RowColumns();
-  const bool for_triggers = global_binder_state->trigger_bases.contains(&node);
-  auto result = BindReturning(
-    {std::move(node.returning_names), std::move(node.returning_list)},
-    {
-      .node = node,
-      .target = target,
-      .index = index,
-      .columns = returned,
-      .scan = for_triggers ? nullptr : &get,
-      .joined = !for_triggers,
-    });
-  ReturnVirtual(node, target, index, returned, result);
+  auto result =
+    BindReturning(node.TakeReturning(), {.node = node,
+                                         .target = target,
+                                         .index = remove->table_index,
+                                         .columns = returned,
+                                         .scan = &get});
   for (auto i = target.rows.size(); i < returned.size(); ++i) {
     remove->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
   }

@@ -386,21 +386,12 @@ std::vector<std::unique_ptr<Expression>> TakeShared(
 
 using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
 
-//! Which row a name in RETURNING stands for
-enum class RowVersion : uint8_t {
-  Written,
-  Scanned,
-  WrittenUnlessDeleted,
-  Missing,
-};
-
 struct ReturnedRows {
   const QueryNode& node;
   const WriteTarget& target;
   TableIndex index;
   std::vector<ColumnIndex>& columns;
   optional_ptr<const LogicalGet> scan;
-  bool joined = false;
 };
 
 struct TriggerBase {
@@ -1090,22 +1081,19 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void BindGeneratedColumns(const WriteTarget& target, const LogicalGet& get,
                             AssignedValues& assigned);
   void EvaluateOnce(LogicalProjection& projection);
-  std::unique_ptr<TableBinding> WrittenRows(const QueryNode& node,
-                                            const WriteTarget& target,
-                                            TableIndex index,
-                                            std::vector<ColumnIndex>& columns,
-                                            RowVersion version);
+  std::unique_ptr<TableBinding> WrittenRows(const ReturnedRows& returned,
+                                            bool may_be_missing = false);
+  void AddRowVersions(const ReturningClause& returning,
+                      const ReturnedRows& returned,
+                      std::unique_ptr<Binding> scanned, BindContext& scope);
   BoundStatement BindReturning(ReturningClause returning,
-                               const ReturnedRows& rows);
+                               const ReturnedRows& returned);
   void ReturnFrom(std::unique_ptr<LogicalOperator> write,
                   BoundStatement& result);
   static std::vector<std::unique_ptr<Expression>> PassColumns(
     LogicalWrite& write, BoundStatement& result);
   static void ReturnHidden(BoundStatement& result, std::string_view name,
                            const LogicalType& type, ColumnBinding column);
-  void ReturnVirtual(const QueryNode& node, const WriteTarget& target,
-                     TableIndex index, std::vector<ColumnIndex>& returned,
-                     BoundStatement& result);
   BoundStatement CountOf(std::unique_ptr<LogicalOperator> write);
 
   WriteTarget BindInsertTarget(InsertQueryNode& node);

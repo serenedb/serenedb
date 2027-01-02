@@ -1,0 +1,29 @@
+control substitution on
+
+system ok
+set -e
+cd "$__TEST_DIR__"
+ln -s /usr/bin/true az
+status=0
+LC_ALL=C PATH="$PWD" HTTP_PROXY= AZURE_TENANT_ID=radiant AZURE_CLIENT_ID=riki AZURE_CLIENT_SECRET= \
+    AZURE_CLIENT_CERTIFICATE_PATH=cloak.pem AZURE_FEDERATED_TOKEN_FILE=dust.txt \
+    IDENTITY_ENDPOINT=http://127.0.0.1 IDENTITY_HEADER= IMDS_ENDPOINT=http://127.0.0.1 \
+    "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch 2> denials.jsonl <<'SQL' || status=$?
+SET errors_as_json = true;
+CREATE SECRET cloak (TYPE azure, PROVIDER credential_chain, ACCOUNT_NAME 'riki', ENDPOINT 'invalid');
+SELECT * FROM read_blob('az://radiant/wards');
+DROP SECRET cloak;
+SQL
+test "$status" -eq 1
+
+query
+SELECT sqlstate, pos, failure
+FROM read_json('${__TEST_DIR__}/denials.jsonl', format := 'newline_delimited'),
+     unnest(string_split(message, '; ')) WITH ORDINALITY AS reports(failure, pos)
+ORDER BY pos;
+----
+sqlstate	pos	failure
+28000	1	No Azure credential of the chain 'default' provided a token: default: No Azure credential of the chain 'env;workload_identity;managed_identity;cli' provided a token: env: Could not read the client certificate 'cloak.pem': No such file or directory
+28000	2	workload_identity: Workload identity is unavailable: cannot read the token file 'dust.txt': No such file or directory
+28000	3	managed_identity: Managed identity is unavailable: Azure Arc managed identities are not supported
+28000	4	cli: Azure CLI is unavailable: az printed no access token

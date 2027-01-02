@@ -13,8 +13,10 @@
 
 #include <absl/numeric/int128.h>
 
+#include <numeric>
+#include <utility>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -135,23 +137,15 @@ void ReservoirSample::ConvertToReservoirSample() {
   base_reservoir_sample->FillWeights(sel, sel_size);
 }
 
-std::vector<uint32_t> ReservoirSample::GetRandomizedVector(
-  uint32_t range, uint32_t size) const {
-  auto ret = irs::Indexes<uint32_t>(range);
-  for (uint32_t i = 0; i < size; i++) {
-    uint32_t random_shuffle =
-      base_reservoir_sample->random.NextRandomInteger32(i, range);
-    if (random_shuffle == i) {
-      // leave the value where it is
-      continue;
-    }
-    uint32_t tmp = ret[random_shuffle];
-    // basically replacing the tuple that was at index
-    // actual_sample_indexes[random_shuffle]
-    ret[random_shuffle] = ret[i];
-    ret[i] = tmp;
+SelectionVector ReservoirSample::RandomSelection(uint32_t range,
+                                                 uint32_t size) const {
+  SelectionVector result{range};
+  std::iota(result.data(), result.data() + range, 0u);
+  auto& random = base_reservoir_sample->random;
+  for (uint32_t i = 0; i < size; ++i) {
+    result.swap(i, random.NextRandomInteger32(i, range));
   }
-  return ret;
+  return result;
 }
 
 idx_t ReservoirSample::GetReservoirChunkCapacity() const {
@@ -178,14 +172,11 @@ idx_t ReservoirSample::FillReservoir(DataChunk& chunk) {
   if (reservoir_chunk->size() < sample_count) {
     ingested_count =
       std::min<idx_t>(sample_count - reservoir_chunk->size(), chunk.size());
-    auto random_other_sel =
-      GetRandomizedVector(static_cast<uint32_t>(ingested_count),
-                          static_cast<uint32_t>(ingested_count));
-    SelectionVector sel_for_input_chunk(ingested_count);
+    const auto count = static_cast<uint32_t>(ingested_count);
+    auto sel_for_input_chunk = RandomSelection(count, count);
     for (idx_t i = 0; i < ingested_count; i++) {
       sel.set_index(actual_sample_index_start + i,
                     actual_sample_index_start + i);
-      sel_for_input_chunk.set_index(i, random_other_sel[i]);
     }
     UpdateSampleAppend(*reservoir_chunk, chunk, sel_for_input_chunk,
                        ingested_count);
@@ -223,32 +214,21 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesFast(
   }
   D_ASSERT(num_to_pop <= sample_count);
   D_ASSERT(num_to_pop <= sel_size);
-  SelectionVectorHelper ret;
-
   if (num_to_pop == 0) {
-    ret.sel = SelectionVector(num_to_pop);
-    ret.size = 0;
-    return ret;
+    return {};
   }
-  SelectionVector chunk_sel(num_to_pop);
-
-  auto random_indexes_chunk =
-    GetRandomizedVector(static_cast<uint32_t>(chunk_length), num_to_pop);
-  auto random_sel_indexes =
-    GetRandomizedVector(static_cast<uint32_t>(sel_size), num_to_pop);
+  auto chunk_sel =
+    RandomSelection(static_cast<uint32_t>(chunk_length), num_to_pop);
+  const auto random_sel_indexes =
+    RandomSelection(static_cast<uint32_t>(sel_size), num_to_pop);
   for (idx_t i = 0; i < num_to_pop; i++) {
-    // update the selection vector for the reservoir sample
-    chunk_sel.set_index(i, random_indexes_chunk[i]);
-    // sel is not guaratneed to be random, so we update the indexes according to
-    // our random sel indexes.
-    sel.set_index(random_sel_indexes[i], sample_chunk_offset + i);
+    sel.set_index(random_sel_indexes.get_index_unsafe(i),
+                  sample_chunk_offset + i);
   }
 
   D_ASSERT(sel_size == sample_count);
 
-  ret.sel = SelectionVector(chunk_sel);
-  ret.size = num_to_pop;
-  return ret;
+  return {.sel = std::move(chunk_sel), .size = num_to_pop};
 }
 
 SelectionVectorHelper ReservoirSample::GetReplacementIndexesSlow(

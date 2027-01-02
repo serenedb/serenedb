@@ -18,8 +18,13 @@
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
+#include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
+#include "server/planner/result_modifier.hpp"
 #include "server/planner/sql_export/helpers.hpp"
 #include "server/planner/sql_export/plan_exporter.hpp"
 #include "server/session/connection.hpp"
@@ -127,6 +132,46 @@ TEST(SqlExportPlanCteLimitTest, PreservesPartialCTEStreamsAndErrors) {
       parameters));
     test::CheckColumn(*resumed, 0, {42});
   }
+}
+
+TEST(SqlExportPlanCteLimitTest, RejectsRecursivePayloadModifiers) {
+  Connection connection;
+  sdb::test::BeginStatement(*connection.context);
+  auto plan = OptimizeLogicalPlanExportQuery(
+    connection,
+    "WITH RECURSIVE t(k, v) USING KEY (k, sum(v)) AS "
+    "(SELECT 1, 2 UNION ALL SELECT k+1, v FROM t WHERE k<3) SELECT * FROM t");
+  auto op = FindLogicalPlanExportOperator(
+    *plan, LogicalOperatorType::LOGICAL_RECURSIVE_CTE);
+  ASSERT_TRUE(op);
+  auto& payload =
+    irs::utils::downCast<LogicalRecursiveCTE>(*op).payload_aggregates;
+  ASSERT_EQ(payload.size(), 1);
+  auto& aggregate = irs::utils::downCast<BoundAggregateExpression>(*payload[0]);
+  auto check = [&] {
+    auto result = LogicalPlanSQLExporter::Export(*connection.context, *plan);
+    ASSERT_TRUE(result.HasError());
+    ASSERT_EQ(result.GetIssues().size(), 1);
+    EXPECT_EQ(result.GetIssues()[0].construct,
+              LogicalPlanVerificationConstructIdentity::ExportFeature(
+                "recursive_payload_modifiers"));
+  };
+  aggregate.GetAggregateTypeMutable() = AggregateType::DISTINCT;
+  check();
+  aggregate.GetAggregateTypeMutable() = AggregateType::NON_DISTINCT;
+  aggregate.GetFilterMutable() =
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
+  check();
+  aggregate.GetFilterMutable().reset();
+  auto& order = aggregate.GetOrderBysMutable();
+  order = std::make_unique<BoundOrderModifier>();
+  ASSERT_TRUE(
+    LogicalPlanSQLExporter::Export(*connection.context, *plan).IsSuccess());
+  ASSERT_EQ(aggregate.GetChildren().size(), 1);
+  order->orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
+                             aggregate.GetChildren()[0]->Copy());
+  check();
+  connection.Rollback();
 }
 
 TEST(SqlExportPlanCteLimitTest,

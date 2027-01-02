@@ -31,21 +31,16 @@ void ValidityMask::Combine(const Vector& other, idx_t count) {
   if (other.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(other)) {
       // other is constant NULL - result is constant NULl
-      SetAllInvalid(count);
+      InitializeInvalid(count);
     }
     // other is not NULL - skip
     return;
   }
-  auto validity = other.Validity();
-  if (validity.CannotHaveNull()) {
-    // no NULL values - we can skip this
-    return;
-  }
-  for (idx_t r = 0; r < count; r++) {
-    if (!validity.IsValid(r)) {
-      SetInvalid(r);
-    }
-  }
+  UnifiedVectorFormat format;
+  other.ToUnifiedFormat(format);
+  ValidityMask rows(count);
+  rows.CopySel(format.validity, *format.sel, 0, 0, count);
+  Combine(rows, count);
 }
 
 void ValidityMask::Combine(const ValidityMask& other, idx_t count) {

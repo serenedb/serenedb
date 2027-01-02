@@ -30,6 +30,7 @@ class TimePoint {
 
   static TimePoint Tick() { return TimePoint(Now()); }
   static int64_t Now() { return absl::base_internal::CycleClock::Now(); }
+  static int64_t ThreadNanos();
   static int64_t FromNanos(int64_t nanos);
   static int64_t ToNanos(int64_t ticks);
 

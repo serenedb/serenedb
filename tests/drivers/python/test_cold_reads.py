@@ -835,3 +835,44 @@ def test_a_cold_distinct_reads_the_values_and_not_which_row_has_which(tmp_path: 
     assert sorted(row[0] for row in counted) == sorted(row[0] for row in countries)
     assert len(countries) == 200
     assert 0 < needed * 3 < whole, (needed, whole)
+
+
+def test_a_repeated_filter_over_two_columns_reads_nothing_new_from_the_disk(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    query = ("SELECT count(*) FROM visits "
+             "WHERE minute // 30 % 16 = 3 AND page LIKE '%/a%7%'")
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE TABLE visits WITH (compaction_interval = 0) AS "
+                "SELECT i // 1000 AS minute, "
+                "'https://example.org/' || md5(i::VARCHAR) || '/' || md5((i + 1)::VARCHAR) AS page "
+                "FROM range(4000000) t(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) visits")
+    finally:
+        server.stop()
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        for path in (datadir / "segments").iterdir():
+            fd = os.open(path, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            finally:
+                os.close(fd)
+        with server.connect() as conn:
+            conn.execute("SET GLOBAL threads = 4")
+            _, before = _faults_and_reads(server.proc.pid)
+            first = conn.execute(query).fetchone()
+            _, needed = _faults_and_reads(server.proc.pid)
+            repeats = [conn.execute(query).fetchone() for _ in range(10)]
+            _, after = _faults_and_reads(server.proc.pid)
+    finally:
+        server.stop()
+    assert repeats == [first] * 10
+    assert needed > before
+    assert after == needed, (after - needed, needed - before)

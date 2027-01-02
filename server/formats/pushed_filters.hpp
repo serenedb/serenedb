@@ -157,14 +157,15 @@ class PushedFilters {
       }
     } else {
       auto& current = Order();
-      const auto state = current.BeginFilter();
+      current.Adapt();
       for (const auto filter : current.GetPermutation()) {
         if (approved == 0) {
           break;
         }
+        const auto rows = approved;
         step(filter);
+        current.Count(filter, rows, rows - approved);
       }
-      current.EndFilter(state);
     }
     if constexpr (SLICE) {
       if constexpr (LAYOUT == Layout::SOURCE) {

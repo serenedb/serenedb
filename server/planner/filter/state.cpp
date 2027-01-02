@@ -26,7 +26,6 @@
 #include "server/function/scalar/string/like_matcher.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar/tablefilter/runtime_filter.hpp"
-#include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/between.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -288,7 +287,7 @@ std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
            BoundBetweenExpression::UpperComparisonType(func))) {
     return nullptr;
   }
-  auto order = FilterOrder::AsGiven(children.size());
+  auto order = FilterOrder::AsGiven(std::vector<double>(children.size(), 1));
   return MakeAndFilter(std::move(children), std::move(order));
 }
 
@@ -411,36 +410,17 @@ std::unique_ptr<FilterExecutor> TryCreateFastExecutor(
         return nullptr;
       }
       auto& conjunction = downCast<BoundConjunctionExpression>(expression);
-      struct FilterCost {
-        std::unique_ptr<FilterExecutor> executor;
-        idx_t cost;
-      };
-      std::vector<FilterCost> filters;
-      filters.reserve(conjunction.GetChildren().size());
-      const auto is_and =
-        expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
+      std::vector<std::unique_ptr<FilterExecutor>> children;
+      children.reserve(conjunction.GetChildren().size());
       for (auto& child_expr : conjunction.GetChildren()) {
         auto child_executor = TryCreateFastExecutor(
           *child_expr, inside_selectivity_optional, reorder);
         if (!child_executor) {
           return nullptr;
         }
-        filters.push_back(
-          {std::move(child_executor),
-           is_and ? ExpressionHeuristics::Cost(*child_expr) : 0});
+        children.push_back(std::move(child_executor));
       }
-      if (is_and) {
-        absl::c_stable_sort(
-          filters, [](const FilterCost& left, const FilterCost& right) {
-            return left.cost < right.cost;
-          });
-      }
-      std::vector<std::unique_ptr<FilterExecutor>> children;
-      children.reserve(filters.size());
-      for (auto& filter : filters) {
-        children.push_back(std::move(filter.executor));
-      }
-      if (is_and) {
+      if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
         return MakeAndFilter(std::move(children), OrderOf(expression, reorder));
       }
       return MakeOrFilter(std::move(children));

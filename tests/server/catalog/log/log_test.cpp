@@ -433,9 +433,9 @@ TEST_F(LogTest, ATornRecordLongerThanItsFileIsCleared) {
 TEST_F(LogTest, ChunksASnapshotLeftBehindAreRemovedAfterTheNextOne) {
   {
     auto log = Open();
-    const auto a = log->Append(Bytes(Half('A')));
-    log->Append(Bytes(Half('B')));
-    Snapshot(*log, a, {Half('A')});
+    log->Append(Bytes(Half('A')));
+    const auto b = log->Append(Bytes(Half('B')));
+    Snapshot(*log, b, {Half('A'), Half('B')});
   }
   {
     auto log = Open();
@@ -451,7 +451,7 @@ TEST_F(LogTest, ChunksASnapshotLeftBehindAreRemovedAfterTheNextOne) {
   EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
 }
 
-TEST_F(LogTest, ASnapshotNamesAFileThatIsOnTheDisk) {
+TEST_F(LogTest, ASnapshotNamesTheFileOfTheLastRecordItCovers) {
   const auto named = [&] {
     return Log::ReadHead(*_fs, SnapshotPath().string())->number;
   };
@@ -465,26 +465,13 @@ TEST_F(LogTest, ASnapshotNamesAFileThatIsOnTheDisk) {
     EXPECT_EQ(named(), 0);
     EXPECT_TRUE(std::filesystem::exists(Chunk(0)));
     log->Sync(b.end);
-    Snapshot(*log, a, {Half('A')});
+    Snapshot(*log, b.end, {Half('A'), Half('B')});
     log->DropCovered();
     EXPECT_EQ(named(), 1);
     EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
   }
   Open();
   EXPECT_EQ(_records, (std::vector{Half('A'), Half('B')}));
-}
-
-TEST_F(LogTest, ASnapshotNamesTheFileThatANewVersionBegan) {
-  {
-    const tests::FakeBuild old{1, 1, 1};
-    Open()->Append(Bytes(Payload('A')));
-  }
-  const tests::FakeBuild next{2, 1, 2};
-  auto log = Open();
-  Snapshot(*log, log->End(), {Payload('A')});
-  log->DropCovered();
-  EXPECT_EQ(Log::ReadHead(*_fs, SnapshotPath().string())->number, 1);
-  EXPECT_FALSE(std::filesystem::exists(Chunk(0)));
 }
 
 TEST_F(LogTest, ASnapshotOfTheWholeLogKeepsTheCurrentChunk) {

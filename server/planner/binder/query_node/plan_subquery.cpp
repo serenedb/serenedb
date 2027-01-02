@@ -210,6 +210,11 @@ bool ComparesWithExtremes(const BoundSubqueryExpression& expr) {
   const auto& types = expr.GetChildTargets();
   const bool is_row = types.size() > 1;
   const auto comparison = expr.ComparisonType();
+  // A condition that reads nothing of the outer row runs once for all rows
+  if (IsVolatileRow(expr) && !expr.IsCorrelated() &&
+      expr.GetNullAnswer() != NullAnswer::Kept) {
+    return false;
+  }
   return expr.GetChildren().size() == types.size() &&
          (IsOrderingComparison(comparison) ||
           (is_row && comparison == ExpressionType::COMPARE_NOTEQUAL)) &&

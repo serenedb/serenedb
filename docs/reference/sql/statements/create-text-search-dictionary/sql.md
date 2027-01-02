@@ -20,6 +20,8 @@ The parentheses around a lambda are needed whenever another stage follows it, be
 
 In a query, an SQL stage is written as a lambda: it is a step of a `|` chain, an element of a list, the base of a wrapping template or the tokenizer [`ts_lexize`](../../functions/search/full-text.md#ts_lexize) runs, as in `ts_lexize(split_text() | (lambda x: upper(x)), 'a b')` or `ts_lexize([split_text(), (lambda x: upper(x))], 'a b')`.
 
+A view can use nested built-in calls in a lambda. For example, `ts_lexize((lambda x: upper(trim(x))), '  oak  ')` returns `{OAK}` both in a query and in a view.
+
 For why a dictionary is written as an SQL expression, and how every stage of a chain is also a scalar function you can try in a `SELECT`, see [A text search dictionary is an SQL expression](https://serenedb.com/blog/text-search-dictionary-expressions).
 
 ## Options

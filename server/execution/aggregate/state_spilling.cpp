@@ -45,9 +45,6 @@ static bool FieldHasArenaReferences(const LogicalType& type,
     }
     case AggregateFieldKind::PRIMITIVE:
       return type.InternalType() == PhysicalType::VARCHAR;
-    case AggregateFieldKind::SORT_KEY:
-    case AggregateFieldKind::LIST:
-      return true;
     default:
       return true;
   }

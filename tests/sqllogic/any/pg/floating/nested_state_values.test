@@ -1,0 +1,172 @@
+statement ok
+CREATE TABLE floats AS
+SELECT * FROM (VALUES (1, ARRAY['-0'::FLOAT8, 2]), (2, ARRAY[0, 1]::FLOAT8[]),
+                      (3, ARRAY[1, 0]::FLOAT8[])) t(id, x);
+
+
+onlyif serenedb
+statement ok
+CREATE VIEW selected AS
+SELECT first(x) AS head, last(x) AS tail, arg_min(x, id) AS earliest,
+       arg_max(x, id) AS latest, arg_min(x, id, 2) AS pair
+FROM floats WHERE id = 1;
+
+
+onlyif postgres
+statement ok
+CREATE VIEW selected AS
+SELECT x AS head, x AS tail, x AS earliest, x AS latest, ARRAY[x] AS pair
+FROM floats WHERE id = 1;
+
+
+query
+SELECT * FROM selected;
+----
+head	tail	earliest	latest	pair
+{-0,2}	{-0,2}	{-0,2}	{-0,2}	{{-0,2}}
+
+
+onlyif serenedb
+statement ok
+CREATE VIEW restored AS
+SELECT finalize(min(x) EXPORT_STATE) AS lo,
+       finalize(quantile_disc(x, 0.5) EXPORT_STATE) AS median,
+       (SELECT finalize(first(x) EXPORT_STATE) FROM floats WHERE id = 1) AS head,
+       finalize(arg_min(x, id) EXPORT_STATE) AS earliest,
+       finalize(arg_min(x, x) EXPORT_STATE) AS lowest
+FROM floats;
+
+
+onlyif postgres
+statement ok
+CREATE VIEW restored AS
+SELECT min(x) AS lo, percentile_disc(0.5) WITHIN GROUP (ORDER BY x) AS median,
+       (SELECT x FROM floats WHERE id = 1) AS head,
+       (SELECT x FROM floats ORDER BY id LIMIT 1) AS earliest,
+       (SELECT x FROM floats ORDER BY x LIMIT 1) AS lowest
+FROM floats;
+
+
+query
+SELECT * FROM restored;
+----
+lo	median	head	earliest	lowest
+{0,1}	{-0,2}	{-0,2}	{-0,2}	{0,1}
+
+
+onlyif serenedb
+query
+SELECT count(DISTINCT x) AS distinct_keys, cardinality(histogram(x)) AS bins
+FROM (VALUES (ARRAY['-0'::FLOAT8]), (ARRAY[0::FLOAT8])) AS z(x);
+----
+distinct_keys	bins
+1	1
+
+
+onlyif postgres
+query
+SELECT count(DISTINCT x) AS distinct_keys, count(*) AS bins
+FROM (SELECT x FROM (VALUES (ARRAY['-0'::FLOAT8]), (ARRAY[0::FLOAT8])) AS z(x) GROUP BY x) AS groups;
+----
+distinct_keys	bins
+1	1
+
+
+query
+SELECT count(*) AS n FROM (VALUES (ARRAY['-0'::FLOAT8]), (ARRAY[0::FLOAT8])) AS z(x)
+GROUP BY x;
+----
+n
+2
+
+
+query
+SELECT any_value(x) AS present
+FROM (VALUES (NULL::FLOAT8[]), (ARRAY['-0'::FLOAT8]), (NULL::FLOAT8[])) AS z(x);
+----
+present
+{-0}
+
+
+onlyif serenedb
+query
+SELECT first(ROW(INTERVAL '30 days', '-0'::FLOAT8)) AS mixed;
+----
+mixed
+("30 days",-0)
+
+
+onlyif postgres
+query
+SELECT ROW(INTERVAL '30 days', '-0'::FLOAT8) AS mixed;
+----
+mixed
+("30 days",-0)
+
+
+query
+SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY x) AS middle
+FROM (VALUES (ARRAY[INTERVAL '30 days']), (ARRAY[INTERVAL '40 days'])) AS z(x);
+----
+middle
+{"30 days"}
+
+
+onlyif serenedb
+query
+SELECT arg_min(i, x ORDER BY i) AS lo, arg_max(i, x ORDER BY i) AS hi
+FROM (VALUES (1, ARRAY[0::FLOAT8]), (2, ARRAY['-0'::FLOAT8])) AS z(i, x);
+----
+lo	hi
+1	1
+
+
+onlyif postgres
+query
+SELECT (array_agg(i ORDER BY x, i))[1] AS lo, (array_agg(i ORDER BY x DESC, i))[1] AS hi
+FROM (VALUES (1, ARRAY[0::FLOAT8]), (2, ARRAY['-0'::FLOAT8])) AS z(i, x);
+----
+lo	hi
+1	1
+
+
+onlyif serenedb
+query
+SELECT first(ROW(42, 1)) AS ordinary,
+       first(ROW(INTERVAL '30 days', 0::FLOAT8)) AS mixed;
+----
+ordinary	mixed
+(42,1)	("30 days",0)
+
+
+onlyif postgres
+query
+SELECT ROW(42, 1) AS ordinary, ROW(INTERVAL '30 days', 0::FLOAT8) AS mixed;
+----
+ordinary	mixed
+(42,1)	("30 days",0)
+
+
+query
+SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY x) AS middle
+FROM (VALUES (ROW(INTERVAL '30 days', '-0'::FLOAT8)),
+             (ROW(INTERVAL '60 days', 1::FLOAT8))) AS z(x);
+----
+middle
+("30 days",-0)
+
+
+onlyif serenedb
+query
+SELECT first(ROW(INTERVAL '30 days', 1)) AS interval_pair;
+----
+interval_pair
+("30 days",1)
+
+
+onlyif postgres
+query
+SELECT ROW(INTERVAL '30 days', 1) AS interval_pair;
+----
+interval_pair
+("30 days",1)

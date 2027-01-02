@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <optional>
 #include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
@@ -18,6 +17,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
@@ -111,9 +111,16 @@ struct ArgMinMaxVectorState : ArgMinMaxState<string_t, B> {
 template<OrderType ORDER>
 struct ArgMinMaxSortKeyState : ArgMinMaxVectorState<ORDER, string_t> {
   static constexpr bool BY_IS_SORT_KEY = true;
-  using STATE_TYPE = OptionalStateType<
-    StructStateType<OptionalStateType<StateSortKey<StateReturnType, ORDER>>,
-                    OptionalStateType<StateSortKey<StateInputType<1>, ORDER>>>>;
+  using STATE_TYPE = OptionalStateType<StructStateType<
+    OptionalStateType<StateSortKey<StateReturnType, ORDER>>,
+    OptionalStateType<StateOrderKey<StateInputType<1>, ORDER>>>>;
+};
+
+struct OrderLess {
+  static bool Operation(const string_t& left, const string_t& right) {
+    return left.AsView().substr(0, OrderedValue::OrderSize(left)) <
+           right.AsView().substr(0, OrderedValue::OrderSize(right));
+  }
 };
 
 template<typename COMPARATOR>
@@ -127,12 +134,12 @@ struct ArgMinMaxBase {
     return downCast<ArgMinMaxFunctionData>(*input.bind_data).null_handling;
   }
 
-  template<typename STATE>
+  template<typename COMPARE = COMPARATOR, typename STATE>
   IRS_FORCE_INLINE static bool Wins(const STATE& state,
                                     const STATE::BY_TYPE& by, bool by_valid,
                                     const AggregateInputData& input) {
     return by_valid
-             ? !state.value_is_valid || COMPARATOR::Operation(by, state.value)
+             ? !state.value_is_valid || COMPARE::Operation(by, state.value)
              : !state.is_set &&
                  NullHandling(input) == ArgMinMaxNullHandling::HANDLE_ANY_NULL;
   }
@@ -168,17 +175,31 @@ struct ArgMinMaxBase {
   template<typename STATE>
   static void Update(Vector inputs[], AggregateInputData& input, idx_t,
                      Vector& state_vector, idx_t count) {
+    if constexpr (STATE::BY_IS_SORT_KEY) {
+      Vector keys(LogicalType::BLOB);
+      auto& by = inputs[1];
+      const auto size = by.size();
+      const bool preserve =
+        OrderedValue::EncodeOrder(by, size, STATE::MODIFIERS, keys);
+      CreateSortKeyHelpers::CopyValidity(by, size, keys);
+      if (preserve) {
+        return UpdateRows<STATE, OrderLess>(inputs[0], keys, input,
+                                            state_vector, count);
+      }
+      UpdateRows<STATE>(inputs[0], keys, input, state_vector, count);
+    } else {
+      UpdateRows<STATE>(inputs[0], inputs[1], input, state_vector, count);
+    }
+  }
+
+  template<typename STATE, typename COMPARE = COMPARATOR>
+  static void UpdateRows(Vector& arg, Vector& by, AggregateInputData& input,
+                         Vector& state_vector, idx_t count) {
     using ARG_TYPE = STATE::ARG_TYPE;
     constexpr bool KEEPS_BYTES = std::is_same_v<ARG_TYPE, string_t>;
-    std::optional<Vector> by_keys;
-    if constexpr (STATE::BY_IS_SORT_KEY) {
-      CreateSortKeyHelpers::CreateSortKeyWithValidity(
-        inputs[1], by_keys.emplace(LogicalType::BLOB), STATE::MODIFIERS,
-        inputs[1].size());
-    }
     UnifiedVectorFormat arg_format, by_format, state_format;
-    inputs[0].ToUnifiedFormat(arg_format);
-    (by_keys ? *by_keys : inputs[1]).ToUnifiedFormat(by_format);
+    arg.ToUnifiedFormat(arg_format);
+    by.ToUnifiedFormat(by_format);
     state_vector.ToUnifiedFormat(state_format);
     const ARG_TYPE* args = nullptr;
     if constexpr (!STATE::ARG_IS_SORT_KEY) {
@@ -198,7 +219,7 @@ struct ArgMinMaxBase {
           auto& state = *states[state_format.sel->get_index(i)];
           const auto by_row = by_format.sel->get_index(i);
           const bool by_valid = !NULLS || by_format.validity.RowIsValid(by_row);
-          if (!Wins(state, bys[by_row], by_valid, input)) {
+          if (!Wins<COMPARE>(state, bys[by_row], by_valid, input)) {
             continue;
           }
           const auto arg_row = arg_format.sel->get_index(i);
@@ -226,10 +247,9 @@ struct ArgMinMaxBase {
     }
     if constexpr (STATE::ARG_IS_SORT_KEY) {
       const SelectionVector sel(rows, taken);
-      Vector sliced(inputs[0], sel, taken);
+      Vector sliced(arg, sel, taken);
       Vector keys(LogicalType::BLOB);
-      CreateSortKeyHelpers::CreateExactSortKey(sliced, taken, STATE::MODIFIERS,
-                                               keys);
+      OrderedValue::Encode(sliced, taken, STATE::MODIFIERS, keys);
       const auto* data = FlatVector::GetData<string_t>(keys);
       for (idx_t i = 0; i < taken; ++i) {
         states[state_format.sel->get_index(rows[i])]->AssignArg(data[i], input);
@@ -268,9 +288,8 @@ struct ArgMinMaxBase {
     if (!state.arg_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      CreateSortKeyHelpers::DecodeSortKey(state.arg, finalize_data.result,
-                                          finalize_data.result_idx,
-                                          STATE::MODIFIERS);
+      OrderedValue::Decode(state.arg, finalize_data.result,
+                           finalize_data.result_idx, STATE::MODIFIERS);
     }
   }
 };
@@ -383,9 +402,20 @@ struct ArgMinMaxOverloads {
     }
     // we always use LessThan when using sort keys because the ORDER takes care
     // of selecting the lowest or highest
-    set.AddFunction(
-      SortKeyed<ArgMinMaxSortKeyState<ORDER>, ArgMinMaxBase<LessThan>>(
-        LogicalType::ANY));
+    using STATE = ArgMinMaxSortKeyState<ORDER>;
+    auto function = SortKeyed<STATE, ArgMinMaxBase<LessThan>>(LogicalType::ANY);
+    function.SetStateCombineCallback([](Vector& source, Vector& target,
+                                        AggregateInputData& input,
+                                        idx_t count) {
+      irs::Resolve(
+        OrderedValue::NeedsPayload(input.function.GetArguments()[1]),
+        [&]<bool PAYLOAD> {
+          using Compare = std::conditional_t<PAYLOAD, OrderLess, LessThan>;
+          AggregateFunction::StateCombine<STATE, ArgMinMaxBase<Compare>>(
+            source, target, input, count);
+        });
+    });
+    set.AddFunction(std::move(function));
   }
 };
 
@@ -515,8 +545,8 @@ void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type,
       }
     },
     [&] {
-      SpecializeArgMinMaxNFunction<NULLS, SortKeyValue, COMPARATOR>(arg_type,
-                                                                    function);
+      SpecializeArgMinMaxNFunction<NULLS, MinMaxValue, COMPARATOR>(arg_type,
+                                                                   function);
     });
 }
 

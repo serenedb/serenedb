@@ -23,7 +23,9 @@ namespace duckdb {
 struct AggregateSortKeyHelpers {
   template<typename STATE, typename OP,
            OrderType ORDER_TYPE = OrderType::ASCENDING,
-           bool IGNORE_NULLS = true>
+           bool IGNORE_NULLS = true,
+           void (*ENCODE)(const Vector&, idx_t, OrderModifiers,
+                          Vector&) = CreateSortKeyHelpers::CreateExactSortKey>
   static void UnaryUpdate(Vector inputs[], AggregateInputData& input_data,
                           idx_t input_count, Vector& state_vector,
                           idx_t count) {
@@ -32,8 +34,7 @@ struct AggregateSortKeyHelpers {
 
     Vector sort_key(LogicalType::BLOB);
     auto modifiers = OrderModifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-    CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), modifiers,
-                                             sort_key);
+    ENCODE(input, input.size(), modifiers, sort_key);
 
     std::optional<VectorValidityIterator> input_validity;
     if constexpr (IGNORE_NULLS) {

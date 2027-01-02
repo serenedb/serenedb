@@ -18,6 +18,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/planner/expression/function.hpp"
@@ -546,7 +547,8 @@ std::unique_ptr<FunctionData> TryBindCollatedLeastGreatest(
   }
   std::unique_ptr<Expression> key =
     std::make_unique<BoundReferenceExpression>(child_type, storage_t(0));
-  if (!ExpressionBinder::PushCollation(context, key, child_type)) {
+  if (!ExpressionBinder::PushCollation(context, key, child_type) &&
+      !OrderedValue::NeedsPayload(child_type)) {
     return nullptr;
   }
   bound_function.SetFunctionCallback(

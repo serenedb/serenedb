@@ -36,6 +36,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/clustered.hpp"
@@ -192,6 +193,22 @@ struct ArgMinMaxFunctionData : FunctionData {
 
   ArgMinMaxNullHandling null_handling;
   bool nulls_last;
+};
+
+struct MinMaxValue : SortKeyValue {
+  static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
+                          UnifiedVectorFormat& format, const bool nulls_last) {
+    extra_state.Reserve(input.size());
+    OrderedValue::Encode(input, input.size(), Modifiers(nulls_last),
+                         extra_state);
+    CreateSortKeyHelpers::CopyValidity(input, input.size(), extra_state);
+    extra_state.ToUnifiedFormat(format);
+  }
+
+  static void Assign(Vector& vector, idx_t idx, const TYPE& value,
+                     bool nulls_last) {
+    OrderedValue::Decode(value, vector, idx, Modifiers(nulls_last));
+  }
 };
 
 struct MinMaxSortKey : SortKeyValue {

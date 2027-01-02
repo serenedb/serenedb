@@ -44,6 +44,7 @@ class GroupTable {
   const TupleDataLayout& GetLayout() const { return *GetLayoutPtr(); }
   std::vector<column_t> ReadGroupColumns() const;
   bool ReadsValues() const { return !op.counts_groups && op.ReadsGroup(0); }
+  bool ReadsTextsOfAllGroups() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 

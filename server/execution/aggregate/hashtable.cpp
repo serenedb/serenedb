@@ -204,6 +204,15 @@ void GroupedAggregateHashTable::Repartition(
   std::move(destroy).Cancel();
 }
 
+void GroupedAggregateHashTable::ReferToTexts() {
+  partitioned_append.chunk_state.text_references = text_references;
+}
+
+void GroupedAggregateHashTable::DropTextReferences() {
+  partitioned_append.chunk_state.text_references = nullptr;
+  text_references.Clear();
+}
+
 GroupedAggregateHashTable::~GroupedAggregateHashTable() { Destroy(); }
 
 void GroupedAggregateHashTable::Destroy() {

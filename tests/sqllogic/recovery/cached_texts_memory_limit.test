@@ -1,0 +1,200 @@
+# description: rows hold at most an eighth of the server's memory_limit in cached texts and one dictionary more, and copy the others; memory_limit can't go below what they hold. A table that grows with its groups counts the texts it refers to like copies: near the session's limit it copies all of them and holds none any more. Right groups in every case, also when rows that refer and rows that own their texts are written to disk and read back
+
+control substitution on
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE MACRO cml_text(i) AS 'a text that is too long to stay in its row, number ' || lpad(i::TEXT, 7, '0');
+
+
+statement ok
+CREATE TABLE cml (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cml SELECT i, cml_text(i) FROM range(491520) r(i);
+
+
+statement ok
+CREATE TABLE cml_few (i INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cml_few SELECT i, repeat('a text that is too long to stay in its row, ', 2) || lpad((i % 4000)::TEXT, 12, '0') FROM range(400000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE SEQUENCE cml_reached;
+
+
+statement ok
+CREATE VIEW cml_all_waits AS SELECT count(*) AS waits FROM (SELECT t FROM (SELECT t, CASE WHEN i = 491519 THEN (nextval('cml_reached'), pg_sleep(600)) END AS slept FROM cml) WHERE slept IS NULL GROUP BY t);
+
+
+statement ok
+CREATE VIEW cml_few_waits AS SELECT count(*) AS waits FROM (SELECT i, t FROM (SELECT i, t, CASE WHEN i = 399999 THEN (nextval('cml_reached'), pg_sleep(600)) END AS slept FROM cml_few) WHERE slept IS NULL GROUP BY i, t);
+
+
+foreach case all_8GB_4GB_35000000_40000000 all_200MB_200MB_25000000_35000000 few_8GB_200MB_1800000_2500000 few_8GB_72MB_0_0
+
+let view
+SELECT 'cml_' || split_part('${case}', '_', 1) || '_waits';
+
+
+let server
+SELECT split_part('${case}', '_', 2);
+
+
+let session
+SELECT split_part('${case}', '_', 3);
+
+
+let least
+SELECT split_part('${case}', '_', 4);
+
+
+let most
+SELECT split_part('${case}', '_', 5);
+
+
+statement ok
+SET GLOBAL memory_limit = '${server}';
+
+
+loop run 0 3
+
+query
+SELECT (SELECT max(lower(t)) FROM cml) < (SELECT max(lower(t)) FROM cml_few) AS read;
+----
+read
+f
+
+endloop
+
+
+query
+SELECT setval('cml_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection ${case}
+statement ok
+SET threads = 1;
+
+
+connection ${case}
+statement ok
+SET memory_limit = '${session}';
+
+
+connection ${case}
+statement async error
+SELECT * FROM ${view};
+----
+db error: ERROR: canceling statement due to user request
+
+
+query ok retry 40 backoff 250ms
+SELECT pg_sequence_last_value('cml_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+query
+SELECT memory_usage_bytes BETWEEN ${least} AND ${most} AS as_expected FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+as_expected
+t
+
+
+onlyif case=all_200MB_200MB_25000000_35000000
+statement error
+SET GLOBAL memory_limit = '5MB';
+----
+db error: ERROR: Failed to change memory limit to <slt:ignore>
+
+
+query
+SELECT bool_and(pg_cancel_backend(pid)) AS cancelled FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT * FROM ${view}%';
+----
+cancelled
+t
+
+
+connection ${case}
+wait
+
+
+query
+SELECT memory_usage_bytes AS held FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+held
+0
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+endloop
+
+
+statement ok
+RESET GLOBAL memory_limit;
+
+
+foreach cache 400000000 20000000
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${cache};
+
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+
+foreach memory 40MB 80MB 120MB
+
+statement ok
+SET memory_limit = '${memory}';
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cml_text(i)) AS wrong FROM (SELECT i, t, count(*) AS c FROM cml GROUP BY i, t ORDER BY count(*) DESC LIMIT 491519);
+----
+groups	rows	wrong
+491519	491519	0
+
+endloop
+
+endloop
+
+endloop
+
+
+statement ok
+RESET memory_limit;
+
+endloop
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;

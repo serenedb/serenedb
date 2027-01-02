@@ -56,6 +56,22 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   char* _heap;
 };
 
+class DecodedDictionaryHolder final : public duckdb::VectorBufferHolder {
+ public:
+  explicit DecodedDictionaryHolder(
+    const std::shared_ptr<DecodedDictionary>& decoded)
+    : VectorBufferHolder{decoded->Dictionary()->data.GetBufferRef()},
+      _decoded{decoded} {}
+
+  bool CertifiesImmutablePayloads() const final { return true; }
+  std::shared_ptr<duckdb::ObjectCacheEntry> GetCacheEntry() const final {
+    return _decoded.lock();
+  }
+
+ private:
+  const std::weak_ptr<DecodedDictionary> _decoded;
+};
+
 class DecodedFrame final : public duckdb::ObjectCacheEntry {
  public:
   explicit DecodedFrame(ScratchVector<uint8_t> bytes) noexcept

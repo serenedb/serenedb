@@ -657,7 +657,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   bool AdoptCached() {
     looked_up = true;
     if (const auto cached = CachedDictionary(cache_slot)) {
-      AdoptDictionary(*cached);
+      AdoptDictionary(cached);
     }
     return entries.full;
   }
@@ -675,8 +675,8 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.full = entries.frames.empty();
   }
 
-  void AdoptDictionary(const DecodedDictionary& cached) {
-    const auto& owner = cached.Dictionary();
+  void AdoptDictionary(const std::shared_ptr<DecodedDictionary>& cached) {
+    const auto& owner = cached->Dictionary();
     const auto count = entries.header.entry_count;
     duckdb::Vector view{entries.type,
                         duckdb::FlatVector::GetDataMutable(owner->data), count};
@@ -686,17 +686,14 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
       validity.SetInvalid(kNullEntry);
     }
     duckdb::StringVector::AddAuxiliaryData(
-      view,
-      std::make_unique<duckdb::VectorBufferHolder>(owner->data.GetBufferRef()));
-    duckdb::StringVector::AddAuxiliaryData(
-      view, std::make_unique<ImmutablePayloads>());
+      view, std::make_unique<DecodedDictionaryHolder>(cached));
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.dictionary->sorted = owner->sorted;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
-    entries.heap = cached.Heap();
+    entries.heap = cached->Heap();
     entries.full = true;
   }
 
@@ -723,10 +720,12 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     const auto bytes = entries.CacheBytes();
     auto& cache = duckdb::GlobalObjectCache::Get();
     if (cache.CanAdmit(cache_slot.cache, bytes)) {
+      const auto decoded = std::make_shared<DecodedDictionary>(
+        entries.dictionary, bytes, entries.heap);
       cache.Put(cache_slot.cache,
                 SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-                std::make_shared<DecodedDictionary>(entries.dictionary, bytes,
-                                                    entries.heap));
+                decoded);
+      AdoptDictionary(decoded);
     }
   }
 

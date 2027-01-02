@@ -1,0 +1,165 @@
+# description: groups of texts whose dictionaries are cached are the same as groups of texts made by an expression: alone and beside numbers and other texts, with NULL, empty and short texts among the long ones, over grouping sets, in a recursive query and a prepared statement, for every codec with a dictionary and every type that is stored like a text, beside columns that are never cached, and after rows were changed
+
+control substitution on
+
+
+statement ok
+CREATE MACRO gct_text(i) AS CASE
+  WHEN i % 1000 = 0 THEN NULL
+  WHEN i % 1000 = 1 THEN ''
+  WHEN i % 1000 < 50 THEN 'short ' || i % 40
+  ELSE 'a text that is too long to stay in its row, number ' || (i * 7919) % 3001
+END;
+
+
+statement ok
+CREATE MACRO gct_rows(rows) AS TABLE
+SELECT i, n, t, u, t AS lz4, t AS zstd, t::BLOB AS bytes, to_json(t) AS json, t::CHAR(70) AS padded, (repeat('10110', 30) || bin(k))::BIT AS bits,
+  ('123456789012345678901234567890' || k)::BIGNUM AS bignum, ST_Point(k, 7) AS point, t AS plain, [t, n::TEXT] AS list, {'t': t, 'n': n} AS struct
+FROM (SELECT i, i % 97 AS n, (i * 7919) % 3001 AS k, gct_text(i) AS t, 'one of a few long texts, number ' || i % 613 AS u FROM range(rows) r(i));
+
+
+statement ok
+CREATE TABLE gct (
+  i BIGINT, n BIGINT, t TEXT USING COMPRESSION dict_fsst, u TEXT USING COMPRESSION dict_fsst,
+  lz4 TEXT USING COMPRESSION dict_lz4, zstd TEXT USING COMPRESSION dict_zstd, bytes BLOB USING COMPRESSION dict_lz4, json JSON USING COMPRESSION dict_fsst,
+  padded CHAR(70) USING COMPRESSION dict_lz4, bits BIT USING COMPRESSION dict_lz4, bignum BIGNUM USING COMPRESSION dict_lz4, point GEOMETRY USING COMPRESSION dict_lz4,
+  plain TEXT USING COMPRESSION zstd, list TEXT[] USING COMPRESSION dict_fsst, struct STRUCT(t TEXT, n BIGINT) USING COMPRESSION dict_lz4
+) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gct FROM gct_rows(20000);
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT string_agg(DISTINCT column_name, ' ' ORDER BY column_name) AS dictionaries FROM pragma_storage_info('gct') WHERE compression LIKE 'DICT%' AND segment_type <> 'VALIDITY';
+----
+dictionaries
+bignum bits bytes json list lz4 padded point struct t u zstd
+
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads};
+
+
+foreach keys t u t,n t,u n,t,u lz4 zstd bytes json padded bits bignum point plain,t list,t struct,t
+
+loop run 0 3
+
+query
+SELECT count(*) AS different FROM (
+  SELECT ${keys}, count(*), sum(i), min(u), max(t) FROM gct_rows(20000) GROUP BY ${keys}
+  EXCEPT ALL
+  (SELECT ${keys}, count(*), sum(i), min(u), max(t) FROM gct GROUP BY ${keys} ORDER BY count(*) DESC LIMIT 20000)
+);
+----
+different
+0
+
+endloop
+
+endloop
+
+
+query
+SELECT count(DISTINCT t) AS texts, count(DISTINCT u) AS others, (SELECT count(*) FROM (SELECT count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, n), ()))) AS sets FROM gct;
+----
+texts	others	sets
+2908	613	23523
+
+
+query
+SELECT count(*) AS different FROM (
+  SELECT n, count(DISTINCT t), count(DISTINCT u) FROM gct_rows(20000) GROUP BY n EXCEPT SELECT n, count(DISTINCT t), count(DISTINCT u) FROM gct GROUP BY n
+);
+----
+different
+0
+
+
+foreach operation,texts INTERSECT,2041 EXCEPT,479
+
+query
+SELECT (SELECT count(*) FROM (SELECT t FROM gct WHERE n < 50 ${operation} SELECT t FROM gct WHERE n >= 50)) = ${texts} AS counted, count(*) AS different FROM (
+  (SELECT t FROM gct_rows(20000) WHERE n < 50 ${operation} SELECT t FROM gct_rows(20000) WHERE n >= 50)
+  EXCEPT ALL
+  (SELECT t FROM gct WHERE n < 50 ${operation} SELECT t FROM gct WHERE n >= 50 LIMIT 20000)
+);
+----
+counted	different
+t	0
+
+endloop
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT DISTINCT t, c FROM (SELECT t, count(*) AS c FROM gct GROUP BY t));
+----
+groups	rows
+2909	20000
+
+
+query
+WITH RECURSIVE steps(step, texts) AS (
+  SELECT 0, 0::BIGINT
+  UNION ALL
+  (SELECT max(next), count(*) FROM (SELECT step + 1 AS next, t FROM gct JOIN steps ON n = step WHERE step < 5 GROUP BY step, t) HAVING count(*) > 0)
+)
+SELECT count(*) AS steps, sum(texts) AS texts FROM steps;
+----
+steps	texts
+6	1035
+
+endloop
+
+
+statement ok
+PREPARE gct_groups AS SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT t, n % $1 AS m, count(*) AS c FROM gct GROUP BY t, m);
+
+
+query
+EXECUTE gct_groups(1);
+----
+groups	rows
+2909	20000
+
+
+query
+EXECUTE gct_groups(2);
+----
+groups	rows
+3948	20000
+
+
+query
+EXECUTE gct_groups(1);
+----
+groups	rows
+2909	20000
+
+
+statement ok
+UPDATE gct SET t = 'a changed text that is too long to stay in its row, number ' || i % 11 WHERE i % 50 = 7;
+
+
+statement ok
+DELETE FROM gct WHERE i % 50 = 8;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> CASE WHEN k % 50 = 7 THEN 'a changed text that is too long to stay in its row, number ' || k % 11 ELSE gct_text(k) END) AS wrong
+FROM (SELECT t, count(*) AS c, any_value(i) AS k FROM gct GROUP BY t ORDER BY count(*) DESC LIMIT 100000);
+----
+groups	rows	wrong
+2920	19600	0
+
+endloop

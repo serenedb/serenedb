@@ -28,6 +28,7 @@ namespace duckdb {
 
 struct LogicalType;
 struct UnifiedVectorFormat;
+class ObjectCacheEntry;
 class VectorBuffer;
 class Vector;
 struct ValidityMask;
@@ -65,12 +66,18 @@ struct AuxiliaryDataHolder {
   virtual idx_t GetAllocationSize() const { return 0; }
   virtual bool CertifiesImmutablePayloads() const { return false; }
   virtual bool BorrowsPayloads() const { return false; }
+  virtual std::shared_ptr<ObjectCacheEntry> GetCacheEntry() const {
+    return nullptr;
+  }
 };
 
 struct AuxiliaryDataSet {
   void Add(std::unique_ptr<AuxiliaryDataHolder> holder) {
     borrows |= holder->BorrowsPayloads();
     data.push_back(std::move(holder));
+  }
+  std::shared_ptr<ObjectCacheEntry> GetCacheEntry() const {
+    return data.size() == 1 ? data[0]->GetCacheEntry() : nullptr;
   }
 
   std::vector<std::unique_ptr<AuxiliaryDataHolder>> data;
@@ -94,6 +101,8 @@ class VectorBufferHolder : public AuxiliaryDataHolder {
  public:
   explicit VectorBufferHolder(std::shared_ptr<VectorBuffer> buffer_p)
     : buffer(std::move(buffer_p)) {}
+
+  std::shared_ptr<ObjectCacheEntry> GetCacheEntry() const override;
 
  private:
   std::shared_ptr<VectorBuffer> buffer;
@@ -158,6 +167,9 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
   }
   const std::shared_ptr<AuxiliaryDataSet>& GetAuxiliaryData() const {
     return auxiliary_data;
+  }
+  std::shared_ptr<ObjectCacheEntry> GetCacheEntry() const {
+    return auxiliary_data ? auxiliary_data->GetCacheEntry() : nullptr;
   }
   virtual void ClearAuxiliaryData() { auxiliary_data.reset(); }
 

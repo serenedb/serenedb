@@ -11,6 +11,8 @@
 
 #include "server/execution/aggregate/group_table.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -48,6 +50,13 @@ std::vector<column_t> GroupTable::ReadGroupColumns() const {
     }
   }
   return columns;
+}
+
+bool GroupTable::ReadsTextsOfAllGroups() const {
+  return !op.counts_groups && !op.group_limit.limit.IsValid() &&
+         absl::c_any_of(ReadGroupColumns(), [&](const column_t column) {
+           return !TypeIsConstantSize(op.group_types[column].InternalType());
+         });
 }
 
 bool GroupTable::StoresHashOnly() const {

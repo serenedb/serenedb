@@ -14,7 +14,7 @@ foreach limit,version 1,V1 1,V2 1000,V1
 statement ok
 COPY pfr_t TO '${__TEST_DIR__}/names.parquet' (FORMAT parquet, DICTIONARY_SIZE_LIMIT ${limit}, PARQUET_VERSION ${version});
 
-foreach condition suffix(name,'7.pdf') id%10=7 ((id%10=7)AND(encode(name)=bytes)) (contains(name,'7')AND(id<250)AND(bytes>='a'::BLOB)) ((name<'a')IS(NULL))
+foreach condition suffix(name,'7.pdf') id%10=7 ((id%10=7)AND(encode(name)=bytes)) (contains(name,'7')AND(id<250)AND(bytes>='a'::BLOB)) (COALESCE(name,'')='')
 
 foreach call md5(p.name) sha256(p.name) upper(p.name) reverse(p.name) length(p.name) md5(p.bytes) md5(p.names[1]) md5(p.record.n) md5(to_json(p.name)::VARCHAR)
 

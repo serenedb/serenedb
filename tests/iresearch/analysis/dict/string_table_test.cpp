@@ -362,7 +362,10 @@ TEST(string_map_tests, size_and_erase_half) {
 TEST(stopword_set_tests, owns_long_words) {
   std::vector<std::string> words{"a", "the", std::string{kLong},
                                  std::string{kBeyondSso}};
-  const StopwordSet set{words};
+  StopwordSet set;
+  for (const auto& word : words) {
+    set.Insert(word);
+  }
   words.clear();
 
   EXPECT_TRUE(set.Contains(std::string_view{"a"}));

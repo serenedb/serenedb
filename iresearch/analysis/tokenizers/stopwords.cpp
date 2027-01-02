@@ -20,14 +20,6 @@
 
 #include "iresearch/analysis/tokenizers/stopwords.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/strings/escaping.h>
-
-#include <string>
-#include <string_view>
-#include <vector>
-
-#include "iresearch/analysis/dict/quoted_words.hpp"
 #include "iresearch/analysis/dict/stopwords_loader.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
@@ -40,45 +32,19 @@ StopwordsTokenizer::StopwordsTokenizer(
   SDB_ASSERT(_stopwords);
 }
 
-namespace {
-
-void AddQuotedWords(StopwordSet& stopwords, std::string_view text, bool hex) {
-  if (hex) {
-    std::string bytes;
-    dict::ForEachQuotedWord(text, [&](std::string_view word) {
-      if (!absl::HexStringToBytes(word, &bytes)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("invalid hex stopword"));
-      }
-      stopwords.Insert(bytes);
-    });
-    return;
-  }
-  std::vector<std::string_view> words;
-  words.reserve(static_cast<size_t>(absl::c_count(text, ',')) + 1);
-  dict::ForEachQuotedWord(
-    text, [&](std::string_view word) { words.push_back(word); });
-  stopwords.Reserve(words);
-  for (const auto word : words) {
-    stopwords.Insert(word);
-  }
-}
-
-}  // namespace
-
 Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
                                         const MakeContext& ctx) {
-  auto stopwords = std::make_unique<StopwordSet>(opts.mask);
-  if (!opts.quoted_words.empty()) {
-    AddQuotedWords(*stopwords, opts.quoted_words, opts.quoted_hex);
+  if (opts.stopwords && opts.stopwords_path.empty()) {
+    return std::make_unique<StopwordsTokenizer>(opts.stopwords);
+  }
+  auto stopwords = std::make_unique<StopwordSet>();
+  const auto insert = [&](std::string_view word) { stopwords->Insert(word); };
+  if (opts.stopwords) {
+    opts.stopwords->ForEach(insert);
   }
   if (!opts.stopwords_path.empty()) {
-    dict::ForEachStopword(opts.stopwords_path, [&](std::string_view word) {
-      stopwords->Insert(word);
-    });
+    dict::ForEachStopword(opts.stopwords_path, insert);
   }
-  stopwords->ShrinkToFit();
-
   return std::make_unique<StopwordsTokenizer>(
     StopwordSet::GetOrBuild(ctx.cache, std::move(stopwords)));
 }

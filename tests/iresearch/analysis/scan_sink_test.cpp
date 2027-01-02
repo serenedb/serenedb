@@ -203,8 +203,8 @@ std::vector<Tokenizer::ptr> Filters(int set) {
       NormalizingTokenizer::Options{.locale = en, .accent = false}));
   }
   if (set == 2 || set == 3) {
-    filters.emplace_back(
-      tests::Make(StopwordsTokenizer::Options{.mask = {"the", "of"}}));
+    filters.emplace_back(tests::Make(StopwordsTokenizer::Options{
+      .stopwords = tests::Stopwords({"the", "of"})}));
   }
   if (set == 0 || set == 3) {
     filters.emplace_back(tests::Make(StemmingTokenizer::Options{.locale = en}));

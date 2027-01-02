@@ -56,8 +56,7 @@ struct SharedResourcesTest : ::testing::Test {
   size_t idle_others = 0;
 
   std::shared_ptr<const StopwordSet> Stopwords(std::vector<std::string> words) {
-    return StopwordSet::GetOrBuild(
-      cache, std::make_unique<StopwordSet>(std::move(words)));
+    return tests::Stopwords(words, cache);
   }
 };
 

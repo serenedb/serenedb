@@ -457,15 +457,15 @@ void SerializeLexize(duckdb::Serializer& serializer,
     irs::utils::downCast<TokenizerFunctionBindData>(*bind_data);
   serializer.WriteProperty(100, "needs_context", data.needs_context);
   serializer.WriteProperty(101, "tokenizer",
-                           search::BoundPoolKey(data.pool->Config()));
+                           search::PackOptions(data.pool->Config()));
 }
 
-irs::analysis::BoundTokenizerOptions FromPoolKey(std::string_view key) {
-  key.remove_prefix(1);
+irs::analysis::BoundTokenizerOptions UnpackOptions(std::string_view packed) {
+  packed.remove_prefix(1);
   duckdb::MemoryStream stream{
     const_cast<duckdb::data_ptr_t>(
-      reinterpret_cast<duckdb::const_data_ptr_t>(key.data())),
-    key.size()};
+      reinterpret_cast<duckdb::const_data_ptr_t>(packed.data())),
+    packed.size()};
   duckdb::BinaryDeserializer deserializer{stream};
   irs::analysis::BoundTokenizerOptions bound;
   irs::utils::ReadTuple(deserializer, bound);
@@ -1757,7 +1757,7 @@ std::unique_ptr<duckdb::FunctionData> DeserializeLexize(
   const auto needs_context =
     deserializer.ReadProperty<bool>(100, "needs_context");
   auto bound =
-    FromPoolKey(deserializer.ReadProperty<std::string>(101, "tokenizer"));
+    UnpackOptions(deserializer.ReadProperty<std::string>(101, "tokenizer"));
   if (irs::analysis::RunsSql(bound)) {
     fn.SetFallible();
   }

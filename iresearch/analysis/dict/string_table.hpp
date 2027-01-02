@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstring>
 #include <iterator>
 #include <ranges>
@@ -208,8 +209,17 @@ class StringTable {
     });
   }
 
-  void ShrinkToFit() {
-    ForEachTable([](auto& table) { table.rehash(0); });
+  void ForEach(std::invocable<std::string_view> auto&& each) const {
+    ForEachTable([&](const auto& table) {
+      for (const auto& entry : table) {
+        const auto& key = KeyOf(entry);
+        if constexpr (std::is_same_v<std::decay_t<decltype(key)>, LongKey>) {
+          each(std::string_view{key});
+        } else {
+          each(ViewOf(key));
+        }
+      }
+    });
   }
 
   bool Empty() const noexcept { return Size() == 0; }

@@ -38,13 +38,6 @@ TEST(token_stopwords_stream_tests, consts) {
 
 namespace {
 
-std::shared_ptr<const irs::analysis::StopwordSet> Stopwords(
-  std::vector<std::string> mask) {
-  return irs::analysis::StopwordSet::GetOrBuild(
-    tests::Cache(),
-    std::make_unique<irs::analysis::StopwordSet>(std::move(mask)));
-}
-
 void AssertStopwordsBlock(irs::analysis::StopwordsTokenizer& stream,
                           std::string_view data, bool expect_pass) {
   size_t flushes = 0;
@@ -74,7 +67,7 @@ TEST(token_stopwords_stream_tests, test_masking) {
   {
     std::string_view data0("abc");
     std::string_view data1("ghi");
-    irs::analysis::StopwordsTokenizer stream(Stopwords({}));
+    irs::analysis::StopwordsTokenizer stream(tests::Stopwords({}));
     ASSERT_EQ(irs::Type<irs::analysis::StopwordsTokenizer>::id(),
               stream.type());
 
@@ -86,7 +79,7 @@ TEST(token_stopwords_stream_tests, test_masking) {
   {
     std::string_view data0("abc");
     std::string_view data1("ghi");
-    irs::analysis::StopwordsTokenizer stream(Stopwords({"abc"}));
+    irs::analysis::StopwordsTokenizer stream(tests::Stopwords({"abc"}));
 
     AssertStopwordsBlock(stream, data0, false);
     AssertStopwordsBlock(stream, data1, true);
@@ -105,7 +98,7 @@ TEST(token_stopwords_stream_tests, load_from_path) {
 
   for (const auto& path : {file, dir}) {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"of"};
+    opts.stopwords = tests::Stopwords({"of"});
     opts.stopwords_path = path.string();
     const auto stream = irs::analysis::StopwordsTokenizer::Make(
       std::move(opts), tests::MakeCtx());
@@ -132,34 +125,6 @@ TEST(token_stopwords_stream_tests, load_from_path) {
     irs::SqlException);
 }
 
-TEST(token_stopwords_stream_tests, quoted_words) {
-  const auto make = [](std::string words, bool hex) {
-    return irs::analysis::StopwordsTokenizer::Make(
-      {.quoted_words = std::move(words), .quoted_hex = hex}, tests::MakeCtx());
-  };
-  const auto kept = [](irs::analysis::Tokenizer& stream,
-                       std::string_view word) {
-    const auto tokens = tests::Analyze(stream, word);
-    return tokens.has_value() && tokens->size() == 1;
-  };
-  const auto plain = make(
-    R"("the", "a b","don't", ,"",""","the-quick-brown-fox-jumps-over")", false);
-  for (const std::string_view word :
-       {"the", "a b", "don't", "\"", "the-quick-brown-fox-jumps-over"}) {
-    EXPECT_FALSE(kept(*plain, word)) << word;
-  }
-  for (const std::string_view word : {"fox", "a", "\"the\"", "616263"}) {
-    EXPECT_TRUE(kept(*plain, word)) << word;
-  }
-  const auto hex = make(R"("616263","ff2c","6D6e6F")", true);
-  for (const std::string_view word : {"abc", "\xff,", "mno"}) {
-    EXPECT_FALSE(kept(*hex, word)) << word;
-  }
-  EXPECT_TRUE(kept(*hex, "616263"));
-  EXPECT_THROW(make("the", false), irs::SqlException);
-  EXPECT_THROW(make(R"("the")", true), irs::SqlException);
-}
-
 TEST(token_stopwords_stream_tests, test_load) {
   std::string_view data0("abc");
   std::string_view data1("ghi");
@@ -180,7 +145,7 @@ TEST(token_stopwords_stream_tests, test_load) {
 
   {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"abc", "646566", "6D6e6F"};
+    opts.stopwords = tests::Stopwords({"abc", "646566", "6D6e6F"});
     auto stream = irs::analysis::StopwordsTokenizer::Make(std::move(opts),
                                                           tests::MakeCtx());
     test_func(data0, data1, stream.get());
@@ -188,7 +153,7 @@ TEST(token_stopwords_stream_tests, test_load) {
   // check with another order of mask
   {
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"6D6e6F", "abc", "646566"};
+    opts.stopwords = tests::Stopwords({"6D6e6F", "abc", "646566"});
     auto stream = irs::analysis::StopwordsTokenizer::Make(std::move(opts),
                                                           tests::MakeCtx());
     test_func(data0, data1, stream.get());
@@ -214,7 +179,8 @@ TEST(token_stopwords_stream_tests, test_load) {
       ASSERT_EQ(expected, *kept_tokens);
     };
     irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = {"abc", "mnO"};  // pre-decoded equivalents of 616263 / 6D6e6F
+    opts.stopwords = tests::Stopwords(
+      {"abc", "mnO"});  // pre-decoded equivalents of 616263 / 6D6e6F
     auto stream = irs::analysis::StopwordsTokenizer::Make(std::move(opts),
                                                           tests::MakeCtx());
     test_hex(data_masked, data_kept, stream.get());
@@ -239,7 +205,7 @@ TEST(token_stopwords_stream_tests, test_load) {
 }
 
 TEST(token_stopwords_stream_tests, column_fill_filters) {
-  irs::analysis::StopwordsTokenizer stream(Stopwords({"the", "and"}));
+  irs::analysis::StopwordsTokenizer stream(tests::Stopwords({"the", "and"}));
 
   constexpr size_t kCap = irs::TokenBatch::kCapacity;
   std::vector<std::string> values;
@@ -296,27 +262,33 @@ TEST(token_stopwords_stream_tests, column_fill_filters) {
   }
 }
 
-TEST(token_stopwords_stream_tests, stopword_set_is_shared_between_instances) {
+TEST(token_stopwords_stream_tests, tokenizers_take_the_set_of_the_options) {
+  const irs::analysis::StopwordsTokenizer::Options opts{
+    .stopwords = tests::Stopwords({"the", "a", "an"})};
+  EXPECT_EQ(1, opts.stopwords.use_count());
+  const auto a = tests::Make(opts);
+  const auto b = tests::Make(irs::analysis::StopwordsTokenizer::Options{opts});
+  EXPECT_EQ(3, opts.stopwords.use_count());
+  EXPECT_TRUE(tests::AnalyzeTerms(*a, "the")->empty());
+  EXPECT_EQ(1u, tests::AnalyzeTerms(*b, "fox")->size());
+}
+
+TEST(token_stopwords_stream_tests, files_add_to_a_shared_set) {
+  const auto file = std::filesystem::path{::testing::TempDir()} /
+                    "sdb_stopwords_shared_set_test.txt";
+  std::ofstream{file} << "the\n";
   duckdb::SharedObjectCache cache;
-  const auto make = [&](std::vector<std::string> mask) {
-    irs::analysis::StopwordsTokenizer::Options opts;
-    opts.mask = std::move(mask);
+  const auto make = [&](std::vector<std::string> words) {
     return irs::analysis::StopwordsTokenizer::Make(
-      opts, {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
+      {.stopwords = tests::Stopwords(words, cache),
+       .stopwords_path = file.string()},
+      {.input = duckdb::LogicalTypeId::VARCHAR, .cache = cache});
   };
-  ASSERT_EQ(0u, cache.GetEntryCount());
-  auto a = make({"the", "a", "an"});
-  auto b = make({"an", "the", "a"});
-  ASSERT_TRUE(a);
-  ASSERT_TRUE(b);
+  const auto a = make({"a", "an"});
+  const auto b = make({"an", "a"});
   EXPECT_EQ(1u, cache.GetEntryCount());
-  EXPECT_EQ(tests::AnalyzeTerms(*a, "the"), tests::AnalyzeTerms(*b, "the"));
-  EXPECT_EQ(tests::AnalyzeTerms(*a, "fox"), tests::AnalyzeTerms(*b, "fox"));
-  auto c = make({"the"});
-  ASSERT_TRUE(c);
-  EXPECT_EQ(2u, cache.GetEntryCount());
-  a.reset();
-  b.reset();
-  c.reset();
-  EXPECT_EQ(0u, cache.GetEntryCount());
+  for (const std::string_view word : {"the", "a", "an"}) {
+    EXPECT_TRUE(tests::AnalyzeTerms(*a, word)->empty()) << word;
+  }
+  EXPECT_EQ(1u, tests::AnalyzeTerms(*b, "fox")->size());
 }

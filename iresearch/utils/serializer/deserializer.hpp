@@ -46,7 +46,6 @@ namespace duckdb {
 using RenumberType = absl::FunctionRef<sdb::catalog::Oid(sdb::catalog::Oid)>;
 //! The type that was written as its oid only
 using FindType = absl::FunctionRef<LogicalType(sdb::catalog::Oid)>;
-//! An ENUM that was written with its labels, as it is now
 using UpdateEnum = absl::FunctionRef<LogicalType(const LogicalType&)>;
 
 class Deserializer {

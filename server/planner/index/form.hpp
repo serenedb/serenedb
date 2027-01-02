@@ -48,7 +48,6 @@ search::BoundKeys BindKeys(duckdb::ClientContext& context,
                            const catalog::Object& relation,
                            const catalog::IndexDefinition& index);
 
-//! Null if no key of the form holds the type
 std::shared_ptr<const search::IndexForm> WithLabelsOf(
   const search::IndexForm& form, const duckdb::LogicalType& type);
 

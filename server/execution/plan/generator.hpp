@@ -22,6 +22,7 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/execution/cte/cte.hpp"
 #include "server/execution/operator.hpp"
 #include "server/parser/group_by_node.hpp"
@@ -90,6 +91,12 @@ class PhysicalPlan {
   void SeedSamples(RandomEngine& random);
   bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
   void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  //! The tables whose indexes the plan fills, also those that a transaction is
+  //! adding when it runs
+  std::span<const sdb::catalog::Oid> FilledTables() const noexcept {
+    return filled_tables;
+  }
+  void Fills(sdb::catalog::Oid table) { filled_tables.push_back(table); }
   void Include(const PhysicalPlan& other);
 
  private:
@@ -99,6 +106,7 @@ class PhysicalPlan {
   //! References to the physical operators.
   std::vector<std::reference_wrapper<PhysicalOperator>> ops;
   std::vector<std::reference_wrapper<SampleOptions>> samples;
+  std::vector<sdb::catalog::Oid> filled_tables;
   bool parallel_unsafe = false;
   //! The root of the physical plan.
   optional_ptr<PhysicalOperator> root;

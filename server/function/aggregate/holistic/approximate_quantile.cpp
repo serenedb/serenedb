@@ -141,6 +141,8 @@ struct ApproximateQuantileBindData : public FunctionData {
 };
 
 struct ApproxQuantileOperation {
+  static constexpr bool EXACT_RUNS = false;
+
   // the digest and its buffers live in the aggregate's arena, so an aborted
   // query does not leak them
   static duckdb_tdigest::TDigest& Digest(ApproxQuantileState& state,
@@ -170,38 +172,27 @@ struct ApproxQuantileOperation {
     state.pos++;
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* inputs,
-                          AggregateUnaryInput& unary_input, const sel_t* rows,
-                          const SelectionVector& selection,
-                          const ValidityMask& validity, idx_t begin,
-                          idx_t end) {
+                          AggregateUnaryInput& unary_input, const ROWS& rows) {
     auto& arena = unary_input.input.allocator;
-    const auto row_of = [&](idx_t i) {
-      return selection.get_index(rows ? rows[i] : i);
-    };
     const auto value_at = [&](idx_t row) {
       return ApproxQuantileCoding::Encode<INPUT_TYPE, double>(inputs[row]);
     };
-    if (validity.CannotHaveNull()) {
-      auto& digest = Digest(state, arena);
-      if (!rows && !selection.IsSet()) {
-        state.pos += digest.AddFinite(
-          end - begin, [&](idx_t i) { return value_at(begin + i); });
-      } else {
-        state.pos += digest.AddFinite(
-          end - begin, [&](idx_t i) { return value_at(row_of(begin + i)); });
-      }
+    if constexpr (!ROWS::CAN_HAVE_NULL) {
+      state.pos += Digest(state, arena).AddFinite(rows.count, [&](idx_t i) {
+        return value_at(rows[i]);
+      });
       return;
     }
     std::array<sel_t, 256> valid;
-    for (idx_t block = begin; block < end; block += valid.size()) {
-      const auto block_end = std::min<idx_t>(end, block + valid.size());
+    for (idx_t block = 0; block < rows.count; block += valid.size()) {
+      const auto block_end = std::min<idx_t>(rows.count, block + valid.size());
       idx_t count = 0;
       for (idx_t i = block; i < block_end; ++i) {
-        const auto row = row_of(i);
+        const auto row = rows[i];
         valid[count] = UnsafeNumericCast<sel_t>(row);
-        count += validity.RowIsValidUnsafe(row);
+        count += rows.IsValid(row);
       }
       if (count != 0) {
         state.pos += Digest(state, arena).AddFinite(count, [&](idx_t i) {

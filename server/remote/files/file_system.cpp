@@ -255,6 +255,7 @@ void QueryState::QueryEnd() {
   }
   stats_used.store(false, std::memory_order_relaxed);
   azure_used.store(false, std::memory_order_relaxed);
+  aborts_unanswered.store(false, std::memory_order_relaxed);
   metadata.Clear();
   absl::MutexLock lock{&_mutex};
   _files.clear();

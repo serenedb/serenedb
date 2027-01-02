@@ -1,0 +1,30 @@
+statement ok
+CREATE TABLE wards AS
+SELECT CASE i % 4 WHEN 0 THEN 'Ward 2' WHEN 1 THEN 'Ward 3' WHEN 2 THEN 'Ward 20' END AS slot,
+       CASE i % 4 WHEN 0 THEN 'Observer 002: pit' WHEN 1 THEN 'Observer 003: rune'
+                  WHEN 2 THEN 'Observer 00🔥: mid' END AS label
+FROM generate_series(1, 4096) AS replay(i);
+
+query
+SELECT slot, count(*) AS sightings
+FROM wards
+WHERE NOT starts_with(slot, 'Ward 1') AND NOT starts_with(label, 'Observer 001')
+GROUP BY slot ORDER BY slot;
+----
+slot	sightings
+Ward 2	1024
+Ward 20	1024
+Ward 3	1024
+
+query
+SELECT count(*) AS burning FROM wards WHERE substr(label, 12, 1) = '🔥';
+----
+burning
+1024
+
+query
+SELECT 'Lina 🔥0' SIMILAR TO 'Lina #U0001F5250' ESCAPE '#' AS numbered,
+       similar_to_escape('Lina #x0001F5250%', '#') AS pattern;
+----
+numbered	pattern
+t	^(?:Lina \\x0001F5250.*)$

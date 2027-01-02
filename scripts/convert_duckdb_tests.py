@@ -1513,7 +1513,7 @@ def server_wide(serened):
     names = {"all"}
     for path in (library, *sorted((serened / "server" / "session" / "settings" / "specs").glob("*.json"))):
         for e in load_json(path):
-            if "global" in (e.get("scope"), e.get("default_scope")):
+            if e.get("scope") == "global":
                 names.add(e["name"].lower())
     return frozenset(names)
 

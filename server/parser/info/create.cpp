@@ -289,7 +289,13 @@ std::string CreateTableInfo::ToString() const {
     absl::StrAppend(&sql, " SORTED BY (",
                     absl::StrJoin(sort, ", ", ToStringFormatter{}), ")");
   }
-  absl::StrAppend(&sql, With(options), Clause("TABLESPACE", tablespace));
+  absl::StrAppend(&sql, With(options));
+  if (on_commit != OnCommit::PreserveRows) {
+    absl::StrAppend(&sql, on_commit == OnCommit::Drop
+                            ? " ON COMMIT DROP"
+                            : " ON COMMIT DELETE ROWS");
+  }
+  absl::StrAppend(&sql, Clause("TABLESPACE", tablespace));
   if (query) {
     absl::StrAppend(&sql, " AS ", query->ToString(),
                     with_data ? "" : " WITH NO DATA");

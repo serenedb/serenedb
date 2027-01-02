@@ -47,7 +47,7 @@
         "name": "arrow_large_buffer_size",
         "description": "Whether Arrow buffers for strings, blobs, UUIDs and bits should be exported using large buffers.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "false",
         "context": "user"
     },
@@ -55,7 +55,7 @@
         "name": "arrow_lossless_conversion",
         "description": "Whenever a type does not have a clear native or canonical extension match in Arrow, export the types with a duckdb.type_name extension name.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "false",
         "context": "user"
     },
@@ -63,7 +63,7 @@
         "name": "arrow_output_list_view",
         "description": "Whether the export to the Arrow format should use ListView as the physical layout for LIST columns.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "false",
         "context": "user"
     },
@@ -71,7 +71,7 @@
         "name": "arrow_output_version",
         "description": "Whether strings should be produced in Utf8View format instead of Utf8.",
         "type": "ENUM<ArrowFormatVersion>",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "1.0",
         "context": "user"
     },
@@ -93,7 +93,7 @@
         "name": "catalog_error_max_schemas",
         "description": "The maximum number of schemas in the catalog that the system will scan to generate the \"did you mean...\" error message.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "100",
         "context": "user"
     },
@@ -115,7 +115,7 @@
         "name": "default_collation",
         "description": "The collation setting used when none is specified.",
         "type": "VARCHAR",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "",
         "on_callbacks": [
             "set"
@@ -127,7 +127,7 @@
         "description": "The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).",
         "type": "ENUM<DefaultOrderByNullType>",
         "default_value": "NULLS_LAST",
-        "default_scope": "global",
+        "default_scope": "local",
         "on_callbacks": [
             "set"
         ],
@@ -138,7 +138,7 @@
         "description": "The order type used when none is specified (ASC or DESC).",
         "type": "ENUM<OrderType>",
         "default_value": "ASCENDING",
-        "default_scope": "global",
+        "default_scope": "local",
         "on_callbacks": [
             "set"
         ],
@@ -210,7 +210,7 @@
         "name": "enable_http_metadata_cache",
         "description": "Whether or not the global http metadata is used to cache HTTP metadata.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "false",
         "struct": "EnableHTTPMetadataCacheSetting"
     },
@@ -225,7 +225,7 @@
         "name": "enable_optimizer",
         "description": "Whether the query optimizer is enabled.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "true",
         "context": "user"
     },
@@ -585,7 +585,7 @@
         "name": "preserve_insertion_order",
         "description": "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.",
         "type": "BOOLEAN",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "false",
         "context": "user"
     },
@@ -634,7 +634,7 @@
         "name": "read_ahead_depth",
         "description": "The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.",
         "type": "BIGINT",
-        "default_scope": "global",
+        "default_scope": "local",
         "default_value": "-1",
         "on_callbacks": [
             "set"

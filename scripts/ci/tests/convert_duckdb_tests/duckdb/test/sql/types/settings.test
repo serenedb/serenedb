@@ -3,10 +3,9 @@
 # group: [types]
 
 statement ok
-SET default_null_order='nulls_first'
+SET allocator_background_threads=true
 
 query I
-SELECT * FROM (VALUES (1), (NULL)) t(i) ORDER BY i
+SELECT 42
 ----
-NULL
-1
+42

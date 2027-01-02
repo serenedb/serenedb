@@ -141,11 +141,6 @@ BoundLimitNode Binder::BindLimitValue(
       return BoundLimitNode::ConstantValue(constant_val);
     }
   }
-  if (!new_binder->correlated_columns.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-                    ERR_MSG("Correlated columns not supported in LIMIT/OFFSET"),
-                    CURSOR_POS(*expr));
-  }
   // move any correlated columns to this binder
   MoveCorrelatedExpressions(*new_binder);
   if (is_percentage) {
@@ -361,23 +356,15 @@ static std::unique_ptr<Expression> FinalizeBindOrderExpression(
   }
 }
 
-static void AssignReturnType(std::unique_ptr<Expression>& expr,
-                             TableIndex table_index,
-                             const std::vector<Identifier>& names,
-                             const std::vector<LogicalType>& sql_types,
-                             const SelectBindState& bind_state) {
-  if (!expr) {
-    return;
-  }
-  if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
+static void FinalizeBindLimit(std::unique_ptr<Expression>& expr,
+                              TableIndex table_index,
+                              const std::vector<Identifier>& names,
+                              const std::vector<LogicalType>& sql_types,
+                              const SelectBindState& bind_state) {
+  if (expr && expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
     expr = FinalizeBindOrderExpression(std::move(expr), table_index, names,
                                        sql_types, bind_state);
   }
-  if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-    return;
-  }
-  auto& bound_colref = downCast<BoundColumnRefExpression>(*expr);
-  bound_colref.SetReturnType(sql_types[bound_colref.Binding().column_index]);
 }
 
 std::vector<std::unique_ptr<Expression>> Binder::BindDistinctColumns(
@@ -419,10 +406,10 @@ void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
       }
       case ResultModifierType::LIMIT_MODIFIER: {
         auto& limit = downCast<BoundLimitModifier>(*bound_mod);
-        AssignReturnType(limit.limit_val.GetExpression(), table_index, names,
-                         sql_types, bind_state);
-        AssignReturnType(limit.offset_val.GetExpression(), table_index, names,
-                         sql_types, bind_state);
+        FinalizeBindLimit(limit.limit_val.GetExpression(), table_index, names,
+                          sql_types, bind_state);
+        FinalizeBindLimit(limit.offset_val.GetExpression(), table_index, names,
+                          sql_types, bind_state);
         break;
       }
       case ResultModifierType::ORDER_MODIFIER: {

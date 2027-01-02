@@ -29,7 +29,7 @@ TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
 CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
 
-CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? TablespaceClause? 'AS' Statement WithData?
+CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? CommitAction? TablespaceClause? 'AS' Statement WithData?
 PartitionSortedOptions <- PartitionOptSortedOptions / SortedOptPartitionOptions
 PartitionOptSortedOptions <- PartitionOptions SortedOptions?
 SortedOptPartitionOptions <- SortedOptions PartitionOptions?
@@ -118,12 +118,12 @@ DottedIdentifier <- Identifier DotColLabel*
 DotColLabel <- '.' ColLabel
 Identifier <- QuotedIdentifier / PlainIdentifier
 
-ColId <- UnreservedKeyword / ColumnNameKeyword / Identifier
+ColId <- UnreservedKeyword / TableOperatorKeyword / ColumnNameKeyword / Identifier
 ColIdOrString <- ColId / StringLiteralIdentifier
-TypeFuncName <- UnreservedKeyword / TypeFuncKeyword / Identifier
+TypeFuncName <- UnreservedKeyword / TableOperatorKeyword / TypeFuncKeyword / Identifier
 TypeFuncKeyword <- TypeNameKeyword / FuncNameKeyword
-TypeName <- UnreservedKeyword / TypeNameKeyword / Identifier
-ColLabel <- ReservedKeyword / UnreservedKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
+TypeName <- UnreservedKeyword / TableOperatorKeyword / TypeNameKeyword / Identifier
+ColLabel <- ReservedKeyword / UnreservedKeyword / TableOperatorKeyword / ColumnNameKeyword / FuncNameKeyword / TypeNameKeyword / Identifier
 ColLabelOrString <- ColLabelIdentifier / StringLiteralIdentifier
 ColLabelIdentifier <- ColLabel
 BareColLabel <- BareLabelKeyword / Identifier
@@ -137,7 +137,8 @@ GeneratedColumnType <- VirtualGeneratedColumn / StoredGeneratedColumn
 VirtualGeneratedColumn <- 'VIRTUAL'
 StoredGeneratedColumn <- 'STORED'
 
-CommitAction <- 'ON' 'COMMIT' PreserveOrDelete 'ROWS'
-PreserveOrDelete <- PreserveRows / DeleteRows
-PreserveRows <- 'PRESERVE'
-DeleteRows <- 'DELETE'
+CommitAction <- 'ON' 'COMMIT' CommitEffect
+CommitEffect <- PreserveRows / DeleteRows / DropAtCommit
+PreserveRows <- 'PRESERVE' 'ROWS'
+DeleteRows <- 'DELETE' 'ROWS'
+DropAtCommit <- 'DROP'

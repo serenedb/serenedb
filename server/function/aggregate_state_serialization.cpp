@@ -119,8 +119,7 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
       break;
     case AggregateFieldKind::LIST: {
       // linked list field: build the result LIST vector from each state's
-      // linked list an empty linked list is exported as NULL, matching the
-      // finalize semantics of list aggregates
+      // linked list
       D_ASSERT(type.id() == LogicalTypeId::LIST);
       D_ASSERT(field.children.size() == 1);
       std::vector<LinkedList> linked_lists;
@@ -134,7 +133,8 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
         // elements are stored directly - build the result LIST vector from each
         // state's linked list (BuildLists appends to the result's child,
         // writing the list entries at [offset, offset + count))
-        field.list_functions.BuildLists(linked_lists, result, offset);
+        field.list_functions.BuildLists(linked_lists, result, offset,
+                                        field.empty_list_is_null);
         break;
       }
       // the elements are sort keys: build the physically stored (BLOB) elements

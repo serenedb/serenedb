@@ -51,6 +51,7 @@
 #include "server/catalog/rights/role_option.hpp"
 #include "server/catalog/trigger_type.hpp"
 #include "server/parser/constraint_check_mode.hpp"
+#include "server/parser/on_commit.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
 #include "server/parser/reference.hpp"
@@ -270,6 +271,7 @@ struct TableDefinition : Definition {
   Oid tablespace = 0;
   Oid row_type = 0;
   Oid array_type = 0;
+  duckdb::OnCommit on_commit = duckdb::OnCommit::PreserveRows;
 };
 
 inline const Column* ColumnOf(const TableDefinition& table, Oid oid) noexcept {

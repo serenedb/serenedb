@@ -15,7 +15,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 This page covers the operators and functions for [`BITSTRING` and `BLOB` values](../types/binary.md).
 
-The bitwise operators AND, OR and XOR take two bit strings of the same length, and fail with an error such as `Cannot AND bit strings of different sizes` otherwise. A shift keeps the length of the bit string: bits pushed out at one end are lost, and zeros come in at the other.
+The bitwise operators AND, OR and XOR take two bit strings of the same length, and fail with an error such as `Cannot AND bit strings of different sizes` otherwise. A shift keeps the length of the bit string: bits pushed out at one end are lost, and zeros come in at the other. A negative count shifts the other way: `B'1010' << -1` is `B'1010' >> 1`.
 
 ## Bitstring Operators
 
@@ -184,6 +184,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 | :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n). |
 | [`base64(blob)`](#to_base64blob)                   | Alias for `to_base64`.                                                                                                                                                                                                                  |
+| [`bit_count(blob)`](#bit_countblob)                | Counts the bits set to 1. |
 | [`bit_length(blob)`](#bit_lengthblob)              | Number of bits in `blob`. |
 | [`btrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from both ends of `blob`. |
 | [`decode(blob[, on_error])`](#decodeblob-on_error) | Converts `blob` to `VARCHAR`. The optional `on_error` parameter controls handling of invalid UTF-8: `'strict'` (default, throws error), `'replace'` (replaces invalid characters with `?`), or `'ignore'` (removes invalid characters). |
@@ -220,6 +221,12 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n).
 
 <SqlLogicTest id="reference/sql/functions/binary/string_concat_op" />
+
+#### `bit_count(blob)`
+
+Counts the bits of `blob` that are set to 1.
+
+<SqlLogicTest id="reference/sql/functions/binary/blob_bit_count" />
 
 #### `bit_length(blob)`
 

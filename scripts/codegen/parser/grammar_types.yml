@@ -545,6 +545,8 @@ Expression:
     - CollateExpression
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - AtTimeZoneTail
+    - AtLocalTail
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
@@ -659,6 +661,7 @@ Expression:
     - BitType
     - IntervalType
     - IntervalWithSpecifier
+    - IntervalOfPreciseSeconds
     - IntervalWithRangeSpecifier
     - IntervalWithSimpleSpecifier
     - IntervalWithoutSpecifier
@@ -781,7 +784,6 @@ ExpressionList:
     - MinusStepSliceBound
     - EndStepSliceBound
     - TargetList
-    - ReturningClause
     - WindowPartition
     - DistinctOnTargets
     - ParenthesizedExpressionList
@@ -1106,6 +1108,19 @@ TransitionTables:
     - ReferencingNewTableAs
     - ReferencingOldTableAs
 
+ReturningClause:
+  type: "ReturningClause"
+  rules:
+    - ReturningClause
+
+ReturningNames:
+  type: "ReturningNames"
+  rules:
+    - ReturningNames
+    - ReturningName
+    - OldRowName
+    - NewRowName
+
 TriggerFiring:
   type: "TriggerFiring"
   rules:
@@ -1356,6 +1371,7 @@ String:
     - ColumnNameKeyword
     - FuncNameKeyword
     - TypeNameKeyword
+    - TableOperatorKeyword
     - TypeFuncKeyword
     - Identifier
     - ReservedKeyword
@@ -1429,8 +1445,6 @@ Bool:
     - WithDataOnly: true
     - WithNoData: false
     - ChainClause
-    - CommitAction
-    - PreserveOrDelete
     - Generated
     - GeneratedAlways: true
     - GeneratedByDefault
@@ -1462,8 +1476,6 @@ Bool:
     - SchemaOrData
     - CopySchema: true
     - CopyData: false
-    - PreserveRows: true
-    - DeleteRows
     - DistinctOrAll
     - DistinctKeyword: true
     - AllKeyword: false
@@ -1608,6 +1620,15 @@ EnumNeighbor:
     - EnumBefore
     - EnumAfter
 
+OnCommit:
+  type: "OnCommit"
+  rules:
+    - CommitAction
+    - CommitEffect
+    - PreserveRows: OnCommit::PreserveRows
+    - DeleteRows: OnCommit::DeleteRows
+    - DropAtCommit: OnCommit::Drop
+
 TriggerTiming:
   type: "TriggerTiming"
   rules:
@@ -1629,6 +1650,7 @@ DatePartSpecifier:
     - Interval
     - IntervalToInterval
     - IntervalToIntervalAsType
+    - IntervalToSeconds
     - ZoneIntervalField
     - YearKeyword: DatePartSpecifier::YEAR
     - MonthKeyword: DatePartSpecifier::MONTH
@@ -2176,6 +2198,9 @@ matcher_rule_overrides:
   BareColLabel:
     matcher: identifier
     suggestion: SUGGEST_BARE_LABEL
+  BareTableAlias:
+    matcher: identifier
+    suggestion: SUGGEST_BARE_ALIAS
   CatalogName:
     matcher: identifier
     suggestion: SUGGEST_CATALOG_NAME

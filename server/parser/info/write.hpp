@@ -87,6 +87,7 @@ class OnConflictInfo {
 
   OnConflictAction action_type = OnConflictAction::THROW;
   std::vector<std::unique_ptr<ParsedExpression>> target;
+  Identifier constraint;
   std::unique_ptr<ParsedExpression> condition;
   std::unique_ptr<UpdateSetInfo> set_info;
 };

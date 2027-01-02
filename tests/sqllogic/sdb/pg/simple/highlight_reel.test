@@ -25,21 +25,23 @@ SELECT * FROM picks p, LATERAL (
 db error: ERROR: Limit percent operator not supported in correlated subquery
 
 
-statement error
+query
 SELECT * FROM picks p, LATERAL (
     SELECT tick FROM replays WHERE hero = p.hero ORDER BY tick LIMIT (SELECT max(tick) FROM replays)
-) r;
+) r ORDER BY p.hero, r.tick;
 ----
-db error: ERROR: Non-constant limit not supported in correlated subquery
+hero	tick
+chinchopa	3
+pudge	1
+pudge	2
 
-
-statement error
+query
 SELECT * FROM picks p, LATERAL (
     SELECT tick FROM replays WHERE hero = p.hero ORDER BY tick OFFSET (SELECT min(tick) FROM replays)
 ) r;
 ----
-db error: ERROR: Non-constant offset not supported in correlated subquery
-
+hero	tick
+pudge	2
 
 statement error
 SELECT * FROM picks p, LATERAL (

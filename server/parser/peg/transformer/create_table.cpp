@@ -323,13 +323,16 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTableStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name, TableClause definition,
-  const std::optional<bool>& commit_action,
+  const std::optional<OnCommit>& on_commit,
   const std::optional<Identifier>& tablespace) {
   CheckConflict(definition.conflict, name.name);
   auto info = std::move(definition.info);
   info->name = name;
   if (if_not_exists) {
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  if (on_commit) {
+    info->on_commit = *on_commit;
   }
   if (tablespace) {
     info->tablespace = *tablespace;
@@ -342,6 +345,7 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   const std::optional<std::vector<Identifier>>& columns,
   std::optional<PartitionAndSort> partition_and_sort,
   std::optional<ParsedOptions> options,
+  const std::optional<OnCommit>& on_commit,
   const std::optional<Identifier>& tablespace,
   std::unique_ptr<SQLStatement> statement,
   const std::optional<bool>& with_data) {
@@ -356,6 +360,7 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
       info->columns.push_back({.name = column, .type = LogicalType::ANY});
     }
   }
+  info->on_commit = on_commit.value_or(OnCommit::PreserveRows);
   if (tablespace) {
     info->tablespace = *tablespace;
   }
@@ -668,11 +673,6 @@ ParsedConstraint PEGTransformerFactory::TransformTopForeignKeyConstraint(
   auto constraint = std::get<ParsedConstraint>(std::move(foreign_key));
   constraint.columns = std::move(columns);
   return constraint;
-}
-
-bool PEGTransformerFactory::TransformDeleteRows(PEGTransformer&) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("Only ON COMMIT PRESERVE ROWS is supported"));
 }
 
 std::vector<SharedExpression> PEGTransformerFactory::TransformPartitionOptions(

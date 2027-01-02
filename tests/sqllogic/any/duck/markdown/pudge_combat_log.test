@@ -39,4 +39,4 @@ combat	combat replay	4	# Riki\n~~~\n[Blink](fake)\n	Hook	mid	9
 statement error
 SELECT * FROM read_markdown('${__TEST_DIR__}/**/**/combat🎣log.md');
 ----
-<REGEX>:^(db error: ERROR: File or directory does not exist: [^\n]+/\*\*/\*\*/combat🎣log\.md|IO Error: Cannot use multiple '\*\*' in one path)(\n\nLINE 1: [^\n]+\n +\^+)?\n$
+<REGEX>:^(db error: ERROR: |IO Error: )Cannot use multiple '\*\*' in one path(\n\nLINE 1: [^\n]+\n +\^+)?\n$

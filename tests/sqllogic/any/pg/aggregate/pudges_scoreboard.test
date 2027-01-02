@@ -1,7 +1,3 @@
-onlyif serenedb
-statement ok
-SET SESSION disabled_optimizers = 'grouping_sets,common_subplan';
-
 query
 WITH scoreboard(lane, hero, kills) AS (
     VALUES ('mid', 'Pudge', 0), ('mid', 'Pudge', 2), ('top', NULL, 3)
@@ -30,7 +26,7 @@ FROM scoreboard GROUP BY GROUPING SETS ((hero), (lane), ())
 ORDER BY rolled_up, lane, hero NULLS LAST;
 ----
 QUERY PLAN
-<REGEX>:.*GROUPING\(r4\.c4, r4\.c3\) AS c3, GROUPING\(r4\.c3, r4\.c4\) AS c4 .*GROUP BY GROUPING SETS \(\(r4\.c3\),\(r4\.c4\),\(\)\).*
+<REGEX>:.*CAST\(2 AS bigint\) AS c3, CAST\(1 AS bigint\) AS c4 .*UNION ALL .*CAST\(1 AS bigint\) AS c3, CAST\(2 AS bigint\) AS c4 .*UNION ALL .*CAST\(3 AS bigint\) AS c3, CAST\(3 AS bigint\) AS c4 .*
 
 query
 SELECT count(hero) AS credited, sum(tip) AS gold
@@ -54,8 +50,4 @@ FROM (
 ) AS ledger;
 ----
 QUERY PLAN
-<REGEX>:SELECT count\(r[0-9]+\.c0\) AS credited, sum\(r[0-9]+\.c1\) AS gold .*GROUP BY GROUPING SETS .*
-
-onlyif serenedb
-statement ok
-RESET disabled_optimizers;
+<REGEX>:SELECT count\(r[0-9]+\.c0\) AS credited, sum\(r[0-9]+\.c1\) AS gold .*UNION ALL .*

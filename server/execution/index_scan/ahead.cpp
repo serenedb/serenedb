@@ -48,6 +48,7 @@ constexpr uint64_t kMaxWorkerAhead = uint64_t{32} << 20;
 constexpr uint64_t kMaxUnitAhead = uint64_t{64} << 20;
 constexpr uint64_t kMaxAheadRowGroups = 256;
 constexpr uint64_t kProjectedPass = 1024;
+constexpr uint32_t kFindsPerUnit = 8;
 
 struct AheadScratch {
   irs::ColFilterStateCache& states;
@@ -219,6 +220,154 @@ uint32_t AheadEnd(const ScanGlobalState& g, const ScanLocalState& l) {
            : unit.rg_end;
 }
 
+void OpenFinder(ScanGlobalState& g, ColScanLocalState& l, uint32_t seg) {
+  if (!l.finder) {
+    l.finder = std::make_unique<MatchFinder>();
+    l.finder->live.Initialize(STANDARD_VECTOR_SIZE +
+                              irs::doc_limits::kDocsSlack);
+  }
+  auto& finder = *l.finder;
+  if (finder.segment.seg == seg) {
+    return;
+  }
+  const auto& segment = g.reader[seg];
+  OpenSegment(g, seg, finder.segment);
+  FindFields(g, seg, g.ahead_projections, finder.segment.projections);
+  ClassifySegmentColFilters(segment, g, g.col_filters, finder.states,
+                            finder.segment.filters);
+  BuildRowGroupChecks(g, segment, finder.segment.filters.active,
+                      *g.client_context, finder.states, finder.segment.checks);
+  finder.scanner.reset();
+  finder.mask = irs::MakeGenericDocsMask(segment);
+}
+
+uint64_t FirstMatch(const ScanGlobalState& g, ColScanLocalState& l,
+                    const ScanUnit& unit) {
+  auto& finder = *l.finder;
+  const auto& segment = g.reader[unit.seg];
+  if (!finder.scanner || unit.rows.begin < finder.scanner->ScannedEnd()) {
+    std::vector<MultiColumnCheck> multi;
+    BuildMultiColumnChecks(g, segment, finder.states, multi);
+    finder.scanner = std::make_unique<FullScanner>(
+      segment, std::span<const irs::ColumnstoreProjection>{},
+      finder.segment.filters.active, multi, g.client_context, finder.states,
+      false);
+  }
+  for (auto row = unit.rows.begin; row < unit.rows.end;) {
+    if (const auto dead_end = finder.scanner->DeadUntil(row); dead_end > row) {
+      row = dead_end;
+      continue;
+    }
+    const auto take =
+      std::min<uint64_t>(STANDARD_VECTOR_SIZE, unit.rows.end - row);
+    const duckdb::SelectionVector* live = nullptr;
+    duckdb::idx_t live_count = take;
+    if (segment.Deleted()) {
+      live_count =
+        finder.mask.FillLive(static_cast<irs::doc_id_t>(row),
+                             static_cast<uint32_t>(take), finder.live.data());
+      live = &finder.live;
+    }
+    if (finder.scanner->Filter(row, take, finder.nothing, live, live_count) !=
+        0) {
+      return row;
+    }
+    row += take;
+  }
+  return unit.rows.end;
+}
+
+uint64_t AskForMatch(ScanGlobalState& g, ColScanLocalState& l,
+                     const ScanUnit& unit, uint64_t row) {
+  const auto& groups = g.segments[unit.seg].groups;
+  l.ahead_extents.clear();
+  const auto bytes = CollectRowGroup(
+    l.finder->segment.projections,
+    {.begin = row, .end = groups.End(groups.Of(row))}, l.ahead_extents);
+  if (!l.ahead_extents.empty()) {
+    g.reader[unit.seg].Base().Reader().File()->Prefetch(l.ahead_extents);
+  }
+  return bytes;
+}
+
+bool FindInUnit(ScanGlobalState& g, ColScanLocalState& l, const ScanUnit& unit,
+                std::atomic<UnitMatch>& match, bool waits) {
+  OpenFinder(g, l, unit.seg);
+  auto& segment = l.finder->segment;
+  const bool dead =
+    segment.filters.segment_dead ||
+    (!unit.whole && !RowGroupLive(*g.client_context, segment.checks,
+                                  unit.rows.begin, unit.rows.end));
+  if (!dead) {
+    const auto& columns = g.reader[unit.seg].Base().Reader();
+    l.ahead_extents.clear();
+    CollectRowGroup(segment.fields,
+                    RowGroupRows(g.segments[unit.seg].groups, unit.rg_begin),
+                    l.ahead_extents);
+    if (!Cached(columns, l.ahead_extents)) {
+      if (!waits) {
+        return false;
+      }
+      columns.File()->Prefetch(l.ahead_extents);
+    }
+  }
+  UnitMatch known;
+  if (!match.compare_exchange_strong(known, {.row = UnitMatch::kLooking},
+                                     std::memory_order_relaxed)) {
+    return true;
+  }
+  const auto row = dead ? unit.rows.end : FirstMatch(g, l, unit);
+  uint64_t asked_kb = 0;
+  if (row != unit.rows.end) {
+    asked_kb = AskForMatch(g, l, unit, row) >> 10;
+    g.asked_kb.fetch_add(asked_kb, std::memory_order_relaxed);
+  }
+  match.store({.row = static_cast<uint32_t>(row),
+               .asked_kb = static_cast<uint32_t>(asked_kb)},
+              std::memory_order_release);
+  return true;
+}
+
+template<typename Waits>
+void FindAhead(ScanGlobalState& g, ColScanLocalState& l, const Waits& waits) {
+  auto left = kFindsPerUnit;
+  const auto find = [&](uint32_t run, uint32_t i) {
+    auto& match = g.unit_matches[i];
+    if (match.load(std::memory_order_relaxed).row != UnitMatch::kUnknown) {
+      return true;
+    }
+    const bool waiting = waits();
+    return (waiting || left-- != 0) &&
+           g.asked_kb.load(std::memory_order_relaxed) < g.asked_most &&
+           FindInUnit(g, l, g.units.At(run, i), match, waiting);
+  };
+  try {
+    if (l.slot) {
+      const auto own =
+        ScanUnits::Unpack(l.slot->load(std::memory_order_relaxed));
+      for (auto i = own.next; i < own.end; ++i) {
+        if (!find(l.claimed_run, i)) {
+          return;
+        }
+      }
+    }
+    const auto size = g.units.Size();
+    auto i = g.units.Claimed();
+    if (i == size) {
+      return;
+    }
+    for (auto run = g.units.RunOf(i); i < size; ++run) {
+      for (const auto end = g.units.RunEnd(run); i < end; ++i) {
+        if (!find(run, i)) {
+          return;
+        }
+      }
+    }
+  } catch (...) {  // NOLINT: the scan of the unit reports what failed
+    l.finder.reset();
+  }
+}
+
 void CollectProjected(const ScanGlobalState& g, ScanLocalState& l,
                       uint64_t row) {
   if (row < l.projected_until) {
@@ -268,16 +417,9 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   std::vector<FieldRead> reads;
   reads.reserve(g.col_filters.size() + g.cs_projections.size());
   for (auto& filter : g.col_filters) {
-    if (filter.is_score || (filter.optional && !filter.is_dynamic)) {
-      continue;
-    }
-    const auto add = [&](irs::field_id field) {
-      reads.emplace_back(field, searched, &filter.extract_path, &filter.type);
-    };
-    if (filter.row_fields.empty()) {
-      add(filter.field);
-    } else {
-      absl::c_for_each(filter.row_fields, add);
+    if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
+      reads.emplace_back(filter.field, searched, &filter.extract_path,
+                         &filter.type);
     }
   }
   for (auto& projection : g.cs_projections) {
@@ -303,6 +445,12 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
   if (g.ahead_fields.empty()) {
     return;
+  }
+  if (g.shape == ScanShape::ColScan && !g.ahead_projections.empty() &&
+      !g.Ordered() && !g.sampling.do_system_sample && !g.may_stop_early) {
+    g.unit_matches = std::make_unique<std::atomic<UnitMatch>[]>(g.units.Size());
+    g.asked_most =
+      g.workers * (g.ahead_projected ? g.ahead_bytes : kMinWorkerAhead) >> 10;
   }
   irs::ColFilterStateCache states;
   SegmentAhead ahead;
@@ -395,7 +543,7 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
   }
   const auto passed =
     l.produced_rows - std::exchange(l.ahead_produced, l.produced_rows);
-  if (passed * kProjectedPass < g.rg_size) {
+  if (g.unit_matches || passed * kProjectedPass < g.rg_size) {
     l.projected_run = 0;
   } else if (!g.ahead_projections.empty()) {
     ++l.projected_run;
@@ -412,13 +560,35 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
                     : groups.End(rg);
 }
 
-void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
-                      uint64_t row) {
+void TakeMatch(ScanGlobalState& g, ColScanLocalState& l) {
+  const auto match = g.unit_matches[l.batch].load(std::memory_order_acquire);
+  if (!match.Known()) {
+    return;
+  }
+  l.doc_cursor = match.row;
+  if (l.doc_cursor == l.doc_end) {
+    return;
+  }
+  const auto& groups = g.segments[l.unit.seg].groups;
+  l.projected_until = groups.End(groups.Of(match.row));
+  g.asked_kb.fetch_sub(match.asked_kb, std::memory_order_relaxed);
+  FindAhead(g, l, [] { return false; });
+}
+
+void DeclareProjected(ScanGlobalState& g, ColScanLocalState& l, uint64_t row) {
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
   l.ahead_extents.clear();
   CollectProjected(g, l, row);
-  if (!l.ahead_extents.empty()) {
-    g.reader[l.unit.seg].Base().Reader().File()->Prefetch(l.ahead_extents);
+  if (Cached(columns, l.ahead_extents)) {
+    return;
   }
+  if (!g.unit_matches) {
+    columns.File()->Prefetch(l.ahead_extents);
+    return;
+  }
+  const auto awaited = l.ahead_extents;
+  columns.File()->Prefetch(l.ahead_extents);
+  FindAhead(g, l, [&] { return !Cached(columns, awaited); });
 }
 
 }  // namespace sdb::connector

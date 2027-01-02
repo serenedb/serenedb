@@ -207,6 +207,13 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     const auto& sub = g.reader[l.unit.seg];
     l.doc_cursor = l.unit.rows.begin;
     l.doc_end = l.unit.rows.end;
+    if (g.unit_matches) {
+      TakeMatch(g, l);
+      if (l.doc_cursor == l.doc_end) {
+        FinishUnit(g, l);
+        continue;
+      }
+    }
     l.counted_end = g.units.FirstRow(l.claimed_run);
     l.counted_rows = g.units.RowsBefore(l.claimed_run);
     l.has_mask = static_cast<bool>(sub.Deleted());

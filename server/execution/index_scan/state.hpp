@@ -475,6 +475,16 @@ struct BetterScore {
   }
 };
 
+struct UnitMatch {
+  static constexpr uint32_t kUnknown = std::numeric_limits<uint32_t>::max();
+  static constexpr uint32_t kLooking = kUnknown - 1;
+
+  bool Known() const noexcept { return row < kLooking; }
+
+  uint32_t row = kUnknown;
+  uint32_t asked_kb = 0;
+};
+
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ~ScanGlobalState() final {
     if (order_dynamic_filter) {
@@ -488,6 +498,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
+  bool may_stop_early = false;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
@@ -600,6 +611,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
   uint32_t ahead_rgs = 0;
+  uint64_t asked_most = 0;
+  std::unique_ptr<std::atomic<UnitMatch>[]> unit_matches;
   std::atomic_uint32_t worker_count{0};
 
   std::vector<uint32_t> segment_order;
@@ -608,6 +621,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool ordered = false;
   bool in_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint64_t asked_kb{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
   bool order_strict = false;
@@ -787,6 +801,15 @@ struct CountLocalState final : public ScanLocalState {
   irs::doc_id_t root_end = 0;
 };
 
+struct MatchFinder {
+  irs::ColFilterStateCache states;
+  SegmentAhead segment;
+  std::unique_ptr<FullScanner> scanner;
+  irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
+  duckdb::SelectionVector live;
+  duckdb::DataChunk nothing;
+};
+
 struct ColScanLocalState final : public ScanLocalState {
   uint64_t doc_cursor = 0;
   uint64_t doc_end = 0;
@@ -802,6 +825,7 @@ struct ColScanLocalState final : public ScanLocalState {
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
+  std::unique_ptr<MatchFinder> finder;
 };
 
 template<bool Scored>
@@ -892,8 +916,8 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);
-void DeclareProjected(const ScanGlobalState& g, ScanLocalState& l,
-                      uint64_t row);
+void TakeMatch(ScanGlobalState& g, ColScanLocalState& l);
+void DeclareProjected(ScanGlobalState& g, ColScanLocalState& l, uint64_t row);
 
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,

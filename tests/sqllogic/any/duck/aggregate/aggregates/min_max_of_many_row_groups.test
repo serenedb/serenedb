@@ -1,0 +1,63 @@
+show-column-names false
+
+# MIN and MAX of BOOLEAN, ENUM, UUID and INTERVAL columns over many row groups, with NULLs, filters, deleted and updated rows
+
+statement ok
+CREATE TYPE size AS ENUM ('small', 'medium', 'large', 'huge', 'any')
+
+statement ok
+CREATE TABLE parcels AS
+SELECT i, i >= 200000 AS sent, CASE WHEN i % 5 = 0 THEN i < 130000 END AS paid, (['large', 'small', 'huge'])[1 + i // 130000]::size AS size,
+       CASE WHEN i < 130000 THEN 'medium'::size END AS box, ('00000000-0000-0000-0000-' || lpad((i * 7 % 300000)::VARCHAR, 12, '0'))::UUID AS id, INTERVAL 1 HOUR * (i // 1000) AS age
+FROM range(300000) t(i)
+
+query
+SELECT min(sent), max(sent), min(paid), max(paid) FROM parcels
+----
+f	t	f	t
+
+query
+SELECT min(size), max(size), min(box), max(box) FROM parcels
+----
+small	huge	medium	medium
+
+query
+SELECT min(id), max(id), min(age), max(age) FROM parcels
+----
+00000000-0000-0000-0000-000000000000	00000000-0000-0000-0000-000000299999	00:00:00	299:00:00
+
+query
+SELECT min(sent), max(sent), min(paid), max(paid), min(size), max(size), min(box), max(box) FROM parcels WHERE i > 140000
+----
+f	t	f	f	small	huge	NULL	NULL
+
+query
+SELECT min(sent), max(sent), min(size), max(size), max(age) FROM parcels WHERE i BETWEEN 100 AND 199999
+----
+f	f	small	large	199:00:00
+
+query
+SELECT max(id), max(size), max(paid) FROM parcels WHERE i < 5
+----
+00000000-0000-0000-0000-000000000028	large	t
+
+query
+SELECT max(sent), max(size), max(id) FROM parcels WHERE i < 0
+----
+NULL	NULL	NULL
+
+statement ok
+DELETE FROM parcels WHERE sent OR id = '00000000-0000-0000-0000-000000000000'
+
+query
+SELECT min(sent), max(sent), min(size), max(size), min(id), max(age) FROM parcels
+----
+f	f	small	large	00000000-0000-0000-0000-000000000003	199:00:00
+
+statement ok
+UPDATE parcels SET size = 'any', paid = NULL WHERE i < 150000
+
+query
+SELECT min(paid), max(paid), min(size), max(size) FROM parcels
+----
+f	f	small	any

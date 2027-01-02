@@ -1,0 +1,15 @@
+query
+SELECT slot % 2 AS side, min(slot) AS first_pick, count(*) AS picks
+FROM generate_series(1, 10) AS draft(slot)
+GROUP BY GROUPING SETS ((slot % 2), ())
+ORDER BY side NULLS LAST;
+----
+side	first_pick	picks
+0	2	5
+1	1	5
+NULL	1	10
+
+statement error column "(draft\.)?slot" must appear in the GROUP BY clause
+SELECT slot % 2 AS side, slot AS first_pick, count(*) AS picks
+FROM generate_series(1, 10) AS draft(slot)
+GROUP BY GROUPING SETS ((slot % 2), ());

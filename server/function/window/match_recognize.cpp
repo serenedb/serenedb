@@ -1067,6 +1067,7 @@ class RowConditions {
   //! Whether any field of the row holds its values outside the vector's own
   //! data
   bool row_grows = false;
+  bool ready = false;
   //! Where each field of row_chunk takes its value from
   std::vector<FieldPlan> field_plan;
   //! One view per field that reads a collected row, and the NULL a navigation
@@ -1126,7 +1127,6 @@ class RowConditions {
     std::unique_ptr<DataChunk> operand;
   };
   std::vector<std::unique_ptr<AggregateRun>> aggregate_runs;
-  bool ready = false;
 };
 
 //! How long a walked state stays proof of a dead end, which is as long as the

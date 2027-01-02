@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+COPY (SELECT i::SMALLINT AS hit, 'Radiant' AS side FROM range(0, 4096) t(i))
+TO '${__TEST_DIR__}/early.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT (i + 65536)::BIGINT AS hit, 'Dire' AS side FROM range(0, 4096) t(i))
+TO '${__TEST_DIR__}/late.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW strikes AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/*.parquet', union_by_name = true);
+
+statement ok
+CREATE TABLE targets(hero VARCHAR, lo BIGINT, hi BIGINT);
+
+statement count 3
+INSERT INTO targets VALUES ('Chinchopa', 3, 5), ('Pudge', 310, 322), ('Meepo', 65535, 65537);
+
+query
+SELECT hero, side, count(*) AS zaps, min(hit) AS first_hit, max(hit) AS last_hit
+FROM strikes JOIN targets ON hit BETWEEN lo AND hi
+GROUP BY hero, side ORDER BY hero, side;
+----
+hero	side	zaps	first_hit	last_hit
+Chinchopa	Radiant	3	3	5
+Meepo	Dire	2	65536	65537
+Pudge	Radiant	13	310	322
+
+query
+SELECT side, hit FROM strikes JOIN targets ON hit = hi ORDER BY hit;
+----
+side	hit
+Radiant	5
+Radiant	322
+Dire	65537
+
+query
+SELECT side, hit FROM strikes JOIN targets ON hit IS NOT DISTINCT FROM lo ORDER BY hit;
+----
+side	hit
+Radiant	3
+Radiant	310

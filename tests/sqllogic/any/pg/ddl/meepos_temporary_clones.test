@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+CREATE TEMP TABLE clones (hero TEXT);
+
+statement count 6
+INSERT INTO clones VALUES ('Meepo'), ('Meepo'), ('Meepo'), ('Arc Warden'), ('Arc Warden'), ('Axe');
+
+statement ok
+CREATE TEMP VIEW divided_we_stand AS
+SELECT pg_temp.clones.hero, count(DISTINCT pg_temp.clones.ctid) AS bodies, count(twin.ctid) AS pairs
+FROM pg_temp.clones LEFT JOIN pg_temp.clones AS twin
+  ON pg_temp.clones.hero = twin.hero AND pg_temp.clones.ctid < twin.ctid
+GROUP BY pg_temp.clones.hero;
+
+statement ok
+ALTER TABLE pg_temp.clones RENAME COLUMN hero TO original;
+
+statement ok
+ALTER TABLE pg_temp.clones ADD COLUMN hero TEXT DEFAULT 'Morphling';
+
+let replay
+SELECT pg_get_viewdef('divided_we_stand'::regclass);
+
+statement ok
+CREATE TEMP VIEW poof AS ${replay}
+
+query
+SELECT hero, bodies, pairs FROM poof ORDER BY hero;
+----
+hero	bodies	pairs
+Arc Warden	2	1
+Axe	1	0
+Meepo	3	3
+
+statement ok
+DROP VIEW poof, divided_we_stand;
+
+statement ok
+DROP TABLE pg_temp.clones;

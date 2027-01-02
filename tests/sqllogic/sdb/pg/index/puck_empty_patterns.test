@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE picks (id INT PRIMARY KEY, hero TEXT NOT NULL);
+
+statement count 5
+INSERT INTO picks VALUES (1, 'puck'), (2, 'pudge'), (3, 'pugna'), (4, 'lina'), (5, 'puck');
+
+statement ok
+CREATE INDEX draft ON picks USING inverted (id, hero);
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS pick FROM draft
+WHERE hero @@ (ts_regexp('^pu[^\s\S]') || ts_regexp('^li[^\x00-\x{10FFFF}]', 'posix'))
+ORDER BY pick;
+----
+pick
+
+query
+SELECT unnest(ts_dict_agg(hero)) AS pick, unnest(ts_dict_count(hero)) AS games
+FROM draft
+WHERE hero @@ (ts_regexp('^pu[^\s\S]') || ts_like('pu__'))
+ORDER BY pick;
+----
+pick	games
+puck	2
+
+query
+SELECT id FROM draft
+WHERE hero @@ (ts_regexp('^pu[^\s\S]') || ts_regexp('[^\x00-\x{10FFFF}]'))
+ORDER BY id;
+----
+id

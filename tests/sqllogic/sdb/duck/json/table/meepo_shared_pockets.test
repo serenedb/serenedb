@@ -1,0 +1,12 @@
+query
+SELECT p.key AS slot, p.value::TEXT AS item, p.json::TEXT AS backpack
+FROM json_each(unnest(list_transform(
+    ['{"bag":["boots"]}', NULL, '{"bag":[]}', '{}', '{"bag":["blink","dust"]}'],
+    lambda pack : pack::JSON
+)), '$.bag') AS p
+ORDER BY item;
+----
+slot	item	backpack
+0	"blink"	{"bag":["blink","dust"]}
+0	"boots"	{"bag":["boots"]}
+1	"dust"	{"bag":["blink","dust"]}

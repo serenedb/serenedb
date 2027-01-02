@@ -1,0 +1,54 @@
+control substitution on
+
+statement ok
+CREATE SECRET pudge_late_buyback (
+    TYPE s3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', USE_SSL false, URL_STYLE 'path',
+    SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}/'
+);
+
+statement ok
+COPY (SELECT repeat('Pudge hooks air!', 1048576)) TO 's3://${MINIO_BUCKET}/${__DATABASE__}/misses.txt' (FORMAT csv, HEADER false);
+
+statement ok
+SET GLOBAL external_file_cache_spill = false;
+
+query
+SELECT length(content) AS bytes, ends_with(content, 'air!' || chr(10)) AS missed
+FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}/misses.txt');
+----
+bytes	missed
+16777217	t
+
+statement ok
+SET GLOBAL external_file_cache_spill_size = '1MiB';
+
+statement ok
+SET GLOBAL external_file_cache_spill = true;
+
+statement ok
+SET GLOBAL memory_limit = '8MiB';
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT count(*) FILTER (WHERE spilled) BETWEEN 1 AND 8 AS saved
+FROM sdb_external_file_cache() WHERE ends_with(path, 'misses.txt');
+----
+saved
+t
+
+query
+SELECT content = repeat('Pudge hooks air!', 1048576) || chr(10) AS intact
+FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}/misses.txt');
+----
+intact
+t
+
+query
+SELECT value > 0 AS restored FROM sdb_metrics
+WHERE metric = 'external_file_cache_spill_reads';
+----
+restored
+t

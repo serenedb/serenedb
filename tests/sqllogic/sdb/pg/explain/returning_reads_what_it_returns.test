@@ -1,0 +1,72 @@
+# A write reads and keeps the columns that RETURNING names, not the whole row.
+statement ok
+CREATE TABLE rrw_rows (id INT PRIMARY KEY, a INT, b TEXT, c TEXT);
+
+
+statement ok
+INSERT INTO rrw_rows SELECT i, i, 'b' || i, 'c' || i FROM range(10) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET a = 5 WHERE id < 3 RETURNING id;
+----
+QUERY PLAN
+UPDATE Table: rrw_rows; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+  PROJECTION (est=2) Projections: 5, id, rowid
+    IRESEARCH_SCAN (est=2) Table: rrw_rows; Projections: id, rowid
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <3}
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET a = a + 1 WHERE id < 3 RETURNING c;
+----
+QUERY PLAN
+UPDATE Table: rrw_rows; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+  PROJECTION (est=2) Projections: (a + 1), c, rowid
+    IRESEARCH_SCAN (est=2) Table: rrw_rows; Projections: a, c, rowid
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <3}
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET id = id + 100 WHERE id < 3 RETURNING c;
+----
+QUERY PLAN
+UPDATE Table: rrw_rows; Row Ids: ASSUME_UNIQUE
+  PROJECTION (est=2) Projections: (id + 100), a, b, c, rowid
+    IRESEARCH_SCAN (est=2) Table: rrw_rows; Projections: id, a, b, c, rowid
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <3}
+
+
+query
+EXPLAIN (FORMAT compact) DELETE FROM rrw_rows WHERE a < 3 RETURNING c;
+----
+QUERY PLAN
+DELETE Table: rrw_rows; Row Ids: ASSUME_UNIQUE
+  IRESEARCH_SCAN (est=2) Table: rrw_rows; Projections: rowid, c; Column Filter: (a < 3)
+
+
+query
+EXPLAIN (FORMAT compact) WITH d AS (DELETE FROM rrw_rows WHERE a < 3 RETURNING *) SELECT count(*) FROM d;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: d; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT; Run To Completion: true
+  DELETE Table: rrw_rows; Row Ids: ASSUME_UNIQUE
+    IRESEARCH_SCAN (est=2) Table: rrw_rows; Projections: rowid, id; Column Filter: (a < 3)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    CTE_SCAN (est=2) CTE Index: 0
+
+
+query
+EXPLAIN (FORMAT compact) UPDATE rrw_rows SET a = 5 RETURNING *;
+----
+QUERY PLAN
+UPDATE Table: rrw_rows; Row Ids: ASSUME_UNIQUE; Patched Columns: a
+  PROJECTION (est=10) Projections: 5, id, b, c, rowid
+    IRESEARCH_SCAN (est=10) Table: rrw_rows; Projections: id, b, c, rowid
+
+
+statement ok
+DROP TABLE rrw_rows;

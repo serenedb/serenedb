@@ -1,0 +1,10 @@
+control substitution on
+
+query
+SELECT hex(voice) AS line, hex(draft[1]) AS ban, draft[2] AS pick
+FROM clickhouse_query('host=${CHHOST} port=${CHPORT} user=default',
+  'SELECT CAST(-128 AS Enum8(''GG\b\f\r\0WP'' = -128, ''Oops'' = 127)) AS voice,
+          CAST([-32768, 32767] AS Array(Enum16(''Pu\tdge\n'' = -32768, ''Rubick'' = 32767))) AS draft');
+----
+line	ban	pick
+4747080C0D005750	5075096467650A	Rubick

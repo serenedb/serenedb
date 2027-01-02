@@ -1,0 +1,42 @@
+statement ok
+CREATE SEQUENCE buybacks START 322;
+
+statement ok
+CREATE TABLE wallets(gold BIGINT);
+
+statement count 1
+INSERT INTO wallets VALUES (322);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT nextval('buybacks') BETWEEN
+    union_extract(union_value(coins := gold), 'coins') AND 322 AS enough
+FROM wallets;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT nextval('buybacks') BETWEEN
+    union_extract(union_value(coins := gold), 'coins') AND 322 AS enough
+FROM wallets;
+----
+enough
+t
+
+query
+SELECT currval('buybacks') AS coins;
+----
+coins
+322
+
+statement ok
+DROP TABLE wallets;
+
+statement ok
+DROP SEQUENCE buybacks;

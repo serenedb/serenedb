@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE wallets (hero TEXT PRIMARY KEY, gold BIGINT DEFAULT 50);
+
+statement count 2
+INSERT INTO wallets VALUES ('Alchemist', 120), ('Bounty Hunter', 90);
+
+statement ok
+CREATE TABLE runes (collector TEXT, bonus BIGINT);
+
+statement count 3
+INSERT INTO runes VALUES ('Alchemist', 80), ('Bounty Hunter', 30), ('Meepo', 40);
+
+statement error (column reference "gold" is ambiguous|Ambiguous reference to column name "gold")
+MERGE INTO wallets AS purse USING runes AS rune(hero, gold) ON purse.hero = rune.hero
+WHEN MATCHED AND gold > 0 THEN UPDATE SET gold = purse.gold + rune.gold;
+
+statement error (window functions are not allowed in MERGE WHEN|WHERE clause cannot contain window functions!)
+MERGE INTO wallets AS purse USING runes AS rune(hero, gold) ON purse.hero = rune.hero
+WHEN MATCHED AND rank() OVER (ORDER BY rune.gold DESC) = 1
+THEN UPDATE SET gold = purse.gold + rune.gold;
+
+statement error (aggregate functions are not allowed in MERGE WHEN|WHERE clause cannot contain aggregate functions)
+MERGE INTO wallets AS purse USING runes AS rune(hero, gold) ON purse.hero = rune.hero
+WHEN MATCHED AND rune.gold = max(rune.gold) THEN UPDATE SET gold = purse.gold + rune.gold;
+
+statement error
+MERGE INTO wallets AS purse USING runes AS rune(hero, gold) ON purse.hero = rune.hero
+WHEN MATCHED THEN UPDATE SET gold = purse.gold + max(rune.gold) OVER ();
+----
+db error: ERROR: window functions are not allowed in UPDATE
+
+
+statement error (window functions are not allowed in VALUES|INSERT statement cannot contain window functions!)
+MERGE INTO wallets AS purse USING runes AS rune(hero, gold) ON purse.hero = rune.hero
+WHEN NOT MATCHED THEN INSERT VALUES (rune.hero, max(rune.gold) OVER ());
+
+statement error (DEFAULT is not allowed in this context|DEFAULT is not allowed here!)
+MERGE INTO wallets AS purse USING runes AS rune(hero, gold) ON purse.hero = rune.hero
+WHEN NOT MATCHED THEN INSERT VALUES (rune.hero, DEFAULT + rune.gold);
+
+statement count 2
+MERGE INTO wallets AS purse
+USING (SELECT collector, bonus, max(bonus) OVER () FROM runes) AS rune(hero, gold, best)
+ON purse.hero = rune.hero
+WHEN MATCHED AND rune.gold = rune.best THEN UPDATE SET gold = purse.gold + rune.gold
+WHEN NOT MATCHED AND gold > 0 THEN INSERT VALUES (hero, DEFAULT);
+
+query
+SELECT hero, gold FROM wallets ORDER BY hero;
+----
+hero	gold
+Alchemist	200
+Bounty Hunter	90
+Meepo	50
+
+statement ok
+DROP TABLE runes, wallets;

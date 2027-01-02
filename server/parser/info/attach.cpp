@@ -49,9 +49,4 @@ std::string AttachInfo::ToString() const {
   return absl::StrCat(sql, ";");
 }
 
-std::string DetachInfo::ToString() const {
-  return absl::StrCat("DETACH ", if_exists ? "DATABASE IF EXISTS " : "",
-                      SQLIdentifier::ToString(name), ";");
-}
-
 }  // namespace duckdb

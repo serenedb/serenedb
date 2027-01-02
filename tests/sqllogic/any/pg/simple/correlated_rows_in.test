@@ -1,0 +1,166 @@
+# (a, b) IN, NOT IN, = and <> with ANY and ALL over a correlated subquery answer as the comparison with each of its rows does.
+
+statement ok
+CREATE TABLE cri_x AS SELECT a, b, n AS k FROM (VALUES (NULL), (1), (2)) p(a), (VALUES (NULL), (1), (2)) q(b), generate_series(1, 82) r(n);
+
+
+statement ok
+CREATE TABLE cri_s AS SELECT s.k::INTEGER AS k, x.a AS c, x.b AS d FROM (SELECT row_number() OVER (ORDER BY l.a, l.b, r.a, r.b) AS k, l.a AS a1, l.b AS b1, r.a AS a2, r.b AS b2 FROM cri_x l, cri_x r WHERE l.k = 1 AND r.k = 1) s, LATERAL (VALUES (s.a1, s.b1), (s.a2, s.b2)) x(a, b);
+
+
+statement ok
+CREATE TABLE cri_r AS SELECT x.a, x.b, x.k, coalesce(bool_or((x.a, x.b) = (s.c, s.d)), false) AS equal_one, coalesce(bool_or(((x.a, x.b) = (s.c, s.d)) IS NULL AND s.k IS NOT NULL), false) AS maybe, coalesce(bool_or((x.a, x.b) <> (s.c, s.d)), false) AS other_one FROM cri_x x LEFT JOIN cri_s s ON s.k = x.k GROUP BY x.a, x.b, x.k;
+
+
+query
+SELECT count(*) AS checked, bool_and(((a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = r.k)) IS NOT DISTINCT FROM (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END)) AS f1, bool_and(((a, b) NOT IN (SELECT c, d FROM cri_s s WHERE s.k = r.k)) IS NOT DISTINCT FROM (CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END)) AS f2, bool_and(((a, b) = ANY (SELECT c, d FROM cri_s s WHERE s.k = r.k)) IS NOT DISTINCT FROM (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END)) AS f3, bool_and(((a, b) <> ANY (SELECT c, d FROM cri_s s WHERE s.k = r.k)) IS NOT DISTINCT FROM (CASE WHEN other_one THEN true WHEN maybe THEN NULL ELSE false END)) AS f4, bool_and(((a, b) = ALL (SELECT c, d FROM cri_s s WHERE s.k = r.k)) IS NOT DISTINCT FROM (CASE WHEN other_one THEN false WHEN maybe THEN NULL ELSE true END)) AS f5, bool_and(((a, b) <> ALL (SELECT c, d FROM cri_s s WHERE s.k = r.k)) IS NOT DISTINCT FROM (CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END)) AS f6 FROM cri_r r;
+----
+checked	f1	f2	f3	f4	f5	f6
+738	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) EXCEPT SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k)) q) AS w1, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) NOT IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) EXCEPT SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) NOT IN (SELECT c, d FROM cri_s s WHERE s.k = x.k)) q) AS w2, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) = ANY (SELECT c, d FROM cri_s s WHERE s.k = x.k) EXCEPT SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) = ANY (SELECT c, d FROM cri_s s WHERE s.k = x.k)) q) AS w3, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) <> ANY (SELECT c, d FROM cri_s s WHERE s.k = x.k) EXCEPT SELECT a, b, k FROM cri_r WHERE CASE WHEN other_one THEN true WHEN maybe THEN NULL ELSE false END) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE CASE WHEN other_one THEN true WHEN maybe THEN NULL ELSE false END EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) <> ANY (SELECT c, d FROM cri_s s WHERE s.k = x.k)) q) AS w4, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) = ALL (SELECT c, d FROM cri_s s WHERE s.k = x.k) EXCEPT SELECT a, b, k FROM cri_r WHERE CASE WHEN other_one THEN false WHEN maybe THEN NULL ELSE true END) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE CASE WHEN other_one THEN false WHEN maybe THEN NULL ELSE true END EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) = ALL (SELECT c, d FROM cri_s s WHERE s.k = x.k)) q) AS w5, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) <> ALL (SELECT c, d FROM cri_s s WHERE s.k = x.k) EXCEPT SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) <> ALL (SELECT c, d FROM cri_s s WHERE s.k = x.k)) q) AS w6;
+----
+w1	w2	w3	w4	w5	w6
+0	0	0	0	0	0
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) OR a = 2 EXCEPT SELECT a, b, k FROM cri_r WHERE (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) OR a = 2) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) OR a = 2 EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) OR a = 2) q) AS c1, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE NOT ((a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) AND b = 1) EXCEPT SELECT a, b, k FROM cri_r WHERE NOT ((CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) AND b = 1)) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE NOT ((CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) AND b = 1) EXCEPT SELECT a, b, k FROM cri_x x WHERE NOT ((a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) AND b = 1)) q) AS c2, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE NOT ((a, b) NOT IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) OR a = 1) EXCEPT SELECT a, b, k FROM cri_r WHERE NOT ((CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END) OR a = 1)) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE NOT ((CASE WHEN equal_one THEN false WHEN maybe THEN NULL ELSE true END) OR a = 1) EXCEPT SELECT a, b, k FROM cri_x x WHERE NOT ((a, b) NOT IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) OR a = 1)) q) AS c3, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) IS NULL EXCEPT SELECT a, b, k FROM cri_r WHERE (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) IS NULL) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) IS NULL EXCEPT SELECT a, b, k FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k) IS NULL) q) AS c4, (SELECT count(*) FROM (SELECT a, b, k FROM cri_x x WHERE ((a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k)) = (b = 1) EXCEPT SELECT a, b, k FROM cri_r WHERE (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) = (b = 1)) q) + (SELECT count(*) FROM (SELECT a, b, k FROM cri_r WHERE (CASE WHEN equal_one THEN true WHEN maybe THEN NULL ELSE false END) = (b = 1) EXCEPT SELECT a, b, k FROM cri_x x WHERE ((a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k)) = (b = 1)) q) AS c5;
+----
+c1	c2	c3	c4	c5
+0	0	0	0	0
+
+
+query
+SELECT x.k, x.a, x.b, (a + 1, b::BIGINT) IN (SELECT c + 1, d FROM cri_s s WHERE s.k = x.k) AS computed, (a, b, k) IN (SELECT c, d, s.k FROM cri_s s WHERE s.k >= x.k AND s.k < x.k + 2) AS three, (a, b) IN (SELECT max(c), min(d) FROM cri_s s WHERE s.k = x.k) AS grouped, (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k ORDER BY c NULLS LAST, d NULLS LAST LIMIT 1) AS first_one FROM cri_x x WHERE k IN (2, 40) ORDER BY k, a, b;
+----
+k	a	b	computed	three	grouped	first_one
+2	1	1	t	t	t	t
+2	1	2	t	t	f	f
+2	1	NULL	NULL	NULL	NULL	NULL
+2	2	1	f	f	f	f
+2	2	2	f	f	f	f
+2	2	NULL	f	f	f	f
+2	NULL	1	NULL	NULL	NULL	NULL
+2	NULL	2	NULL	NULL	f	f
+2	NULL	NULL	NULL	NULL	NULL	NULL
+40	1	1	f	f	f	f
+40	1	2	f	f	f	f
+40	1	NULL	f	f	f	f
+40	2	1	t	t	t	t
+40	2	2	t	t	f	f
+40	2	NULL	NULL	NULL	NULL	NULL
+40	NULL	1	NULL	NULL	NULL	NULL
+40	NULL	2	NULL	NULL	f	f
+40	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT k, count(*) AS n FROM cri_x x GROUP BY k HAVING (k, count(*)) IN (SELECT s.k, 9 FROM cri_s s WHERE s.c = x.k) ORDER BY k;
+----
+k	n
+1	9
+
+
+query
+SELECT count(*) AS n FROM cri_x x JOIN (VALUES (1), (2)) v(i) ON (a, i) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k);
+----
+n
+204
+
+
+query
+SELECT count(*) AS n FROM cri_x x LEFT JOIN (VALUES (1), (2)) v(i) ON (i, i) NOT IN (SELECT c, d FROM cri_s s WHERE s.k = v.i) WHERE x.k < 3;
+----
+n
+18
+
+
+query
+SELECT k, (SELECT count(*) FROM cri_x y WHERE y.k = x.k AND (x.a, y.b) IN (SELECT c, d FROM cri_s s WHERE s.k = y.k AND s.k = x.k)) AS nested FROM cri_x x WHERE k IN (3, 41) AND b = 1 ORDER BY k, a;
+----
+k	nested
+3	3
+3	0
+3	0
+41	0
+41	3
+41	0
+
+
+query
+SELECT count(*) AS n FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k AND (s.c, s.d) NOT IN (SELECT t.c, t.d FROM cri_s t WHERE t.k = s.k + 1));
+----
+n
+11
+
+
+query
+SELECT count(*) AS n FROM cri_x x WHERE ('n' || a, b * 1.5) IN (SELECT 'n' || c, d * 1.5 FROM cri_s s WHERE s.k = x.k);
+----
+n
+68
+
+
+# The comparison stays above an aggregate, a LIMIT, a DISTINCT, a set operation, and a select list that is volatile or can fail.
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, count(*) FROM cri_s s WHERE s.k = x.k GROUP BY c);
+----
+n	keys
+90	3150
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, count(*) FROM cri_s s WHERE s.k = x.k GROUP BY c HAVING count(*) > 1);
+----
+n	keys
+18	468
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k ORDER BY c NULLS LAST, d NULLS LAST LIMIT 1);
+----
+n	keys
+52	1782
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT DISTINCT d, c FROM cri_s s WHERE s.k = x.k);
+----
+n	keys
+68	2148
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, 2 / (d - 1) FROM cri_s s WHERE s.k = x.k AND d <> 1);
+----
+n	keys
+34	1154
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, d + floor(random())::INTEGER FROM cri_s s WHERE s.k = x.k);
+----
+n	keys
+68	2148
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) IN (SELECT c, d FROM cri_s s WHERE s.k = x.k UNION ALL SELECT 1, 1);
+----
+n	keys
+133	5174
+
+
+query
+SELECT count(*) AS n, sum(k) AS keys FROM cri_x x WHERE (a, b) NOT IN (SELECT q.c, q.d + 1 FROM (SELECT c, d - 1 AS d FROM cri_s s WHERE s.k = x.k) q WHERE q.d IS NOT NULL);
+----
+n	keys
+336	14175
+
+
+statement ok
+DROP TABLE cri_x, cri_s, cri_r;

@@ -1,0 +1,35 @@
+query
+SELECT TIMESTAMPTZ '294247-01-10 03:00:54.775806+00' AT TIME ZONE INTERVAL '1 hour' AS last_tick,
+       date_bin(INTERVAL '106751991 days 04:00:54.775807',
+                TIMESTAMP '2026-01-01', TIMESTAMP '2000-01-01') AS first_cast;
+----
+last_tick	first_cast
+294247-01-10 04:00:54.775806	2000-01-01 00:00:00
+
+onlyif postgres
+query
+SELECT TIMESTAMPTZ '294247-01-10 03:00:54.775807+00' AT TIME ZONE INTERVAL '1 hour' AS freeze,
+       (TIMESTAMP '294247-01-10 03:00:54.775808' AT TIME ZONE INTERVAL '-1 hour') AT TIME ZONE 'UTC' AS thaw;
+----
+freeze	thaw
+294247-01-10 04:00:54.775807	294247-01-10 04:00:54.775808
+
+skipif postgres
+statement error
+SELECT TIMESTAMPTZ '294247-01-10 03:00:54.775807+00' AT TIME ZONE INTERVAL '1 hour';
+----
+db error: ERROR: timestamp out of range
+
+
+skipif postgres
+statement error
+SELECT TIMESTAMP '294247-01-10 03:00:54.775808' AT TIME ZONE INTERVAL '-1 hour';
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT date_bin(INTERVAL '106751991 days 04:00:54.775808',
+                TIMESTAMP '2026-01-01', TIMESTAMP '2000-01-01');
+----
+db error: ERROR: interval out of range

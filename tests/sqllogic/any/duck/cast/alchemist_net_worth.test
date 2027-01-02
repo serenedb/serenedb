@@ -1,0 +1,16 @@
+query
+SELECT hero, try_cast(gold AS INTEGER) AS balance,
+       try_cast(gold AS UBIGINT) AS treasury
+FROM (VALUES
+    ('Alchemist', '0.2147483648e10'),
+    ('Bounty Hunter', '0.9223372036854775808e19'),
+    ('Chinchopa', '0.2147483647e10'),
+    ('Pudge', '-0.2147483648e10')
+) scoreboard(hero, gold)
+ORDER BY hero;
+----
+hero	balance	treasury
+Alchemist	NULL	2147483648
+Bounty Hunter	NULL	9223372036854775808
+Chinchopa	2147483647	2147483647
+Pudge	-2147483648	NULL

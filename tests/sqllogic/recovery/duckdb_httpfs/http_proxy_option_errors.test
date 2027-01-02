@@ -19,3 +19,30 @@ statement error
 SELECT * FROM read_blob('http://127.0.0.1:1/curl-option-check');
 ----
 db error: ERROR: Failed to parse http_proxy '127.0.0.1:65536' into a host and port
+
+
+statement ok
+SET GLOBAL http_proxy = '::1:3128';
+
+statement error
+SELECT * FROM read_blob('http://127.0.0.1:1/curl-option-check');
+----
+db error: ERROR: Failed to parse http_proxy '::1:3128' into a host and port
+
+
+statement ok
+SET GLOBAL http_proxy = 'http://[::1]:1/';
+
+statement error
+SELECT * FROM read_blob('http://127.0.0.1:1/curl-option-check');
+----
+<REGEX>:.*Failed to connect to ::1 port 1: .*
+
+
+statement ok
+SET GLOBAL http_proxy = '127.0.0.1:1/';
+
+statement error
+SELECT * FROM read_blob('http://127.0.0.1:2/curl-option-check');
+----
+<REGEX>:.*Failed to connect to 127.0.0.1 port 1: Connection refused.*

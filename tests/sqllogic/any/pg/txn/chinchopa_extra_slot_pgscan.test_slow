@@ -1,0 +1,65 @@
+control substitution on
+
+onlyif serenedb
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres'
+AS courier_${__DATABASE__} (TYPE postgres, ISOLATION_LEVEL 'SERIALIZABLE');
+
+onlyif serenedb
+let shop
+SELECT 'courier_${__DATABASE__}.public';
+
+onlyif postgres
+let shop
+SELECT 'public';
+
+statement ok
+CREATE TABLE ${shop}.cargo_${__DATABASE__}(slot integer PRIMARY KEY, item text);
+
+statement ok
+INSERT INTO ${shop}.cargo_${__DATABASE__}
+SELECT slot, repeat('ward', 12) FROM generate_series(1, 512) AS stash(slot);
+
+onlyif serenedb
+statement ok
+CALL postgres_execute('courier_${__DATABASE__}', 'ANALYZE public.cargo_${__DATABASE__}');
+
+onlyif serenedb
+statement ok
+SET SESSION pg_pages_per_task = 1;
+
+onlyif serenedb
+statement ok
+SET SESSION threads = 4;
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO ${shop}.cargo_${__DATABASE__} VALUES (513, 'Chinchopa');
+
+query
+SELECT count(*) AS slots, max(slot) AS last_slot,
+       count(*) FILTER (WHERE item = 'Chinchopa') AS passengers
+FROM ${shop}.cargo_${__DATABASE__};
+----
+slots	last_slot	passengers
+513	513	1
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS slots, max(slot) AS last_slot,
+       count(*) FILTER (WHERE item = 'Chinchopa') AS passengers
+FROM ${shop}.cargo_${__DATABASE__};
+----
+slots	last_slot	passengers
+512	512	0
+
+statement ok
+DROP TABLE ${shop}.cargo_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+DETACH courier_${__DATABASE__};

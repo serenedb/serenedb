@@ -281,12 +281,12 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
                           const PhysicalPiecewiseMergeJoin& op)
     : op(op),
       table(*downCast<MergeJoinGlobalState>(*op.sink_state).table),
-      strict(MergeJoinStrictComparison(op.conditions[0].GetComparisonType())),
       left_outer(IsLeftOuterJoin(op.join_type)),
       lhs_keys(client, op, 0U),
       first_key(op.lhs_orders[0]),
       lhs_sort_keys({&first_key.type, 1}, {&first_key.key_modifiers, 1},
                     {&first_key.range, 1}),
+      strict(MergeJoinStrictComparison(op.conditions[0].GetComparisonType())),
       rhs_executor(client),
       pred_executor(client) {
     left_outer.Initialize(STANDARD_VECTOR_SIZE);
@@ -317,7 +317,6 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
 
   const PhysicalPiecewiseMergeJoin& op;
   const PhysicalRangeJoin::GlobalSortedTable& table;
-  const bool strict;
 
   // Block sorting
   DataChunk lhs_payload;
@@ -330,6 +329,7 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
   std::array<WordRow, STANDARD_VECTOR_SIZE> lhs_rows;
   idx_t lhs_not_null = 0;
 
+  const bool strict;
   // Complex scans
   bool first_fetch = true;
   bool finished = true;

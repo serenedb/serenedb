@@ -1,0 +1,13 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode('{"wave":1,"respawn":{"Pudge":"2025-03-22T03:22:00Z","Axe":"2025-03-22 03:23:00","Void":"paused"}}'))
+TO '${__TEST_DIR__}/chronosphere.ndjson' (FORMAT blob);
+
+query
+SELECT typeof(respawn) AS timers, respawn['Pudge'] AS pudge,
+       respawn['Axe'] AS axe, respawn['Void'] AS void_timer
+FROM read_ndjson('${__TEST_DIR__}/chronosphere.ndjson', map_inference_threshold = 3);
+----
+timers	pudge	axe	void_timer
+MAP(VARCHAR, VARCHAR)	2025-03-22T03:22:00Z	2025-03-22 03:23:00	paused

@@ -334,7 +334,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void Abandon(idx_t capacity);
   void Repartition(TupleDataPinProperties properties =
                      TupleDataPinProperties::UNPIN_AFTER_DONE);
-  std::shared_ptr<ArenaAllocator> GetAggregateAllocator() {
+  const std::shared_ptr<ArenaAllocator>& GetAggregateAllocator() const {
     return aggregate_allocator;
   }
 

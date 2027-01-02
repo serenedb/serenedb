@@ -1,0 +1,13 @@
+query
+WITH scouts(hero, signals) AS (VALUES
+    ('Riki', ARRAY[ROW(), NULL]),
+    ('Pudge', ARRAY[NULL, ROW(), ROW()]),
+    ('Rubick', NULL)
+)
+SELECT hero, signals || ARRAY[ROW()] AS smoke_log
+FROM scouts ORDER BY hero;
+----
+hero	smoke_log
+Pudge	{NULL,(),(),()}
+Riki	{(),NULL,()}
+Rubick	{()}

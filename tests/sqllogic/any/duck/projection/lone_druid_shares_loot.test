@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE loot (bag STRUCT("Item" text, gold int, "Slot" int));
+
+statement count 2
+INSERT INTO loot VALUES
+    ({'Item': 'Phase Boots', 'gold': 322, 'Slot': 2}),
+    ({'Item': 'Orb of Venom', 'gold': 90, 'Slot': 1});
+
+query
+SELECT bag.* EXCLUDE (bag.slot) RENAME (bag.item AS equipment, gold AS bounty)
+FROM loot ORDER BY bounty;
+----
+equipment	bounty
+Orb of Venom	90
+Phase Boots	322
+
+query
+SELECT * RENAME (druid.gold AS carried, bear.gold AS shared)
+FROM (SELECT bag.gold AS gold FROM loot WHERE bag."Slot" = 2) AS druid
+CROSS JOIN (SELECT bag.gold AS "Gold" FROM loot WHERE bag."Slot" = 1) AS "Bear";
+----
+carried	shared
+322	90
+
+statement ok
+DROP TABLE loot;

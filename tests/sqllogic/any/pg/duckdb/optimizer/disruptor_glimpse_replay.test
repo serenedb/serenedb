@@ -1,0 +1,55 @@
+statement ok
+CREATE TABLE glimpses(hero TEXT, seen TIMESTAMP, distance DOUBLE PRECISION);
+
+statement count 6
+INSERT INTO glimpses VALUES
+    ('Pudge', '1969-12-28 23:59:59', 299.8),
+    ('Chinchopa', '1969-12-29 00:00:00', 300.1),
+    ('Rubick', '1969-12-29 00:00:00', 599.4),
+    ('Luna', '1969-12-29 00:00:01', 600.5),
+    ('Axe', '1969-12-29 00:01:00', 800.2),
+    ('Riki', NULL, NULL);
+
+query
+SELECT date_part(CASE WHEN true THEN 'epoch' ELSE hero END, seen) AS tick,
+       string_agg(hero, ', ' ORDER BY hero) AS targets
+FROM glimpses GROUP BY tick ORDER BY tick NULLS LAST;
+----
+tick	targets
+-259201	Pudge
+-259200	Chinchopa, Rubick
+-259199	Luna
+-259140	Axe
+NULL	Riki
+
+query
+SELECT floor(date_part(CASE WHEN true THEN 'isoyear' ELSE hero END, seen) / 10) AS decade,
+       count(*) AS targets
+FROM glimpses GROUP BY decade ORDER BY decade NULLS LAST;
+----
+decade	targets
+196	1
+197	4
+NULL	1
+
+query
+SELECT floor(distance)::BIGINT / 300 AS ring,
+       string_agg(hero, ', ' ORDER BY distance) AS targets
+FROM glimpses GROUP BY ring ORDER BY ring NULLS LAST;
+----
+ring	targets
+0	Pudge
+1	Chinchopa, Rubick
+2	Luna, Axe
+NULL	Riki
+
+query
+SELECT 1800 / floor(distance)::BIGINT AS jumps,
+       string_agg(hero, ', ' ORDER BY distance) AS targets
+FROM glimpses GROUP BY jumps ORDER BY jumps NULLS LAST;
+----
+jumps	targets
+2	Axe
+3	Rubick, Luna
+6	Pudge, Chinchopa
+NULL	Riki

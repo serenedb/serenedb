@@ -1,0 +1,15 @@
+query
+SELECT l.lane, (
+  SELECT string_agg(p.hero, ', ' ORDER BY p.hero) AS vision
+  FROM (VALUES ('mid', 'Riki'), ('mid', 'Axe'), ('top', 'Slark')) p(lane, hero)
+  WHERE p.lane = l.lane
+  GROUP BY p.lane
+  HAVING vision IS DISTINCT FROM NULL
+) AS spotted
+FROM (VALUES ('mid'), ('top')) l(lane)
+LEFT JOIN (VALUES ('mid', 'Sentry')) vision(lane, ward) ON vision.lane = l.lane
+ORDER BY l.lane;
+----
+lane	spotted
+mid	Axe, Riki
+top	NULL

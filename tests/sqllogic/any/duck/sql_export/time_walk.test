@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE hits (hit INTEGER, hero TEXT, landed TIMESTAMP, damage INTEGER);
+
+statement count 5
+INSERT INTO hits VALUES
+    (1, 'Faceless Void', '2026-01-01 00:03:20', 100),
+    (2, 'Rubick', '2026-01-01 00:03:21', 322),
+    (3, 'Faceless Void', '2026-01-01 00:03:21.5', 50),
+    (4, 'Faceless Void', '2026-01-01 00:03:22', 25),
+    (5, 'Faceless Void', '2026-01-01 00:03:22.000001', 10);
+
+statement ok
+SET VARIABLE rewind = INTERVAL '2 seconds';
+
+onlyif serenedb
+query
+EXPLAIN (SQL)
+SELECT hit, sum(damage) OVER time_walk AS "Health restored"
+FROM hits
+WINDOW time_walk AS (PARTITION BY hero ORDER BY landed
+                     RANGE BETWEEN getvariable('rewind') PRECEDING AND CURRENT ROW)
+ORDER BY hit;
+----
+QUERY PLAN
+<REGEX>:SELECT .* AS "Health restored" FROM .*PARTITION BY .* ORDER BY .* RANGE BETWEEN CAST\(.*to_microseconds\(CAST\(2000000 AS bigint\)\).* AS interval\) PRECEDING AND CURRENT ROW.*
+
+query
+SELECT hit, sum(damage) OVER time_walk AS "Health restored"
+FROM hits
+WINDOW time_walk AS (PARTITION BY hero ORDER BY landed
+                     RANGE BETWEEN getvariable('rewind') PRECEDING AND CURRENT ROW)
+ORDER BY hit;
+----
+hit	Health restored
+1	100
+2	322
+3	150
+4	175
+5	85
+
+statement ok
+RESET VARIABLE rewind;
+
+statement ok
+DROP TABLE hits;

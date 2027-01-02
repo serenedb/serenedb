@@ -1,0 +1,21 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'Chinchopa' AS hero, 322 AS ping)
+TO '${__TEST_DIR__}/online.csv' (FORMAT csv, HEADER true);
+
+statement count 1
+COPY (SELECT encode(E'hero,afk\n')) TO '${__TEST_DIR__}/offline.csv' (FORMAT blob);
+
+statement error
+SELECT * FROM read_csv(['${__TEST_DIR__}/online.csv', '${__TEST_DIR__}/offline.csv'], files_to_sniff = 1);
+----
+<REGEX>:(?s)^(?:db error: ERROR|Invalid Input Error): Schema mismatch between globbed files\..*Column with name: "ping" is missing.*
+
+
+query
+SELECT hero, ping, afk
+FROM read_csv(['${__TEST_DIR__}/online.csv', '${__TEST_DIR__}/offline.csv'], union_by_name = true);
+----
+hero	ping	afk
+Chinchopa	322	NULL

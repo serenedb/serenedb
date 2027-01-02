@@ -313,8 +313,10 @@ class CsvScan {
   void ApplyCopyDefaults(DataChunk& output,
                          idx_t only = DConstants::INVALID_INDEX);
   CSVError CopyRowError(const CsvRow& row, const CsvRowError& error);
+  // Marks the row as failed. Returns whether it was not yet.
+  bool Fail(idx_t row);
   void ReportRow(idx_t row_idx, const CsvRow& row,
-                 std::vector<CsvRowError>& errors);
+                 std::vector<CsvRowError>& errors, bool first_of_row = true);
   void Report(idx_t row, CSVError& error, bool force);
   void FlushCasts(idx_t from, idx_t count, DataChunk& output, bool late,
                   bool filter_pass, idx_t only = DConstants::INVALID_INDEX);

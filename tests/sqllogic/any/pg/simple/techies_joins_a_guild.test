@@ -1,0 +1,25 @@
+statement ok
+CREATE DOMAIN guild AS VARCHAR;
+
+statement ok
+CREATE TABLE leaderboard (hero guild, party name);
+
+statement count 4
+INSERT INTO leaderboard VALUES ('Pudge', 'Dire'), ('Rubick', 'Radiant'),
+                               ('Chen', 'Radiant'), ('Techies', NULL);
+
+onlyif serenedb
+statement ok
+EXPLAIN (SQL)
+SELECT hero, party, rank() OVER (ORDER BY party) AS lane_rank
+FROM leaderboard ORDER BY hero;
+
+query
+SELECT hero, party, rank() OVER (ORDER BY party) AS lane_rank
+FROM leaderboard ORDER BY hero;
+----
+hero	party	lane_rank
+Chen	Radiant	2
+Pudge	Dire	1
+Rubick	Radiant	2
+Techies	NULL	4

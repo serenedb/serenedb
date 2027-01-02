@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE time_lapse(hero TEXT, ticks DOUBLE PRECISION, damage INTEGER);
+
+statement count 5
+INSERT INTO time_lapse VALUES
+    ('Weaver', 0.1, 100),
+    ('Puck', 1.8, 22),
+    ('Drow Ranger', 3.2, 200),
+    ('Weaver', 4.9, 50),
+    ('Riki', NULL, 5);
+
+query
+SELECT round(extract(epoch FROM frame) * 1000000)::BIGINT AS frame_us,
+       heroes, damage
+FROM (
+    SELECT to_timestamp(floor(ticks) / 4000000.0) AS frame,
+           string_agg(hero, ', ' ORDER BY hero) AS heroes, sum(damage) AS damage
+    FROM time_lapse GROUP BY frame
+) frames ORDER BY frame NULLS LAST;
+----
+frame_us	heroes	damage
+0	Puck, Weaver	122
+1	Drow Ranger, Weaver	250
+NULL	Riki	5
+
+query
+SELECT round(extract(epoch FROM replay) * 1000000)::BIGINT AS replay_us, damage
+FROM (
+    SELECT to_timestamp(floor(ticks) + 1.25e-6) AS replay, sum(damage) AS damage
+    FROM time_lapse GROUP BY replay
+) frames ORDER BY replay NULLS LAST;
+----
+replay_us	damage
+1	100
+1000001	22
+3000001	200
+4000001	50
+NULL	5
+
+query
+SELECT extract(epoch FROM delayed)::BIGINT AS delayed_s,
+       extract(epoch FROM stretched)::BIGINT AS stretched_s, damage
+FROM (
+    SELECT to_timestamp(floor(ticks) + 1e12) AS delayed,
+           to_timestamp(floor(ticks) * 1e12) AS stretched, sum(damage) AS damage
+    FROM time_lapse GROUP BY delayed, stretched
+) frames ORDER BY delayed NULLS LAST;
+----
+delayed_s	stretched_s	damage
+1000000000000	0	100
+1000000000001	1000000000000	22
+1000000000003	3000000000000	200
+1000000000004	4000000000000	50
+NULL	NULL	5

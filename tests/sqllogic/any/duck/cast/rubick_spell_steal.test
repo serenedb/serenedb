@@ -1,0 +1,54 @@
+query
+SELECT can_cast_implicitly(NULL, NULL::SMALLINT[3]) AS empty_slots,
+       can_cast_implicitly([3, 2, 2]::SMALLINT[3], NULL::BIGINT[3]) AS wider_slots,
+       can_cast_implicitly([3, 2, 2]::SMALLINT[3], NULL::BIGINT[2]) AS fewer_slots,
+       can_cast_implicitly(union_value(hook := '322'::VARCHAR), NULL::UNION(hook INTEGER)) AS same_tag;
+----
+empty_slots	wider_slots	fewer_slots	same_tag
+t	t	f	t
+
+statement ok
+PREPARE steal AS SELECT can_cast_implicitly(322::SMALLINT, ?) AS can_steal;
+
+query
+EXECUTE steal(0::BIGINT);
+----
+can_steal
+t
+
+query
+EXECUTE steal('Meat Hook'::VARCHAR);
+----
+can_steal
+f
+
+statement ok
+CREATE TABLE stolen_spells(hero VARCHAR, spell_id BLOB);
+
+statement count 4
+INSERT INTO stolen_spells VALUES
+    ('Pudge', from_hex('7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF')),
+    ('Chinchopa', from_hex('80000000000000000000000000000000')),
+    ('Rubick', from_hex('80000000000000000000000000000001')),
+    ('Riki', NULL);
+
+query
+SELECT hero, spell_id::UUID AS spell
+FROM stolen_spells
+WHERE spell_id::UUID >= '80000000-0000-0000-0000-000000000000'::UUID
+ORDER BY spell;
+----
+hero	spell
+Chinchopa	80000000-0000-0000-0000-000000000000
+Rubick	80000000-0000-0000-0000-000000000001
+
+query
+SELECT hero
+FROM stolen_spells
+WHERE spell_id::UUID IS DISTINCT FROM '80000000-0000-0000-0000-000000000001'::UUID
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+Riki

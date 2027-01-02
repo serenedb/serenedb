@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -329,6 +330,44 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
   return row;
 }
 
+std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
+  const StarExpression& star) {
+  if (!StarExpression::IsRow(star)) {
+    return nullptr;
+  }
+  ColumnRefExpression table{star.RelationName()};
+  table.node = star.node;
+  table.SetQueryLocation(star.GetQueryLocation());
+  if (auto row = WholeRow(table)) {
+    return row;
+  }
+  for (ExpressionBinder& scope : _binder.ScopesOfBody() | std::views::reverse) {
+    if (auto row = scope.CreateColumnQualifier()->WholeRow(table)) {
+      return row;
+    }
+  }
+  return ResolveUnqualified(table).expression;
+}
+
+void ColumnQualifier::TakeColumnsOfRows(FunctionExpression& row) {
+  std::vector<FunctionArgument> arguments;
+  for (auto& argument : row.GetArgumentsMutable()) {
+    const auto& value = argument.GetExpression();
+    auto fields = value.GetExpressionClass() == ExpressionClass::STAR
+                    ? WholeRow(downCast<StarExpression>(value))
+                    : nullptr;
+    if (!fields || RowNames(*fields).empty()) {
+      arguments.push_back(std::move(argument));
+      continue;
+    }
+    for (auto& field :
+         downCast<FunctionExpression>(*fields).GetArgumentsMutable()) {
+      arguments.emplace_back(std::move(field.GetExpressionMutable()));
+    }
+  }
+  row.GetArgumentsMutable() = std::move(arguments);
+}
+
 void ColumnQualifier::RecordTable(const ColumnRefExpression& column,
                                   size_t table_parts,
                                   const Binding& table) const {
@@ -387,6 +426,9 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveUnqualified(
   const ColumnRefExpression& column) {
   const auto sought = Sought(column, 0);
   const auto& name = sought.name;
+  if (_binder.bind_context.IsWritten(sought)) {
+    return ResolveInTables(column, sought);
+  }
   if (auto merged = ResolveMerged(column, name)) {
     return merged;
   }
@@ -485,17 +527,15 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
       return ReferenceTo(column, *binding, found, table_parts);
     }
     const int rank = [&] {
-      int found = 0;
-      for (const auto& known : scope.GetBindingsList()) {
-        if (known->GetBindingAlias().EndsWith(table) ||
-            known->function.EndsWith(table)) {
-          return 2;
-        }
-        if (known->GetAlias() == table.name) {
-          found = 1;
-        }
+      if (scope.KnowsTable(table)) {
+        return 2;
       }
-      return found;
+      return absl::c_any_of(scope.GetBindingsList(),
+                            [&](const auto& known) {
+                              return known->GetAlias() == table.name;
+                            })
+               ? 1
+               : 0;
     }();
     if (rank > best_rank) {
       best_rank = rank;
@@ -790,6 +830,9 @@ void ColumnQualifier::QualifyColumnNames(
       if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         QualifyFunction(function, lambda_params);
       }
+      if (function.FunctionName() == "row") {
+        TakeColumnsOfRows(function);
+      }
       children_within_function = true;
       break;
     }
@@ -803,8 +846,16 @@ void ColumnQualifier::QualifyColumnNames(
     default:
       break;
   }
+  const bool counts_rows = Binder::CountedRelation(*expression) != nullptr;
   ParsedExpressionIterator::EnumerateChildren(
     *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+      if (child->GetExpressionClass() == ExpressionClass::STAR &&
+          !counts_rows) {
+        if (auto row = WholeRow(downCast<StarExpression>(*child))) {
+          child = std::move(row);
+          return;
+        }
+      }
       QualifyColumnNames(child, lambda_params, children_within_function);
     });
   if (auto column = ColumnOfRow(*expression)) {

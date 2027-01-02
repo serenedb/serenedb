@@ -1,0 +1,13 @@
+query
+SELECT hero,
+       left(hero, CASE WHEN false THEN length(hero)::int END) = 'Ru' AS lost_count,
+       substr(hero, CASE WHEN false THEN length(hero)::int END, 2) = 'Ru' AS lost_start,
+       substr(hero, 1, CASE WHEN false THEN length(hero)::int END) = 'Ru' AS lost_length,
+       left(hero, 2) = 'Ru' AS stolen
+FROM (VALUES ('Rubick'), ('Pudge'), (NULL)) AS draft(hero)
+ORDER BY hero NULLS LAST;
+----
+hero	lost_count	lost_start	lost_length	stolen
+Pudge	NULL	NULL	NULL	f
+Rubick	NULL	NULL	NULL	t
+NULL	NULL	NULL	NULL	NULL

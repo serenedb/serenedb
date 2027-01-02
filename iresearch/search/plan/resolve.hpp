@@ -85,11 +85,11 @@ inline bool ResolvePhrase(const TermReader* reader, PhraseHandles& out) {
   if (!reader) {
     return false;
   }
-  const auto streams = reader->Handles();
   const auto features = reader->meta().index_features;
-  if (!streams.pos || IndexFeatures::None == (features & IndexFeatures::Pos)) {
+  if (IndexFeatures::None == (features & IndexFeatures::Pos)) {
     return false;
   }
+  const auto streams = reader->Handles();
   out = {.doc = streams.doc,
          .pos = streams.pos,
          .pay = streams.pay,

@@ -85,6 +85,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
   state.owner = this;
   state.initialized = true;
   clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
+  clustered_state.only_counts_rows = OnlyCountsRows(aggregate_objects_p);
   clustered_state.n_clustered = CountAggregatesClustered(aggregate_objects_p);
   if (clustered_state.n_clustered > 1) {
     clustered_state.Initialize();
@@ -640,13 +641,18 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   auto& aggregates = layout_ptr->GetAggregates();
   const auto count = groups.size();
   auto* const dict_addresses = dictionary_addresses.Data();
+  ClusteredAggr counted;
+  const bool counts_entries =
+    !aggregates.empty() && offsets.IsSet() &&
+    clustered_state.TryBuildCounts(counted, std::span{offsets.data(), count},
+                                   dict_size);
   idx_t addressed = 0;
   const auto set_addresses = [&] {
     addressed = SetDictionaryAddresses(
       dict_addresses, offsets, addressed, count,
       FlatVector::GetDataMutable<uint64_t>(state.addresses));
   };
-  if (!aggregates.empty() && count != 0) {
+  if (!counts_entries && !aggregates.empty() && count != 0) {
     set_addresses();
   }
   const auto unique_count =
@@ -697,6 +703,15 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
       }
     }
     dict_addresses[dict_idx] = addr;
+  }
+  if (counts_entries) {
+    counted.InitializeStates([&](uint64_t entry) {
+      return cast_uint64_to_pointer(dict_addresses[entry]);
+    });
+    RowOperations::UpdateAggregates(state.row_state, aggregates, &filter_set,
+                                    state.addresses, payload, counted, true);
+    Verify();
+    return new_group_count;
   }
   if (addressed < count) {
     set_addresses();

@@ -1,0 +1,37 @@
+onlyif serenedb
+statement ok
+SET SESSION threads = 1;
+
+query
+WITH waves AS (
+    SELECT lane, tick, tick % 20000 AS creep
+    FROM (VALUES ('bot', 20004), ('mid', 20008), ('top', 6)) AS camps(lane, n)
+    CROSS JOIN range(n) AS spawn(tick)
+), last_hits AS (
+    SELECT lane, tick,
+           count(DISTINCT creep) OVER running AS creeps,
+           count(DISTINCT creep) OVER recent AS illusions
+    FROM waves
+    WINDOW running AS (PARTITION BY lane ORDER BY tick ROWS UNBOUNDED PRECEDING),
+           recent AS (PARTITION BY lane ORDER BY tick ROWS BETWEEN 3 PRECEDING AND CURRENT ROW)
+)
+SELECT lane, tick, creeps, illusions FROM last_hits
+WHERE tick IN (0, 5, 19999, 20000, 20007)
+ORDER BY lane, tick;
+----
+lane	tick	creeps	illusions
+bot	0	1	1
+bot	5	6	4
+bot	19999	20000	4
+bot	20000	20000	4
+mid	0	1	1
+mid	5	6	4
+mid	19999	20000	4
+mid	20000	20000	4
+mid	20007	20000	4
+top	0	1	1
+top	5	6	4
+
+onlyif serenedb
+statement ok
+RESET threads;

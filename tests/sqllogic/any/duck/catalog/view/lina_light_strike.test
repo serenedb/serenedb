@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE casters (hero TEXT);
+
+statement count 1
+INSERT INTO casters VALUES ('Lina');
+
+statement ok
+CREATE VIEW light_strike AS
+SELECT #1 AS caster, #2 AS damage
+FROM casters CROSS JOIN (VALUES (180)) AS spell(damage);
+
+query
+SELECT * FROM light_strike;
+----
+caster	damage
+Lina	180
+
+statement ok
+ALTER TABLE casters ADD COLUMN mana INTEGER DEFAULT 100;
+
+skipif duckdb
+query
+SELECT * FROM light_strike;
+----
+caster	damage
+Lina	180
+
+onlyif duckdb
+query
+SELECT * FROM light_strike;
+----
+caster	damage
+Lina	100
+
+query
+SELECT #1 AS caster, #2 AS mana, #3 AS damage
+FROM casters CROSS JOIN (VALUES (180)) AS spell(damage);
+----
+caster	mana	damage
+Lina	100	180
+
+statement ok
+DROP VIEW light_strike;
+
+statement ok
+DROP TABLE casters;

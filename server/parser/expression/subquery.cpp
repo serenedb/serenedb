@@ -102,13 +102,20 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::ArrayAsScalar() const {
   arguments.push_back(std::move(value));
   auto array =
     std::make_unique<FunctionExpression>("array_agg", std::move(arguments));
+  optional_ptr<DistinctModifier> distinct;
   for (const auto& modifier : rows->node->modifiers) {
-    if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
+    if (modifier->type == ResultModifierType::DISTINCT_MODIFIER) {
+      distinct = downCast<DistinctModifier>(*modifier);
+    } else if (modifier->type == ResultModifierType::ORDER_MODIFIER) {
       array->OrderByMutable() = downCast<OrderModifier>(modifier->Copy());
       break;
     }
   }
   if (array->OrderBy()) {
+    if (select && distinct && distinct->distinct_on_targets.empty()) {
+      // the sort columns below are not part of the DISTINCT
+      distinct->distinct_on_targets.push_back(ConstantExpression::Integer(1));
+    }
     idx_t sort_columns = 0;
     for (auto& order : array->OrderByMutable()->orders) {
       if (order.expression->GetExpressionType() ==

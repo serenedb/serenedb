@@ -1,0 +1,62 @@
+statement ok
+CREATE TABLE axe_targets (hero TEXT, hp INTEGER);
+
+statement count 3
+INSERT INTO axe_targets VALUES ('Chinchopa', 322), ('Pudge', 601), ('Riki', NULL);
+
+onlyif serenedb
+statement ok
+SET SESSION enable_optimizer = false;
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT hero, CASE WHEN union_extract(union_value(hp := hp), 'hp') BETWEEN 1 AND 450
+                  THEN 'dunk' ELSE 'wait' END AS call
+FROM axe_targets
+UNION ALL SELECT 'Axe', 'go'
+ORDER BY hero;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT hero, CASE WHEN union_extract(union_value(hp := hp), 'hp') BETWEEN 1 AND 450
+                  THEN 'dunk' ELSE 'wait' END AS call
+FROM axe_targets
+UNION ALL SELECT 'Axe', 'go'
+ORDER BY hero;
+----
+hero	call
+Axe	go
+Chinchopa	dunk
+Pudge	wait
+Riki	wait
+
+onlyif serenedb
+statement error
+EXPLAIN (SQL)
+SELECT union_extract(union_value(hp := hp), 'hp') AS health,
+       grouping(union_extract(union_value(hp := hp), 'hp')) AS everyone, count(*) AS targets
+FROM axe_targets
+GROUP BY ROLLUP (union_extract(union_value(hp := hp), 'hp'))
+ORDER BY everyone, health NULLS LAST;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The bound scalar function requires expression names that are not retained
+
+
+query
+SELECT union_extract(union_value(hp := hp), 'hp') AS health,
+       grouping(union_extract(union_value(hp := hp), 'hp')) AS everyone, count(*) AS targets
+FROM axe_targets
+GROUP BY ROLLUP (union_extract(union_value(hp := hp), 'hp'))
+ORDER BY everyone, health NULLS LAST;
+----
+health	everyone	targets
+322	0	1
+601	0	1
+NULL	0	1
+NULL	1	3
+
+statement ok
+DROP TABLE axe_targets;

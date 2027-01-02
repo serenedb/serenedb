@@ -47,7 +47,7 @@ unnest	5
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('CALL glo') LIMIT 1;
 ----
-"glob"	5
+glob	5
 
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 1;

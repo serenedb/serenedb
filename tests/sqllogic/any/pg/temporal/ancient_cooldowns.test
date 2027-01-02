@@ -1,0 +1,64 @@
+statement ok
+SET TIME ZONE 'UTC';
+
+statement ok
+CREATE TABLE ancient_cooldowns(hero TEXT, ready TIMESTAMPTZ);
+
+statement count 5
+INSERT INTO ancient_cooldowns VALUES
+    ('Pudge', '1999-12-31 23:59:59.999999+00'),
+    ('Chinchopa', '2000-01-01 00:00:00+00'),
+    ('Invoker', '2000-12-31 23:59:59.999999+00'),
+    ('Faceless Void', '2001-01-01 00:00:00+00'),
+    ('Riki', NULL);
+
+query
+SELECT hero
+FROM ancient_cooldowns,
+     (SELECT 'decade' AS span, 'century' AS age, 'millennium' AS era) AS clock
+WHERE date_part(span, ready) = 200
+  AND date_part(age, ready) = 20
+  AND date_part(era, ready) = 2
+ORDER BY hero;
+----
+hero
+Chinchopa
+Invoker
+
+query
+SELECT hero
+FROM ancient_cooldowns, (SELECT 'year' AS part, 'America/New_York' AS zone) AS clock
+WHERE date_part(part, ready) = 2000
+  AND date_trunc('hour', ready, zone) BETWEEN TIMESTAMPTZ '1999-12-31 23:00+00'
+                                         AND TIMESTAMPTZ '2000-01-01 00:00+00';
+----
+hero
+Chinchopa
+
+query
+SELECT hero, DATE '2001-01-01' - ready::DATE AS days_left
+FROM ancient_cooldowns
+WHERE ready::DATE BETWEEN DATE '2000-12-31' AND DATE '2001-01-01'
+ORDER BY hero;
+----
+hero	days_left
+Faceless Void	0
+Invoker	1
+
+query
+SELECT -INTERVAL '-2147483647 days' = INTERVAL '2147483647 days' AS rewind_days,
+       -INTERVAL '-9223372036854775807 microseconds' = INTERVAL '9223372036854775807 microseconds' AS rewind_ticks;
+----
+rewind_days	rewind_ticks
+t	t
+
+statement error
+SELECT -INTERVAL '-2147483648 days' AS rewind_days;
+----
+db error: ERROR: interval out of range
+
+
+statement error
+SELECT -(INTERVAL '-9223372036854775807 microseconds' - INTERVAL '1 microsecond') AS rewind_ticks;
+----
+db error: ERROR: interval out of range

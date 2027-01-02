@@ -103,7 +103,7 @@ ON CONFLICT DO NOTHING;
 
 
 query
-SELECT count(*) AS n, count(DISTINCT a) AS a, count(DISTINCT b) AS b FROM oca_texts;
+SELECT count(*) AS n, count(DISTINCT a || '.') AS a, count(DISTINCT b || '.') AS b FROM oca_texts;
 ----
 n	a	b
 10000	10000	10000

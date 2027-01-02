@@ -21,7 +21,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,7 +38,6 @@
 #include "server/function/set.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/optimizer/optimizer.hpp"
-#include "server/optimizer/type.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/column_binding.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -52,10 +50,8 @@
 namespace {
 
 using duckdb::AggregateFunction;
-using duckdb::AggregateRewriteCostInput;
 using duckdb::AggregateRewriteInput;
 using duckdb::AggregateRewritePlan;
-using duckdb::AggregateRewritePolicy;
 using duckdb::AggregateRewriteSource;
 using duckdb::BoundColumnRefExpression;
 using duckdb::BuiltinFunctions;
@@ -66,13 +62,10 @@ using duckdb::GetBuiltinAggregateFunction;
 using duckdb::Identifier;
 using duckdb::idx_t;
 using duckdb::LogicalType;
-using duckdb::OptimizerType;
 using duckdb::ProjectionIndex;
 using duckdb::TableIndex;
 
 constinit std::atomic<idx_t> gRewriteCalls{0};
-constinit std::atomic<idx_t> gCostCalls{0};
-constinit std::atomic<bool> gCostSawCardinality{false};
 
 std::unique_ptr<Expression> BigintColumn(TableIndex table, idx_t column) {
   return std::make_unique<BoundColumnRefExpression>(
@@ -151,29 +144,12 @@ std::unique_ptr<AggregateRewritePlan> RewriteDagAggregate(
   return plan;
 }
 
-bool CostDagAggregate(AggregateRewriteCostInput& input) {
-  ++gCostCalls;
-  gCostSawCardinality = input.input_cardinality.IsValid();
-  return true;
-}
-
-void AddRewritten(BuiltinFunctions& loader, const Identifier& name,
-                  AggregateRewritePolicy policy, OptimizerType optimizer_type,
-                  duckdb::aggregate_rewrite_cost_t cost) {
+void RegisterRewritten(BuiltinFunctions& loader) {
   AggregateFunction function =
     *loader.FindAggregate("count")->functions.functions[0];
-  function.SetName(name);
-  function.SetRewriteCallback(RewriteDagAggregate, policy, optimizer_type,
-                              cost);
+  function.SetName("test_dag_aggregate");
+  function.SetRewriteCallback(RewriteDagAggregate);
   loader.AddFunction(std::move(function));
-}
-
-void RegisterRewritten(BuiltinFunctions& loader) {
-  AddRewritten(loader, "test_dag_aggregate", AggregateRewritePolicy::MANDATORY,
-               OptimizerType::INVALID, nullptr);
-  AddRewritten(loader, "test_costed_dag_aggregate",
-               AggregateRewritePolicy::COST_BASED,
-               OptimizerType::AGGREGATE_REUSE, CostDagAggregate);
 }
 
 SDB_TEST_FUNCTIONS kRewritten{"rewritten aggregates", &RegisterRewritten};
@@ -207,32 +183,6 @@ TEST_F(AggregateRewriteTest, PlanSupportsFanOutAndBranchJoins) {
   ASSERT_EQ(result->RowCount(), 1);
   EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int64_t>(), 6);
   EXPECT_EQ(gRewriteCalls.load(), 1);
-}
-
-TEST_F(AggregateRewriteTest, PolicyControlsStrategySelection) {
-  gRewriteCalls = 0;
-  gCostCalls = 0;
-  gCostSawCardinality = false;
-  constexpr std::string_view kQuery =
-    "SELECT test_costed_dag_aggregate(i::BIGINT) FROM range(2, 5) t(i)";
-  auto result = _connection.Query(kQuery);
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  ASSERT_EQ(result->RowCount(), 1);
-  EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int64_t>(), 6);
-  EXPECT_EQ(gCostCalls.load(), 1);
-  EXPECT_TRUE(gCostSawCardinality.load());
-  EXPECT_EQ(gRewriteCalls.load(), 1);
-
-  _connection.Query("SET disabled_optimizers='aggregate_reuse'")
-    ->ThrowIfError();
-  gRewriteCalls = 0;
-  gCostCalls = 0;
-  result = _connection.Query(kQuery);
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  ASSERT_EQ(result->RowCount(), 1);
-  EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int64_t>(), 3);
-  EXPECT_EQ(gCostCalls.load(), 0);
-  EXPECT_EQ(gRewriteCalls.load(), 0);
 }
 
 }  // namespace

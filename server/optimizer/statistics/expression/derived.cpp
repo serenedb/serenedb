@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/types/statistics/struct.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -45,9 +46,12 @@ DerivedStatistics::Kind DerivedStatistics::KindOf(const Expression& expr,
                                                   idx_t column_count) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF:
-      return downCast<BoundReferenceExpression>(expr).Index() < column_count
-               ? Kind::Column
-               : Kind::Unknown;
+      if (downCast<BoundReferenceExpression>(expr).Index() >= column_count) {
+        return Kind::Unknown;
+      }
+      return TypeVisitor::Contains(expr.GetReturnType(), LogicalTypeId::ENUM)
+               ? Kind::EnumColumn
+               : Kind::Column;
     case ExpressionClass::BOUND_CONSTANT:
       return Kind::Constant;
     case ExpressionClass::BOUND_FUNCTION: {
@@ -89,6 +93,7 @@ DerivedStatistics::DerivedStatistics(const Expression& expr, idx_t column_count)
     case Kind::Constant:
       break;
     case Kind::Column:
+    case Kind::EnumColumn:
       _index = downCast<BoundReferenceExpression>(expr).Index();
       break;
     case Kind::Field:
@@ -149,6 +154,7 @@ bool DerivedStatistics::CanDerive() const {
     case Kind::Unknown:
       return false;
     case Kind::Column:
+    case Kind::EnumColumn:
     case Kind::Constant:
       return true;
     case Kind::Invoke:
@@ -176,6 +182,9 @@ optional_ptr<const BaseStatistics> DerivedStatistics::Derive(
     case Kind::Column:
       SDB_ASSERT(_index < columns.size());
       return &columns[_index];
+    case Kind::EnumColumn:
+      SDB_ASSERT(_index < columns.size());
+      return DeriveEnumColumn(columns[_index]);
     case Kind::Constant:
       if (!_result) {
         auto& constant = downCast<BoundConstantExpression>(_expr).GetValue();
@@ -201,6 +210,18 @@ optional_ptr<const BaseStatistics> DerivedStatistics::Derive(
       return MergeChildren(context, columns);
   }
   SDB_UNREACHABLE();
+}
+
+// The names of the labels can have changed since the column was written.
+optional_ptr<const BaseStatistics> DerivedStatistics::DeriveEnumColumn(
+  const BaseStatistics& column) {
+  const auto& type = _expr.GetReturnType();
+  if (column.GetType() != type) {
+    return column;
+  }
+  _result = column.ToUnique();
+  _result->TakeType(type);
+  return _result.get();
 }
 
 optional_ptr<const BaseStatistics> DerivedStatistics::DeriveCast(

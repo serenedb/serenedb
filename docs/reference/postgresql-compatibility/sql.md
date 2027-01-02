@@ -442,6 +442,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | enum_first   | Partial       | Returns `text` |
 | enum_last    | Partial       | Returns `text` |
 | enum_range   | Partial       | Returns `text[]` |
+| ALTER TYPE ... ADD VALUE | Yes | A value `BEFORE` or `AFTER` another one rewrites the columns of the type. See [Changing Values](../sql/types/enum.md#changing-values) |
+| ALTER TYPE ... RENAME VALUE | Yes | Fails while an index or a stored generated column holds the text of the values |
 
 #### Geometric
 

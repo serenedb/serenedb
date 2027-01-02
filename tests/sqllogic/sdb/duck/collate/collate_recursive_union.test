@@ -1,0 +1,44 @@
+# description: UNION in WITH RECURSIVE compares texts by their collation, whether it is recursive or not
+
+query
+WITH RECURSIVE t(x) AS (SELECT 'a' COLLATE nocase UNION SELECT 'A') SELECT count(*) AS n FROM t
+----
+n
+1
+
+query
+WITH RECURSIVE t(x) AS (SELECT 'a' COLLATE nocase UNION ALL SELECT 'A') SELECT count(*) AS n FROM t
+----
+n
+2
+
+query
+WITH RECURSIVE t(x) AS (SELECT 'a' COLLATE nocase UNION SELECT upper(x) FROM t) SELECT count(*) AS n FROM t
+----
+n
+1
+
+query
+WITH RECURSIVE t(x, n) AS (SELECT 'a' COLLATE nocase, 1 UNION SELECT CASE WHEN n % 2 = 1 THEN upper(x) ELSE lower(x) END, n % 4 + 1 FROM t) SELECT min(n) AS first, max(n) AS last, count(*) AS rows, count(DISTINCT x) AS texts FROM t
+----
+first	last	rows	texts
+1	4	4	1
+
+query
+WITH RECURSIVE t(x) AS (SELECT {'a': 'x' COLLATE nocase} UNION SELECT {'a': upper(x.a)} FROM t) SELECT count(*) AS n FROM t
+----
+n
+1
+
+query
+WITH RECURSIVE t(x, y) AS (SELECT 'a' COLLATE nocase, 1 UNION SELECT 'A', 1 UNION SELECT 'A', 2) SELECT lower(x) AS x, y FROM t ORDER BY y
+----
+x	y
+a	1
+a	2
+
+query
+WITH RECURSIVE t(x) AS (SELECT INTERVAL '1 month' UNION SELECT INTERVAL '30 days') SELECT count(*) AS n FROM t
+----
+n
+1

@@ -48,6 +48,7 @@
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/time_zone.hpp"
 #include "server/function/scalar/timestamptz/zoned_date_functions.hpp"
 #include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 #include "server/parser/expression/function.hpp"
@@ -1083,7 +1084,7 @@ struct DatePart {
 
     template<typename TA, typename TB, typename TR>
     static TR Operation(TA interval, TB timetz) {
-      auto offset = interval.micros / Interval::MICROS_PER_SEC;
+      const auto offset = SecondsOfZone(interval);
       if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
                         ERR_MSG("Timezone offset out of range: ",
@@ -1091,7 +1092,8 @@ struct DatePart {
       }
       auto time = Time::NormalizeTimeTZ(timetz);
       date_t date(0);
-      time = Interval::Add(time, interval, date);
+      time = Interval::Add(
+        time, interval_t{0, 0, offset * Interval::MICROS_PER_SEC}, date);
       return TR(time, UnsafeNumericCast<int32_t>(offset));
     }
 

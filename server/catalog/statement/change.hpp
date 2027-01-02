@@ -103,6 +103,7 @@ class Change final {
   void Warn(int code, std::string_view message) {
     _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
   }
+  void ForgetNotices() noexcept { _notices.clear(); }
   void BindUsersAgain(const Object& changed, std::string refusal);
 
   void Apply() &&;

@@ -24,6 +24,16 @@
         "struct": "ListAnyFun"
     },
     {
+        "name": "array_append",
+        "parameters": "list,element",
+        "description": "Returns the `list` with the `element` added at the end.",
+        "example": "array_append([2, 3], 4)",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function"
+    },
+    {
         "name": "array_extract",
         "variants": [
             {
@@ -99,6 +109,26 @@
         "aliases": []
     },
     {
+        "name": "array_prepend",
+        "parameters": "element,list",
+        "description": "Returns the `list` with the `element` added at the beginning.",
+        "example": "array_prepend(3, [4, 5, 6])",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function"
+    },
+    {
+        "name": "array_push_back",
+        "parameters": "list,element",
+        "description": "Returns the `list` with the `element` added at the end.",
+        "example": "array_push_back([2, 3], 4)",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function"
+    },
+    {
         "name": "flatten",
         "parameters": "nested_list",
         "description": "Flattens a nested list by one level.",
@@ -134,6 +164,16 @@
             "array_aggr",
             "aggregate"
         ]
+    },
+    {
+        "name": "list_append",
+        "parameters": "list,element",
+        "description": "Returns the `list` with the `element` added at the end.",
+        "example": "list_append([2, 3], 4)",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function"
     },
     {
         "name": "list_contains",
@@ -323,6 +363,16 @@
             "array_position",
             "array_indexof"
         ]
+    },
+    {
+        "name": "list_prepend",
+        "parameters": "element,list",
+        "description": "Returns the `list` with the `element` added at the beginning.",
+        "example": "list_prepend(3, [4, 5, 6])",
+        "categories": [
+            "list"
+        ],
+        "type": "scalar_function"
     },
     {
         "name": "list_reduce",

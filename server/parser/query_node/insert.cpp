@@ -24,20 +24,24 @@
 namespace duckdb {
 
 InsertQueryNode::InsertQueryNode()
-  : QueryNode(QueryNodeType::INSERT_QUERY_NODE),
+  : WriteQueryNode(QueryNodeType::INSERT_QUERY_NODE),
     column_order(InsertColumnOrder::INSERT_BY_POSITION) {}
 
 namespace {
 
 std::string OnConflictToString(const OnConflictInfo& conflict_info) {
   const bool has_target = !conflict_info.target.empty();
+  const bool has_constraint = !conflict_info.constraint.empty();
   const auto* set_info = conflict_info.set_info.get();
   D_ASSERT(!set_info || conflict_info.action_type == OnConflictAction::UPDATE);
   D_ASSERT(!set_info ||
            set_info->columns.size() == set_info->expressions.size());
   const bool has_set_condition = set_info && set_info->condition;
   return absl::StrCat(
-    " ON CONFLICT", has_target ? " (" : "",
+    " ON CONFLICT", has_constraint ? " ON CONSTRAINT " : "",
+    has_constraint ? SQLIdentifier::ToString(conflict_info.constraint)
+                   : std::string(),
+    has_target ? " (" : "",
     absl::StrJoin(conflict_info.target, ", ",
                   [](std::string* out, const auto& part) {
                     absl::StrAppend(out, part->ToString());
@@ -69,8 +73,7 @@ std::string InsertQueryNode::ToString() const {
     columns.empty() ? " " : ") ", duckdb::ToString(overriding),
     select_statement ? select_statement->ToString() : "DEFAULT VALUES",
     has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
-    returning_list.empty() ? "" : " RETURNING ",
-    SelectListToString(returning_list));
+    ReturningToString());
 }
 
 optional_ptr<ExpressionListRef> InsertQueryNode::GetValuesList() const {

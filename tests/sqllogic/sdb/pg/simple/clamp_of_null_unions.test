@@ -1,0 +1,26 @@
+# A NULL argument makes the result NULL, in its tag and members too
+
+statement ok
+CREATE TABLE cnu AS SELECT i, CASE WHEN i % 3 = 0 THEN union_value(i := 7)::UNION(i INTEGER, s VARCHAR) WHEN i % 3 = 1 THEN union_value(s := 'text')::UNION(i INTEGER, s VARCHAR) END AS c FROM range(3000) r(i);
+
+
+query
+SELECT i % 3 AS k, clamp(c, c, c)::TEXT AS c, count(union_tag(clamp(c, c, c))) AS tags, count(*) AS n FROM cnu GROUP BY 1, 2 ORDER BY 1;
+----
+k	c	tags	n
+0	7	1000	1000
+1	text	1000	1000
+2	NULL	0	1000
+
+
+query
+SELECT clamp('m'::UNION(i INTEGER, s VARCHAR), c, union_value(s := 'z'))::TEXT AS c, count(*) AS n FROM cnu GROUP BY 1 ORDER BY 1;
+----
+c	n
+m	1000
+text	1000
+NULL	1000
+
+
+statement ok
+DROP TABLE cnu;

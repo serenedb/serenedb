@@ -16,6 +16,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
@@ -29,6 +30,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/catalog/relation.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -65,6 +67,7 @@
 #include "server/planner/operator/secure_view.hpp"
 #include "server/planner/operator/set_operation.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/operator/write.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 #include "server/planner/subquery/has_volatile_expressions.hpp"
 #include "server/planner/unique_keys.hpp"
@@ -816,6 +819,20 @@ void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
   moves_failing_casts = false;
 }
 
+bool RemoveUnusedColumns::PruneReturned(LogicalWrite& write) {
+  if (!write.return_chunk ||
+      !std::holds_alternative<sdb::catalog::LocalRelation>(write.relation)) {
+    return false;
+  }
+  const auto count = write.GetColumnBindings().size();
+  auto returned = irs::Indexes<idx_t>(count);
+  ClearUnusedExpressions(returned, write.table_index);
+  if (returned.empty()) {
+    returned.push_back(0);
+  }
+  return returned.size() != count && write.ReturnOnly(std::move(returned));
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
@@ -1163,15 +1180,15 @@ void RemoveUnusedColumns::PruneOperator(
     case LogicalOperatorType::LOGICAL_UPDATE:
     case LogicalOperatorType::LOGICAL_DELETE:
     case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      //! When RETURNING is used, a PROJECTION is the top level operator for
-      //! INSERTS, UPDATES, and DELETES We still need to project all values from
-      //! these operators so the projection on top of them can select from only
-      //! the table values being inserted.
-      //! TODO: Push down the projections from the returning statement
-      //! TODO: Be careful because you might be adding expressions when a user
-      //! returns *
-      RemoveUnusedColumns remove(*this, true);
+      const bool reads_less =
+        op.type != LogicalOperatorType::LOGICAL_MERGE_INTO && !analyze &&
+        !everything_referenced && PruneReturned(static_cast<LogicalWrite&>(op));
+      RemoveUnusedColumns remove(*this, !reads_less);
       remove.VisitOperatorExpressions(op);
+      if (reads_less && op.type == LogicalOperatorType::LOGICAL_UPDATE) {
+        remove.column_references.try_emplace(
+          op.children[0]->GetColumnBindings().back());
+      }
       remove.VisitOperator(op.children[0]);
       return;
     }

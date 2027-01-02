@@ -12,11 +12,8 @@ NOTIFY pudge_mid, 'Chinchopa has left the game';
 db error: ERROR: NOTIFY is not supported by SereneDB yet
 
 
-statement error
+statement ok
 UNLISTEN *;
-----
-db error: ERROR: UNLISTEN is not supported by SereneDB yet
-
 
 statement error
 SHOW TABLES FROM radiant.mid.pudge;
@@ -67,10 +64,11 @@ ALTER SEQUENCE hook_streak RESTART WITH 0 RESTART WITH 1;
 db error: ERROR: conflicting or redundant options
 
 
-statement error
-SELECT TIME(3) '00:00:01' AS reaction_time;
+query
+SELECT TIME(3) '00:00:01.2345' AS reaction_time;
 ----
-db error: ERROR: Type TIME does not allow any modifiers
+reaction_time
+00:00:01.2345
 
 
 statement error

@@ -324,21 +324,12 @@ mask	bits
 query
 SELECT
     length('101'::BIT VARYING(8)) AS bit_varying,
+    length('101'::VARBIT(8)) AS varbit,
     length('101'::BITSTRING(8)) AS bitstring,
     length('1011'::BIT(3)) AS longer;
 ----
-bit_varying	bitstring	longer
-3	3	4
-
-# DOCS_TEST: bits_length_error
-
-# DOCS_TEST_BODY
-
-statement error
-SELECT '101'::VARBIT(8);
-----
-db error: ERROR: Type "varbit" does not take any type parameters
-
+bit_varying	varbit	bitstring	longer
+3	3	3	4
 
 # DOCS_TEST: bits_size
 

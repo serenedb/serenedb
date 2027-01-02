@@ -138,6 +138,8 @@ std::string_view DiscardTag(duckdb::DiscardTarget target) {
       return "DISCARD SEQUENCES";
     case duckdb::DiscardTarget::TEMP:
       return "DISCARD TEMP";
+    case duckdb::DiscardTarget::LISTENERS:
+      return "UNLISTEN";
   }
   SDB_UNREACHABLE();
 }

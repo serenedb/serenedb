@@ -81,7 +81,10 @@ class LazyPointer {
     return _value;
   }
 
-  void Reset() noexcept { _value = nullptr; }
+  void Reset() noexcept {
+    _value = nullptr;
+    _once.Reset();
+  }
 
  private:
   mutable BlockingOnce _once;

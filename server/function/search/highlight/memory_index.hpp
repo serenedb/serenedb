@@ -22,7 +22,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <vector>
 
 #include "iresearch/analysis/token_sink.hpp"
@@ -45,7 +44,7 @@ class LightweightMemoryIndex final : private irs::TokenConsumer {
  private:
   LightweightMemoryIndex(std::shared_ptr<const irs::Filter> filter,
                          irs::field_id id, irs::TermPredicate::ptr predicate,
-                         std::optional<irs::bytes_view> lower);
+                         irs::bytes_view lower);
 
   void Consume(irs::TokenBatch& batch, irs::DocRuns runs) final;
   void MatchTerms();
@@ -59,7 +58,7 @@ class LightweightMemoryIndex final : private irs::TokenConsumer {
 
   std::shared_ptr<const irs::Filter> _filter;
   irs::TermPredicate::ptr _predicate;
-  std::optional<irs::bytes_view> _lower;
+  irs::bytes_view _lower;
   irs::FieldsInverter _fields;
   irs::FieldInverter* _field = nullptr;
   irs::TokenSink _sink;

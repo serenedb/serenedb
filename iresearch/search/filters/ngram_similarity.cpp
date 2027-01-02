@@ -63,7 +63,7 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
 
   NGramState state;
   state.reader = field;
-  if (!ctx.columnar_offsets && !detail::ResolvePhrase(field, state.handles)) {
+  if (!detail::ResolvePhrase(field, state.handles)) {
     return QueryBuilder::Empty();
   }
 

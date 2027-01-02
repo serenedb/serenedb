@@ -498,8 +498,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto* reader = segment.Field(field, dict);
   state.reader = reader;
   const ColumnReader* column = nullptr;
-  if (!reader || (!ctx.columnar_offsets &&
-                  !detail::ResolvePhrase(reader, state.handles))) {
+  if (!detail::ResolvePhrase(reader, state.handles)) {
     if (!field_limits::valid(options.text()) || !reader) {
       return QueryBuilder::Empty();
     }

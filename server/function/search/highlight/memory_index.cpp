@@ -92,7 +92,7 @@ irs::offsets::Root::ptr MatchPositions(const irs::ScatteredField& rows,
 
 LightweightMemoryIndex::LightweightMemoryIndex(
   std::shared_ptr<const irs::Filter> filter, irs::field_id id,
-  irs::TermPredicate::ptr predicate, std::optional<irs::bytes_view> lower)
+  irs::TermPredicate::ptr predicate, irs::bytes_view lower)
   : _filter{std::move(filter)},
     _predicate{std::move(predicate)},
     _lower{lower},
@@ -125,7 +125,7 @@ LightweightMemoryIndex LightweightMemoryIndex::Create(
   std::shared_ptr<const irs::Filter> filter, irs::field_id id) {
   SDB_ASSERT(filter);
   irs::TermPredicate::ptr predicate;
-  std::optional<irs::bytes_view> lower;
+  irs::bytes_view lower;
   const auto bind = [&]<typename Leaf>() {
     if (filter->type() != irs::Type<Leaf>::id()) {
       return false;
@@ -152,12 +152,12 @@ void LightweightMemoryIndex::MatchTerms() {
   const auto below = [&](size_t i, irs::bytes_view key) {
     return term(i) < key;
   };
-  auto it = _lower ? absl::c_lower_bound(ranks, *_lower, below) : ranks.begin();
+  auto it = absl::c_lower_bound(ranks, _lower, below);
   for (; it != ranks.end(); ++it) {
     if (_predicate->Accepts(term(*it))) {
       _terms.emplace_back(static_cast<uint32_t>(_rows.TermBegin(*it)),
                           static_cast<uint32_t>(_rows.TermEnd(*it)), 0);
-    } else if (_lower) {
+    } else if (!_lower.empty()) {
       break;
     }
   }
@@ -189,8 +189,7 @@ void LightweightMemoryIndex::Prepare(uint32_t count) {
   FieldEntry field{.id = _id};
   OffsetsCollector visitor{std::span{&field, 1}};
   irs::PreparePositiveLeaves(
-    *_filter, view, {.needs_terms = true, .columnar_offsets = true},
-    [&](irs::QueryBuilder::ptr query) {
+    *_filter, view, {.needs_terms = true}, [&](irs::QueryBuilder::ptr query) {
       query->Visit(visitor, irs::kNoBoost);
       for (const auto& entry : field.state.entries) {
         std::visit(absl::Overload{

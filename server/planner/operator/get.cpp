@@ -27,6 +27,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/function/serialization.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/result_modifier.hpp"

@@ -1,0 +1,105 @@
+# description: GROUP BY with a small LIMIT and no order skips row groups like one that is ordered by its key, and every group it returns is whole
+
+control substitution on
+
+statement ok
+SET threads = 16
+
+statement ok
+CREATE TABLE few_rows (k BIGINT, i BIGINT) WITH (row_group_size = 2048, compaction_interval = 0)
+
+loop part 0 12
+
+statement ok
+INSERT INTO few_rows SELECT CASE WHEN hash(i) % 11 = 0 THEN NULL ELSE i END, i FROM range(${part} * 900, (${part} + 1) * 900) r(i)
+
+endloop
+
+statement ok
+CREATE TABLE whole_few AS SELECT k, count(*) AS c FROM few_rows GROUP BY k
+
+statement ok
+PREPARE few AS SELECT count(*) AS groups, bool_and(q.c = w.c) AS are_whole FROM (SELECT k, count(*) AS c FROM few_rows GROUP BY k LIMIT 5) q JOIN whole_few w ON q.k IS NOT DISTINCT FROM w.k
+
+query
+EXECUTE few
+----
+groups	are_whole
+5	t
+
+statement ok
+DELETE FROM few_rows WHERE i < 3000
+
+statement ok
+DELETE FROM whole_few
+
+statement ok
+INSERT INTO whole_few SELECT k, count(*) AS c FROM few_rows GROUP BY k
+
+query
+EXECUTE few
+----
+groups	are_whole
+5	t
+
+statement ok
+CREATE TABLE many_segments (spread DOUBLE, close INTEGER, rising BIGINT, falling BIGINT, day DATE, name TEXT, small SMALLINT, price DECIMAL(18,2), i BIGINT) WITH (row_group_size = 2048, compaction_interval = 0)
+
+loop part 0 40
+
+statement ok
+INSERT INTO many_segments SELECT ((hash(i * 18) % 10000000)::BIGINT - 5000000) / 7.0, ((hash(i * 36) % 100000)::BIGINT - 50000)::INTEGER, CASE WHEN hash(i) % 11 = 0 THEN NULL ELSE i END, 1000000 - i, DATE '2000-01-01' + (hash(i * 5) % 30000)::INT, 'name ' || (hash(i * 7) % 100000), CASE WHEN hash(i) % 3 = 0 THEN NULL ELSE hash(i * 11) % 200 END, (hash(i * 13) % 1000000) / 100.0, i FROM range(${part} * 20000, (${part} + 1) * 20000) r(i)
+
+endloop
+
+foreach state loaded deleted changed
+
+onlyif state=deleted
+statement ok
+DELETE FROM many_segments WHERE i < 300000 AND (spread < -700000 OR close < -49900 OR day < DATE '2000-02-01' OR small < 3 OR price < 9)
+
+onlyif state=changed
+statement ok
+UPDATE many_segments SET spread = spread + 1000, close = close - 1, rising = rising + 5, day = day + 1, small = small + 1 WHERE i % 50000 < 100
+
+foreach key spread close rising falling day name small price
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT ${key} AS k, count(*) AS c, sum(i) AS a FROM many_segments GROUP BY k
+
+foreach threads 2 16
+
+statement ok
+SET threads = ${threads}
+
+foreach limit 1 41 3000
+
+query
+SELECT count(*) = least(${limit}, (SELECT count(*) FROM whole)) AS all_there, bool_and(q.c = w.c AND q.a = w.a) AS are_whole FROM (SELECT ${key} AS k, count(*) AS c, sum(i) AS a FROM many_segments GROUP BY k LIMIT ${limit}) q JOIN whole w ON q.k IS NOT DISTINCT FROM w.k
+----
+all_there	are_whole
+t	t
+
+endloop
+
+endloop
+
+endloop
+
+endloop
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT spread AS k, count(*) AS c, sum(i) AS a FROM many_segments GROUP BY k
+
+statement ok
+SET threads = 2
+
+loop round 0 12
+
+query
+SELECT count(*) AS groups, bool_and(q.c = w.c AND q.a = w.a) AS are_whole FROM (SELECT spread AS k, count(*) AS c, sum(i) AS a FROM many_segments GROUP BY k LIMIT 41) q JOIN whole w USING (k)
+----
+groups	are_whole
+41	t
+
+endloop

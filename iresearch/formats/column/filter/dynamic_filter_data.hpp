@@ -24,6 +24,7 @@ struct DynamicFilterData {
     : comparison_type(comparison_type_p), type(std::move(type_p)) {}
 
   const ExpressionType comparison_type;
+  bool returns_least_keys = false;
   const LogicalType type;
 
   const irs::Published<Value>& Constant() const { return constant; }

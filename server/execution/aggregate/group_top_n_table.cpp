@@ -1458,15 +1458,16 @@ bool GroupTopNTable::Fits(ClientContext& context,
 bool GroupTopNTable::Sorts(ClientContext& context,
                            const GroupedAggregateData& data,
                            const GroupLimit& group_limit) {
-  return group_limit.needs_order &&
-         (group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE ||
-          (RunsOnFewThreads(context) && !data.KeepsValues() &&
-           KnowsLongestValues(data)));
+  if (group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE) {
+    return group_limit.needs_order || group_limit.filter;
+  }
+  return group_limit.needs_order && RunsOnFewThreads(context) &&
+         !data.KeepsValues() && KnowsLongestValues(data);
 }
 
 void GroupTopNTable::AddParams(
   InsertionOrderPreservingMap<std::string>& result) const {
-  if (!is_sorted) {
+  if (!is_sorted || !group_limit.needs_order) {
     result["Group Limit"] = absl::StrCat(group_limit.limit.GetIndex());
     return;
   }

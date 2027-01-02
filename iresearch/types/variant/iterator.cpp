@@ -245,9 +245,6 @@ VariantNode VariantNode::GetField(const string_t& key) const {
            : Missing();
 }
 
-//===--------------------------------------------------------------------===//
-// Arrays of values of fixed width
-//===--------------------------------------------------------------------===//
 VariantFixedValues PlainVariantArray::GetFixedValues() const {
   if (count == 0) {
     return {};

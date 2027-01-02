@@ -239,22 +239,19 @@ std::string StringUtil::StripOuterParens(std::string text) {
   return text;
 }
 
-std::string StringUtil::TryParseFormattedBytes(const std::string& arg,
+std::string StringUtil::TryParseFormattedBytes(std::string_view arg,
                                                idx_t& result) {
-  // split based on the number/non-number
+  arg = absl::StripLeadingAsciiWhitespace(arg);
   idx_t idx = 0;
-  while (absl::ascii_isspace(arg[idx])) {
+  while (idx < arg.size() &&
+         (absl::ascii_isdigit(arg[idx]) || arg[idx] == '.' || arg[idx] == 'e' ||
+          arg[idx] == 'E' || arg[idx] == '-')) {
     idx++;
   }
-  idx_t num_start = idx;
-  while ((arg[idx] >= '0' && arg[idx] <= '9') || arg[idx] == '.' ||
-         arg[idx] == 'e' || arg[idx] == 'E' || arg[idx] == '-') {
-    idx++;
-  }
-  if (idx == num_start) {
+  if (idx == 0) {
     return "Memory must have a number (e.g. 1GB)";
   }
-  auto number = std::string_view(arg).substr(num_start, idx - num_start);
+  const auto number = arg.substr(0, idx);
 
   // try to parse the number
   double limit;
@@ -263,21 +260,16 @@ std::string StringUtil::TryParseFormattedBytes(const std::string& arg,
     return absl::StrCat("Invalid memory limit: '", number, "'");
   }
 
-  // now parse the memory limit unit (e.g. bytes, gb, etc)
-  while (absl::ascii_isspace(arg[idx])) {
-    idx++;
-  }
-  idx_t start = idx;
-  while (idx < arg.size() && !absl::ascii_isspace(arg[idx])) {
-    idx++;
-  }
-
   if (limit < 0) {
     return "Memory cannot be negative";
   }
 
-  std::string unit =
-    absl::AsciiStrToLower(std::string_view(arg).substr(start, idx - start));
+  arg = absl::StripLeadingAsciiWhitespace(arg.substr(idx));
+  idx = 0;
+  while (idx < arg.size() && !absl::ascii_isspace(arg[idx])) {
+    ++idx;
+  }
+  const auto unit = absl::AsciiStrToLower(arg.substr(0, idx));
   idx_t multiplier;
   if (unit == "byte" || unit == "bytes" || unit == "b") {
     multiplier = 1;
@@ -323,7 +315,7 @@ std::string StringUtil::TryParseFormattedBytes(const std::string& arg,
   return std::string();
 }
 
-idx_t StringUtil::ParseFormattedBytes(const std::string& arg) {
+idx_t StringUtil::ParseFormattedBytes(std::string_view arg) {
   idx_t result;
   const std::string error = TryParseFormattedBytes(arg, result);
   if (!error.empty()) {

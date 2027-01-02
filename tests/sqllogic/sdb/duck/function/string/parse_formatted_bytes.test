@@ -1,6 +1,17 @@
 show-column-names false
 control comparemode duckdb
 
+query
+SELECT parse_formatted_bytes(s)
+FROM (VALUES (1, '1KiB'), (2, '  00000000000000000000000001.5 MiB'),
+             (3, '1.2E3 B'), (4, NULL)) t(n, s)
+ORDER BY n;
+----
+1024
+1572864
+1200
+NULL
+
 # description: Test the parse_formatted_bytes function
 
 # decimal units reach 2^64 below the naive max/multiplier boundary

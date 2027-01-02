@@ -6,6 +6,9 @@ control substitution on
 # description: Test variant_group_object with shredded VARIANT inputs
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE shredded_values(id INTEGER, k VARCHAR, v VARIANT);
 
 statement ok
@@ -14,6 +17,9 @@ INSERT INTO shredded_values VALUES
     (2, 'second', {'a': 3}::VARIANT),
     (3, 'null_root', NULL::VARIANT),
     (4, 'scalar', 42::VARIANT);
+
+statement ok
+VACUUM (FLUSH_TABLE) shredded_values;
 
 statement ok
 CHECKPOINT;
@@ -27,11 +33,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# serened's table scan returns a VARIANT as a flat vector, shredded or not
 query
 SELECT DISTINCT vector_type(v) FROM shredded_values;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 query
 SELECT variant_comparator(variant_group_object(k, v)) = variant_comparator({

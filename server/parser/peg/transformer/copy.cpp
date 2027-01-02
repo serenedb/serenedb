@@ -171,7 +171,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFile(
   return statement;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabase(
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformCopyDatabaseStatement(
   PEGTransformer& transformer, const QualifiedName& from,
   const QualifiedName& to, const std::optional<bool>& only_objects) {
   auto statement = std::make_unique<CopyDatabaseStatement>();

@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <map>
+#include <span>
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/value.hpp"
@@ -23,6 +24,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/set.hpp"
 
 namespace duckdb {
@@ -86,6 +88,10 @@ class FilterCombiner {
 
   FilterPushdownResult TryPushdownGenericExpression(LogicalGet& get,
                                                     Expression& expr);
+  //! A filter over several columns that the scan only uses to skip rows
+  static std::unique_ptr<ExpressionFilter> CreatePruningFilter(
+    const LogicalGet& get, const Expression& expr,
+    std::span<const ColumnBinding> columns);
   FilterPushdownResult TryPushdownOrClause(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     Expression& expr);

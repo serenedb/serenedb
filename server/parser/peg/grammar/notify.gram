@@ -1,3 +1,3 @@
 ListenStatement <- 'LISTEN' Identifier
 NotifyStatement <- 'NOTIFY' Identifier (',' StringLiteral)?
-UnlistenStatement <- target=LISTENERS:'UNLISTEN' _:('*' / Identifier)
+Unlisten <- target=LISTENERS:'UNLISTEN' _:('*' / Identifier)

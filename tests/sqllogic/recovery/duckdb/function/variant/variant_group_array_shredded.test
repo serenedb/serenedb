@@ -6,6 +6,9 @@ control substitution on
 # description: Test variant_group_array with shredded VARIANT values
 
 statement ok
+SET variant_minimum_shredding_size = 0;
+
+statement ok
 CREATE TABLE variants(id INTEGER, v VARIANT);
 
 statement ok
@@ -22,6 +25,9 @@ INSERT INTO variants VALUES
 	(5, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) variants;
+
+statement ok
 CHECKPOINT;
 
 statement ok
@@ -33,11 +39,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# serened's table scan returns a VARIANT as a flat vector, shredded or not
 query
 SELECT DISTINCT vector_type(v) FROM variants;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 # serened sends a VARIANT to the client as JSON
 query
@@ -46,6 +51,9 @@ SELECT variant_group_array(v) FROM (SELECT v FROM variants ORDER BY id);
 [{"a":1,"b":2,"z":9},{"a":10,"b":null},{"a":20},42,null]
 
 # --- Fully consistent primitive VARIANT ---
+
+statement ok
+SET variant_minimum_shredding_size = 0;
 
 statement ok
 CREATE TABLE fully_shredded(id INTEGER, v VARIANT);
@@ -57,6 +65,9 @@ INSERT INTO fully_shredded VALUES
 	(3, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) fully_shredded;
+
+statement ok
 CHECKPOINT;
 
 statement ok
@@ -68,11 +79,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# as above
 query
 SELECT DISTINCT vector_type(v) FROM fully_shredded;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 # as above
 query
@@ -81,6 +91,9 @@ SELECT variant_group_array(v) FROM (SELECT v FROM fully_shredded ORDER BY id);
 [42,84,null]
 
 # --- Fully consistent object VARIANT ---
+
+statement ok
+SET variant_minimum_shredding_size = 0;
 
 statement ok
 CREATE TABLE fully_shredded_objects(id INTEGER, v VARIANT);
@@ -92,6 +105,9 @@ INSERT INTO fully_shredded_objects VALUES
 	(3, NULL::VARIANT);
 
 statement ok
+VACUUM (FLUSH_TABLE) fully_shredded_objects;
+
+statement ok
 CHECKPOINT;
 
 statement ok
@@ -103,11 +119,10 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# as above
 query
 SELECT DISTINCT vector_type(v) FROM fully_shredded_objects;
 ----
-FLAT_VECTOR
+SHREDDED_VECTOR
 
 # as above
 query

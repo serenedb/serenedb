@@ -54,7 +54,7 @@ class Source : public VariantRowSizes {
  protected:
   void MeasureAlone(const idx_t row, VariantSize& size) {
     Vector alone(LogicalType::VARIANT(), 1);
-    VariantBuilder builder(alone);
+    VariantBuilder builder(alone, 1);
     Emit(row, builder);
     const auto [bytes, children] = builder.RowSize();
     size.bytes += bytes;

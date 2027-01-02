@@ -340,7 +340,7 @@ BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info) {
 
 BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info) {
   constexpr std::string_view kCommand = "ALTER_SERVER";
-  using Action = AlterServerInfo::Action;
+  using Action = AlterServerOption::Action;
   auto found = FindTarget(binder, info.target, AclMode::Own);
   if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
     return *std::move(elsewhere);

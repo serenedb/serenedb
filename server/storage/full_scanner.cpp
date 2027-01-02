@@ -365,19 +365,20 @@ FullScanner::FullScanner(
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.
-    if (!projection.IsExtract() &&
-        _filters.AttachOutputSlot(
-          static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot, projection.output)) {
+    if (projection.IsExtract()
+          ? _filters.AttachField(projection)
+          : _filters.AttachOutputSlot(
+              static_cast<irs::field_id>(projection.column_id),
+              projection.output_slot, projection.output)) {
       continue;
     }
     auto& b = _bound.emplace_back();
     b.reader = column_reader;
     b.output_slot = projection.output_slot;
-    if (projection.IsExtract()) {
+    if (projection.NeedsBinding(*column_reader)) {
       b.extract = std::make_unique<irs::ExtractBinding>(
         *column_reader, *_ctx, projection.extract_path, projection.type,
-        *context, _filters.Variants());
+        *context, _filters.Shared());
       continue;
     }
     const auto type_id = column_reader->Type().id();
@@ -444,7 +445,7 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
   if (_filters.Empty()) {
-    _filters.Variants().NextWindow();
+    _filters.Shared().NextWindow();
   }
   if (!_selection) {
     SDB_ASSERT(survivors == count);

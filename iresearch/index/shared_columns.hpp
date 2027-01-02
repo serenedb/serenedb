@@ -29,6 +29,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/selected_rows.hpp"
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -36,30 +37,35 @@
 
 namespace irs {
 
-class SharedVariants {
+class SharedColumns {
  public:
   void NextWindow() noexcept { ++_window; }
 
   void Rewind(ReadContext& ctx) {
     for (auto& [_, shared] : _columns) {
-      shared.state = shared.column->InitScan(ctx);
+      if (shared.column) {
+        shared.state = shared.column->InitScan(ctx);
+      }
     }
   }
 
-  void Drop(const ColumnReader& row_group) { _columns.erase(&row_group); }
+  void Add(const ColumnReader& key) { _columns.try_emplace(&key); }
+  bool Has(const ColumnReader& key) const { return _columns.contains(&key); }
+  void Drop(const ColumnReader& key) { _columns.erase(&key); }
   void Clear() { _columns.clear(); }
 
-  const duckdb::Vector& Read(const ColumnReader& row_group,
-                             const ColumnReader& column, ReadContext& ctx,
+  const duckdb::Vector& Read(const ColumnReader& key,
+                             const ColumnReader& column,
+                             const duckdb::LogicalType& type, ReadContext& ctx,
                              const SelectedRows& rows) {
-    auto& shared = _columns[&row_group];
+    auto& shared = _columns[&key];
     if (!shared.column) {
       shared.column = &column;
       shared.state = column.InitScan(ctx);
     }
     if (shared.window != _window) {
       shared.window = _window;
-      shared.ReadAll(rows);
+      shared.ReadAll(rows, type);
       return shared.values->vector;
     }
     if (rows.count == shared.count) {
@@ -73,7 +79,7 @@ class SharedVariants {
 
  private:
   struct Column {
-    void ReadAll(const SelectedRows& rows) {
+    void ReadAll(const SelectedRows& rows, const duckdb::LogicalType& type) {
       count = rows.count;
       left = rows.count;
       is_dense = rows.count == rows.span;
@@ -81,9 +87,9 @@ class SharedVariants {
         std::memcpy(column_internal::Allocated(read).data(), rows.sel.data(),
                     count * sizeof(duckdb::sel_t));
       }
-      column_internal::GatherSelected(
-        *column, state, rows.anchor, is_dense ? rows.sel : read, rows.count,
-        rows.span, ResetScratch(values, column->Type()));
+      column_internal::GatherSelected(*column, state, rows.anchor,
+                                      is_dense ? rows.sel : read, rows.count,
+                                      rows.span, ResetScratch(values, type));
     }
 
     void Keep(const SelectedRows& rows) {

@@ -29,6 +29,8 @@ template<typename Member, typename Value>
 void Fill(Member& member, Value&& value) {
   if constexpr (std::is_assignable_v<Member&, Value&&>) {
     member = std::forward<Value>(value);
+  } else if constexpr (std::is_constructible_v<Member, Value&&>) {
+    member = Member{std::forward<Value>(value)};
   } else if constexpr (requires { value->GetQualifiedName(); }) {
     member = value->GetQualifiedName();
   } else {

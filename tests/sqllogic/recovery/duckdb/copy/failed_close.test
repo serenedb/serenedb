@@ -42,7 +42,7 @@ statement ok
 SET temp_directory = '${__TEST_DIR__}/failed_close_temp';
 
 statement ok
-SET threads = 2;
+SET threads = 1;
 
 statement ok
 SET memory_limit = '60MB';

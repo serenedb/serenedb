@@ -63,6 +63,8 @@ std::string BasicCredentials(std::string_view user, std::string_view password);
 std::string RedactUrl(std::string_view url);
 bool SecureUrl(std::string_view url);
 bool IsRefusal(const pg::SqlErrorData& error) noexcept;
+bool IsRetryable(uint16_t status) noexcept;
+std::optional<absl::Duration> RetryAfter(std::string_view seconds) noexcept;
 
 struct Stats {
   std::atomic<uint64_t> requests[kMethods] = {};

@@ -52,7 +52,6 @@
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/network/io/thread_pool.hpp"
 #include "server/network/send_gate.hpp"
-#include "server/parser/options.hpp"
 #include "server/planner/column_origin.hpp"
 #include "server/planner/operator/execute.hpp"
 #include "server/planner/operator/prepare.hpp"
@@ -593,14 +592,6 @@ duckdb::QueryProgress ConnectionContext::GetQueryProgress() {
     }
   }
   return _query_progress;
-}
-
-duckdb::ParserOptions ConnectionContext::GetParserOptions() {
-  return {
-    .integer_division =
-      duckdb::Settings::Get<duckdb::IntegerDivisionSetting>(*this),
-    .context = *this,
-  };
 }
 
 duckdb::ClientProperties ConnectionContext::GetClientProperties() {

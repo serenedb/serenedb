@@ -43,9 +43,9 @@
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/session.hpp"
 #include "server/function/scalar/string/like_matcher.hpp"
-#include "server/parser/options.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/shell/state.hpp"
 
 namespace duckdb_shell {
@@ -152,7 +152,7 @@ std::vector<Definition> LocalDefinitions(duckdb::ClientContext& context) {
   const auto temporary = view.TemporarySchema();
   const catalog::Printer printer{
     view, place ? place : temporary,
-    sdb::ConnectionContext::Get(context).GetParserOptions().integer_division};
+    duckdb::Settings::Get<duckdb::IntegerDivisionSetting>(context)};
   std::vector<Definition> definitions;
   if (place != 0) {
     view.ForEachIn(place, catalog::NameSet::Schemas,

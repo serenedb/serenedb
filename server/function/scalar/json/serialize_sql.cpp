@@ -28,6 +28,7 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/planner.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -91,11 +92,17 @@ void SerializeStatements(DataChunk& args, ExpressionState& state,
                                             options.skip_empty,
                                             options.skip_default));
   };
+  const ParserOptions parsing{
+    .division = Settings::Get<IntegerDivisionSetting>(state.GetContext())
+                  ? Division::Whole
+                  : Division::Exact,
+    .context = state.GetContext(),
+  };
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t input) {
       return JSONCommon::WriteTo(result, input.GetSize(), writer, [&] {
         try {
-          Parser parser(state.GetContext());
+          Parser parser{parsing};
           parser.ParseQuery(input.AsView());
 
           writer.StartObject();

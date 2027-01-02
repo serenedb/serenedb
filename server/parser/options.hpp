@@ -20,14 +20,22 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 
+enum class Division : uint8_t {
+  Exact,
+  Whole,
+  BySetting,
+};
+
 struct ParserOptions {
-  bool integer_division = false;
+  Division division = Division::Exact;
   optional_ptr<ClientContext> context;
 };
 

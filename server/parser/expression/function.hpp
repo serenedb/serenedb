@@ -138,6 +138,13 @@ class FunctionExpression : public ParsedExpression {
   bool IsBuiltin() const noexcept {
     return reference.builtin != sdb::catalog::Kind::None;
   }
+  bool DividesBySetting() const noexcept { return divides_by_setting; }
+  bool& DividesBySettingMutable() noexcept { return divides_by_setting; }
+  void DecideDivision(bool whole) {
+    if (std::exchange(divides_by_setting, false) && whole) {
+      SetFunctionName(Identifier{"//"});
+    }
+  }
   bool Distinct() const noexcept { return distinct; }
   bool& DistinctMutable() noexcept { return distinct; }
   bool ExportState() const noexcept { return export_state; }
@@ -180,6 +187,7 @@ class FunctionExpression : public ParsedExpression {
   bool from_keyword = false;
   bool distinct = false;
   bool export_state = false;
+  bool divides_by_setting = false;
 
  public:
   Reference reference;

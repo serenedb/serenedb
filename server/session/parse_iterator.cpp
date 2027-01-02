@@ -39,7 +39,6 @@ bool ParseIterator::Peek() {
   if (!_parser) {
     return false;
   }
-  _parser->SetOptions(_context.GetParserOptions());
   Profiler timer;
   timer.Start();
   _statement = _parser->ParseNextStatement(_next, _sql, _next_offset);

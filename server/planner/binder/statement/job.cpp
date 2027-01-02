@@ -110,7 +110,7 @@ std::string UnseenTables(Binder& binder, std::string_view script) {
       names.push_back(downCast<InsertQueryNode>(node).qualified_name);
     }
   };
-  Parser parser{sdb::ConnectionContext::Get(binder.context).GetParserOptions()};
+  Parser parser{binder.context};
   parser.ParseQuery(script);
   for (const auto& statement : parser.statements) {
     if (const auto* node = QueryOf(*statement)) {
@@ -172,9 +172,7 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
   definition->search_path = ToString(*scope.path);
   definition->suspended = info.suspended;
   definition->quoted = info.quoted;
-  definition->integer_division = sdb::ConnectionContext::Get(binder.context)
-                                   .GetParserOptions()
-                                   .integer_division;
+  definition->integer_division = binder.DividesIntegers();
   const Change change{binder.context, binder.GetRunScope().get()};
   return BindCreate(
     binder, kCommand,

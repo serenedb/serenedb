@@ -54,6 +54,7 @@ class PreparedStatementData {
   bool TryGetType(const Identifier& identifier, LogicalType& result) const;
 
   StatementType statement_type;
+  bool integer_division = false;
   std::unique_ptr<SQLStatement> unbound_statement;
   std::shared_ptr<sdb::catalog::PlanUses> uses;
   std::unique_ptr<PhysicalPlan> physical_plan;

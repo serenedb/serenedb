@@ -31,6 +31,7 @@ struct NameScope {
   SearchPathPtr path;
   Oid user_schema_role = 0;
   bool session_objects = true;
+  bool integer_division = false;
 };
 
 struct RunScope : duckdb::CastScope {

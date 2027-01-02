@@ -237,7 +237,8 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition,
   std::visit(absl::Overload{
                [&](const std::string& text) {
                  const ParserOptions options{
-                   .integer_division = definition.integer_division,
+                   .division = definition.integer_division ? Division::Whole
+                                                           : Division::Exact,
                  };
                  if (definition.type == FunctionDefinition::Type::ScalarMacro) {
                    expression = is_builtin

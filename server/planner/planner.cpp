@@ -299,6 +299,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   const identifier_map_t<BoundParameterData>& arguments) {
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
   prepared->unbound_statement = statement->Copy();
+  prepared->integer_division = binder->DividesIntegers();
   if (keep) {
     prepared->uses = std::make_shared<sdb::catalog::PlanUses>(context);
   }

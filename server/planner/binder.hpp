@@ -535,6 +535,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     global_binder_state->recorder = recorder;
   }
   void FollowTypes() { global_binder_state->follows_types = true; }
+  bool DividesIntegers() const { return GetLookup().Scope().integer_division; }
+  void DivideIntegers(bool divides) { scope->lookup.DivideIntegers(divides); }
   void Create(const sdb::catalog::Object& object) {
     global_binder_state->created = &object;
   }

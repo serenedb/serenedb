@@ -1,0 +1,82 @@
+# integer_division applies to the later statements of the simple-query message that sets it.
+skipif pg-wire-extended
+query
+SET integer_division = false; SELECT 1 / 2 AS half;
+----
+half
+0.5
+
+
+skipif pg-wire-extended
+query
+SELECT 1 / 2; SET integer_division = true; SELECT 1 / 2 AS whole;
+----
+?column?
+0.5
+whole
+0
+
+
+skipif pg-wire-extended
+query
+SELECT set_config('integer_division', 'off', false); SELECT 1 / 4 AS quarter;
+----
+set_config
+off
+quarter
+0.25
+
+
+skipif pg-wire-extended
+query
+RESET integer_division; SELECT 1 / 2 AS whole;
+----
+whole
+0
+
+
+skipif pg-wire-extended
+query
+BEGIN; SET LOCAL integer_division = false; CREATE TABLE swm AS SELECT 1 / 2 AS half; COMMIT; SELECT half, 1 / 2 AS whole FROM swm;
+----
+half	whole
+0.5	0
+
+
+skipif pg-wire-extended
+query
+SET integer_division = false; CREATE VIEW swm_view AS SELECT 1 / 2 AS half; RESET integer_division; SELECT half, 1 / 2 AS whole FROM swm_view;
+----
+half	whole
+0.5	0
+
+
+# A syntax error in one statement keeps the ones before it from running.
+skipif pg-wire-extended
+statement error
+SET integer_division = false; SELECT 1 +;
+----
+db error: ERROR: syntax error at or near ";"
+
+
+query
+SHOW integer_division;
+----
+integer_division
+on
+
+
+skipif pg-wire-extended
+statement error
+SET integer_division = false; SELECT 1 / 2 AS half, nothing_here;
+----
+<REGEX>:.*nothing_here.*
+
+
+skipif pg-wire-extended
+statement ok
+DROP VIEW swm_view; DROP TABLE swm;
+
+
+statement ok
+RESET integer_division;

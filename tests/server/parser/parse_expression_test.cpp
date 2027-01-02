@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <string_view>
 #include <type_traits>
 
@@ -105,46 +107,36 @@ const duckdb::Identifier& FunctionName(
   return downCast<FunctionExpression>(expression).GetQualifiedName().name;
 }
 
-TEST(ParseExpressionTest, ParserKeepsItsOriginalSettings) {
+TEST(ParseExpressionTest, OnlyASessionLeavesDivisionToTheSetting) {
   duckdb::Connection connection;
-  connection.Query("SET integer_division = true")->ThrowIfError();
 
   // SereneDB always gives ~ PostgreSQL's partial-match semantics. SIMILAR TO
   // keeps the full-match check without DuckDB's regex_match_operator_semantics.
   constexpr std::string_view kInput =
-    "MixedCase, 3 / 2, 'abc' ~ 'b', 'abc' SIMILAR TO 'b'";
-  Parser parser{*connection.context};
-  auto expressions = parser.ParseExpressionList(kInput);
-  ASSERT_EQ(expressions.size(), 4);
-  EXPECT_EQ(ColumnName(*expressions[0]), "mixedcase");
-  EXPECT_EQ(FunctionName(*expressions[1]), "//");
-  EXPECT_EQ(FunctionName(*expressions[2]), "regexp_matches");
-  EXPECT_EQ(FunctionName(*expressions[3]), "regexp_full_match");
-
-  expressions = Parser::GetBuiltinParser().ParseExpressionList(kInput);
-  ASSERT_EQ(expressions.size(), 4);
-  EXPECT_EQ(ColumnName(*expressions[0]), "mixedcase");
-  EXPECT_EQ(FunctionName(*expressions[1]), "/");
-  EXPECT_EQ(FunctionName(*expressions[2]), "regexp_matches");
-  EXPECT_EQ(FunctionName(*expressions[3]), "regexp_full_match");
-
-  const auto result = connection.Query("SET integer_division = false");
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  expressions = parser.ParseExpressionList("3 / 2");
-  ASSERT_EQ(expressions.size(), 1);
-  EXPECT_EQ(FunctionName(*expressions.front()), "//");
-  expressions = Parser(*connection.context).ParseExpressionList("3 / 2");
-  ASSERT_EQ(expressions.size(), 1);
-  EXPECT_EQ(FunctionName(*expressions.front()), "/");
-}
-
-TEST(ParseExpressionTest, CustomStandaloneOptions) {
-  const ParserOptions options{.integer_division = true};
-  const auto expressions =
-    Parser(options).ParseExpressionList("MixedCase, 3 / 2");
-  ASSERT_EQ(expressions.size(), 2);
-  EXPECT_EQ(ColumnName(*expressions[0]), "mixedcase");
-  EXPECT_EQ(FunctionName(*expressions[1]), "//");
+    "MixedCase, 3 / 2, 'abc' ~ 'b', 'abc' SIMILAR TO 'b', "
+    "3 OPERATOR(pg_catalog./) 2";
+  const auto check = [&](Parser parser, std::string_view division,
+                         bool by_setting) {
+    const auto expressions = parser.ParseExpressionList(kInput);
+    ASSERT_EQ(expressions.size(), 5);
+    EXPECT_EQ(ColumnName(*expressions[0]), "mixedcase");
+    EXPECT_EQ(FunctionName(*expressions[2]), "regexp_matches");
+    EXPECT_EQ(FunctionName(*expressions[3]), "regexp_full_match");
+    for (const auto i : {1, 4}) {
+      EXPECT_EQ(FunctionName(*expressions[i]), division);
+      EXPECT_EQ(
+        downCast<FunctionExpression>(*expressions[i]).DividesBySetting(),
+        by_setting);
+    }
+  };
+  for (const auto* setting : {"true", "false"}) {
+    connection.Query(absl::StrCat("SET integer_division = ", setting))
+      ->ThrowIfError();
+    check(Parser{*connection.context}, "/", true);
+    check(Parser::GetBuiltinParser(), "/", false);
+  }
+  check(Parser{ParserOptions{.division = duckdb::Division::Whole}}, "//",
+        false);
 }
 
 TEST(ParseExpressionTest, XmlFunctionCalls) {

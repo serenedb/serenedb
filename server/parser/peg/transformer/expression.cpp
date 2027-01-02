@@ -1227,8 +1227,13 @@ static std::unique_ptr<ParsedExpression> TransformOperatorFunction(
   return result;
 }
 
-static std::string_view DivisionSymbol(const PEGTransformer& transformer) {
-  return transformer.options.integer_division ? "//" : "/";
+static void TakeDivision(const PEGTransformer& transformer,
+                         ParsedExpression& division) {
+  auto& call = downCast<FunctionExpression>(division);
+  call.DividesBySettingMutable() = true;
+  if (transformer.options.division != Division::BySetting) {
+    call.DecideDivision(transformer.options.division == Division::Whole);
+  }
 }
 
 static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
@@ -1244,11 +1249,10 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
     return std::make_unique<ComparisonExpression>(
       comparison, std::move(children[0]), std::move(children[1]));
   }
-  auto name = operator_name;
+  auto result = TransformOperatorFunction(operator_name, children);
   if (op == "/") {
-    name.replace(name.size() - 1, 1, DivisionSymbol(transformer));
+    TakeDivision(transformer, *result);
   }
-  auto result = TransformOperatorFunction(name, children);
   if (result->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
     transformer.AddDepth(1);
   }
@@ -1439,11 +1443,11 @@ PEGTransformerFactory::TransformMultiplicativeExpression(
   }
   transformer.AddDepth(multiplicative_expression_tail->size());
   for (auto& factor_expr : *multiplicative_expression_tail) {
-    const auto symbol = factor_expr.op == "/"
-                          ? DivisionSymbol(transformer)
-                          : std::string_view(factor_expr.op);
-    expr =
-      InfixCall(symbol, std::move(expr), std::move(factor_expr.expression));
+    expr = InfixCall(factor_expr.op, std::move(expr),
+                     std::move(factor_expr.expression));
+    if (factor_expr.op == "/") {
+      TakeDivision(transformer, *expr);
+    }
   }
   return expr;
 }

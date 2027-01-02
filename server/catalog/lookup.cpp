@@ -1653,6 +1653,8 @@ Lookup SessionLookup(duckdb::ClientContext& context) {
       .place = session.Place(),
       .path = session.Path(),
       .user_schema_role = session.CurrentRole(),
+      .integer_division =
+        duckdb::Settings::Get<duckdb::IntegerDivisionSetting>(context),
     },
     {},
   };

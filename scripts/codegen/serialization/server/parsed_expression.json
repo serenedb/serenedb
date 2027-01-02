@@ -466,6 +466,13 @@
         "accessor": "ExportState()"
       },
       {
+        "id": 210,
+        "name": "divides_by_setting",
+        "type": "bool",
+        "accessor_mut": "DividesBySettingMutable()",
+        "accessor": "DividesBySetting()"
+      },
+      {
         "id": 209,
         "name": "arguments",
         "type": "std::vector<FunctionArgument>",

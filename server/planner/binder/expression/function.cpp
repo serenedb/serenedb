@@ -265,7 +265,7 @@ idx_t LowestCost(const Object& builtin, std::span<const ArgumentType> types) {
 
 std::string SourceOf(Binder& binder, const ParsedExpression& lambda) {
   const auto tree = lambda.Copy();
-  ReferToTypes(binder, *tree);
+  ResolveNames(binder, *tree);
   if (auto recorder = binder.GetRecorder()) {
     ParsedExpressionIterator::VisitExpression<FunctionExpression>(
       *tree, [&](const FunctionExpression& call) {

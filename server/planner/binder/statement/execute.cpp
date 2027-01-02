@@ -302,6 +302,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     planner.binder->TakeReads(*this, std::move(plan));
     static const Arguments kNoArguments;
     planner.parameter_type_hints = stored->parameter_type_hints;
+    planner.binder->DivideIntegers(stored->integer_division);
     auto planned = planner.PrepareSQLStatement(
       stored->unbound_statement->Copy(), keep, given ? *given : kNoArguments);
     TakeOver(*planner.binder);

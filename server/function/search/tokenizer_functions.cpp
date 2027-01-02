@@ -784,7 +784,7 @@ TokenizerValue LambdaStage(duckdb::Binder& binder,
                            const duckdb::LambdaExpression& source) {
   constexpr std::string_view kSubject = "a lambda stage";
   const auto referring = source.Copy();
-  duckdb::ReferToTypes(binder, *referring);
+  duckdb::ResolveNames(binder, *referring);
   const auto& lambda =
     irs::utils::downCast<duckdb::LambdaExpression>(*referring);
   const auto body = CompileLambda(
@@ -1026,7 +1026,7 @@ std::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
     duckdb::StringValue::Get(*source));
   SDB_ASSERT(parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA);
   const auto binder = StoredBinder(*BinderOf(input));
-  duckdb::ReferToTypes(*binder, *parsed);
+  duckdb::ResolveNames(*binder, *parsed);
   const auto& lambda = irs::utils::downCast<duckdb::LambdaExpression>(*parsed);
   const auto predicate = Printed(
     *binder, *CompileLambda(lambda, absl::StrCat(name, "(): the lambda"),
@@ -1401,7 +1401,7 @@ bool DictionaryExists(duckdb::Binder& binder,
 TokenizerValue SqlCallStage(duckdb::Binder& binder,
                             const duckdb::FunctionExpression& fn) {
   std::unique_ptr<duckdb::ParsedExpression> call = fn.Copy();
-  duckdb::ReferToTypes(binder, *call);
+  duckdb::ResolveNames(binder, *call);
   RenameParameter(call, {});
   RejectNestedAnalyzers(fn);
   if (IsPlainCall(fn) &&
@@ -1707,7 +1707,7 @@ std::shared_ptr<const duckdb::ParsedExpression> ParseStages(
   duckdb::Binder& binder, std::string_view definition) {
   auto stages =
     duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
-  duckdb::ReferToTypes(binder, *stages);
+  duckdb::ResolveNames(binder, *stages);
   catalog::VisitTree(
     *stages,
     {

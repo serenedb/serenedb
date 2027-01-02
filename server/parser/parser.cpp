@@ -58,6 +58,10 @@ Allocator& ArenaMemory(ParserOptions& options) {
 Parser::Parser(ParserOptions options_p)
   : options(options_p), parse_results(ArenaMemory(options)) {}
 
+Parser::Parser(ClientContext& context)
+  : Parser{ParserOptions{.division = Division::BySetting, .context = context}} {
+}
+
 Parser Parser::GetBuiltinParser() { return Parser(ParserOptions{}); }
 
 //! Throw if `query` contains invalid UTF-8, so the tokenizer never reads past

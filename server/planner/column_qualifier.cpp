@@ -928,6 +928,7 @@ FoundFunctions ColumnQualifier::QualifyFunction(
   FunctionExpression& function,
   const std::vector<identifier_set_t>& lambda_params) {
   SDB_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
+  function.DecideDivision(_binder.DividesIntegers());
   auto found = FindCall(_binder, function);
   if (found.takes_qualifier) {
     auto column = QualifierOf(_binder, function);

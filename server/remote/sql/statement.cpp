@@ -61,6 +61,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/remote/sql/writer.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -173,6 +174,8 @@ class Localizer final {
     switch (node.GetExpressionClass()) {
       case duckdb::ExpressionClass::FUNCTION: {
         auto& function = irs::utils::downCast<duckdb::FunctionExpression>(node);
+        function.DecideDivision(
+          duckdb::Settings::Get<duckdb::IntegerDivisionSetting>(_call.session));
         LocalizeCall(function);
         if (function.IsOperator() && function.FunctionName() == "//") {
           if (_integer_division.empty()) {

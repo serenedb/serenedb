@@ -1,0 +1,77 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Join keys get an exact filter also when they lie further apart than their signed type can count
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+statement ok
+SET explain_output_format = 'CLI'
+
+statement ok
+CREATE TABLE small_probe AS SELECT (i % 65536 - 32768)::SMALLINT AS k FROM range(200000) t(i);
+
+statement ok
+CREATE TABLE small_build AS SELECT (i * 60 - 30000)::SMALLINT AS k FROM range(1001) t(i);
+
+query
+EXPLAIN ANALYZE SELECT count(*), sum(b.k) FROM small_probe p JOIN small_build b ON p.k = b.k;
+----
+analyzed_plan	<REGEX>:(?s).*k IN PRF.*
+
+query
+SELECT count(*), sum(b.k), min(b.k), max(b.k) FROM small_probe p JOIN small_build b ON p.k = b.k;
+----
+3014	-326700	-30000	30000
+
+statement ok
+CREATE TABLE tiny_probe AS SELECT (i % 256 - 128)::TINYINT AS k FROM range(100000) t(i);
+
+statement ok
+CREATE TABLE tiny_build AS SELECT (i * 50 - 100)::TINYINT AS k FROM range(5) t(i);
+
+query
+EXPLAIN ANALYZE SELECT count(*), sum(b.k) FROM tiny_probe p JOIN tiny_build b ON p.k = b.k;
+----
+analyzed_plan	<REGEX>:(?s).*k IN PRF.*
+
+query
+SELECT count(*), sum(b.k), min(b.k), max(b.k) FROM tiny_probe p JOIN tiny_build b ON p.k = b.k;
+----
+1953	-150	-100	100
+
+query
+SELECT count(*) FROM tiny_probe p SEMI JOIN tiny_build b ON p.k = b.k;
+----
+1953
+
+query
+SELECT count(*) FROM tiny_probe p ANTI JOIN tiny_build b ON p.k = b.k;
+----
+98047
+
+statement ok
+CREATE TABLE int_probe AS SELECT ((i % 4001) * 1000000 - 2000000000)::INTEGER AS k FROM range(100000) t(i);
+
+statement ok
+CREATE TABLE int_build AS SELECT (i * 40000000 - 2000000000)::INTEGER AS k FROM range(101) t(i);
+
+query
+SELECT count(*), sum(b.k), min(b.k), max(b.k) FROM int_probe p JOIN int_build b ON p.k = b.k;
+----
+2524	-2000000000	-2000000000	2000000000
+
+statement ok
+CREATE TABLE big_probe AS
+SELECT (CASE i % 4 WHEN 0 THEN -9223372036854775808 WHEN 1 THEN 9223372036854775807 ELSE i END)::BIGINT AS k
+FROM range(10000) t(i);
+
+statement ok
+CREATE TABLE big_build AS
+SELECT k::BIGINT AS k FROM (VALUES (-9223372036854775808), (2), (9223372036854775807)) t(k);
+
+query
+SELECT count(*), sum(b.k), min(b.k), max(b.k) FROM big_probe p JOIN big_build b ON p.k = b.k;
+----
+5001	-2498	-9223372036854775808	9223372036854775807

@@ -148,3 +148,14 @@ id	b
 4	t
 5	NULL
 6	f
+
+
+# A bound that is another value each time it is read
+query
+SELECT count(*) FILTER (WHERE (0.5 BETWEEN SYMMETRIC random() AND 0.5) IS NULL) AS unknown,
+  count(*) FILTER (WHERE (0.5 NOT BETWEEN SYMMETRIC 0.5 AND random()) IS NULL) AS unknown_not,
+  count(*) FILTER (WHERE random() BETWEEN SYMMETRIC random() + 1 AND -1) AS inside
+FROM generate_series(1, 1000);
+----
+unknown	unknown_not	inside
+0	0	1000

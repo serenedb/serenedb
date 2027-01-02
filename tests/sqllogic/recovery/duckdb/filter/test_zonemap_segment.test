@@ -39,7 +39,7 @@ SELECT SUM(i) FROM integers WHERE i=4
 NULL
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -84,7 +84,7 @@ SELECT SUM(i) FROM integers WHERE i=5
 327670
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

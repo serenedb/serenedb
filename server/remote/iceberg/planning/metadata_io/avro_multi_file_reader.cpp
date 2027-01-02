@@ -17,6 +17,7 @@
 
 #include <ranges>
 
+#include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -109,18 +110,11 @@ static std::optional<int32_t> TryParseSchemaIdFromSchemaJson(
   if (!doc) {
     return std::nullopt;
   }
-  auto root = doc->GetRoot();
-  if (!root.IsValid()) {
+  const auto* schema_id = doc->GetRoot().Get("schema-id");
+  if (!schema_id || !schema_id->IsInteger()) {
     return std::nullopt;
   }
-  auto schema_id_val = root.GetMember("schema-id");
-  if (!schema_id_val.IsInteger()) {
-    return std::nullopt;
-  }
-  return static_cast<int32_t>(schema_id_val.GetType() ==
-                                  JSONValueType::SIGNED_INTEGER
-                                ? schema_id_val.GetSignedInteger()
-                                : schema_id_val.GetUnsignedInteger());
+  return static_cast<int32_t>(schema_id->GetInteger());
 }
 
 static IcebergManifestMetadata ParseManifestMetadata(
@@ -297,6 +291,7 @@ ReaderInitializeType IcebergAvroMultiFileReader::InitializeReader(
       absl::MutexLock manifest_guard(
         manifest_scan_info.GetManifestLock(file_idx));
       auto& manifest_list_entry = manifest_scan_info.manifest_files[file_idx];
+      manifest_list_entry.GetOrCreateManifestEntries();
       if (!manifest_list_entry.manifest_metadata) {
         auto manifest_path = manifest_list_entry.file.manifest_path.empty()
                                ? reader_data.reader->GetFileName()
@@ -369,9 +364,9 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
                                        metadata.iceberg_version);
 
       std::vector<IcebergManifestEntry> decoded_entries;
-      manifest_file::ManifestReader::ReadChunk(
-        output_chunk, manifest_scan_info.partition_field_id_to_type, input,
-        decoded_entries);
+      manifest_file::ReadChunk(output_chunk,
+                               manifest_scan_info.partition_field_id_to_type,
+                               input, decoded_entries);
 
       absl::MutexLock manifest_guard(
         manifest_scan_info.GetManifestLock(manifest_file_idx));
@@ -403,8 +398,8 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
     case AvroScanInfoType::MANIFEST_LIST: {
       auto& manifest_scan_info =
         downCast<IcebergManifestListScanInfo>(*scan_info);
-      manifest_list::ManifestListReader::ReadChunk(
-        output_chunk, metadata.iceberg_version, manifest_scan_info.result);
+      manifest_list::ReadChunk(output_chunk, metadata.iceberg_version,
+                               manifest_scan_info.result);
       break;
     }
     default:
@@ -418,18 +413,15 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
   const FileGlobInput& glob_input) {
   auto scan_info = downCast<IcebergAvroScanInfo>(function_info);
   std::vector<OpenFileInfo> open_files;
+  const auto add = [&](std::string path, optional_idx size) {
+    auto& file = open_files.emplace_back(ImmutableFile(std::move(path), size));
+    file.extended_info->options.emplace("force_full_download",
+                                        Value::BOOLEAN(true));
+  };
 
   if (scan_info->type == AvroScanInfoType::MANIFEST_LIST) {
     D_ASSERT(paths.size() == 1);
-    open_files.emplace_back(paths[0]);
-    auto& file_info = open_files.back();
-    file_info.extended_info = std::make_unique<ExtendedOpenFileInfo>();
-    file_info.extended_info->options["validate_external_file_cache"] =
-      Value::BOOLEAN(false);
-    file_info.extended_info->options["force_full_download"] =
-      Value::BOOLEAN(true);
-    file_info.extended_info->etag = std::string();
-    file_info.extended_info->last_modified = timestamp_t(0);
+    add(paths[0], {});
   } else {
     auto& manifest_files_scan =
       downCast<IcebergManifestFileScanInfo>(*scan_info);
@@ -439,36 +431,19 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
     irs::containers::ReserveMore(open_files,
                                  manifest_files_scan.manifest_indexes.size());
     for (auto manifest_idx : manifest_files_scan.manifest_indexes) {
-      auto& manifest = manifest_files[manifest_idx];
-      auto full_path =
-        options.allow_moved_paths
-          ? IcebergUtils::GetFullPath(iceberg_path,
-                                      manifest_files_scan.metadata.location,
-                                      manifest.file.manifest_path)
-          : manifest.file.manifest_path;
-      open_files.emplace_back(full_path);
-      auto& file_info = open_files.back();
-      file_info.extended_info = std::make_unique<ExtendedOpenFileInfo>();
-      file_info.extended_info->options["validate_external_file_cache"] =
-        Value::BOOLEAN(false);
-      file_info.extended_info->options["force_full_download"] =
-        Value::BOOLEAN(true);
-      if (manifest.file.manifest_length > 0) {
-        file_info.extended_info->file_size =
-          NumericCast<idx_t>(manifest.file.manifest_length);
-      }
-      file_info.extended_info->etag = std::string();
-      file_info.extended_info->last_modified = timestamp_t(0);
-      file_info.extended_info->options["partition_spec_id"] =
-        Value::INTEGER(manifest.file.partition_spec_id);
-      if (!manifest.file.sequence_number) {
+      auto& manifest = manifest_files[manifest_idx].file;
+      if (!manifest.sequence_number) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("manifest_file.sequence_number is not set"));
       }
-      file_info.extended_info->options["sequence_number"] =
-        Value::BIGINT(*manifest.file.sequence_number);
-      file_info.extended_info->options["manifest_file_path"] =
-        Value(manifest.file.manifest_path);
+      add(options.allow_moved_paths
+            ? IcebergUtils::GetFullPath(iceberg_path,
+                                        manifest_files_scan.metadata.location,
+                                        manifest.manifest_path)
+            : manifest.manifest_path,
+          manifest.manifest_length > 0
+            ? optional_idx{static_cast<idx_t>(manifest.manifest_length)}
+            : optional_idx{});
     }
   }
 

@@ -32,6 +32,7 @@ class BoundOperatorExpression;
 struct ConstantInList {
   static constexpr idx_t MAX_CONSTANTS = 32;
   static bool Supports(const LogicalType& type);
+  static bool Supports(const BoundOperatorExpression& expr);
   static bool TryExecute(const BoundOperatorExpression& expr, Vector& left,
                          idx_t count, Vector& result);
 };

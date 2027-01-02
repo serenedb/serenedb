@@ -25,21 +25,31 @@ class Optimizer;
 //! one branch per grouping set over a shared materialized input.
 class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  public:
-  explicit GroupingSetsOptimizer(Optimizer& optimizer_p,
-                                 bool mandatory_aggregate_lowering_p = false)
-    : optimizer(optimizer_p),
-      mandatory_aggregate_lowering(mandatory_aggregate_lowering_p) {}
+  enum class Expands : uint8_t {
+    //! Every aggregate over several grouping sets
+    ALL,
+    //! Those with an aggregate that has to be lowered
+    MANDATORY,
+    //! Those with a DISTINCT aggregate too
+    DISTINCT,
+  };
+
+  GroupingSetsOptimizer(Optimizer& optimizer_p, Expands expands_p)
+    : optimizer(optimizer_p), expands(expands_p) {}
 
   void VisitOperator(std::unique_ptr<LogicalOperator>& op) override;
+  bool ExpandsLater() const { return expands_later; }
 
  private:
   bool TryRewriteGroupingSets(std::unique_ptr<LogicalOperator>& op);
+  bool MustExpand(const LogicalAggregate& aggr) const;
   bool TryExpandGroupingSets(std::unique_ptr<LogicalOperator>& op);
   void MapOutputs(const LogicalAggregate& aggr, TableIndex outputs);
 
  private:
   Optimizer& optimizer;
-  bool mandatory_aggregate_lowering;
+  Expands expands;
+  bool expands_later = false;
   column_binding_map_t<ColumnBinding> replacement_map;
 };
 

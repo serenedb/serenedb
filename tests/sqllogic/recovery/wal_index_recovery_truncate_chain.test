@@ -53,7 +53,7 @@ statement ok
 INSERT INTO gayazov_t VALUES (32, 'round3 juliet');
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

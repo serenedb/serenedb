@@ -212,6 +212,35 @@ IRS_FORCE_INLINE bool AnyHighBit(const V& bytes) noexcept {
   }
 }
 
+template<typename V>
+IRS_FORCE_INLINE MaskBits<kLanes<V>> DenseMoveMask(const V& lanes) noexcept {
+  static_assert(kLanes<V> == sizeof(V) &&
+                (sizeof(V) == sizeof(U8x32) || sizeof(V) == sizeof(U8x64)));
+  const auto bytes = std::bit_cast<Vec<uint8_t, sizeof(V)>>(lanes);
+  SDB_ASSERT(AllLanes((bytes == uint8_t{0}) | (bytes == uint8_t{0xFF})));
+#if defined(__aarch64__)
+  constexpr U8x16 kBits = {1, 2, 4, 8, 16, 32, 64, 128,
+                           1, 2, 4, 8, 16, 32, 64, 128};
+  const auto add_pairs = [](U8x16 a, U8x16 b) IRS_FORCE_INLINE {
+    return std::bit_cast<U8x16>(
+      vpaddq_u8(std::bit_cast<uint8x16_t>(a), std::bit_cast<uint8x16_t>(b)));
+  };
+  const auto parts =
+    std::bit_cast<std::array<U8x16, sizeof(V) / sizeof(U8x16)>>(bytes);
+  auto sums = add_pairs(parts[0] & kBits, parts[1] & kBits);
+  if constexpr (sizeof(V) == sizeof(U8x64)) {
+    sums = add_pairs(sums, add_pairs(parts[2] & kBits, parts[3] & kBits));
+  } else {
+    sums = add_pairs(sums, sums);
+  }
+  sums = add_pairs(sums, sums);
+  using Bits = MaskBits<kLanes<V>>;
+  return std::bit_cast<Vec<Bits, sizeof(sums) / sizeof(Bits)>>(sums)[0];
+#else
+  return MoveMask(bytes);
+#endif
+}
+
 IRS_FORCE_INLINE inline U8x16 Lookup16(U8x16 table, U8x16 index) noexcept {
 #if defined(__x86_64__)
   return std::bit_cast<U8x16>(_mm_shuffle_epi8(std::bit_cast<__m128i>(table),

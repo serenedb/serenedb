@@ -1,0 +1,91 @@
+# A default without a type of its own has the value it had in the old type of its column.
+statement ok
+CREATE TYPE atkd_mood AS ENUM ('sad', 'happy');
+
+statement ok
+CREATE DOMAIN atkd_flag AS boolean;
+
+statement ok
+CREATE TABLE atkd (
+  id int,
+  flag boolean DEFAULT 'yes',
+  code int DEFAULT '007',
+  price numeric(10, 2) DEFAULT '+1.25',
+  starts date DEFAULT '2024-02-29',
+  span interval DEFAULT '90 minutes',
+  mood atkd_mood DEFAULT 'happy',
+  sure atkd_flag DEFAULT 'on',
+  plain int DEFAULT 5,
+  label text DEFAULT 'as written'
+);
+
+statement ok
+INSERT INTO atkd (id) VALUES (1);
+
+statement ok
+ALTER TABLE atkd ALTER COLUMN flag TYPE text, ALTER COLUMN code TYPE text, ALTER COLUMN price TYPE text,
+  ALTER COLUMN starts TYPE timestamp, ALTER COLUMN span TYPE text, ALTER COLUMN mood TYPE text, ALTER COLUMN sure TYPE text,
+  ALTER COLUMN plain TYPE bigint, ALTER COLUMN label TYPE varchar;
+
+statement ok
+INSERT INTO atkd (id) VALUES (2);
+
+query
+SELECT * FROM atkd ORDER BY id;
+----
+id	flag	code	price	starts	span	mood	sure	plain	label
+1	true	7	1.25	2024-02-29 00:00:00	01:30:00	happy	true	5	as written
+2	true	7	1.25	2024-02-29 00:00:00	01:30:00	happy	true	5	as written
+
+statement ok
+ALTER TABLE atkd ALTER COLUMN starts TYPE text, ALTER COLUMN plain TYPE text, ALTER COLUMN code TYPE varchar;
+
+statement ok
+INSERT INTO atkd (id) VALUES (3);
+
+query
+SELECT id, flag, code, starts, plain FROM atkd ORDER BY id;
+----
+id	flag	code	starts	plain
+1	true	7	2024-02-29 00:00:00	5
+2	true	7	2024-02-29 00:00:00	5
+3	true	7	2024-02-29	5
+
+# A new default in the same statement is one of the new type, wherever it stands.
+statement ok
+ALTER TABLE atkd ALTER COLUMN flag SET DEFAULT 'yes', ALTER COLUMN flag TYPE boolean USING flag::boolean;
+
+statement ok
+ALTER TABLE atkd ALTER COLUMN flag SET DEFAULT 'yes', ALTER COLUMN flag TYPE text;
+
+statement ok
+INSERT INTO atkd (id) VALUES (4);
+
+query
+SELECT id, flag FROM atkd ORDER BY id;
+----
+id	flag
+1	true
+2	true
+3	true
+4	yes
+
+# An expression keeps its own type, so a wider column takes all of its values.
+statement ok
+CREATE TABLE atkd_expressions (id int, part int DEFAULT 7.0 / 5, series int DEFAULT 2147483647);
+
+statement ok
+INSERT INTO atkd_expressions (id) VALUES (1);
+
+statement ok
+ALTER TABLE atkd_expressions ALTER COLUMN part TYPE numeric(4, 1), ALTER COLUMN series TYPE bigint;
+
+statement ok
+INSERT INTO atkd_expressions (id) VALUES (2);
+
+query
+SELECT id, part, series FROM atkd_expressions ORDER BY id;
+----
+id	part	series
+1	1.0	2147483647
+2	1.4	2147483647

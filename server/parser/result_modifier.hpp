@@ -32,8 +32,6 @@ enum class LimitValueType : uint8_t {
   PERCENTAGE = 1,
 };
 
-const char* ToString(ResultModifierType value);
-
 //! A ResultModifier
 class ResultModifier {
  public:
@@ -44,9 +42,7 @@ class ResultModifier {
 
  public:
   //! Returns true if the two result modifiers are equivalent
-  virtual bool Equals(const ResultModifier& other) const {
-    return type == other.type;
-  }
+  virtual bool Equals(const ResultModifier& other) const;
 
   //! Create a copy of this ResultModifier
   virtual std::unique_ptr<ResultModifier> Copy() const = 0;
@@ -54,6 +50,9 @@ class ResultModifier {
   virtual void Serialize(Serializer& serializer) const;
   static std::unique_ptr<ResultModifier> Deserialize(
     Deserializer& deserializer);
+
+ protected:
+  void CopyBase(const ResultModifier& other);
 
  public:
   template<typename T>
@@ -90,6 +89,7 @@ struct OrderByNode {
     return H::combine(std::move(state), order.type, order.null_order,
                       order.expression);
   }
+  OrderByNode Copy() const { return {type, null_order, expression->Copy()}; }
 
   std::string ToString() const;
 
@@ -145,9 +145,6 @@ class OrderModifier : public ResultModifier {
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<ResultModifier> Deserialize(
     Deserializer& deserializer);
-
-  static bool Equals(const std::unique_ptr<OrderModifier>& left,
-                     const std::unique_ptr<OrderModifier>& right);
 };
 
 class DistinctModifier : public ResultModifier {

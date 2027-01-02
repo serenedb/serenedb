@@ -18,17 +18,13 @@ statement ok
 SET disabled_optimizers = 'statistics_propagation'
 
 statement ok
-SET sdb_faults = 'verify_progress'
+SET GLOBAL sdb_faults = 'verify_progress'
 
 # a sequential scan feeding an ungrouped aggregate reports correct progress
-# serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
-query error
+query
 SELECT sum(i) FROM integers
 ----
-db error: ERROR: Progress verification failed:
-- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 245 chunks
-Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
-
+124999750000
 
 statement ok
 RESET disabled_optimizers
@@ -111,12 +107,12 @@ SET perfect_ht_threshold=16
 statement ok
 CREATE TABLE groups AS SELECT (i % 10000)::SMALLINT g FROM range(100000) t(i)
 
-# serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
+# serened's table scan reports no progress within a row group: https://github.com/serenedb/serenedb/issues/3567
 query error
 SELECT count(*), sum(c) FROM (SELECT g, count(*) c FROM groups GROUP BY g)
 ----
 db error: ERROR: Progress verification failed:
-- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> PERFECT_HASH_GROUP_BY: source progress stuck at 0.0% for 49 chunks
+- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> PERFECT_HASH_GROUP_BY: source progress stuck at 50.0% for 49 chunks
 Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
 
 
@@ -163,12 +159,12 @@ SELECT count(*) FROM (SELECT i, count(*) FROM range(500000) t(i) GROUP BY i)
 500000
 
 # table scans report progress within a row group
-# serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
+# serened's table scan reports no progress within a row group: https://github.com/serenedb/serenedb/issues/3567
 query error
 SELECT sum(i) FROM (SELECT i FROM integers LIMIT 100000 OFFSET 10)
 ----
 db error: ERROR: Progress verification failed:
-- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 49 chunks
+- STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 10.0% for 49 chunks
 Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
 
 
@@ -245,7 +241,7 @@ SELECT sum(i) FROM unnest(range(500000)) t(i)
 foreach ignore UNSUPPORTED_SOURCE:UNNEST unsupported_source:unnest *:UNNEST UNSUPPORTED_SOURCE STALLED,UNSUPPORTED_SOURCE:UNNEST
 
 statement ok
-SET sdb_faults = 'verify_progress_ignore=${ignore}'
+SET GLOBAL sdb_faults = 'verify_progress_ignore=${ignore}'
 
 query
 SELECT sum(i) FROM unnest(range(500000)) t(i)
@@ -258,7 +254,7 @@ endloop
 foreach ignore UNSUPPORTED_SINK:UNNEST UNSUPPORTED_SOURCE:SEQ_SCAN STALLED
 
 statement ok
-SET sdb_faults = 'verify_progress_ignore=${ignore}'
+SET GLOBAL sdb_faults = 'verify_progress_ignore=${ignore}'
 
 statement error
 SELECT sum(i) FROM unnest(range(500000)) t(i)
@@ -269,7 +265,7 @@ SELECT sum(i) FROM unnest(range(500000)) t(i)
 endloop
 
 statement ok
-SET sdb_faults = '-verify_progress_ignore'
+SET GLOBAL sdb_faults = '-verify_progress_ignore'
 
 # single-chunk pipelines are not checked
 query
@@ -285,10 +281,10 @@ SELECT max(i) FROM (SELECT i FROM integers WHERE i % 2 = 0 LIMIT 5000)
 
 # in log mode, violations are logged instead of failing the query
 statement ok
-SET sdb_faults = '-verify_progress'
+SET GLOBAL sdb_faults = '-verify_progress'
 
 statement ok
-SET sdb_faults = 'verify_progress_log'
+SET GLOBAL sdb_faults = 'verify_progress_log'
 
 # serened logs to stdout by default, which sdb_logs can't read
 statement ok
@@ -304,8 +300,24 @@ SELECT invariant, operator, pipeline FROM sdb_logs_parsed('ProgressVerification'
 ----
 UNSUPPORTED_SOURCE	UNNEST	UNNEST -> UNGROUPED_AGGREGATE
 
+# the progress follows the rows, also when the filter drops the row groups before them
 statement ok
-SET sdb_faults = '-verify_progress_log'
+CREATE TABLE more_integers AS SELECT i FROM range(3000000) t(i)
+
+statement ok
+CALL truncate_sdb_logs()
+
+query
+SELECT sum(i) FROM more_integers WHERE i >= 2000000
+----
+2499999500000
+
+query
+SELECT invariant, detail FROM sdb_logs_parsed('ProgressVerification')
+----
+
+statement ok
+SET GLOBAL sdb_faults = '-verify_progress_log'
 
 statement ok
 CALL truncate_sdb_logs()

@@ -32,9 +32,6 @@ statement ok
 SET read_ahead_depth=0
 
 statement ok
-SET storage_block_prefetch='debug_force_always'
-
-statement ok
 CALL enable_logging('AsyncTaskSchedule', storage='memory')
 
 query

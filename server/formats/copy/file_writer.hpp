@@ -29,6 +29,7 @@
 #include <string_view>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/copy/async_file_writer.hpp"
 #include "server/formats/copy/written_file.hpp"
@@ -45,7 +46,6 @@ class CopyFileWriter {
     explicit Batch(CopyFileWriter& writer);
     Batch(const Batch&) = delete;
     Batch& operator=(const Batch&) = delete;
-    ~Batch() override;
 
     using WriteStream::WriteData;
     void WriteData(std::unique_ptr<AsyncWritePayload> payload);
@@ -62,7 +62,6 @@ class CopyFileWriter {
 
     CopyFileWriter& writer;
     std::unique_lock<absl::Mutex> guard;
-    std::unique_ptr<AsyncFileWriter::BatchGuard> file_batch;
   };
 
   CopyFileWriter(ClientContext& context, const std::string& path,

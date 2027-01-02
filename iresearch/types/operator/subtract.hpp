@@ -40,10 +40,9 @@ struct TrySubtractOperator {
     return !__builtin_sub_overflow(left, right, &result);
   }
 
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
-    int64_t left, int64_t right);
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
-    hugeint_t left, hugeint_t right);
+  [[noreturn]] static void ThrowDecimalOverflow(int64_t left, int64_t right);
+  [[noreturn]] static void ThrowDecimalOverflow(hugeint_t left,
+                                                hugeint_t right);
 };
 
 template<>
@@ -71,14 +70,13 @@ struct SubtractOperator {
   static TR Operation(TA left, TB right) {
     return left - right;
   }
-
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowInfiniteDates();
 };
 
 template<>
 inline int64_t SubtractOperator::Operation(date_t left, date_t right) {
   if (!left.IsFinite() || !right.IsFinite()) {
-    ThrowInfiniteDates();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("cannot subtract infinite dates"));
   }
   return int64_t(left.days) - int64_t(right.days);
 }

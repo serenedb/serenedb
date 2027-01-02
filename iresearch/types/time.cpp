@@ -445,11 +445,6 @@ int64_t Time::ToNanoTime(int32_t hour, int32_t minute, int32_t second,
   return result;
 }
 
-void Time::ThrowOutsideDay(const char* source, int64_t value) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG(source, " time ", value, " is outside of a day"));
-}
-
 bool Time::IsValidTime(int32_t hour, int32_t minute, int32_t second,
                        int32_t microseconds) {
   if (hour < 0 || hour >= 24) {

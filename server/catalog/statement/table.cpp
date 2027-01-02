@@ -377,23 +377,6 @@ void RefuseOptionOfTable(std::string_view name) {
   }
 }
 
-void ThrowCannotTruncate(const Object& table, const Object* referencing) {
-  const auto& name = table.header.name;
-  if (!referencing) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
-      ERR_DETAIL("Another table references \"", name, "\"."));
-  }
-  const auto& other = referencing->header.name;
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
-    ERR_DETAIL("Table \"", other, "\" references \"", name, "\"."),
-    ERR_HINT("Truncate table \"", other,
-             "\" at the same time, or use TRUNCATE ... CASCADE."));
-}
-
 Options NewDatabaseOptions(duckdb::ClientContext& context,
                            const Options& given) {
   Options options;

@@ -16,11 +16,6 @@
 
 namespace duckdb {
 
-void SubtractOperator::ThrowInfiniteDates() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("cannot subtract infinite dates"));
-}
-
 void TrySubtractOperator::ThrowDecimalOverflow(int64_t left, int64_t right) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),

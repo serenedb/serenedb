@@ -292,12 +292,6 @@ void BufferPool::CountEviction(const BlockMemory& memory) {
     1, std::memory_order_relaxed);
 }
 
-void BufferPool::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("Released ", size, " evicted bytes, but only ",
-                          evicted, " were evicted"));
-}
-
 EvictionQueue& BufferPool::GetEvictionQueueForBlockMemory(
   const BlockMemory& memory) {
   const auto& group = QueueGroupFor(memory);

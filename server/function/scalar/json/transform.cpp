@@ -73,8 +73,9 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
                       ERR_MSG("Empty key in object in JSON structure"));
     }
     if (!names.insert(key_str).second) {
-      JSONCommon::ThrowValFormatError(
-        "Duplicate keys in object in JSON structure: ", val);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("Duplicate keys in object in JSON structure: ",
+                              JSONCommon::ValToString(val)));
     }
     child_types.emplace_back(key_str, StructureStringToType(val, input));
   }

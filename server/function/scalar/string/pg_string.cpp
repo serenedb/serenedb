@@ -101,13 +101,6 @@ void BitPositionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowIndexOutOfRange(int64_t index,
-                                                     int64_t size) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
-    ERR_MSG("index ", index, " out of valid range, 0..", size - 1));
-}
-
 struct ByteUnit {
   using Index = int32_t;
   static constexpr int64_t kPerByte = 1;
@@ -142,7 +135,9 @@ template<typename Unit>
 uint64_t CheckedIndex(const duckdb::string_t& data, int64_t index) {
   const auto size = static_cast<int64_t>(data.GetSize()) * Unit::kPerByte;
   if (index < 0 || index >= size) {
-    ThrowIndexOutOfRange(index, size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+      ERR_MSG("index ", index, " out of valid range, 0..", size - 1));
   }
   return static_cast<uint64_t>(index);
 }

@@ -40,10 +40,9 @@ struct TryMultiplyOperator {
     return !__builtin_mul_overflow(left, right, &result);
   }
 
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
-    int64_t left, int64_t right);
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowDecimalOverflow(
-    hugeint_t left, hugeint_t right);
+  [[noreturn]] static void ThrowDecimalOverflow(int64_t left, int64_t right);
+  [[noreturn]] static void ThrowDecimalOverflow(hugeint_t left,
+                                                hugeint_t right);
 };
 
 template<>

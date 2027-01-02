@@ -21,6 +21,8 @@
 
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -556,7 +558,9 @@ class JSONStringWriter {
   static char* WriteCheckedDouble(char* out, T value, JSONWriteFlags flags) {
     auto end = WriteDouble(out, value, flags);
     if (!end) {
-      ThrowNotFinite();
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Failed to write JSON: NaN and Infinity are not allowed"));
     }
     return end;
   }
@@ -580,7 +584,6 @@ class JSONStringWriter {
   void Indent(idx_t depth);
   void PutUnsignedInteger(uint64_t value);
   void PutSignedInteger(int64_t value);
-  [[noreturn]] static void ThrowNotFinite();
   template<typename T>
   void PutDouble(T value);
   idx_t StringReserve(std::string_view value) const {

@@ -993,8 +993,8 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
   return internal_sql_types;
 }
 
-[[noreturn]] IRS_NO_INLINE static void ThrowUngrouped(
-  const BoundColumnReferenceInfo& column, AggregateHandling handling) {
+[[noreturn]] static void ThrowUngrouped(const BoundColumnReferenceInfo& column,
+                                        AggregateHandling handling) {
   const auto name = SQLQuotedIdentifier::ToString(column.name);
   if (handling == AggregateHandling::FORCE_AGGREGATES) {
     THROW_SQL_ERROR(

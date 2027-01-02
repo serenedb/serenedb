@@ -199,12 +199,12 @@ class PEGTransformer {
  private:
   static const RuleTransform& GetTransform(const ParseResult& parse_result) {
     if (!HasTransform(parse_result)) {
-      ThrowMissingTransform(parse_result);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No transform is registered for rule '",
+                              parse_result.Name(), "'"));
     }
     return parse_result.GetRule()->transform;
   }
-  [[noreturn]] static void ThrowMissingTransform(
-    const ParseResult& parse_result);
   [[noreturn]] static void ThrowUnexpectedResult(
     const ParseResult& parse_result);
 

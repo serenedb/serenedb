@@ -54,7 +54,7 @@ std::unique_ptr<BaseStatistics> MakeDateFromEpochStatistics(
 }
 
 template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowDateOutOfRange(T year, T month, T day) {
+[[noreturn]] void ThrowDateOutOfRange(T year, T month, T day) {
   for (const auto field : {year, month, day}) {
     Cast::Operation<T, int32_t>(field);
   }
@@ -109,8 +109,7 @@ void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
 }
 
 template<typename T>
-[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange(T hour, T minute,
-                                                    double seconds) {
+[[noreturn]] void ThrowTimeOutOfRange(T hour, T minute, double seconds) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
     ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hour,

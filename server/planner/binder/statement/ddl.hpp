@@ -32,6 +32,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"
@@ -311,14 +313,14 @@ auto MakeIn(Binder& binder, NewPlace& place, std::string_view noun,
   return made;
 }
 
-[[noreturn]] void ThrowRepeatedColumn(const Identifier& name);
-
 template<typename Names>
 void CheckColumnNames(Names&& names) {
   irs::containers::FlatHashSet<std::string_view> seen;
   for (const Identifier& name : names) {
     if (!seen.insert(name.GetIdentifierName()).second) {
-      ThrowRepeatedColumn(name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG("column \"", name, "\" specified more than once"));
     }
   }
 }

@@ -83,8 +83,8 @@ constexpr bool IsTimePart(DatePartSpecifier part) {
   }
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowUnitsNotRecognized(
-  std::string_view type, std::string_view units) {
+[[noreturn]] void ThrowUnitsNotRecognized(std::string_view type,
+                                          std::string_view units) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(type, " units \"", units, "\" not recognized"));
 }

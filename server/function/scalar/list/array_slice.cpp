@@ -124,11 +124,6 @@ void ClampSlice(int64_t& begin, int64_t& end, int64_t length) {
   end = std::max(begin, clamp(end));
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowZeroStep() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("Slice step cannot be zero"));
-}
-
 list_entry_t SliceWithSteps(const list_entry_t& input, int64_t begin,
                             int64_t end, int64_t step, SelectionVector& sel,
                             idx_t& sel_idx) {
@@ -136,7 +131,8 @@ list_entry_t SliceWithSteps(const list_entry_t& input, int64_t begin,
     return {sel_idx, 0};
   }
   if (step == 0) {
-    ThrowZeroStep();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Slice step cannot be zero"));
   }
   const auto stride = static_cast<idx_t>(std::abs(step));
   const list_entry_t result{

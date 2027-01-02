@@ -114,7 +114,7 @@ class ByteCursor {
     return count;
   }
 
-  [[noreturn]] [[gnu::noinline]] [[gnu::cold]] void RunOut(const char* what) {
+  [[noreturn]] void RunOut(const char* what) {
     ran_out = true;
     ERRORS::Throw(what);
   }

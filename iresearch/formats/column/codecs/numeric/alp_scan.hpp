@@ -89,8 +89,7 @@ inline SegmentLayout ReadLayout(duckdb::const_data_ptr_t base,
   };
 }
 
-[[noreturn]] IRS_NO_INLINE inline void ThrowVectorOffsets(
-  std::string_view codec) {
+[[noreturn]] inline void ThrowVectorOffsets(std::string_view codec) {
   ThrowCorrupted(codec, "vector offsets do not describe a data range");
 }
 

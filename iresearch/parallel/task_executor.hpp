@@ -96,7 +96,7 @@ class TaskExecutor {
   bool HasError() { return error_manager.HasError(); }
   //! Throw an error that was encountered during execution (if HasError() is
   //! true)
-  void ThrowError() { error_manager.ThrowException(); }
+  [[noreturn]] void ThrowError() { error_manager.ThrowException(); }
   //! Get the first error that was encountered during execution (if HasError()
   //! is true)
   irs::pg::SqlErrorData GetError() { return error_manager.GetError(); }

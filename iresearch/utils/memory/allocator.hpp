@@ -16,6 +16,8 @@
 
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -76,7 +78,10 @@ class Allocator final : public AllocatorBase {
   static constexpr const idx_t MAXIMUM_ALLOC_SIZE = 281474976710656ULL;
   static void CheckAllocationSize(idx_t size) {
     if (!size || size >= MAXIMUM_ALLOC_SIZE) [[unlikely]] {
-      ThrowAllocationSizeError(size);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Requested allocation size of ", size, " is out of range [1, ",
+                MAXIMUM_ALLOC_SIZE - 1, "]"));
     }
   }
 
@@ -106,7 +111,6 @@ class Allocator final : public AllocatorBase {
 
  private:
   data_ptr_t Resize(data_ptr_t pointer, idx_t old_size, idx_t size);
-  [[noreturn]] static void ThrowAllocationSizeError(idx_t size);
 
   SharedBudget* budget = nullptr;
   MemoryTag tag = MemoryTag::ALLOCATOR;

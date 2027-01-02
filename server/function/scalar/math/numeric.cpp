@@ -1187,7 +1187,7 @@ struct IEEELogBaseOperator {
   }
 };
 
-[[noreturn]] IRS_NO_INLINE void ThrowLogBaseError(double b, double x) {
+[[noreturn]] void ThrowLogBaseError(double b, double x) {
   const auto argument = b > 0 && x <= 0 ? x : b;
   if (argument == 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
@@ -1625,16 +1625,14 @@ ScalarFunction EvenFun::GetFunction() { return MathFunction<EvenOperator>(); }
 
 namespace {
 
-[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view type) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG(type, " out of range"));
-}
-
 template<typename TA>
 TA FromMagnitude(uint64_t magnitude) {
   if (magnitude > static_cast<uint64_t>(NumericLimits<TA>::Maximum()))
     [[unlikely]] {
-    ThrowOutOfRange(std::is_same_v<TA, int32_t> ? "integer" : "bigint");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG(std::is_same_v<TA, int32_t> ? "integer out of range"
+                                          : "bigint out of range"));
   }
   return static_cast<TA>(magnitude);
 }

@@ -93,34 +93,10 @@ uint32_t PartEnd(const shp::Shape& shape, uint32_t part) {
                                       : shp::PartStart(shape, part + 1);
 }
 
-[[noreturn]] void ThrowInvalidEncoding(std::string_view encoding) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid encoding \"", encoding, "\""),
-    ERR_HINT("Valid encodings are \"utf-8\", \"iso-8859-1\" and \"blob\"."));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidUtf8(std::string_view field) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
-    ERR_MSG("invalid byte sequence for encoding \"UTF8\" in field \"", field,
-            "\""),
-    ERR_HINT(
-      "Pass encoding => 'blob' to read the string attributes as bytes."));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidDate(std::string_view field,
-                                                 std::string_view value,
-                                                 int code) {
+[[noreturn]] void ThrowInvalidDate(std::string_view field,
+                                   std::string_view value, int code) {
   THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG("invalid date \"", value,
                                           "\" in field \"", field, "\""));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view field,
-                                                std::string_view value) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value \"", value, "\" in field \"", field,
-                          "\" is out of range for type bigint"));
 }
 
 // ######################################################################################################################
@@ -180,7 +156,10 @@ struct ST_ReadSHP {
         const auto& encoding = StringValue::Get(kv.second);
         const auto parsed = ParseEncoding(encoding);
         if (!parsed) {
-          ThrowInvalidEncoding(encoding);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("invalid encoding \"", encoding, "\""),
+                          ERR_HINT("Valid encodings are \"utf-8\", "
+                                   "\"iso-8859-1\" and \"blob\"."));
         }
         result->attribute_encoding = *parsed;
       }
@@ -431,7 +410,9 @@ struct ST_ReadSHP {
     }
     const auto real = ParseNumber<double>(value, kDoubleSyntax);
     if (!(real >= -0x1p63 && real < 0x1p63)) {
-      ThrowOutOfRange(field.name, value);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value \"", value, "\" in field \"", field.name,
+                              "\" is out of range for type bigint"));
     }
     return static_cast<int64_t>(real);
   }
@@ -494,7 +475,13 @@ struct ST_ReadSHP {
                 return false;
               }
               if (!irs::utf8_utils::IsValid(value.data(), value.size())) {
-                ThrowInvalidUtf8(field.name);
+                THROW_SQL_ERROR(
+                  ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                  ERR_MSG("invalid byte sequence for encoding \"UTF8\" in "
+                          "field \"",
+                          field.name, "\""),
+                  ERR_HINT("Pass encoding => 'blob' to read the string "
+                           "attributes as bytes."));
               }
               out = StringVector::AddString(result, value);
               return true;

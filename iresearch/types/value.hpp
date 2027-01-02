@@ -463,7 +463,7 @@ struct FixedValue {
   }
 
  private:
-  [[noreturn, gnu::noinline]] static void ThrowNull(const LogicalType& type) {
+  [[noreturn]] static void ThrowNull(const LogicalType& type) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Calling a getter of type ", type.ToString(),
                             " on a NULL value"));

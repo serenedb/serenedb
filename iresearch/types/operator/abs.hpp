@@ -52,7 +52,7 @@ struct TryAbsOperator {
   }
 
   template<typename T>
-  [[noreturn]] IRS_NO_INLINE static void ThrowOverflow(T input) {
+  [[noreturn]] static void ThrowOverflow(T input) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Overflow on abs(", input, ")"));
   }

@@ -324,7 +324,8 @@ int64_t SizeBytes(std::string_view text) {
     number.fraction = text.substr(fraction, pos - fraction);
   }
   if (number.integer.empty() && number.fraction.empty()) {
-    ThrowInvalidSize(text);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid size: \"", text, "\""));
   }
   if (pos < text.size() && absl::ascii_tolower(text[pos]) == 'e') {
     auto cursor = irs::SkipSpaces(text, pos + 1);

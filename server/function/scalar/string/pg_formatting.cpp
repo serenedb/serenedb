@@ -978,16 +978,12 @@ struct TmToChar {
   std::string_view tzn;
 };
 
-[[noreturn]] IRS_NO_INLINE void ThrowIntervalFormat() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-    ERR_MSG("invalid format specification for an interval value"),
-    ERR_HINT("Intervals are not tied to specific calendar dates."));
-}
-
 void RejectInterval(bool is_interval) {
   if (is_interval) {
-    ThrowIntervalFormat();
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("invalid format specification for an interval value"),
+      ERR_HINT("Intervals are not tied to specific calendar dates."));
   }
 }
 
@@ -1587,13 +1583,6 @@ int32_t AdjustPartialYearTo2020(int32_t year) {
   return year + 1000;
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowMixedDateModes() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-                  ERR_MSG("invalid combination of date conventions"),
-                  ERR_HINT("Do not mix Gregorian and ISO week date "
-                           "conventions in a formatting template."));
-}
-
 void FromCharSetMode(TmFromChar& tmfc, DateMode mode) {
   if (mode == DateMode::kNone) {
     return;
@@ -1601,22 +1590,21 @@ void FromCharSetMode(TmFromChar& tmfc, DateMode mode) {
   if (tmfc.mode == DateMode::kNone) {
     tmfc.mode = mode;
   } else if (tmfc.mode != mode) {
-    ThrowMixedDateModes();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+                    ERR_MSG("invalid combination of date conventions"),
+                    ERR_HINT("Do not mix Gregorian and ISO week date "
+                             "conventions in a formatting template."));
   }
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowConflictingValues(const DchNode& node) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
-    ERR_MSG("conflicting values for \"", node.key->name,
-            "\" field in formatting string"),
-    ERR_DETAIL(
-      "This value contradicts a previous setting for the same field type."));
 }
 
 void FromCharSetInt(int32_t& dest, int32_t value, const DchNode& node) {
   if (dest != 0 && dest != value) {
-    ThrowConflictingValues(node);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+      ERR_MSG("conflicting values for \"", node.key->name,
+              "\" field in formatting string"),
+      ERR_DETAIL(
+        "This value contradicts a previous setting for the same field type."));
   }
   dest = value;
 }
@@ -1654,15 +1642,6 @@ IRS_NO_INLINE void CheckShortInteger(const char* init, const char* field,
   }
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowIntegerOutOfRange(const DchNode& node) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value for \"", node.key->name,
-                          "\" in source string is out of range"),
-                  ERR_DETAIL("Value must be in the range ",
-                             std::numeric_limits<int32_t>::min(), " to ",
-                             std::numeric_limits<int32_t>::max(), "."));
-}
-
 int32_t FromCharParseIntLength(int32_t* dest, const char*& src, int32_t length,
                                const DchNode& node) {
   const char* const init = src;
@@ -1685,7 +1664,12 @@ int32_t FromCharParseIntLength(int32_t* dest, const char*& src, int32_t length,
   }
   result = negative ? -result : result;
   if (!std::in_range<int32_t>(result)) {
-    ThrowIntegerOutOfRange(node);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value for \"", node.key->name,
+                            "\" in source string is out of range"),
+                    ERR_DETAIL("Value must be in the range ",
+                               std::numeric_limits<int32_t>::min(), " to ",
+                               std::numeric_limits<int32_t>::max(), "."));
   }
   src += used;
   if (dest) {
@@ -3136,11 +3120,6 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
   SetInteger(text, shifted, zeros);
   AppendZeroFraction(text, num);
   return text;
-}
-
-[[noreturn]] void ThrowBigintOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("bigint out of range"));
 }
 
 NumberText PrepareInt64(int64_t value, NumDesc& num) {

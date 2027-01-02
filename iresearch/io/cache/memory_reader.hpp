@@ -112,7 +112,7 @@ class MemoryReader {
   [[gnu::always_inline]] void Landed() noexcept { ahead.Landed(Position()); }
 
  private:
-  [[noreturn]] [[gnu::noinline]] void ThrowPastEnd() const {
+  [[noreturn]] void ThrowPastEnd() const {
     InputFile::ThrowPastEnd(file, Position(), static_cast<idx_t>(end - begin));
   }
 

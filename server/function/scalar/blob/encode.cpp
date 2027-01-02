@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -26,7 +25,7 @@ void EncodeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   result.Reinterpret(args.data[0]);
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidUtf8() {
+[[noreturn]] void ThrowInvalidUtf8() {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
     ERR_MSG(

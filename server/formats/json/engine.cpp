@@ -792,7 +792,8 @@ bool JsonScanGlobal::Claim(idx_t& unit, idx_t& begin) {
   return true;
 }
 
-static void ThrowJsonError(const std::string& message, idx_t line) {
+[[noreturn]] static void ThrowJsonError(const std::string& message,
+                                        idx_t line) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
     ERR_MSG(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}})));

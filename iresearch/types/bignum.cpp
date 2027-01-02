@@ -360,11 +360,6 @@ std::string Bignum::BignumToVarchar(const bignum_t& blob) {
   return text;
 }
 
-IRS_NO_INLINE void Bignum::ThrowInvalidSize() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                  ERR_MSG("Invalid blob size."));
-}
-
 template<typename T>
 bool Bignum::BignumToFloating(const bignum_t& blob, T& result) {
   const BignumDigits digits(blob);

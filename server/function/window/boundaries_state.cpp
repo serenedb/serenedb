@@ -102,14 +102,7 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask& mask,
   return l;
 }
 
-[[noreturn]] static IRS_NO_INLINE void ThrowInvalidGroupsOffset(
-  const bool preceding) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
-                  ERR_MSG(preceding ? "Invalid GROUPS PRECEDING value"
-                                    : "Invalid GROUPS FOLLOWING value"));
-}
-
-[[noreturn]] static IRS_NO_INLINE void ThrowInvalidRowsOffset(
+[[noreturn]] static void ThrowInvalidRowsOffset(
   const bool preceding, const int errcode, const std::string_view problem) {
   THROW_SQL_ERROR(ERR_CODE(errcode),
                   ERR_MSG("Window ROWS ", preceding ? "PRECEDING" : "FOLLOWING",
@@ -124,7 +117,9 @@ int64_t WindowBoundariesState::GroupOffset(WindowInputExpression& boundary,
   }
   const auto offset = boundary.GetCell<int64_t>(chunk_idx);
   if (offset < 0) {
-    ThrowInvalidGroupsOffset(preceding);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
+                    ERR_MSG(preceding ? "Invalid GROUPS PRECEDING value"
+                                      : "Invalid GROUPS FOLLOWING value"));
   }
   const auto groups = std::min(offset, UnsafeNumericCast<int64_t>(input_size));
   return preceding ? -groups : groups;

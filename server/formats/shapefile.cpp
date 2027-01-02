@@ -46,8 +46,7 @@ constexpr uint32_t kDbfNameSize = 11;
 constexpr uint8_t kDbfFieldsEnd = 0x0D;
 
 template<typename... Args>
-[[noreturn]] IRS_NO_INLINE void ThrowCorrupt(std::string_view path,
-                                             const Args&... what) {
+[[noreturn]] void ThrowCorrupt(std::string_view path, const Args&... what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
                   ERR_MSG("corrupt shapefile \"", path, "\": ", what...));
 }

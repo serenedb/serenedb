@@ -187,14 +187,10 @@ std::string_view NameOf(const Action& action) {
     ERR_DETAIL(sdb::catalog::NotSupportedFor(relation.header.kind)));
 }
 
-[[noreturn]] void ThrowNested(std::string_view change) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG(change, " is not yet supported"));
-}
-
 const Identifier& TopLevel(const Info::Path& path, std::string_view change) {
   if (path.size() != 1) {
-    ThrowNested(change);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(change, " is not yet supported"));
   }
   return path.front();
 }

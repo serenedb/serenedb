@@ -103,13 +103,6 @@ void IcebergManifestCounts::Add(const IcebergManifestEntry& entry) {
   }
 }
 
-void IcebergManifestFile::ThrowUnknownPartitionSpec() const {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-    ERR_MSG("Manifest ", manifest_path, " references 'partition_spec_id' ",
-            partition_spec_id, " which doesn't exist"));
-}
-
 void IcebergManifestFile::CheckPartitions(
   const IcebergPartitionSpec& partition_spec) const {
   if (partition_spec.fields.size() != partitions.size()) {

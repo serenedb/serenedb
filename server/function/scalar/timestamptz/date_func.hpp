@@ -20,6 +20,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
@@ -123,10 +124,9 @@ struct ICUDateFunc : ICUHelpers {
       session.zone = info.zone;
     }
 
-    [[noreturn]] static void ThrowUnknownZone(const CacheEntry& entry);
     static CacheEntry& CheckKnown(CacheEntry& entry) {
       if (!entry.calendar) [[unlikely]] {
-        ThrowUnknownZone(entry);
+        irs::ThrowSqlError(*entry.error);
       }
       return entry;
     }

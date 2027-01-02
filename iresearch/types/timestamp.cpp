@@ -403,7 +403,7 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
   return FromEpochMicroSeconds(epoch_micros);
 }
 
-[[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
+void Timestamp::ThrowEpochRange(const char* unit) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
     ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));

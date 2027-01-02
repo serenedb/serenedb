@@ -249,21 +249,6 @@ const TypeExpression* FindMissingType(const sdb::catalog::Lookup& lookup,
   return missing;
 }
 
-[[noreturn]] void ThrowIsArray(const Object& element,
-                               const SoughtTarget& sought) {
-  const std::string_view name = element.header.name;
-  if (!sought.dropped) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG("cannot alter array type ", name, "[]"),
-                    ERR_HINT("You can alter type ", name,
-                             ", which will alter the array type as well."));
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-                  ERR_MSG("cannot drop type ", name, "[] because type ", name,
-                          " requires it"),
-                  ERR_HINT("You can drop type ", name, " instead."));
-}
-
 FoundTarget FindTypeTarget(Binder& binder, const SoughtTarget& sought) {
   const auto found =
     binder.GetLookup().FindType(Asked{.name = sought.name.name});
@@ -272,7 +257,17 @@ FoundTarget FindTypeTarget(Binder& binder, const SoughtTarget& sought) {
   }
   const auto* object = found.object;
   if (found.array) {
-    ThrowIsArray(*object, sought);
+    const std::string_view name = object->header.name;
+    if (!sought.dropped) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("cannot alter array type ", name, "[]"),
+                      ERR_HINT("You can alter type ", name,
+                               ", which will alter the array type as well."));
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+                    ERR_MSG("cannot drop type ", name, "[] because type ", name,
+                            " requires it"),
+                    ERR_HINT("You can drop type ", name, " instead."));
   }
   if (const auto* remote = sdb::catalog::RemoteTypeOf(*object)) {
     return {.server = &binder.View().Get(object->header.parent),
@@ -888,11 +883,6 @@ void BecomeTemporary(Binder& binder, NewPlace& place, std::string_view noun,
   place.in = TargetFor(binder, QualifiedName{name}, true);
   place.notice =
     absl::StrCat(noun, " \"", name, "\" will be a temporary ", noun);
-}
-
-void ThrowRepeatedColumn(const Identifier& name) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-                  ERR_MSG("column \"", name, "\" specified more than once"));
 }
 
 std::shared_ptr<Binder> BinderOfTypesIn(Binder& binder, Oid schema) {

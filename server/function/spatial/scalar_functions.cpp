@@ -51,7 +51,7 @@
 namespace duckdb {
 namespace {
 
-[[noreturn]] IRS_NO_INLINE void ThrowInputError(
+[[noreturn]] void ThrowInputError(
   std::string_view message, int errcode = ERRCODE_INVALID_PARAMETER_VALUE) {
   THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG(message));
 }
@@ -3014,17 +3014,13 @@ struct ST_GeomFromWKB {
       string_t blob;
       if (!Geometry::TryNormalizeBinary(
             wkb, blob, heap, MixedDimensions::REJECT, error)) [[unlikely]] {
-        ThrowError();
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+                        ERR_MSG("Could not parse WKB input: ", error));
       }
       return blob;
     }
 
    private:
-    [[noreturn]] IRS_NO_INLINE void ThrowError() const {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
-                      ERR_MSG("Could not parse WKB input: ", error));
-    }
-
     StringHeap heap;
     std::string error;
   };

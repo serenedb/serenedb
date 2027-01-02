@@ -209,11 +209,6 @@ void DecimalGcdFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](duckdb::hugeint_t a, duckdb::hugeint_t b) { return Apply(a, b); });
 }
 
-[[noreturn]] void ThrowInputOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("input is out of range"));
-}
-
 constexpr double kRadiansPerDegree = std::numbers::pi / 180;
 constexpr double kDegreesPerRadian = 180 / std::numbers::pi;
 
@@ -233,7 +228,8 @@ FoldedAngle FoldAngle(double x) {
     return {.angle = x, .periods = 0};
   }
   if (std::isinf(x)) {
-    ThrowInputOutOfRange();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("input is out of range"));
   }
   const auto turn = std::remainder(x, 360);
   return {.angle = std::remainder(turn, Period),
@@ -283,7 +279,8 @@ double TangentDegrees(double x) {
 double AsinDegrees(double x) {
   const auto size = std::abs(x);
   if (size > 1) [[unlikely]] {
-    ThrowInputOutOfRange();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("input is out of range"));
   }
   return size == 0.5 ? std::copysign(30, x) : std::asin(x) * kDegreesPerRadian;
 }

@@ -101,12 +101,6 @@ ICUDateFunc::CalendarCacheState::GetEntry(const string_t& tz_id) {
   return entry;
 }
 
-void ICUDateFunc::CalendarCacheState::ThrowUnknownZone(
-  const CacheEntry& entry) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(entry.error));
-}
-
 std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
   BindCastInput& input) {
   if (!input.context) {

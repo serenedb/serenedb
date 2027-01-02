@@ -119,16 +119,6 @@ struct BitStringAggOperation {
     state.is_set = true;
   }
 
-  template<typename INPUT_TYPE>
-  [[noreturn]] static IRS_NO_INLINE void ThrowOutOfRange(
-    const BitAggState<INPUT_TYPE>& state, const INPUT_TYPE& input) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Value ", NumericHelper::ToString(input),
-                            " is outside of provided min and max range (",
-                            NumericHelper::ToString(state.min), " <-> ",
-                            NumericHelper::ToString(state.max), ")"));
-  }
-
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
@@ -136,7 +126,11 @@ struct BitStringAggOperation {
       Start(state, unary_input.input);
     }
     if (input < state.min || input > state.max) [[unlikely]] {
-      ThrowOutOfRange(state, input);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Value ", NumericHelper::ToString(input),
+                              " is outside of provided min and max range (",
+                              NumericHelper::ToString(state.min), " <-> ",
+                              NumericHelper::ToString(state.max), ")"));
     }
     Bit::SetBit(state.value, Uhugeint::Distance(input, state.min).lower, true);
   }

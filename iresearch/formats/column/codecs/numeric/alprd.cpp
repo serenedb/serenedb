@@ -78,45 +78,8 @@ constexpr uint32_t kNDictionaryElementsSize = sizeof(uint8_t);
 constexpr uint32_t kHeaderSize = kMetadataPointerSize + kRightBitWidthSize +
                                  kLeftBitWidthSize + kNDictionaryElementsSize;
 
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdRightBitWidthOutOfRange(
-  uint8_t bit_width, uint8_t max_bit_width) {
-  ThrowCorrupted("ALPRD", absl::StrCat("right bit width ", bit_width,
-                                       " exceeds ", max_bit_width));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdLeftBitWidthOutOfRange(
-  uint8_t bit_width) {
-  ThrowCorrupted("ALPRD", absl::StrCat("left bit width ", bit_width,
-                                       " exceeds ", kMaxDictionaryBitWidth));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdDictionarySizeExceedsMaximum() {
-  ThrowCorrupted("ALPRD", "dictionary size exceeds maximum");
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdExceptionCountOutOfRange(
-  uint16_t exception_count, idx_t vector_size) {
-  ThrowCorrupted("ALPRD", absl::StrCat("exception count ", exception_count,
-                                       " exceeds vector size ", vector_size));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdExceptionPositionOutOfRange(
-  uint16_t position, idx_t vector_size) {
-  ThrowCorrupted("ALPRD",
-                 absl::StrCat("exception position ", position,
-                              " is outside vector size ", vector_size));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdVectorOutOfRange() {
+[[noreturn]] void ThrowAlpRdVectorOutOfRange() {
   ThrowCorrupted("ALPRD", "vector exceeds its data range");
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowAlpRdVector(uint16_t exceptions_count,
-                                                 idx_t vector_size) {
-  if (exceptions_count > vector_size) {
-    ThrowAlpRdExceptionCountOutOfRange(exceptions_count, vector_size);
-  }
-  ThrowAlpRdVectorOutOfRange();
 }
 
 struct AlpRdLeftPartInfo {
@@ -273,7 +236,9 @@ void AlpRdDecompress(duckdb::const_data_ptr_t left_encoded,
     const auto position =
       duckdb::Load<uint16_t>(exceptions_positions + i * kExceptionPositionSize);
     if (position >= values_count) [[unlikely]] {
-      ThrowAlpRdExceptionPositionOutOfRange(position, values_count);
+      ThrowCorrupted("ALPRD",
+                     absl::StrCat("exception position ", position,
+                                  " is outside vector size ", values_count));
     }
     const Exact right = right_decoded[position];
     const auto left = duckdb::Load<uint16_t>(exceptions + i * kExceptionSize);
@@ -692,20 +657,23 @@ alp::SegmentLayout ReadAlpRdSegmentLayout(duckdb::const_data_ptr_t base,
 
   header.right_bit_width = duckdb::Load<uint8_t>(at);
   if (header.right_bit_width > kMaxRightBitWidth) {
-    ThrowAlpRdRightBitWidthOutOfRange(header.right_bit_width,
-                                      kMaxRightBitWidth);
+    ThrowCorrupted("ALPRD",
+                   absl::StrCat("right bit width ", header.right_bit_width,
+                                " exceeds ", kMaxRightBitWidth));
   }
   at += kRightBitWidthSize;
 
   header.left_bit_width = duckdb::Load<uint8_t>(at);
   if (header.left_bit_width > kMaxDictionaryBitWidth) {
-    ThrowAlpRdLeftBitWidthOutOfRange(header.left_bit_width);
+    ThrowCorrupted("ALPRD",
+                   absl::StrCat("left bit width ", header.left_bit_width,
+                                " exceeds ", kMaxDictionaryBitWidth));
   }
   at += kLeftBitWidthSize;
 
   const auto dictionary_count = duckdb::Load<uint8_t>(at);
   if (dictionary_count > kMaxDictionarySize) {
-    ThrowAlpRdDictionarySizeExceedsMaximum();
+    ThrowCorrupted("ALPRD", "dictionary size exceeds maximum");
   }
   const uint32_t dictionary_size = dictionary_count * kDictionaryElementSize;
   const auto layout = alp::ReadLayout(base, kHeaderSize + dictionary_size,
@@ -751,7 +719,12 @@ IRS_FORCE_INLINE AlpRdVector OpenVector(const alp::SegmentLayout& layout,
         kExceptionsCountSize + left_size + right_size + exceptions_size +
             vector.exceptions_count * kExceptionPositionSize <=
           bytes.size())) [[unlikely]] {
-    ThrowAlpRdVector(vector.exceptions_count, vector_size);
+    if (vector.exceptions_count > vector_size) {
+      ThrowCorrupted("ALPRD",
+                     absl::StrCat("exception count ", vector.exceptions_count,
+                                  " exceeds vector size ", vector_size));
+    }
+    ThrowAlpRdVectorOutOfRange();
   }
   vector.left = at;
   vector.right = at + left_size;

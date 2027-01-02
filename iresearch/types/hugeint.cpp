@@ -40,11 +40,6 @@ void Hugeint::ThrowConvertOutOfRange(double value, PhysicalType source) {
       magic_enum::enum_name(PhysicalType::INT128))));
 }
 
-void Hugeint::ThrowNegateOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("Negation of HUGEINT is out of range!"));
-}
-
 void Hugeint::ThrowOutOfRange(std::string_view what, hugeint_t lhs,
                               std::string_view op, hugeint_t rhs) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),

@@ -51,8 +51,7 @@ enum class ProtobufWireType : uint8_t {
 //! in memory
 class ProtobufReader {
   struct Errors {
-    [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(
-      const char* what) {
+    [[noreturn]] static void Throw(const char* what) {
       ThrowProtobufError(what);
     }
   };

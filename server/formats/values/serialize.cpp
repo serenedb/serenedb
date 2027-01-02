@@ -2414,27 +2414,6 @@ class BinaryBuilder {
 
 }  // namespace
 
-void ThrowMessageTooLarge() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                  ERR_MSG("row exceeds maximum allowed message length (",
-                          kMaxMessageSize, " bytes)"));
-}
-
-void ThrowTooManyColumns(size_t columns, size_t limit) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-    ERR_MSG("row exceeds maximum allowed number of columns (", limit, ")"),
-    ERR_DETAIL("The row has ", columns, " columns."));
-}
-
-void ThrowTooManyParameters(size_t parameters, size_t limit) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                  ERR_MSG("statement exceeds maximum allowed number of "
-                          "parameters (",
-                          limit, ")"),
-                  ERR_DETAIL("The statement has ", parameters, " parameters."));
-}
-
 void ByteaOutHex(char* buf, std::string_view value) {
   duckdb::Blob::ToHex(value, buf);
 }

@@ -183,7 +183,7 @@ class Timestamp {
     D_ASSERT(timestamp_ms_t(ms).IsFinite());
     return FromEpochMsPossiblyInfinite(ms);
   }
-  [[noreturn, gnu::noinline]] static void ThrowEpochRange(const char* unit);
+  [[noreturn]] static void ThrowEpochRange(const char* unit);
   //! Convert the epoch (in microseconds) to a timestamp
   static timestamp_t FromEpochMicroSeconds(int64_t micros) {
     return timestamp_t(micros);

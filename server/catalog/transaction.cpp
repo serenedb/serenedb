@@ -48,17 +48,6 @@ VersionPtr Borrowed(const CatalogVersion& version) {
   return {VersionPtr{}, &version};
 }
 
-[[noreturn]] void ThrowClaimed(const Object& relation, int32_t process) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-    ERR_MSG(relation.header.kind == Kind::Table ? "table" : "index", " \"",
-            relation.header.name, "\" is being changed by another transaction"),
-    ERR_DETAIL(process == 0
-                 ? std::string{"Background work is changing it."}
-                 : absl::StrCat("Process ", process, " is changing it.")),
-    ERR_HINT("Retry once that transaction commits or rolls back."));
-}
-
 }  // namespace
 
 void ThrowWritesTwoPlaces() {
@@ -332,7 +321,16 @@ search::LayoutPtr Transaction::ClaimLayout(const Object& relation,
     }
     const auto claimed = store.Claimed();
     if (claimed.transaction != 0 && claimed.transaction != _id) {
-      ThrowClaimed(relation, claimed.process);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+        ERR_MSG(relation.header.kind == Kind::Table ? "table" : "index", " \"",
+                relation.header.name,
+                "\" is being changed by another transaction"),
+        ERR_DETAIL(
+          claimed.process == 0
+            ? std::string{"Background work is changing it."}
+            : absl::StrCat("Process ", claimed.process, " is changing it.")),
+        ERR_HINT("Retry once that transaction commits or rolls back."));
     }
     before = store.LockedLayout();
     store.ClaimLayout(

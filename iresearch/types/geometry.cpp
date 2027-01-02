@@ -183,8 +183,7 @@ class GeometryTextParser {
 
   bool HasTrailingText() const { return has_trailing_text; }
 
-  [[noreturn]] IRS_NO_INLINE void ThrowError(
-    QueryLocation query_location) const {
+  [[noreturn]] void ThrowError(QueryLocation query_location) const {
     if (query_location.IsValid()) {
       query_location = QueryLocation(query_location.Start() + (pos - beg), 0);
     }

@@ -47,7 +47,8 @@ class MultiFileColumnMapper {
  public:
   ReaderInitializeType CreateMapping(MultiFileColumnMappingMode mapping_mode);
 
-  void ThrowColumnNotFoundError(const std::string& global_column_name) const;
+  [[noreturn]] void ThrowColumnNotFoundError(
+    const std::string& global_column_name) const;
 
  private:
   ResultColumnMapping CreateColumnMapping(

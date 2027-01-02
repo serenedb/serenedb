@@ -553,6 +553,8 @@ inline void FilterValues(duckdb::Vector& values, uint32_t entries,
   verdicts.Accept(accepted, accepted_count, entries);
 }
 
+inline constexpr double kWithLaterReads = 1.5;
+
 struct RowsAsked {
   idx_t count;
   idx_t span;
@@ -560,8 +562,13 @@ struct RowsAsked {
   uint64_t seen = 0;
   bool decodes = false;
   bool few = false;
+  bool filters = false;
 
   uint64_t InBlock() const noexcept { return rest * count / span; }
+  uint64_t WithRest(uint64_t before, uint64_t now) const noexcept {
+    const auto left = rest - std::min(rest, span);
+    return now + std::min(now, left * (now - before) / span);
+  }
   uint64_t Expected() const noexcept { return std::min(InBlock(), seen); }
   bool Dense() const noexcept {
     return decodes && count * 2 > STANDARD_VECTOR_SIZE;
@@ -617,6 +624,12 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
         segment.cache_slot.cache, DictionaryBytes(entries.header))} {
     lookup_size = entries.header.entry_count;
     sorted = entries.header.sorted != 0;
+  }
+
+  ~Outputs() {
+    if (pays && !entries.full) {
+      Pay(cache_slot, PriceOf(entries.singles));
+    }
   }
 
   auto& Strings() noexcept { return *this; }
@@ -752,10 +765,32 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     }
   }
 
+  double PriceOf(uint64_t singles) const noexcept {
+    return static_cast<double>(singles * kMeanChainWalk) /
+           entries.header.entry_count;
+  }
+
+  bool FilterPaysWhole(const RowsAsked& asked) {
+    if (!kReadsChains<Leaf> || asked.few || entries.streams || Ready()) {
+      return Ready();
+    }
+    pays = true;
+    const auto price = PriceOf(entries.singles + asked.InBlock());
+    if (price >= 1 ||
+        (SecondRead() && room &&
+         kWithLaterReads * (PaidShare(cache_slot) + price) >= 1)) {
+      EnsureDictionary();
+    }
+    return entries.full;
+  }
+
   template<typename Entry>
   void EnsureEntries(const RowsAsked& asked, Entry entry_at) {
     if (asked.decodes || (cache_slot.paired_touches && WillBeCached())) {
       EnsureDictionary();
+      return;
+    }
+    if (asked.filters && FilterPaysWhole(asked)) {
       return;
     }
     if (!Ready()) {
@@ -765,10 +800,13 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
       return;
     }
     if constexpr (kReadsChains<Leaf>) {
-      if (asked.few || FewChains(asked)) {
-        entries.EnsureRows(asked.count, entry_at);
-        return;
+      const auto before = entries.singles;
+      entries.EnsureRows(asked.count, entry_at);
+      if (!ReadsSingles(asked) && entries.singles != before &&
+          PriceOf(asked.WithRest(before, entries.singles)) >= 1) {
+        EnsureDictionary();
       }
+      return;
     }
     entries.EnsureEach(asked.count, entry_at, ReadsSingles(asked));
     if (entries.Complete()) {
@@ -776,22 +814,14 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     }
   }
 
-  bool FewChains(const RowsAsked& asked) const noexcept {
-    const auto& h = entries.header;
-    return kReadsChains<Leaf> && !room &&
-           asked.count * h.row_count * kMeanChainWalk <=
-             asked.span * h.entry_count;
-  }
-
   bool ReadsSingles(const RowsAsked& asked) const noexcept {
-    return asked.few || asked.count <= kSparseRows || FewChains(asked);
+    return asked.few || asked.count <= kSparseRows;
   }
 
   template<typename Entry>
-  void DecodeForCache(idx_t rows, bool decodes, Entry entry_at) {
+  void DecodeForCache(const RowsAsked& asked, Entry entry_at) {
     if (WillBeCached()) {
-      EnsureEntries({.count = rows, .span = rows, .decodes = decodes},
-                    entry_at);
+      EnsureEntries(asked, entry_at);
     }
   }
 
@@ -903,6 +933,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   ReadContext::CacheSlot cache_slot;
   uint32_t next_frame = 0;
   bool room;
+  bool pays = false;
   bool looked_up = false;
   std::optional<bool> second_read;
 };
@@ -1082,9 +1113,9 @@ struct Outputs {
   }
 
   template<typename Entry>
-  void DecodeForCache(idx_t rows, bool decodes, Entry entry_at) {
+  void DecodeForCache(const RowsAsked& asked, Entry entry_at) {
     if constexpr (!kFromSizes<Leaf, O>) {
-      strings.DecodeForCache(rows, decodes, entry_at);
+      strings.DecodeForCache(asked, entry_at);
     }
   }
 
@@ -1259,7 +1290,8 @@ struct DictionaryScan final : SegmentScanState {
     const auto& codes = Codes(state.GetPositionInSegment(), vector_count);
     const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
     if (state.across == AcrossBlocks::Scanned) {
-      dictionary.DecodeForCache(vector_count, decodes, entry_at);
+      dictionary.DecodeForCache(Ask(state, vector_count, vector_count, decodes),
+                                entry_at);
       if (sel_count == 0) {
         return;
       }
@@ -1419,10 +1451,11 @@ struct DictionaryScan final : SegmentScanState {
     const auto& listed = count == span ? every_row : rows;
     if (const auto pending = verdicts.Unfiltered(codes, listed, count);
         !pending.empty()) {
+      auto asked = Ask(state, pending.size(), span, false);
+      asked.filters = true;
       duckdb::Vector candidates{dictionary.Type(), pending.size()};
       dictionary.Write(
-        Ask(state, pending.size(), span, false),
-        [&](idx_t i) { return pending[i]; }, [](idx_t i) { return i; },
+        asked, [&](idx_t i) { return pending[i]; }, [](idx_t i) { return i; },
         candidates);
       duckdb::FlatVector::SetSize(candidates, pending.size());
       duckdb::SelectionVector kept;

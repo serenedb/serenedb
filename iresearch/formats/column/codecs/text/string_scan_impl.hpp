@@ -474,6 +474,7 @@ struct EntryFrames {
   PackedReader length_reader;
   PackedReader prefix_reader;
   bool streams;
+  uint64_t singles = 0;
   bool full = false;
   std::shared_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;

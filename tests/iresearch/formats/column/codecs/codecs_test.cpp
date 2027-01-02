@@ -3853,6 +3853,81 @@ TEST_F(ColCodecsTest, DenseSelectionsAfterSparseOnesFilterOnTheDictionary) {
   }
 }
 
+TEST_F(ColCodecsTest,
+       TextsFilteredOneByOneStayWholeInTheCacheOnceTheyCostEnough) {
+  const Value value = [](uint64_t g) -> std::optional<std::string> {
+    return absl::StrCat("https://example.org/catalog/",
+                        absl::Dec((g * 7919) % 20000, absl::kZeroPad6),
+                        "/reviews");
+  };
+  constexpr uint64_t kRows = 60000;
+  constexpr uint64_t kStride = 97;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  Write(dir, COMPRESSION_DICT_FSST, {}, kRows, 65536, value);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+  const auto* col = r.Column(kField);
+  ASSERT_NE(col, nullptr);
+  const auto keys = CacheKeys(r, *col);
+  const auto cached = [&] {
+    return absl::c_count_if(keys, [](const std::string& key) {
+      return duckdb::GlobalObjectCache::Get()
+               .Get<irs::codecs::DecodedDictionary>(
+                 irs::Runtime::Get().Objects(), key) != nullptr;
+    });
+  };
+  const auto filter = tests::Rowwise([](const duckdb::Value& text) {
+    return duckdb::StringValue::Get(text).ends_with("7/reviews");
+  });
+  const auto filter_state = filter.State();
+  const auto read_few = [&] {
+    auto state = col->InitScan(r.Ctx());
+    for (uint64_t anchor = 0; anchor < kRows; anchor += STANDARD_VECTOR_SIZE) {
+      const auto span =
+        std::min<uint64_t>(kRows - anchor, STANDARD_VECTOR_SIZE);
+      duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+      duckdb::idx_t offered = 0;
+      for (duckdb::idx_t i = 0; i < span; ++i) {
+        if ((anchor + i) % kStride == 0) {
+          sel.set_index(offered++, i);
+        }
+      }
+      duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+      const auto kept =
+        col->GatherFilter(state, anchor, span, sel, offered, *filter_state,
+                          irs::NullCheckKind::None, out);
+      EXPECT_FALSE(filter_state->answers_known);
+      duckdb::idx_t expected = 0;
+      for (duckdb::idx_t i = 0; i < span; ++i) {
+        const auto g = anchor + i;
+        if (g % kStride == 0 && value(g)->ends_with("7/reviews")) {
+          ASSERT_LT(expected, kept);
+          ASSERT_EQ(sel.get_index(expected++), i) << "row " << g;
+          EXPECT_EQ(out.GetValue(i).ToString(), *value(g)) << "row " << g;
+        }
+      }
+      ASSERT_EQ(kept, expected);
+    }
+  };
+  for (int scan = 0; scan < 2; ++scan) {
+    read_few();
+    EXPECT_EQ(cached(), 0) << "scan " << scan;
+  }
+  for (int scan = 2; scan < 20; ++scan) {
+    read_few();
+  }
+  EXPECT_EQ(cached(), keys.size());
+  auto state = col->InitScan(r.Ctx());
+  duckdb::SelectionVector every_row{STANDARD_VECTOR_SIZE};
+  for (duckdb::idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
+    every_row.set_index(i, i);
+  }
+  duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+  col->GatherFilter(state, 0, STANDARD_VECTOR_SIZE, every_row,
+                    STANDARD_VECTOR_SIZE, *filter_state,
+                    irs::NullCheckKind::None, out);
+  EXPECT_TRUE(filter_state->answers_known);
+}
+
 TEST_F(ColCodecsTest, SelectionsOfLz4FramesMatchTheValues) {
   struct Shape {
     const char* name;

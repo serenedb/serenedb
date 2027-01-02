@@ -499,6 +499,7 @@ struct SixWay {
   bool follows = false;
   bool one_question = false;
   bool expects = false;
+  bool general = false;
   bool is_alone = false;
   double tables = 3;
   idx_t steps = 8;
@@ -526,6 +527,7 @@ static const SixWay& Way() {
         result.follows = tail.find('w') != std::string_view::npos;
         result.one_question = tail.find('k') != std::string_view::npos;
         result.expects = tail.find('e') != std::string_view::npos;
+        result.general = tail.find('g') != std::string_view::npos;
       }
     }
     return result;
@@ -581,7 +583,8 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
     !Way().is_off &&
     ((Way().asks_all || Way().one_question || likely_rows != input_rows) &&
        !limited.limit.IsValid() ||
-     (Way().expects && limited.limit.IsValid() && !limited.TakesFirstGroups()));
+     ((Way().expects || Way().general) && limited.limit.IsValid() &&
+      !limited.TakesFirstGroups()));
   may_share = likely_rows != input_rows && !limited.limit.IsValid() &&
               number_of_threads > 16;
   StartLimit();
@@ -2017,8 +2020,10 @@ static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
                static_cast<double>(gstate.block_alloc_size) &&
            !GroupsFitOneTable(gstate, lstate);
   }
-  if (Way().one_question && knows_rows && gstate.asks_source &&
-      !gstate.Pruning()) {
+  if (gstate.asks_source &&
+      (Way().general && (knows_rows || gstate.Pruning() ||
+                         gstate.radix_ht.op.group_limit.limit.IsValid()) ||
+       Way().one_question && knows_rows && !gstate.Pruning())) {
     const auto& config = gstate.config;
     const auto partitions =
       RadixPartitioning::NumberOfPartitions(config.GetRadixBits());

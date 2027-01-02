@@ -42,13 +42,6 @@ bool Disabled(const duckdb::Value& value) {
   return !value.IsNull() && !duckdb::BooleanValue::Get(value);
 }
 
-void AtLeastOne(const duckdb::Value& value, std::string_view setting) {
-  if (duckdb::UBigIntValue::Get(value) == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(setting, " must be at least 1"));
-  }
-}
-
 void SetFromEnvironment(duckdb::RuntimeConfig& config, const char* setting,
                         const char* variable) {
   const char* value = std::getenv(variable);
@@ -73,21 +66,18 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (secret_types.empty()) {
     return options;
   }
-  duckdb::KeyValueSecretReader reader{*opener, path, secret_types};
-  duckdb::Value value;
-  if (reader.TryGetSecretKey("http_proxy", value) && !value.IsNull()) {
-    if (const auto proxy = value.ToString(); !proxy.empty()) {
-      http::ParseProxy(proxy, options.proxy);
-    }
+  const duckdb::KeyValueSecretReader reader{*opener, path, secret_types};
+  if (std::string proxy;
+      reader.TryGetSecretKey("http_proxy", proxy) && !proxy.empty()) {
+    http::ParseProxy(proxy, options.proxy);
   }
-  if (reader.TryGetSecretKey("verify_ssl", value) && !value.IsNull()) {
-    options.verify = value.GetValue<bool>();
-  }
+  reader.TryGetSecretKey("verify_ssl", options.verify);
   reader.TryGetSecretKey("http_proxy_username", options.proxy.username);
   reader.TryGetSecretKey("http_proxy_password", options.proxy.password);
   reader.TryGetSecretKey("bearer_token", options.bearer_token);
-  if (reader.TryGetSecretKey("extra_http_headers", value)) {
-    http::MergeHeaders(value, options.extra_headers);
+  if (duckdb::Value headers;
+      reader.TryGetSecretKey("extra_http_headers", headers)) {
+    http::MergeHeaders(headers, options.extra_headers);
   }
   return options;
 }
@@ -178,17 +168,8 @@ Value S3ListConcurrencySetting::GetDefault() {
   return Value::UBIGINT(irs::httpfs::kListConcurrency);
 }
 
-void S3ListConcurrencySetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, Name);
-}
-
 Value S3UploaderPartsInFlightSetting::GetDefault() {
   return Value::UBIGINT(irs::httpfs::kPartsInFlight);
-}
-
-void S3UploaderPartsInFlightSetting::OnSet(SettingCallbackInfo&,
-                                           Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, Name);
 }
 
 void S3EnableDeprecatedUrlParametersSetting::OnSet(SettingCallbackInfo& info,

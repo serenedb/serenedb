@@ -361,7 +361,7 @@ SELECT result FROM invoke_order_view
 123
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

@@ -70,7 +70,7 @@ select * from person
 Moe	happy
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -132,7 +132,7 @@ statement ok
 commit
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

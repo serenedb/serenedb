@@ -1,0 +1,10 @@
+control substitution on
+
+foreach policy VALIDATE_REMOTE NO_VALIDATION
+
+statement ok
+SET GLOBAL validate_external_file_cache = '${policy}';
+
+include ../any/duck/copy/parquet/cached_buybacks.test
+
+endloop

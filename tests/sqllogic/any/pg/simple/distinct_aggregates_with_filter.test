@@ -1,0 +1,148 @@
+# description: a FILTER decides before DISTINCT, and a group keeps its row when no row of it passes
+
+statement ok
+CREATE TABLE daf (g INT, h TEXT, a INT, t TEXT, d DOUBLE PRECISION);
+
+statement ok
+INSERT INTO daf VALUES
+  (1, 'x', 1, 'one', 1.5), (1, 'x', 1, 'one', 1.5), (1, 'y', 2, 'two', 2.5), (1, 'y', 0, 'zero', NULL),
+  (2, 'x', 0, 'zero', 0.5), (2, 'x', 0, 'zero', 0.5),
+  (NULL, 'y', 3, 'three', 3.5), (NULL, 'y', NULL, NULL, 4.5), (NULL, NULL, 0, 'zero', 5.5),
+  (3, NULL, NULL, NULL, NULL);
+
+
+query
+SELECT g, count(DISTINCT a) FILTER (WHERE a > 0) AS n, sum(DISTINCT a) FILTER (WHERE a > 0) AS s,
+       min(DISTINCT t) FILTER (WHERE a > 0) AS m, array_agg(DISTINCT a ORDER BY a) FILTER (WHERE a > 0) AS l
+FROM daf GROUP BY g ORDER BY g;
+----
+g	n	s	m	l
+1	2	3	one	{1,2}
+2	0	NULL	NULL	NULL
+3	0	NULL	NULL	NULL
+NULL	1	3	three	{3}
+
+
+query
+SELECT g, count(DISTINCT a) FILTER (WHERE a > 0) AS n, count(*) AS rows, sum(d) AS d, count(DISTINCT t) AS t
+FROM daf GROUP BY g ORDER BY g;
+----
+g	n	rows	d	t
+1	2	4	5.5	3
+2	0	2	1	1
+3	0	1	NULL	0
+NULL	1	3	13.5	2
+
+
+query
+SELECT g, count(DISTINCT a) FILTER (WHERE a > 0) AS positive, count(DISTINCT a) FILTER (WHERE a = 0) AS zero,
+       sum(DISTINCT a) FILTER (WHERE a = 0) AS zeros, string_agg(DISTINCT t, ',' ORDER BY t) FILTER (WHERE d < 3) AS small
+FROM daf GROUP BY g ORDER BY g;
+----
+g	positive	zero	zeros	small
+1	2	1	0	one,two
+2	0	1	0	zero
+3	0	0	NULL	NULL
+NULL	1	1	0	NULL
+
+
+query
+SELECT g, h, count(DISTINCT a) FILTER (WHERE a > 1) AS n, bool_or(DISTINCT a = 2) FILTER (WHERE a > 1) AS b
+FROM daf GROUP BY g, h ORDER BY g, h;
+----
+g	h	n	b
+1	x	0	NULL
+1	y	1	t
+2	x	0	NULL
+3	NULL	0	NULL
+NULL	y	1	f
+NULL	NULL	0	NULL
+
+
+query
+SELECT count(DISTINCT a) FILTER (WHERE a > 100) AS none, sum(DISTINCT a) FILTER (WHERE a > 100) AS nothing FROM daf;
+----
+none	nothing
+0	NULL
+
+
+query
+SELECT count(DISTINCT a) FILTER (WHERE a > 0) AS n, count(DISTINCT t) FILTER (WHERE a = 0) AS z, count(*) FILTER (WHERE a > 0) AS rows, count(*) AS every
+FROM daf;
+----
+n	z	rows	every
+3	1	4	10
+
+
+query
+SELECT count(*) FILTER (WHERE a > 0) AS n, sum(a) FILTER (WHERE a > 0) AS s, max(t) FILTER (WHERE a > 0) AS m FROM daf;
+----
+n	s	m
+4	7	two
+
+
+query
+SELECT count(DISTINCT t) FILTER (WHERE NULL::BOOLEAN) AS n, count(DISTINCT d) FILTER (WHERE a <> 3) AS m FROM daf;
+----
+n	m
+0	4
+
+
+query
+SELECT count(DISTINCT 6 / a) FILTER (WHERE a <> 0) AS n FROM daf;
+----
+n
+3
+
+
+query
+SELECT g, sum(DISTINCT 6 / a) FILTER (WHERE a <> 0) AS s FROM daf GROUP BY g ORDER BY g;
+----
+g	s
+1	9
+2	NULL
+3	NULL
+NULL	2
+
+
+query
+SELECT g, h, count(DISTINCT a) FILTER (WHERE a > 0) AS n, grouping(g, h) AS k
+FROM daf WHERE g IS NOT NULL AND h IS NOT NULL GROUP BY ROLLUP (g, h) ORDER BY k, g, h;
+----
+g	h	n	k
+1	x	1	0
+1	y	1	0
+2	x	0	0
+1	NULL	2	1
+2	NULL	0	1
+NULL	NULL	2	3
+
+
+query
+SELECT g, n FROM (SELECT g, count(DISTINCT a) FILTER (WHERE a > 0) AS n FROM daf GROUP BY g HAVING count(DISTINCT a) FILTER (WHERE a > 0) = 0) AS q ORDER BY g;
+----
+g	n
+2	0
+3	0
+
+
+query
+SELECT g, count(DISTINCT a) FILTER (WHERE a > 0) AS n FROM daf WHERE g > 100 GROUP BY g;
+----
+g	n
+
+
+query
+SELECT count(DISTINCT a) FILTER (WHERE a > 0) AS n, count(DISTINCT t) FILTER (WHERE a > 1) AS m FROM daf WHERE g > 100;
+----
+n	m
+0	0
+
+
+query
+SELECT k, (SELECT count(DISTINCT a) FILTER (WHERE a > 0) FROM daf WHERE g = k) AS n FROM (VALUES (1), (2), (9)) AS keys(k) ORDER BY k;
+----
+k	n
+1	2
+2	0
+9	0

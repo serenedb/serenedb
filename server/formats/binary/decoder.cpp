@@ -69,7 +69,8 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
                                      std::span<const duckdb::column_t> outputs,
                                      duckdb::PushedFilters* filters,
                                      size_t row_number)
-  : _failed(kWords),
+  : _dctx{.client = &context},
+    _failed(kWords),
     _outputs(types.size(), kNoColumn),
     _row_number{row_number},
     _max_field_rows{
@@ -92,7 +93,6 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
     _decoders.push_back(
       pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Binary));
   }
-  pg::FillDeserializeContext(context, _dctx);
 }
 
 void BinaryCopyDecoder::ReserveFields(size_t rows) {

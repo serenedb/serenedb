@@ -12,10 +12,10 @@ statement ok
 CREATE TABLE ppd (k INTEGER) WITH (compaction_interval = 0);
 
 statement ok
-SET sdb_faults = 'piece_100_docs_max';
+SET GLOBAL sdb_faults = 'piece_100_docs_max';
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged';
 
 loop i 1 9
 
@@ -25,7 +25,7 @@ INSERT INTO ppd VALUES (${i});
 endloop
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_pieces_merged:parked';
+SET GLOBAL sdb_faults = '-pause_search_pieces_merged:parked';
 
 loop i 0 8
 
@@ -51,7 +51,7 @@ units
 31
 
 statement ok
-SET sdb_faults = 'pause_search_pieces_merged:release';
+SET GLOBAL sdb_faults = 'pause_search_pieces_merged:release';
 
 query ok retry 40 backoff 250ms
 SELECT min(k) AS first, count(*) AS rows
@@ -67,4 +67,4 @@ first	rows
 400	5
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

@@ -1,0 +1,152 @@
+control substitution on
+
+statement ok
+SET disabled_optimizers = 'expression_rewriter';
+
+query
+SELECT (([NULL::DATE, DATE '2020-01-01'])[1:1])::BOOLEAN[1] AS head;
+----
+head
+{NULL}
+
+statement error
+SELECT (([NULL::DATE, DATE '2020-01-01'])[2:2])::BOOLEAN[1] AS tail;
+----
+db error: ERROR: Unimplemented type for cast (DATE -> BOOLEAN)
+
+
+statement error
+SELECT v::BOOLEAN[1] FROM (VALUES (NULL::DATE[]), ([DATE '2020-01-01'])) t(v);
+----
+db error: ERROR: Unimplemented type for cast (DATE -> BOOLEAN)
+
+
+query
+SELECT (([DATE '2020-01-01', NULL, NULL])[2:3])::BOOLEAN[2]::INT[2] AS pair;
+----
+pair
+{NULL,NULL}
+
+query
+SELECT ((['ignored', 'a sufficiently long string', NULL, 'ignored'])[2:3])::VARCHAR[2] AS pair;
+----
+pair
+{"a sufficiently long string",NULL}
+
+query
+SELECT TRY_CAST([42] AS INTEGER[2]) AS wrong_size, TRY_CAST(NULL::INT[] AS INT[2]) AS absent;
+----
+wrong_size	absent
+NULL	NULL
+
+query
+SELECT count(*) AS n, bool_and(pair[1] = i AND pair[2] = i + 1) AS matches
+FROM (
+    SELECT i, ([i - 1, i, i + 1, i + 2])[2:3]::BIGINT[2] AS pair
+    FROM range(4097) t(i)
+) t;
+----
+n	matches
+4097	t
+
+statement ok
+RESET disabled_optimizers;
+
+query
+SELECT i, TRY_CAST(v AS INT[2]) AS pair FROM (VALUES
+    (0, NULL), (1, ['6', '7']), (2, ['8']), (3, ['9', 'bad']), (4, ['10', NULL])
+) t(i, v) ORDER BY i;
+----
+i	pair
+0	NULL
+1	{6,7}
+2	NULL
+3	{9,NULL}
+4	{10,NULL}
+
+query
+SELECT i, TRY_CAST(v AS INT[2]) AS pair
+FROM (VALUES (1, [1]::BIGINT[]), (2, [2, 3]), (3, []), (4, [4, 5, 6]), (5, [7, 8])) t(i, v) ORDER BY i;
+----
+i	pair
+1	NULL
+2	{2,3}
+3	NULL
+4	NULL
+5	{7,8}
+
+query
+SELECT count(*) AS n, count(none::INT[2]) AS pairs, bool_and((half::BIGINT[2])[1] = i + 1) AS halves
+FROM (
+    SELECT i, CASE WHEN i < 0 THEN [i, i] END AS none, CASE WHEN i % 2 = 0 THEN ([i, i + 1, i + 2])[2:3] END AS half
+    FROM range(3000) t(i)
+) s;
+----
+n	pairs	halves
+3000	0	t
+
+query
+SELECT count(*) AS n, bool_and(pair[1] = i AND pair[2] = i + 1) AS matches
+FROM (SELECT i, [i, i + 1]::BIGINT[2] AS pair FROM range(4097) t(i) ORDER BY i DESC) s;
+----
+n	matches
+4097	t
+
+query
+SELECT bool_and(one = [i % 3 = 0]::BOOLEAN[1]) AS one_byte,
+       bool_and(two = [i % 1000 + 1]::SMALLINT[1]) AS two_bytes,
+       bool_and(four = [i + 1]::INT[1]) AS four_bytes,
+       bool_and(six = [i % 1000 + 1, i % 1000 + 2, i % 1000 + 3]::SMALLINT[3]) AS six_bytes,
+       bool_and(twelve = [i + 1, i + 2, i + 3]::INT[3]) AS twelve_bytes
+FROM (
+    SELECT i, ([i % 2 = 0, i % 3 = 0])[2:2]::BOOLEAN[1] AS one,
+           ([i % 1000, i % 1000 + 1]::SMALLINT[])[2:2]::SMALLINT[1] AS two,
+           ([i, i + 1]::INT[])[2:2]::INT[1] AS four,
+           ([i % 1000, i % 1000 + 1, i % 1000 + 2, i % 1000 + 3]::SMALLINT[])[2:4]::SMALLINT[3] AS six,
+           ([i, i + 1, i + 2, i + 3]::INT[])[2:4]::INT[3] AS twelve
+    FROM range(5000) t(i)
+) s;
+----
+one_byte	two_bytes	four_bytes	six_bytes	twelve_bytes
+t	t	t	t	t
+
+query
+SELECT count(*) AS n, count(pair) AS pairs, bool_and(pair = [i + 1, i + 2]::BIGINT[2]) AS matches
+FROM (
+    SELECT i, (CASE WHEN i % 4 <> 0 THEN [i, i + 1, i + 2] END)[2:3]::BIGINT[2] AS pair
+    FROM range(5000) t(i)
+) s;
+----
+n	pairs	matches
+5000	3750	t
+
+statement ok
+CREATE TABLE ranges AS
+SELECT i, [i - 1, i, i + 1, i + 2] AS numbers, ['ignored', 'text ' || i, 'a text that is not inlined ' || i] AS texts,
+       [[i, i + 1], [i + 2, NULL]] AS lists, [('{"a": ' || i || '}')::JSON] AS documents,
+       CASE WHEN i % 4 <> 0 THEN [i, i + 1] END AS sparse, [i, NULL, i + 1] AS holes
+FROM range(5000) t(i);
+
+foreach rows i>=0 i%3=0
+
+query
+SELECT bool_and(numbers::DOUBLE[4] = [i - 1, i, i + 1, i + 2]::DOUBLE[4]) AS whole,
+       bool_and((numbers[2:3])::BIGINT[2] = [i, i + 1]::BIGINT[2]) AS part,
+       bool_and((numbers[2:3])::DOUBLE[2] = [i, i + 1]::DOUBLE[2]) AS converted_part,
+       bool_and((texts[2:3])::VARCHAR[2] = ['text ' || i, 'a text that is not inlined ' || i]::VARCHAR[2]) AS texts,
+       bool_and((lists::BIGINT[2][2])[1] = [i, i + 1]::BIGINT[2] AND (lists::BIGINT[2][2])[2][2] IS NULL) AS nested,
+       bool_and(documents::VARCHAR[1] = ['{"a": ' || i || '}']::VARCHAR[1]) AS documents,
+       bool_and(CASE WHEN i % 4 = 0 THEN sparse::BIGINT[2] IS NULL AND sparse::DOUBLE[2] IS NULL
+                     ELSE sparse::BIGINT[2] = [i, i + 1]::BIGINT[2] AND sparse::DOUBLE[2] = [i, i + 1]::DOUBLE[2] END) AS sparse,
+       bool_and(CASE WHEN i % 4 = 0 THEN (sparse[2:2])::BIGINT[1] IS NULL
+                     ELSE (sparse[2:2])::BIGINT[1] = [i + 1]::BIGINT[1] END) AS sparse_part,
+       bool_and(((holes[2:3])::BIGINT[2])[1] IS NULL AND ((holes[2:3])::BIGINT[2])[2] = i + 1) AS holes
+FROM ranges WHERE ${rows};
+----
+whole	part	converted_part	texts	nested	documents	sparse	sparse_part	holes
+t	t	t	t	t	t	t	t	t
+
+endloop
+
+statement ok
+DROP TABLE ranges;

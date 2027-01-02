@@ -1,5 +1,5 @@
 statement ok
-SET sdb_faults = 'slow_expression_bind'
+SET GLOBAL sdb_faults = 'slow_expression_bind'
 
 statement ok
 SET statement_timeout = '200ms'
@@ -14,7 +14,7 @@ statement ok
 RESET statement_timeout
 
 statement ok
-RESET sdb_faults
+RESET GLOBAL sdb_faults
 
 query
 SELECT 1 + 1 AS r

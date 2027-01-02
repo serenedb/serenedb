@@ -30,7 +30,7 @@ INSERT INTO lr SELECT g, ['Bulk', 'T' || g] FROM generate_series(2, 40001) g;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

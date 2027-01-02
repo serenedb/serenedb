@@ -30,12 +30,12 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/writer.hpp"
 #include "server/app/thread_stacks.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -70,7 +70,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> StackTraceInit(
     result->stacks = CollectStacks(
       context,
       std::chrono::milliseconds{
-        duckdb::Settings::Get<"sdb_stack_trace_timeout", uint32_t>(context)});
+        duckdb::Settings::Get<duckdb::SdbStackTraceTimeoutSetting>(context)});
   }
   context.InterruptCheck();
   return result;

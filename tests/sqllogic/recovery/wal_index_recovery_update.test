@@ -42,7 +42,7 @@ UPDATE wal_upd_t SET b = 'new wolf' WHERE a = 2;
 # a=3 left alone
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 query error connection closed
 SELECT 1;

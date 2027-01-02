@@ -1,0 +1,24 @@
+# Sorted rows fill most of the memory of a window, and every thread that collects them still finds room.
+
+statement ok
+SET threads = 16;
+
+
+statement ok
+CREATE TABLE long_texts AS SELECT i, hash(i) AS k, repeat('x', 250 + (hash(i * 7) % 100)::INT) AS s FROM range(44000) t(i);
+
+
+statement ok
+SET memory_limit = '16MB';
+
+
+loop n 0 12
+
+query
+SELECT count(*) AS rows, sum(length(s)) AS characters, max(place) AS places FROM (SELECT s, row_number() OVER (ORDER BY k) AS place FROM long_texts) q;
+----
+rows	characters	places
+44000	13169839	44000
+
+
+endloop

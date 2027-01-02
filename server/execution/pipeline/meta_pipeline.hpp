@@ -78,8 +78,6 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! Get the MetaPipeline children of this MetaPipeline
   void GetMetaPipelines(std::vector<std::shared_ptr<MetaPipeline>>& result,
                         bool recursive, bool skip);
-  //! Recursively gets the last child added
-  MetaPipeline& GetLastChild();
   //! Remove the optional dependency of 'pipeline' on 'dependency', returns
   //! whether one was removed
   static bool RemoveOptionalDependency(Pipeline& pipeline,
@@ -96,21 +94,19 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   void SetRecursiveCTE() { recursive_cte = true; }
   //! Assign a batch index to the given pipeline
   void AssignNextBatchIndex(Pipeline& pipeline);
-  //! Let 'dependant' depend on all pipeline that were created since 'start',
-  //! where 'including' determines whether 'start' is added to the dependencies
-  std::vector<std::shared_ptr<Pipeline>> AddDependenciesFrom(
-    Pipeline& dependant, const Pipeline& start, bool including,
-    PipelineDependencyType dependency_type = PipelineDependencyType::REQUIRED);
   idx_t PipelineCount() const { return pipelines.size(); }
+  idx_t ChildCount() const { return children.size(); }
+  //! Let 'dependant' depend on all pipelines from 'begin' on, and on the one at
+  //! 'previous_idx'
   std::vector<std::shared_ptr<Pipeline>> AddDependenciesFrom(
     Pipeline& dependant, optional_idx previous_idx, idx_t begin,
     PipelineDependencyType dependency_type);
-  //! Recursively makes all children of this MetaPipeline depend on the given
-  //! Pipeline. Force dependencies when ordering is mandatory, rather than using
-  //! the pipeline/thread-count heuristic.
+  //! Recursively makes the children of this MetaPipeline from 'first_child' on
+  //! depend on the given pipelines. Force dependencies when ordering is
+  //! mandatory, rather than using the pipeline/thread-count heuristic.
   void AddRecursiveDependencies(
     std::span<const std::shared_ptr<Pipeline>> new_dependencies,
-    const MetaPipeline& last_child,
+    idx_t first_child,
     RecursiveDependencyMode dependency_mode =
       RecursiveDependencyMode::RESPECT_PARALLELISM,
     DataflowDependencyMode dataflow_mode = DataflowDependencyMode::INCLUDE);
@@ -136,10 +132,9 @@ class MetaPipeline : public std::enable_shared_from_this<MetaPipeline> {
   //! Create a union pipeline (clone of 'current')
   Pipeline& CreateUnionPipeline(Pipeline& current, bool order_matters);
   //! Create a child pipeline op 'current' starting at 'op',
-  //! where 'last_pipeline' is the last pipeline added before building out
-  //! 'current'
+  //! where the pipelines from 'begin' on were added by building out 'current'
   void CreateChildPipeline(Pipeline& current, PhysicalOperator& op,
-                           Pipeline& last_pipeline);
+                           idx_t begin);
   //! Create a MetaPipeline child that 'current' depends on
   MetaPipeline& CreateChildMetaPipeline(
     Pipeline& current, PhysicalOperator& op,

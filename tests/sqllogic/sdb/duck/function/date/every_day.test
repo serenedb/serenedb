@@ -1,0 +1,46 @@
+# Every day of the years 1 to 9999. The parts of a date, its texts and its buckets split a day in loops of their own, so each is checked against another one.
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE days AS
+SELECT DATE '0001-01-01' + i::INTEGER AS d, (DATE '0001-01-01' + i::INTEGER)::TIMESTAMP + to_microseconds(i * 7919 % 86400000000) AS t
+FROM range(3652059) r(i);
+
+query
+SELECT count(*) AS days, min(d) AS first, max(d) AS last,
+       count(*) FILTER (WHERE make_date(year(d), month(d), day(d)) <> d) AS wrong_parts,
+       count(*) FILTER (WHERE make_date(year(t), month(t), day(t)) <> d) AS wrong_parts_of_timestamps,
+       count(*) FILTER (WHERE strftime(t, '%Y-%m-%d') <> d::VARCHAR) AS wrong_strftime,
+       count(*) FILTER (WHERE to_char(t, 'YYYY-MM-DD') <> d::VARCHAR) AS wrong_to_char
+FROM days;
+----
+days	first	last	wrong_parts	wrong_parts_of_timestamps	wrong_strftime	wrong_to_char
+3652059	0001-01-01	9999-12-31	0	0	0	0
+
+
+query
+SELECT count(*) FILTER (WHERE date_trunc('month', d) <> d - (day(d) - 1)::INTEGER) AS wrong_months,
+       count(*) FILTER (WHERE date_trunc('month', t) <> d - (day(d) - 1)::INTEGER) AS wrong_months_of_timestamps,
+       count(*) FILTER (WHERE date_trunc('quarter', t) <> make_date(year(d), 3 * quarter(d) - 2, 1)) AS wrong_quarters,
+       count(*) FILTER (WHERE date_trunc('year', d) <> d - (dayofyear(d) - 1)::INTEGER) AS wrong_years,
+       count(*) FILTER (WHERE date_trunc('year', t) <> make_date(year(d), 1, 1)) AS wrong_years_of_timestamps
+FROM days;
+----
+wrong_months	wrong_months_of_timestamps	wrong_quarters	wrong_years	wrong_years_of_timestamps
+0	0	0	0	0
+
+
+query
+SELECT time_bucket(INTERVAL '3200 years', t, TIMESTAMP '0001-01-01') AS bucket, count(*) AS days, min(d) AS first, max(d) AS last FROM days GROUP BY bucket ORDER BY bucket;
+----
+bucket	days	first	last
+0001-01-01 00:00:00	1168776	0001-01-01	3200-12-31
+3201-01-01 00:00:00	1168776	3201-01-01	6400-12-31
+6401-01-01 00:00:00	1168776	6401-01-01	9600-12-31
+9601-01-01 00:00:00	145731	9601-01-01	9999-12-31
+
+
+statement ok
+DROP TABLE days;

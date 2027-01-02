@@ -1,3 +1,5 @@
+control substitution on
+
 show-column-names false
 
 # description: GROUP BY, DISTINCT and a join over the texts of a dictionary: a WHERE that keeps few of them, few first and more later in the same block, each of them many times, many first and few later, and all of them give what the same texts without a dictionary give

@@ -208,7 +208,7 @@ size_t TopGroups::StartLooks(duckdb::ClientContext& context, size_t places,
 bool TopGroups::LooksOn(size_t look) const {
   const auto& seen = _sampler->Seen(look);
   return seen.key_runs.size() < _sampler->RunsPerLook() &&
-         seen.passed_rows * _rows >= LeastRows(_threads) * seen.read_rows;
+         2 * seen.passed_rows * _rows >= LeastRows(_threads) * seen.read_rows;
 }
 
 bool TopGroups::Weigh() {

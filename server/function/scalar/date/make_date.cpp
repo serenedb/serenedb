@@ -20,6 +20,7 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -149,7 +150,7 @@ struct MakeTimestampOperator {
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
                                     result)) {
-      Timestamp::ThrowOutOfRange();
+      irs::ThrowTimestampOutOfRange();
     }
     return result;
   }

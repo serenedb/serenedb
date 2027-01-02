@@ -23,6 +23,7 @@
 #include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/timestamp_base.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -89,8 +90,7 @@ inline date_t SubtractOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TrySubtractOperator::Operation(left.days, right, result.days) ||
       !result.IsFinite()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Date out of range"));
+    irs::ThrowDateOutOfRange();
   }
   return result;
 }

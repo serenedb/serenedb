@@ -20,6 +20,7 @@
 
 #include "server/parser/info/create_sequence.hpp"
 
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
@@ -72,7 +73,7 @@ void PEGTransformerFactory::Merge(SequenceChange& merged,
   Merge(merged.options, added.options);
   if (added.restart) {
     if (std::exchange(merged.restart, true)) {
-      ThrowRedundantOptions();
+      irs::ThrowRedundantOptions();
     }
     merged.restart_with = added.restart_with;
   }

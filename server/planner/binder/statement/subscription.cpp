@@ -38,6 +38,7 @@
 
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -169,7 +170,7 @@ SubscriptionDefinition::SynchronousCommit ParseSynchronousCommit(
     magic_enum::enum_cast<SubscriptionDefinition::SynchronousCommit>(
       text, magic_enum::case_insensitive);
   if (!level) {
-    duckdb::Settings::ThrowInvalidValue("synchronous_commit", text);
+    irs::ThrowInvalidSetting("synchronous_commit", text);
   }
   return *level;
 }

@@ -54,6 +54,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -1354,8 +1355,7 @@ struct BignumBinaryRender {
     }
     const auto groups = (digits.size() + kGroupDigits - 1) / kGroupDigits;
     if (groups > std::numeric_limits<int16_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("value overflows numeric format"));
+      irs::ThrowNumericOverflow();
     }
     const auto at = out.size();
     out.resize_and_overwrite(

@@ -28,8 +28,7 @@
 #include <span>
 
 #include "iresearch/types/name/quoting.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/sql_utils.hpp"
 
@@ -65,10 +64,8 @@ SearchPath ParseSearchPath(std::string_view text) {
   while (true) {
     const auto parts = duckdb::QualifiedName::SplitParts(text, pos, ',');
     if (!parts || parts->size() > 2) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"search_path\": \"", text, "\""),
-        ERR_DETAIL("List syntax is invalid."));
+      irs::ThrowInvalidSetting("search_path", text, {},
+                               "List syntax is invalid.");
     }
     path.entries.push_back(EntryOf(*parts));
     if (pos == text.size()) {

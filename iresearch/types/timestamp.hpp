@@ -18,6 +18,7 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -80,7 +81,7 @@ class Timestamp {
 
   static dtime_t GetTime(timestamp_t timestamp) {
     if (!timestamp.IsFinite()) {
-      ThrowInfiniteTime("TIME");
+      irs::ThrowInfiniteTime("TIME");
     }
     int64_t micros = timestamp.value % Interval::MICROS_PER_DAY;
     if (micros < 0) {
@@ -90,7 +91,7 @@ class Timestamp {
   }
   static dtime_ns_t GetTimeNs(timestamp_ns_t timestamp) {
     if (!timestamp.IsFinite()) {
-      ThrowInfiniteTime("TIME_NS");
+      irs::ThrowInfiniteTime("TIME_NS");
     }
     int64_t nanos = timestamp.value % Interval::NANOS_PER_DAY;
     if (nanos < 0) {
@@ -98,8 +99,6 @@ class Timestamp {
     }
     return dtime_ns_t(nanos);
   }
-  [[noreturn, gnu::noinline]] static void ThrowInfiniteTime(const char* type);
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
   static constexpr timestamp_t FromInfinity(date_t date) {
     return date == date_t::infinity() ? timestamp_t::infinity()
                                       : timestamp_t::ninfinity();
@@ -108,7 +107,7 @@ class Timestamp {
   static timestamp_t FromDatetime(date_t date, dtime_t time) {
     timestamp_t result;
     if (!TryFromDatetime(date, time, result)) {
-      ThrowDatetimeRange();
+      irs::ThrowDatetimeOutOfRange();
     }
     return result;
   }
@@ -120,7 +119,6 @@ class Timestamp {
   }
   static bool TryFromDatetime(date_t date, dtime_tz_t timetz,
                               timestamp_t& result);
-  [[noreturn, gnu::noinline]] static void ThrowDatetimeRange();
   //! Scale up to ns
   static bool TryFromTimestampNanos(timestamp_t ts, int32_t nanos,
                                     timestamp_ns_t& result) {

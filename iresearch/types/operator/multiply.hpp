@@ -23,6 +23,7 @@
 #include "iresearch/types/operator/numeric_cast.hpp"
 #include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -174,7 +175,7 @@ inline interval_t MultiplyOperator::Operation(interval_t left, int64_t right) {
       !TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
         left.micros, right, micros) ||
       !std::in_range<int32_t>(months) || !std::in_range<int32_t>(days)) {
-    Interval::ThrowOutOfRange();
+    irs::ThrowIntervalOutOfRange();
   }
   return {static_cast<int32_t>(months), static_cast<int32_t>(days), micros};
 }

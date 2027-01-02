@@ -32,6 +32,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -52,15 +53,15 @@ constexpr int kFractionDigits = 2;
 constexpr int64_t kCentsPerUnit = 100;
 constexpr int kGroupDigits = 3;
 
-[[noreturn]] void ThrowOutOfRange(std::string_view message) {
+[[noreturn]] void ThrowOutOfRange() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG(message));
+                  ERR_MSG("money out of range"));
 }
 
 duckdb::hugeint_t AddMoney(duckdb::hugeint_t left, duckdb::hugeint_t right) {
   int64_t sum = 0;
   if (__builtin_add_overflow(MoneyCents(left), MoneyCents(right), &sum)) {
-    ThrowOutOfRange("money out of range");
+    ThrowOutOfRange();
   }
   return sum;
 }
@@ -70,7 +71,7 @@ duckdb::hugeint_t SubtractMoney(duckdb::hugeint_t left,
   int64_t difference = 0;
   if (__builtin_sub_overflow(MoneyCents(left), MoneyCents(right),
                              &difference)) {
-    ThrowOutOfRange("money out of range");
+    ThrowOutOfRange();
   }
   return difference;
 }
@@ -80,14 +81,14 @@ int64_t RoundMoney(double value) {
   if (std::isnan(rounded) ||
       rounded < static_cast<double>(std::numeric_limits<int64_t>::min()) ||
       rounded >= -static_cast<double>(std::numeric_limits<int64_t>::min())) {
-    ThrowOutOfRange("money out of range");
+    ThrowOutOfRange();
   }
   return static_cast<int64_t>(rounded);
 }
 
 double CheckFloatResult(double result, double operand) {
   if (std::isinf(result) && !std::isinf(operand)) {
-    ThrowOutOfRange("value out of range: overflow");
+    irs::ThrowOverflow();
   }
   return result;
 }
@@ -102,7 +103,7 @@ duckdb::hugeint_t MultiplyMoney(duckdb::hugeint_t money, T factor) {
   } else {
     int64_t product = 0;
     if (__builtin_mul_overflow(cents, static_cast<int64_t>(factor), &product)) {
-      ThrowOutOfRange("money out of range");
+      ThrowOutOfRange();
     }
     return product;
   }
@@ -111,8 +112,7 @@ duckdb::hugeint_t MultiplyMoney(duckdb::hugeint_t money, T factor) {
 template<typename T>
 duckdb::hugeint_t DivideMoney(duckdb::hugeint_t money, T divisor) {
   if (divisor == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                    ERR_MSG("division by zero"));
+    irs::ThrowDivisionByZero();
   }
   const auto cents = MoneyCents(money);
   if constexpr (std::is_floating_point_v<T>) {
@@ -121,7 +121,7 @@ duckdb::hugeint_t DivideMoney(duckdb::hugeint_t money, T divisor) {
       CheckFloatResult(dividend / static_cast<double>(divisor), dividend));
   } else {
     if (divisor == -1 && cents == std::numeric_limits<int64_t>::min()) {
-      ThrowOutOfRange("money out of range");
+      ThrowOutOfRange();
     }
     return cents / static_cast<int64_t>(divisor);
   }
@@ -129,8 +129,7 @@ duckdb::hugeint_t DivideMoney(duckdb::hugeint_t money, T divisor) {
 
 double MoneyRatio(duckdb::hugeint_t dividend, duckdb::hugeint_t divisor) {
   if (divisor == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                    ERR_MSG("division by zero"));
+    irs::ThrowDivisionByZero();
   }
   return static_cast<double>(MoneyCents(dividend)) /
          static_cast<double>(MoneyCents(divisor));
@@ -491,7 +490,7 @@ std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
 int64_t MoneyCents(duckdb::hugeint_t money) {
   int64_t cents = 0;
   if (!duckdb::Hugeint::TryCast(money, cents)) {
-    ThrowOutOfRange("money out of range");
+    ThrowOutOfRange();
   }
   return cents;
 }

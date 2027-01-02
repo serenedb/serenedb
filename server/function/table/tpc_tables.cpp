@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
@@ -46,8 +47,7 @@ namespace catalog = sdb::catalog;
 
 const Value& ArgumentOf(const Identifier& name, const Value& value) {
   if (value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("Cannot use NULL as argument for ", name));
+    irs::ThrowNullArgument(name);
   }
   return value;
 }

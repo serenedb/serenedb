@@ -34,6 +34,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -626,7 +627,7 @@ template<>
 interval_t NegateOperator::Operation(interval_t input) {
   if (!CanNegate(input.months) || !CanNegate(input.days) ||
       !CanNegate(input.micros)) {
-    Interval::ThrowOutOfRange();
+    irs::ThrowIntervalOutOfRange();
   }
   return {
     .months = -input.months,

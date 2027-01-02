@@ -25,6 +25,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -53,8 +54,7 @@ bool FlagOf(const TableFunctionBindInput& input, std::string_view name,
     return otherwise;
   }
   if (it->second.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("Cannot use NULL as argument for ", name));
+    irs::ThrowNullArgument(name);
   }
   return BooleanValue::Get(it->second);
 }

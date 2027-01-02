@@ -45,6 +45,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
@@ -92,8 +93,8 @@ idx_t ParseSizeOrShare(const Value& input, absl::FunctionRef<idx_t()> whole) {
   }
   const auto percentage = irs::ParseNumber<double>(number);
   if (!percentage || !(*percentage >= 0 && *percentage <= 100)) {
-    Settings::ThrowInvalid("Unable to parse valid percentage (input: ", text,
-                           ")");
+    irs::ThrowInvalidSetting(name, text,
+                             "A percentage must be between 0% and 100%.");
   }
   const auto bytes = *percentage * static_cast<double>(whole()) / 100;
   return bytes >= 0x1p64 ? std::numeric_limits<idx_t>::max()
@@ -153,7 +154,8 @@ irs::containers::FlatHashMap<std::string, Value> RendererSettings(
 idx_t PositiveThreads(const Value& input) {
   const auto threads = BigIntValue::Get(input);
   if (threads < 1) {
-    Settings::ThrowInvalid("Must have at least 1 thread!");
+    irs::ThrowInvalidSetting(name, absl::StrCat(threads),
+                             "There must be at least 1 thread.");
   }
   return static_cast<idx_t>(threads);
 }
@@ -771,11 +773,8 @@ void SchemaSetting::SetLocal(ClientContext& context, const Value& input,
   const auto& text = StringValue::Get(input);
   auto path = sdb::catalog::ParseSearchPath(text);
   if (path.entries.size() != 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"", Name, "\": \"", text, "\""),
-      ERR_DETAIL("One schema is expected."),
-      ERR_HINT("search_path takes several."));
+    irs::ThrowInvalidSetting(Name, text, "search_path takes several.",
+                             "One schema is expected.");
   }
   UsePath(context,
           std::make_shared<const sdb::catalog::SearchPath>(std::move(path)),

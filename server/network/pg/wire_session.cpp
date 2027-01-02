@@ -42,6 +42,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/app/lifecycle.hpp"
@@ -2770,11 +2771,9 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
     // PG validates the `replication` value during startup: a value that is
     // neither a bool nor "database" is FATAL, not a silent normal connection.
     if (startup.replication_invalid) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("invalid value for parameter \"replication\": \"",
-                _params["replication"], "\""),
-        ERR_HINT("Valid values are: \"false\", 0, \"true\", 1, \"database\"."));
+      irs::ThrowInvalidSetting(
+        "replication", _params["replication"],
+        "Valid values are: \"false\", 0, \"true\", 1, \"database\".");
     }
 
     // SereneDB has no WAL/walsender, so refuse replication connections with a

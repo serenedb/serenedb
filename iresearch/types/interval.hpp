@@ -21,6 +21,9 @@
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp_base.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -199,12 +202,10 @@ class Interval {
     int64_t delta_us = 0;
     if (__builtin_sub_overflow(timestamp_1.value, timestamp_2.value,
                                &delta_us)) {
-      ThrowOutOfRange();
+      irs::ThrowIntervalOutOfRange();
     }
     return FromMicro(delta_us);
   }
-  [[noreturn, gnu::noinline]] static void ThrowInfiniteDifference();
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange();
 
   //! Returns the inverted interval
   static interval_t Invert(interval_t interval) {

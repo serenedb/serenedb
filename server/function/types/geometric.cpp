@@ -41,6 +41,7 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -95,20 +96,10 @@ constexpr int kPointOnPolygon = std::numeric_limits<int>::max();
 constexpr size_t kMaxRecursion = 4096;
 constexpr int32_t kCirclePolygonPoints = 12;
 
-[[noreturn]] IRS_NO_INLINE void ThrowOverflow() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value out of range: overflow"));
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowUnderflow() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value out of range: underflow"));
-}
-
 double Add(double left, double right) {
   const auto result = left + right;
   if (std::isinf(result) && !std::isinf(left) && !std::isinf(right)) {
-    ThrowOverflow();
+    irs::ThrowOverflow();
   }
   return result;
 }
@@ -118,25 +109,24 @@ double Sub(double left, double right) { return Add(left, -right); }
 double Mul(double left, double right) {
   const auto result = left * right;
   if (std::isinf(result) && !std::isinf(left) && !std::isinf(right)) {
-    ThrowOverflow();
+    irs::ThrowOverflow();
   }
   if (result == 0.0 && left != 0.0 && right != 0.0) {
-    ThrowUnderflow();
+    irs::ThrowUnderflow();
   }
   return result;
 }
 
 double Div(double left, double right) {
   if (right == 0.0 && !std::isnan(left)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-                    ERR_MSG("division by zero"));
+    irs::ThrowDivisionByZero();
   }
   const auto result = left / right;
   if (std::isinf(result) && !std::isinf(left)) {
-    ThrowOverflow();
+    irs::ThrowOverflow();
   }
   if (result == 0.0 && left != 0.0 && !std::isinf(right)) {
-    ThrowUnderflow();
+    irs::ThrowUnderflow();
   }
   return result;
 }
@@ -180,7 +170,7 @@ double Hypot(double x, double y) {
   const auto ratio = y / x;
   const auto result = x * std::sqrt(1.0 + ratio * ratio);
   if (std::isinf(result)) {
-    ThrowOverflow();
+    irs::ThrowOverflow();
   }
   return result;
 }

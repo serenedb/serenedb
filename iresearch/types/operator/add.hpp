@@ -22,6 +22,7 @@
 #include "iresearch/types/operator/overflow_check.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -102,7 +103,7 @@ inline interval_t AddOperator::Operation(interval_t left, interval_t right) {
   if (!TryAddOperator::Operation(left.months, right.months, left.months) ||
       !TryAddOperator::Operation(left.days, right.days, left.days) ||
       !TryAddOperator::Operation(left.micros, right.micros, left.micros)) {
-    Interval::ThrowOutOfRange();
+    irs::ThrowIntervalOutOfRange();
   }
   return left;
 }
@@ -111,8 +112,7 @@ template<>
 inline date_t AddOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TryAddOperator::Operation(left, right, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Date out of range"));
+    irs::ThrowDateOutOfRange();
   }
   return result;
 }

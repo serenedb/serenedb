@@ -36,6 +36,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1375,11 +1376,9 @@ void RenameViewColumn(const Object& view, ViewDefinition& definition,
   };
   const auto renamed = find(name);
   if (renamed == columns.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-      ERR_MSG("column \"", name, "\" of relation \"", view.header.name,
-              "\" does not exist"),
-      ERR_HINT(sdb::catalog::CaseHint(
+    irs::ThrowNoColumn(
+      name, view.header.name,
+      sdb::catalog::CaseHint(
         columns | std::views::transform(&sdb::catalog::ViewColumn::name),
         name)));
   }

@@ -25,6 +25,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -467,9 +468,7 @@ namespace {
 
 const Value& NotNull(const Identifier& key, const Value& val) {
   if (val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("Cannot use NULL as argument for ",
-                            SQLQuotedIdentifier::ToString(key)));
+    irs::ThrowNullArgument(SQLQuotedIdentifier::ToString(key));
   }
   return val;
 }

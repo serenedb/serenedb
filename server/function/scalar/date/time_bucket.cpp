@@ -21,6 +21,7 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -51,7 +52,7 @@ timestamp_t ToBucketTimestamp(T t) {
   if constexpr (std::is_same_v<T, date_t>) {
     timestamp_t result;
     if (!TryCast::Operation(t, result)) [[unlikely]] {
-      Timestamp::ThrowOutOfRange();
+      irs::ThrowTimestampOutOfRange();
     }
     return result;
   } else {

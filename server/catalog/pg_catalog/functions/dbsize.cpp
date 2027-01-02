@@ -38,6 +38,7 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/spaces.hpp"
@@ -252,16 +253,6 @@ bool IsSign(std::string_view text, size_t pos) {
   return pos < text.size() && (text[pos] == '+' || text[pos] == '-');
 }
 
-[[noreturn]] void ThrowInvalidSize(std::string_view text) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("invalid size: \"", text, "\""));
-}
-
-[[noreturn]] void ThrowNumericOverflow() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value overflows numeric format"));
-}
-
 struct SizeNumber {
   std::string_view integer;
   std::string_view fraction;
@@ -344,7 +335,7 @@ int64_t SizeBytes(std::string_view text) {
       for (const auto digit : text.substr(digits, cursor - digits)) {
         number.exponent = number.exponent * 10 + (digit - '0');
         if (number.exponent > kMaxSizeExponent) {
-          ThrowNumericOverflow();
+          irs::ThrowNumericOverflow();
         }
       }
       if (negative_exponent) {
@@ -355,7 +346,7 @@ int64_t SizeBytes(std::string_view text) {
   }
   if (static_cast<int64_t>(number.fraction.size()) - number.exponent >
       kMaxNumericScale) {
-    ThrowNumericOverflow();
+    irs::ThrowNumericOverflow();
   }
   const auto lead = number.integer.find_first_not_of('0');
   const auto fraction_lead = number.fraction.find_first_not_of('0');
@@ -366,7 +357,7 @@ int64_t SizeBytes(std::string_view text) {
         ? static_cast<int64_t>(number.integer.size() - lead) - 1
         : -static_cast<int64_t>(fraction_lead) - 1;
     if (weight + number.exponent > kMaxNumericWeight) {
-      ThrowNumericOverflow();
+      irs::ThrowNumericOverflow();
     }
   }
   int32_t bits = 0;
@@ -391,8 +382,7 @@ int64_t SizeBytes(std::string_view text) {
     static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) +
     (negative ? 1 : 0);
   if (!magnitude || *magnitude > limit) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("bigint out of range"));
+    irs::ThrowBigintOutOfRange();
   }
   return negative ? static_cast<int64_t>(~*magnitude + 1)
                   : static_cast<int64_t>(*magnitude);

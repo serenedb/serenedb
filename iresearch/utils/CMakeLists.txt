@@ -105,6 +105,7 @@ sdb_unity_sources(
 sdb_unity_sources(
     iresearch
     utils_error
+    error/common_errors.cpp
     error/query_location.cpp
     error/sql_error.cpp
 )

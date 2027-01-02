@@ -20,6 +20,7 @@
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -266,7 +267,7 @@ timestamp_t MakeTimestampNice(timestamp_t input, interval_t step) {
   if (rest != 0 &&
       (__builtin_add_overflow(input.value, unit - rest, &input.value) ||
        !input.IsFinite())) {
-    Timestamp::ThrowDatetimeRange();
+    irs::ThrowDatetimeOutOfRange();
   }
   return input;
 }

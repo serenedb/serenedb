@@ -25,8 +25,8 @@
 #include <memory>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "zstd.h"
 
@@ -48,9 +48,7 @@ class UnitCache {
       const std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(
         ZSTD_createDCtx(), &ZSTD_freeDCtx);
       if (!context) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                        ERR_MSG("Failed to allocate the zstd decoder",
-                                irs::pg::kOutOfMemoryAdvice));
+        irs::ThrowOutOfMemory("the zstd decoder");
       }
       const auto size = ZSTD_decompress_usingDict(
         context.get(), data.get(), unit.size, unit.data, unit.compressed_size,

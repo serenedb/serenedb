@@ -28,6 +28,7 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -198,11 +199,6 @@ struct DateTrunc {
       FloorDiv(input.value, Interval::MICROS_PER_DAY));
   }
 
-  [[noreturn]] static void ThrowOutOfRange() {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("Date and time not in timestamp range"));
-  }
-
   static inline timestamp_t BucketStart(int64_t micros, int64_t width,
                                         int64_t anchor) {
     auto past = FloorMod(micros, width) - anchor;
@@ -212,7 +208,7 @@ struct DateTrunc {
     timestamp_t result;
     if (__builtin_sub_overflow(micros, past, &result.value) ||
         !result.IsFinite()) [[unlikely]] {
-      ThrowOutOfRange();
+      irs::ThrowDatetimeOutOfRange();
     }
     return result;
   }
@@ -225,7 +221,7 @@ struct DateTrunc {
   static inline timestamp_t FromDays(int64_t days) {
     timestamp_t result;
     if (!TryFromDays(days, result)) [[unlikely]] {
-      ThrowOutOfRange();
+      irs::ThrowDatetimeOutOfRange();
     }
     return result;
   }
@@ -244,7 +240,7 @@ struct DateTrunc {
   static inline timestamp_t TruncFixed(T input, int64_t interval_us) {
     timestamp_t result;
     if (!TryTruncFixed(input, interval_us, result)) [[unlikely]] {
-      ThrowOutOfRange();
+      irs::ThrowDatetimeOutOfRange();
     }
     return result;
   }
@@ -291,7 +287,7 @@ struct DateTrunc {
     const auto month = months - year * Interval::MONTHS_PER_YEAR;
     if (year < std::numeric_limits<int32_t>::min() ||
         year > std::numeric_limits<int32_t>::max()) [[unlikely]] {
-      ThrowOutOfRange();
+      irs::ThrowDatetimeOutOfRange();
     }
     return AnyCivilToDay(year, month + 1);
   }

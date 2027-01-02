@@ -56,6 +56,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
@@ -3140,7 +3141,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
     if (multiplier >= limit ||
         __builtin_mul_overflow(value, static_cast<int64_t>(multiplier),
                                &value)) {
-      ThrowBigintOutOfRange();
+      irs::ThrowBigintOutOfRange();
     }
     num.pre += num.multi;
   }
@@ -3255,7 +3256,7 @@ int64_t ToWall(int64_t instant, int64_t offset) {
   int64_t wall = 0;
   if (__builtin_add_overflow(instant, offset, &wall) ||
       !duckdb::timestamp_t{wall}.IsFinite()) {
-    duckdb::Timestamp::ThrowOutOfRange();
+    irs::ThrowTimestampOutOfRange();
   }
   return wall;
 }
@@ -3748,7 +3749,7 @@ int64_t AdjustTimestampPrecision(int64_t instant, int32_t precision) {
     instant >= kPostgresEpochUsecs ? rest >= offset : rest > offset;
   int64_t rounded = 0;
   if (__builtin_add_overflow(instant - rest, up ? scale : 0, &rounded)) {
-    duckdb::Timestamp::ThrowOutOfRange();
+    irs::ThrowTimestampOutOfRange();
   }
   return rounded;
 }
@@ -3763,7 +3764,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       const auto parsed = ParseDateTime(local, text, nodes);
       const auto& tm = parsed.tm;
       if (!IsValidJulian(tm.tm_year, tm.tm_mon)) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       const int64_t days =
         DateToJulian(tm.tm_year, tm.tm_mon, tm.tm_mday) - kUnixEpochJulianDay;
@@ -3775,13 +3776,13 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       int64_t wall = 0;
       if (__builtin_mul_overflow(days, kUsecsPerDay, &wall) ||
           __builtin_add_overflow(wall, time, &wall)) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       int64_t instant = 0;
       if (parsed.has_tz) {
         if (__builtin_add_overflow(
               wall, int64_t{parsed.gmtoffset} * kUsecsPerSec, &instant)) {
-          duckdb::Timestamp::ThrowOutOfRange();
+          irs::ThrowTimestampOutOfRange();
         }
       } else if (!parsed.zone.empty()) {
         instant = local.ResolveIn(parsed.zone, wall);
@@ -3790,7 +3791,7 @@ void ToTimestampFunction(duckdb::DataChunk& args,
       }
       if (instant < kMinTimestampUsecs ||
           !duckdb::timestamp_t{instant}.IsFinite()) {
-        duckdb::Timestamp::ThrowOutOfRange();
+        irs::ThrowTimestampOutOfRange();
       }
       if (parsed.fprec) {
         instant = AdjustTimestampPrecision(instant, parsed.fprec);

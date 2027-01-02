@@ -27,6 +27,7 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -333,11 +334,9 @@ duckdb::Value SessionSettings::ValueOf(duckdb::ClientContext& context,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("parameter \"", name, "\" requires a Boolean value"));
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for parameter \"", name, "\": \"", input.ToString(),
-            "\""),
-    ERR_HINT("The parameter has the type ", type.ToString(), "."));
+  irs::ThrowInvalidSetting(
+    name, input.ToString(),
+    absl::StrCat("The parameter has the type ", type.ToString(), "."));
 }
 
 static duckdb::Value StoredValue(duckdb::ClientContext& context,

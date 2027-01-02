@@ -29,6 +29,7 @@
 #include <ranges>
 #include <span>
 
+#include "iresearch/utils/error/common_errors.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -637,14 +638,14 @@ ParsedIdentity PEGTransformerFactory::TransformIdentityOptions(
   for (auto& option : options) {
     if (!option.sequence.name.empty()) {
       if (!identity.sequence.name.empty()) {
-        ThrowRedundantOptions();
+        irs::ThrowRedundantOptions();
       }
       identity.sequence = std::move(option.sequence);
     }
     Merge(identity.options, option.options);
   }
   if (identity.options.type || identity.options.owned_by) {
-    ThrowRedundantOptions();
+    irs::ThrowRedundantOptions();
   }
   return identity;
 }

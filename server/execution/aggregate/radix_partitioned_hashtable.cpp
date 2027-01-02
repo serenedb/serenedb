@@ -372,7 +372,8 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
     return bytes / number_of_threads / 10 * 8;
   }
   idx_t SureReservation() const {
-    return std::min(temporary_memory_state->GetReservation(), memory_limit / 2);
+    return std::min(temporary_memory_state->GetReservation(),
+                    std::max(memory_limit / 2, MinimumReservation()));
   }
   idx_t GetThreadLimit() const {
     const auto share = ThreadPart(temporary_memory_state->GetReservation());

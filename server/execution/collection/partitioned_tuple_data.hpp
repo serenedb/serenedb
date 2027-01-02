@@ -26,6 +26,7 @@ struct PartitionedTupleDataAppendState {
   std::vector<TupleDataCursor> cursors;
   std::vector<TupleDataPinState> partition_pin_states;
   std::vector<idx_t> advanced_partitions;
+  std::vector<TupleDataOpenBlocks> open_blocks;
   TupleDataChunkState chunk_state;
 
   //! Utility Vector for when repartitioning and copying rows straight from one
@@ -50,7 +51,7 @@ class PartitionedTupleData {
                        std::shared_ptr<TupleDataLayout> layout_ptr,
                        MemoryTag tag, idx_t radix_bits, idx_t hash_col_idx,
                        QueryContext context = QueryContext(),
-                       idx_t skip_bits = 0);
+                       idx_t skip_bits = 0, bool shares_blocks = false);
 
  public:
   //! Get the layout of this PartitionedTupleData
@@ -170,6 +171,7 @@ class PartitionedTupleData {
   //! The index of the column holding the hashes
   const idx_t hash_col_idx;
   const idx_t skip_bits;
+  const bool shares_blocks;
 
   idx_t count{0};
   idx_t data_size{0};

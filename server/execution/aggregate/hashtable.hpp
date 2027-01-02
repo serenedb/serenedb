@@ -168,6 +168,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
  public:
   //! The hash table load factor, when a resize is triggered
   static constexpr double LOAD_FACTOR = 1.5;
+  //! Sink radix bits to initialize with
+  static constexpr idx_t MAXIMUM_INITIAL_SINK_RADIX_BITS = 4;
 
   //! Get the layout of this HT
   std::shared_ptr<TupleDataLayout> GetLayoutPtr() {
@@ -351,6 +353,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void SetRadixBits(idx_t radix_bits_p) { radix_bits = radix_bits_p; }
   //! Get the radix bits for this HT
   idx_t GetRadixBits() const { return radix_bits; }
+  void ShareBlocks();
+  void StopSharingBlocks() { shares_blocks = false; }
   //! Get the total number of tuples sunk into this HT
   idx_t GetSinkCount() const { return sink_count; }
   idx_t GetLookupCount() const { return lookup_count; }
@@ -457,6 +461,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool adopted_rows;
   bool keeps_new_rows = false;
   bool new_rows_repeat = false;
+  bool shares_blocks = false;
   //! Whether to enable HLL counting the hashes
   bool enable_hll;
   //! The associated HLL

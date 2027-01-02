@@ -52,6 +52,7 @@ PipelineExecutor::PipelineExecutor(ClientContext& context_p,
   if (!pipeline.IsExternalInput()) {
     global_source_state = pipeline.GetSourceState();
     D_ASSERT(global_source_state);
+    context.source_state = *global_source_state;
     local_source_state =
       pipeline.source->GetLocalSourceState(context, *global_source_state);
   }
@@ -138,9 +139,11 @@ void PipelineExecutor::Reset() {
   if (pipeline.IsExternalInput()) {
     local_source_state.reset();
     global_source_state.reset();
+    context.source_state = nullptr;
   } else {
     global_source_state = pipeline.GetSourceState();
     D_ASSERT(global_source_state);
+    context.source_state = *global_source_state;
     // Recreate local source state (source data changed)
     if (!allow_reuse || !local_source_state ||
         !local_source_state->SupportsReuse()) {

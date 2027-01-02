@@ -46,7 +46,6 @@ sdb_unity_sources(
     filter_statistics.cpp
     grouping_sets.cpp
     in_clause_rewriter.cpp
-    join_elimination.cpp
     join_filter_pushdown.cpp
     join_filter_pushdown/cte.cpp
     late_materialization.cpp

@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
+#include "iresearch/utils/typedefs.hpp"
 #include "server/planner/column_binding.hpp"
 #include "server/planner/column_binding_map.hpp"
 
@@ -42,7 +44,10 @@ bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const Expression& expr);
 
-bool MatchesAtMostOneRow(LogicalComparisonJoin& join);
+bool MatchesAtMostOneRow(LogicalComparisonJoin& join, idx_t side = 1,
+                         bool trace_sources = false);
+
+bool RepeatsMatter(const LogicalOperator& op, idx_t child, bool matter_above);
 
 const LogicalOperator& SourceOfRows(const LogicalOperator& op);
 

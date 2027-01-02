@@ -161,7 +161,7 @@ PROJECTION (est=1) Projections: lst, mn
     IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
     CROSS_PRODUCT
       UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-        HASH_GROUP_BY (est=2) Groups: #0
+        HASH_GROUP_BY (est=5) Groups: #0
           PROJECTION (est=5) Projections: opt
             CTE_SCAN (est=5) CTE Index: 7
       UNGROUPED_AGGREGATE (est=1) Aggregates: min(#0)
@@ -275,7 +275,7 @@ EXPLAIN (FORMAT compact) SELECT opt, count(DISTINCT cat) AS cnt FROM mixt_idx GR
 ----
 QUERY PLAN
 HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count(#1)
-  HASH_GROUP_BY (est=2) Groups: #0, #1
+  HASH_GROUP_BY (est=5) Groups: #0, #1
     IRESEARCH_SCAN (est=5) Index: mixt_idx; Lookup: search; Projections: opt, cat
 
 query I

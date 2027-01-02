@@ -469,7 +469,7 @@ RESULT_COLLECTOR (rows=0)
         PROJECTION (est=10, rows=10) Projections: 42
           STREAMING_LIMIT (est=10, rows=10) Limit: 10; Offset: 5
             HASH_GROUP_BY (est=65536, rows=15) Groups: #0; Group Limit: 15
-              TABLE_SCAN (est=65536, rows=2048) Table: rep_limit; Projections: d
+              TABLE_SCAN (est=65536, rows=15) Table: rep_limit; Projections: d
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=3000, rows=3000) Projections: 42

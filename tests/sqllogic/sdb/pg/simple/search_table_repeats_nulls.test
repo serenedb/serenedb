@@ -101,7 +101,7 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=41426, rows=42) Projections: 42
           HASH_GROUP_BY (est=41426, rows=42) Groups: #0; Unread Groups: #0
-            TABLE_SCAN (est=65536, rows=65536) Table: rep_null_runs; Projections: wide
+            TABLE_SCAN (est=65536, rows=168) Table: rep_null_runs; Projections: wide
               Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=1, rows=2) Projections: 42

@@ -17,7 +17,7 @@ CREATE TABLE rep_wide_${kind} (
 statement count 40000
 INSERT INTO rep_wide_${kind}
 SELECT i, (i::BIGINT * i * i % 293 * 618033 % 1000003) * 0.25 - 10, -99999999999999999999999999999999999999 + i * 7919 % 500 * 1000003,
-  170141183460469231731687303715884105727 - i::BIGINT * i * i % 701 * 618033 % 1000003, CASE WHEN i % 1000 <> 7 THEN i * 7919 % 90 * 0.125 - 5 END,
+  170141183460469231731687303715884105727 - i::BIGINT * i * i % 701 * 618033 % 1000003, CASE WHEN i % 1000 <> 7 THEN (i::BIGINT * i * i % 89 * 618033 % 1000003) * 0.125 - 5 END,
   CASE WHEN i % 16384 >= 100 THEN i * 7919 % 50 * 1000 END, CASE WHEN i % 5000 <> 1 THEN md5((i % 40)::TEXT)::UUID END,
   md5((i % 3000)::TEXT)::UUID
 FROM generate_series(0, 39999) t(i)
@@ -57,7 +57,7 @@ RESULT_COLLECTOR (rows=0)
     UNION (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=20000, rows=293) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=40000, rows=23909) Table: rep_wide_default; Projections: price
+          TABLE_SCAN (est=40000, rows=16970) Table: rep_wide_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=20000, rows=701) Projections: 42
@@ -66,12 +66,12 @@ RESULT_COLLECTOR (rows=0)
               TABLE_SCAN (est=40000, rows=2103) Table: rep_wide_compact; Projections: high
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
-        HASH_GROUP_BY (est=20000, rows=91) Groups: #0
-          TABLE_SCAN (est=40000, rows=273) Table: rep_wide_compact; Projections: gaps
+        HASH_GROUP_BY (est=20000, rows=90) Groups: #0
+          TABLE_SCAN (est=40000, rows=32858) Table: rep_wide_compact; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=4000, rows=13) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=8000, rows=1062) Table: rep_wide_default; Projections: price
+          TABLE_SCAN (est=8000, rows=751) Table: rep_wide_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: price; Check: price < 10000.0000000000}
@@ -88,7 +88,7 @@ SELECT count(DISTINCT price) AS price, count(DISTINCT low) AS low, count(DISTINC
 FROM rep_wide_${kind}
 ----
 price	low	high	gaps	lead	u	many
-293	500	701	90	50	40	3000
+293	500	701	89	50	40	3000
 
 query
 SELECT min(price) AS price, max(low) AS low, min(high) AS high, min(gaps) AS gaps, max(lead) AS lead FROM rep_wide_${kind}
@@ -109,7 +109,7 @@ query
 SELECT count(*) AS n, count(gaps) AS gaps FROM (SELECT DISTINCT gaps FROM rep_wide_${kind} WHERE gaps IS NULL OR gaps > 6)
 ----
 n	gaps
-2	1
+89	88
 
 query
 SELECT count(*) AS n FROM generate_series(-20, 250000) t(i) WHERE i IN (SELECT price FROM rep_wide_${kind})
@@ -210,11 +210,11 @@ RESULT_COLLECTOR (rows=0)
                 Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
         HASH_GROUP_BY (est=20000, rows=91) Groups: #0
-          TABLE_SCAN (est=40000, rows=273) Table: rep_wide_runs_compact; Projections: gaps
+          TABLE_SCAN (est=40000, rows=1003) Table: rep_wide_runs_compact; Projections: gaps
             Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         HASH_GROUP_BY (est=4000, rows=4) Groups: #0; Unread Groups: #0
-          TABLE_SCAN (est=8000, rows=124) Table: rep_wide_runs_default; Projections: price
+          TABLE_SCAN (est=8000, rows=240) Table: rep_wide_runs_default; Projections: price
             Index Filter Prepare: Segments: 1 of 1
             Column Filter:
               Column {Field: price; Check: price < -9.0000000000}

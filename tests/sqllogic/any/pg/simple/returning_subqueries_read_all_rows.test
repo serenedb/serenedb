@@ -26,11 +26,11 @@ a	place	both	later
 
 
 query
-UPDATE rsj SET n = coalesce(n, 0) + 1, b = upper(b) WHERE a IN (1, 4) RETURNING a, (SELECT new.n - old.n) AS grown, (SELECT count(*) FROM rsj_s WHERE w > old.n AND w < new.n + 100) AS between_them, (SELECT string_agg(x, '' ORDER BY x) FROM (VALUES (old.b), (new.b)) AS v(x)) AS texts;
+UPDATE rsj SET n = coalesce(n, 0) + 1, b = b || '2' WHERE a IN (1, 4) RETURNING a, (SELECT new.n - old.n) AS grown, (SELECT count(*) FROM rsj_s WHERE w > old.n AND w < new.n + 100) AS between_them, (SELECT string_agg(x, '' ORDER BY x) FROM (VALUES (old.b), (new.b)) AS v(x)) AS texts;
 ----
 a	grown	between_them	texts
-1	1	1	Xx
-4	NULL	0	Ww
+1	1	1	xx2
+4	NULL	0	ww2
 
 
 query
@@ -83,7 +83,7 @@ SELECT a, b, n FROM rsj ORDER BY a;
 ----
 a	b	n
 3	z	300
-4	W	1
+4	w2	1
 6	r	2
 9	nine	900
 

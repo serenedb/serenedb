@@ -13,6 +13,10 @@
 
 #include <type_traits>
 
+#include "iresearch/types/hugeint.hpp"
+#include "iresearch/types/uhugeint.hpp"
+#include "iresearch/vector/validity_range.hpp"
+#include "server/function/aggregate/operators.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/function/aggregate_state_layout.hpp"
 #include "server/function/set.hpp"
@@ -20,18 +24,39 @@
 namespace duckdb {
 
 struct ClusteredStateCopy {
-  template<typename STATE>
-  struct ClusteredLocalState {
-    using Type = STATE;
-  };
-
-  template<typename STATE>
-  static void InitializeClusteredLocal(STATE& local, const STATE& state) {
-    local = state;
-  }
-
-  template<typename STATE>
-  static void FlushClusteredLocal(STATE& state, const STATE& local, bool) {
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    if (rows.count < ClusteredAggr::RUNLENGTH_THRESHOLD) {
+      rows.VisitValid(0, [&](idx_t row) {
+        OP::template Operation<INPUT_TYPE, STATE, OP>(state, values[row],
+                                                      input);
+      });
+      return;
+    }
+    idx_t first = 0;
+    while (first < rows.count && !rows.IsValid(rows[first])) {
+      ++first;
+    }
+    if (first == rows.count) {
+      return;
+    }
+    STATE local = state;
+    const auto update = [&](const INPUT_TYPE& value) IRS_FORCE_INLINE {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(local, value, input);
+    };
+    update(values[rows[first]]);
+    if constexpr (ROWS::CONSECUTIVE && ROWS::CAN_HAVE_NULL &&
+                  requires { OP::InsteadOfNull(values[first]); }) {
+      const INPUT_TYPE filler = OP::InsteadOfNull(values[rows[first]]);
+      rows.VisitWithNulls(first + 1,
+                          [&](idx_t row, bool is_valid) IRS_FORCE_INLINE {
+                            update(ValueOr(values[row], is_valid, filler));
+                          });
+    } else {
+      rows.VisitValid(first + 1,
+                      [&](idx_t row) IRS_FORCE_INLINE { update(values[row]); });
+    }
     state = local;
   }
 };
@@ -49,49 +74,62 @@ template<typename REDUCE_OP>
 struct ReduceAggregate : public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    using T = decltype(local.value);
-    if constexpr (requires { requires REDUCE_OP::ZERO_IS_NEUTRAL; }) {
-      local.value = REDUCE_OP::template Operation<T>(local.value, T(input));
-      local.is_set = true;
+  static constexpr bool ZERO_IS_NEUTRAL =
+    requires { requires REDUCE_OP::ZERO_IS_NEUTRAL; };
+
+  // A value for the rows that are NULL, which leaves the result as it is
+  template<typename T>
+    requires(!std::is_same_v<T, bool> &&
+             (std::is_integral_v<T> || std::is_same_v<T, hugeint_t> ||
+              std::is_same_v<T, uhugeint_t> ||
+              (std::is_floating_point_v<T> && std::is_same_v<REDUCE_OP, Max>)))
+  static T InsteadOfNull(T taken) {
+    return ZERO_IS_NEUTRAL ? T(0) : taken;
+  }
+
+  template<typename STATE, typename INPUT_TYPE>
+  static void Reduce(STATE& state, const INPUT_TYPE& input) {
+    using T = decltype(state.value);
+    if constexpr (ZERO_IS_NEUTRAL) {
+      state.value = REDUCE_OP::template Operation<T>(state.value, T(input));
+      state.is_set = true;
     } else if constexpr (std::is_same_v<T, bool>) {
-      local.value = local.is_set
-                      ? REDUCE_OP::template Operation<T>(local.value, input)
+      state.value = state.is_set
+                      ? REDUCE_OP::template Operation<T>(state.value, input)
                       : input;
-      local.is_set = true;
-    } else if (!local.is_set) {
-      local.value = T(input);
-      local.is_set = true;
+      state.is_set = true;
+    } else if (!state.is_set) {
+      state.value = T(input);
+      state.is_set = true;
     } else {
-      local.value = REDUCE_OP::template Operation<T>(local.value, T(input));
+      state.value = REDUCE_OP::template Operation<T>(state.value, T(input));
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
+  template<typename STATE, typename INPUT_TYPE>
+  static void ReduceRepeated(STATE& state, const INPUT_TYPE& input,
+                             idx_t count) {
     if (count != 0) {
-      UpdateClusteredLocal(local, input);
+      Reduce(state, input);
     }
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput&) {
-    UpdateClusteredLocal(state, input);
+    Reduce(state, input);
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput&, idx_t count) {
-    OP::UpdateClusteredLocal(state, input, count);
+    OP::ReduceRepeated(state, input, count);
   }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     if (source.is_set) {
-      UpdateClusteredLocal(target, source.value);
+      Reduce(target, source.value);
     }
   }
 
@@ -99,7 +137,7 @@ struct ReduceAggregate : public ClusteredStateCopy {
   static void RepeatedCombine(const STATE& source, STATE& target,
                               AggregateInputData&, idx_t count) {
     if (source.is_set) {
-      OP::UpdateClusteredLocal(target, source.value, count);
+      OP::ReduceRepeated(target, source.value, count);
     }
   }
 

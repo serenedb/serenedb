@@ -237,6 +237,8 @@ struct ReservoirQuantileBindData : public FunctionData {
 };
 
 struct ReservoirQuantileOperation {
+  static constexpr bool EXACT_RUNS = false;
+
   static idx_t SampleSize(const AggregateInputData& input) {
     return downCast<ReservoirQuantileBindData>(*input.bind_data).sample_size;
   }
@@ -259,26 +261,17 @@ struct ReservoirQuantileOperation {
     ConstantOperation<INPUT_TYPE, STATE, OP>(state, input, unary_input, 1);
   }
 
-  template<typename INPUT_TYPE, typename STATE, typename OP>
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
   static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
-                          AggregateUnaryInput& unary_input, const sel_t* sel,
-                          const SelectionVector& isel,
-                          const ValidityMask& validity, idx_t begin,
-                          idx_t end) {
-    const auto index = [&](idx_t row) {
-      return isel.get_index(sel ? sel[row] : row);
-    };
-    if (!validity.CanHaveNull()) {
-      state.Add(end - begin, SampleSize(unary_input.input),
+                          AggregateUnaryInput& unary_input, const ROWS& rows) {
+    if constexpr (ROWS::CAN_HAVE_NULL) {
+      rows.VisitValid(0, [&](idx_t row) {
+        Operation<INPUT_TYPE, STATE, OP>(state, values[row], unary_input);
+      });
+    } else {
+      state.Add(rows.count, SampleSize(unary_input.input),
                 unary_input.input.allocator,
-                [&](idx_t row) { return values[index(begin + row)]; });
-      return;
-    }
-    for (idx_t row = begin; row < end; ++row) {
-      const auto at = index(row);
-      if (validity.RowIsValidUnsafe(at)) {
-        Operation<INPUT_TYPE, STATE, OP>(state, values[at], unary_input);
-      }
+                [&](idx_t i) { return values[rows[i]]; });
     }
   }
 

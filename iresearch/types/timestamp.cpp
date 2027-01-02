@@ -24,6 +24,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/text/civil_date.hpp"
+#include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
@@ -52,6 +53,41 @@ static bool DateTookEra(const char* str, idx_t pos) {
                                   Date::TryParseEra(str + pos - 2, 2, bc)));
 }
 
+static bool TryConvertUsualForm(const char* str, idx_t len, timestamp_t& result,
+                                bool use_offset, bool& has_offset) {
+  static constexpr idx_t SECONDS_END = 19;
+  idx_t end = SECONDS_END;
+  if (end < len && str[end] == '.') {
+    do {
+      end++;
+    } while (end < len && absl::ascii_isdigit(str[end]));
+  }
+  if (len < end ||
+      (len > end && str[end] != 'Z' && str[end] != '+' && str[end] != '-')) {
+    return false;
+  }
+  if (!FastTimestamp(str, end, result)) {
+    return false;
+  }
+  if (end == len) {
+    return true;
+  }
+  int32_t offset = 0;
+  if (str[end] == 'Z') {
+    end++;
+  } else if (!Timestamp::TryParseUTCOffset(str, end, len, offset)) {
+    return false;
+  }
+  if (end != len) {
+    return false;
+  }
+  has_offset = true;
+  if (use_offset) {
+    result.value -= offset * Interval::MICROS_PER_SEC;
+  }
+  return true;
+}
+
 // timestamp/datetime uses 64 bits, high 32 bits for date and low 32 bits for
 // time string format is YYYY-MM-DDThh:mm:ssZ T may be a space Z is optional ISO
 // 8601
@@ -69,6 +105,8 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
   }
   if (time_of_day) {
     *time_of_day = dtime_t(0);
+  } else if (TryConvertUsualForm(str, len, result, use_offset, has_offset)) {
+    return TimestampCastResult::SUCCESS;
   }
   bool bc = false;
   const bool cut_era = Date::TryCutEra(str, len, bc);

@@ -31,11 +31,12 @@ static void CompareRowEqualityInternal(RowPart part, const Vector& left,
   const auto eligible = [active, row_is_false](idx_t i) {
     return !row_is_false[i] && (!active || active[i]);
   };
-  const auto set_false = [&](idx_t i) {
+  const auto set_false = [row_is_false, row_is_unknown](idx_t i) {
     row_is_false[i] = true;
     row_is_unknown[i] = false;
   };
-  const auto compare_nulls = [&](idx_t i, bool left_valid, bool right_valid) {
+  const auto compare_nulls = [part, row_is_unknown, set_false](
+                               idx_t i, bool left_valid, bool right_valid) {
     if (part != RowPart::Field) {
       row_is_unknown[i] = true;
     } else if (left_valid != right_valid) {

@@ -1,0 +1,132 @@
+# a merge that ends while ALTER TABLE takes its segments: the rows are converted once, by the segment that replaced them
+control substitution on
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE rcs (id INT, v TEXT)
+WITH (compaction_interval = 0);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+CREATE SEQUENCE rcs_calls;
+
+
+statement ok
+INSERT INTO rcs SELECT i, i::TEXT FROM range(0, 10) r(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+INSERT INTO rcs SELECT i, i::TEXT FROM range(10, 20) r(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+INSERT INTO rcs SELECT i, i::TEXT FROM range(20, 30) r(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+INSERT INTO rcs SELECT i, i::TEXT FROM range(30, 40) r(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish';
+
+
+statement ok
+ALTER TABLE rcs SET (compaction_interval = 10);
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_compact_before_publish:parked';
+
+
+statement ok
+ALTER TABLE rcs SET (compaction_interval = 0);
+
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_claim';
+
+
+connection alter
+statement async ok
+ALTER TABLE rcs ALTER COLUMN v TYPE BIGINT USING nextval('rcs_calls');
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_claim:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_compact_before_publish:release';
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT h.outcome FROM sdb_merges_history h WHERE h.relation_id = 'rcs'::regclass AND h.origin = 'background';
+----
+outcome
+merged
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_claim:release';
+
+
+wait
+
+
+connection default
+query
+SELECT count(*) AS n, count(DISTINCT v) AS different, min(v) AS low, max(v) AS high FROM rcs;
+----
+n	different	low	high
+40	40	1	40
+
+
+connection default
+statement ok
+DROP TABLE rcs;
+
+
+connection default
+statement ok
+DROP SEQUENCE rcs_calls;

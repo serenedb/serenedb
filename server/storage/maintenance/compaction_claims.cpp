@@ -86,12 +86,13 @@ void CompactionClaims::Claim::Release() noexcept {
   _segments.clear();
 }
 
-auto CompactionClaims::Take(std::span<const irs::SegmentView> segments,
-                            uint64_t bytes_max, Wanted wanted) -> Claim {
+auto CompactionClaims::Take(ReadSegments read, uint64_t bytes_max,
+                            Wanted wanted) -> Claim {
   irs::Compaction taken;
-  taken.reserve(segments.size());
   uint64_t bytes = 0;
   absl::MutexLock lock{&_mutex};
+  const auto segments = read();
+  taken.reserve(segments.size());
   for (size_t i = 0; i != segments.size(); ++i) {
     if (bytes_max != 0 && bytes >= bytes_max) {
       break;
@@ -119,9 +120,10 @@ bool CompactionClaims::AnyClaimed(std::span<const irs::SegmentView> segments,
 }
 
 auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
-                              std::span<const irs::SegmentView> segments,
-                              size_t inputs_max, Wanted wanted) -> Claim {
+                              ReadSegments read, size_t inputs_max,
+                              Wanted wanted) -> Claim {
   absl::MutexLock lock{&_mutex};
+  const auto segments = read();
   irs::CompactingSegments unavailable = _segments;
   for (size_t i = 0; i != segments.size(); ++i) {
     if (!wanted(i)) {

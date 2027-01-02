@@ -152,7 +152,7 @@ TEST(token_stopwords_stream_tests, quoted_words) {
     EXPECT_TRUE(kept(*plain, word)) << word;
   }
   const auto hex = make(R"("616263","ff2c","6D6e6F")", true);
-  for (const std::string_view word : {"abc", "\xff,", "mnO"}) {
+  for (const std::string_view word : {"abc", "\xff,", "mno"}) {
     EXPECT_FALSE(kept(*hex, word)) << word;
   }
   EXPECT_TRUE(kept(*hex, "616263"));

@@ -1,0 +1,127 @@
+# description: groups find the right texts although the dictionaries they came from have left the cache and other texts have taken their memory: while the statement still groups, after it has handed out its first group, and after it has written rows to disk, with one thread and with several
+
+control substitution on
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE MACRO cpo_text(i) AS 'a text that is too long to stay in its row, number ' || lpad(((i * 7919) % 90001)::TEXT, 8, '0');
+
+
+statement ok
+CREATE TABLE cpo (i BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cpo SELECT i, cpo_text(i) FROM range(491520) r(i);
+
+
+statement ok
+CREATE TABLE cpo_others (i BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO cpo_others SELECT i, upper(cpo_text(i)) FROM range(491520) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE SEQUENCE cpo_reached;
+
+
+statement ok
+CREATE VIEW cpo_grouping AS
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cpo_text(k)) AS wrong
+FROM (SELECT t, count(*) AS c, min(i) AS k
+  FROM (SELECT i, t, CASE WHEN i = 491519 THEN (nextval('cpo_reached'), pg_sleep(2)) END AS slept FROM cpo) WHERE slept IS NULL
+  GROUP BY t LIMIT 100000);
+
+
+statement ok
+CREATE VIEW cpo_reading AS
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cpo_text(k)) AS wrong
+FROM (SELECT t, c, k, CASE WHEN row_number() OVER () = 1 THEN (nextval('cpo_reached'), pg_sleep(2)) END AS slept
+  FROM (SELECT t, count(*) AS c, min(i) AS k FROM cpo WHERE i < 491519 GROUP BY t LIMIT 100000));
+
+
+foreach when grouping reading
+
+foreach threads 1 4
+
+foreach memory 4GB 50MB
+
+loop run 0 3
+
+query
+SELECT count(*) AS texts FROM cpo WHERE length(lower(t)) > 12;
+----
+texts
+491520
+
+endloop
+
+
+query
+SELECT setval('cpo_reached', 1, false) AS before;
+----
+before
+1
+
+
+connection ${when}_${threads}_${memory}
+statement ok
+SET threads = ${threads};
+
+
+connection ${when}_${threads}_${memory}
+statement ok
+SET memory_limit = '${memory}';
+
+
+connection ${when}_${threads}_${memory}
+query async
+SELECT * FROM cpo_${when};
+----
+groups	rows	wrong
+90001	491519	0
+
+
+query ok retry 40 backoff 100ms
+SELECT pg_sequence_last_value('cpo_reached') IS NOT NULL AS reached;
+----
+reached
+t
+
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+
+loop run 0 3
+
+query
+SELECT count(*) AS texts FROM cpo_others WHERE length(lower(t)) > 12;
+----
+texts
+491520
+
+endloop
+
+
+wait
+
+endloop
+
+endloop
+
+endloop

@@ -53,6 +53,25 @@ static FileBufferType FileBufferTypeOf(MemoryTag tag) {
                                                : FileBufferType::MANAGED_BUFFER;
 }
 
+static block_id_t NextId(std::atomic<block_id_t>& last) {
+  static const bool per_thread = [] {
+    const char* ways = std::getenv("SIX_COUNT");
+    return ways && std::strchr(ways, 'i');
+  }();
+  if (!per_thread) {
+    return ++last;
+  }
+  static constexpr block_id_t STEP = 64;
+  static thread_local block_id_t next = 0;
+  static thread_local block_id_t left = 0;
+  if (left == 0) {
+    next = last.fetch_add(STEP) + 1;
+    left = STEP;
+  }
+  --left;
+  return next++;
+}
+
 static SharedBudget& BudgetFor(QueryContext context, FileBufferType type) {
   auto client = context.GetClientContext();
   return client && type != FileBufferType::EXTERNAL_FILE
@@ -167,7 +186,7 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
 
   // Create a new block pointer for this block.
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, tag, std::move(buffer),
+    *temp_block_manager, NextId(temporary_id), tag, std::move(buffer),
     DestroyBufferUpon::BLOCK, size, std::move(reservation));
   result->GetMemory().SetOwner(result);
   return result;
@@ -191,7 +210,7 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
   const auto destroy_buffer_upon =
     can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, tag, std::move(buffer),
+    *temp_block_manager, NextId(temporary_id), tag, std::move(buffer),
     destroy_buffer_upon, alloc_size, std::move(res));
   result->GetMemory().SetOwner(result);
   return result;
@@ -201,7 +220,7 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(
   MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
   const BlockCopyName& copy_name) {
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, tag, FileBufferTypeOf(tag),
+    *temp_block_manager, NextId(temporary_id), tag, FileBufferTypeOf(tag),
     destroy_buffer_upon, GetAllocSize(block_size));
   auto& memory = result->GetMemory();
   memory.SetOwner(result);

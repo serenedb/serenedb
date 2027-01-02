@@ -23,6 +23,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -30,22 +32,46 @@
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
+namespace {
+
+bool Counts(char way) noexcept {
+  static const char* const ways = std::getenv("SIX_COUNT");
+  return ways && std::strchr(ways, way);
+}
+
+int64_t BatchWithin(idx_t limit) noexcept {
+  static const bool is_big = Counts('b');
+  constexpr int64_t kMost = int64_t{1} << 20;
+  return is_big ? std::clamp<int64_t>(
+                    static_cast<int64_t>(
+                      std::min(limit, idx_t{1} << 40) /
+                      (SharedCounter::kSlots * SharedCounter::kSlots)),
+                    SharedCounter::kBatch, kMost)
+                : SharedCounter::kBatch;
+}
+
+void AddWithin(SharedCounter& counter, int64_t delta, idx_t slot,
+               int64_t batch) noexcept {
+  if (delta > -batch && delta < batch) {
+    auto& cached = counter.slots[slot].delta;
+    const auto next =
+      cached.fetch_add(delta, std::memory_order_relaxed) + delta;
+    if (next > -batch && next < batch) {
+      return;
+    }
+    delta = cached.exchange(0, std::memory_order_relaxed);
+  }
+  counter.total.fetch_add(delta, std::memory_order_relaxed);
+}
+
+}  // namespace
 
 idx_t SharedCounter::SlotIndex() noexcept {
   return TaskScheduler::GetEstimatedCPUId() % kSlots;
 }
 
 void SharedCounter::Add(int64_t delta, idx_t slot) noexcept {
-  if (delta > -kBatch && delta < kBatch) {
-    auto& cached = slots[slot].delta;
-    const auto next =
-      cached.fetch_add(delta, std::memory_order_relaxed) + delta;
-    if (next > -kBatch && next < kBatch) {
-      return;
-    }
-    delta = cached.exchange(0, std::memory_order_relaxed);
-  }
-  total.fetch_add(delta, std::memory_order_relaxed);
+  AddWithin(*this, delta, slot, BatchWithin(idx_t{1} << 40));
 }
 
 idx_t SharedCounter::Get(bool flush) const noexcept {
@@ -82,15 +108,26 @@ std::string SharedBudget::Usage() const {
 }
 
 idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
-  if (bytes && bytes < SharedCounter::kBatch) {
+  const auto batch = BatchWithin(Limit());
+  if (bytes && bytes < static_cast<idx_t>(batch)) {
     SDB_PARK_ONCE_ON_FAILURE("budget_before_small_charge");
     const auto delta = static_cast<int64_t>(bytes);
-    _reserved.Add(delta, slot);
+    AddWithin(_reserved, delta, slot, batch);
     const auto maximum = Limit();
-    if (maximum >= SharedCounter::kBatch && Estimate() < maximum) {
+    if (maximum >= static_cast<idx_t>(batch) && Estimate() < maximum) {
       return 0;
     }
-    _reserved.Add(-delta, slot);
+    AddWithin(_reserved, -delta, slot, batch);
+  }
+  static const bool adds = Counts('f');
+  if (adds) {
+    const auto used = Estimate();
+    const auto maximum = Limit();
+    if (used < maximum && (maximum - used) / 1024 > bytes) {
+      _reserved.total.fetch_add(static_cast<int64_t>(bytes),
+                                std::memory_order_relaxed);
+      return 0;
+    }
   }
 
   auto current = _reserved.total.load(std::memory_order_relaxed);
@@ -138,14 +175,16 @@ SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
 void SharedBudget::Overdraw(idx_t bytes) noexcept {
   const auto slot = SharedCounter::SlotIndex();
   for (auto* budget = this; budget; budget = budget->_parent) {
-    budget->_reserved.Add(static_cast<int64_t>(bytes), slot);
+    AddWithin(budget->_reserved, static_cast<int64_t>(bytes), slot,
+              BatchWithin(budget->Limit()));
   }
 }
 
 void SharedBudget::Release(idx_t bytes, idx_t slot,
                            const SharedBudget* stop) noexcept {
   for (auto* budget = this; budget != stop; budget = budget->_parent) {
-    budget->_reserved.Add(-static_cast<int64_t>(bytes), slot);
+    AddWithin(budget->_reserved, -static_cast<int64_t>(bytes), slot,
+              BatchWithin(budget->Limit()));
   }
 }
 

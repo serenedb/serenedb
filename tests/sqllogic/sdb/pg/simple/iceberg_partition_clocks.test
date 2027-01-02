@@ -75,7 +75,7 @@ Chinchopa
 statement error
 SELECT * FROM iceberg_partition_stats('${__TEST_DIR__}/missing.metadata.json');
 ----
-db error: ERROR: Partition spec id 0 not found in Iceberg metadata
+<REGEX>:.*Manifest .*/queue.avro references 'partition_spec_id' 0 which doesn't exist.*
 
 
 statement error

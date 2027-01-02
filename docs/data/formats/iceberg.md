@@ -45,7 +45,7 @@ ERROR:  Failed to read iceberg table. No version was provided and no version-hin
 
 To read a table that was copied or moved after it was written, pass `allow_moved_paths = true`. Its files are then found by their place in the table: `orders/metadata/v2.metadata.json` selects that snapshot and reads its files under `orders/`. The same holds for a metadata file directly in `orders/`, and for one in the directory the table's `write.metadata.path` names inside `orders/`. A file recorded outside the table's location is looked up by its last `data/` or `metadata/` directory; one with neither fails the scan with `Could not create full path from Iceberg Path (…) and the relative path (…)`.
 
-If `iceberg_partition_stats` reports `Partition spec id 0 not found in Iceberg metadata`, a manifest refers to a partition specification missing from the table metadata. Check that the metadata and manifest list belong to the same snapshot.
+If `iceberg_partition_stats` reports that a manifest `references 'partition_spec_id' 0 which doesn't exist`, the table metadata lacks the partition specification of that manifest. Check that the metadata and the manifest list belong to the same snapshot.
 
 ### Save a scan plan for a copied table
 

@@ -1,0 +1,28 @@
+statement ok
+CREATE MACRO multicast_odds(chance) AS json_set(
+    json_serialize_sql('SELECT * FROM range(4) ogres USING SAMPLE 25%'),
+    '$.statements[0].node.sample.sample_size', chance
+);
+
+query
+SELECT count(*) AS guaranteed FROM json_execute_serialized_sql(
+    multicast_odds('{"type":{"id":"DOUBLE"},"is_null":false,"value":100.0}')
+);
+----
+guaranteed
+4
+
+statement error
+SELECT json_deserialize_sql(multicast_odds(
+    '{"type":{"id":"DOUBLE"},"is_null":false,"value":"twice"}'
+));
+----
+<REGEX>:^(db error: ERROR: |Parser Error: )property 'value' expected type 'double', but got type: 'string'\n$
+
+
+statement error
+SELECT json_deserialize_sql(multicast_odds(
+    '{"type":{"id":"BLOB"},"is_null":false,"value":"\\xGG"}'
+));
+----
+<REGEX>:^(db error: ERROR: |Conversion Error: )Invalid hex escape code encountered in string -> blob conversion of string "\\xGG": \\xGG\n$

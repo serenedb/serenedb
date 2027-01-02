@@ -1,0 +1,50 @@
+control substitution on
+
+onlyif serenedb
+statement error
+ATTACH 'postgres:host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres'
+AS pit_${__DATABASE__} (application_name nullif('Axe', 'Axe'));
+----
+db error: ERROR: option "application_name" must not be null
+
+
+onlyif serenedb
+statement ok
+ATTACH 'postgres:host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres'
+AS pit_${__DATABASE__} (oauth_token 'chinchopa', use_text_protocol false);
+
+onlyif serenedb
+let arena
+SELECT 'pit_${__DATABASE__}.public';
+
+onlyif postgres
+let arena
+SELECT 'public';
+
+statement ok
+CREATE TABLE ${arena}.fight_${__DATABASE__}(hero text, kills integer, assists integer, gold integer);
+
+statement ok
+CREATE UNIQUE INDEX takedowns_${__DATABASE__} ON ${arena}.fight_${__DATABASE__} ((kills + assists));
+
+statement ok
+INSERT INTO ${arena}.fight_${__DATABASE__} VALUES ('Pudge', 4, 1, 200), ('Riki', 1, 1, 90);
+
+statement ok
+INSERT INTO ${arena}.fight_${__DATABASE__} VALUES ('Axe', 5, 0, 122), ('Chen', 0, 7, 40)
+ON CONFLICT ((kills + assists)) DO UPDATE SET gold = fight_${__DATABASE__}.gold + excluded.gold;
+
+query
+SELECT hero, kills, assists, gold FROM ${arena}.fight_${__DATABASE__} ORDER BY hero;
+----
+hero	kills	assists	gold
+Chen	0	7	40
+Pudge	4	1	322
+Riki	1	1	90
+
+statement ok
+DROP TABLE ${arena}.fight_${__DATABASE__};
+
+onlyif serenedb
+statement ok
+DETACH pit_${__DATABASE__};

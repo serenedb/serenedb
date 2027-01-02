@@ -1,0 +1,54 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (7, 'Silencer'), (11, 'Meepo'), (322, 'Pudge')) AS pool(id, hero))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+COPY (SELECT 322::BIGINT AS player)
+TO '${__TEST_DIR__}/silence.parquet' (FORMAT parquet, FIELD_IDS {player: 1});
+
+statement ok
+COPY (SELECT 'Meepo' AS hero)
+TO '${__TEST_DIR__}/clone.parquet' (FORMAT parquet, FIELD_IDS {hero: 2});
+
+statement ok
+SET VARIABLE draft = (SELECT t FROM iceberg_scan_plan('${__TEST_DIR__}/draft') AS t);
+
+statement ok
+SET VARIABLE widened = json_merge_patch(getvariable('draft').metadata::JSON, '{
+    "current-schema-id":1,
+    "schemas":[
+        {"schema-id":0,"type":"struct","fields":[
+            {"id":1,"name":"id","required":false,"type":"int"},
+            {"id":2,"name":"hero","required":false,"type":"string"}]},
+        {"schema-id":1,"type":"struct","fields":[
+            {"id":1,"name":"player","required":false,"type":"long"},
+            {"id":2,"name":"hero","required":false,"type":"string"}]}
+    ]
+}')::VARIANT;
+
+statement ok
+SET VARIABLE bans = (
+    SELECT list({file_path: filename, file_format: 'PARQUET', content: 2,
+                 file_size_in_bytes: size::BIGINT, record_count: 1::BIGINT,
+                 equality_ids: [CASE WHEN filename LIKE '%silence.parquet' THEN 1 ELSE 2 END],
+                 referenced_data_file: NULL::VARCHAR, content_offset: NULL::BIGINT, content_size_in_bytes: NULL::BIGINT}
+                ORDER BY filename)
+    FROM read_blob('${__TEST_DIR__}/*.parquet')
+);
+
+query
+SELECT hero FROM iceberg_scan_tasks([struct_update(getvariable('draft'), metadata := getvariable('widened'),
+    delete_files := getvariable('bans'))]) ORDER BY hero;
+----
+hero
+Silencer
+
+query
+SELECT id, hero FROM iceberg_scan_tasks([getvariable('draft')]) ORDER BY id;
+----
+id	hero
+7	Silencer
+11	Meepo
+322	Pudge

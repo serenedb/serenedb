@@ -1,0 +1,72 @@
+statement ok
+CREATE TABLE wave (id integer, creep text) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO wave VALUES (1, 'melee'), (2, 'ranged');
+
+statement ok
+VACUUM (FLUSH_TABLE) wave;
+
+statement ok
+INSERT INTO wave VALUES (3, 'melee'), (4, 'siege');
+
+statement ok
+VACUUM (FLUSH_TABLE) wave;
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_irs_compaction_registered';
+
+connection shaker
+statement async ok
+VACUUM (COMPACT_TABLE) wave;
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_irs_compaction_registered:parked';
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_search_backfill_floor_retry';
+
+connection fissure
+statement async ok
+CREATE INDEX split_wave ON wave USING inverted(creep);
+
+statement ok retry 40 backoff 250ms
+SET GLOBAL sdb_faults = '-pause_search_backfill_floor_retry:parked';
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_irs_compaction_registered:release';
+
+connection shaker
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('wave') WHERE column_name = 'id';
+----
+segments
+2
+
+statement ok
+SET GLOBAL sdb_faults = 'pause_search_backfill_floor_retry:release';
+
+wait
+
+query
+SELECT id FROM split_wave WHERE creep = 'melee' ORDER BY id;
+----
+id
+1
+3
+
+statement ok
+VACUUM (COMPACT_TABLE) wave;
+
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('wave') WHERE column_name = 'id';
+----
+segments
+1
+
+query
+SELECT id FROM split_wave WHERE creep = 'melee' ORDER BY id;
+----
+id
+1
+3

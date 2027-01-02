@@ -1,0 +1,25 @@
+control substitution on
+
+system ok
+status=0
+NO_COLOR=1 python3 -c 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+    "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --format \
+    </dev/null > "$__TEST_DIR__/mistake" || status=$?
+test "$status" -eq 1
+
+query
+SELECT split_part(trim(content, chr(13) || chr(10)), ': Error: ', 2) AS reason
+FROM read_text('${__TEST_DIR__}/mistake');
+----
+reason
+-format requires SQL input on stdin (e.g. echo 'SELECT 1' | serenedb shell -format)
+
+system ok
+printf '%s\n' "select 'Invoker' as hero,322 as gold;" | \
+    "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --format > "$__TEST_DIR__/spell"
+
+query
+SELECT trim(content, chr(10)) AS spell FROM read_text('${__TEST_DIR__}/spell');
+----
+spell
+SELECT 'Invoker' AS hero, 322 AS gold;

@@ -1,0 +1,39 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'hero,,lane\nMars,7,off\nPuck,3,mid\n'))
+TO '${__TEST_DIR__}/draft.csv' (FORMAT blob);
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/draft.csv', header = true,
+                       names = ['hero', 'pick', 'lane', 'ban']);
+----
+<REGEX>:(?s)^(?:db error: ERROR|Invalid Input Error): Error when sniffing file ".*draft\.csv"\.\s+It was not possible to detect the CSV Header.*Number of expected columns: 4\. Actual number of columns 3\s+Detected row as Header:\s+hero, NULL, lane.*
+
+
+query
+SELECT hero, pick, lane, ban
+FROM read_csv('${__TEST_DIR__}/draft.csv', header = true,
+              names = ['hero', 'pick', 'lane', 'ban'], null_padding = true)
+ORDER BY pick;
+----
+hero	pick	lane	ban
+Puck	3	mid	NULL
+Mars	7	off	NULL
+
+statement count 1
+COPY (SELECT encode(E'hero,picked_on,lane,ban\nLina,2024-09-15,mid,Zeus\n'))
+TO '${__TEST_DIR__}/final.csv' (FORMAT blob);
+
+query
+SELECT column_name, column_type FROM (
+    DESCRIBE SELECT * FROM read_csv(['${__TEST_DIR__}/draft.csv', '${__TEST_DIR__}/final.csv'],
+                                    header = true, null_padding = true, files_to_sniff = -1,
+                                    auto_type_candidates = ['TINYINT', 'DATE'])
+) ORDER BY column_name;
+----
+column_name	column_type
+ban	VARCHAR
+column1	VARCHAR
+hero	VARCHAR
+lane	VARCHAR

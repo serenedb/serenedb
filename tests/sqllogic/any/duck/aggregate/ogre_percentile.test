@@ -1,0 +1,5 @@
+statement error
+SELECT percentile_disc([]::DOUBLE[]) WITHIN GROUP (ORDER BY damage DESC)
+FROM (VALUES (42), (NULL), (322), (9001)) AS multicast(damage);
+----
+<REGEX>:^(db error: ERROR: |Binder Error: |Invalid Input Error: )Empty list in percentile not allowed.*

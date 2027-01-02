@@ -1,0 +1,20 @@
+query
+WITH picks(hero, picked_at) AS (
+    VALUES ('Chen', TIMESTAMP '2024-12-31 23:58'),
+           ('Pudge', TIMESTAMP '2024-12-31 23:59'),
+           ('Doom', TIMESTAMP '2025-01-01 00:01'),
+           ('Lina', TIMESTAMP '2025-01-01 00:02'),
+           ('Riki', TIMESTAMP '2025-01-01 00:03')
+), draft AS (
+    SELECT hero, picked_at,
+           count(*) OVER (PARTITION BY to_char(picked_at, 'YYYY-MM-DD')) AS team_size,
+           rank() OVER (PARTITION BY to_char(picked_at, 'YYYY-MM-DD') ORDER BY picked_at) AS pick
+    FROM picks
+)
+SELECT hero, team_size, pick FROM draft
+WHERE picked_at >= TIMESTAMP '2024-12-31 23:59' AND hero IN ('Lina', 'Pudge')
+ORDER BY hero;
+----
+hero	team_size	pick
+Lina	3	2
+Pudge	2	2

@@ -1,0 +1,31 @@
+onlyif serenedb
+statement ok
+SET threads = 4;
+
+query
+WITH RECURSIVE eclipse(target, pulse, damage) AS (
+    SELECT i, 0, 0 FROM generate_series(1, 8193) AS creeps(i)
+    UNION ALL
+    SELECT e.target, b.pulse, e.damage + b.damage
+    FROM eclipse e JOIN (
+        WITH RECURSIVE beams(target, pulse, damage) AS (
+            SELECT i % 8193 + 1, 1, 100 FROM generate_series(0, 16385) AS hits(i)
+            UNION
+            SELECT target, pulse + 1, damage - 25 FROM beams
+            WHERE pulse < 3 AND target % (pulse + 1) = 0
+        )
+        SELECT target, pulse, damage FROM beams
+    ) b ON b.target = e.target AND b.pulse = e.pulse + 1
+)
+SELECT pulse, count(*) AS targets, sum(damage) AS total_damage
+FROM eclipse GROUP BY pulse ORDER BY pulse;
+----
+pulse	targets	total_damage
+0	8193	0
+1	8193	819300
+2	4096	716800
+3	1365	307125
+
+onlyif serenedb
+statement ok
+RESET threads;

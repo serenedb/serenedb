@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement count 4096
+COPY (
+    SELECT {hero: CASE WHEN i < 2048 THEN 'Pudge' ELSE 'Alchemist' END,
+            gold: i + CASE WHEN i < 2048 THEN 2000 ELSE 7952 END} AS score
+    FROM range(4096) ticks(i) ORDER BY i
+) TO '${__TEST_DIR__}/gold.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048);
+
+query
+SELECT row_group_id, stats_min_value, stats_max_value
+FROM parquet_metadata('${__TEST_DIR__}/gold.parquet')
+WHERE path_in_schema = 'score, gold' ORDER BY row_group_id;
+----
+row_group_id	stats_min_value	stats_max_value
+0	2000	4047
+1	10000	12047
+
+query
+SELECT score.hero AS hero, score.gold AS gold
+FROM read_parquet('${__TEST_DIR__}/gold.parquet')
+ORDER BY gold LIMIT 3 OFFSET 2048;
+----
+hero	gold
+Alchemist	10000
+Alchemist	10001
+Alchemist	10002
+
+query
+SELECT score.hero AS hero, score.gold::VARCHAR AS gold
+FROM read_parquet('${__TEST_DIR__}/gold.parquet')
+ORDER BY gold LIMIT 3 OFFSET 2048;
+----
+hero	gold
+Pudge	2000
+Pudge	2001
+Pudge	2002

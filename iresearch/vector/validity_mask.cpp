@@ -28,7 +28,6 @@ void ValidityMask::Combine(const Vector& other, idx_t count) {
     Combine(FlatVector::Validity(other), count);
     return;
   }
-  // the words of this mask may be those of a vector that it was combined with
   if (other.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(other)) {
       // other is constant NULL - result is constant NULl

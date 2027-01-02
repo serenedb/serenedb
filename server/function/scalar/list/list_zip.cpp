@@ -87,56 +87,32 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
   ListVector::Reserve(result, result_size);
   auto& result_struct = ListVector::GetChildMutable(result);
   auto& struct_entries = StructVector::GetEntries(result_struct);
-  std::vector<SelectionVector> selections;
-  std::vector<ValidityMask> masks;
-  selections.reserve(args_size);
-  masks.reserve(args_size);
   for (idx_t i = 0; i < args_size; i++) {
-    selections.emplace_back(result_size);
-    masks.emplace_back(result_size);
-  }
-
-  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-    const auto [offset, len] = entries[row_idx];
-    for (idx_t i = 0; i < args_size; i++) {
-      idx_t curr_off = 0;
-      idx_t curr_len = 0;
-
-      if (input_lists[i]) {
-        auto list_entry = (*input_lists[i])[row_idx];
-        if (list_entry.IsValid()) {
-          auto list = list_entry.GetValue();
-          curr_off = list.offset;
-          curr_len = list.length;
-          auto copy_len = len < curr_len ? len : curr_len;
-          idx_t entry = offset;
-          for (idx_t k = 0; k < copy_len; k++) {
-            selections[i].set_index(entry + k, curr_off + k);
-          }
-        }
+    auto& child = struct_entries[i];
+    if (!input_lists[i]) {
+      ConstantVector::SetNull(child, count_t(result_size));
+      child.Flatten();
+      continue;
+    }
+    const auto& input = *input_lists[i];
+    SelectionVector selection(result_size);
+    ValidityMask mask(result_size);
+    for (idx_t row = 0; row < count; ++row) {
+      const auto [offset, len] = entries[row];
+      const auto entry = input[row];
+      const auto list = entry.IsValid() ? entry.GetValue() : list_entry_t{0, 0};
+      const auto copied = std::min(len, list.length);
+      for (idx_t k = 0; k < copied; ++k) {
+        selection.set_index(offset + k, list.offset + k);
       }
-
-      // Set NULL values for entries beyond the valid range of this input list
-      if (len > curr_len) {
-        for (idx_t d = curr_len; d < len; d++) {
-          masks[i].SetInvalid(d + offset);
-          selections[i].set_index(d + offset, 0);
-        }
+      for (idx_t k = copied; k < len; ++k) {
+        mask.SetInvalid(offset + k);
+        selection.set_index(offset + k, 0);
       }
     }
-  }
-  for (idx_t child_idx = 0; child_idx < args_size; child_idx++) {
-    if (!input_lists[child_idx]) {
-      struct_entries[child_idx].SetVectorType(VectorType::CONSTANT_VECTOR);
-      ConstantVector::SetNull(struct_entries[child_idx], true);
-    } else {
-      struct_entries[child_idx].Slice(
-        ListVector::GetChild(args.data[child_idx]), selections[child_idx],
-        result_size);
-    }
-    struct_entries[child_idx].Flatten();
-    FlatVector::SetNulls(struct_entries[child_idx], masks[child_idx],
-                         result_size);
+    child.Slice(ListVector::GetChild(args.data[i]), selection, result_size);
+    child.Flatten();
+    FlatVector::SetNulls(child, mask, result_size);
   }
 }
 

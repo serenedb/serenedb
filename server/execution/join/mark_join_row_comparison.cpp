@@ -102,10 +102,12 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
   }
 }
 
-void MarkJoinRowComparison::CompareEquality(
-  const Vector& left, idx_t left_row, idx_t left_count, const Vector& right,
-  idx_t right_count, bool inside_row, bool row_is_false[],
-  bool row_is_unknown[]) {
+void MarkJoinRowComparison::CompareEquality(const Vector& left, idx_t left_row,
+                                            idx_t left_count,
+                                            const Vector& right,
+                                            idx_t right_count, bool inside_row,
+                                            bool row_is_false[],
+                                            bool row_is_unknown[]) {
   D_ASSERT(left.GetType() == right.GetType());
   D_ASSERT(right_count <= STANDARD_VECTOR_SIZE);
   CompareRowEqualityInternal(left, left_row, left_count, right, right_count,

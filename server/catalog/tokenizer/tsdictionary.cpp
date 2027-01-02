@@ -34,7 +34,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -44,6 +43,7 @@
 #include <vector>
 
 #include "iresearch/analysis/dict/snowball_stemmer.hpp"
+#include "iresearch/analysis/dict/stopword_set.hpp"
 #include "iresearch/analysis/dict/stopwords_loader.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/tokenizers/classification.hpp"
@@ -161,9 +161,8 @@ bool ForEachListValue(const duckdb::Value& value,
 void ForEachWord(const duckdb::Value& value,
                  std::invocable<std::string_view> auto&& callback) {
   if (!ForEachListValue(value, callback)) {
-    ParseCommaSeparated(
-      value.DefaultCastAs(duckdb::LogicalType::VARCHAR).GetValue<std::string>(),
-      callback);
+    const auto text = value.DefaultCastAs(duckdb::LogicalType::VARCHAR);
+    ParseCommaSeparated(duckdb::StringValue::Get(text), callback);
   }
 }
 
@@ -467,21 +466,24 @@ class CreateTSDictionaryOptions : public OptionsParser {
 
   irs::analysis::StopwordsTokenizer::Options BuildStopwords() {
     irs::analysis::StopwordsTokenizer::Options opts;
+    auto stopwords = std::make_unique<irs::analysis::StopwordSet>();
     const bool hex = Value<tokenizer_options::kHex>();
     if (OptionsParser::HasOption(tokenizer_options::kStopwords)) {
+      std::string decoded;
       ForEachListItem<tokenizer_options::kStopwords>([&](std::string_view w) {
         if (!hex) {
-          opts.mask.emplace_back(w);
+          stopwords->Insert(w);
           return;
         }
-        std::string decoded;
         if (!absl::HexStringToBytes(w, &decoded)) {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                           ERR_MSG("invalid hex stopword"));
         }
-        opts.mask.emplace_back(std::move(decoded));
+        stopwords->Insert(decoded);
       });
     }
+    opts.stopwords = irs::analysis::StopwordSet::GetOrBuild(
+      irs::Runtime::Get().SharedObjects(), std::move(stopwords));
     ResolveStringInto<tokenizer_options::kStopwordsPath>(opts.stopwords_path);
     return opts;
   }
@@ -828,37 +830,35 @@ irs::analysis::TokenizerOptions BuildStage(std::string_view type,
     .Result();
 }
 
-Stopwords StopwordsOf(const duckdb::Value& words, const duckdb::Value& path,
-                      const duckdb::Value& hex) {
-  std::vector<std::string> all;
-  ForEachWord(words, [&](std::string_view word) { all.emplace_back(word); });
-  std::vector<std::string> of_file;
-  irs::analysis::dict::ForEachStopword(
-    duckdb::StringValue::Get(path),
-    [&](std::string_view word) { of_file.emplace_back(word); });
-  irs::containers::SortUnique(of_file);
-  const bool encoded = !hex.IsNull() && hex.GetValue<bool>();
-  const bool encode =
-    encoded || !absl::c_all_of(of_file, [](const std::string& word) {
-      return irs::utf8_utils::IsValid(word.data(), word.size());
-    });
-  if (encode && !encoded) {
-    for (auto& word : all) {
-      word = absl::BytesToHexString(word);
-    }
-  }
-  std::vector<duckdb::Value> values;
-  values.reserve(all.size() + of_file.size());
-  values.append_range(std::views::as_rvalue(all));
-  for (auto& word : of_file) {
-    values.emplace_back(encode ? absl::BytesToHexString(word)
-                               : std::move(word));
-  }
-  return {
-    .list =
-      duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(values)),
-    .hex = encode,
+Stopwords StopwordsOf(const duckdb::Value& words, std::string_view path,
+                      bool hex) {
+  Stopwords stored{.hex = hex};
+  const auto quote = [&](std::string_view word) {
+    absl::StrAppend(&stored.words, stored.words.empty() ? "\"" : ",\"", word,
+                    "\"");
   };
+  const auto add = [&](std::string_view word) {
+    if (!stored.hex && (word.contains(',') ||
+                        !irs::utf8_utils::IsValid(word.data(), word.size()))) {
+      stored.hex = true;
+      ParseCommaSeparated(
+        std::exchange(stored.words, {}),
+        [&](std::string_view plain) { quote(absl::BytesToHexString(plain)); });
+    }
+    if (stored.hex) {
+      quote(absl::BytesToHexString(word));
+    } else {
+      quote(word);
+    }
+  };
+  if (hex) {
+    ForEachWord(words, quote);
+  } else {
+    ForEachWord(words, add);
+  }
+  irs::analysis::dict::ForEachStopword(path, add);
+  stored.words.shrink_to_fit();
+  return stored;
 }
 
 std::shared_ptr<irs::analysis::TokenizerPool> Dictionary::Bind(
@@ -904,6 +904,7 @@ catalog::DictionaryDefinition CompileDictionary(
     connector::CompileStages(*binder, std::move(stages), kCreateOperation);
   const auto features = ParseFeatures(with, TypeNameOf(cfg));
 
+  irs::analysis::ClearStopwordsPaths(cfg);
   const auto bound = BindAnyInput(context, cfg);
   auto test_analyzer =
     irs::analysis::CreateTokenizer(bound, irs::Runtime::Get().SharedObjects());

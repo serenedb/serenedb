@@ -24,6 +24,7 @@
 #include <string>
 #include <utility>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "server/parser/tableref.hpp"
 
 namespace duckdb {

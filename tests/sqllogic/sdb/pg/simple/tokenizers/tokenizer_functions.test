@@ -447,6 +447,13 @@ SELECT split_by_delimiters('a;b|c', [';', '|']) = split_by_delimiters('a;b|c', '
 same
 t
 
+query
+SELECT generate_shingles(split_text_csv('the quick brown fox', ' '), 2, 3, frequent_words := ['the', 'of']) AS list_form,
+       generate_shingles(split_text_csv('the quick brown fox', ' '), 2, 3, frequent_words := '"the", "of"') AS string_form;
+----
+list_form	string_form
+{the,"the quick","the quick brown",quick,"quick brown",brown,"brown fox",fox}	{the,"the quick","the quick brown",quick,"quick brown",brown,"brown fox",fox}
+
 # Anything else fails to bind, and the candidates spell out both spellings.
 
 statement error

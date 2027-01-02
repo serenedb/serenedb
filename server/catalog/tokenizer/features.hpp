@@ -88,6 +88,7 @@ void SerdeWrite(Context ctx, const Features& features) {
     static_cast<uint64_t>(std::to_underlying(features.GetIndexFeatures())));
 }
 
+std::string PackOptions(const irs::analysis::BoundTokenizerOptions& bound);
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
 std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   const irs::analysis::BoundTokenizerOptions& bound);

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
 #include <filesystem>
@@ -261,11 +262,11 @@ TEST(TokenizerOptions, FileBackedSpecsAreRegistered) {
 
 namespace {
 
-template<typename Config>
-std::string Pack(const Config& cfg) {
+template<typename Form = irs::utils::detail::Empty>
+std::string Pack(const auto& cfg, const Form& form = {}) {
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer serializer{stream};
-  irs::utils::WriteTuple(serializer, cfg);
+  irs::utils::WriteTuple(serializer, cfg, form);
   return std::string{reinterpret_cast<const char*>(stream.GetData()),
                      stream.GetPosition()};
 }
@@ -283,22 +284,55 @@ Config Unpack(const std::string& bytes) {
   return cfg;
 }
 
+std::string ContentOf(const auto& cfg) {
+  return Pack(cfg, irs::analysis::StopwordsByDigest{});
+}
+
+struct StopwordsOfOlderReleases {
+  std::vector<std::string> mask;
+  std::string stopwords_path;
+};
+
 }  // namespace
+
+TEST(TokenizerOptions, StopwordsKeepTheStoredFormOfOlderReleases) {
+  const std::vector<std::string> words{"",
+                                       "a",
+                                       "twelve bytes",
+                                       "sixteen bytes...",
+                                       "\xff,\"\n",
+                                       "longer than twenty-four bytes",
+                                       "the"};
+  const StopwordsTokenizer::Options options{
+    .stopwords = tests::Stopwords(words), .stopwords_path = "/words"};
+  const auto read = Unpack<StopwordsTokenizer::Options>(
+    Pack(StopwordsOfOlderReleases{.mask = words, .stopwords_path = "/words"}));
+  EXPECT_EQ(options.stopwords, read.stopwords);
+  EXPECT_EQ("/words", read.stopwords_path);
+
+  auto older = Unpack<StopwordsOfOlderReleases>(Pack(options));
+  absl::c_sort(older.mask);
+  auto sorted = words;
+  absl::c_sort(sorted);
+  EXPECT_EQ(sorted, older.mask);
+  EXPECT_EQ("/words", older.stopwords_path);
+}
 
 TEST(TokenizerOptions, EverySpecRoundTripsThroughTheBinaryFormat) {
   size_t round_tripped = 0;
   for (const auto& spec : tests::fuzz::AllSpecs()) {
     SCOPED_TRACE(spec.name);
+    const auto config = spec.config();
     std::string bytes;
     try {
-      bytes = Pack(spec.config());
+      bytes = Pack(config);
     } catch (const std::exception& e) {
       EXPECT_NE(std::string_view{e.what()}.find("for Accept"),
                 std::string_view::npos)
         << e.what();
       continue;
     }
-    EXPECT_EQ(Pack(Unpack(bytes)), bytes);
+    EXPECT_EQ(ContentOf(Unpack(bytes)), ContentOf(config));
     ++round_tripped;
   }
   EXPECT_GT(round_tripped, tests::fuzz::AllSpecs().size() / 2);
@@ -390,17 +424,19 @@ TEST(TokenizerOptions, EveryBoundSpecRoundTripsThroughTheBinaryFormat) {
   size_t round_tripped = 0;
   for (const auto& spec : tests::fuzz::AllSpecs()) {
     SCOPED_TRACE(spec.name);
+    BoundTokenizerOptions bound;
     std::string bytes;
     try {
-      bytes =
-        Pack(tests::Bound(spec.config(), duckdb::LogicalType{spec.input}));
+      bound = tests::Bound(spec.config(), duckdb::LogicalType{spec.input});
+      bytes = Pack(bound);
     } catch (const std::exception& e) {
       EXPECT_NE(std::string_view{e.what()}.find("for Accept"),
                 std::string_view::npos)
         << e.what();
       continue;
     }
-    EXPECT_EQ(Pack(Unpack<irs::analysis::BoundTokenizerOptions>(bytes)), bytes);
+    EXPECT_EQ(ContentOf(Unpack<irs::analysis::BoundTokenizerOptions>(bytes)),
+              ContentOf(bound));
     ++round_tripped;
   }
   EXPECT_GT(round_tripped, tests::fuzz::AllSpecs().size() / 2);

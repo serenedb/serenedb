@@ -34,14 +34,17 @@ StopwordsTokenizer::StopwordsTokenizer(
 
 Tokenizer::ptr StopwordsTokenizer::Make(const Options& opts,
                                         const MakeContext& ctx) {
-  auto stopwords = std::make_unique<StopwordSet>(opts.mask);
-  if (!opts.stopwords_path.empty()) {
-    dict::ForEachStopword(opts.stopwords_path, [&](std::string_view word) {
-      stopwords->Insert(word);
-    });
+  if (opts.stopwords && opts.stopwords_path.empty()) {
+    return std::make_unique<StopwordsTokenizer>(opts.stopwords);
   }
-  stopwords->ShrinkToFit();
-
+  auto stopwords = std::make_unique<StopwordSet>();
+  const auto insert = [&](std::string_view word) { stopwords->Insert(word); };
+  if (opts.stopwords) {
+    opts.stopwords->ForEach(insert);
+  }
+  if (!opts.stopwords_path.empty()) {
+    dict::ForEachStopword(opts.stopwords_path, insert);
+  }
   return std::make_unique<StopwordsTokenizer>(
     StopwordSet::GetOrBuild(ctx.cache, std::move(stopwords)));
 }

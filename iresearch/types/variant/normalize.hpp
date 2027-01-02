@@ -14,6 +14,7 @@
 #include <span>
 
 #include "iresearch/types/variant/blob_writer.hpp"
+#include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -26,11 +27,11 @@ struct VariantNormalizerState {
  public:
   VariantNormalizerState(idx_t result_row, VariantVectorData& source,
                          OrderedOwningStringMap<uint32_t>& dictionary,
-                         SelectionVector& keys_selvec);
+                         SelectionVector& keys_selvec,
+                         VariantKeySorter& key_sorter);
 
  public:
   data_ptr_t GetDestination() { return blob_data + blob_size; }
-  uint32_t GetOrCreateIndex(const string_t& key);
 
  public:
   uint32_t keys_size = 0;
@@ -41,6 +42,7 @@ struct VariantNormalizerState {
   VariantVectorData& source;
   OrderedOwningStringMap<uint32_t>& dictionary;
   SelectionVector& keys_selvec;
+  VariantKeySorter& key_sorter;
 
   uint64_t keys_offset;
   uint64_t children_offset;
@@ -56,14 +58,11 @@ struct VariantNormalizerState {
 struct VariantNormalizer : VariantBlobWriter<VariantNormalizerState> {
   static void VisitMetadata(VariantLogicalType type_id,
                             VariantNormalizerState& state);
-  static void VisitArray(const UnifiedVariantVectorData& variant, idx_t row,
-                         const VariantNestedData& nested_data, idx_t depth,
+  static void VisitArray(PlainVariantNode array, idx_t depth,
                          VariantNormalizerState& state);
-  static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data, idx_t depth,
+  static void VisitObject(PlainVariantNode object, idx_t depth,
                           VariantNormalizerState& state);
-  static void WriteFields(const UnifiedVariantVectorData& variant, idx_t row,
-                          const VariantNestedData& nested_data,
+  static void WriteFields(PlainVariantNode object,
                           std::span<const uint32_t> fields,
                           VariantNormalizerState& state);
 
@@ -102,6 +101,7 @@ void VariantNormalizer::WriteRows(const Vector& input,
   auto& keys_entry = ListVector::GetChildMutable(keys);
   OrderedOwningStringMap<uint32_t> dictionary(
     StringVector::GetStringAllocator(keys_entry));
+  VariantKeySorter key_sorter;
 
   const auto grow = [](Vector& list, list_entry_t& entry, uint32_t size) {
     entry.length = size;
@@ -123,7 +123,8 @@ void VariantNormalizer::WriteRows(const Vector& input,
     children_entry.offset = ListVector::GetListSize(children);
     values_entry.offset = ListVector::GetListSize(values);
 
-    VariantNormalizerState state(row, variant_data, dictionary, keys_selvec);
+    VariantNormalizerState state(row, variant_data, dictionary, keys_selvec,
+                                 key_sorter);
     write(row, state);
 
     blob.SetSizeAndFinalize(state.blob_size, max_size);

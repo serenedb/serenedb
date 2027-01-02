@@ -66,7 +66,7 @@ struct IndexRow {
         attnums.assign_range(
           AttnumsOf(relation.As<catalog::TableDefinition>(), key->columns));
       } else {
-        attnums = IndexAttnums(*index, relation);
+        attnums.assign_range(IndexAttnums(*index, relation));
       }
     }
     return attnums;
@@ -134,7 +134,7 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
       [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
         const auto printer = scan.PrinterForReader();
         std::string texts;
-        for (const auto& element : IndexElements(row.Definition())) {
+        for (const auto element : IndexElements(row.Definition())) {
           if (element.expression) {
             absl::StrAppend(&texts, texts.empty() ? "" : ", ",
                             printer.Expression(*element.expression));

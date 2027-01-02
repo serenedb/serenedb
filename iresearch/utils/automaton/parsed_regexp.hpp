@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <string_view>
 
 #include "re2/re2.h"
@@ -40,6 +41,19 @@ inline ParsedRegexp ParseRegexp(std::string_view pattern,
   return ParsedRegexp{re2::Regexp::Parse(
     pattern, static_cast<re2::Regexp::ParseFlags>(options.ParseFlags()),
     &status)};
+}
+
+inline std::span<const re2::Rune> LiteralRunes(re2::Regexp& regexp,
+                                               re2::Rune& single) {
+  switch (regexp.op()) {
+    case re2::kRegexpLiteral:
+      single = regexp.rune();
+      return {&single, 1};
+    case re2::kRegexpLiteralString:
+      return {regexp.runes(), static_cast<size_t>(regexp.nrunes())};
+    default:
+      return {};
+  }
 }
 
 }  // namespace irs

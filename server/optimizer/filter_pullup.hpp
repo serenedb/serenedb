@@ -71,9 +71,6 @@ class FilterPullup {
   std::unique_ptr<LogicalOperator> FinishPullup(
     std::unique_ptr<LogicalOperator> op);
   void RewriteChild(LogicalOperator& op, idx_t child_index);
-  //! special treatment for SetOperations and projections
-  void ProjectSetOperation(LogicalProjection& proj);
-
 };  // end FilterPullup
 
 }  // namespace duckdb

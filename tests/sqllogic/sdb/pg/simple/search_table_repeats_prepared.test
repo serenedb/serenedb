@@ -1,0 +1,194 @@
+# description: a statement that is planned anew for each EXECUTE leaves out repeated rows and stores groups as their hash like the statement itself
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_prep (k INTEGER USING COMPRESSION rle, v INTEGER USING COMPRESSION rle, f INTEGER USING COMPRESSION rle, x BIGINT USING COMPRESSION uncompressed)
+WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 40000
+INSERT INTO rep_prep
+SELECT i // 100 % 40, CASE WHEN i // 50 % 7 <> 0 THEN i // 50 % 30 END, i // 1000, CASE WHEN i % 9 <> 0 THEN i::BIGINT * 1000003 % 5003 * 1000000007 END
+FROM generate_series(0, 39999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_prep
+
+statement ok
+PREPARE rep_prep_runs(INTEGER) AS SELECT count(DISTINCT v) AS n FROM rep_prep WHERE f >= $1
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT count(DISTINCT v) AS n FROM rep_prep WHERE f >= 10
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+      PROJECTION (est=4000, rows=31) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=4000, rows=31) Groups: #0
+          PROJECTION (est=8000, rows=6792) Projections: CAST(v AS TINYINT)
+            TABLE_SCAN (est=8000, rows=6792) Table: rep_prep; Projections: v
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: f; Check: f >= 10}
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) EXECUTE rep_prep_runs(10)
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+      PROJECTION (est=4000, rows=31) Projections: CAST(#0 AS INTEGER)
+        PERFECT_HASH_GROUP_BY (est=4000, rows=31) Groups: #0
+          PROJECTION (est=8000, rows=6792) Projections: CAST(v AS TINYINT)
+            TABLE_SCAN (est=8000, rows=6792) Table: rep_prep; Projections: v
+              Index Filter Prepare: Segments: 1 of 1
+              Column Filter:
+                Column {Field: f; Check: f >= 10}
+
+query
+EXECUTE rep_prep_runs(10)
+----
+n
+30
+
+query
+EXECUTE rep_prep_runs(39)
+----
+n
+17
+
+query
+SELECT count(DISTINCT v) AS n FROM rep_prep WHERE f >= 39
+----
+n
+17
+
+statement ok
+PREPARE rep_prep_hashes(INTEGER) AS SELECT count(DISTINCT x) AS n FROM rep_prep WHERE f >= $1
+
+query
+EXPLAIN (FORMAT compact) SELECT count(DISTINCT x) AS n FROM rep_prep WHERE f >= 10
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  HASH_GROUP_BY (est=4000) Groups: #0; Counted Groups: #0
+    IRESEARCH_SCAN (est=8000) Table: rep_prep; Projections: x; Column Filter: (f >= 10)
+
+query
+EXPLAIN (FORMAT compact) EXECUTE rep_prep_hashes(10)
+----
+QUERY PLAN
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+    HASH_GROUP_BY (est=4000) Groups: #0; Counted Groups: #0
+      IRESEARCH_SCAN (est=8000) Table: rep_prep; Projections: x; Column Filter: (f >= 10)
+
+query
+EXECUTE rep_prep_hashes(10)
+----
+n
+5003
+
+query
+SELECT count(DISTINCT x) AS n FROM rep_prep WHERE f >= 10
+----
+n
+5003
+
+statement ok
+PREPARE rep_prep_values(INTEGER) AS SELECT count(*) AS n, count(x) AS valid, sum(x) AS s FROM (SELECT DISTINCT x FROM rep_prep WHERE f >= $1)
+
+query
+EXECUTE rep_prep_values(10)
+----
+n	valid	s
+5004	5003	12512503087587521
+
+query
+SELECT count(*) AS n, count(x) AS valid, sum(x) AS s FROM (SELECT DISTINCT x FROM rep_prep WHERE f >= 10)
+----
+n	valid	s
+5004	5003	12512503087587521
+
+statement ok
+PREPARE rep_prep_cte(INTEGER) AS WITH r AS MATERIALIZED (SELECT k, v FROM rep_prep WHERE f >= $1) SELECT count(DISTINCT k) AS k, (SELECT max(v) FROM r) AS v FROM r
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) EXECUTE rep_prep_cte(10)
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: r; Table Index: 0; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+      TABLE_SCAN (est=8000, rows=6859) Table: rep_prep; Projections: k, v
+        Index Filter Prepare: Segments: 1 of 1
+        Column Filter:
+          Column {Field: f; Check: f >= 10}
+      CROSS_PRODUCT (rows=1)
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
+          PROJECTION (est=4000, rows=40) Projections: 42
+            PERFECT_HASH_GROUP_BY (est=4000, rows=40) Groups: #0
+              PROJECTION (est=8000, rows=6859) Projections: CAST(k AS TINYINT)
+                CTE_SCAN (est=8000, rows=6859) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+          PROJECTION (est=8000, rows=6859) Projections: v
+            CTE_SCAN (est=8000, rows=6859) CTE Index: 0; CTE Mode: DIRECT; Consumer: 1
+
+query
+EXECUTE rep_prep_cte(10)
+----
+k	v
+40	29
+
+statement ok
+CREATE TABLE rep_prep_made AS SELECT DISTINCT x FROM rep_prep
+
+query
+SELECT count(*) AS n, count(x) AS valid, sum(x) AS s FROM rep_prep_made
+----
+n	valid	s
+5004	5003	12512503087587521
+
+statement ok
+CREATE TABLE rep_prep_sets AS SELECT k, x FROM rep_prep GROUP BY GROUPING SETS ((), (k), (x))
+
+query
+SELECT count(*) AS n, count(k) AS k, count(x) AS x, sum(x) AS s FROM rep_prep_sets
+----
+n	k	x	s
+5045	40	5003	12512503087587521
+
+statement ok
+PREPARE rep_prep_once AS SELECT count(DISTINCT v) AS n, max(k) AS m FROM rep_prep
+
+foreach time first second
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) EXECUTE rep_prep_once
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    CTE (est=1, rows=0) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: STREAMING_FANOUT; Fanout Mode: DIRECT; Consumers: 2; Direct Consumers: 2; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED
+      TABLE_SCAN (est=40000, rows=803) Table: rep_prep; Projections: v, k
+        Index Filter Prepare: Segments: 1 of 1
+      CROSS_PRODUCT (rows=1)
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count(#0)
+          PROJECTION (est=20000, rows=31) Projections: CAST(#0 AS INTEGER)
+            PERFECT_HASH_GROUP_BY (est=20000, rows=31) Groups: #0
+              PROJECTION (est=40000, rows=803) Projections: CAST(v AS TINYINT)
+                CTE_SCAN (est=40000, rows=803) CTE Index: 7; CTE Mode: DIRECT; Consumer: 0
+        UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: max(#0)
+          PROJECTION (est=40000, rows=803) Projections: k
+            CTE_SCAN (est=40000, rows=803) CTE Index: 7; CTE Mode: DIRECT; Consumer: 1
+
+query
+EXECUTE rep_prep_once
+----
+n	m
+30	39
+
+endloop

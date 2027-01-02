@@ -13,7 +13,7 @@ statement ok
 SET debug_verification = true;
 
 statement ok
-SET sdb_faults = 'verify_order_create_sort_key';
+SET GLOBAL sdb_faults = 'verify_order_create_sort_key';
 
 query
 SELECT id, lane, charges FROM rune_spawns
@@ -60,7 +60,7 @@ id
 4
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 RESET debug_verification;

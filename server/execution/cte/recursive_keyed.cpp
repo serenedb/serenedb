@@ -779,7 +779,7 @@ class RecursiveCTELocalPreaggregationState {
     while (candidates.Scan(scan_state, input)) {
       extractor.ExtractKeys(input, keys);
       extractor.EvaluatePayload(input, payload);
-      result->AddChunk(keys, payload, AggregateType::NON_DISTINCT);
+      result->AddChunk(keys, payload);
     }
     return result;
   }
@@ -955,7 +955,7 @@ template<bool COLLECT_METRICS>
 idx_t RecursiveCTEKeyedState::AddUpdates(bool allow_candidate_reuse,
                                          idx_t& snapshot_work_ns) {
   return ht->AddChunk(
-    distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
+    distinct_rows, payload_rows,
     [&](const Vector& group_addresses, const SelectionVector& new_groups,
         idx_t new_group_count) {
       Stopwatch watch(COLLECT_METRICS);
@@ -1041,7 +1041,7 @@ void RecursiveCTEKeyedState::CommitUsingKeyUpdatesInternal() {
   }
   ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
     if (op.UnionAll() && partial_key_indexes.empty()) {
-      ht->AddChunk(distinct_rows, payload_rows, AggregateType::NON_DISTINCT);
+      ht->AddChunk(distinct_rows, payload_rows);
       RecordHashCommit<COLLECT_METRICS>(watch, 0);
       return;
     }
@@ -1049,8 +1049,7 @@ void RecursiveCTEKeyedState::CommitUsingKeyUpdatesInternal() {
     idx_t new_group_count;
     if (op.UnionAll()) {
       new_group_count = ht->AddChunkAndGetNewGroups(
-        distinct_rows, payload_rows, AggregateType::NON_DISTINCT,
-        new_group_addresses, new_groups);
+        distinct_rows, payload_rows, new_group_addresses, new_groups);
     } else {
       new_group_count = AddUpdates<COLLECT_METRICS>(true, snapshot_work_ns);
       if (key_delta->deferred_previous_rows) {
@@ -1151,8 +1150,7 @@ RecursiveCTEKeyedState::PreaggregateUsingKeyUpdates() {
   auto epoch_ht = CreateUsingKeyHashTable();
   idx_t preaggregation_work_ns = 0;
   ForEachUpdate<COLLECT_METRICS>([&](Stopwatch& watch) {
-    epoch_ht->AddChunk(distinct_rows, payload_rows,
-                       AggregateType::NON_DISTINCT);
+    epoch_ht->AddChunk(distinct_rows, payload_rows);
     preaggregation_work_ns += watch.Lap();
   });
   if constexpr (COLLECT_METRICS) {

@@ -75,6 +75,7 @@ constexpr uint64_t kDrainLimit = 64 * 1024;
 constexpr uint32_t kThrottleExtraRetries = 5;
 constexpr std::chrono::milliseconds kThrottleMaxWait{10000};
 constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
+constexpr auto kSettleTime = std::chrono::seconds{3};
 
 struct Url {
   bool tls = false;
@@ -225,43 +226,6 @@ bool Secret(std::string_view name) noexcept {
   });
 }
 
-std::string RedactUrl(std::string_view url) {
-  static constexpr std::string_view kSecrets[] = {
-    "sig",
-    "X-Amz-Signature",
-    "X-Amz-Credential",
-    "X-Amz-Security-Token",
-    "X-Goog-Signature",
-    "X-Goog-Credential",
-  };
-  const auto question = url.find('?');
-  if (question == std::string_view::npos) {
-    return std::string{url};
-  }
-  std::string result{url.substr(0, question + 1)};
-  auto query = url.substr(question + 1);
-  for (bool first = true; !query.empty(); first = false) {
-    const auto amp = query.find('&');
-    const auto parameter = query.substr(0, amp);
-    query = amp == std::string_view::npos ? std::string_view{}
-                                          : query.substr(amp + 1);
-    if (!first) {
-      result += '&';
-    }
-    const auto equals = parameter.find('=');
-    const auto name = parameter.substr(0, equals);
-    if (equals != std::string_view::npos &&
-        absl::c_any_of(kSecrets, [&](std::string_view secret) {
-          return absl::EqualsIgnoreCase(name, secret);
-        })) {
-      absl::StrAppend(&result, name, "=REDACTED");
-    } else {
-      result += parameter;
-    }
-  }
-  return result;
-}
-
 void LogConnection(const Options& options, std::string_view type,
                    const Url& url) {
   if (options.logger) {
@@ -311,9 +275,51 @@ Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
 
 }  // namespace
 
+std::string RedactUrl(std::string_view url) {
+  static constexpr std::string_view kSecrets[] = {
+    "sig",
+    "X-Amz-Signature",
+    "X-Amz-Credential",
+    "X-Amz-Security-Token",
+    "X-Goog-Signature",
+    "X-Goog-Credential",
+    "WebIdentityToken",
+  };
+  const auto question = url.find('?');
+  if (question == std::string_view::npos) {
+    return std::string{url};
+  }
+  std::string result{url.substr(0, question + 1)};
+  auto query = url.substr(question + 1);
+  for (bool first = true; !query.empty(); first = false) {
+    const auto amp = query.find('&');
+    const auto parameter = query.substr(0, amp);
+    query = amp == std::string_view::npos ? std::string_view{}
+                                          : query.substr(amp + 1);
+    if (!first) {
+      result += '&';
+    }
+    const auto equals = parameter.find('=');
+    const auto name = parameter.substr(0, equals);
+    if (equals != std::string_view::npos &&
+        absl::c_any_of(kSecrets, [&](std::string_view secret) {
+          return absl::EqualsIgnoreCase(name, secret);
+        })) {
+      absl::StrAppend(&result, name, "=REDACTED");
+    } else {
+      result += parameter;
+    }
+  }
+  return result;
+}
+
 std::string BasicCredentials(std::string_view user, std::string_view password) {
   return absl::StrCat("Basic ",
                       absl::Base64Escape(absl::StrCat(user, ":", password)));
+}
+
+bool IsRefusal(const pg::SqlErrorData& error) noexcept {
+  return error.http_status != 0 && !IsRetryable(error.http_status);
 }
 
 bool SecureUrl(std::string_view url) {
@@ -1043,7 +1049,7 @@ bool Exchange::Attempt() {
   for (uint32_t redirects = 0;; ++redirects) {
     Url url;
     if (!ParseUrl(_url, url)) {
-      _result.error = absl::StrCat("URL rejected: ", _url);
+      _result.error = absl::StrCat("URL rejected: ", RedactUrl(_url));
       _result.unsent = true;
       return false;
     }
@@ -1085,7 +1091,8 @@ bool Exchange::Attempt() {
           ? Clock::time_point::max()
           : Clock::now() + _options.timeout +
               std::chrono::seconds{_request.expected_bytes /
-                                   kMinBytesPerSecond});
+                                   kMinBytesPerSecond},
+        _request.settles ? kSettleTime : Clock::duration::zero());
       connection.WriteHead(url, _method, _request.headers, _body_size, _options,
                            _foreign);
       auto& pieces = connection.stream.Outgoing();

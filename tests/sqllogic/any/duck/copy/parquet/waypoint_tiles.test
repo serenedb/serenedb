@@ -1,0 +1,44 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+SET SESSION parquet_metadata_cache = true;
+
+statement ok
+COPY (
+    SELECT 'dire' AS team, 'Pudge' AS hero, 'POINT (3 4)'::GEOMETRY AS ward
+    UNION ALL
+    SELECT 'radiant', 'Chinchopa', 'POINT (6 8)'::GEOMETRY
+) TO '${__TEST_DIR__}/vision' (FORMAT PARQUET, GEOPARQUET_VERSION 'V2', PARTITION_BY (team));
+
+query
+SELECT name, type, logical_type IS NOT NULL AS annotated, count(*) AS tiles
+FROM parquet_schema('${__TEST_DIR__}/vision/*/*.parquet')
+WHERE name = 'ward' GROUP BY name, type, annotated;
+----
+name	type	annotated	tiles
+ward	BYTE_ARRAY	t	2
+
+query
+SELECT team, hero, ST_AsText(ward) AS ward
+FROM read_parquet('${__TEST_DIR__}/vision/*/*.parquet', hive_partitioning = true)
+ORDER BY team;
+----
+team	hero	ward
+dire	Pudge	POINT (3 4)
+radiant	Chinchopa	POINT (6 8)
+
+query
+SELECT strlen(team) AS team_bytes, strlen(hero) AS hero_bytes, ST_X(ward) AS x
+FROM read_parquet('${__TEST_DIR__}/vision/*/*.parquet', hive_partitioning = true)
+ORDER BY x;
+----
+team_bytes	hero_bytes	x
+4	5	3
+7	9	6
+
+statement ok
+RESET parquet_metadata_cache;

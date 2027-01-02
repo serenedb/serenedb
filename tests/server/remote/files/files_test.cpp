@@ -35,8 +35,10 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -380,6 +382,67 @@ TEST(HttpfsTest, AsksForTheTokenOfASecretOnce) {
   }
 }
 
+TEST(HttpfsTest, SendsNoTokenWhenTheSecretHasNull) {
+  Objects store;
+  store.Add("/file.txt", "hello");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    absl::StrCat("CREATE SECRET httpfs_null (TYPE http, BEARER_TOKEN NULL, "
+                 "HTTP_PROXY NULL, VERIFY_SSL NULL, EXTRA_HTTP_HEADERS NULL, "
+                 "SCOPE '",
+                 store.Url(""), "')"));
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  EXPECT_EQ(Execute(connection, absl::StrCat("SELECT content FROM read_text('",
+                                             store.Url("/file.txt"), "')")),
+            "hello\t\n");
+  Execute(connection, "DROP SECRET httpfs_null");
+  const auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_FALSE(absl::StrContains(seen.head, "\r\nAuthorization: "))
+      << seen.head;
+  }
+}
+
+TEST(HttpfsTest, TakesTheEnvironmentWhenTheSecretHasNull) {
+  tests::Environment env;
+  env.Set("http_proxy_username", "somebody");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    "CREATE SECRET httpfs_env (TYPE http, PROVIDER env, "
+    "HTTP_PROXY_USERNAME NULL)");
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  const auto listed = Execute(
+    connection,
+    "SELECT secret_string FROM sdb_secrets() WHERE name = 'httpfs_env'");
+  Execute(connection, "DROP SECRET httpfs_env");
+  EXPECT_TRUE(absl::StrContains(listed, "http_proxy_username=somebody"))
+    << listed;
+}
+
+TEST(HttpfsTest, TakesTheSettingWhenTheSecretHasNull) {
+  Objects store;
+  store.Add("/bucket/file.txt", "hello");
+  duckdb::Connection connection;
+  const auto created = connection.Query(
+    absl::StrCat("CREATE SECRET httpfs_region (TYPE s3, KEY_ID 'k', "
+                 "SECRET 's', REGION NULL, URL_STYLE 'path', "
+                 "USE_SSL false, ENDPOINT '",
+                 store.Endpoint(), "')"));
+  EXPECT_FALSE(created->HasError()) << created->GetError();
+  Execute(connection, "SET s3_region = 'eu-null-1'");
+  EXPECT_EQ(Execute(connection,
+                    "SELECT content FROM read_text('s3://bucket/file.txt')"),
+            "hello\t\n");
+  Execute(connection, "DROP SECRET httpfs_region");
+  const auto requests = store.Requests();
+  ASSERT_FALSE(requests.empty());
+  for (const auto& seen : requests) {
+    EXPECT_TRUE(absl::StrContains(seen.head, "/eu-null-1/s3/aws4_request"))
+      << seen.head;
+  }
+}
+
 TEST(HttpfsTest, ReopensAGcsObjectAtTheGenerationOfItsVersionTag) {
   Objects store;
   for (const auto* name : {"/bucket/a.bin", "/bucket/b.bin", "/bucket/c.bin"}) {
@@ -707,6 +770,63 @@ TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {
               Has(seen, "x-amz-copy-source: /bucket/dir/from.txt");
   }
   EXPECT_TRUE(copied);
+}
+
+TEST(HttpfsTest, StopsAbortingUploadsOnceAnAbortIsLeftUnanswered) {
+  std::atomic<bool> refuses = false;
+  std::mutex mutex;
+  std::set<std::string> aborted;
+  Server store{[&](const std::string& head, const std::string&) -> Reply {
+    if (head.starts_with("POST ")) {
+      return {
+        http::test::Ok("<InitiateMultipartUploadResult><UploadId>id"
+                       "</UploadId></InitiateMultipartUploadResult>")};
+    }
+    if (head.starts_with("PUT ")) {
+      return {"HTTP/1.1 200 OK\r\nETag: \"part\"\r\nContent-Length: 0\r\n\r\n"};
+    }
+    EXPECT_TRUE(head.starts_with("DELETE ")) << head;
+    {
+      std::lock_guard lock{mutex};
+      aborted.insert(head.substr(7, head.find('?') - 7));
+    }
+    if (refuses) {
+      return {"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"};
+    }
+    return {.close = true};
+  }};
+  auto connection = std::make_unique<duckdb::Connection>();
+  Execute(*connection,
+          absl::StrCat("CREATE SECRET httpfs_abort (TYPE s3, KEY_ID 'k', "
+                       "SECRET 's', REGION 'us-east-1', ENDPOINT '",
+                       absl::StripPrefix(store.Url(""), "http://"),
+                       "', URL_STYLE 'path', USE_SSL false)"));
+  auto& context = *connection->context;
+  const auto abort_uploads = [&] {
+    context.RunFunctionInTransaction([&] {
+      std::string data(6 << 20, 'x');
+      std::vector<std::unique_ptr<duckdb::FileHandle>> files;
+      for (const auto* path :
+           {"s3://bucket/a", "s3://bucket/b", "s3://bucket/c"}) {
+        files.push_back(duckdb::FileSystem::GetFileSystem(context).OpenFile(
+          path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW));
+        files.back()->Write(data.data(), data.size());
+      }
+      for (auto& file : files) {
+        EXPECT_THROW(file->AbortWrite(), std::exception);
+      }
+    });
+    std::lock_guard lock{mutex};
+    return std::exchange(aborted, {});
+  };
+  EXPECT_EQ(abort_uploads(), (std::set<std::string>{"/bucket/a"}));
+  refuses = true;
+  EXPECT_EQ(abort_uploads(), std::set<std::string>{});
+  Execute(*connection, "SELECT 1");
+  EXPECT_EQ(abort_uploads(),
+            (std::set<std::string>{"/bucket/a", "/bucket/b", "/bucket/c"}));
+  Execute(*connection, "DROP SECRET httpfs_abort");
 }
 
 TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {

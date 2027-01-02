@@ -8,11 +8,8 @@
 # Requires SDB_FAULT_INJECTION, like the rest of the recovery suite.
 
 
-# Defensive: fault points are process-global and survive a failed run (the
-# disarm statements never execute on error), so a leaked arm from a previous
-# engine pass would fail the first SET below with "already set".
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -28,7 +25,7 @@ SET GLOBAL threads = 2;
 
 
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection builder
@@ -76,7 +73,7 @@ VACUUM (FLUSH_TABLE) oci_race;
 
 
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 wait
@@ -141,7 +138,7 @@ count
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok
@@ -161,7 +158,7 @@ INSERT INTO oci_trunc SELECT g, repeat(md5(g::text), 4) FROM generate_series(1, 
 
 
 statement ok
-SET sdb_faults = 'pause_create_index_mid_build';
+SET GLOBAL sdb_faults = 'pause_create_index_mid_build';
 
 
 connection builder2
@@ -187,7 +184,7 @@ VACUUM (FLUSH_TABLE) oci_trunc;
 
 
 statement ok
-SET sdb_faults = '-pause_create_index_mid_build';
+SET GLOBAL sdb_faults = '-pause_create_index_mid_build';
 
 
 wait
@@ -212,7 +209,7 @@ count
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 statement ok

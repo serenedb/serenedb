@@ -120,7 +120,7 @@ def _wait_parked(conn: psycopg.Connection, point: str) -> None:
     deadline = time.monotonic() + 30
     while True:
         try:
-            conn.execute(f"SET sdb_faults = '-{point}:parked'")
+            conn.execute(f"SET GLOBAL sdb_faults = '-{point}:parked'")
             return
         except psycopg.Error:
             assert time.monotonic() < deadline, f"nothing parked at {point}"
@@ -148,7 +148,7 @@ def test_a_server_moves_between_wal_directories_after_a_handover_stop(
                 conn.execute("CHECKPOINT")
                 conn.execute("INSERT INTO t VALUES (-1)")
                 issued = conn.execute("SELECT nextval('s')").fetchone()[0]
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
         assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
@@ -198,7 +198,7 @@ def test_an_idle_server_hands_over_without_a_new_snapshot(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t VALUES (1)")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
         snapshot = fake.objects[("bucket", f"{prefix}/snapshot")]
@@ -207,7 +207,7 @@ def test_an_idle_server_hands_over_without_a_new_snapshot(
         try:
             assert idle.wait_ready(), idle.output()
             with idle.connect() as conn:
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert idle.stop() == 0, idle.output()
         assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
@@ -236,7 +236,7 @@ def test_a_failed_handover_stop_exits_with_failure_and_keeps_the_owner(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t SELECT i FROM range(1000) r(i)")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
             fake.put_error = "AccessDenied"
         finally:
             code = first.stop()
@@ -272,11 +272,11 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
-                conn.execute("SET sdb_faults = 'storage_removal_fails'")
-                conn.execute("SET sdb_faults = 'pause_failed_removal'")
+                conn.execute("SET GLOBAL sdb_faults = 'storage_removal_fails'")
+                conn.execute("SET GLOBAL sdb_faults = 'pause_failed_removal'")
                 conn.execute("DROP TABLE dropped")
                 _wait_parked(conn, "pause_failed_removal")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()
         assert code != 0, first.output()
@@ -627,7 +627,7 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
             with first.connect() as conn:
                 conn.execute("CREATE TABLE t (a INT)")
                 conn.execute("INSERT INTO t VALUES (1)")
-                conn.execute("SET sdb_faults = 'handover_at_stop'")
+                conn.execute("SET GLOBAL sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
 
@@ -732,7 +732,7 @@ def test_a_canceled_backup_start_on_an_object_store_leaves_the_server_running(
             with server.connect() as conn, server.connect() as writer, \
                     server.connect() as backup:
                 conn.execute("CREATE TABLE docs (id INT PRIMARY KEY)")
-                conn.execute("SET sdb_faults = 'pause_search_commit_before_irs'")
+                conn.execute("SET GLOBAL sdb_faults = 'pause_search_commit_before_irs'")
                 insert = threading.Thread(target=writer.execute,
                                           args=("INSERT INTO docs VALUES (1)",))
                 insert.start()
@@ -751,9 +751,9 @@ def test_a_canceled_backup_start_on_an_object_store_leaves_the_server_running(
                 with pytest.raises(psycopg.errors.QueryCanceled):
                     backup.execute("SELECT pg_backup_start('canceled')")
                 canceller.join()
-                conn.execute("SET sdb_faults = 'pause_search_commit_before_irs:release'")
+                conn.execute("SET GLOBAL sdb_faults = 'pause_search_commit_before_irs:release'")
                 insert.join()
-                conn.execute("RESET sdb_faults")
+                conn.execute("RESET GLOBAL sdb_faults")
                 _wait_no_pins(fake, prefix)
                 backup.execute("SELECT pg_backup_start('again')")
                 backup.execute("SELECT * FROM pg_backup_stop()")

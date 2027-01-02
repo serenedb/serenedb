@@ -17,18 +17,18 @@
 namespace duckdb {
 
 void IcebergFieldMapping::ParseFieldMappings(
-  JSONValue obj, std::vector<IcebergFieldMapping>& mappings,
+  const JSONNode& fields, std::vector<IcebergFieldMapping>& mappings,
   idx_t& mapping_index, idx_t parent_mapping_index) {
-  obj.IterateArray([&](JSONValue val) {
-    auto names = val.GetMember("names");
-    auto field_id = val.GetMember("field-id");
-    auto fields = val.GetMember("fields");
-
+  if (fields.type != JSONValueType::ARRAY) {
+    return;
+  }
+  for (const auto& field : fields.Elements()) {
     //! Create a new mapping entry
     mappings.emplace_back();
     auto& mapping = mappings.back();
 
-    if (!names.IsValid()) {
+    const auto* names = field.Get("names");
+    if (!names) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Corrupt metadata.json file, field-mapping is missing names!"));
@@ -38,23 +38,25 @@ void IcebergFieldMapping::ParseFieldMappings(
     auto& name_to_mapping_index =
       mappings[parent_mapping_index].field_mapping_indexes;
     //! Map every entry in the 'names' list to the entry we created above
-    names.IterateArray([&](JSONValue name) {
-      name_to_mapping_index[name.GetString()] = current_mapping_index;
-    });
+    if (names->type == JSONValueType::ARRAY) {
+      for (const auto& name : names->Elements()) {
+        if (name.type == JSONValueType::STRING) {
+          name_to_mapping_index[name.GetString()] = current_mapping_index;
+        }
+      }
+    }
     mapping_index++;
 
-    if (field_id.IsValid()) {
-      mapping.field_id =
-        field_id.GetType() == JSONValueType::SIGNED_INTEGER
-          ? static_cast<int32_t>(field_id.GetSignedInteger())
-          : static_cast<int32_t>(field_id.GetUnsignedInteger());
+    if (const auto* field_id = field.Get("field-id");
+        field_id && field_id->IsInteger()) {
+      mapping.field_id = static_cast<int32_t>(field_id->GetInteger());
     }
     //! Create mappings for the the nested fields
-    if (fields.IsValid()) {
-      ParseFieldMappings(fields, mappings, mapping_index,
+    if (const auto* nested = field.Get("fields")) {
+      ParseFieldMappings(*nested, mappings, mapping_index,
                          current_mapping_index);
     }
-  });
+  }
 }
 
 }  // namespace duckdb

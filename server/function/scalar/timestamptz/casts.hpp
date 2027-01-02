@@ -12,14 +12,13 @@
 #pragma once
 
 #include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/zoned_timestamp.hpp"
 
 namespace duckdb {
 
 class BuiltinFunctions;
 
 struct ICUMakeDate : public ICUDateFunc {
-  static date_t Operation(Calendar* calendar, timestamp_tz_t instant);
-
   template<typename SOURCE>
   static bool CastToDate(Vector& source, Vector& result, idx_t count,
                          CastParameters& parameters);
@@ -31,7 +30,8 @@ struct ICUMakeDate : public ICUDateFunc {
   static void AddCasts(BuiltinFunctions& loader);
 
   static date_t ToDate(ClientContext& context, timestamp_tz_t instant) {
-    return Operation(BindData::Gregorian(context)->calendar.get(), instant);
+    return ZonedTimestamp(instant, BindData::Gregorian(context)->zone.get())
+      .date;
   }
 };
 
@@ -41,7 +41,7 @@ struct ICUToTimeTZ : public ICUDateFunc {
   //! Returns false if the instant cannot be converted. If no error_message is
   //! provided, an out-of-range time zone offset throws, otherwise the error is
   //! written to error_message.
-  static bool ToTimeTZ(Calendar* calendar, timestamp_tz_t instant,
+  static bool ToTimeTZ(const TimestampTzZone* zone, timestamp_tz_t instant,
                        dtime_tz_t& result,
                        optional_ptr<std::string> error_message = nullptr);
 

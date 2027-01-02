@@ -20,7 +20,7 @@ INSERT INTO melstroi_subs SELECT i, i, 'y' || i FROM range(100, 3100) r(i);
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_validated';
+SET GLOBAL sdb_faults = 'search_commit_validated';
 
 
 connection papich
@@ -30,7 +30,7 @@ COMMIT;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_validated:parked';
+SET GLOBAL sdb_faults = '-search_commit_validated:parked';
 
 
 connection donsimon
@@ -48,7 +48,7 @@ altering
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_validated:release';
+SET GLOBAL sdb_faults = 'search_commit_validated:release';
 
 
 wait
@@ -74,7 +74,7 @@ n	s	c
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection default

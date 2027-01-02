@@ -245,7 +245,7 @@ yaclib::Task<> HttpSession::Serve() {
         }
         if (_cancel && _cancel_pid == 0) {
           writer.Error(http::HttpStatus::InternalServerError,
-                       "random_cancel_pid_failed");
+                       "random_cancel_key_failed");
           co_await Flush();
           close = true;
           break;

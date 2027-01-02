@@ -49,9 +49,7 @@ std::unique_ptr<FunctionData> SwitchBind(BindScalarFunctionInput& input) {
   constexpr idx_t map_index = MAP_INDEX;
   D_ASSERT(map_index < arguments.size());
   auto& cases = arguments[map_index];
-  if (cases->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  cases->RequireParameterValues();
   if (cases->IsFoldable() &&
       ExpressionExecutor::EvaluateScalar(context, *cases).IsNull()) {
     return std::make_unique<SwitchFunctionBindData>(DConstants::INVALID_INDEX);

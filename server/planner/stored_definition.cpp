@@ -153,7 +153,7 @@ std::optional<BoundStatement> BindIfTyped(Binder& binder,
                                           RoutineBody body) {
   try {
     return binder.BindBody(function, std::move(body));
-  } catch (const irs::ParameterNotResolved&) {
+  } catch (const irs::IndeterminateDatatype&) {
     return std::nullopt;
   }
 }
@@ -715,7 +715,7 @@ StoredQueryTree Store(Binder& binder, const StoredIn& in,
   if (in.place == StoredPlace::ViewQuery) {
     try {
       return store(true);
-    } catch (const irs::ParameterNotResolved&) {
+    } catch (const irs::IndeterminateDatatype&) {
       return store(false);
     }
   }

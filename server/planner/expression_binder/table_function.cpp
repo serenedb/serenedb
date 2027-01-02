@@ -48,7 +48,7 @@ BindResult TableFunctionBinder::BindColumnReference(
        col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME)) &&
       binder.macro_binding->FindParameter(col_ref,
                                           col_ref.ColumnNames().size() - 1)) {
-    throw irs::ParameterNotResolved{};
+    LogicalType::ThrowUnresolved();
   }
 
   auto query_location = col_ref.GetQueryLocation();

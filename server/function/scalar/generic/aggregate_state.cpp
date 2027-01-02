@@ -892,9 +892,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   auto& arguments = input.GetArguments();
   auto& context = input.GetClientContext();
   for (idx_t i = 1; i < arguments.size(); i++) {
-    if (arguments[i]->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    arguments[i]->RequireParameterValues();
     if (!arguments[i]->IsFoldable()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),

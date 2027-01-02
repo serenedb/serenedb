@@ -154,7 +154,7 @@ static void ExtractPivotExpressions(BindContext& source,
             macro_binding &&
             macro_binding->FindParameter(
               child_colref, child_colref.ColumnNames().size() - 1)) {
-          throw irs::ParameterNotResolved{};
+          LogicalType::ThrowUnresolved();
         }
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -639,7 +639,7 @@ static void BindPivotConstantInList(std::unique_ptr<ParsedExpression>& expr,
     ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
       *expr, [](const ColumnRefExpression& column) {
         if (column.MacroParameter().IsValid()) {
-          throw irs::ParameterNotResolved{};
+          LogicalType::ThrowUnresolved();
         }
       });
   }

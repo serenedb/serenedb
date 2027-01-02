@@ -807,9 +807,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
                                               resolved_options.partition_cols);
     partition_path_expression =
       partition_path_binder.Bind(resolved_options.partition_path);
-    if (partition_path_expression->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    partition_path_expression->RequireParameterValues();
   }
 
   // now create the copy information
@@ -970,9 +968,7 @@ std::vector<Value> BindCopyOption(ClientContext& context,
     option_binder.DisableSQLValueFunctions();
   }
   auto bound_expr = option_binder.Bind(expr);
-  if (bound_expr->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  bound_expr->RequireParameterValues();
   if (names_columns) {
     option_binder.EnableSQLValueFunctions();
   }

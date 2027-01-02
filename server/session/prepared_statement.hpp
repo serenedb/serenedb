@@ -129,7 +129,7 @@ class PreparedStatement final {
         if constexpr (std::is_same_v<Expected, idx_t>) {
           missing.emplace_back(position, parameter);
         } else {
-          missing.emplace_back(missing.size(), parameter);
+          missing.emplace_back(0, parameter);
         }
       }
     }

@@ -107,16 +107,20 @@ static void EnumCodeFunction(DataChunk& input, ExpressionState& state,
   result.Reinterpret(input.data[0]);
 }
 
-static void CheckEnumParameter(const Expression& expr) {
-  if (expr.HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+[[noreturn]] static void ThrowNeedsEnum(BindScalarFunctionInput& input,
+                                        const Expression& argument) {
+  const auto& type = argument.GetReturnType();
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+    ERR_MSG(input.GetBoundFunction().GetName(), "() needs an enum, not ",
+            type.id() == LogicalTypeId::SQLNULL ? "NULL" : type.ToString()),
+    CURSOR_POS(argument));
 }
 
 static std::unique_ptr<FunctionData> BindEnumFunction(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
-  CheckEnumParameter(*arguments[0]);
+  arguments[0]->RequireParameterValues();
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("This function needs an ENUM as an argument"));
@@ -136,8 +140,8 @@ static std::unique_ptr<FunctionData> BindEnumCodeFunction(
 static std::unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
-  CheckEnumParameter(*arguments[0]);
-  CheckEnumParameter(*arguments[1]);
+  arguments[0]->RequireParameterValues();
+  arguments[1]->RequireParameterValues();
   for (const idx_t i : {0, 1}) {
     const auto type = arguments[1 - i]->GetReturnType();
     if (type.id() == LogicalTypeId::ENUM &&

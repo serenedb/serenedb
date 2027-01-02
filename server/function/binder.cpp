@@ -607,6 +607,10 @@ void TemplateTypes::Unify(std::string_view name, const LogicalType& given,
 void TemplateTypes::ThrowDiffers(const Template& bound,
                                  const LogicalType& given,
                                  const Expression& argument) const {
+  const auto name_of = [](const LogicalType& type) {
+    return type.IsUnknown() ? type.ToString()
+                            : LogicalType::NormalizeType(type).ToString();
+  };
   const auto& steps = bound.steps;
   auto inferred = absl::StrCat(" - '", steps.front().ToString(),
                                "', from first occurrence\n");
@@ -656,7 +660,7 @@ void RequireResolved(const BoundSimpleFunction& function) {
     TypeVisitor::Contains(type, [&](const LogicalType& part) {
       if (part.id() == LogicalTypeId::TEMPLATE) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "Function ", SQLQuotedIdentifier::ToString(function.GetName()),
             " has a template parameter type '", TemplateType::GetName(part),
@@ -810,7 +814,7 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
       continue;
     }
     if (argument->GetReturnType().IsUnknown() && HoldsAny(type)) {
-      throw irs::ParameterNotResolved{};
+      LogicalType::ThrowUnresolved();
     }
     if (argument->GetReturnType().id() == LogicalTypeId::VARIANT &&
         HoldsAny(type)) {
@@ -1201,7 +1205,7 @@ std::unique_ptr<Expression> BindChosen(
   std::unique_ptr<Expression> bound;
   try {
     bound = BindScalar(context, binder, function, std::move(call), is_operator);
-  } catch (const irs::ParameterNotResolved&) {
+  } catch (const irs::IndeterminateDatatype&) {
     if (!binder || !binder->TryAssumeResultType()) {
       throw;
     }
@@ -1482,7 +1486,7 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   try {
     return BindAggregate(_context, _binder, overload,
                          Call{std::move(arguments)}, std::move(filter), type);
-  } catch (const irs::ParameterNotResolved&) {
+  } catch (const irs::IndeterminateDatatype&) {
     if (!_binder || !_binder->TryAssumeResultType()) {
       throw;
     }

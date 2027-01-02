@@ -6,10 +6,6 @@ exception of another type reaches the client as an internal error.
 
 Sanctioned exceptions:
   - `throw;`                            -- a bare rethrow keeps the original
-  - `throw irs::ParameterNotResolved`   -- the planner catches this exact type
-    (planner.cpp, Planner::CreatePlan) and binds the prepared statement again
-    once the parameter values are known, so a bind callback that cannot type an
-    unresolved parameter must raise it
   - `throw std::bad_alloc`, `throw std::bad_array_new_length` -- a failed
     allocation, which reaches the client as out of memory
   - `throw ShellExitException`          -- how the shell leaves its commands
@@ -30,7 +26,7 @@ ALLOWED_PATHS = (
 )
 
 THROW_RE = re.compile(r"\bthrow\b\s*(?P<rest>[^\s;]*)")
-ALLOWED_RE = re.compile(r"irs::ParameterNotResolved\b|std::bad_(alloc|array_new_length)\b|ShellExitException\b")
+ALLOWED_RE = re.compile(r"std::bad_(alloc|array_new_length)\b|ShellExitException\b")
 
 
 def check(source):

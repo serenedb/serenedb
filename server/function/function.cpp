@@ -55,10 +55,6 @@ std::string ArgumentText(const BindFunctionInput& input,
     " in function ", SQLQuotedIdentifier::ToString(function));
 }
 
-bool IsUnresolved(const Expression& argument) {
-  return argument.HasParameter() || argument.GetReturnType().IsUnknown();
-}
-
 }  // namespace
 
 std::string FunctionParameter::ToString() const {
@@ -400,9 +396,8 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
   SDB_ENSURE(index < _arguments.size(), "function ", _function.GetName(),
              " has no argument ", index);
   const auto& argument = *_arguments[index];
-  if (IsUnresolved(argument)) {
-    throw irs::ParameterNotResolved{};
-  }
+  argument.RequireParameterValues();
+  RequireKnown(argument.GetReturnType());
   if (!argument.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ArgumentText(*this, _function.GetName(), index),
@@ -422,14 +417,18 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
 }
 
 std::optional<Value> BindFunctionInput::TryGetConstant(idx_t index) const {
-  if (index >= _arguments.size() || IsUnresolved(*_arguments[index]) ||
-      !_arguments[index]->IsFoldable()) {
+  if (index >= _arguments.size()) {
+    return std::nullopt;
+  }
+  const auto& argument = *_arguments[index];
+  if (argument.HasParameter() || argument.GetReturnType().IsUnknown() ||
+      !argument.IsFoldable()) {
     return std::nullopt;
   }
   const auto cast = CastToParameter(index);
   Value value;
   if (!ExpressionExecutor::TryEvaluateFoldable(
-        _context, cast ? *cast : *_arguments[index], value)) {
+        _context, cast ? *cast : argument, value)) {
     return std::nullopt;
   }
   return value;

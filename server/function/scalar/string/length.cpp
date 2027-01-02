@@ -25,7 +25,6 @@
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 namespace {
@@ -137,10 +136,8 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  if (arguments[0]->HasParameter() ||
-      arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  arguments[0]->RequireParameterValues();
+  RequireKnown(arguments[0]->GetReturnType());
 
   const auto& arg_type = arguments[0]->GetReturnType().id();
   if (arg_type == LogicalTypeId::ARRAY) {
@@ -229,10 +226,8 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  if (arguments[0]->HasParameter() ||
-      arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
+  arguments[0]->RequireParameterValues();
+  RequireKnown(arguments[0]->GetReturnType());
   const auto list_type =
     ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());
   if (list_type.id() == LogicalTypeId::LIST) {

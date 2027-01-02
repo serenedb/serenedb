@@ -70,6 +70,7 @@ class Expression : public BaseExpression {
   bool HasSubquery() const override;
   bool IsScalar() const override;
   bool HasParameter() const override;
+  void RequireParameterValues() const;
 
   bool IsVolatile() const;
   virtual bool IsNodeVolatile() const { return false; }

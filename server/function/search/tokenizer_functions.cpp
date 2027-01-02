@@ -881,9 +881,7 @@ TokenizerValue TakeValueFrom(duckdb::Binder& binder,
     expr = TokenizerConstant(value);
     return value;
   }
-  if (expr->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  expr->RequireParameterValues();
   if (!expr->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
@@ -1661,9 +1659,7 @@ void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
     duckdb::ConstantBinder constant{binder, binder.context,
                                     std::string{info.name}};
     const auto bound = constant.Bind(argument->GetExpressionMutable());
-    if (bound->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    bound->RequireParameterValues();
     return duckdb::ExpressionExecutor::EvaluateScalar(binder.context, *bound);
   };
   auto words = pg::StopwordsOf(value_of(pg::tokenizer_options::kStopwords),

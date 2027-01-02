@@ -398,6 +398,7 @@ struct LogicalType {
     return false;
   }
   bool IsUnknown() const { return id() == LogicalTypeId::UNKNOWN; }
+  [[noreturn]] static void ThrowUnresolved();
   bool IsUnbound() const { return id() == LogicalTypeId::UNBOUND; }
   //! Whether this type carries the type info its id is parameterized by (e.g.
   //! the child type of a LIST). Does not look at child types - false for a bare

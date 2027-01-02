@@ -543,38 +543,29 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
     auto timer = profiler->StartTimer<duckdb::MetricPlannerTotalTime>();
     planner.CreatePlan(std::move(statement), arguments);
   }
+  planner.RequireValues();
   const PlanningGuard planning{*this, planner.properties};
-  if (planner.properties.bound_all_parameters) {
-    OnShownPlan(*planner.binder, *planner.plan, *prepared);
-    if (planner.plan->type == duckdb::LogicalOperatorType::LOGICAL_PREPARE) {
-      auto& prepare =
-        irs::utils::downCast<duckdb::LogicalPrepare>(*planner.plan);
-      const auto& unplanned = *prepare.prepared;
-      std::unique_ptr<duckdb::LogicalOperator> plan;
-      if (unplanned.properties.always_require_rebind &&
-          !prepare.children.empty()) {
-        plan = std::move(prepare.children.front());
-        prepare.children.clear();
-      }
-      PlanAhead({
-        .statement = prepare.prepared,
-        .planned_at = unplanned.uses->PlannedAt(),
-        .binder = planner.binder,
-        .plan = std::move(plan),
-      });
+  OnShownPlan(*planner.binder, *planner.plan, *prepared);
+  if (planner.plan->type == duckdb::LogicalOperatorType::LOGICAL_PREPARE) {
+    auto& prepare = irs::utils::downCast<duckdb::LogicalPrepare>(*planner.plan);
+    const auto& unplanned = *prepare.prepared;
+    std::unique_ptr<duckdb::LogicalOperator> plan;
+    if (unplanned.properties.always_require_rebind &&
+        !prepare.children.empty()) {
+      plan = std::move(prepare.children.front());
+      prepare.children.clear();
     }
-    planner.Optimize();
+    PlanAhead({
+      .statement = prepare.prepared,
+      .planned_at = unplanned.uses->PlannedAt(),
+      .binder = planner.binder,
+      .plan = std::move(plan),
+    });
   }
+  planner.Optimize();
   prepared->properties = planner.properties;
   prepared->names = std::move(planner.names);
   prepared->types = std::move(planner.types);
-  if (!prepared->properties.bound_all_parameters) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Not all parameters were bound"));
-  }
-  if (!planner.value_map.empty()) {
-    duckdb::PreparedStatement::VerifyParameters(arguments, planner.value_map);
-  }
   {
     auto timer = profiler->StartTimer<duckdb::MetricPhysicalPlannerTotalTime>();
     prepared->physical_plan =

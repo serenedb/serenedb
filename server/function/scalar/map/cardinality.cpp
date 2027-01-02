@@ -86,9 +86,8 @@ static std::unique_ptr<FunctionData> CardinalityBind(
   }
 
   auto& context = input.GetClientContext();
+  RequireKnown(arguments[0]->GetReturnType());
   switch (arguments[0]->GetReturnType().id()) {
-    case LogicalTypeId::UNKNOWN:
-      throw irs::ParameterNotResolved{};
     case LogicalTypeId::MAP:
       break;
     case LogicalTypeId::LIST:

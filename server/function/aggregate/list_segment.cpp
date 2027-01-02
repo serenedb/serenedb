@@ -25,6 +25,7 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/function/function.hpp"
 
 namespace duckdb {
 namespace {
@@ -736,10 +737,7 @@ void GetVariableSizeFunctions(ListSegmentFunctions& functions,
 
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,
                              const LogicalType& type) {
-  if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw irs::ParameterNotResolved{};
-  }
-
+  RequireKnown(type);
   irs::ResolveOr<FixedWidthTypes>(
     type.InternalType(),
     [&]<typename T> { SegmentPrimitiveFunction<T>(functions); },

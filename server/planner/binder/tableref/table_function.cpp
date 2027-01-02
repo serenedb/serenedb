@@ -666,9 +666,7 @@ CallArguments Binder::BindArguments(const Object& function,
     }
     TableFunctionBinder binder{*this, context, function.header.name};
     auto bound = binder.Bind(expression);
-    if (bound->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    bound->RequireParameterValues();
     if (!bound->IsScalar()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -730,8 +728,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
                ? signature.GetParameter(position).GetType()
                : LogicalType{LogicalTypeId::UNKNOWN};
     });
-    if (absl::c_linear_search(input.types, LogicalType::UNKNOWN)) {
-      throw irs::ParameterNotResolved{};
+    for (const auto& type : input.types) {
+      RequireKnown(type);
     }
   }
 

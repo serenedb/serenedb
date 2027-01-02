@@ -40,13 +40,18 @@ class Planner {
  public:
   explicit Planner(ClientContext& context);
 
+  Planner(const Planner&) = delete;
+  Planner& operator=(const Planner&) = delete;
+
   static std::unique_ptr<LogicalOperator> Decorrelate(
     Binder& binder, std::unique_ptr<LogicalOperator> bound);
   void CreatePlan(std::unique_ptr<SQLStatement> statement,
-                  const identifier_map_t<BoundParameterData>& arguments = {});
+                  const identifier_map_t<BoundParameterData>& arguments = {},
+                  bool has_values = true);
   std::shared_ptr<PreparedStatementData> PrepareSQLStatement(
     std::unique_ptr<SQLStatement> statement, bool keep,
-    const identifier_map_t<BoundParameterData>& arguments = {});
+    const identifier_map_t<BoundParameterData>* values = nullptr);
+  void RequireValues() const;
   void Optimize();
 
   ClientContext& context;

@@ -49,7 +49,6 @@
 #include "server/function/scalar/json/geojson.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/function.hpp"
-#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -265,9 +264,8 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(
   bound_arguments.reserve(arguments.size());
   for (idx_t i = 0; i < arguments.size(); i++) {
     auto& type = arguments[i]->GetReturnType();
-    if (arguments[i]->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    } else if (object && i % 2 == 0) {
+    arguments[i]->RequireParameterValues();
+    if (object && i % 2 == 0) {
       if (type != LogicalType::VARCHAR) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -317,10 +315,8 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("array_to_json() takes exactly one argument"));
   }
-  auto arg_id = arguments[0]->GetReturnType().id();
-  if (arguments[0]->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  arguments[0]->RequireParameterValues();
+  const auto arg_id = arguments[0]->GetReturnType().id();
   if (arg_id != LogicalTypeId::LIST && arg_id != LogicalTypeId::ARRAY &&
       arg_id != LogicalTypeId::SQLNULL) {
     THROW_SQL_ERROR(
@@ -337,10 +333,8 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("row_to_json() takes exactly one argument"));
   }
-  auto arg_id = arguments[0]->GetReturnType().id();
-  if (arguments[0]->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  arguments[0]->RequireParameterValues();
+  const auto arg_id = arguments[0]->GetReturnType().id();
   if (arg_id == LogicalTypeId::TUPLE) {
     auto& children = StructType::GetChildTypes(arguments[0]->GetReturnType());
     child_list_t<LogicalType> fields;

@@ -381,9 +381,7 @@ std::unique_ptr<BoundAtClause> Binder::BindAtClause(
   }
   ConstantBinder binder{*this, context, "AT clause"};
   const auto expression = binder.Bind(at_clause->GetExpression());
-  if (expression->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  expression->RequireParameterValues();
   return std::make_unique<BoundAtClause>(
     at_clause->Unit(),
     ExpressionExecutor::EvaluateScalar(context, *expression));

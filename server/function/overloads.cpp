@@ -258,20 +258,31 @@ std::string UnknownParameterHint(
   return {};
 }
 
-irs::pg::SqlErrorData NoMatchingFunction(
-  const Identifier& name, const CallTypes& types,
-  std::span<const std::string> candidates, std::string_view hint) {
-  return SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-    ERR_MSG(
-      "No function matches the given name and argument types '",
-      Function::CallToString(name, types.positional, types.named),
-      "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
-      absl::StrJoin(candidates, "",
-                    [](std::string* out, const std::string& candidate) {
-                      absl::StrAppend(out, "\t", candidate, "\n");
-                    }),
-      hint.empty() ? "" : "\n", hint));
+bool TakesOneOf(const FunctionSignature& signature,
+                std::span<const ArgumentType> arguments) {
+  const auto count = signature.GetPositionalParameterCount();
+  idx_t position = 0;
+  return absl::c_any_of(arguments, [&](const ArgumentType& argument) {
+    if (!argument.name.empty()) {
+      return false;
+    }
+    const auto at = position++;
+    if ((at >= count && !signature.GetArgs()) || argument.type->IsUnknown()) {
+      return false;
+    }
+    const auto taken = TypeAt(signature, at).id();
+    return taken == LogicalTypeId::ANY || taken == LogicalTypeId::TEMPLATE ||
+           taken == LogicalType::NormalizeType(*argument.type).id();
+  });
+}
+
+std::string CandidateList(std::span<const SimpleFunction* const> candidates) {
+  return absl::StrCat(
+    "Candidate functions:",
+    absl::StrJoin(candidates, "",
+                  [](std::string* out, const SimpleFunction* candidate) {
+                    absl::StrAppend(out, "\n\t", candidate->ToString());
+                  }));
 }
 
 }  // namespace
@@ -442,7 +453,7 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                         ? optional_idx{}
                         : InferAndChoose(cheapest, arguments, inference);
   if (!chosen.IsValid()) {
-    throw irs::ParameterNotResolved{};
+    LogicalType::ThrowUnresolved();
   }
   return chosen.GetIndex();
 }

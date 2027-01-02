@@ -71,9 +71,7 @@ static std::unique_ptr<FunctionData> BindGetTypeFunction(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  if (arguments[0]->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  arguments[0]->RequireParameterValues();
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
   return nullptr;
 }
@@ -116,9 +114,7 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
   // Evaluate all arguments to constant values
   for (auto& child : input.children) {
     std::string name = child->GetAlias().GetIdentifierName();
-    if (child->HasParameter()) {
-      throw irs::ParameterNotResolved{};
-    }
+    child->RequireParameterValues();
     if (!child->IsFoldable()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),

@@ -49,6 +49,7 @@
 #include "server/planner/binder/resolved_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/parameter.hpp"
 
 namespace duckdb {
 
@@ -277,7 +278,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
       irs::ThrowSqlError(std::move(*bind_result.error));
     }
     result = std::move(bind_result.expression);
-  } catch (const irs::ParameterNotResolved&) {
+  } catch (const irs::IndeterminateDatatype&) {
     if (!binder.TryAssumeResultType()) {
       throw;
     }
@@ -286,9 +287,9 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
   }
   if (target_type.id() != LogicalTypeId::INVALID) {
     CastToResolvedType(binder, result, target_type);
-  } else if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
+  } else if (result->GetReturnType().IsUnknown() &&
              !binder.TryAssumeResultType()) {
-    throw irs::ParameterNotResolved{};
+    LogicalType::ThrowUnresolved();
   }
   if (result_type) {
     *result_type = result->GetReturnType();

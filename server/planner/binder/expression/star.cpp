@@ -20,6 +20,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/string/regexp.hpp"
 #include "server/parser/expression/case.hpp"
@@ -627,14 +628,10 @@ void Binder::ExpandStarExpression(
     const bool depends_on_session = always_rebind || !result->IsConsistent();
     always_rebind |= statement_rebinds;
     if (!result->IsFoldable()) {
-      // cannot resolve parameters here
-      if (star->Expression()->HasParameter()) {
-        throw irs::ParameterNotResolved{};
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-                        ERR_MSG("Unsupported expression in COLUMNS"),
-                        CURSOR_POS(*star));
-      }
+      result->RequireParameterValues();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                      ERR_MSG("Unsupported expression in COLUMNS"),
+                      CURSOR_POS(*star));
     }
     auto val = ExpressionExecutor::EvaluateScalar(context, *result);
     if (val.type().id() == LogicalTypeId::VARCHAR) {

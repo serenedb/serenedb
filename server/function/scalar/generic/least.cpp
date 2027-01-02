@@ -574,18 +574,7 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
         CURSOR_POS(arguments[i]->GetQueryLocation()));
     }
   }
-  switch (child_type.id()) {
-    case LogicalTypeId::UNKNOWN:
-      throw irs::ParameterNotResolved{};
-    case LogicalTypeId::INTEGER_LITERAL:
-      child_type = IntegerLiteral::GetType(child_type);
-      break;
-    case LogicalTypeId::STRING_LITERAL:
-      child_type = LogicalType::VARCHAR;
-      break;
-    default:
-      break;
-  }
+  child_type = LogicalType::NormalizeType(child_type);
   for (auto& arg : bound_function.GetArguments()) {
     arg = child_type;
   }

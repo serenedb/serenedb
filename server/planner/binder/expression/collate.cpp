@@ -28,9 +28,7 @@ BindResult ExpressionBinder::BindExpression(CollateExpression& expr,
     return result;
   }
   auto child = std::move(result.expression);
-  if (child->HasParameter()) {
-    throw irs::ParameterNotResolved{};
-  }
+  child->RequireParameterValues();
   if (child->GetReturnType().id() == LogicalTypeId::SQLNULL) {
     child = BoundCastExpression::AddCastToType(context, std::move(child),
                                                LogicalType::VARCHAR);

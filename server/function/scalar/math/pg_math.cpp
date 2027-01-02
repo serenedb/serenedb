@@ -989,18 +989,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
                               arg_type.ToString(), " cannot be matched"));
     }
   }
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::UNKNOWN:
-      throw irs::ParameterNotResolved{};
-    case duckdb::LogicalTypeId::INTEGER_LITERAL:
-      type = duckdb::IntegerLiteral::GetType(type);
-      break;
-    case duckdb::LogicalTypeId::STRING_LITERAL:
-      type = duckdb::LogicalType::VARCHAR;
-      break;
-    default:
-      break;
-  }
+  type = duckdb::LogicalType::NormalizeType(type);
   auto& function = input.GetBoundFunction();
   for (auto& arg : function.GetArguments()) {
     arg = type;

@@ -46,6 +46,7 @@
 #include "server/planner/subquery/flatten_dependent_join.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 
@@ -181,6 +182,11 @@ static void CheckParameterGaps(const SQLStatement& statement) {
     ERR_MSG("could not determine data type of parameter $", unused));
 }
 
+void Planner::RequireValues() const {
+  static const identifier_map_t<Value> kNoValues;
+  PreparedStatement::VerifyParameters(kNoValues, value_map, &context);
+}
+
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   Binder& binder, std::unique_ptr<LogicalOperator> bound) {
   PrepareDependentJoins(binder, bound);
@@ -234,9 +240,9 @@ static StatementReturnType ReturnsWithoutPlan(const SQLStatement& statement,
   }
 }
 
-void Planner::CreatePlan(
-  std::unique_ptr<SQLStatement> statement,
-  const identifier_map_t<BoundParameterData>& arguments) {
+void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement,
+                         const identifier_map_t<BoundParameterData>& arguments,
+                         bool has_values) {
   for (auto& [name, type] : parameter_type_hints) {
     type = CurrentType(*binder, type);
   }
@@ -267,7 +273,12 @@ void Planner::CreatePlan(
     }
     names = std::move(bound.names);
     types = std::move(bound.types);
-  } catch (const irs::ParameterNotResolved&) {
+  } catch (const irs::IndeterminateDatatype&) {
+    if (has_values) {
+      value_map = std::move(parameters.bindings);
+      RequireValues();
+      throw;
+    }
     leave_unresolved();
   } catch (const irs::SqlError& error) {
     if (!parameters.assumes_result_types || IsMissingName(error)) {
@@ -281,12 +292,19 @@ void Planner::CreatePlan(
   }
   properties = binder->GetStatementProperties();
   properties.parameter_count = statement->named_param_map.size();
-  properties.bound_all_parameters = !parameters.rebind && resolved;
   value_map = std::move(parameters.bindings);
-  absl::erase_if(value_map, [&](const auto& entry) {
+  properties.bound_all_parameters =
+    !parameters.rebind && resolved &&
+    absl::c_all_of(value_map, [](const auto& entry) {
+      return entry.second->return_type.IsValid();
+    });
+  if (has_values && !properties.bound_all_parameters) {
+    RequireValues();
+    LogicalType::ThrowUnresolved();
+  }
+  absl::erase_if(value_map, [](const auto& entry) {
     const auto& parameter = entry.second;
     if (!parameter->return_type.IsValid()) {
-      properties.bound_all_parameters = false;
       return true;
     }
     parameter->SetValue(Value{parameter->return_type});
@@ -296,7 +314,8 @@ void Planner::CreatePlan(
 
 std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   std::unique_ptr<SQLStatement> statement, bool keep,
-  const identifier_map_t<BoundParameterData>& arguments) {
+  const identifier_map_t<BoundParameterData>* values) {
+  static const identifier_map_t<BoundParameterData> kNoValues;
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
   prepared->unbound_statement = statement->Copy();
   if (keep) {
@@ -304,7 +323,8 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   }
   sdb::ConnectionContext::Get(context).SwapUses(prepared->uses);
   binder->SetBindingMode(BindingMode::PREPARE);
-  CreatePlan(std::move(statement), arguments);
+  CreatePlan(std::move(statement), values ? *values : kNoValues,
+             values != nullptr);
   properties.always_require_rebind |= prepared->uses && prepared->uses->files;
   prepared->names = std::move(names);
   prepared->types = std::move(types);

@@ -31,7 +31,6 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
-#include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -99,7 +98,7 @@ LogicalType ExpressionBinder::ResolveOperatorType(
     case ExpressionType::OPERATOR_IS_NOT_NULL:
       // IS (NOT) NULL always returns a boolean, and does not cast its children
       if (!children[0]->GetReturnType().IsValid()) {
-        throw irs::ParameterNotResolved{};
+        LogicalType::ThrowUnresolved();
       }
       return LogicalType::BOOLEAN;
     case ExpressionType::COMPARE_IN:
@@ -276,7 +275,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
       auto& name_exp = *children[1];
       const auto& extract_expr_type = extract_exp.GetReturnType();
       if (TypeVisitor::Contains(extract_expr_type, LogicalTypeId::UNKNOWN)) {
-        throw irs::ParameterNotResolved{};
+        LogicalType::ThrowUnresolved();
       }
       if (!HasFields(extract_expr_type)) {
         return BIND_ERROR(

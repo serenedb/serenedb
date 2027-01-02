@@ -785,8 +785,8 @@ bool MultiStageAggregateRewriter::TryRewrite(
     return false;
   }
 
-  AggregateRewriteHelper::StageVolatileAggregateInputs(optimizer, aggr,
-                                                       op->children[0]);
+  AggregateRewriteHelper::StageAggregateInputs(
+    optimizer, aggr, op->children[0], AggregateRewriteHelper::Staged::VOLATILE);
 
   std::vector<DistinctAggregateSet> distinct_sets;
   std::vector<AggregateRewriteSet> rewrite_sets;

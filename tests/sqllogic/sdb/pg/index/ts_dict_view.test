@@ -181,15 +181,15 @@ EXPLAIN (FORMAT compact) SELECT Brand, Status, count(*) FROM vlog_idx
 GROUP BY GROUPING SETS ((Brand), (Status))
 ----
 QUERY PLAN
-CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=1) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=5) Index: vlog_idx; Lookup: parquet; Projections: brand, status
   UNION
-    PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1
-      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: brand
           CTE_SCAN (est=5) CTE Index: 7
-    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1
-      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: status
           CTE_SCAN (est=5) CTE Index: 7
 

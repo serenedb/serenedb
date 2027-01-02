@@ -407,9 +407,16 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GR
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   PROJECTION (est=9998) Projections: 42
-    HASH_GROUP_BY (est=9998) Groups: #0, #1; Unread Groups: #0, #1
-      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
-        IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
+    CTE (est=9998) CTE Name: __grouping_sets_cte_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
+      HASH_GROUP_BY (est=9998) Groups: #0, #1
+        PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
+          IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
+      UNION
+        PROJECTION (est=9998) Projections: #0, NULL::SMALLINT
+          PERFECT_HASH_GROUP_BY (est=9998) Groups: #0
+            PROJECTION (est=9998) Projections: #0
+              CTE_SCAN (est=9998) CTE Index: 15
+        CTE_SCAN (est=9998) CTE Index: 15
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (y)))
@@ -417,9 +424,18 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT x, y FROM cdg_sets GR
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   PROJECTION (est=4323) Projections: 42
-    HASH_GROUP_BY (est=4323) Groups: #0, #1; Counted Groups: #0, #1
-      PROJECTION (est=10000) Projections: CAST(x AS SMALLINT), CAST(y AS SMALLINT)
+    CTE (est=4323) CTE Name: __grouping_sets_input_cte_14; Table Index: 14; Execution Mode: PIPELINE_DEPENDENT
+      PROJECTION (est=10000) Projections: #0, #1, CAST(x AS SMALLINT), CAST(y AS SMALLINT)
         IRESEARCH_SCAN (est=10000) Table: cdg_sets; Projections: x, y
+      UNION
+        PROJECTION (est=4323) Projections: #0, NULL::SMALLINT
+          PERFECT_HASH_GROUP_BY (est=4323) Groups: #0
+            PROJECTION (est=10000) Projections: #2
+              CTE_SCAN (est=10000) CTE Index: 14
+        PROJECTION (est=4323) Projections: NULL::SMALLINT, #0
+          PERFECT_HASH_GROUP_BY (est=4323) Groups: #0
+            PROJECTION (est=10000) Projections: #3
+              CTE_SCAN (est=10000) CTE Index: 14
 
 query
 SELECT (SELECT count(*) FROM (SELECT x, y FROM cdg_sets GROUP BY GROUPING SETS ((x), (x, y)))) AS both,

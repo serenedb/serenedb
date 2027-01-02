@@ -877,6 +877,26 @@ TEST(DuckDBScheduler, TaskThatWaitsAtItsEndGivesItsSlotAway) {
   EXPECT_TRUE(ran_meanwhile);
 }
 
+TEST(DuckDBScheduler, StartedTaskLeavesTheSlotToQueuedOnes) {
+  std::atomic<bool> ran{false};
+  std::atomic<bool> ended{false};
+  bool ran_meanwhile = false;
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  const auto query = NewQuery(scheduler);
+  std::vector<std::shared_ptr<duckdb::Task>> tasks;
+  tasks.push_back(std::make_shared<FunctionTask>([&] {
+    EXPECT_TRUE(scheduler.StartBlockingTask(std::make_shared<FunctionTask>([&] {
+      ran_meanwhile = WaitFor([&] { return ran.load(); });
+      ended = true;
+    })));
+  }));
+  tasks.push_back(std::make_shared<FunctionTask>([&] { ran = true; }));
+  scheduler.ScheduleTasks(*query, tasks);
+  ASSERT_TRUE(WaitFor([&] { return ended.load(); }));
+  EXPECT_TRUE(ran_meanwhile);
+}
+
 TEST(DuckDBScheduler, WorkerHandedAnAccountThatRunsAStartedTaskGivesItBack) {
   constexpr std::string_view kNoFreeSlot =
     "scheduler_enqueue_finds_no_free_slot";
@@ -989,20 +1009,36 @@ TEST(DuckDBScheduler, QueriesThatRarelyAskTakeTurns) {
   duckdb::TaskScheduler scheduler;
   Start(scheduler, 1);
   std::vector<std::unique_ptr<SpinQuery>> queries;
-  for (int i = 0; i < 20; ++i) {
+  for (int i = 0; i < 8; ++i) {
     queries.push_back(
       std::make_unique<SpinQuery>(scheduler, 1, std::chrono::milliseconds{12}));
   }
   EXPECT_TRUE(WaitFor([&] {
     return std::ranges::all_of(
-      queries, [](const auto& query) { return query->state.chunks > 0; });
+      queries, [](const auto& query) { return query->state.chunks >= 5; });
   }));
+  std::vector<int64_t> chunks;
   for (const auto& query : queries) {
     query->state.stop = true;
+    chunks.push_back(query->state.chunks);
   }
-  for (const auto& query : queries) {
-    EXPECT_LE(query->state.chunks, 4);
+  const auto [least, most] = std::ranges::minmax(chunks);
+  EXPECT_LE(most, least * 2);
+}
+
+TEST(DuckDBScheduler, QueryKeepsItsOnlyWorkerForATurn) {
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 1);
+  SpinQuery heavy{scheduler, 1};
+  ASSERT_TRUE(WaitFor([&] { return heavy.state.running == 1; }));
+  const auto light = NewQuery(scheduler);
+  std::atomic<int> ran{0};
+  for (int i = 1; i <= 20; ++i) {
+    scheduler.ScheduleTask(*light,
+                           std::make_shared<FunctionTask>([&] { ++ran; }));
+    ASSERT_TRUE(WaitFor([&] { return ran == i; }));
   }
+  EXPECT_GE(heavy.state.held_ns, heavy.state.yields * 9'000'000);
 }
 
 TEST(DuckDBScheduler, LongQueryGoesOnWhileShortOnesKeepComing) {

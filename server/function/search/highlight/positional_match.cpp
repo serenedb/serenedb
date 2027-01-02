@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
 #include <span>
 #include <utility>
 
@@ -78,7 +77,7 @@ class NGramMatch final : public PositionalMatch {
     }
   }
 
-  void Append(size_t limit, std::vector<irs::offsets::Range>& hits) final {
+  void Append(size_t, std::vector<irs::offsets::Range>& hits) final {
     size_t found = 0;
     for (size_t i = 0; i != _parts.size(); ++i) {
       _parts[i].reset();
@@ -88,8 +87,7 @@ class NGramMatch final : public PositionalMatch {
     if (found < _min_match || !_matcher.Match(found, 1)) {
       return;
     }
-    const auto matches = _matcher.Offsets();
-    for (const auto& match : matches.first(std::min(limit, matches.size()))) {
+    for (const auto& match : _matcher.Offsets()) {
       hits.emplace_back(match.start, match.end);
     }
   }

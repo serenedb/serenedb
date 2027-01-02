@@ -175,12 +175,13 @@ n	phrase	expanded	word
 
 query
 SELECT id, ts_offsets('lw_grams', body, ts_ngram('fox', 1.0)) AS grams,
+       ts_offsets('lw_grams', body, ts_ngram('fox', 1.0), 1) AS first,
        ts_highlight('lw_grams', body, ts_ngram('fox', 1.0)) AS snippet
 FROM (VALUES (1, 'fox fox'), (2, 'a fox and a fox')) t(id, body) ORDER BY id
 ----
-id	grams	snippet
-1	{0,3,4,7}	<b>fox fox</b>
-2	{2,5,12,15}	a <b>fox</b> and a <b>fox</b>
+id	grams	first	snippet
+1	{0,3,4,7}	{0,3}	<b>fox fox</b>
+2	{2,5,12,15}	{2,5}	a <b>fox</b> and a <b>fox</b>
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY lw_two_sizes AS generate_ngrams(2, 3, preserve_original := false) WITH (frequency, position)

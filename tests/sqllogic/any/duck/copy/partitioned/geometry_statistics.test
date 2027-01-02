@@ -1,0 +1,72 @@
+control substitution on
+
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+CREATE TABLE routes(zone VARCHAR, id INTEGER, shape GEOMETRY);
+
+statement count 5
+INSERT INTO routes VALUES
+    ('unmapped', 1, NULL),
+    ('vacant', 2, 'LINESTRING EMPTY'),
+    ('vacant', 3, NULL),
+    ('marked', 4, 'POINT ZM (2.5 7.5 3 12)'),
+    ('marked', 5, 'POINT ZM (9 1 4 11)');
+
+query
+WITH written AS (
+    COPY routes TO '${__TEST_DIR__}/routes'
+    (FORMAT parquet, GEOPARQUET_VERSION 'V2', PARTITION_BY (zone), RETURN_STATS)
+)
+SELECT partition_keys['zone'] AS zone, "count" AS rows_written,
+       column_statistics['"shape"']['null_count'] AS nulls,
+       column_statistics['"shape"']['geo_types'] AS shapes,
+       column_statistics['"shape"']['bbox_xmin'] AS xmin,
+       column_statistics['"shape"']['bbox_ymax'] AS ymax
+FROM written ORDER BY zone;
+----
+zone	rows_written	nulls	shapes	xmin	ymax
+marked	2	0	[point_zm]	2.5	7.5
+unmapped	1	1	NULL	NULL	NULL
+vacant	2	1	[linestring]	NULL	NULL
+
+query
+SELECT zone, id, ST_AsText(shape) AS shape
+FROM read_parquet('${__TEST_DIR__}/routes/*/*.parquet', hive_partitioning = true)
+ORDER BY id;
+----
+zone	id	shape
+unmapped	1	NULL
+vacant	2	LINESTRING EMPTY
+vacant	3	NULL
+marked	4	POINT ZM (2.5 7.5 3 12)
+marked	5	POINT ZM (9 1 4 11)
+
+query
+SELECT geo_types[1] AS shape, geo_bbox.zmin AS zmin, geo_bbox.mmax AS mmax
+FROM parquet_metadata('${__TEST_DIR__}/routes/*/*.parquet')
+WHERE path_in_schema = 'shape'
+ORDER BY shape NULLS LAST;
+----
+shape	zmin	mmax
+linestring	NULL	NULL
+point_zm	3	12
+NULL	NULL	NULL
+
+query
+WITH written AS (
+    COPY (SELECT * FROM routes WHERE id > 5) TO '${__TEST_DIR__}/filtered'
+    (FORMAT parquet, PARTITION_BY (zone), RETURN_FILES)
+)
+SELECT "Count" AS rows_written, len("Files") AS files_written FROM written;
+----
+rows_written	files_written
+0	0
+
+query
+SELECT count(*) AS files_found FROM glob('${__TEST_DIR__}/filtered/*/*.parquet');
+----
+files_found
+0

@@ -1,0 +1,464 @@
+# Groups of BOOLEAN and ENUM keys, of conditions, and of keys whose values first appear late in the table
+
+statement ok
+CREATE TYPE traffic AS ENUM ('red', 'yellow', 'green', 'broken');
+
+
+statement ok
+CREATE TABLE lights AS
+SELECT i, i % 3 = 0 AS even, CASE WHEN i % 10 < 9 THEN i % 4 = 1 END AS maybe, i >= 6000 AS late,
+       (ARRAY['yellow', 'green'])[1 + i % 2]::traffic AS light, CASE WHEN i % 7 > 0 THEN (ARRAY['yellow', 'green', 'red'])[1 + i / 5 % 3]::traffic END AS next, i % 1000 AS v
+FROM generate_series(0, 9999) t(i);
+
+
+query
+SELECT even, count(*), sum(v), min(i), max(v), count(*) FILTER (WHERE v < 100) AS small FROM lights GROUP BY even ORDER BY even;
+----
+even	count	sum	min	max	small
+f	6666	3329667	1	999	666
+t	3334	1665333	0	999	334
+
+
+query
+SELECT maybe, count(*), sum(v), min(i), max(v), count(*) FILTER (WHERE v < 100) AS small FROM lights GROUP BY maybe ORDER BY maybe;
+----
+maybe	count	sum	min	max	small
+f	7000	3493000	0	998	700
+t	2000	998000	1	997	200
+NULL	1000	504000	9	999	100
+
+
+query
+SELECT late, count(*), min(i), max(i) FROM lights GROUP BY late ORDER BY late;
+----
+late	count	min	max
+f	6000	0	5999
+t	4000	6000	9999
+
+
+query
+SELECT next, count(*), sum(v), min(light), max(light) FROM lights GROUP BY next ORDER BY next;
+----
+next	count	sum	min	max
+red	2854	1426271	yellow	green
+yellow	2859	1426295	yellow	green
+green	2858	1429292	yellow	green
+NULL	1429	713142	yellow	green
+
+
+query
+SELECT nullif(v, 7) > 500 AS big, count(*), sum(i) FROM lights GROUP BY nullif(v, 7) > 500 ORDER BY big;
+----
+big	count	sum
+f	5000	23752430
+t	4990	26197500
+NULL	10	45070
+
+
+query
+SELECT even, maybe, light, next, count(*), sum(v) FROM lights WHERE next IS DISTINCT FROM 'red' AND even GROUP BY even, maybe, light, next ORDER BY even, maybe, light, next;
+----
+even	maybe	light	next	count	sum
+t	f	yellow	yellow	572	284878
+t	f	yellow	green	571	285826
+t	f	yellow	NULL	239	119522
+t	f	green	yellow	286	142414
+t	f	green	green	142	71702
+t	f	green	NULL	96	47824
+t	t	green	yellow	285	141429
+t	t	green	green	143	70743
+t	t	green	NULL	95	47807
+t	NULL	green	green	287	145443
+t	NULL	green	NULL	47	22893
+
+
+query
+SELECT even, next, count(*) FROM lights GROUP BY even, next ORDER BY even, next;
+----
+even	next	count
+f	red	2283
+f	yellow	1716
+f	green	1715
+f	NULL	952
+t	red	571
+t	yellow	1143
+t	green	1143
+t	NULL	477
+
+
+query
+SELECT b.light, a.maybe, count(*) FROM lights a JOIN (SELECT i AS j, light FROM lights WHERE i % 5 = 2) b ON a.i % 100 = b.j GROUP BY b.light, a.maybe ORDER BY b.light, a.maybe;
+----
+light	maybe	count
+yellow	f	1000
+green	f	500
+green	t	500
+
+
+query
+SELECT maybe, count(*) FROM lights GROUP BY maybe ORDER BY maybe NULLS LAST LIMIT 1;
+----
+maybe	count
+f	7000
+
+
+query
+SELECT maybe, count(*) FROM lights GROUP BY maybe ORDER BY maybe DESC NULLS LAST LIMIT 1;
+----
+maybe	count
+t	2000
+
+
+query
+SELECT maybe, count(*) FROM lights GROUP BY maybe ORDER BY maybe DESC NULLS FIRST LIMIT 2;
+----
+maybe	count
+NULL	1000
+t	2000
+
+
+query
+SELECT late, light, count(*), sum(v), max(i) FROM lights GROUP BY late, light ORDER BY late, light LIMIT 2;
+----
+late	light	count	sum	max
+f	yellow	3000	1497000	5998
+f	green	3000	1500000	5999
+
+
+query
+SELECT late, light, count(*), sum(v), max(i) FROM lights GROUP BY late, light ORDER BY late DESC, light LIMIT 1;
+----
+late	light	count	sum	max
+t	yellow	2000	998000	9998
+
+
+query
+SELECT CASE WHEN i >= 4000 THEN i < 8000 END AS early, v, count(*), min(i) FROM lights GROUP BY CASE WHEN i >= 4000 THEN i < 8000 END, v ORDER BY early NULLS FIRST, v LIMIT 3;
+----
+early	v	count	min
+NULL	0	4	0
+NULL	1	4	1
+NULL	2	4	2
+
+
+query
+SELECT CASE WHEN i >= 4000 THEN i < 8000 END AS early, v, count(*), min(i) FROM lights GROUP BY CASE WHEN i >= 4000 THEN i < 8000 END, v ORDER BY early, v DESC LIMIT 3;
+----
+early	v	count	min
+f	999	2	8999
+f	998	2	8998
+f	997	2	8997
+
+
+query
+SELECT late, v, count(*) FROM lights GROUP BY late, v ORDER BY count(*) DESC, late, v LIMIT 2;
+----
+late	v	count
+f	0	6
+f	1	6
+
+
+query
+SELECT late, count(*) FROM lights GROUP BY late ORDER BY late DESC LIMIT 1;
+----
+late	count
+t	4000
+
+
+query
+SELECT next, count(*) FROM lights GROUP BY next ORDER BY next DESC NULLS LAST LIMIT 2;
+----
+next	count
+green	2858
+yellow	2859
+
+
+query
+SELECT count(DISTINCT even), count(DISTINCT maybe), count(DISTINCT light), count(DISTINCT next), count(DISTINCT late) FROM lights;
+----
+count	count	count	count	count
+2	2	2	3	2
+
+
+query
+SELECT light, count(DISTINCT maybe), count(DISTINCT next), count(DISTINCT v) FROM lights GROUP BY light ORDER BY light;
+----
+light	count	count	count
+yellow	1	3	500
+green	2	3	500
+
+
+query
+SELECT count(*) FROM lights WHERE next IN (SELECT light FROM lights);
+----
+count
+5717
+
+
+query
+SELECT count(*) FROM lights WHERE maybe NOT IN (SELECT even FROM lights WHERE i % 3 = 0);
+----
+count
+7000
+
+
+query
+SELECT even, count(*) FROM lights WHERE i < 0 GROUP BY even;
+----
+even	count
+
+
+query
+SELECT min(light), max(light), min(next), max(next) FROM lights;
+----
+min	max	min	max
+yellow	green	red	green
+
+
+query
+SELECT min(light), max(next) FROM lights WHERE i < 0;
+----
+min	max
+NULL	NULL
+
+
+query
+SELECT k.next, count(*) FROM lights a LEFT JOIN (SELECT i AS j, next FROM lights WHERE i < 60) k ON a.i % 100 = k.j GROUP BY k.next ORDER BY k.next;
+----
+next	count
+red	1600
+yellow	1800
+green	1700
+NULL	4900
+
+
+query
+SELECT DISTINCT k.next FROM lights a LEFT JOIN (SELECT i AS j, next FROM lights WHERE i < 60) k ON a.i % 100 = k.j ORDER BY k.next;
+----
+next
+red
+yellow
+green
+NULL
+
+
+query
+SELECT DISTINCT k.even, k.maybe FROM lights a JOIN lights k ON a.v = k.i ORDER BY 1, 2;
+----
+even	maybe
+f	f
+f	t
+f	NULL
+t	f
+t	t
+t	NULL
+
+
+query
+SELECT next, count(*) FROM lights WHERE v = 5 GROUP BY next ORDER BY next;
+----
+next	count
+red	2
+yellow	3
+green	4
+NULL	1
+
+
+query
+SELECT CASE WHEN v > 500 THEN 'red'::traffic ELSE 'green'::traffic END AS shown, count(*) FROM lights GROUP BY 1 ORDER BY 1;
+----
+shown	count
+red	4990
+green	5010
+
+
+statement ok
+DELETE FROM lights WHERE next = 'red';
+
+
+query
+SELECT min(light), max(light), min(next), max(next) FROM lights;
+----
+min	max	min	max
+yellow	green	yellow	green
+
+
+statement ok
+UPDATE lights SET next = 'broken' WHERE i = 9998;
+
+
+query
+SELECT min(light), max(light), min(next), max(next) FROM lights;
+----
+min	max	min	max
+yellow	green	yellow	broken
+
+
+statement ok
+UPDATE lights SET next = NULL;
+
+
+query
+SELECT min(next), max(next), count(next) FROM lights;
+----
+min	max	count
+NULL	NULL	0
+
+
+query
+SELECT next, count(*) FROM lights GROUP BY next;
+----
+next	count
+NULL	7146
+
+
+query
+SELECT count(*), sum(n), min(n), max(n), sum(k * n) FROM (SELECT CASE WHEN i < 5000 THEN i % 30 ELSE i % 62 END AS k, count(*) AS n FROM generate_series(0, 9999) t(i) GROUP BY 1) z;
+----
+count	sum	min	max	sum
+62	10000	80	248	224944
+
+
+query
+SELECT count(*), sum(n), min(n), max(n), sum(k * n) FROM (SELECT CASE WHEN i < 5000 THEN i % 30 ELSE i % 63 END AS k, count(*) AS n FROM generate_series(0, 9999) t(i) GROUP BY 1) z;
+----
+count	sum	min	max	sum
+63	10000	79	246	227469
+
+
+query
+SELECT count(*), sum(n), min(n), max(n), sum(k * n) FROM (SELECT CASE WHEN i < 5000 THEN i % 30 ELSE i % 900 END AS k, count(*) AS n FROM generate_series(0, 9999) t(i) GROUP BY 1) z;
+----
+count	sum	min	max	sum
+900	10000	5	173	2379900
+
+
+statement ok
+CREATE TABLE notes AS
+SELECT i, CASE WHEN i % 11 > 0 THEN CASE WHEN i < 130000 THEN 'early ' || i % 20 ELSE 'late ' || i % 70 END END AS note, CASE WHEN i >= 130000 THEN i % 3 = 0 END AS flag, i % 100 AS v
+FROM generate_series(0, 259999) t(i);
+
+
+query
+SELECT note, count(*) FROM notes WHERE note LIKE 'early 1_' GROUP BY note ORDER BY note;
+----
+note	count
+early 10	5909
+early 11	5909
+early 12	5909
+early 13	5909
+early 14	5909
+early 15	5909
+early 16	5909
+early 17	5909
+early 18	5909
+early 19	5909
+
+
+query
+SELECT count(*), sum(n), min(n), max(n), min(note), max(note) FROM (SELECT note, count(*) AS n FROM notes GROUP BY note) z;
+----
+count	sum	min	max	min	max
+91	260000	1688	23637	early 0	late 9
+
+
+query
+SELECT note LIKE '%7%' AS seven, count(*) FROM notes GROUP BY note LIKE '%7%' ORDER BY seven;
+----
+seven	count
+f	212726
+t	23637
+NULL	23637
+
+
+query
+SELECT DISTINCT note LIKE '%7%' AS seven FROM notes ORDER BY seven;
+----
+seven
+f
+t
+NULL
+
+
+query
+SELECT length(note), count(*), min(i) FROM notes GROUP BY length(note) ORDER BY length(note);
+----
+length	count	min
+6	16882	130060
+7	160391	1
+8	59090	10
+NULL	23637	0
+
+
+query
+SELECT DISTINCT flag FROM notes ORDER BY flag;
+----
+flag
+f
+t
+NULL
+
+
+query
+SELECT count(*), min(k), max(k) FROM (SELECT DISTINCT i / 7 % 900 AS k, flag FROM notes) z;
+----
+count	min	max
+2700	0	899
+
+
+query
+SELECT flag, v < 3 AS low, count(*) FROM notes GROUP BY flag, v < 3 ORDER BY flag, low;
+----
+flag	low	count
+f	f	84067
+f	t	2600
+t	f	42033
+t	t	1300
+NULL	f	126100
+NULL	t	3900
+
+
+query
+SELECT count(*), sum(n), min(n), max(n), sum(k * n) FROM (SELECT CASE WHEN i < 5000 THEN i % 30 ELSE i % 64 END AS k, count(*) AS n FROM generate_series(0, 9999) t(i) GROUP BY 1) z;
+----
+count	sum	min	max	sum
+64	10000	78	246	229740
+
+
+statement ok
+CREATE TABLE spans (i INTEGER, span INTERVAL);
+
+
+statement ok
+INSERT INTO spans VALUES (1, '1 month'), (2, '30 days');
+
+
+query
+SELECT min(span), max(span) FROM spans;
+----
+min	max
+30 days	30 days
+
+
+statement ok
+CREATE TABLE moments AS SELECT timestamp '2026-01-01' + i * interval '1 minute' AS at, i % 7 AS v, i % 2 = 0 AS even FROM generate_series(0, 5999) t(i);
+
+
+query
+SELECT date_trunc('hour', at) AS hour, v, date_trunc('day', at) AS day, count(*) AS n
+FROM moments GROUP BY date_trunc('hour', at), v, date_trunc('day', at) ORDER BY day DESC, v, hour LIMIT 3;
+----
+hour	v	day	n
+2026-01-05 00:00:00	0	2026-01-05 00:00:00	9
+2026-01-05 01:00:00	0	2026-01-05 00:00:00	8
+2026-01-05 02:00:00	0	2026-01-05 00:00:00	9
+
+
+query
+SELECT v, date_trunc('day', at) AS day, date_trunc('hour', at) AS hour, even, count(*) AS n
+FROM moments GROUP BY v, date_trunc('day', at), date_trunc('hour', at), even ORDER BY day DESC, even, v, hour LIMIT 3;
+----
+v	day	hour	even	n
+0	2026-01-05 00:00:00	2026-01-05 00:00:00	f	5
+0	2026-01-05 00:00:00	2026-01-05 01:00:00	f	4
+0	2026-01-05 00:00:00	2026-01-05 02:00:00	f	4

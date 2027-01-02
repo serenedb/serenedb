@@ -379,7 +379,8 @@ double RowBins::RowsPerGroup(TupleDataCollection& data) {
   for (idx_t piece = 0; piece < pieces; piece++) {
     const auto first_chunk = piece * chunk_count / pieces;
     const auto chunks = (piece + 1) * chunk_count / pieces - first_chunk;
-    const auto chunk_idx = first_chunk + random.NextRandomInteger(0, chunks);
+    const auto chunk_idx =
+      first_chunk + random.NextRandomInteger(0, NumericCast<uint32_t>(chunks));
     TupleDataChunkIterator iterator(data,
                                     TupleDataPinProperties::UNPIN_AFTER_DONE,
                                     chunk_idx, chunk_idx + 1, false);
@@ -387,7 +388,8 @@ double RowBins::RowsPerGroup(TupleDataCollection& data) {
     do {
       const auto chunk_rows = iterator.GetCurrentChunkCount();
       const auto count = whole ? chunk_rows : std::min(chunk_rows, PIECE_ROWS);
-      const auto begin = random.NextRandomInteger(0, chunk_rows - count + 1);
+      const auto begin = random.NextRandomInteger(
+        0, NumericCast<uint32_t>(chunk_rows - count + 1));
       for (idx_t i = begin; i < begin + count; i++) {
         const auto hash = Load<hash_t>(rows[i] + hash_offset);
         const auto key = hash | 1;

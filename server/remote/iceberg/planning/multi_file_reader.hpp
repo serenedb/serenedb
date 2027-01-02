@@ -11,13 +11,13 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <list>
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -41,11 +41,11 @@ struct IcebergEqualityDeleteReadColumn {
 struct IcebergEqualityDeleteReadState {
   IcebergEqualityDeleteReadState(
     std::vector<IcebergEqualityDeleteReadColumn> columns_p,
-    const irs::containers::FlatHashSet<int32_t>& known_fields)
+    absl::FunctionRef<bool(int32_t field_id)> has_value)
     : columns(std::move(columns_p)) {
     irs::containers::ReserveMore(types, columns.size());
     for (idx_t i = 0; i < columns.size(); i++) {
-      if (known_fields.contains(columns[i].field_id)) {
+      if (has_value(columns[i].field_id)) {
         field_indexes.emplace(columns[i].field_id, i);
       }
       types.push_back(columns[i].type);

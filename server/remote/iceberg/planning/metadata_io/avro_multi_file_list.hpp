@@ -12,8 +12,9 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
-#include <absl/container/btree_map.h>
 #include <absl/synchronization/mutex.h>
+
+#include <deque>
 
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/io/files/file_system.hpp"
@@ -87,12 +88,13 @@ class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
   void FlushBatches();
 
  private:
-  struct PendingBatch {
+  struct Batch {
     idx_t manifest_index = 0;
     std::vector<IcebergManifestEntry> entries;
     bool finished = false;
   };
 
+  Batch& BatchAt(idx_t batch_index) ABSL_EXCLUSIVE_LOCKS_REQUIRED(batch_lock);
   void PublishEntries(idx_t manifest_index,
                       std::vector<IcebergManifestEntry>& entries);
 
@@ -113,9 +115,8 @@ class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
  private:
   bool in_order = false;
   absl::Mutex batch_lock;
-  idx_t next_batch_index ABSL_GUARDED_BY(batch_lock) = 0;
-  absl::btree_map<idx_t, PendingBatch> pending_batches
-    ABSL_GUARDED_BY(batch_lock);
+  idx_t first_batch_index ABSL_GUARDED_BY(batch_lock) = 0;
+  std::deque<Batch> batches ABSL_GUARDED_BY(batch_lock);
 };
 
 class IcebergAvroMultiFileList : public SimpleMultiFileList {

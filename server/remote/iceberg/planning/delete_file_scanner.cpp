@@ -12,10 +12,10 @@
 #include "server/remote/iceberg/planning/delete_file_scanner.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/btree_map.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <optional>
 #include <variant>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -33,7 +33,6 @@
 #include "server/execution/context.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/thread_context.hpp"
-#include "server/planner/expression/operator.hpp"
 #include "server/remote/iceberg/deletes/deletion_vector.hpp"
 #include "server/remote/iceberg/file_scan.hpp"
 #include "server/remote/iceberg/logging.hpp"
@@ -205,44 +204,34 @@ class EqualityDeleteKeys {
  public:
   EqualityDeleteKeys(ClientContext& context,
                      std::span<const MultiFileColumnDefinition> columns,
-                     std::span<const int32_t> equality_ids) {
-    irs::containers::FlatHashMap<int32_t, std::vector<IcebergColumnPath>> paths;
-    IcebergEqualityDeleteColumns::ForEachFieldId(
-      columns, [&](int32_t field_id, const IcebergColumnPath& path) {
-        paths[field_id].push_back(path);
-      });
+                     std::span<const int32_t> field_ids)
+    : _field_ids{field_ids.begin(), field_ids.end()}, _executor{context} {
     std::vector<LogicalType> types;
-    types.reserve(equality_ids.size());
-    _expressions.reserve(equality_ids.size());
-    for (const auto id : equality_ids) {
-      std::vector<std::unique_ptr<Expression>> places;
-      for (const auto& path : paths.at(id)) {
-        places.push_back(
-          IcebergEqualityDeleteColumns::Extract(context, columns, path));
-      }
-      types.push_back(places.front()->GetReturnType());
-      if (places.size() == 1) {
-        _expressions.push_back(std::move(places.front()));
-        continue;
-      }
-      auto any = std::make_unique<BoundOperatorExpression>(
-        ExpressionType::OPERATOR_COALESCE, types.back());
-      any->GetChildrenMutable() = std::move(places);
-      _expressions.push_back(std::move(any));
+    types.reserve(field_ids.size());
+    _fields.reserve(field_ids.size());
+    for (const auto id : field_ids) {
+      const auto& field = *_fields.emplace_back(
+        IcebergEqualityDeleteColumns::Read(context, columns, id));
+      types.push_back(field.GetReturnType());
+      _executor.AddExpression(field);
     }
-    _executor = std::make_unique<ExpressionExecutor>(context, _expressions);
     _keys.Initialize(context, types);
   }
 
-  DataChunk& Of(DataChunk& source) {
+  bool AreOf(std::span<const int32_t> field_ids) const {
+    return absl::c_equal(_field_ids, field_ids);
+  }
+
+  DataChunk& Read(DataChunk& source) {
     _keys.Reset();
-    _executor->Execute(source, _keys);
+    _executor.Execute(source, _keys);
     return _keys;
   }
 
  private:
-  std::vector<std::unique_ptr<Expression>> _expressions;
-  std::unique_ptr<ExpressionExecutor> _executor;
+  std::vector<int32_t> _field_ids;
+  std::vector<std::unique_ptr<Expression>> _fields;
+  ExpressionExecutor _executor;
   DataChunk _keys;
 };
 
@@ -255,7 +244,7 @@ void ScanEqualityDeleteFile(const IcebergDeleteExecutionContext& context,
     return;
   }
 
-  auto& result = keys.Of(source);
+  auto& result = keys.Read(source);
   auto& equality_values = load.equality_delete->equality_values;
   if (data_file.record_count < 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
@@ -388,17 +377,11 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
 
   const bool equality =
     content == IcebergManifestEntryContentType::EQUALITY_DELETES;
-  absl::btree_map<std::vector<int32_t>, std::unique_ptr<EqualityDeleteKeys>>
-    keys;
+  std::optional<EqualityDeleteKeys> keys;
   if (equality) {
     for (IcebergDeleteFileLoad& load : loads) {
       load.equality_delete = std::make_unique<IcebergEqualityDeleteFile>(
         load.file.file_path, load.file.equality_ids);
-      if (auto& reader = keys[load.file.equality_ids]; !reader) {
-        reader = std::make_unique<EqualityDeleteKeys>(
-          context.context, multi_file_bind_data.reader_bind.schema,
-          load.file.equality_ids);
-      }
     }
   }
 
@@ -421,8 +404,12 @@ void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
     }
     auto& load = loads[file_idx].get();
     if (equality) {
-      ScanEqualityDeleteFile(context, load, result,
-                             *keys.at(load.file.equality_ids));
+      const auto& field_ids = load.file.equality_ids;
+      if (!keys || !keys->AreOf(field_ids)) {
+        keys.emplace(context.context, multi_file_bind_data.reader_bind.schema,
+                     field_ids);
+      }
+      ScanEqualityDeleteFile(context, load, result, *keys);
     } else {
       ScanPositionalDeleteFile(context, load, result);
     }

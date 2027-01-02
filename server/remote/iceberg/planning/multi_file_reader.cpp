@@ -359,14 +359,23 @@ static void ApplyFieldMapping(
   }
 }
 
-static void CollectFieldIds(std::span<const MultiFileColumnDefinition> columns,
-                            irs::containers::FlatHashSet<int32_t>& ids) {
-  for (const auto& column : columns) {
-    if (!column.identifier.IsNull()) {
-      ids.insert(column.GetIdentifierFieldId());
-    }
-    CollectFieldIds(column.children, ids);
-  }
+static bool HasField(std::span<const MultiFileColumnDefinition> columns,
+                     int32_t field_id) {
+  return absl::c_any_of(columns, [&](const MultiFileColumnDefinition& column) {
+    return (!column.identifier.IsNull() &&
+            column.GetIdentifierFieldId() == field_id) ||
+           HasField(column.children, field_id);
+  });
+}
+
+static bool HasPartitionField(
+  std::span<const MultiFileColumnDefinition> columns,
+  const irs::containers::FlatHashMap<int32_t, Value>& constants) {
+  return absl::c_any_of(columns, [&](const MultiFileColumnDefinition& column) {
+    return (!column.identifier.IsNull() &&
+            constants.contains(column.GetIdentifierFieldId())) ||
+           HasPartitionField(column.children, constants);
+  });
 }
 
 static Value GetSchemaDefault(const IcebergTableMetadataSchemas& schemas,
@@ -403,12 +412,12 @@ static std::optional<Value> GetPartitionDefault(
 
 static void DefaultToPartitionValues(
   const irs::containers::FlatHashMap<int32_t, Value>& constants,
-  const irs::containers::FlatHashSet<int32_t>& local_ids,
+  std::span<const MultiFileColumnDefinition> local_columns,
   const IcebergTableMetadataSchemas& schemas,
   MultiFileColumnDefinition& column) {
-  if (local_ids.contains(column.GetIdentifierFieldId())) {
+  if (HasField(local_columns, column.GetIdentifierFieldId())) {
     for (auto& child : column.children) {
-      DefaultToPartitionValues(constants, local_ids, schemas, child);
+      DefaultToPartitionValues(constants, local_columns, schemas, child);
     }
   } else if (const auto value =
                GetPartitionDefault(constants, schemas, column)) {
@@ -418,7 +427,6 @@ static void DefaultToPartitionValues(
 
 static void ApplyPartitionConstants(
   const irs::containers::FlatHashMap<int32_t, Value>& constants,
-  const irs::containers::FlatHashSet<int32_t>& local_ids,
   const IcebergTableMetadataSchemas& schemas, MultiFileReaderData& reader_data,
   std::span<const MultiFileColumnDefinition> scan_columns,
   std::span<MultiFileColumnDefinition> private_columns,
@@ -426,6 +434,7 @@ static void ApplyPartitionConstants(
   if (constants.empty()) {
     return;
   }
+  const std::span local_columns{reader_data.reader->columns};
   for (idx_t i = 0; i < scan_column_ids.size(); i++) {
     const auto& id = scan_column_ids[i];
     if (id.IsVirtualColumn()) {
@@ -434,11 +443,11 @@ static void ApplyPartitionConstants(
     const auto& column = scan_columns[id.GetPrimaryIndex()];
     const auto field_id = column.GetIdentifierFieldId();
     const auto value = constants.find(field_id);
-    if (value != constants.end() && !local_ids.contains(field_id)) {
+    if (value != constants.end() && !HasField(local_columns, field_id)) {
       reader_data.constant_map.Add(MultiFileGlobalIndex(i),
                                    value->second.DefaultCastAs(column.type));
-    } else if (!column.children.empty()) {
-      DefaultToPartitionValues(constants, local_ids, schemas,
+    } else if (HasPartitionField(column.children, constants)) {
+      DefaultToPartitionValues(constants, local_columns, schemas,
                                private_columns[id.GetPrimaryIndex()]);
     }
   }
@@ -481,13 +490,14 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   std::span<const MultiFileColumnDefinition> scan_columns = global_columns;
   std::vector<MultiFileColumnDefinition> private_columns;
   std::vector<IcebergEqualityDeleteReadColumn> read_columns;
-  const auto is_nested = [&](const ColumnIndex& id) {
+  const auto has_partition_field = [&](const ColumnIndex& id) {
     return !id.IsVirtualColumn() &&
-           !global_columns[id.GetPrimaryIndex()].children.empty();
+           HasPartitionField(global_columns[id.GetPrimaryIndex()].children,
+                             partition_constants);
   };
   if (!delete_plan.equality_deletes.empty() ||
       (!partition_constants.empty() &&
-       absl::c_any_of(scan_column_ids, is_nested))) {
+       absl::c_any_of(scan_column_ids, has_partition_field))) {
     private_columns = global_columns;
     read_columns = AddEqualityDeleteColumns(
       schemas, delete_plan.equality_deletes, private_columns, scan_column_ids,
@@ -510,20 +520,15 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
                         context);
     }
   }
-  irs::containers::FlatHashSet<int32_t> known_fields;
-  if (!partition_constants.empty() || !read_columns.empty()) {
-    CollectFieldIds(local_columns, known_fields);
-  }
-  ApplyPartitionConstants(partition_constants, known_fields, schemas,
-                          reader_data, scan_columns, private_columns,
-                          scan_column_ids);
+  ApplyPartitionConstants(partition_constants, schemas, reader_data,
+                          scan_columns, private_columns, scan_column_ids);
 
   if (!delete_plan.equality_deletes.empty()) {
-    for (const auto& [field, value] : partition_constants) {
-      known_fields.insert(field);
-    }
-    IcebergEqualityDeleteReadState equality_deletes(std::move(read_columns),
-                                                    known_fields);
+    IcebergEqualityDeleteReadState equality_deletes(
+      std::move(read_columns), [&](int32_t field_id) {
+        return partition_constants.contains(field_id) ||
+               HasField(local_columns, field_id);
+      });
     auto& iceberg_state = downCast<IcebergMultiFileReaderGlobalState>(
       *gstate.multi_file_reader_state);
     std::vector<bool> accelerated_files;

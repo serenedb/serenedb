@@ -20,6 +20,7 @@
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
@@ -36,6 +37,22 @@ void Visit(std::span<const MultiFileColumnDefinition> columns,
     Visit(columns[i].children, visit, path);
     path.pop_back();
   }
+}
+
+std::unique_ptr<Expression> Extract(
+  ClientContext& context, std::span<const MultiFileColumnDefinition> columns,
+  std::span<const idx_t> path) {
+  std::unique_ptr<Expression> field =
+    std::make_unique<BoundReferenceExpression>(columns[path[0]].type, path[0]);
+  for (const auto child : path.subspan(1)) {
+    std::vector<std::unique_ptr<Expression>> arguments;
+    arguments.push_back(std::move(field));
+    arguments.push_back(std::make_unique<BoundConstantExpression>(
+      Value::BIGINT(static_cast<int64_t>(child + 1))));
+    field = BindBuiltinScalarFunction(context, StructExtractAtFun::Name,
+                                      std::move(arguments));
+  }
+  return field;
 }
 
 }  // namespace
@@ -99,20 +116,23 @@ void IcebergEqualityDeleteColumns::Finish(MultiFileColumnDefinition& column) {
   column.default_expression = ConstantExpression::FromValue(Value(column.type));
 }
 
-std::unique_ptr<Expression> IcebergEqualityDeleteColumns::Extract(
+std::unique_ptr<Expression> IcebergEqualityDeleteColumns::Read(
   ClientContext& context, std::span<const MultiFileColumnDefinition> columns,
-  std::span<const idx_t> path) {
-  std::unique_ptr<Expression> field =
-    std::make_unique<BoundReferenceExpression>(columns[path[0]].type, path[0]);
-  for (const auto child : path.subspan(1)) {
-    std::vector<std::unique_ptr<Expression>> arguments;
-    arguments.push_back(std::move(field));
-    arguments.push_back(std::make_unique<BoundConstantExpression>(
-      Value::BIGINT(static_cast<int64_t>(child + 1))));
-    field = BindBuiltinScalarFunction(context, StructExtractAtFun::Name,
-                                      std::move(arguments));
+  int32_t field_id) {
+  std::vector<std::unique_ptr<Expression>> places;
+  ForEachFieldId(columns, [&](int32_t id, const IcebergColumnPath& path) {
+    if (id == field_id) {
+      places.push_back(Extract(context, columns, path));
+    }
+  });
+  SDB_ASSERT(!places.empty());
+  if (places.size() == 1) {
+    return std::move(places.front());
   }
-  return field;
+  auto any = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_COALESCE, places.front()->GetReturnType());
+  any->GetChildrenMutable() = std::move(places);
+  return any;
 }
 
 }  // namespace duckdb

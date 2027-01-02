@@ -418,7 +418,9 @@ static IcebergPredicateStats TruncatedSourceBounds(
   const auto first_key = stats.lower_bound->GetValue<int64_t>();
   const auto last_key = stats.upper_bound->GetValue<int64_t>();
   auto result = stats;
-  if (width > (1 << 30) && first_key <= NumericLimits<int32_t>::Maximum() &&
+  const bool keys_of_integers_wrap =
+    int64_t{width} + width - 1 > NumericLimits<int32_t>::Maximum();
+  if (keys_of_integers_wrap && first_key <= NumericLimits<int32_t>::Maximum() &&
       last_key >= NumericLimits<int32_t>::Minimum()) {
     result.lower_bound.reset();
     result.upper_bound.reset();

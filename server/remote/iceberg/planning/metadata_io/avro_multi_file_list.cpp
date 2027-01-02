@@ -14,6 +14,7 @@
 #include <ranges>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
@@ -113,11 +114,21 @@ void IcebergManifestFileScanInfo::PublishEntries(
     }
   }
   manifest_entries.append_range(std::views::as_rvalue(entries));
+  entries.clear();
   if (read_state) {
     read_state->PushBatch(ManifestReadBatch(manifest_index, start_index,
                                             manifest_entries.size(),
                                             manifest_entries.data()));
   }
+}
+
+auto IcebergManifestFileScanInfo::BatchAt(idx_t batch_index) -> Batch& {
+  SDB_ASSERT(batch_index >= first_batch_index);
+  const auto place = batch_index - first_batch_index;
+  if (place >= batches.size()) {
+    batches.resize(place + 1);
+  }
+  return batches[place];
 }
 
 void IcebergManifestFileScanInfo::AddEntries(
@@ -128,13 +139,13 @@ void IcebergManifestFileScanInfo::AddEntries(
     return;
   }
   absl::MutexLock guard(batch_lock);
-  if (batch_index == next_batch_index) {
+  auto& batch = BatchAt(batch_index);
+  batch.manifest_index = manifest_index;
+  if (batch_index == first_batch_index) {
     PublishEntries(manifest_index, entries);
-    return;
+  } else {
+    batch.entries.append_range(std::views::as_rvalue(entries));
   }
-  auto& pending = pending_batches[batch_index];
-  pending.manifest_index = manifest_index;
-  pending.entries.append_range(std::views::as_rvalue(entries));
 }
 
 void IcebergManifestFileScanInfo::FinishBatch(idx_t batch_index) {
@@ -142,26 +153,24 @@ void IcebergManifestFileScanInfo::FinishBatch(idx_t batch_index) {
     return;
   }
   absl::MutexLock guard(batch_lock);
-  pending_batches[batch_index].finished = true;
-  for (auto pending = pending_batches.begin();
-       pending != pending_batches.end() && pending->first == next_batch_index;
-       pending = pending_batches.erase(pending)) {
-    PublishEntries(pending->second.manifest_index, pending->second.entries);
-    if (!pending->second.finished) {
-      pending->second.entries.clear();
-      return;
+  BatchAt(batch_index).finished = true;
+  while (!batches.empty() && batches.front().finished) {
+    batches.pop_front();
+    first_batch_index++;
+    if (!batches.empty()) {
+      auto& first = batches.front();
+      PublishEntries(first.manifest_index, first.entries);
     }
-    next_batch_index++;
   }
 }
 
 void IcebergManifestFileScanInfo::FlushBatches() {
   absl::MutexLock guard(batch_lock);
-  for (auto& [batch_index, pending] : pending_batches) {
-    PublishEntries(pending.manifest_index, pending.entries);
-    next_batch_index = batch_index + 1;
+  for (auto& batch : batches) {
+    PublishEntries(batch.manifest_index, batch.entries);
   }
-  pending_batches.clear();
+  first_batch_index += batches.size();
+  batches.clear();
 }
 
 }  // namespace duckdb

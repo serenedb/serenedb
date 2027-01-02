@@ -38,9 +38,9 @@ struct IcebergEqualityDeleteColumns {
     std::span<const std::reference_wrapper<const IcebergColumnDefinition>>
       path);
   static void Finish(MultiFileColumnDefinition& column);
-  static std::unique_ptr<Expression> Extract(
+  static std::unique_ptr<Expression> Read(
     ClientContext& context, std::span<const MultiFileColumnDefinition> columns,
-    std::span<const idx_t> path);
+    int32_t field_id);
 };
 
 }  // namespace duckdb

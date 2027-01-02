@@ -299,7 +299,7 @@ Returns the Well-Known Text (WKT) representation of the geometry, with at most `
 
 #### `ST_AsEWKT(geom[, maxdecimaldigits])` {#st_asewkt-function}
 
-Returns WKT that starts with the SRID, if there is one. `ST_AsEWKB(geom[, byte_order])` returns WKB with the SRID, which is also what a cast to `BYTEA` gives.
+Returns WKT that starts with the SRID, if there is one. It doesn't tell the Z and M of an empty member, so a geometry that has one can only be read back from WKT, WKB or EWKB. `ST_AsEWKB(geom[, byte_order])` returns WKB with the SRID, which is also what a cast to `BYTEA` gives.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_asewkt" />
 
@@ -939,16 +939,17 @@ Reports whether a geometry doesn't pass a point twice: a line may touch itself, 
 
 A join on a condition between shapes tests only the pairs of rows whose shapes are near each other, so joining two large tables takes seconds, not hours. It shows as a `SPATIAL_JOIN` in the [query plan](../../../analytics/performance/query-plans.md#notation-in-query-plans). One of the conditions, joined by `AND`, has to compare a shape of one table with a shape of the other by:
 
--   `ST_Intersects`, `NOT ST_Disjoint`, `ST_Contains`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_ContainsProperly`, `ST_WithinProperly`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals` or the operator `&&`;
--   `ST_Relate` with a pattern that needs the geometries to share something;
--   `ST_DWithin`, `ST_DFullyWithin`, `ST_3DIntersects`, `ST_3DDWithin` or `ST_3DDFullyWithin`;
--   `<`, `<=`, `=` or `BETWEEN` on `ST_Distance` or `<->`.
+-   `ST_Intersects`, `NOT ST_Disjoint`, `ST_Contains`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_ContainsProperly`, `ST_WithinProperly`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals`, `ST_OrderingEquals` or `ST_3DIntersects`;
+-   `&&`, `~`, `@`, `~=` or one of these operators for more dimensions, such as `&&&`;
+-   `ST_Relate` with a constant pattern that needs the geometries to share something;
+-   `ST_DWithin`, `ST_DFullyWithin`, `ST_3DDWithin` or `ST_3DDFullyWithin`;
+-   `<`, `<=`, `=` or `BETWEEN` on a distance: `ST_Distance`, `<->`, `ST_DistanceSphere`, `ST_DistanceSpheroid`, `ST_MaxDistance`, `ST_3DDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<#>` or `<<->>`.
 
 A distance may be a constant, a parameter, an expression over the columns of one of the tables, or the sum of one such expression for each table, as in `ST_DWithin(a.geom, b.geom, a.radius + b.radius)`. The shapes may be columns or expressions, and [`GEOGRAPHY`](#geography-functions) values work too. All types of join and any further conditions are supported. If one of these is an equality of columns that leaves few pairs, the join looks for equal values first, as a `HASH_JOIN`.
 
 `EXISTS` and `NOT EXISTS` with a subquery on such a condition join in the same way.
 
-An `OR` between two such conditions makes the join test every pair of rows. A `UNION` of two joins is faster.
+An `OR` works too when each of its parts has such a condition on the same two shapes, as in `ST_Intersects(a.geom, b.geom) OR ST_DWithin(a.geom, b.geom, 5)`, and none of their distances depends on a column. Any other `OR` makes the join test every pair of rows, and a `UNION` of two joins is faster.
 
 <SqlLogicTest id="reference/sql/functions/geometry/joins_on_shapes" />
 
@@ -1020,8 +1021,6 @@ As an aggregate, returns the part that all geometries of a group share. `NULL`s 
 
 Returns the combination of both geometries. Polygons that overlap or share an edge become one, without the border between them.
 
-The aggregates `ST_Union_Agg(geom)` and `ST_MemUnion_Agg(geom)` combine the non-NULL geometries in a group. The order of parts and vertices can vary. Use [`ST_Equals`](#st_equals-function) to compare the shapes.
-
 <SqlLogicTest id="reference/sql/functions/geometry/st_union" />
 
 With a `gridsize`, small gaps and overlaps along a shared border disappear:
@@ -1030,7 +1029,7 @@ With a `gridsize`, small gaps and overlaps along a shared border disappear:
 
 #### `ST_Union(geom[, gridsize])` {#st_union-aggregate}
 
-As an aggregate, returns the combination of all geometries of a group, such as the area of a district from its parcels. `NULL`s are skipped. `ST_Union(geoms)` does the same for a list, and `ST_MemUnion` is another name for the aggregate. [`ST_Collect`](#st_collect-function) only puts the geometries together, which is faster.
+As an aggregate, returns the combination of all geometries of a group, such as the area of a district from its parcels. `NULL`s are skipped. The order of the parts and vertices can vary: compare shapes with [`ST_Equals`](#st_equals-function). `ST_Union(geoms)` does the same for a list, and `ST_MemUnion` is another name for the aggregate. [`ST_Collect`](#st_collect-function) only puts the geometries together, which is faster.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_union_aggregate" />
 
@@ -1449,7 +1448,7 @@ Returns the part of a geometry in a `BOX2D`. It is much faster than [`ST_Interse
 
 #### `ST_Subdivide(geom[, maxvertices, gridsize])` {#st_subdivide-function}
 
-Splits a geometry into parts of at most `maxvertices` vertices each, 256 by default and at least 5, and returns a row for each. Searches and joins on many small parts are faster than on a few large geometries, whose bounding boxes cover much that isn't in them. `gridsize` rounds the parts as [`ST_ReducePrecision`](#st_reduceprecision-function) does.
+Splits a geometry into parts of at most `maxvertices` vertices each, 256 by default and at least 5, and returns a row for each. The lines and polygons of a collection are split one by one. Searches and joins on many small parts are faster than on a few large geometries, whose bounding boxes cover much that isn't in them. `gridsize` rounds the parts as [`ST_ReducePrecision`](#st_reduceprecision-function) does.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_subdivide" />
 
@@ -1664,7 +1663,7 @@ Returns the great-circle distance between two geometries in meters, treating the
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_distancesphere" />
 
-`ST_DistanceSpheroid(geom1, geom2[, spheroid])` measures on an ellipsoid, WGS 84 or one written as `SPHEROID["GRS 80",6378137,298.257222101]` with its name, equatorial radius and inverse flattening. The type `spheroid` holds such a text and checks it. `ST_LengthSpheroid(geom, spheroid)` returns the length of lines on one, and `ST_Length2DSpheroid` leaves out their heights.
+`ST_DistanceSpheroid(geom1, geom2[, spheroid])` measures on an ellipsoid, WGS 84 or one written as `SPHEROID["GRS 80",6378137,298.257222101]` with its name, equatorial radius and inverse flattening. The type `spheroid` holds such a text and checks it. `ST_LengthSpheroid(geom, spheroid)` returns the length of lines and of the rings of polygons on one, and `ST_Length2DSpheroid` leaves out their heights.
 
 <a id="st_length_spheroid-function"></a>
 
@@ -1884,15 +1883,17 @@ Calling one of these reports that the function does not exist.
 -   **`ST_IsValidReason` and `ST_IsValidDetail`** give the place of the problem with `flags` too.
 -   **`ST_Buffer`** applies `side` to lines only, where PostGIS changes polygons too, and keeps every part of a `GEOMETRYCOLLECTION`. With `side` or flat ends it covers everything within the distance also where a line bends more tightly than the distance or crosses itself, and a closed line has no ends. `ST_OffsetCurve` of a closed line is closed.
 -   **`ST_Split`** returns the parts of a line in their order along it, and splits it every time it passes the point.
--   **`ST_Subdivide`** cuts at vertices where it can and puts a point into one part only, so its parts differ. It keeps the lines and points beside the polygons of a `GEOMETRYCOLLECTION`.
+-   **`ST_Subdivide`** cuts at vertices where it can and puts a point into one part only, so its parts differ. Pieces of one line or polygon that lie in the same box stay together as one part, where PostGIS returns a row for each. It keeps the lines and points beside the polygons of a `GEOMETRYCOLLECTION`.
 -   **`ST_LargestEmptyCircle`** finds the best center itself, where PostGIS stops within `tolerance` of it, also in a `boundary` without area.
 -   **`ST_ConcaveHull`** of polygons is their convex hull for a `fraction` of 1. For smaller ones only the edges across their bays count, so PostGIS fits closer with the same `fraction`.
 -   **`ST_Snap`** gives a vertex it adds the height and measure the edge has there when `reference` has no Z.
 -   **M coordinates** are kept by the functions that only remove, reorder or shift vertices, such as `ST_Simplify`, `ST_SimplifyPreserveTopology`, `ST_Normalize` and `ST_Snap`.
 -   **`ST_Intersection(geom)`** as an aggregate has no counterpart in PostGIS.
+-   **`ST_AsTWKB`** keeps 5 digits of longitudes and latitudes unless told otherwise, where PostGIS keeps none.
 -   **`ST_AsMVTGeom`** keeps small and thin polygons that still cover a cell, and rounds the vertices on the edge of the buffer to the nearest cell. The result has no Z and M.
 -   **`ST_AsMVT`** makes properties of the keys of `JSON` too, not only of `JSONB`, but not of a `null`, an array or an object among their values, keeps numbers above 2^63 exact, and leaves out rows with an empty geometry.
 -   **Empty geometries** lie in every box for `~` and `@`, and hold only other empty ones.
+-   **An empty point** as the position, factor or origin for `ST_AddPoint`, `ST_SetPoint`, `ST_Scale`, `ST_Rotate`, `ST_SnapToGrid` or `ST_Scroll` gives `NULL`.
 -   **`ST_Expand`** by a negative distance that leaves nothing gives `NULL` for a box and an empty polygon for a geometry, where PostGIS swaps the corners.
 -   **`ST_RemoveRepeatedPoints`** keeps the empty lines of a `GEOMETRYCOLLECTION`.
 -   **`ST_AsGeoJSON(row, ...)`** takes the name of the column and the digits once for the whole query, not from every row.

@@ -1,0 +1,145 @@
+control substitution on
+
+# A join by any condition that only shapes near each other fulfil finds the pairs
+# that the same condition finds among all pairs, also with empty shapes and NULLs.
+
+statement ok
+CREATE TABLE a AS SELECT i, CASE i % 9 WHEN 0 THEN ST_Point(x, y) WHEN 1 THEN ST_MakeEnvelope(x, y, x + 2, y + 3) WHEN 2 THEN ST_MakeLine(ST_Point(x, y), ST_Point(x + 3, y + 1)) WHEN 3 THEN 'POINT EMPTY'::GEOMETRY WHEN 5 THEN ST_MakePoint(x, y, i % 4) WHEN 6 THEN 'POLYGON EMPTY'::GEOMETRY WHEN 7 THEN ST_Collect(ST_Point(x, y), ST_Point(x + 1, y)) WHEN 8 THEN ST_Buffer(ST_Point(x, y), 1, 2) END AS g FROM (SELECT i, ((i * 7) % 23)::FLOAT8 AS x, ((i * 5) % 19)::FLOAT8 AS y FROM range(150) t(i));
+
+statement ok
+CREATE TABLE b AS SELECT i, CASE i % 9 WHEN 0 THEN ST_Point(x, y) WHEN 1 THEN ST_MakeEnvelope(x, y, x + 2, y + 3) WHEN 2 THEN ST_MakeLine(ST_Point(x, y), ST_Point(x + 3, y + 1)) WHEN 3 THEN 'POINT EMPTY'::GEOMETRY WHEN 5 THEN ST_MakePoint(x, y, i % 4) WHEN 6 THEN 'POLYGON EMPTY'::GEOMETRY WHEN 7 THEN ST_Collect(ST_Point(x, y), ST_Point(x + 1, y)) WHEN 8 THEN ST_Buffer(ST_Point(x, y), 1, 2) END AS g FROM (SELECT i, ((i * 5) % 23)::FLOAT8 AS x, ((i * 11) % 19)::FLOAT8 AS y FROM range(130) t(i));
+
+statement ok
+CREATE TABLE ga AS SELECT i, g::GEOGRAPHY AS g FROM a WHERE i % 9 <> 5;
+
+statement ok
+CREATE TABLE gb AS SELECT i, g::GEOGRAPHY AS g FROM b WHERE i % 9 <> 5;
+
+foreach condition a.g~=b.g a.g@b.g a.g~b.g a.g~~b.g a.g~~=b.g a.g&&b.g a.g&&&b.g (a.g<#>b.g)<3 (a.g<->b.g)<3 (a.g<<->>b.g)<3 ST_MaxDistance(a.g,b.g)<9 ST_3DDistance(a.g,b.g)<3 ST_3DMaxDistance(a.g,b.g)<9 ST_3DDWithin(a.g,b.g,2) ST_3DDFullyWithin(a.g,b.g,8) ST_3DIntersects(a.g,b.g) ST_HausdorffDistance(a.g,b.g)<5 ST_DFullyWithin(a.g,b.g,6) ST_Equals(a.g,b.g) ST_OrderingEquals(a.g,b.g) ST_ContainsProperly(a.g,b.g) NOT(ST_Disjoint(a.g,b.g)) ST_Intersects(a.g,b.g)=true ST_Disjoint(a.g,b.g)=false ST_Disjoint(a.g,b.g)<>true NOT(ST_Distance(a.g,b.g)>2) ST_Distance(a.g,b.g)=0 2>ST_Distance(a.g,b.g) ST_Distance(a.g,b.g)<a.i/20.0 a.g<<b.g a.g|>>b.g
+
+query
+SELECT (SELECT count(*) FROM a JOIN b ON ${condition}) = (SELECT count(*) FROM a, b WHERE (${condition})::INT = 1) AS pairs,
+       (SELECT count(b.i) FROM a LEFT JOIN b ON ${condition}) = (SELECT count(*) FROM a, b WHERE (${condition})::INT = 1) AS left_join,
+       (SELECT count(*) FROM a WHERE EXISTS (SELECT 1 FROM b WHERE ${condition})) = (SELECT count(DISTINCT a.i) FROM a, b WHERE (${condition})::INT = 1) AS matched;
+----
+pairs	left_join	matched
+t	t	t
+
+endloop
+
+foreach condition ST_Distance(a.g,b.g)<200000 (a.g<->b.g)<200000 ST_DistanceSphere(a.g,b.g)<200000 ST_DistanceSphere(a.g,b.g,6000000)<200000 ST_DistanceSpheroid(a.g,b.g)<200000 NOT(ST_Distance(a.g,b.g,false)>=150000) ST_Distance_Centroid(a.g,b.g)<300000 ST_Distance_Between(a.g,b.g,100000,300000)
+
+query
+SELECT (SELECT count(*) FROM ga a JOIN gb b ON ${condition}) = (SELECT count(*) FROM ga a, gb b WHERE (${condition})::INT = 1) AS pairs;
+----
+pairs
+t
+
+endloop
+
+query
+SELECT (SELECT count(*) FROM a JOIN b ON ST_Intersects(a.g, b.g) OR ST_DWithin(a.g, b.g, 2)) = (SELECT count(*) FROM a, b WHERE (ST_Intersects(a.g, b.g) OR ST_DWithin(a.g, b.g, 2))::INT = 1) AS either,
+       (SELECT count(*) FROM a JOIN b ON (ST_Within(a.g, b.g) AND a.i < 30) OR ST_Equals(a.g, b.g)) = (SELECT count(*) FROM a, b WHERE ((ST_Within(a.g, b.g) AND a.i < 30) OR ST_Equals(a.g, b.g))::INT = 1) AS one_with_more,
+       (SELECT count(*) FROM a JOIN b ON ST_Equals(a.g, b.g) OR a.g @ b.g) = (SELECT count(*) FROM a, b WHERE (ST_Equals(a.g, b.g) OR a.g @ b.g)::INT = 1) AS with_empty,
+       (SELECT count(*) FROM a JOIN b ON NOT (ST_Distance(a.g, b.g) > 2 AND ST_Disjoint(a.g, b.g))) = (SELECT count(*) FROM a, b WHERE (NOT (ST_Distance(a.g, b.g) > 2 AND ST_Disjoint(a.g, b.g)))::INT = 1) AS neither,
+       (SELECT count(*) FROM a JOIN b ON ST_Contains(a.g, b.g) OR ST_Touches(b.g, a.g)) = (SELECT count(*) FROM a, b WHERE (ST_Contains(a.g, b.g) OR ST_Touches(b.g, a.g))::INT = 1) AS swapped,
+       (SELECT count(*) FROM a JOIN b ON ST_DWithin(a.g, b.g, a.i / 20.0) OR ST_Equals(a.g, b.g)) = (SELECT count(*) FROM a, b WHERE (ST_DWithin(a.g, b.g, a.i / 20.0) OR ST_Equals(a.g, b.g))::INT = 1) AS own_distance,
+       (SELECT count(*) FROM a JOIN b ON ST_Relate(a.g, b.g, 'T********')) = (SELECT count(*) FROM a, b WHERE (ST_Relate(a.g, b.g, 'T********'))::INT = 1) AS pattern,
+       (SELECT count(*) FROM a JOIN b ON ST_Relate(a.g, b.g, 'FF*FF****')) = (SELECT count(*) FROM a, b WHERE (ST_Relate(a.g, b.g, 'FF*FF****'))::INT = 1) AS apart,
+       (SELECT count(*) FROM a JOIN b ON ST_Distance(a.g, b.g) BETWEEN 1 AND 2) = (SELECT count(*) FROM a, b WHERE (ST_Distance(a.g, b.g) BETWEEN 1 AND 2)::INT = 1) AS between;
+----
+either	one_with_more	with_empty	neither	swapped	own_distance	pattern	apart	between
+t	t	t	t	t	t	t	t	t
+
+
+# --- Plans ---
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.g ~= b.g;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: (g ~= g)
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.g @ b.g;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: (g @ g)
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_MaxDistance(a.g, b.g) < 9;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: (st_maxdistance(g, g) < 9)
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_3DDistance(a.g, b.g) < 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: st_3ddwithin(g, g, 2.9999999999999996)
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y, z)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y, z)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Intersects(a.g, b.g) = true;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: st_intersects(g, g)
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Intersects(a.g, b.g) OR ST_DWithin(a.g, b.g, 2);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: (st_intersects(g, g) OR st_dwithin(g, g, 2))
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON NOT (ST_Distance(a.g, b.g) > 2 AND ST_Disjoint(a.g, b.g));
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: (st_dwithin(g, g, 2) OR (NOT st_disjoint(g, g)))
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON ST_Relate(a.g, b.g, 'T********');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  SPATIAL_JOIN (est=150) Join Type: INNER; Conditions: st_relate(g, g, 'T********')
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)
+
+
+# What lies on one side of a shape isn't near it.
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM a JOIN b ON a.g << b.g;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=150) Join Type: INNER; Condition: (g << g)
+    IRESEARCH_SCAN (est=150) Table: a; Projections: g (x, y)
+    IRESEARCH_SCAN (est=130) Table: b; Projections: g (x, y)

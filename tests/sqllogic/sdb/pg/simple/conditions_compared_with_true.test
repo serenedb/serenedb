@@ -1,0 +1,58 @@
+# A condition that is compared with true or false is the condition or its opposite,
+# so that it is answered as if it stood alone.
+
+statement ok
+CREATE TABLE texts AS SELECT unnest([NULL, 'a', 'ab', 'b']) AS t, unnest([1, 2, NULL, 4]) AS n;
+
+query
+SELECT t, n, starts_with(t, 'a') = true AS is_true, starts_with(t, 'a') = false AS is_false, starts_with(t, 'a') <> true AS is_not_true, true <> starts_with(t, 'a') AS turned, (n > 1 AND t > 'a') = false AS both_false, (n IS NULL) = true AS is_null, (n > 1) <> false AS larger FROM texts ORDER BY n NULLS LAST;
+----
+t	n	is_true	is_false	is_not_true	turned	both_false	is_null	larger
+NULL	1	NULL	NULL	NULL	NULL	t	f	f
+a	2	t	f	f	f	t	f	t
+b	4	f	t	t	t	f	f	t
+ab	NULL	t	f	f	f	NULL	t	NULL
+
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM texts WHERE starts_with(t, 'a') = true;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: texts; Projections: n; Column Filter: (constant_or_null(true, t, 'a') AND (t < 'b'))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM texts WHERE starts_with(t, 'a') = false;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: texts; Projections: n; Column Filter: (NOT starts_with(t, 'a'))
+
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM texts WHERE (n > 1 OR t = 'a') <> false;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #0
+  FILTER (est=1) Expression: ((n > 1) OR (t = 'a'))
+    IRESEARCH_SCAN (est=4) Table: texts; Projections: n, t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT n FROM texts WHERE (n > 1) = false;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: texts; Projections: n; Column Filter: (n <= 1)
+
+
+# A column stays as it is.
+query
+EXPLAIN (FORMAT compact) SELECT n FROM (SELECT n, n > 1 AS flag FROM texts ORDER BY t LIMIT 3) WHERE flag = true;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #0
+  FILTER (est=1) Expression: (flag = true)
+    PROJECTION (est=4) Projections: n, flag
+      LOOKUP_JOIN (est=3) Key: rowid
+        TOP_N (est=3) Top: 3; Order By: t ASC
+          IRESEARCH_SCAN (est=4) Table: texts; Projections: t, rowid; Column Filter: optional: Dynamic Filter (t < ?)
+        IRESEARCH_SCAN (est=3) Index: texts; Projections: n

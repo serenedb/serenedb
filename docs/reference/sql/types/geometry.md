@@ -119,7 +119,7 @@ SereneDB keeps statistics on a `GEOMETRY` column: the bounding box of its geomet
 
 A `nan` coordinate leaves that axis of the bounding box unbounded: `stats()` shows it as `-Infinity` to `Infinity`.
 
-A `WHERE` clause that tests the column against a constant geometry uses the bounding boxes to skip the parts of the table that can't match. Along an unbounded axis nothing is skipped. The `&&` operator, which tests whether the bounding boxes of two geometries intersect, does so. Spatial predicates such as `ST_Intersects`, `ST_Within` and `ST_DWithin` do so too. The containment predicates, such as `ST_Contains` and `ST_Within`, skip nothing when the column is their second argument. A condition on a computed value, such as `ST_Distance(geom, point) < 5` or a test of the geometry type, reads the whole table. `EXPLAIN ANALYZE` shows how many segments of the table a scan read.
+A `WHERE` clause that tests the column against a constant geometry uses the bounding boxes to skip the parts of the table that can't match. Along an unbounded axis nothing is skipped. This works for every predicate, operator and distance that [an index on shapes](../../../search/geospatial-search.md#spatial-predicates) answers, with the column as either argument, such as `ST_Contains(area, geom)`, `geom && area` and `ST_Distance(geom, point) < 5`, and for a comparison of one coordinate with a constant, such as `ST_X(geom) > 5` or `ST_YMax(geom) < 2`. A condition on another computed value, such as `ST_Area(geom) > 5`, reads the whole table. `EXPLAIN ANALYZE` shows how many segments of the table a scan read.
 
 ## Coordinate Reference Systems
 

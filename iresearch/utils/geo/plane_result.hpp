@@ -66,6 +66,10 @@ class PlaneResult {
            _points.VertexCount();
   }
 
+  uint32_t VertexCount() const noexcept {
+    return _rings.VertexCount() + _lines.VertexCount() + _points.VertexCount();
+  }
+
   uint32_t Kinds() const noexcept {
     return uint32_t{!_ring_counts.empty()} + uint32_t{!_lines.Lines().empty()} +
            uint32_t{_points.VertexCount() != 0};

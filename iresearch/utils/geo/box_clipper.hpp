@@ -57,14 +57,14 @@ class Subdivider {
               OnPart&& on_part) {
     _most_vertices = most_vertices;
     _grid_size = grid_size;
-    DivideMembers(0, on_part, [&](auto& sink) { row.Read(sink); });
+    row.Read(EachMember(0, on_part));
   }
 
  private:
   static constexpr uint32_t kDeepest = 50;
 
   struct Level {
-    ShapeLayers member;
+    ShapeLayers part;
     PlaneResult half;
   };
 
@@ -103,39 +103,50 @@ class Subdivider {
     duckdb::GeometryShape kind;
   };
 
-  template<typename OnPart, typename Read>
-  void DivideMembers(uint32_t depth, OnPart& on_part, Read&& read) {
+  Level& At(uint32_t depth) {
     if (_levels.size() == depth) {
       _levels.emplace_back();
     }
-    const auto on_member = [&] { DivideMember(depth, on_part); };
-    MemberSink<decltype(on_member)> sink{_levels[depth].member, on_member, {}};
-    read(sink);
+    return _levels[depth];
   }
 
   template<typename OnPart>
-  void DivideMember(uint32_t depth, OnPart& on_part) {
-    auto& [member, half] = _levels[depth];
-    member.CheckCoordinates(_function);
-    if (member.IsEmpty()) {
+  auto EachMember(uint32_t depth, OnPart& on_part) {
+    return MemberSink{
+      At(depth).part, [&, depth] { DividePart(depth, on_part); }, {}};
+  }
+
+  template<typename OnPart>
+  void DividePart(uint32_t depth, OnPart& on_part) {
+    auto& [part, half] = At(depth);
+    const auto& shape = part.Highest();
+    shape.CheckCoordinates(_function);
+    if (shape.IsEmpty()) {
       return;
     }
     Box low;
     Box high;
-    if (depth == kDeepest || !Halve(member, low, high)) {
-      on_part(member);
+    if (depth == kDeepest || !Halve(shape, low, high)) {
+      on_part(shape);
       return;
     }
     for (const bool is_high : {false, true}) {
-      _clipper.Clip(member, is_high ? high : low, _grid_size, half,
+      _clipper.Clip(part, is_high ? high : low, _grid_size, half,
                     /*holds_low_sides=*/is_high);
-      DivideMembers(depth + 1, on_part, [&](auto& sink) {
-        half.Write(sink, PartOrder::AreasLinesPoints);
-      });
+      constexpr auto kOrder = PartOrder::AreasLinesPoints;
+      if (half.VertexCount() >= shape.VertexCount()) {
+        auto members = EachMember(depth + 1, on_part);
+        half.Write(members, kOrder);
+        continue;
+      }
+      auto& next = At(depth + 1).part;
+      next.Clear();
+      half.Write(next, kOrder);
+      DividePart(depth + 1, on_part);
     }
   }
 
-  bool Halve(const ShapeLayers& member, Box& low, Box& high) const noexcept;
+  bool Halve(const PlaneShape& shape, Box& low, Box& high) const noexcept;
 
   std::string_view _function;
   uint32_t _most_vertices = 0;

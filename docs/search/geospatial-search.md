@@ -101,9 +101,9 @@ The index answers a predicate between the indexed column and a constant, in eith
 
 | Question | `GEOMETRY` | `GEOGRAPHY` |
 | :--- | :--- | :--- |
-| How do two shapes relate? | `ST_Intersects`, `ST_Contains`, `ST_ContainsProperly`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals`, `ST_OrderingEquals`, `ST_Disjoint`, `ST_3DIntersects`, `=` and `<>` | `ST_Intersects`, `ST_Covers`, `ST_CoveredBy`, `=` and `<>` |
+| How do two shapes relate? | `ST_Intersects`, `ST_Contains`, `ST_ContainsProperly`, `ST_Within`, `ST_WithinProperly`, `ST_Covers`, `ST_CoveredBy`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals`, `ST_OrderingEquals`, `ST_Disjoint`, `ST_3DIntersects`, `ST_Relate` with a pattern that needs something in common, `=` and `<>` | `ST_Intersects`, `ST_Covers`, `ST_CoveredBy`, `=` and `<>` |
 | Are they within a distance? | `ST_DWithin`, `ST_DFullyWithin`, `ST_3DDWithin`, `ST_3DDFullyWithin` | `ST_DWithin`, `ST_Distance_Between` |
-| How far are they apart? | `ST_Distance`, `ST_3DDistance`, `ST_MaxDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<->`, `<<->>`, and `<#>` between their boxes | `ST_Distance`, `ST_DistanceSphere`, `ST_Distance_Centroid`, `<->` |
+| How far are they apart? | `ST_Distance`, `ST_3DDistance`, `ST_MaxDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<->`, `<<->>`, and `<#>` between their boxes | `ST_Distance`, `ST_DistanceSphere`, `ST_DistanceSpheroid`, `ST_Distance_Centroid`, `<->` |
 | How do their boxes relate? | `&&`, `~`, `@`, `~=`, and the operators for three and more dimensions: `&&&`, `~~`, `@@`, `~~=`, `&/&`, `@>>`, `<<@`, `~==` | |
 | Is the box of one beside the other? | `<<`, `&<`, `&>`, `>>`, `<<\|`, `&<\|`, `\|&>` and `\|>>` | |
 

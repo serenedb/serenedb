@@ -119,7 +119,6 @@ void VertexSnapper::SnapPoints(const Vertices& points, ShapeWriter& writer) {
     });
   }
   const auto reach = _tolerance * kRounding;
-  const auto squared = _tolerance * _tolerance;
   _snapped.Clear();
   for (duckdb::idx_t at = 0; at != points.size(); ++at) {
     auto vertex = Columns::At(points, at);
@@ -132,7 +131,7 @@ void VertexSnapper::SnapPoints(const Vertices& points, ShapeWriter& writer) {
                                            });
            near != _by_east.end() && near->x - place.x <= reach; ++near) {
         if (near->target >= next && near->target < nearest &&
-            SquaredGap(PlaceOf(_targets[near->target]), place) < squared) {
+            GapBetween(PlaceOf(_targets[near->target]), place) < _tolerance) {
           nearest = near->target;
         }
       }
@@ -209,7 +208,7 @@ void VertexSnapper::MoveNearestVertex(const Columns::Values& target) {
     return;
   }
   const auto reach = ReachOf(place);
-  auto least = _tolerance * _tolerance;
+  auto least = _tolerance;
   std::optional<Place> nearest;
   for (size_t piece = 0; piece != _pieces.size(); ++piece) {
     if (!IsWithin(_pieces[piece].box, place, reach)) {
@@ -218,7 +217,7 @@ void VertexSnapper::MoveNearestVertex(const Columns::Values& target) {
     const auto& vertices = _pieces[piece].vertices;
     const bool ends_ring = _is_closed && piece + 1 == _pieces.size();
     for (size_t at = 0; at != vertices.size() - ends_ring; ++at) {
-      const auto gap = SquaredGap(place, PlaceOf(vertices[at]));
+      const auto gap = GapBetween(place, PlaceOf(vertices[at]));
       if (gap == 0) {
         return;
       }

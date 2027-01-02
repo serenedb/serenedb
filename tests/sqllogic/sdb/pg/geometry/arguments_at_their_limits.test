@@ -1,0 +1,141 @@
+control substitution on
+
+# Arguments at the edge of what a function takes: an answer, or an error that says why not.
+
+query
+SELECT ST_AsText('POINT(1.5e20 1.25e-20)'::GEOMETRY, 2147483647) AS text, ST_AsGeoJSON('POINT(1.5e20 1.25e-20)'::GEOMETRY, 2147483647) AS geojson;
+----
+text	geojson
+POINT(1.5e+20 1.25e-20)	{"type":"Point","coordinates":[1.5e+20,1.25e-20]}
+
+
+# The sign stays with its number when the format pads it.
+query
+SELECT ST_AsLatLonText('POINT(-3.2342342 -2.32498)', 'DD MM SS') AS padded, ST_AsLatLonText('POINT(-0.2 -0.1)', 'DD MM') AS below_one, ST_AsLatLonText('POINT(-3.2342342 -2.32498)', 'DD MM SS C') AS with_side;
+----
+padded	below_one	with_side
+-2 19 30 -3 14  3	-0  6 -0 12	 2 19 30 S  3 14  3 W
+
+
+statement error
+SELECT ST_AsLatLonText('POINT(nan 1)', 'D.DDD');
+----
+db error: ERROR: ST_AsLatLonText takes only finite coordinates
+
+
+statement error
+SELECT ST_QuadKey('nan'::FLOAT8, 5, 3);
+----
+db error: ERROR: ST_QuadKey takes only numbers, not NaN
+
+
+statement error
+SELECT ST_QuadKey('POINT(1 nan)'::GEOMETRY, 5);
+----
+db error: ERROR: ST_QuadKey takes only numbers, not NaN
+
+
+statement error
+SELECT ST_LineFromEncodedPolyline('}~~~~~~~~~~~N}~~~~~~~~~~~N}~~~~~~~~~~~N}~~~~~~~~~~~N');
+----
+db error: ERROR: ST_LineFromEncodedPolyline: the polyline is broken at offset 13
+
+
+query
+SELECT ST_AsGML(3, 'POINT(1 2)'::GEOMETRY, 15, 0, 'gml', E'a" e&v<i>l="1"\t') AS quoted, xml_is_well_formed(ST_AsGML(3, 'POINT(1 2)'::GEOMETRY, 15, 0, '', E'a" e&v<i>l="1"\t')) AS well_formed;
+----
+quoted	well_formed
+<gml:Point gml:id="a&quot; e&amp;v&lt;i&gt;l=&quot;1&quot;&#x09;"><gml:pos srsDimension="2">1 2</gml:pos></gml:Point>	t
+
+
+statement error
+SELECT ST_AsGeobuf(struct_pack(g := 'POINT(1e13 1)'::GEOMETRY));
+----
+db error: ERROR: ST_AsGeobuf can't write the coordinate 1e+13
+
+
+# --- Coordinate systems ---
+
+query
+SELECT ST_CRS(ST_SetSRID('POINT(1 2)'::GEOMETRY, 102100)) AS esri, ST_CRS('POINT(1 2)'::GEOMETRY(Point, 102100)) AS of_a_type, ST_CRS(ST_SetSRID('POINT(1 2)'::GEOMETRY, 3857)) AS epsg, ST_SRID(ST_SetSRID('POINT(1 2)'::GEOMETRY, 102100)) AS srid, ST_CRS(ST_SetSRID('POINT(1 2)'::GEOMETRY, 999999)) AS largest;
+----
+esri	of_a_type	epsg	srid	largest
+ESRI:102100	ESRI:102100	EPSG:3857	102100	EPSG:999999
+
+
+statement error
+SELECT ST_SetSRID('POINT(1 2)'::GEOMETRY, 1000000);
+----
+db error: ERROR: SRID 1000000 is above the largest one, 999999
+
+
+statement error
+SELECT 'POINT(1 2)'::GEOMETRY(Point, 1000000);
+----
+db error: ERROR: SRID 1000000 is above the largest one, 999999
+
+
+# A parameter is looked at before its type is decided.
+statement ok
+PREPARE of_geojson(TEXT) AS SELECT ST_SRID(ST_GeomFromGeoJSON($1)) AS srid, ST_AsText(ST_GeomFromGeoJSON($1)) AS text;
+
+query
+EXECUTE of_geojson('{"type":"Point","coordinates":[1,2],"crs":{"type":"name","properties":{"name":"EPSG:3857"}}}');
+----
+srid	text
+3857	POINT(1 2)
+
+
+query
+EXECUTE of_geojson('{"type":"Point","coordinates":[1,2]}');
+----
+srid	text
+4326	POINT(1 2)
+
+
+# --- Sizes and types ---
+
+statement ok
+CREATE TABLE shapes AS SELECT unnest(ARRAY['POINT(1 2)', 'POINT Z EMPTY', 'LINESTRING(0 0, 1 1, 2 2)', 'LINESTRING EMPTY', 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 0)), ((0 0, 1 0, 1 1, 0 0), (0 0, 1 0, 1 1, 0 0)))', 'MULTIPOINT Z (1 2 3, 4 5 6)', 'MULTILINESTRING((0 0, 1 1), (2 2, 3 3, 4 4))', 'POLYGON EMPTY', 'GEOMETRYCOLLECTION(POINT(1 2))', NULL]::GEOMETRY[]) AS g;
+
+query
+SELECT count(*) AS shapes, count(*) FILTER (WHERE ST_MemSize(g) IS DISTINCT FROM octet_length(ST_AsBinary(g))) AS different, sum(ST_MemSize(g)) AS bytes FROM shapes;
+----
+shapes	different	bytes
+10	0	560
+
+
+# Every geography, and every integer as an id, is a part of a feature.
+query
+SELECT octet_length(ST_AsFlatGeobuf(r)) > 0 AS flatgeobuf, octet_length(ST_AsGeobuf(r)) > 0 AS geobuf FROM (SELECT 'POINT(1 2)'::GEOGRAPHY AS g, 1 AS a) AS r;
+----
+flatgeobuf	geobuf
+t	t
+
+
+statement ok
+SET pivot_limit = 100000;
+
+statement error
+COPY (SELECT 'POINT(1 2)'::GEOMETRY AS geom, * FROM (PIVOT (SELECT i FROM range(65600) t(i)) ON i USING count(*))) TO '${__TEST_DIR__}/wide.fgb' (FORMAT flatgeobuf);
+----
+db error: ERROR: a FlatGeobuf file has at most 65535 columns, not 65601
+
+
+# --- NULL among the arguments that change nothing ---
+
+query
+SELECT t, ST_AsText(ST_CurveToLine('LINESTRING(0 0, 1 1)'::GEOMETRY, t)) AS line FROM (VALUES (1.0::FLOAT8), (NULL)) v(t) ORDER BY t;
+----
+t	line
+1	LINESTRING(0 0,1 1)
+NULL	NULL
+
+
+# --- Once nothing is common, the rest of a group isn't looked at ---
+
+query
+SELECT ST_AsText(ST_Intersection(g)) AS common FROM (VALUES ('POLYGON((0 0, 1 0, 1 1, 0 0))'::GEOMETRY), ('POLYGON((5 5, 6 5, 6 6, 5 5))'), ('LINESTRING(0 0, 5 5, 7 7, 8 8, 9 9, 10 10)')) t(g);
+----
+common
+POLYGON EMPTY

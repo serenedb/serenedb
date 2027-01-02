@@ -443,7 +443,7 @@
   {
     "name": "st_zmin",
     "parameters": "geom",
-    "description": "Returns the smallest Z of a geometry or box, or NULL when it has none",
+    "description": "Returns the smallest Z of a geometry or box: 0 for a geometry without Z, NULL for an empty one",
     "example": "ST_ZMin('LINESTRING Z (0 3 1, 4 1 2)'::GEOMETRY)",
     "categories": ["geometry"],
     "type": "scalar_function_set"
@@ -451,7 +451,7 @@
   {
     "name": "st_zmax",
     "parameters": "geom",
-    "description": "Returns the largest Z of a geometry or box, or NULL when it has none",
+    "description": "Returns the largest Z of a geometry or box: 0 for a geometry without Z, NULL for an empty one",
     "example": "ST_ZMax('LINESTRING Z (0 3 1, 4 1 2)'::GEOMETRY)",
     "categories": ["geometry"],
     "type": "scalar_function_set"

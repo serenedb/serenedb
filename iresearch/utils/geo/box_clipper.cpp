@@ -176,9 +176,8 @@ void BoxClipper::Clip(const ShapeLayers& shapes, const Box& box,
   }
 }
 
-bool Subdivider::Halve(const ShapeLayers& member, Box& low,
+bool Subdivider::Halve(const PlaneShape& shape, Box& low,
                        Box& high) const noexcept {
-  const auto& shape = member.Highest();
   if (shape.VertexCount() <= _most_vertices) {
     return false;
   }
@@ -193,7 +192,8 @@ bool Subdivider::Halve(const ShapeLayers& member, Box& low,
     return false;
   }
   auto cut = middle;
-  auto nearest = (to - from) / 4;
+  constexpr double kMostAside = 0.375;
+  auto nearest = kMostAside * (to - from);
   const auto* values = axis == &Point::x ? shape.Xs() : shape.Ys();
   for (uint32_t at = 0; at != shape.VertexCount(); ++at) {
     const auto distance = std::abs(values[at] - middle);

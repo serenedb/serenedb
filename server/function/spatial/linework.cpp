@@ -526,8 +526,7 @@ void Subdivide(DataChunk& args, ExpressionState&, Vector& result) {
       }
       parts.clear();
       subdivider.Divide(row, most_vertices, grid_size,
-                        [&](const ShapeLayers& member) {
-                          const auto& shape = member.Highest();
+                        [&](const PlaneShape& shape) {
                           part.Clear(shape.HasZ());
                           part.Add(shape, shape.Runs());
                           part.Write(writer, PartOrder::AreasLinesPoints);

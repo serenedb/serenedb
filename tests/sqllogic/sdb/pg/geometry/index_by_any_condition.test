@@ -1,0 +1,97 @@
+# An index answers every condition whose function says what it means for two shapes,
+# with the rows that the same condition finds without the index.
+
+statement ok
+CREATE TABLE grid AS SELECT i, ST_Point(i % 300, i // 300) AS p, ST_Point((i % 300) / 2.0, (i // 300) / 4.0)::GEOGRAPHY AS gg FROM range(90000) t(i);
+
+statement ok
+CREATE INDEX ON grid USING gist (p);
+
+statement ok
+CREATE INDEX ON grid USING gist (gg);
+
+statement ok
+VACUUM (FLUSH_TABLE) grid;
+
+query
+SELECT (SELECT count(*) FROM grid WHERE ST_Relate(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, 'T********')) = (SELECT count(*) FROM grid WHERE (ST_Relate(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, 'T********'))::INT = 1) AS shared,
+       (SELECT count(*) FROM grid WHERE ST_Relate('POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, p, 'T********')) = (SELECT count(*) FROM grid WHERE (ST_Relate('POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, p, 'T********'))::INT = 1) AS shared_swapped,
+       (SELECT count(*) FROM grid WHERE ST_WithinProperly(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY)) = (SELECT count(*) FROM grid WHERE (ST_WithinProperly(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY))::INT = 1) AS within,
+       (SELECT count(*) FROM grid WHERE ST_DistanceSpheroid(gg, 'POINT(20 20)'::GEOGRAPHY) < 200000) = (SELECT count(*) FROM grid WHERE (ST_DistanceSpheroid(gg, 'POINT(20 20)'::GEOGRAPHY) < 200000)::INT = 1) AS spheroid,
+       (SELECT count(*) FROM grid WHERE ST_DistanceSpheroid(gg, 'POINT(20 20)'::GEOGRAPHY) > 200000) = (SELECT count(*) FROM grid WHERE (ST_DistanceSpheroid(gg, 'POINT(20 20)'::GEOGRAPHY) > 200000)::INT = 1) AS farther,
+       (SELECT count(*) FROM grid WHERE NOT ST_Relate(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, 'T********')) = (SELECT count(*) FROM grid WHERE (NOT ST_Relate(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, 'T********'))::INT = 1) AS not_shared,
+       (SELECT count(*) FROM grid WHERE p ~= 'POINT(7 9)'::GEOMETRY) = (SELECT count(*) FROM grid WHERE (p ~= 'POINT(7 9)'::GEOMETRY)::INT = 1) AS same_box,
+       (SELECT count(*) FROM grid WHERE ST_WithinProperly(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY) OR ST_DistanceSpheroid(gg, 'POINT(70 40)'::GEOGRAPHY) < 100000) = (SELECT count(*) FROM grid WHERE (ST_WithinProperly(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY) OR ST_DistanceSpheroid(gg, 'POINT(70 40)'::GEOGRAPHY) < 100000)::INT = 1) AS in_either;
+----
+shared	shared_swapped	within	spheroid	farther	not_shared	same_box	in_either
+t	t	t	t	t	t	t	t
+
+
+query
+SELECT (SELECT array_agg(i ORDER BY d, i) FROM (SELECT i, ST_DistanceSpheroid(gg, 'POINT(20.3 20.1)'::GEOGRAPHY) AS d FROM grid ORDER BY ST_DistanceSpheroid(gg, 'POINT(20.3 20.1)'::GEOGRAPHY) LIMIT 5)) = (SELECT array_agg(i ORDER BY d, i) FROM (SELECT i, d FROM (SELECT i, ST_DistanceSpheroid(gg, 'POINT(20.3 20.1)'::GEOGRAPHY) AS d FROM grid) ORDER BY d + 0 LIMIT 5)) AS nearest;
+----
+nearest
+t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM grid WHERE ST_Relate(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, 'T********');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=18000) Table: grid; Output: row-count only
+    Index Filter:
+      Geo {Field: p(geometry); Predicate: st_relate(p, 'POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY, 'T********'); Verify: false}
+    Table Filter:
+      Geo {Field: p(geometry); Predicate: st_relate(p, 'POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY, 'T********'); Verify: table filter}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM grid WHERE ST_Relate('POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY, p, 'T********');
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=18000) Table: grid; Output: row-count only
+    Index Filter:
+      Geo {Field: p(geometry); Predicate: st_relate('POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY, p, 'T********'); Verify: false}
+    Table Filter:
+      Geo {Field: p(geometry); Predicate: st_relate('POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY, p, 'T********'); Verify: table filter}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM grid WHERE ST_WithinProperly(p, 'POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))'::GEOMETRY);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=18000) Table: grid; Output: row-count only
+    Index Filter:
+      Geo {Field: p(geometry); Predicate: st_withinproperly(p, 'POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY); Verify: false}
+    Table Filter:
+      Geo {Field: p(geometry); Predicate: st_withinproperly(p, 'POLYGON((10 10,20 10,20 20,10 20,10 10))'::GEOMETRY); Verify: table filter}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM grid WHERE ST_DistanceSpheroid(gg, 'POINT(20 20)'::GEOGRAPHY) < 200000;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=18000) Table: grid; Output: row-count only
+    Index Filter:
+      And
+        Geo {Field: gg(geography); Predicate: st_dwithin(gg, 'POINT(20 20)'::GEOGRAPHY, 200000.00000000998, true); Verify: false}
+        Geo {Field: gg(geography); Predicate: (st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY) < 200000); Verify: false}
+    Table Filter:
+      And
+        Geo {Field: gg(geography); Predicate: st_dwithin(gg, 'POINT(20 20)'::GEOGRAPHY, 200000.00000000998, true); Verify: table filter}
+        Geo {Field: gg(geography); Predicate: (st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY) < 200000); Verify: table filter}
+
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM grid ORDER BY ST_DistanceSpheroid(gg, 'POINT(20 20)'::GEOGRAPHY) LIMIT 3;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=3) Key: rowid
+  TOP_N (est=3) Top: 3; Order By: #0 ASC
+    PROJECTION (est=90000) Projections: st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY), rowid, gg
+      IRESEARCH_SCAN (est=90000) Table: grid; Nearest: 3 by st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY); Projections: gg, rowid
+  IRESEARCH_SCAN (est=3) Index: grid; Projections: i

@@ -1812,6 +1812,18 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   // Clear unused ids, exclude filter columns that are projected out immediately
   ClearUnusedExpressions(proj_sel, get.table_index, false);
 
+  struct UseAbove {
+    idx_t extracts = 0;
+    bool is_used = false;
+  };
+  std::vector<UseAbove> above(old_column_ids.size());
+  for (auto proj_idx : proj_sel) {
+    auto& column =
+      column_references.at(ColumnBinding(get.table_index, proj_idx));
+    above[proj_idx] = {.extracts = column.struct_extracts.size(),
+                       .is_used = true};
+  }
+
   //! for each filter that was pushed down - convert them into an expression
   std::vector<std::unique_ptr<Expression>> filter_expressions;
   for (auto& entry : get.table_filters) {
@@ -1861,6 +1873,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   ClearUnusedExpressions(col_sel, get.table_index);
 
   bool has_pushdown_extract = false;
+  std::vector<bool> is_output;
   // Now set the column ids in the LogicalGet using the "selection vector"
   for (auto& col_sel_idx : col_sel) {
     auto& logical_column_id = old_column_ids[col_sel_idx];
@@ -1876,6 +1889,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         entry->second.supports_pushdown_extract !=
           PushdownExtractSupport::ENABLED) {
       original_ids.emplace_back(col_sel_idx);
+      is_output.push_back(above[col_sel_idx].is_used);
       if (logical_column_id.IsPushdownExtract()) {
         //! RemoveUnusedColumns is also used by other optimizers,
         //! so we have to deal with this case and preserve the PushdownExtract
@@ -1893,6 +1907,7 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
     }
     auto struct_column_index = logical_column_id.GetPrimaryIndex();
 
+    idx_t extract = 0;
     //! Pushdown Extract is supported, emit a column for every field
     WritePushdownExtractColumns(
       entry->second,
@@ -1906,6 +1921,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         if (is_new) {
           new_column_ids.emplace_back(std::move(new_index));
           original_ids.emplace_back(col_sel_idx);
+          is_output.push_back(false);
+        }
+        if (extract++ < above[col_sel_idx].extracts) {
+          is_output[child_entry->second] = true;
         }
         has_pushdown_extract = true;
         return child_entry->second;
@@ -1965,29 +1984,10 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
   }
 
   if (get.function.filter_prune) {
-    // Now set the projection cols by matching the "selection vector" that
-    // excludes filter columns with the "selection vector" that includes filter
-    // columns
-    idx_t col_idx = 0;
     get.projection_ids.clear();
-    std::vector<ProjectionIndex> filtered_original_ids;
-    //! Find matching indices between the proj_sel and the col_sel
-    for (auto to_keep : proj_sel) {
-      for (; col_idx < col_sel.size(); col_idx++) {
-        if (to_keep == col_sel[col_idx]) {
-          filtered_original_ids.push_back(to_keep);
-          break;
-        }
-      }
-    }
-    col_idx = 0;
-    for (auto col : filtered_original_ids) {
-      for (; col_idx < original_ids.size(); col_idx++) {
-        if (original_ids[col_idx] == col) {
-          get.projection_ids.emplace_back(col_idx);
-        } else if (original_ids[col_idx] > col) {
-          break;
-        }
+    for (idx_t i = 0; i < is_output.size(); i++) {
+      if (is_output[i]) {
+        get.projection_ids.emplace_back(i);
       }
     }
     if (get.projection_ids.empty() && !col_sel.empty() &&

@@ -36,17 +36,21 @@ QueryBuilder::ptr PrepareExactVectors(
   const std::shared_ptr<const Filter>& inner_filter,
   const std::shared_ptr<const Filter>& index_part, bool has_column_part,
   float radius, bool inclusive, score_t boost, bool maxsim) {
+  const bool bounded = radius != std::numeric_limits<float>::max();
   const auto* column = segment.Column(column_id);
-  if (!column || column->RowCount() == 0) {
-    return QueryBuilder::Empty();
-  }
   const AnnEntries* entries = nullptr;
-  if (maxsim) {
+  if (column && column->RowCount() == 0) {
+    column = nullptr;
+  }
+  if (column && maxsim) {
     entries = segment.Base().Reader().Entries(column_id);
-    if (!entries) {
+    column = entries ? &entries->Vectors() : nullptr;
+  }
+  if (!column) {
+    if (bounded) {
       return QueryBuilder::Empty();
     }
-    column = &entries->Vectors();
+  } else if (maxsim) {
     if (!column->Child() || column->ArraySize() == 0 ||
         query.size() % column->ArraySize() != 0) {
       return QueryBuilder::Empty();
@@ -59,15 +63,15 @@ QueryBuilder::ptr PrepareExactVectors(
     return QueryBuilder::Empty();
   }
   AnnExactCodes codes;
-  if (const auto* hnsw = segment.Hnsw(ann_id); hnsw && !entries) {
+  if (const auto* hnsw = segment.Hnsw(ann_id); hnsw && column && !entries) {
     codes = hnsw->PrepareExact(ctx, query, metric);
   }
   std::optional<score_t> threshold;
-  if (radius != std::numeric_limits<float>::max()) {
+  if (bounded) {
     threshold = RadiusThreshold(metric, radius);
   }
   auto built = std::make_unique<ExactVectorQuery>(
-    segment, *column, segment.Base().Reader(),
+    segment, column, segment.Base().Reader(),
     TrackedVector<float>{query.begin(), query.end(), ctx.memory}, metric,
     ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),

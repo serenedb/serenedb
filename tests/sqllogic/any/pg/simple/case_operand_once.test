@@ -1,0 +1,219 @@
+# CASE x WHEN computes x once for each row, however many values it is compared with. floor(random()) is always 0, but nobody knows that.
+
+statement ok
+CREATE SEQUENCE cop_s;
+
+
+statement ok
+CREATE SEQUENCE cop_then;
+
+
+query
+SELECT CASE nextval('cop_s') WHEN 2 THEN 'two' WHEN 1 THEN 'one' ELSE 'other' END AS answer;
+----
+answer
+one
+
+
+query
+SELECT currval('cop_s') AS calls;
+----
+calls
+1
+
+
+query
+SELECT i, CASE nextval('cop_s') WHEN 5 THEN 'five' WHEN 4 THEN 'four' WHEN 3 THEN 'three' WHEN 2 THEN 'two' END AS answer FROM generate_series(1, 5) g(i);
+----
+i	answer
+1	two
+2	three
+3	four
+4	five
+5	NULL
+
+
+# a chosen value is computed for its rows only
+query
+SELECT i, CASE nextval('cop_s') WHEN 8 THEN nextval('cop_then') WHEN 10 THEN nextval('cop_then') + 100 ELSE -i END AS answer FROM generate_series(1, 4) g(i);
+----
+i	answer
+1	-1
+2	1
+3	-3
+4	102
+
+
+query
+SELECT currval('cop_s') AS calls, currval('cop_then') AS chosen;
+----
+calls	chosen
+10	2
+
+
+statement ok
+CREATE TABLE cop_t (k INT, v INT, t TEXT);
+
+
+statement ok
+INSERT INTO cop_t VALUES (1, 10, 'a'), (2, 20, 'b'), (3, 30, NULL), (4, NULL, 'd');
+
+
+query
+SELECT k, CASE floor(random())::INT + k WHEN v / 10 + 1 THEN 'never' WHEN 3 THEN 'three' WHEN k THEN t ELSE 'else' END AS answer FROM cop_t ORDER BY k;
+----
+k	answer
+1	a
+2	b
+3	three
+4	d
+
+
+query
+SELECT k, CASE floor(random())::INT + k WHEN (SELECT min(k) FROM cop_t) THEN (SELECT max(t) FROM cop_t) WHEN 2 THEN (SELECT c.t || 2 FROM cop_t c WHERE c.k = o.k) ELSE (SELECT count(*)::TEXT FROM cop_t c WHERE c.k < o.k) END AS answer FROM cop_t o ORDER BY k;
+----
+k	answer
+1	d
+2	b2
+3	2
+4	3
+
+
+query
+SELECT CASE floor(random())::INT WHEN count(*) THEN -1 WHEN 0 THEN sum(v) ELSE max(k) END AS answer FROM cop_t;
+----
+answer
+60
+
+
+query
+SELECT k % 2 AS odd, CASE floor(random())::INT WHEN k % 2 THEN count(*) ELSE sum(v) END AS answer FROM cop_t GROUP BY k % 2 ORDER BY odd;
+----
+odd	answer
+0	2
+1	40
+
+
+query
+SELECT k, CASE floor(random())::INT WHEN 1 THEN 0 ELSE row_number() OVER (ORDER BY k DESC) END AS answer FROM cop_t ORDER BY k;
+----
+k	answer
+1	4
+2	3
+3	2
+4	1
+
+
+query
+SELECT k, CASE floor(random())::INT WHEN 1 THEN 'never' WHEN 0 THEN CASE floor(random())::INT + k WHEN 1 THEN 'first' WHEN 2 THEN t END END AS answer FROM cop_t ORDER BY k;
+----
+k	answer
+1	first
+2	b
+3	NULL
+4	NULL
+
+
+query
+SELECT count(*) AS n FROM cop_t WHERE CASE floor(random())::INT WHEN 1 THEN false WHEN 0 THEN v > 10 END;
+----
+n
+2
+
+
+query
+SELECT CASE floor(random())::INT WHEN 0.5 THEN 'half' WHEN 0 THEN 'zero' END AS number, CASE 'a' || floor(random())::INT WHEN 'b' THEN 'b' WHEN 'a0' THEN 'a0' END AS text, CASE nullif(floor(random())::INT, 0) WHEN 0 THEN 'zero' WHEN NULL THEN 'null' ELSE 'else' END AS missing;
+----
+number	text	missing
+zero	a0	else
+
+
+# a subquery runs once, too
+statement ok
+ALTER SEQUENCE cop_s RESTART;
+
+
+query
+SELECT CASE (SELECT nextval('cop_s')) WHEN 3 THEN 'three' WHEN 2 THEN 'two' WHEN 1 THEN 'one' END AS answer;
+----
+answer
+one
+
+
+query
+SELECT currval('cop_s') AS calls;
+----
+calls
+1
+
+
+query
+SELECT k, CASE (SELECT max(c.v) FROM cop_t c WHERE c.k < o.k) WHEN 30 THEN 'thirty' WHEN 20 THEN 'twenty' WHEN 10 THEN 'ten' ELSE 'none' END AS answer FROM cop_t o ORDER BY k;
+----
+k	answer
+1	none
+2	ten
+3	twenty
+4	thirty
+
+
+statement ok
+PREPARE cop_p AS SELECT CASE floor(random())::INT WHEN $1 THEN $2 ELSE 'else' END AS answer;
+
+
+query
+EXECUTE cop_p(0, 'hit');
+----
+answer
+hit
+
+
+query
+EXECUTE cop_p(1, 'hit');
+----
+answer
+else
+
+
+statement ok
+DEALLOCATE cop_p;
+
+
+statement ok
+CREATE TABLE cop_d (k INT, d TEXT DEFAULT CASE nextval('cop_s') WHEN 4 THEN 'four' WHEN 3 THEN 'three' WHEN 2 THEN 'two' END);
+
+
+statement ok
+INSERT INTO cop_d(k) VALUES (1), (2), (3);
+
+
+query
+SELECT * FROM cop_d ORDER BY k;
+----
+k	d
+1	two
+2	three
+3	four
+
+
+statement ok
+CREATE VIEW cop_v AS SELECT CASE nextval('cop_s') WHEN 6 THEN 'six' WHEN 5 THEN 'five' END AS answer;
+
+
+query
+SELECT * FROM cop_v;
+----
+answer
+five
+
+
+statement ok
+DROP VIEW cop_v;
+
+
+statement ok
+DROP TABLE cop_t, cop_d;
+
+
+statement ok
+DROP SEQUENCE cop_s, cop_then;

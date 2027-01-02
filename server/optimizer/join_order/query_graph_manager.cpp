@@ -496,11 +496,10 @@ QueryGraphManager::ClearExtractedExpressions() {
     std::vector<std::unique_ptr<Expression>> remaining_expressions;
     for (auto& expression : op.expressions) {
       irs::containers::FlatHashSet<RelationIndex> bindings;
-      relation_manager.ExtractBindings(*expression, bindings);
-      if (bindings.empty()) {
-        remaining_expressions.push_back(std::move(expression));
-      } else {
+      if (relation_manager.ExtractMovableFilter(*expression, bindings)) {
         moved_filters.insert(op);
+      } else {
+        remaining_expressions.push_back(std::move(expression));
       }
     }
     op.expressions = std::move(remaining_expressions);

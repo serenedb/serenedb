@@ -1,0 +1,283 @@
+# RETURNING gives the right columns, whichever of them it names.
+statement ok
+CREATE TABLE rsc_rows (id INT PRIMARY KEY, a INT, b TEXT NOT NULL, c INT GENERATED ALWAYS AS (a * 2) STORED, d INT[]);
+
+
+query
+INSERT INTO rsc_rows (id, a, b, d) VALUES (1, 10, 'one', '{1}'), (2, 20, 'two', '{2,2}'), (3, 30, 'three', NULL) RETURNING id;
+----
+id
+1
+2
+3
+
+
+query
+INSERT INTO rsc_rows (id, a, b) VALUES (4, 40, 'four') RETURNING d, c, b || '!' AS loud;
+----
+d	c	loud
+NULL	80	four!
+
+
+query
+INSERT INTO rsc_rows (id, a, b) VALUES (5, 50, 'five'), (6, 60, 'six') RETURNING 1 AS one;
+----
+one
+1
+1
+
+
+query
+INSERT INTO rsc_rows VALUES (7, 70, 'seven', DEFAULT, '{7}') RETURNING *;
+----
+id	a	b	c	d
+7	70	seven	140	{7}
+
+
+query
+INSERT INTO rsc_rows (id, a, b) VALUES (7, 71, 'again'), (8, 80, 'eight') ON CONFLICT DO NOTHING RETURNING b;
+----
+b
+eight
+
+
+query
+INSERT INTO rsc_rows (id, a, b) VALUES (8, 81, 'again') ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING c, b;
+----
+c	b
+162	eight
+
+
+query
+UPDATE rsc_rows SET a = a + 1 WHERE id = 1 RETURNING id;
+----
+id
+1
+
+
+query
+UPDATE rsc_rows SET a = a + 1 WHERE id = 1 RETURNING d, b, c, a, a AS again;
+----
+d	b	c	a	again
+{1}	one	24	12	12
+
+
+query
+UPDATE rsc_rows SET b = b || '?' WHERE id = 2 RETURNING d;
+----
+d
+{2,2}
+
+
+query
+UPDATE rsc_rows SET d = '{9}' WHERE id = 3 RETURNING b, id;
+----
+b	id
+three	3
+
+
+query
+UPDATE rsc_rows SET id = id + 10 WHERE id = 3 RETURNING b;
+----
+b
+three
+
+
+query
+UPDATE rsc_rows r SET a = s.x FROM (VALUES (4, 400, 'k')) s(id, x, y) WHERE r.id = s.id RETURNING r.b, r.c;
+----
+b	c
+four	800
+
+
+query
+UPDATE rsc_rows SET a = 0 WHERE id IN (5, 6) RETURNING 'changed' AS what;
+----
+what
+changed
+changed
+
+
+query
+WITH u AS (UPDATE rsc_rows SET a = 5 WHERE id IN (5, 6) RETURNING *) SELECT count(*) AS n, sum(c) AS c FROM u;
+----
+n	c
+2	20
+
+
+query
+WITH u AS (UPDATE rsc_rows SET a = 6 WHERE id IN (5, 6) RETURNING *) SELECT count(*) AS n FROM u;
+----
+n
+2
+
+
+statement error (23502)
+UPDATE rsc_rows SET b = NULL WHERE id = 1 RETURNING id;
+
+
+statement ok
+PREPARE rsc_change(INT) AS UPDATE rsc_rows SET a = $1 WHERE id = 1 RETURNING b, c;
+
+
+query
+EXECUTE rsc_change(100);
+----
+b	c
+one	200
+
+
+query
+EXECUTE rsc_change(101);
+----
+b	c
+one	202
+
+
+# A trigger sees whole rows, whatever the statement returns.
+statement ok
+CREATE TABLE rsc_seen (what TEXT);
+
+
+onlyif postgres
+statement ok
+CREATE FUNCTION rsc_note() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO rsc_seen SELECT o.b || o.a || '>' || n.b || n.a FROM o JOIN n USING (id); RETURN NULL; END $$;
+
+
+onlyif postgres
+statement ok
+CREATE TRIGGER rsc_noted AFTER UPDATE ON rsc_rows REFERENCING OLD TABLE AS o NEW TABLE AS n FOR EACH STATEMENT EXECUTE FUNCTION rsc_note();
+
+
+skipif postgres
+statement ok
+CREATE TRIGGER rsc_noted AFTER UPDATE ON rsc_rows REFERENCING OLD TABLE AS o NEW TABLE AS n FOR EACH STATEMENT INSERT INTO rsc_seen SELECT o.b || o.a || '>' || n.b || n.a FROM o JOIN n USING (id);
+
+
+query
+UPDATE rsc_rows SET a = 102 WHERE id = 1 RETURNING id;
+----
+id
+1
+
+
+query
+SELECT what FROM rsc_seen;
+----
+what
+one101>one102
+
+
+statement ok
+DROP TRIGGER rsc_noted ON rsc_rows;
+
+
+query
+DELETE FROM rsc_rows WHERE id = 1 RETURNING c;
+----
+c
+204
+
+
+query
+DELETE FROM rsc_rows WHERE id = 2 RETURNING d, id, d AS again;
+----
+d	id	again
+{2,2}	2	{2,2}
+
+
+query
+DELETE FROM rsc_rows r USING (VALUES (13, 'k')) s(id, y) WHERE r.id = s.id RETURNING r.d;
+----
+d
+{9}
+
+
+query
+DELETE FROM rsc_rows WHERE id = 4 RETURNING tableoid::regclass::text AS source, b;
+----
+source	b
+rsc_rows	four
+
+
+statement ok
+CREATE TABLE rsc_old (id INT, b TEXT);
+
+
+query
+WITH d AS (DELETE FROM rsc_rows WHERE id IN (5, 6) RETURNING *) INSERT INTO rsc_old SELECT id, b FROM d RETURNING b;
+----
+b
+five
+six
+
+
+query
+WITH d AS (DELETE FROM rsc_rows RETURNING *) SELECT count(*) AS n FROM d;
+----
+n
+2
+
+
+query
+SELECT (SELECT count(*) FROM rsc_rows) AS rows, (SELECT count(*) FROM rsc_old) AS old;
+----
+rows	old
+0	2
+
+
+statement ok
+DROP TABLE rsc_rows, rsc_old, rsc_seen;
+
+
+onlyif postgres
+statement ok
+DROP FUNCTION rsc_note;
+
+
+# A condition that the key makes true goes away after the returned columns were chosen
+
+statement ok
+CREATE TABLE rsc_rows (id INT, a INT, b TEXT);
+
+
+statement ok
+INSERT INTO rsc_rows VALUES (1, 1, 'x'), (2, 2, 'y'), (3, 3, 'z'), (4, 1, 'u');
+
+
+statement ok
+CREATE TABLE rsc_keys (id INT PRIMARY KEY, a INT);
+
+
+statement ok
+INSERT INTO rsc_keys VALUES (1, 1), (2, 2);
+
+
+query
+DELETE FROM rsc_rows AS r USING rsc_keys AS k WHERE r.a = k.a AND k.a = 1 AND (k.id IS NULL OR k.id IS NOT NULL) RETURNING 'gone' AS done;
+----
+done
+gone
+gone
+
+
+query
+UPDATE rsc_rows AS r SET b = 'n' FROM rsc_keys AS k WHERE r.a = k.a AND (k.id IS NULL OR k.id IS NOT NULL) RETURNING 'changed' AS done;
+----
+done
+changed
+
+
+query
+DELETE FROM rsc_rows AS r USING rsc_keys AS k WHERE r.a = k.a AND (k.id IS NULL OR k.id IS NOT NULL) RETURNING r.b;
+----
+b
+n
+
+
+statement ok
+DROP TABLE rsc_rows;
+
+
+statement ok
+DROP TABLE rsc_keys;

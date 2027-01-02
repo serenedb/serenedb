@@ -59,6 +59,8 @@ struct WrittenRows {
   void Take(WrittenRows& rows);
 
   duckdb::idx_t count = 0;
+  std::span<const duckdb::idx_t> columns;
+  duckdb::DataChunk of_columns;
   std::optional<duckdb::ColumnDataCollection> returned;
   RowBatches batches;
 };
@@ -128,6 +130,7 @@ class TableWrite : public duckdb::PhysicalOperator {
   catalog::Oid _table;
   bool _return_chunk;
   InsertOrder _order;
+  std::vector<duckdb::idx_t> _returned_columns;
 };
 
 void ReportProgress(duckdb::ClientContext& context,

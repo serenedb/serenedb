@@ -26,6 +26,7 @@
 
 #include "iresearch/index/flush_order.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
+#include "iresearch/index/iterators.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
@@ -34,9 +35,7 @@
 namespace irs {
 
 struct ScatterScratch {
-  static constexpr size_t kBlockShift = 16;
-  static constexpr size_t kBlockValues = size_t{1} << kBlockShift;
-  static constexpr size_t kBlockMask = kBlockValues - 1;
+  static constexpr size_t kBlockValues = PostingRows::kBlockMask + 1;
 
   struct Occurrence {
     uint64_t doc_pos;
@@ -68,6 +67,7 @@ class ScatteredField : util::Noncopyable {
 
   const FieldInverter& Field() const noexcept { return *_field; }
   size_t TermCount() const noexcept { return _ranked.size(); }
+  uint32_t DocsCount() const noexcept { return _docs_count; }
 
   const duckdb::string_t& TermAt(size_t rank) const noexcept {
     const auto entries = _field->Dictionary().Entries();
@@ -128,6 +128,7 @@ class ScatteredField : util::Noncopyable {
   std::span<const ordering::WordRow> _ranked;
   uint64_t _term_bytes = 0;
   uint32_t _width = kNoWidth;
+  uint32_t _docs_count = 0;
 };
 
 uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept;

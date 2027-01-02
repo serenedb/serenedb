@@ -1,0 +1,86 @@
+# combine() reads states from a table and writes none of them, also when their values are too long to be kept inside of the state.
+statement ok
+CREATE TABLE clis_bits AS
+SELECT i AS id,
+       bit_and(repeat(CASE WHEN i % 2 = 0 THEN '1' ELSE '10' END, 192 // (1 + i % 2))::BIT) EXPORT_STATE AS and_a,
+       bit_and(repeat('0', 192)::BIT) EXPORT_STATE AS and_b,
+       bit_or(repeat('0', 192)::BIT) EXPORT_STATE AS or_a,
+       bit_or(repeat('1', 192)::BIT) EXPORT_STATE AS or_b,
+       bit_xor(repeat('1', 192)::BIT) EXPORT_STATE AS xor_a,
+       bit_xor(repeat('01', 96)::BIT) EXPORT_STATE AS xor_b
+FROM range(4) r(i) GROUP BY i;
+
+query
+SELECT id, bit_count(finalize(combine(and_a, and_b))) AS all_set, bit_count(finalize(combine(or_a, or_b))) AS any_set,
+       bit_count(finalize(combine(xor_a, xor_b))) AS odd
+FROM clis_bits ORDER BY id;
+----
+id	all_set	any_set	odd
+0	0	192	96
+1	0	192	96
+2	0	192	96
+3	0	192	96
+
+query
+SELECT id, bit_count(finalize(and_a)) AS and_a, bit_count(finalize(and_b)) AS and_b, bit_count(finalize(or_a)) AS or_a,
+       bit_count(finalize(or_b)) AS or_b, bit_count(finalize(xor_a)) AS xor_a, bit_count(finalize(xor_b)) AS xor_b
+FROM clis_bits ORDER BY id;
+----
+id	and_a	and_b	or_a	or_b	xor_a	xor_b
+0	192	0	0	192	192	96
+1	96	0	0	192	192	96
+2	192	0	0	192	192	96
+3	96	0	0	192	192	96
+
+# Within one row, what combine() reads stays as it is for the expressions after it. DuckDB 2.0.1 changes it.
+skipif duckdb
+query
+SELECT id, bit_count(finalize(combine(and_a, and_b))) AS all_set, bit_count(finalize(and_a)) AS and_a,
+       bit_count(finalize(combine(combine(xor_a, xor_b), xor_a))) AS odd, bit_count(finalize(xor_a)) AS xor_a
+FROM clis_bits WHERE id < 2 ORDER BY id;
+----
+id	all_set	and_a	odd	xor_a
+0	0	192	96	192
+1	0	96	96	192
+
+query
+SELECT bit_count(finalize(combine_aggr(and_a))) AS all_set, bit_count(finalize(combine_aggr(or_b))) AS any_set,
+       bit_count(finalize(combine_aggr(xor_a))) AS odd
+FROM clis_bits;
+----
+all_set	any_set	odd
+96	192	0
+
+statement ok
+CREATE TABLE clis_texts AS
+SELECT i AS id, min(v) EXPORT_STATE AS low, max(v) EXPORT_STATE AS high, first(v ORDER BY v) EXPORT_STATE AS earliest,
+       any_value(v) EXPORT_STATE AS any_text, string_agg(v, '|') EXPORT_STATE AS all_texts,
+       arg_min(v, i) EXPORT_STATE AS of_low, arg_max(v, i) EXPORT_STATE AS of_high, list(v) EXPORT_STATE AS items
+FROM (SELECT i, 'a value of more than twelve bytes ' || (9 - i) AS v FROM range(3) r(i)) GROUP BY i;
+
+query
+SELECT a.id, b.id, finalize(combine(a.low, b.low)) AS low, finalize(combine(a.high, b.high)) AS high,
+       finalize(combine(a.of_low, b.of_low)) AS of_low, finalize(combine(a.of_high, b.of_high)) AS of_high
+FROM clis_texts a, clis_texts b WHERE a.id < b.id ORDER BY 1, 2;
+----
+id	id	low	high	of_low	of_high
+0	1	a value of more than twelve bytes 8	a value of more than twelve bytes 9	a value of more than twelve bytes 9	a value of more than twelve bytes 8
+0	2	a value of more than twelve bytes 7	a value of more than twelve bytes 9	a value of more than twelve bytes 9	a value of more than twelve bytes 7
+1	2	a value of more than twelve bytes 7	a value of more than twelve bytes 8	a value of more than twelve bytes 8	a value of more than twelve bytes 7
+
+query
+SELECT count(*) AS combined FROM clis_texts a, clis_texts b
+WHERE length(finalize(combine(a.all_texts, b.all_texts))) = 71 AND len(finalize(combine(a.items, b.items))) = 2
+  AND finalize(combine(a.any_text, b.any_text)) IN (finalize(a.any_text), finalize(b.any_text))
+  AND finalize(combine(a.earliest, b.earliest)) <= finalize(a.earliest);
+----
+combined
+9
+
+query
+SELECT count(*) AS unchanged FROM clis_texts
+WHERE [finalize(low), finalize(high), finalize(earliest), finalize(any_text), finalize(all_texts), finalize(of_low), finalize(of_high), finalize(items)[1]]
+  = list_resize([]::VARCHAR[], 8, 'a value of more than twelve bytes ' || (9 - id));
+----
+unchanged
+3

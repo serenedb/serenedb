@@ -1,0 +1,240 @@
+# RETURNING reads the tables of FROM and USING, and the source of MERGE.
+statement ok
+CREATE TABLE rjt_t (id INT PRIMARY KEY, a INT, note TEXT);
+
+
+statement ok
+CREATE TABLE rjt_s (id INT, w INT, label TEXT);
+
+
+statement ok
+CREATE TABLE rjt_u (w INT, extra TEXT);
+
+
+statement ok
+INSERT INTO rjt_t VALUES (1, 10, 'one'), (2, 20, 'two'), (3, 30, 'three'), (4, 40, NULL);
+
+
+statement ok
+INSERT INTO rjt_s VALUES (1, 100, 'x'), (2, 200, 'y'), (9, 900, 'z');
+
+
+statement ok
+INSERT INTO rjt_u VALUES (100, 'hundred'), (200, NULL);
+
+
+query
+UPDATE rjt_t SET a = s.w FROM rjt_s s WHERE rjt_t.id = s.id RETURNING rjt_t.id, a, s.w, s.label || '!' AS loud;
+----
+id	a	w	loud
+1	100	100	x!
+2	200	200	y!
+
+
+query
+UPDATE rjt_t t SET a = a + 1 FROM rjt_s s WHERE t.id = s.id RETURNING *;
+----
+id	a	note	id	w	label
+1	101	one	1	100	x
+2	201	two	2	200	y
+
+
+query
+UPDATE rjt_t t SET a = a + 1 FROM rjt_s s WHERE t.id = s.id RETURNING s.*, t.note;
+----
+id	w	label	note
+1	100	x	one
+2	200	y	two
+
+
+query
+UPDATE rjt_t t SET note = u.extra FROM rjt_s s JOIN rjt_u u USING (w) WHERE t.id = s.id RETURNING t.id, note, extra, label, w;
+----
+id	note	extra	label	w
+1	hundred	hundred	x	100
+2	NULL	NULL	y	200
+
+
+query
+UPDATE rjt_t SET a = v.n FROM (VALUES (3, 7), (4, 8)) v(id, n) WHERE rjt_t.id = v.id RETURNING v.n, v.id AS other, rjt_t.id;
+----
+n	other	id
+7	3	3
+8	4	4
+
+
+query
+UPDATE rjt_t t SET a = 0 FROM rjt_t other WHERE other.id = t.id + 1 AND t.id < 3 RETURNING t.id, t.a, other.id AS next, other.a AS next_a;
+----
+id	a	next	next_a
+1	0	2	202
+2	0	3	7
+
+
+# The columns are the ones the change was computed from, also when the row is written anew.
+query
+UPDATE rjt_t t SET id = t.id + 10 FROM rjt_s s WHERE t.id = s.id RETURNING t.id, s.id AS was, s.label;
+----
+id	was	label
+11	1	x
+12	2	y
+
+
+query
+UPDATE rjt_t t SET id = t.id - 10 FROM rjt_s s WHERE t.id = s.id + 10 RETURNING t.id;
+----
+id
+1
+2
+
+
+query
+UPDATE rjt_t t SET a = s.w FROM rjt_s s WHERE t.id = s.id RETURNING s;
+----
+s
+(1,100,x)
+(2,200,y)
+
+
+query
+UPDATE rjt_t t SET a = l.n FROM (SELECT id, count(*)::INT AS n, array_agg(w) AS all_w FROM rjt_s GROUP BY id) l WHERE t.id = l.id RETURNING l.all_w, l.n;
+----
+all_w	n
+{100}	1
+{200}	1
+
+
+statement ok
+PREPARE rjt_change(INT, TEXT) AS UPDATE rjt_t t SET a = $1 FROM rjt_s s WHERE t.id = s.id RETURNING s.label || $2 AS label, t.a;
+
+
+query
+EXECUTE rjt_change(5, '?');
+----
+label	a
+x?	5
+y?	5
+
+
+query
+EXECUTE rjt_change(6, '.');
+----
+label	a
+x.	6
+y.	6
+
+
+query
+WITH changed AS (UPDATE rjt_t t SET a = a * 2 FROM rjt_s s WHERE t.id = s.id RETURNING s.label, t.a) SELECT string_agg(label, ',' ORDER BY label) AS labels, sum(a) AS total FROM changed;
+----
+labels	total
+x,y	24
+
+
+query
+DELETE FROM rjt_t USING rjt_s s WHERE rjt_t.id = s.id AND s.w = 100 RETURNING rjt_t.id, s.w, s.label;
+----
+id	w	label
+1	100	x
+
+
+query
+DELETE FROM rjt_t t USING rjt_s s, rjt_u u WHERE t.id = s.id AND s.w = u.w RETURNING *;
+----
+id	a	note	id	w	label	w	extra
+2	12	NULL	2	200	y	200	NULL
+
+
+query
+DELETE FROM rjt_t t USING generate_series(3, 5) g(n) WHERE t.id = g.n RETURNING g.n, t.tableoid::regclass::text AS source, t.note;
+----
+n	source	note
+3	rjt_t	three
+4	rjt_t	NULL
+
+
+statement ok
+INSERT INTO rjt_t VALUES (1, 10, 'one'), (2, 20, 'two'), (3, 30, 'three');
+
+
+query rowsort
+MERGE INTO rjt_t t USING rjt_s s ON t.id = s.id
+  WHEN MATCHED AND s.w = 100 THEN UPDATE SET a = s.w
+  WHEN MATCHED THEN DELETE
+  WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.w, 'new')
+  WHEN NOT MATCHED BY SOURCE THEN UPDATE SET note = 'alone'
+  RETURNING merge_action(), t.id, t.a, t.note, s.id AS source, s.label;
+----
+merge_action	id	a	note	source	label
+DELETE	2	20	two	2	y
+INSERT	9	900	new	9	z
+UPDATE	1	100	one	1	x
+UPDATE	3	30	alone	NULL	NULL
+
+
+query rowsort
+MERGE INTO rjt_t t USING rjt_s s ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET a = t.a + 1
+  WHEN NOT MATCHED THEN INSERT (id, a) VALUES (s.id, 0)
+  RETURNING *;
+----
+id	w	label	id	a	note
+1	100	x	1	101	one
+2	200	y	2	0	NULL
+9	900	z	9	901	new
+
+
+query rowsort
+MERGE INTO rjt_t t USING rjt_s s ON t.id = s.id
+  WHEN MATCHED THEN UPDATE SET a = t.a + 1
+  RETURNING s.*, lower(merge_action()) AS did, t.a - s.w AS more;
+----
+id	w	label	did	more
+1	100	x	update	2
+2	200	y	update	-199
+9	900	z	update	2
+
+
+query
+WITH merged AS (
+  MERGE INTO rjt_t t USING (VALUES (1, 'k'), (50, 'l')) v(id, name) ON t.id = v.id
+  WHEN MATCHED THEN DELETE
+  WHEN NOT MATCHED THEN INSERT (id, note) VALUES (v.id, v.name)
+  RETURNING merge_action() AS action, v.name, t.id)
+SELECT action, name, id FROM merged ORDER BY id;
+----
+action	name	id
+DELETE	k	1
+INSERT	l	50
+
+
+# Nothing but the row itself is there for INSERT.
+statement error (42P01)
+INSERT INTO rjt_t SELECT id + 70, w, label FROM rjt_s RETURNING rjt_s.w;
+
+
+statement error (42P01)
+INSERT INTO rjt_t VALUES (2, 1, 'again') ON CONFLICT (id) DO UPDATE SET a = EXCLUDED.a RETURNING EXCLUDED.a;
+
+
+statement error (42703)
+UPDATE rjt_t t SET a = 1 FROM rjt_s s WHERE t.id = s.id RETURNING s.nothing;
+
+
+statement ok
+CREATE FUNCTION rjt_take(wanted INT) RETURNS TABLE (label TEXT, a INT) LANGUAGE sql AS $$ UPDATE rjt_t t SET a = wanted FROM rjt_s s WHERE t.id = s.id AND s.id = 2 RETURNING s.label, t.a $$;
+
+
+query
+SELECT * FROM rjt_take(77);
+----
+label	a
+y	77
+
+
+statement ok
+DROP FUNCTION rjt_take;
+
+
+statement ok
+DROP TABLE rjt_t, rjt_s, rjt_u;

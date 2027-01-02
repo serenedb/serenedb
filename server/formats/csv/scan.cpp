@@ -1618,8 +1618,16 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
   return result;
 }
 
+bool CsvScan::Fail(idx_t row) {
+  const bool first_of_row = !failed[row];
+  failed[row] = true;
+  rows_failed = true;
+  return first_of_row;
+}
+
 void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
-                        irs::TrackedVector<CsvRowError>& errors) {
+                        irs::TrackedVector<CsvRowError>& errors,
+                        bool first_of_row) {
   if (global.copy) {
     const auto order = [](const CsvRowError& error) -> std::pair<int, idx_t> {
       switch (error.type) {
@@ -1736,7 +1744,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("CSV Error not allowed when inserting row"));
     }
-    csv_error.first_of_row = &error == errors.data();
+    csv_error.first_of_row = first_of_row && &error == errors.data();
     const bool force =
       (error.from_lexer && error.type == CSVErrorType::INVALID_STATE) ||
       (source.sniffing && error.type == CSVErrorType::INVALID_ENCODING);
@@ -1828,8 +1836,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
       lean_errors = true;
       continue;
     }
-    failed[row] = true;
-    rows_failed = true;
+    const bool first_of_row = Fail(row);
     if (!global.ignore_errors) {
       const idx_t last_row = SourceRow(end - 1);
       if (lines_now == DConstants::INVALID_INDEX) {
@@ -1852,6 +1859,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
         options, source.names[column.file_column], message, column.file_column,
         line, lines, row_position, optional_idx::Invalid(), column.type.id(),
         source.path);
+      csv_error.first_of_row = first_of_row;
       Report(row, csv_error, false);
     }
     first = false;
@@ -2345,8 +2353,7 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
     if (row_errors.empty()) {
       continue;
     }
-    failed[row] = true;
-    rows_failed = true;
+    const bool first_of_row = Fail(row);
     const bool fails_read =
       !source.sniffing &&
       absl::c_any_of(row_errors, [](const CsvRowError& error) {
@@ -2355,7 +2362,7 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
     if (!global.ignore_errors || fails_read) {
       auto csv_row = LeanRow(row);
       csv_row.lines = LeanLinesAt(csv_row.start);
-      ReportRow(row, csv_row, row_errors);
+      ReportRow(row, csv_row, row_errors, first_of_row);
     }
   }
 }

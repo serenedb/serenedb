@@ -2013,11 +2013,13 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     !gstate.external && radix_bits_before == ht.GetRadixBits();
 
   if (!has_all_rows && ht.Count() != 0) {
-    // The rows are elsewhere, but we didn't clear the pointer table / reset the
-    // count because this table grows
-    lstate.AbandonTable();
-    if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
-      ht.Resize(lstate.local_sink_capacity);
+    if (gstate.config.GrowsTables() && !gstate.external) {
+      ht.Resize(ht.Capacity());
+    } else {
+      lstate.AbandonTable();
+      if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
+        ht.Resize(lstate.local_sink_capacity);
+      }
     }
   }
   if (grows && ht.Capacity() != lstate.local_sink_capacity) {

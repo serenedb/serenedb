@@ -56,10 +56,16 @@ InsertOrder PlanInsertOrder(duckdb::ClientContext& context,
 
 void WrittenRows::Add(duckdb::DataChunk& rows, duckdb::optional_idx batch) {
   count += rows.size();
-  if (returned) {
-    returned->Append(rows);
-    batches.Add(batch, rows.size());
+  if (!returned) {
+    return;
   }
+  if (columns.empty()) {
+    returned->Append(rows);
+  } else {
+    of_columns.ReferenceColumns(rows, columns);
+    returned->Append(of_columns);
+  }
+  batches.Add(batch, rows.size());
 }
 
 void WrittenRows::Take(WrittenRows& rows) {
@@ -111,8 +117,13 @@ void RemovedRows::Remove(duckdb::ClientContext& context,
 
 void TableWrite::Start(duckdb::ClientContext& context,
                        WrittenRows& rows) const {
-  if (_return_chunk) {
-    rows.returned.emplace(context, GetTypes());
+  if (!_return_chunk) {
+    return;
+  }
+  rows.returned.emplace(context, GetTypes());
+  if (!_returned_columns.empty()) {
+    rows.columns = _returned_columns;
+    rows.of_columns.InitializeEmpty(GetTypes());
   }
 }
 

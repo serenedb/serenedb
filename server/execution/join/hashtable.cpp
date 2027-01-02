@@ -2949,9 +2949,10 @@ static bool MarkJoinChunkHasUnknown(DataChunk& left, idx_t left_row,
   const auto right_count = right.size();
   bool row_is_false[STANDARD_VECTOR_SIZE] = {false};
   bool row_is_unknown[STANDARD_VECTOR_SIZE] = {false};
+  const auto part = left.ColumnCount() == 1 ? RowPart::Whole : RowPart::Column;
   for (idx_t col_idx = 0; col_idx < left.ColumnCount(); col_idx++) {
     MarkJoinRowComparison::CompareEquality(
-      left.data[col_idx], left_row, left_count, right.data[col_idx],
+      part, left.data[col_idx], left_row, left_count, right.data[col_idx],
       right_count, row_is_false, row_is_unknown);
   }
   for (idx_t right_row = 0; right_row < right_count; right_row++) {

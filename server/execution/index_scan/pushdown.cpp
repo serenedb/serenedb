@@ -132,7 +132,7 @@ bool IResearchSupportsPushdownExtract(const duckdb::FunctionData& bind_data_p,
     return false;
   }
   if (!bind.relation.IsIndex()) {
-    return type_id == duckdb::LogicalTypeId::STRUCT;
+    return true;
   }
   const auto* info =
     bind.relation.config->FindColumnInfo(bind.columns.ids[bind_col]);

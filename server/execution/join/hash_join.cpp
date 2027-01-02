@@ -68,7 +68,6 @@ PhysicalHashJoin::PhysicalHashJoin(
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN,
                            std::move(conds), join_type, estimated_cardinality),
     mark_types(std::move(mark_types)) {
-  D_ASSERT(join_type != JoinType::MARK || !predicate);
   filter_pushdown = std::move(pushdown_info_p);
 
   children.push_back(left);
@@ -748,7 +747,8 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
     residual_info ? residual_info->Copy() : nullptr,
     predicate ? predicate.get() : nullptr, lhs_output_in_probe);
 
-  if (!mark_types.empty() && join_type == JoinType::MARK) {
+  // With a predicate the mark is either true or false
+  if (!mark_types.empty() && !predicate && join_type == JoinType::MARK) {
     // correlated MARK join
     if (mark_types.size() + 1 == conditions.size()) {
       // the correlated MARK join has one more condition than the amount of

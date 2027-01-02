@@ -376,9 +376,9 @@ FullScanner::FullScanner(
     b.reader = column_reader;
     b.output_slot = projection.output_slot;
     if (projection.IsExtract()) {
-      b.extract = std::make_unique<irs::ExtractBinding>();
-      b.extract->Bind(*column_reader, *_ctx, projection.extract_path,
-                      projection.type, context);
+      b.extract = std::make_unique<irs::ExtractBinding>(
+        *column_reader, *_ctx, projection.extract_path, projection.type,
+        *context, _filters.Variants());
       continue;
     }
     const auto type_id = column_reader->Type().id();
@@ -444,12 +444,20 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
+  if (_filters.Empty()) {
+    _filters.Variants().NextWindow();
+  }
   if (!_selection) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {
       auto& out = output.data[b.output_slot];
       if (b.extract) {
-        b.extract->MaterializeContiguous(start_row, count, out);
+        b.extract->Read(
+          {.anchor = start_row,
+           .sel = *duckdb::FlatVector::IncrementalSelectionVector(),
+           .count = count,
+           .span = count},
+          out, 0, /*entire=*/true);
         continue;
       }
       if (b.is_list_like) {
@@ -472,11 +480,11 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
   for (auto& b : _bound) {
     auto& out = output.data[b.output_slot];
     if (b.extract) {
-      if (survivors == count) {
-        b.extract->MaterializeContiguous(start_row, count, out);
-      } else {
-        b.extract->MaterializeSelected(start_row, *_selection, survivors, out);
-      }
+      b.extract->Read({.anchor = start_row,
+                       .sel = *_selection,
+                       .count = survivors,
+                       .span = count},
+                      out, 0, /*entire=*/true);
       continue;
     }
     if (b.is_list_like) {

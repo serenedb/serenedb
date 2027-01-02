@@ -1,0 +1,36 @@
+# a constant argument that is NULL only because TRY, CASE or COALESCE leaves out its error counts as NULL
+query
+SELECT date_part(TRY((1 // 0)::VARCHAR::VARCHAR[]), DATE '2020-02-03') AS parts, json_extract('{"a": 1}', TRY((1 // 0)::VARCHAR::VARCHAR[])) AS json, json_extract_string('{"a": 1}', TRY((1 // 0)::VARCHAR::VARCHAR[])) AS text, json_exists('{"a": 1}', TRY((1 // 0)::VARCHAR::VARCHAR[])) AS has, json_type('{"a": 1}', TRY((1 // 0)::VARCHAR::VARCHAR[])) AS type, json_keys('{"a": 1}', TRY((1 // 0)::VARCHAR::VARCHAR[])) AS keys, json_array_length('{"a": 1}', TRY((1 // 0)::VARCHAR::VARCHAR[])) AS length;
+----
+parts	json	text	has	type	keys	length
+NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT '\x01'::BYTEA LIKE TRY((1 // 0)::VARCHAR::BYTEA) AS likes, '\x01'::BYTEA NOT LIKE TRY((1 // 0)::VARCHAR::BYTEA) AS unlike, trim_scale(TRY((1 // 0)::NUMERIC(10, 2))) AS trimmed, json_serialize_sql(TRY((1 // 0)::VARCHAR)) AS serialized;
+----
+likes	unlike	trimmed	serialized
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT date_part(CASE WHEN 1 = 2 THEN (1 // 0)::VARCHAR::VARCHAR[] END, DATE '2020-02-03') AS parts, json_extract('{"a": 1}', CASE WHEN 1 = 2 THEN ['$.a', (1 // 0)::VARCHAR] END) AS json, date_part(COALESCE(NULL::VARCHAR[], CASE WHEN 1 = 2 THEN (1 // 0)::VARCHAR::VARCHAR[] END), DATE '2020-02-03') AS nothing;
+----
+parts	json	nothing
+NULL	NULL	NULL
+
+
+# a value behind such an error still counts, and an error that nothing leaves out is one
+query
+SELECT date_part(COALESCE(['year', 'day'], (1 // 0)::VARCHAR::VARCHAR[]), DATE '2020-02-03') AS parts, json_extract('{"a": 1}', CASE WHEN 1 = 1 THEN ['$.a'] ELSE (1 // 0)::VARCHAR::VARCHAR[] END) AS json;
+----
+parts	json
+(2020,3)	{1}
+
+
+statement error (22012)
+SELECT date_part((1 // 0)::VARCHAR::VARCHAR[], DATE '2020-02-03');
+
+
+statement error (22012)
+SELECT json_extract('{"a": 1}', CASE WHEN 1 = 1 THEN (1 // 0)::VARCHAR::VARCHAR[] END);

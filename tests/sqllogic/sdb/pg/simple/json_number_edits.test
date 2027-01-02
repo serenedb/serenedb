@@ -1,0 +1,81 @@
+query
+SELECT json_pretty('9007199254740993.0'::json) AS precise,
+       json_pretty('1e-500'::json) AS tiny,
+       to_json('[NaN,0.10000000000000001,]'::json) AS extended;
+----
+precise	tiny	extended
+9007199254740993.0	1e-500	[NaN,0.10000000000000001]
+
+query
+SELECT n, to_json(('[' || repeat('Inf,', n) || '9007199254740993.0]')::json)::text
+          = '[' || repeat('Infinity,', n) || '9007199254740993.0]' AS exact
+FROM (VALUES (1), (64), (2)) AS t(n)
+ORDER BY n;
+----
+n	exact
+1	t
+2	t
+64	t
+
+query
+SELECT json_set('{"price":9007199254740993.0}', '$.amount', '0.10000000000000001') AS changed,
+       json_remove('{"price":9007199254740993.0,"amount":42}', '$.amount') AS removed;
+----
+changed	removed
+{"price":9007199254740993.0,"amount":0.10000000000000001}	{"price":9007199254740993.0}
+
+query
+SELECT id, json_insert('{"k":1.20}', '$.v', v) AS inserted,
+       json_replace('{"k":1.20}', '$.k', v) AS replaced
+FROM (VALUES (1, '-1e-500'::json), (2, '[1.0000000000000001]'::json)) AS t(id, v)
+ORDER BY id;
+----
+id	inserted	replaced
+1	{"k":1.20,"v":-1e-500}	{"k":-1e-500}
+2	{"k":1.20,"v":[1.0000000000000001]}	{"k":[1.0000000000000001]}
+
+query
+SELECT id, json_replace(doc, '/price', '1e-500') AS pointer,
+       json_replace(doc, '$.price', '1e-500') AS path,
+       json_replace(doc, NULL::text, '1e-500') AS missing
+FROM (VALUES (1, '{"price":1.20}'::json), (2, '{"total":9007199254740993.0}'),
+             (3, '{"price":2.30,"tax":0.10000000000000001}')) t(id, doc)
+ORDER BY id;
+----
+id	pointer	path	missing
+1	{"price":1e-500}	{"price":1e-500}	NULL
+2	{"total":9007199254740993.0}	{"total":9007199254740993.0}	NULL
+3	{"price":1e-500,"tax":0.10000000000000001}	{"price":1e-500,"tax":0.10000000000000001}	NULL
+
+query
+SELECT json_replace(doc, '$.price.usd', '0')::text AS normalized, count(*) AS n
+FROM (VALUES ('{"total":9007199254740992.0}'::json),
+             ('{"total":9007199254740993.0}'),
+             ('{"price":{"usd":10}}'),
+             ('{"price":{"usd":20}}')) t(doc)
+GROUP BY json_replace(doc, '$.price.usd', '0')::text
+ORDER BY 1;
+----
+normalized	n
+{"price":{"usd":0}}	2
+{"total":9007199254740992.0}	1
+{"total":9007199254740993.0}	1
+
+query
+SELECT json_merge_patch('{"price":9007199254740993.0}', '{"v":1e-500}', '{"k":1.20}') AS merged,
+       json_deep_merge('{"x":{"n":0.10000000000000001}}', '{"x":{"v":1.00}}') AS nested;
+----
+merged	nested
+{"price":9007199254740993.0,"v":1e-500,"k":1.20}	{"x":{"n":0.10000000000000001,"v":1.00}}
+
+control substitution on
+
+statement count 1
+COPY (SELECT '{"n":9007199254740993.0,"max":1e400}'::json AS payload)
+TO '${__TEST_DIR__}/edited.json' (FORMAT json, ARRAY true);
+
+query
+SELECT json::text AS doc FROM read_json_objects('${__TEST_DIR__}/edited.json');
+----
+doc
+{"payload":{"n":9007199254740993.0,"max":1e400}}

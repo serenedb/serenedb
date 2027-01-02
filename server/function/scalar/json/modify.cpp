@@ -476,7 +476,7 @@ static ScalarFunctionSet JsonPathFunction(const char* name,
                                           bool has_value = true) {
   ScalarFunction fun(name, {}, LogicalType::JSON(), std::move(function),
                      JSONModifyFunctionData::Bind, nullptr,
-                     JSONFunctionLocalState::Init);
+                     JSONFunctionLocalState::InitForEdit);
   fun.GetSignature()
     .AddParameter("json", LogicalType::JSON())
     .AddParameter("path", LogicalType::VARCHAR);

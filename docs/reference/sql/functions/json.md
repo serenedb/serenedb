@@ -193,6 +193,8 @@ Text becomes a JSON string, even when it holds JSON. Cast such text to `JSON` to
 
 <SqlLogicTest id="reference/sql/functions/json/text_or_json" />
 
+When you include a JSON value in another document, its numbers keep their original digits and exponents.
+
 `to_json(NULL)` is SQL `NULL`. Inside an object or an array, a `NULL` becomes the JSON value `null`.
 
 The name of a table or of a subquery stands for its whole row, as in `to_json(orders)`, which turns each row into an object. `to_json(orders.*)` is the same:

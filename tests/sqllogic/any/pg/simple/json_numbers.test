@@ -28,3 +28,17 @@ SELECT (to_json('NaN'::float8) #>> '{}')::float8 AS nan, (row_to_json(r)->>'x'):
 ----
 nan	inf
 NaN	-Infinity
+
+query
+SELECT id, to_json(doc)::text AS doc, json_build_array(doc)::text AS wrapped
+FROM (VALUES (1, '[9007199254740993.0,1e400]'::json),
+             (2, '[]'::json),
+             (3, '{"max":1e400,"price":0.10000000000000001}'::json),
+             (4, '[9007199254740993.0,1]'::json)) AS t(id, doc)
+WHERE id <> 2
+ORDER BY id;
+----
+id	doc	wrapped
+1	[9007199254740993.0,1e400]	[[9007199254740993.0,1e400]]
+3	{"max":1e400,"price":0.10000000000000001}	[{"max":1e400,"price":0.10000000000000001}]
+4	[9007199254740993.0,1]	[[9007199254740993.0,1]]

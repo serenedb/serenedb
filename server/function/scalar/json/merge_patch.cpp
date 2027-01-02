@@ -16,7 +16,7 @@ namespace duckdb {
 template<bool DEEP>
 static ScalarFunction MergeFunction(const char* name) {
   ScalarFunction fun(name, {}, LogicalType::JSON(), JSONMergeFunction<DEEP>,
-                     nullptr, nullptr, JSONFunctionLocalState::Init);
+                     nullptr, nullptr, JSONFunctionLocalState::InitForEdit);
   fun.GetSignature()
     .AddParameter("json1", LogicalType::JSON())
     .AddParameter("json2", LogicalType::JSON());

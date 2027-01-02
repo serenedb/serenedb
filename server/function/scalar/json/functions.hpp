@@ -74,6 +74,8 @@ struct JSONFunctionLocalState : public FunctionLocalState {
     FunctionData* bind_data) {
     return std::make_unique<JSONFunctionLocalState>(state.GetContext());
   }
+  static std::unique_ptr<FunctionLocalState> InitForEdit(
+    ExpressionState& state, const BoundFunctionExpression&, FunctionData*);
   static std::unique_ptr<FunctionLocalState> InitCastLocalState(
     CastLocalStateParameters& parameters);
   static JSONFunctionLocalState& ResetAndGet(ExpressionState& state);

@@ -917,18 +917,25 @@ const JSONNode* JSONTreeParser::Node(idx_t index) const {
   return state->nodes.data() + index;
 }
 
+static const JSONNode* ParseJSONRoot(JSONTreeParserState& state,
+                                     JSONReadFlags flags, const char* data,
+                                     idx_t len, bool borrowed,
+                                     JSONParseError& error,
+                                     optional_ptr<idx_t> consumed = nullptr) {
+  state.nodes.clear();
+  const auto root =
+    ParseInto(state, flags, data, len, len, false, borrowed, error, consumed);
+  return root.IsValid() ? state.nodes.data() + root.GetIndex() : nullptr;
+}
+
 const JSONNode* JSONTreeParser::Parse(const char* data, idx_t len,
                                       JSONParseError& error) {
-  state->nodes.clear();
-  auto root = ParseInto(*state, flags, data, len, len, false, false, error);
-  return root.IsValid() ? state->nodes.data() + root.GetIndex() : nullptr;
+  return ParseJSONRoot(*state, flags, data, len, false, error);
 }
 
 const JSONNode* JSONTreeParser::ParseBorrowed(const char* data, idx_t len,
                                               JSONParseError& error) {
-  state->nodes.clear();
-  auto root = ParseInto(*state, flags, data, len, len, false, true, error);
-  return root.IsValid() ? state->nodes.data() + root.GetIndex() : nullptr;
+  return ParseJSONRoot(*state, flags, data, len, true, error);
 }
 
 optional_idx JSONTreeParser::ParseAppend(const char* data, idx_t len,
@@ -950,10 +957,7 @@ optional_idx JSONTreeParser::ParseAppend(const char* data, idx_t len,
 const JSONNode* JSONTreeParser::ParsePrefix(const char* data, idx_t len,
                                             idx_t& consumed,
                                             JSONParseError& error) {
-  state->nodes.clear();
-  auto root =
-    ParseInto(*state, flags, data, len, len, false, false, error, &consumed);
-  return root.IsValid() ? state->nodes.data() + root.GetIndex() : nullptr;
+  return ParseJSONRoot(*state, flags, data, len, false, error, &consumed);
 }
 
 static simdjson::error_code DiagnoseJSONRoot(const char* data, idx_t len,
@@ -1610,7 +1614,8 @@ bool JSONTreeParser::Write(const char* data, idx_t len,
     return true;
   }
   writer.Clear();
-  auto root = Parse(data, len, error);
+  const auto* root = ParseJSONRoot(*state, flags | JSONReadFlags::NUMBER_AS_RAW,
+                                   data, len, true, error);
   if (!root) {
     return false;
   }

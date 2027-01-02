@@ -204,6 +204,14 @@ JSONFunctionLocalState::JSONFunctionLocalState(ClientContext& context)
   : JSONFunctionLocalState(BufferAllocator::Get(context),
                            ClientReadFlags(context)) {}
 
+std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitForEdit(
+  ExpressionState& state, const BoundFunctionExpression&, FunctionData*) {
+  auto& context = state.GetContext();
+  return std::make_unique<JSONFunctionLocalState>(
+    BufferAllocator::Get(context),
+    ClientReadFlags(context) | JSONReadFlags::NUMBER_AS_RAW);
+}
+
 const TimestampTzZone* JSONFunctionLocalState::Zone(ClientContext& context) {
   if (!zone_ready) {
     zone = context.TimeZone();

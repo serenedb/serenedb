@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -747,15 +746,13 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   static constexpr uint32_t kMostChecked = 512;
   static constexpr size_t kEnoughLive = 16;
   static constexpr size_t kFewLive = 32;
-  static constexpr size_t kFewestLooks = 4;
-  static constexpr size_t kMostLooks = 8;
   auto step = g.units.Size() / kFewChecked + 1;
   auto units = LiveUnits(g, context, step);
   if (units.size() < kEnoughLive && step > 1) {
     step = g.units.Size() / kMostChecked + 1;
     units = LiveUnits(g, context, step);
   }
-  if (units.size() < kFewestLooks) {
+  if (units.size() < irs::TopGroups::kFewestLooks) {
     return;
   }
   auto& top = *g.top_groups;
@@ -765,10 +762,7 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   if (rows < least || (live < kFewLive && top.RowsExpected() < least)) {
     return;
   }
-  const auto live_per_thread =
-    live / std::min(threads, irs::TopGroups::kMostThreads);
-  const auto looks = std::bit_floor(std::min(
-    units.size(), std::clamp(live_per_thread, kFewestLooks, kMostLooks)));
+  const auto looks = top.StartLooks(context, units.size(), rows, threads);
   for (size_t i = 0; i < looks; ++i) {
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);
@@ -776,7 +770,6 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   const auto places = std::span{units}.first(looks);
   const auto filters = FilterFields(g);
   const auto keys = KeyFields(g);
-  top.StartLooks(context, looks, rows, threads);
   DeclareLooks(g, places, filters.empty() ? keys : filters);
   for (size_t from = 0, to = 2; from < looks;
        from = std::exchange(to, 2 * to)) {

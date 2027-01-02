@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <bit>
 #include <utility>
 #include <vector>
 
@@ -53,11 +54,11 @@ using utils::downCast;
 using Expressions = std::vector<std::unique_ptr<Expression>>;
 
 constexpr double kRowsPerGrouped = 6;
+constexpr size_t kMostThreads = 64;
 
 double RowsPerRead(size_t threads) {
   static constexpr double kRowsPerThread = 2 * duckdb::DEFAULT_ROW_GROUP_SIZE;
-  return kRowsPerThread *
-         static_cast<double>(std::min(threads, TopGroups::kMostThreads));
+  return kRowsPerThread * static_cast<double>(std::min(threads, kMostThreads));
 }
 
 bool RanksByRows(const duckdb::GroupedAggregateData& data) {
@@ -185,17 +186,23 @@ size_t TopGroups::LeastRows(size_t threads) const {
     (kRowsPerGrouped + static_cast<double>(_aggregates) - 1));
 }
 
-void TopGroups::StartLooks(duckdb::ClientContext& context, size_t looks,
-                           size_t rows, size_t threads) {
-  static constexpr size_t kRowsPerRead = 500;
-  static constexpr size_t kMostWindows = 8;
+size_t TopGroups::StartLooks(duckdb::ClientContext& context, size_t places,
+                             size_t rows, size_t threads) {
+  static constexpr size_t kReadPerLooked = 25;
+  static constexpr size_t kRowsPerLook = 2 * STANDARD_VECTOR_SIZE;
+  static constexpr size_t kMostRowsPerLook = 8 * STANDARD_VECTOR_SIZE;
+  static constexpr size_t kMostLooks = 8;
   static constexpr size_t kRuns = 8192;
   _rows = rows;
   _threads = threads;
-  _most_read_per_look =
-    std::clamp<size_t>(rows / (kRowsPerRead * looks), STANDARD_VECTOR_SIZE,
-                       kMostWindows * STANDARD_VECTOR_SIZE);
+  const size_t looked_at =
+    rows / (std::min(threads, kMostThreads) * kReadPerLooked);
+  const size_t looks = std::bit_floor(std::min(
+    places, std::clamp(looked_at / kRowsPerLook, kFewestLooks, kMostLooks)));
+  _most_read_per_look = std::clamp<size_t>(
+    looked_at / looks, STANDARD_VECTOR_SIZE, kMostRowsPerLook);
   _sampler = std::make_unique<KeySampler>(context, _keys, looks, kRuns / looks);
+  return looks;
 }
 
 bool TopGroups::LooksOn(size_t look) const {

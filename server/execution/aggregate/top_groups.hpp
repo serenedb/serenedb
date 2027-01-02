@@ -44,7 +44,7 @@ namespace irs {
 
 class TopGroups {
  public:
-  static constexpr size_t kMostThreads = 64;
+  static constexpr size_t kFewestLooks = 4;
 
   TopGroups(GroupKeys keys, size_t limit, size_t aggregates,
             size_t rows_expected)
@@ -69,8 +69,8 @@ class TopGroups {
   bool IsOpen() const { return _read == Read::Open; }
   size_t LeastRows(size_t threads) const;
   size_t RowsExpected() const { return _rows_expected; }
-  void StartLooks(duckdb::ClientContext& context, size_t looks, size_t rows,
-                  size_t threads);
+  size_t StartLooks(duckdb::ClientContext& context, size_t places, size_t rows,
+                    size_t threads);
   size_t MostReadPerLook() const { return _most_read_per_look; }
   bool LooksOn(size_t look) const;
   void Look(size_t look, duckdb::DataChunk& rows, size_t read_rows) {

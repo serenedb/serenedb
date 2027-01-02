@@ -681,7 +681,7 @@ bool RadixHTConfig::SetRadixBitsToExternal(const double size_at_end) {
   const auto needed_partitions =
     size_at_end * static_cast<double>(sink.number_of_threads) /
     static_cast<double>(sink.temporary_memory_state->GetReservation());
-  const auto radix_bits = sink_radix_bits.load();
+  const auto radix_bits = sink_radix_bits.load(std::memory_order_relaxed);
   const auto suffices =
     sink.number_of_threads > GROW_STRATEGY_THREAD_THRESHOLD &&
     static_cast<double>(RadixPartitioning::NumberOfPartitions(radix_bits)) >=

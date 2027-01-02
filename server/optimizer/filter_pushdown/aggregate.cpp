@@ -13,16 +13,23 @@
 
 #include <absl/algorithm/container.h>
 
+#include <functional>
+#include <utility>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/join.hpp"
+#include "server/planner/operator/projection.hpp"
 
 namespace duckdb {
 
@@ -59,6 +66,106 @@ static bool ReadsAggregates(const LogicalAggregate& aggr,
     expr, [&](const BoundColumnRefExpression& column) {
       return column.Binding().table_index == aggr.aggregate_index;
     });
+}
+
+static bool IsColumnOrItsCast(const Expression& expr) {
+  const auto& value =
+    BoundCastExpression::IsCast(expr)
+      ? BoundCastExpression::Child(downCast<BoundFunctionExpression>(expr))
+      : expr;
+  return value.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+}
+
+//! Whether computing one of the columns can fail in the operator or below it
+static bool ComputingCanFail(LogicalOperator& op,
+                             column_binding_set_t& columns) {
+  const auto can_fail = [&](const TableIndex table, const auto& expressions) {
+    for (idx_t i = 0; i < expressions.size(); i++) {
+      if (!columns.contains(ColumnBinding(table, ProjectionIndex(i)))) {
+        continue;
+      }
+      if (SubqueryValue::CanThrow(*expressions[i])) {
+        return true;
+      }
+      CollectColumns(*expressions[i], columns);
+    }
+    return false;
+  };
+  const auto is_read = [&](const ColumnBinding& column) {
+    return columns.contains(column);
+  };
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_PROJECTION: {
+      auto& projection = downCast<LogicalProjection>(op);
+      if (can_fail(projection.table_index, projection.expressions)) {
+        return true;
+      }
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+      auto& aggregate = downCast<LogicalAggregate>(op);
+      if (can_fail(aggregate.group_index, aggregate.groups)) {
+        return true;
+      }
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_UNION:
+    case LogicalOperatorType::LOGICAL_EXCEPT:
+    case LogicalOperatorType::LOGICAL_INTERSECT: {
+      const auto outputs = op.GetColumnBindings();
+      for (const auto& child : op.children) {
+        const auto inputs = child->GetColumnBindings();
+        for (idx_t i = 0; i < outputs.size(); i++) {
+          if (is_read(outputs[i])) {
+            columns.insert(inputs[i]);
+          }
+        }
+      }
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_CTE_REF:
+    case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+      if (absl::c_any_of(op.GetColumnBindings(), is_read)) {
+        return true;
+      }
+      break;
+    default:
+      break;
+  }
+  return absl::c_any_of(op.children, [&](const auto& child) {
+    return ComputingCanFail(*child, columns);
+  });
+}
+
+static bool BoundsInput(const LogicalAggregate& aggr,
+                        const Expression& filter) {
+  if (!BoundComparisonExpression::IsComparison(filter)) {
+    return false;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(filter);
+  auto type = comparison.GetExpressionType();
+  std::reference_wrapper<const Expression> output =
+    BoundComparisonExpression::Left(comparison);
+  std::reference_wrapper<const Expression> limit =
+    BoundComparisonExpression::Right(comparison);
+  if (limit.get().GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    std::swap(output, limit);
+    type = FlipComparisonExpression(type);
+  }
+  const auto limit_class = limit.get().GetExpressionClass();
+  if (output.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+      (limit_class != ExpressionClass::BOUND_CONSTANT &&
+       limit_class != ExpressionClass::BOUND_PARAMETER)) {
+    return false;
+  }
+  const auto input = aggr.BoundedInput(
+    downCast<BoundColumnRefExpression>(output.get()).Binding(), type);
+  if (!input || !IsColumnOrItsCast(*input) || input->CanThrow()) {
+    return false;
+  }
+  column_binding_set_t columns;
+  CollectColumns(*input, columns);
+  return !ComputingCanFail(*aggr.children[0], columns);
 }
 
 static std::unique_ptr<Expression> ReplaceFirstValues(
@@ -121,7 +228,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(
       f.ExtractBindings();
     }
     if (f.bindings.contains(aggr.aggregate_index) &&
-        (!keeps_any_row || f.filter->IsVolatile())) {
+        (f.filter->IsVolatile() ||
+         !(keeps_any_row || BoundsInput(aggr, *f.filter)))) {
       // filter on aggregate: cannot pushdown
       continue;
     }

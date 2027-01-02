@@ -127,9 +127,12 @@ BindResult ExpressionBinder::BindHypotheticalSet(
                      : ConstantExpression::FromValue(Value::BOOLEAN(true)));
   places.push_back(std::move(before));
   if (name == "dense_rank") {
-    places.push_back(keys.size() == 1 ? std::move(keys.front())
-                                      : FunctionExpression::Builtin(
-                                          Identifier{"row"}, std::move(keys)));
+    const bool counts_null =
+      binder.ResolveOrder(orders.front()).nulls == OrderByNullType::NULLS_FIRST;
+    places.push_back(
+      keys.size() == 1 && !counts_null
+        ? std::move(keys.front())
+        : FunctionExpression::Builtin(Identifier{"row"}, std::move(keys)));
   }
   auto place = FunctionExpression::Builtin(
     Identifier{absl::StrCat("__internal_", name)}, std::move(places),

@@ -68,8 +68,7 @@ constexpr BuiltinMacro kMacros[] = {
    "count(*) FILTER (WHERE kept AND before) + 1"},
   {"__internal_dense_rank",
    {{"kept"}, {"before"}, {"key"}},
-   "count(DISTINCT key) FILTER (WHERE kept AND before) + "
-   "coalesce(max((key IS NULL)::INT) FILTER (WHERE kept AND before), 0) + 1"},
+   "count(DISTINCT key) FILTER (WHERE kept AND before) + 1"},
   {"__internal_percent_rank",
    {{"kept"}, {"before"}},
    "coalesce(avg(CASE WHEN before THEN 1 ELSE 0 END) FILTER (WHERE kept), 0)"},

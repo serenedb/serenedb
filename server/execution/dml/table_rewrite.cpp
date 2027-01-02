@@ -131,6 +131,7 @@ struct RowSource {
   duckdb::SelectionVector live{STANDARD_VECTOR_SIZE +
                                irs::doc_limits::kDocsSlack};
   std::vector<ColumnId> write_ids;
+  std::vector<uint8_t> copied_slots;
   std::vector<irs::field_id> copied;
   std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   std::optional<duckdb::ExpressionExecutor> executor;
@@ -253,13 +254,21 @@ void Prepare(const Rewrite& rewrite, RowSource& source,
              const ColumnPlan* plan = nullptr) {
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::idx_t> slots(rewrite.column_ids.size(), kNoSlot);
+  if (plan) {
+    source.copied_slots.reserve(rewrite.column_ids.size() +
+                                rewrite.added.size());
+  }
   for (size_t i = 0; i != rewrite.column_ids.size(); ++i) {
     const auto column = rewrite.column_ids[i];
-    if (plan && plan->copied.contains(column)) {
-      source.copied.push_back(column);
-    }
-    if (plan && !plan->scanned.contains(column)) {
-      continue;
+    if (plan) {
+      const bool copied = plan->copied.contains(column);
+      if (copied) {
+        source.copied.push_back(column);
+      }
+      if (!plan->scanned.contains(column)) {
+        continue;
+      }
+      source.copied_slots.push_back(copied);
     }
     slots[i] = types.size();
     source.projections.push_back(
@@ -269,6 +278,7 @@ void Prepare(const Rewrite& rewrite, RowSource& source,
   }
   if (plan) {
     source.copied.append_range(plan->carried);
+    source.copied_slots.resize(types.size() + rewrite.added.size());
   }
   source.chunk.Initialize(duckdb::Allocator::Get(rewrite.context), types);
   source.run.InitializeEmpty(types);
@@ -353,7 +363,7 @@ uint64_t FeedRange(const Rewrite& rewrite, const Range& range,
         }
       }
       WriteChunkToSearchSink(sink, WithComputed(source, chunk),
-                             source.write_ids, source.copied, index);
+                             source.write_ids, source.copied_slots, index);
       if (!source.copied.empty()) {
         SDB_ASSERT(session);
         CopyLiveRows(*session, *range.segment, source.copied, row, chunk.size(),

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -58,11 +59,30 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
                        doc + static_cast<irs::doc_id_t>(count));
     return;
   }
+  std::array<irs::doc_id_t, STANDARD_VECTOR_SIZE> sparse;
   for (duckdb::idx_t i = 0; i < count;) {
     const auto [first, docs, end] = places.WordAt(i);
-    positions.Group(connector::RowPositionIndex(first))
-      .AddWord(connector::RowPositionDoc(first) / RowPositions::kWordDocs,
-               docs);
+    const auto index = connector::RowPositionIndex(first);
+    const auto doc = connector::RowPositionDoc(first);
+    auto& group = positions.Group(index);
+    if (end == i + 1) {
+      sparse[0] = doc;
+      size_t size = 1;
+      while (i + size < count && size < sparse.size()) {
+        const auto next = places[i + size];
+        if (connector::RowPositionIndex(next) != index ||
+            next < places[i + size - 1] + RowPositions::kWordDocs) {
+          break;
+        }
+        sparse[size++] = connector::RowPositionDoc(next);
+      }
+      if (size > 1) {
+        group.AddSorted(std::span{sparse}.first(size));
+        i += size;
+        continue;
+      }
+    }
+    group.AddWord(doc / RowPositions::kWordDocs, docs);
     i = end;
   }
 }

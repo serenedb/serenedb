@@ -127,7 +127,7 @@ duckdb::TextParsed VectorSink::ByteaText(std::string_view text) {
     return parsed;
   }
   target.SetSizeAndFinalize(static_cast<uint32_t>(bytes), capacity);
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = target;
+  Data<duckdb::string_t>()[row] = target;
   return parsed;
 }
 
@@ -1227,13 +1227,14 @@ duckdb::idx_t DecodeRows(DeserializeContext& ctx,
                          uint64_t* failed, DecodeField&& decode) {
   duckdb::idx_t failures = 0;
   ctx.failure = {};
+  VectorSink sink{vec, offset};
   for (duckdb::idx_t row = 0; row < fields.size(); ++row) {
+    sink.row = offset + row;
     const auto field = fields[row];
     if (!field.data()) {
-      duckdb::FlatVector::SetNull(vec, offset + row, true);
+      sink.SetNull();
       continue;
     }
-    VectorSink sink{vec, offset + row};
     if (!TryDecodeInput([&] { return decode(field, sink); },
                         failures == 0 ? &ctx.column_error : nullptr))
       [[unlikely]] {
@@ -1241,7 +1242,7 @@ duckdb::idx_t DecodeRows(DeserializeContext& ctx,
         ctx.column_failure = ctx.failure;
       }
       ctx.failure = {};
-      duckdb::FlatVector::SetNull(vec, offset + row, true);
+      sink.SetNull();
       failed[row / 64] |= uint64_t{1} << (row % 64);
       ++failures;
     }
@@ -1265,10 +1266,10 @@ template<typename Core>
 bool DecodeElements(DeserializeContext& ctx, std::string_view& data,
                     duckdb::Vector& child, duckdb::idx_t first,
                     duckdb::idx_t count) {
+  VectorSink sink{child, first};
   if constexpr (requires { Core::kElementBytes; }) {
     const auto size = count * Core::kElementBytes;
-    auto* out =
-      duckdb::FlatVector::GetDataMutable<typename Core::Element>(child);
+    auto* out = sink.Data<typename Core::Element>();
     if (size <= data.size() &&
         Core::DecodeAll(data.data(), out + first, count)) {
       data.remove_prefix(size);
@@ -1277,17 +1278,17 @@ bool DecodeElements(DeserializeContext& ctx, std::string_view& data,
   }
   WireReader reader{data};
   for (duckdb::idx_t i = 0; i < count; ++i) {
+    sink.row = first + i;
     std::string_view element;
     switch (reader.Field(element)) {
       case WireField::Malformed:
         return false;
       case WireField::Null:
-        duckdb::FlatVector::SetNull(child, first + i, true);
+        sink.SetNull();
         continue;
       case WireField::Value:
         break;
     }
-    VectorSink sink{child, first + i};
     if (!Core::template Decode<VectorSink>(ctx, element, sink)) {
       return false;
     }

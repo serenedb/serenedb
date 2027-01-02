@@ -14,7 +14,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/optimizer/join_order/query_graph_manager.hpp"
-#include "server/parser/expression_map.hpp"
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
@@ -60,11 +59,6 @@ class JoinOrderOptimizer {
   std::vector<std::unique_ptr<Expression>> filters;
   //! The set of filter infos created from the extracted filters
   std::vector<std::unique_ptr<FilterInfo>> filter_infos;
-  //! A map of all expressions a given expression has to be equivalent to. This
-  //! is used to add "implied join edges". i.e. in the join A=B AND B=C, the
-  //! equivalence set of {B} is {A, C}, thus we can add an implied join edge {A
-  //! = C}
-  expression_map_t<std::vector<FilterInfo*>> equivalence_sets;
 
  public:
   irs::containers::FlatHashSet<TableIndex>& recursive_cte_indexes;

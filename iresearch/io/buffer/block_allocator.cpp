@@ -23,7 +23,9 @@
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/memory/heap.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
@@ -67,7 +69,8 @@ static void OnFirstAllocation(const data_ptr_t pointer, const idx_t size) {
   }
 #endif
   if (!success) {
-    throw InternalException("OnFirstAllocation failed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OnFirstAllocation failed"));
   }
 }
 
@@ -81,7 +84,8 @@ static void OnDeallocation(const data_ptr_t pointer, const idx_t size) {
   success = madvise(pointer, size, MADV_DONTNEED) == 0;
 #endif
   if (!success) {
-    throw InternalException("OnDeallocation failed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("OnDeallocation failed"));
   }
 }
 
@@ -212,8 +216,10 @@ BlockAllocator& BlockAllocator::Get() {
 
 static data_ptr_t CheckAllocation(void* pointer, const idx_t size) {
   if (!pointer) {
-    throw OutOfMemoryException(
-      "Failed to allocate block of %llu bytes (bad allocation)", size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("Failed to allocate block of ", size, " bytes (bad allocation)",
+              irs::pg::kOutOfMemoryAdvice));
   }
   return data_ptr_cast(pointer);
 }
@@ -239,11 +245,11 @@ data_ptr_t BlockAllocator::ReallocateUnpooled(const data_ptr_t pointer,
 void BlockAllocator::ValidateSize(idx_t bytes) const {
   if (bytes > virtual_memory_size ||
       DivBlockSize(bytes) > std::numeric_limits<uint32_t>::max()) {
-    throw InvalidInputException(
-      "The \"block_allocator_size\" setting cannot be greater than the virtual "
-      "memory "
-      "size (virtual memory size: %llu)",
-      virtual_memory_size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The \"block_allocator_size\" setting cannot be greater than the "
+              "virtual memory size (virtual memory size: ",
+              virtual_memory_size, ")"));
   }
 }
 
@@ -267,9 +273,11 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size,
   }
 
   if (new_physical_memory_size < physical_memory_size) {
-    throw InvalidInputException(
-      "The \"block_allocator_size\" setting cannot be reduced (current: %llu)",
-      physical_memory_size.load());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "The \"block_allocator_size\" setting cannot be reduced (current: ",
+        physical_memory_size.load(), ")"));
   }
 
   // Enqueue block IDs efficiently in batches

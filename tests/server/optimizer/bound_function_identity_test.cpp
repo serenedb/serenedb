@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
@@ -144,7 +146,8 @@ const BoundFunctionInfo& RequireIdentityFunction(
                                     << name.GetIdentifierName()
                                     << " in the optimized plan");
   if (!index.IsValid()) {
-    throw InternalException("Missing function %s", name.GetIdentifierName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing function ", name.GetIdentifierName()));
   }
   for (auto& fun : functions) {
     if (fun.name != name && fun.definition != name) {
@@ -206,8 +209,8 @@ TEST(BoundFunctionIdentityTest,
   Connection con;
   con
     .Query(
-      "CREATE TEMP TABLE integers AS SELECT * FROM "
-      "(VALUES (1, 1), (1, NULL), (2, 3)) t(g, i)")
+      "CREATE TEMP TABLE integers AS SELECT g, i FROM "
+      "(VALUES (1, 1), (1, NULL), (2, 3)) t(g, i), range(1000)")
     ->ThrowIfError();
 
   sdb::test::BeginStatement(*con.context);

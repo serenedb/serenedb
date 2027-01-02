@@ -12,7 +12,8 @@
 #include "server/formats/arrow/geoarrow.hpp"
 
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "server/function/spatial/coordinate_systems.hpp"
 
@@ -29,13 +30,14 @@ void WriteCRS(JSONStringWriter& writer, const CoordinateReferenceSystem& crs) {
     const auto document =
       JSONDocument::TryParse(definition.data(), definition.size(), error);
     if (!document) {
-      throw SerializationException(
-        "Could not parse PROJJSON CRS for GeoArrow metadata");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Could not parse PROJJSON CRS for GeoArrow metadata"));
     }
     writer.Key("crs_type");
     writer.String("projjson");
     writer.Key("crs");
-    writer.Value(*document->GetRoot().GetNode());
+    writer.Value(document->GetRoot());
     return;
   }
   const auto type = [&]() -> std::string_view {
@@ -47,9 +49,10 @@ void WriteCRS(JSONStringWriter& writer, const CoordinateReferenceSystem& crs) {
       case CoordinateReferenceSystemType::WKT2_2019:
         return "wkt2:2019";
       default:
-        throw SerializationException(
-          "Could not serialize CRS of type %d for GeoArrow metadata",
-          static_cast<int>(written.GetType()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Could not serialize CRS of type ",
+                                static_cast<int>(written.GetType()),
+                                " for GeoArrow metadata"));
     }
   }();
   writer.Key("crs_type");
@@ -68,24 +71,28 @@ LogicalType GeoArrowType(std::string_view metadata) {
   const auto document =
     JSONDocument::TryParse(metadata.data(), metadata.size(), error);
   if (!document) {
-    throw SerializationException("Invalid JSON in GeoArrow metadata");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid JSON in GeoArrow metadata"));
   }
-  const auto root = document->GetRoot();
-  if (!root.IsObject()) {
-    throw SerializationException(
-      "Invalid GeoArrow metadata: not a JSON object");
+  const auto& root = document->GetRoot();
+  if (root.type != JSONValueType::OBJECT) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                    ERR_MSG("Invalid GeoArrow metadata: not a JSON object"));
   }
-  const auto edges = root.GetMember("edges");
-  if (edges.IsString() && edges.GetString() != "planar") {
-    throw NotImplementedException("Can't import non-planar edges");
+  const auto* edges = root.Get("edges");
+  if (edges && edges->type == JSONValueType::STRING &&
+      edges->GetString() != "planar") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Can't import non-planar edges"));
   }
-  const auto crs = root.GetMember("crs");
-  if (!crs.IsString() && !crs.IsObject()) {
+  const auto* crs = root.Get("crs");
+  if (!crs || (crs->type != JSONValueType::STRING &&
+               crs->type != JSONValueType::OBJECT)) {
     return LogicalType::GEOMETRY();
   }
   const auto known = TryIdentifyCoordinateSystem(
-    crs.IsString() ? std::string{crs.GetString()}
-                   : crs.ToString(JSONWriteFlags::NONE));
+    crs->type == JSONValueType::STRING ? std::string{crs->GetString()}
+                                       : crs->ToString());
   return known ? LogicalType::GEOMETRY(*known) : LogicalType::GEOMETRY();
 }
 

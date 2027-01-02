@@ -95,6 +95,7 @@ class RowSorter {
 
     size_t RoomFor(duckdb::ClientContext& context, size_t bytes) const;
     size_t SplitForOneReader(duckdb::ClientContext& context);
+    size_t ThreadsThatCollect(duckdb::ClientContext& context) const;
   };
 
   Merging StartMerge(size_t batch_rows, RowRange range);

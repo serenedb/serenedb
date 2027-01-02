@@ -1,0 +1,17 @@
+query
+SELECT hero, printf('%+,.2f', gold) AS purse, printf('%_.1f', gold) AS scoreboard,
+       printf('%''.2f', gold) AS receipt
+FROM (VALUES ('Pudge', 1234322.5::DOUBLE), ('Chinchopa', -1024.5::DOUBLE),
+             ('Riki', 0::DOUBLE)) t(hero, gold)
+ORDER BY hero;
+----
+hero	purse	scoreboard	receipt
+Chinchopa	-1,024.50	-1_024.5	-1'024.50
+Pudge	+1,234,322.50	1_234_322.5	1'234'322.50
+Riki	+0.00	0.0	0.00
+
+query
+SELECT printf('%Ld', '340282366920938463463374607431768211455'::UHUGEINT) AS greevils_greed;
+----
+greevils_greed
+340282366920938463463374607431768211455

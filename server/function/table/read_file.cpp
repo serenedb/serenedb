@@ -20,7 +20,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -143,20 +144,23 @@ struct ReadFileLocalState final : public LocalTableFunctionState {
 
 void CheckContentSize(const std::string& path, idx_t size) {
   if (size > MAX_CONTENT_BYTES) {
-    throw InvalidInputException(absl::StrCat(
-      "File '", path, "' size (", StringUtil::BytesToHumanReadableString(size),
-      ") exceeds maximum allowed file (",
-      StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+      ERR_MSG("File '", path, "' size (",
+              StringUtil::BytesToHumanReadableString(size),
+              ") exceeds maximum allowed file (",
+              StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
   }
 }
 
 template<typename WRITE>
-void NullUnless(Vector& target, ExceptionType null_on, WRITE&& write) {
+void NullUnless(Vector& target, bool bad_value_is_null, WRITE&& write) {
   try {
     write();
-  } catch (std::exception& ex) {
-    const auto type = ErrorData(ex).Type();
-    if (type != null_on && type != ExceptionType::NOT_IMPLEMENTED) {
+  } catch (const irs::FeatureNotSupported&) {
+    FlatVector::SetNull(target, 0, true);
+  } catch (const irs::DataException&) {
+    if (!bad_value_is_null) {
       throw;
     }
     FlatVector::SetNull(target, 0, true);
@@ -171,14 +175,14 @@ void WriteColumn(const ReadFileGlobalState& state, OpenedFile& opened,
         StringVector::AddString(target, state.file.path);
       return;
     case FileColumn::SIZE:
-      NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&] {
+      NullUnless(target, false, [&] {
         FlatVector::GetDataMutable<int64_t>(target)[0] =
           opened.metadata ? opened.metadata->file_size
                           : NumericCast<int64_t>(opened.handle->GetFileSize());
       });
       return;
     case FileColumn::LAST_MODIFIED:
-      NullUnless(target, ExceptionType::CONVERSION, [&] {
+      NullUnless(target, true, [&] {
         const auto modified =
           opened.metadata
             ? opened.metadata->last_modification_time
@@ -326,11 +330,10 @@ string_t ReadContent(ClientContext& context, const ReadFileGlobalState& state,
                          NumericCast<uint32_t>(size));
   if (state.content_type.id() == LogicalTypeId::VARCHAR &&
       !irs::utf8_utils::IsValid(content.GetData(), content.GetSize())) {
-    throw InvalidInputException(
-      "read_text: could not read content of file '%s' as valid UTF-8 encoded "
-      "text. You "
-      "may want to use read_blob instead.",
-      path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                    ERR_MSG("read_text: could not read content of file '", path,
+                            "' as valid UTF-8 encoded text. You may want to "
+                            "use read_blob instead."));
   }
   return content;
 }
@@ -348,7 +351,7 @@ bool EmitRow(ClientContext& context, const ReadFileGlobalState& state,
       WriteColumn(state, opened, column, target);
       continue;
     }
-    NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&] {
+    NullUnless(target, false, [&] {
       FlatVector::GetDataMutable<string_t>(target)[0] =
         ReadContent(context, state, opened, buffer);
       if (opened.content.IsSet()) {
@@ -470,16 +473,15 @@ AsyncResult ReadFileScheduleIO(ClientContext& context,
   opened.content = BufferAllocator::Get(context).Allocate(size);
   std::vector<std::unique_ptr<AsyncTask>> reads;
   reads.reserve((size + ReadAhead::CHUNK_BYTES - 1) / ReadAhead::CHUNK_BYTES);
-  for (idx_t offset = 0; offset < size; offset += ReadAhead::CHUNK_BYTES) {
-    const FileRead read{opened.content.get() + offset,
-                        std::min(ReadAhead::CHUNK_BYTES, size - offset),
-                        offset};
-    reads.push_back(std::make_unique<CallbackAsyncTask>(
-      [&handle = *opened.handle, read, query = QueryContext(context)] {
-        ReadFileAt(handle, read, query);
-      },
-      read.size));
-  }
+  SplitRead(
+    {opened.content.get(), size, 0}, ReadAhead::CHUNK_BYTES,
+    [&](const FileRead& read) {
+      reads.push_back(std::make_unique<CallbackAsyncTask>(
+        [&handle = *opened.handle, read, query = QueryContext(context)] {
+          ReadFileAt(handle, read, query);
+        },
+        read.size));
+    });
   return AsyncResult::FromTasks(std::move(reads),
                                 TaskScheduler::QueryAsyncPool(context));
 }

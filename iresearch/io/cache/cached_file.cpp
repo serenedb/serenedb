@@ -16,7 +16,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -118,7 +119,8 @@ std::unique_ptr<FileHandle> CachedFile::Open(FileSystem& source,
     return source.OpenFile(path, flags, opener);
   }
   if (flags.OpenForWriting() || !flags.OpenForReading()) {
-    throw NotImplementedException("Files are only read through the cache");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Files are only read through the cache"));
   }
   return std::make_unique<CachedFile>(source, path, flags, opener);
 }

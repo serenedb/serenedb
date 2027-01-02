@@ -324,8 +324,9 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
     case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
     case PhysicalOperatorType::RECURSIVE_CTE_SCAN:
       if (!meta_pipeline.HasRecursiveCTE()) {
-        throw InternalException(
-          "Recursive CTE scan found without recursive CTE node");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Recursive CTE scan found without recursive CTE node"));
       }
       break;
     default:

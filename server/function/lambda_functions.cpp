@@ -12,8 +12,8 @@
 #include "server/function/lambda_functions.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -387,7 +387,8 @@ LogicalType LambdaFunctions::DetermineListChildType(
     } else if (child_type.id() == LogicalTypeId::LIST) {
       return ListType::GetChildType(child_type);
     }
-    throw InternalException("The first argument must be a list or array type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("The first argument must be a list or array type"));
   }
 
   return child_type;
@@ -395,7 +396,7 @@ LogicalType LambdaFunctions::DetermineListChildType(
 
 static LogicalType BindElementAndPosition(
   ClientContext&, std::span<const LogicalType> function_child_types,
-  idx_t parameter_idx, optional_ptr<BindLambdaContext>) {
+  idx_t parameter_idx) {
   auto list_type =
     LambdaFunctions::DetermineListChildType(function_child_types[0]);
 
@@ -405,8 +406,10 @@ static LogicalType BindElementAndPosition(
     case 1:
       return LogicalType::BIGINT;
     default:
-      throw BinderException(
-        "This lambda function only supports up to two lambda parameters!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "This lambda function only supports up to two lambda parameters!"));
   }
 }
 
@@ -556,7 +559,7 @@ void LambdaCaptures::LoadRows(idx_t index, const SelectionVector& missing,
     store.Reference(owned);
     capture.owned = true;
   }
-  Vector values(store.GetType(), count);
+  Vector values(store.GetType());
   executor.ExecuteArgument(state, child, &missing, count, values);
   VectorOperations::Copy(values, store, count, 0, capture.stored);
   for (idx_t i = 0; i < count; i++) {
@@ -694,11 +697,11 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
 }
 
 void LambdaFunctions::RequireLambda(const Expression& argument) {
-  if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(argument.GetReturnType());
   if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-    throw BinderException("Invalid lambda expression!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Invalid lambda expression!"),
+                    CURSOR_POS(argument));
   }
 }
 
@@ -713,10 +716,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
       bound_function.GetReturnType(),
       downCast<BoundLambdaExpression>(*arguments[1]).SharedLambdaExpr());
   }
-  // prepared statements
-  if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
-  }
+  RequireKnown(arguments[0]->GetReturnType());
 
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));

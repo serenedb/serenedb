@@ -3,6 +3,6 @@ show-column-names false
 # description: Compressed Materialization optimizer should respect extension types
 
 query
-select distinct json_array();
+select distinct json_array() from range(2);
 ----
 []

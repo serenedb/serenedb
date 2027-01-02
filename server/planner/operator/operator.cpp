@@ -61,12 +61,14 @@ std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
 TableIndex LogicalOperator::GetRootIndex() {
   auto bindings = GetColumnBindings();
   if (bindings.empty()) {
-    throw InternalException("Empty bindings in GetRootIndex");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Empty bindings in GetRootIndex"));
   }
   auto root_index = bindings[0].table_index;
   for (idx_t i = 1; i < bindings.size(); i++) {
     if (bindings[i].table_index != root_index) {
-      throw InternalException("GetRootIndex - multiple column bindings found");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("GetRootIndex - multiple column bindings found"));
     }
   }
   return root_index;
@@ -89,11 +91,7 @@ void LogicalOperator::SetParamsEstimatedCardinality(
 
 InsertionOrderPreservingMap<ExplainValue> LogicalOperator::ParamsToValue()
   const {
-  InsertionOrderPreservingMap<ExplainValue> result;
-  for (auto& entry : ParamsToString()) {
-    result[entry.first] = std::move(entry.second);
-  }
-  return result;
+  return ToExplainValues(ParamsToString());
 }
 
 void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
@@ -112,14 +110,11 @@ void LogicalOperator::PutOnTopOf(std::unique_ptr<LogicalOperator> child) {
   children.push_back(std::move(child));
 }
 
-// LCOV_EXCL_START
 std::string LogicalOperator::ColumnBindingsToString(
   const std::vector<ColumnBinding>& bindings) {
   return absl::StrCat("{", absl::StrJoin(bindings, ", ", ToStringFormatter()),
                       "}");
 }
-
-// LCOV_EXCL_STOP
 
 InsertionOrderPreservingMap<std::string> LogicalOperator::ParamsToString()
   const {
@@ -270,6 +265,14 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
   }
 }
 
+void LogicalOperator::AppendTypesOf(
+  std::span<const std::unique_ptr<Expression>> values) {
+  types.append_range(
+    std::views::transform(values, [](const auto& value) -> const LogicalType& {
+      return value->GetReturnType();
+    }));
+}
+
 void LogicalOperator::KeepBindings(std::vector<ProjectionIndex>& projection_map,
                                    LogicalOperator& child,
                                    std::span<const ColumnBinding> bindings) {
@@ -308,16 +311,7 @@ std::vector<ColumnBinding> LogicalOperator::MapBindings(
 
 std::string LogicalOperator::ToString(optional_ptr<ClientContext> context,
                                       const ProfilerPrintFormat& format) const {
-  auto renderer = context ? TreeRenderer::CreateRenderer(*context, format)
-                          : TreeRenderer::CreateRenderer(format);
-  if (!renderer) {
-    // formats without output (e.g. "no_output") render nothing
-    return std::string();
-  }
-  StringTreeRenderer ss;
-  auto tree = RenderTree::CreateRenderTree(*this);
-  renderer->ToStream(*tree, ss);
-  return ss.str();
+  return TreeRenderer::RenderPlan(*this, context, format);
 }
 
 void LogicalOperator::Verify(ClientContext& context) {

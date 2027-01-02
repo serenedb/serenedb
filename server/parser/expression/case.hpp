@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 
 namespace duckdb {
@@ -24,6 +25,16 @@ namespace duckdb {
 struct CaseCheck {
   std::unique_ptr<ParsedExpression> when_expr;
   std::unique_ptr<ParsedExpression> then_expr;
+
+  bool operator==(const CaseCheck& other) const {
+    return when_expr->Equals(*other.when_expr) &&
+           then_expr->Equals(*other.then_expr);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const CaseCheck& check) {
+    return H::combine(std::move(state), check.when_expr, check.then_expr);
+  }
+  CaseCheck Copy() const { return {when_expr->Copy(), then_expr->Copy()}; }
 
   void Serialize(Serializer& serializer) const;
   static CaseCheck Deserialize(Deserializer& deserializer);
@@ -37,6 +48,13 @@ class CaseExpression : public ParsedExpression {
  public:
   CaseExpression()
     : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE) {}
+  CaseExpression(std::unique_ptr<ParsedExpression> when_expr,
+                 std::unique_ptr<ParsedExpression> then_expr,
+                 std::unique_ptr<ParsedExpression> else_expr_p)
+    : ParsedExpression(ExpressionType::CASE_EXPR, ExpressionClass::CASE),
+      else_expr(std::move(else_expr_p)) {
+    case_checks.emplace_back(std::move(when_expr), std::move(then_expr));
+  }
 
  public:
   const std::vector<CaseCheck>& CaseChecks() const { return case_checks; }
@@ -52,6 +70,7 @@ class CaseExpression : public ParsedExpression {
   }
 
   bool Equals(const ParsedExpression& other) const override;
+  absl::HashState HashTo(absl::HashState state) const override;
 
   std::unique_ptr<ParsedExpression> Copy() const override;
 
@@ -63,6 +82,7 @@ class CaseExpression : public ParsedExpression {
   template<typename T, typename BASE>
   static std::string ToString(const T& entry,
                               optional_ptr<const BASE> operand = nullptr) {
+    StackDepth::Check();
     return absl::StrCat(
       "CASE ", operand ? operand->ToString() : "",
       absl::StrJoin(entry.CaseChecks(), "",

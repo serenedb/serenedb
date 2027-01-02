@@ -18,10 +18,11 @@
 
 #include <ranges>
 
-#include "iresearch/types/hash.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -32,10 +33,10 @@ namespace {
 const ColumnRefExpression& LambdaParameter(const ParsedExpression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::COLUMN_REF ||
       downCast<ColumnRefExpression>(expr).IsQualified()) {
-    throw BinderException(
-      "Invalid lambda parameters! Parameters must be unqualified "
-      "comma-separated names like x "
-      "or x, y.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Invalid lambda parameters! Parameters must be unqualified "
+              "comma-separated names like x or x, y."));
   }
   return downCast<ColumnRefExpression>(expr);
 }
@@ -152,6 +153,7 @@ const Identifier* LambdaExpression::FindParameter(
 }
 
 std::string LambdaExpression::ToString() const {
+  StackDepth::Check();
   return absl::StrCat(
     "(lambda ",
     absl::StrJoin(

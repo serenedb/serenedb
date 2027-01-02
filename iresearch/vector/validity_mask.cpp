@@ -11,7 +11,6 @@
 
 #include "iresearch/vector/validity_mask.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/read_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -78,8 +77,6 @@ void ValidityMask::Combine(const ValidityMask& other, idx_t count) {
   }
 }
 
-// LCOV_EXCL_STOP
-
 void ValidityMask::Resize(idx_t new_size) {
   idx_t old_size = capacity;
   if (new_size <= old_size) {
@@ -138,7 +135,7 @@ void ValidityMask::SetInvalidRange(idx_t from, idx_t to) {
 }
 
 void ValidityMask::IntersectWith(const ValidityMask& other, idx_t count) {
-  if (other.CheckAllValid(count)) {
+  if (validity_mask == other.validity_mask || other.CheckAllValid(count)) {
     return;
   }
   EnsureWritable();
@@ -157,6 +154,7 @@ void ValidityMask::CopySel(const ValidityMask& other,
     // no need to copy anything if neither has any null values
     return;
   }
+  D_ASSERT(target_offset + copy_count <= capacity);
 
   if (!sel.IsSet()) {
     SliceInPlace(other, target_offset, source_offset, copy_count);
@@ -167,9 +165,7 @@ void ValidityMask::CopySel(const ValidityMask& other,
     const idx_t row = target_offset + i;
     const idx_t shift = row % BITS_PER_VALUE;
     const idx_t take = std::min<idx_t>(BITS_PER_VALUE - shift, copy_count - i);
-    const validity_t span = take == BITS_PER_VALUE
-                              ? ValidityBuffer::MAX_ENTRY
-                              : (validity_t(1) << take) - validity_t(1);
+    const validity_t span = EntryWithValidBits(take);
     validity_t bits = span;
     if (source) {
       bits = 0;
@@ -200,6 +196,7 @@ void ValidityMask::SliceInPlace(const ValidityMask& other, idx_t target_offset,
        other.CheckAllValid(source_offset + count, source_offset))) {
     return;
   }
+  D_ASSERT(target_offset + count <= capacity);
   EnsureWritable();
   const idx_t ragged = count % BITS_PER_VALUE;
   const idx_t entire_units = count / BITS_PER_VALUE;
@@ -281,9 +278,7 @@ void ValidityMask::SliceInPlace(const ValidityMask& other, idx_t target_offset,
         bits |= source_validity[src_entry + 1] << (BITS_PER_VALUE - src_shift);
       }
     }
-    const validity_t n_mask = n == BITS_PER_VALUE
-                                ? ValidityBuffer::MAX_ENTRY
-                                : ((static_cast<validity_t>(1) << n) - 1);
+    const validity_t n_mask = EntryWithValidBits(n);
     auto& tgt = target_validity[tgt_bit / BITS_PER_VALUE];
     tgt = (tgt & ~(n_mask << tgt_shift)) | ((bits & n_mask) << tgt_shift);
     done += n;

@@ -1,0 +1,83 @@
+control substitution on
+
+# commits of another connection move the rows of a table while a statement deletes some of them and writes their keys again
+statement ok
+CREATE TABLE wmv_items (id INT PRIMARY KEY, v TEXT, note TEXT);
+
+
+statement ok
+INSERT INTO wmv_items VALUES (1, 'a', 'old');
+
+
+statement ok
+INSERT INTO wmv_items VALUES (2, 'b', 'old'), (3, 'c', 'old');
+
+
+connection writer
+statement async count 2
+WITH d AS (DELETE FROM wmv_items WHERE id < 3 AND coalesce(pg_sleep(0.5)::text, '') = '' RETURNING id, v)
+INSERT INTO wmv_items SELECT id, v || '!', 'moved' FROM d ON CONFLICT DO NOTHING;
+
+
+query ok retry 80 backoff 50ms
+SELECT count(*) AS active FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active';
+----
+active
+1
+
+
+loop i 100 116
+
+statement ok
+INSERT INTO wmv_items VALUES (${i}, 'x', 'new');
+
+
+endloop
+
+wait
+
+
+query
+SELECT * FROM wmv_items WHERE id < 100 ORDER BY id;
+----
+id	v	note
+1	a!	moved
+2	b!	moved
+3	c	old
+
+
+connection writer
+statement async count 2
+WITH d AS (DELETE FROM wmv_items WHERE id IN (1, 3) AND coalesce(pg_sleep(0.5)::text, '') = '' RETURNING id, v)
+INSERT INTO wmv_items SELECT id, v || '?', 'again' FROM d ON CONFLICT (id) DO UPDATE SET v = wmv_items.v || EXCLUDED.v;
+
+
+query ok retry 80 backoff 50ms
+SELECT count(*) AS active FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'active';
+----
+active
+1
+
+
+loop i 200 216
+
+statement ok
+INSERT INTO wmv_items VALUES (${i}, 'x', 'new');
+
+
+endloop
+
+wait
+
+
+query
+SELECT * FROM wmv_items WHERE id < 100 ORDER BY id;
+----
+id	v	note
+1	a!?	again
+2	b!	moved
+3	c?	again
+
+
+statement ok
+DROP TABLE wmv_items;

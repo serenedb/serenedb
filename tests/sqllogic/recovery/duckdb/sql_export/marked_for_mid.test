@@ -1,0 +1,61 @@
+statement ok
+CREATE TABLE callers (hero VARCHAR, lane INTEGER, ward INTEGER, tick INTEGER);
+
+statement ok
+INSERT INTO callers VALUES
+  ('Pudge', 1, 3, 10), ('Rubick', 1, 2, 20), ('Riki', 2, NULL, 40),
+  ('Chinchopa', 3, NULL, 50), ('Roshan', NULL, 7, 60);
+
+statement ok
+CREATE TABLE sentries (lane INTEGER, ward INTEGER, tick INTEGER);
+
+statement ok
+INSERT INTO sentries VALUES (1, 3, 10), (1, NULL, 20), (2, 5, 40), (NULL, 7, 60);
+
+statement ok
+SET SESSION enable_optimizer = false;
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT c.hero, c.ward IN (SELECT ward FROM sentries s WHERE s.lane = c.lane AND s.tick = c.tick) AS spotted,
+       c.ward = ANY (SELECT ward FROM sentries s WHERE s.lane IS NOT DISTINCT FROM c.lane) AS in_fog
+FROM callers c ORDER BY c.tick;
+----
+hero	spotted	in_fog
+Pudge	t	t
+Rubick	NULL	NULL
+Riki	NULL	NULL
+Chinchopa	f	f
+Roshan	f	t
+
+query
+SELECT c.hero, __mark_join_marker AS ping
+FROM callers c JOIN BY (TYPE MARK) sentries s
+ON c.ward IS NOT DISTINCT FROM s.ward AND c.tick IS NOT DISTINCT FROM s.tick
+ORDER BY c.tick;
+----
+hero	ping
+Pudge	t
+Rubick	f
+Riki	f
+Chinchopa	f
+Roshan	t
+
+statement error
+SELECT __mark_join_marker FROM callers c JOIN BY (TYPE MARK) sentries s
+ON c.ward IS DISTINCT FROM s.ward;
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: MARK DISTINCT FROM comparisons cannot preserve NULL semantics
+
+
+statement error
+SELECT __mark_join_marker FROM callers c JOIN BY (TYPE MARK) sentries s
+ON [c.ward] < [s.ward];
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: MARK ordering comparisons on nested types cannot preserve NULL semantics
+
+
+statement ok
+RESET GLOBAL sdb_faults;

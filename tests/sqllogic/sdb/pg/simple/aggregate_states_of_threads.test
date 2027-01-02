@@ -1,5 +1,7 @@
 # Aggregates without GROUP BY whose states own memory: put together from several threads, and dropped when a recursion fails or is cancelled.
 
+control substitution on
+
 statement ok
 CREATE TABLE spread AS
 SELECT i::BIGINT AS i, md5(i::TEXT) AS label,
@@ -62,9 +64,6 @@ SELECT n, kinds, low FROM rounds ORDER BY n;
 db error: ERROR: Division by zero in expression (1 // (590000 - i)). Use TRY(...) to return NULL for this expression.
 
 
-statement ok
-SET disabled_optimizers = 'distinct_aggregate_rewrite';
-
 query error
 WITH RECURSIVE rounds(n, middle, bits) AS (
     SELECT 1::BIGINT, 0::DOUBLE PRECISION, 0::BIGINT
@@ -80,10 +79,7 @@ db error: ERROR: Value 600000 is outside of provided min and max range (0 <-> 59
 
 
 statement ok
-RESET disabled_optimizers;
-
-statement ok
-SET statement_timeout = '300ms';
+SET statement_timeout = 300 * ${SDB_SLOWDOWN};
 
 query error
 WITH RECURSIVE rounds(n, kinds, low) AS (

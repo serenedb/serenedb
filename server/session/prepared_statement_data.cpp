@@ -25,58 +25,46 @@
 #include <optional>
 #include <utility>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "server/catalog/transaction.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/parser/sql_statement.hpp"
-#include "server/session/connection_context.hpp"
 #include "server/session/prepared_statement.hpp"
 
 namespace duckdb {
 namespace {
 
-bool HasNamedParameters(const PreparedStatementData& data) {
-  return data.unbound_statement &&
-         !data.unbound_statement->named_param_map.empty();
-}
-
-void VerifyParameters(const PreparedStatementData& data, ClientContext& context,
-                      const identifier_map_t<BoundParameterData>& values) {
-  if (HasNamedParameters(data)) {
-    PreparedStatement::VerifyParameters(
-      values, data.unbound_statement->named_param_map, &context);
-    return;
+void VerifyImplicitParameters(
+  const PreparedStatementData& data,
+  const identifier_map_t<BoundParameterData>& values) {
+  SDB_ASSERT(data.unbound_statement);
+  if (!data.value_map.empty() &&
+      data.unbound_statement->named_param_map.empty()) {
+    PreparedStatement::VerifyParameters(values, data.value_map);
   }
-  identifier_map_t<idx_t> expected;
-  for (const auto& entry : data.value_map) {
-    expected.emplace(entry.first, expected.size());
+}
+
+const Value* UserVariable(const ClientContext& context,
+                          const Identifier& name) {
+  if (!PreparedStatement::AllowsUserVariableFallback(name)) {
+    return nullptr;
   }
-  PreparedStatement::VerifyParameters(values, expected);
+  const auto& variables = context.config.user_variables;
+  const auto entry = variables.find(name);
+  return entry == variables.end() ? nullptr : &entry->second;
 }
 
-bool FindUserVariable(const PreparedStatementData& data, ClientContext& context,
-                      const Identifier& name, Value& value) {
-  return HasNamedParameters(data) &&
-         PreparedStatement::AllowsUserVariableFallback(name) &&
-         context.config.GetUserVariable(name, value);
-}
-
-const Value* ArgumentOf(const PreparedStatementData& data,
-                        ClientContext& context,
-                        const identifier_map_t<BoundParameterData>& values,
-                        const Identifier& name, Value& variable) {
-  const auto given = values.find(name);
-  if (given != values.end()) {
-    return &given->second.GetValue();
-  }
-  return FindUserVariable(data, context, name, variable) ? &variable : nullptr;
-}
-
-LogicalType WithoutFields(const LogicalType& type) {
+LogicalType KnownToClient(const LogicalType& type) {
   return TypeVisitor::Replace(
     type, [](const LogicalType& part) -> std::optional<LogicalType> {
+      if (part.id() == LogicalTypeId::ENUM &&
+          !sdb::catalog::IsBuiltin(part.Oid())) {
+        return EnumType::WithLayout(part, 0);
+      }
       if (!StructType::IsStruct(part)) {
         return std::nullopt;
       }
@@ -88,7 +76,7 @@ LogicalType WithoutFields(const LogicalType& type) {
 }  // namespace
 
 bool IsSameForClient(const LogicalType& before, const LogicalType& after) {
-  return before == after || WithoutFields(before) == WithoutFields(after);
+  return before == after || KnownToClient(before) == KnownToClient(after);
 }
 
 PreparedStatementData::PreparedStatementData(StatementType type)
@@ -124,21 +112,6 @@ void PreparedStatementEntry::CountExecution(bool planned) {
   statement.unexecuted_replan = false;
 }
 
-void PreparedStatementData::PopulateMissingParameterValues(
-  ClientContext& context, identifier_map_t<BoundParameterData>& values) const {
-  VerifyParameters(*this, context, values);
-  if (!HasNamedParameters(*this)) {
-    return;
-  }
-  for (const auto& [name, position] : unbound_statement->named_param_map) {
-    Value value;
-    if (!values.contains(name) &&
-        FindUserVariable(*this, context, name, value)) {
-      values.emplace(name, std::move(value));
-    }
-  }
-}
-
 bool PreparedStatementData::NeedsValues() const {
   return properties.always_require_rebind ||
          properties.executes_prepared_statement ||
@@ -146,17 +119,17 @@ bool PreparedStatementData::NeedsValues() const {
 }
 
 bool PreparedStatementData::RequireRebind(
-  ClientContext& context,
+  const ClientContext& context,
   const identifier_map_t<BoundParameterData>& values) const {
-  D_ASSERT(unbound_statement);
-  VerifyParameters(*this, context, values);
+  VerifyImplicitParameters(*this, values);
   if (NeedsValues()) {
     return true;
   }
   return absl::c_any_of(value_map, [&](const auto& entry) {
     const auto& [name, parameter] = entry;
-    Value variable;
-    const auto* value = ArgumentOf(*this, context, values, name, variable);
+    const auto given = values.find(name);
+    const auto* value = given == values.end() ? UserVariable(context, name)
+                                              : &given->second.GetValue();
     return !value || value->type() != parameter->return_type;
   });
 }
@@ -166,33 +139,22 @@ bool PreparedStatementData::IsCurrent(ClientContext& context) const {
   return uses->Holds(context);
 }
 
-std::shared_ptr<PlanningReads> PreparedStatementData::TakeReads(
-  ClientContext& context) {
-  auto taken = std::move(reads);
-  if (!taken) {
-    return nullptr;
-  }
-  const auto& transaction = sdb::ConnectionContext::Get(context).Transaction();
-  const bool follows = taken->transaction == transaction.Id() &&
-                       taken->statement + 1 == transaction.Statements();
-  if (!follows || !IsCurrent(context)) {
-    return nullptr;
-  }
-  return taken;
-}
-
 void PreparedStatementData::Bind(
-  ClientContext& context, const identifier_map_t<BoundParameterData>& values) {
-  D_ASSERT(!unbound_statement || unbound_statement->named_param_map.size() ==
-                                   properties.parameter_count);
-  if (unbound_statement || !value_map.empty()) {
-    VerifyParameters(*this, context, values);
-  }
+  const ClientContext& context, identifier_map_t<BoundParameterData>&& values) {
+  VerifyImplicitParameters(*this, values);
+  SDB_ASSERT(unbound_statement->named_param_map.size() ==
+             properties.parameter_count);
   for (const auto& [name, parameter] : value_map) {
-    Value variable;
-    const auto* value = ArgumentOf(*this, context, values, name, variable);
+    const auto given = values.find(name);
+    const auto* value = given == values.end() ? UserVariable(context, name)
+                                              : &given->second.GetValue();
     if (!value) {
       PreparedStatement::ThrowMissing({{.name = name}});
+    }
+    if (value->type() == parameter->return_type) {
+      parameter->SetValue(given == values.end() ? *value
+                                                : given->second.TakeValue());
+      continue;
     }
     auto cast = value->DefaultTryCastAs(parameter->return_type);
     if (!cast) {

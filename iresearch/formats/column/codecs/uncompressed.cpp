@@ -39,6 +39,7 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/memory/prefetch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/system/cpu_features.hpp"
@@ -546,8 +547,8 @@ class StringLayout {
   IRS_FORCE_INLINE void Prefetch(idx_t row, uint64_t bytes) const noexcept {
     const auto offset = DictionaryOffset(_offsets[row]);
     const auto previous = row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0;
-    PrefetchText(reinterpret_cast<const char*>(_dictionary_end - offset),
-                 std::min<uint64_t>(offset - previous, bytes));
+    PrefetchLines(_dictionary_end - offset,
+                  std::min<uint64_t>(offset - previous, bytes));
   }
 
   void Scan(duckdb::Vector& result, idx_t start, idx_t count,
@@ -633,16 +634,17 @@ void StringFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   }
 }
 
-uint64_t OffsetsBytes(const_data_ptr_t base, uint64_t size) noexcept {
+duckdb::FileRange OffsetsEnd(const_data_ptr_t base, uint64_t size, uint64_t,
+                             duckdb::CompressionType) {
   if (size < kDictionaryHeaderSize) {
-    return size;
+    return {.offset = size};
   }
   const uint64_t dictionary_size = duckdb::Load<uint32_t>(base);
   const uint64_t dictionary_end =
     duckdb::Load<uint32_t>(base + sizeof(uint32_t));
-  return dictionary_size <= dictionary_end && dictionary_end <= size
-           ? dictionary_end - dictionary_size
-           : size;
+  return {.offset = dictionary_size <= dictionary_end && dictionary_end <= size
+                      ? dictionary_end - dictionary_size
+                      : size};
 }
 
 template<ColumnOutput O>
@@ -694,7 +696,8 @@ constexpr DecompressionFunction kStringLengths{
   .scan = LengthScan<O>,
   .select = LengthSelect<O>,
   .fetch_rows = LengthFetchRows<O>,
-  .prefix_bytes = OffsetsBytes,
+  .codes_range = OffsetsEnd,
+  .reads_texts = false,
 };
 
 constexpr DecompressionFunction kStringDecompression{

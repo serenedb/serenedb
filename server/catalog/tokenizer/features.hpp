@@ -90,6 +90,7 @@ void SerdeWrite(Context ctx, const Features& features) {
 
 bool IsGeoTokenizer(std::string_view type) noexcept;
 
+std::string PackOptions(const irs::analysis::BoundTokenizerOptions& bound);
 std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
 std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   const irs::analysis::BoundTokenizerOptions& bound);

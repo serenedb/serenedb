@@ -74,7 +74,7 @@ Tokenizer::ptr MakePipelineTextEn(
   subs.push_back(MakeNorm(icu));
   {
     StopwordsTokenizer::Options s;
-    s.mask = kStopwords;
+    s.stopwords = tests::Stopwords(kStopwords);
     subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
   subs.push_back(MakeStem());
@@ -92,7 +92,7 @@ Tokenizer::ptr MakePipelineTextEnNGram(size_t min_gram, size_t max_gram,
   subs.push_back(MakeNorm(false));
   {
     StopwordsTokenizer::Options s;
-    s.mask = kStopwords;
+    s.stopwords = tests::Stopwords(kStopwords);
     subs.push_back(StopwordsTokenizer::Make(std::move(s), tests::MakeCtx()));
   }
   subs.push_back(MakeStem());
@@ -297,7 +297,8 @@ TEST(TextPipelineEquivalenceTest, loaded_stopwords_match_inline) {
     subs.push_back(MakeStem());
     return std::make_unique<PipelineTokenizer>(std::move(subs));
   };
-  auto inline_mask = make({.mask = {"the", "and", "of", "a", "over", "under"}});
+  auto inline_mask = make({.stopwords = tests::Stopwords(
+                             {"the", "and", "of", "a", "over", "under"})});
   auto loaded = make({.stopwords_path = dir.string()});
   ExpectStreamsMatch(*inline_mask, *loaded, Corpus());
 }

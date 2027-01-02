@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE smoke_replay AS
+SELECT wave, CASE wave WHEN 23 THEN NULL WHEN 39 THEN [] WHEN 55 THEN [NULL]
+       ELSE [{'hero': 'Pudge', 'camp': wave}, NULL, {'hero': 'Pudge', 'camp': wave},
+             {'hero': 'Chinchopa', 'camp': wave + 1}] END AS sightings
+FROM range(97) t(wave);
+
+
+query
+SELECT wave, list_unique(sightings) AS heroes,
+       list_transform(list_sort(list_distinct(sightings)), lambda h: h.camp) AS camps,
+       list_has_all(sightings, [{'hero': 'Pudge', 'camp': wave}]) AS hooked,
+       list_transform(list_intersect(sightings, [{'hero': 'Chinchopa', 'camp': wave + 1}]), lambda h: h.camp) AS escaped
+FROM smoke_replay WHERE wave % 16 = 7 ORDER BY wave;
+----
+wave	heroes	camps	hooked	escaped
+7	2	{8,7}	t	{8}
+23	NULL	NULL	NULL	NULL
+39	0	{}	f	{}
+55	0	{}	f	{}
+71	2	{72,71}	t	{72}
+87	2	{88,87}	t	{88}
+
+
+query
+SELECT count(*) AS waves, count(list_distinct(sightings)) AS scouted,
+       sum(list_unique(sightings)) AS heroes,
+       count(*) FILTER (WHERE list_has_any(sightings, [{'hero': 'Pudge', 'camp': wave}])) AS hooked
+FROM smoke_replay WHERE wave % 16 <> 7;
+----
+waves	scouted	heroes	hooked
+91	91	182	91

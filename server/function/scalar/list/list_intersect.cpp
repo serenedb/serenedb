@@ -13,7 +13,7 @@
 #include <numeric>
 #include <utility>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/empty_for.hpp"
 #include "iresearch/utils/interrupt_budget.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -22,11 +22,6 @@
 #include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
-
-template<typename T>
-using ElementPositions =
-  irs::containers::FlatHashMap<T, idx_t, SQLValueHashFunction<T>,
-                               SQLValueEquality<T>>;
 
 template<typename T, typename Emit>
 static void VisitFewCommonElements(std::span<const T> few,
@@ -65,7 +60,7 @@ static void VisitCommonElements(std::span<const T> few, std::span<const T> many,
     VisitFewCommonElements(few, many, emit);
     return;
   }
-  EmptyFor(positions, few.size());
+  irs::containers::EmptyFor(positions, few.size());
   for (idx_t i = 0; i < few.size(); ++i) {
     interrupts.Spend(1);
     positions.insert_or_assign(few[i], i);

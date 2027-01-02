@@ -25,9 +25,9 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/string.hpp"
@@ -104,8 +104,8 @@ inline bool TryCastStringBool(std::string_view value, bool& result,
 }
 
 struct TryCast {
-  static ConversionException UnimplementedErrorMessage(PhysicalType source,
-                                                       PhysicalType target);
+  [[noreturn, gnu::noinline]] static void ThrowUnimplemented(
+    PhysicalType source, PhysicalType target);
   static std::string UnimplementedCastMessage(const LogicalType& source,
                                               const LogicalType& target);
 
@@ -123,7 +123,7 @@ struct TryCast {
     } else if constexpr (std::is_same_v<SRC, string_t> && TypeIsNumber<DST>()) {
       return TextToNumber(input, result, strict);
     } else {
-      throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>());
+      ThrowUnimplemented(GetTypeId<SRC>(), GetTypeId<DST>());
     }
   }
 };
@@ -184,10 +184,25 @@ static std::string CastExceptionText(SRC input, const LogicalType& source_type,
                       target_type.ToString());
 }
 
+template<typename SRC, typename DST>
+inline constexpr int kCastErrcode = [] {
+  constexpr bool kDatetime = !TypeIsNumber<DST>() &&
+                             !std::is_same_v<DST, string_t> &&
+                             !std::is_same_v<DST, bignum_t>;
+  if constexpr (std::is_same_v<SRC, string_t>) {
+    return kDatetime ? ERRCODE_INVALID_DATETIME_FORMAT
+                     : ERRCODE_INVALID_TEXT_REPRESENTATION;
+  } else {
+    return kDatetime ? ERRCODE_DATETIME_VALUE_OUT_OF_RANGE
+                     : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
+  }
+}();
+
 struct Cast {
   template<typename DST, typename SRC>
   [[noreturn, gnu::noinline]] static void ThrowFails(SRC input) {
-    throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+    THROW_SQL_ERROR(ERR_CODE((kCastErrcode<SRC, DST>)),
+                    ERR_MSG(CastExceptionText<SRC, DST>(input)));
   }
 
   template<typename SRC, typename DST>
@@ -208,24 +223,17 @@ struct Cast {
 };
 
 struct HandleCastError {
-  static constexpr std::string_view NUMERIC_VALUE_OUT_OF_RANGE =
-    "NUMERIC_VALUE_OUT_OF_RANGE";
-  static constexpr std::string_view DATETIME_VALUE_OUT_OF_RANGE =
-    "DATETIME_VALUE_OUT_OF_RANGE";
-  static constexpr std::string_view FEATURE_NOT_SUPPORTED =
-    "FEATURE_NOT_SUPPORTED";
-
   static void AssignError(std::string_view error_message,
-                          CastParameters& parameters,
-                          std::string_view error_subtype = std::string_view());
+                          CastParameters& parameters, int errcode);
   static void AssignError(std::string_view error_message,
-                          std::string* error_message_ptr,
+                          std::string* error_message_ptr, int errcode,
                           optional_ptr<const Identifier> source_name = nullptr,
-                          QueryLocation error_location = QueryLocation(),
-                          std::string_view error_subtype = std::string_view());
+                          QueryLocation error_location = QueryLocation());
   static void AssignStringToDecimalError(string_t input, uint8_t width,
                                          uint8_t scale, char decimal_separator,
                                          CastParameters& parameters);
+  static void AssignStringToTimeError(string_t input,
+                                      CastParameters& parameters);
 };
 
 }  // namespace duckdb

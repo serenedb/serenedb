@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <numeric>
 #include <type_traits>
@@ -26,7 +27,9 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/text/to_string.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -46,6 +49,8 @@ static std::unique_ptr<FunctionData> BindIEEEFloatingUnary(
   if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, IEEE_OP>);
+    // a NaN outside of the domain is greater than every value inside
+    bound_function.DropArgProperties();
   } else {
     bound_function.SetFunctionCallback(
       ScalarFunction::UnaryFunction<double, double, ERROR_OP>);
@@ -304,6 +309,15 @@ struct BitStringBitCntOperator {
   }
 };
 
+struct BytesBitCntOperator {
+  template<typename TA, typename TR>
+  static TR Operation(TA input) {
+    return static_cast<TR>(irs::CountSetBits(
+      input.GetSize(), [](uint64_t word) { return word; },
+      const_data_ptr_cast(input.GetData())));
+  }
+};
+
 }  // namespace
 ScalarFunctionSet BitCountFun::GetFunctions() {
   ScalarFunctionSet functions;
@@ -337,6 +351,11 @@ ScalarFunctionSet BitCountFun::GetFunctions() {
                    ScalarFunction::UnaryFunction<string_t, int64_t,
                                                  BitStringBitCntOperator>),
     LogicalType::BIT));
+  functions.AddFunction(NameXArgument(
+    ScalarFunction(
+      {}, LogicalType::BIGINT,
+      ScalarFunction::UnaryFunction<string_t, int64_t, BytesBitCntOperator>),
+    LogicalType::BLOB));
   return functions;
 }
 
@@ -638,8 +657,9 @@ void RoundDecimalToNegativePrecision(DataChunk& input, ExpressionState& state,
       if (check_overflow &&
           (rounded <= -kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL] ||
            rounded >= kPowersOfTen<hugeint_t>[Decimal::MAX_WIDTH_DECIMAL])) {
-        throw OutOfRangeException("Overflow in %s of DECIMAL(38)",
-                                  ROUND_POLICY::Name);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of DECIMAL(38)"));
       }
     }
     return rounded;
@@ -700,9 +720,15 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
     }
   } else {
     if (round_value >= (int32_t)scale) {
-      // if round_value is bigger than or equal to scale we do nothing
       bound_function.SetFunctionCallback(ScalarFunction::NopFunction);
       target_scale = scale;
+      const auto digits = width - scale;
+      if (round_value <= Decimal::MAX_WIDTH_INT64 &&
+          digits + round_value <= Decimal::MAX_WIDTH_DECIMAL) {
+        target_scale = UnsafeNumericCast<uint8_t>(round_value);
+        result_width = UnsafeNumericCast<uint8_t>(digits + round_value);
+        argument_type = LogicalType::DECIMAL(result_width, target_scale);
+      }
     } else {
       target_scale = NumericCast<uint8_t>(round_value);
       irs::Resolve<DecimalTypes>(decimal_type.InternalType(), [&]<typename T> {
@@ -801,8 +827,9 @@ struct RoundIntegerOperator {
                                           kHalfPowersOfTen<Wide>[-precision]),
           power_of_ten, rounded) ||
         !TryCast::Operation(rounded, result)) {
-      throw OutOfRangeException("Overflow in %s of integer",
-                                ROUND_POLICY::Name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of integer"));
     }
     return result;
   }
@@ -898,9 +925,11 @@ struct ExpOperator {
     }
     if (std::isfinite(left)) {
       if (result == 0) {
-        throw OutOfRangeException("value out of range: underflow");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: underflow"));
       }
-      throw OutOfRangeException("value out of range: overflow");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value out of range: overflow"));
     }
     return result;
   }
@@ -940,10 +969,12 @@ struct PowOperator {
     if (std::isfinite(base) && std::isfinite(exponent)) {
       if (result == 0.0) {
         if (base != 0.0) {
-          throw OutOfRangeException("value out of range: underflow");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                          ERR_MSG("value out of range: underflow"));
         }
       } else {
-        throw OutOfRangeException("value out of range: overflow");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("value out of range: overflow"));
       }
     }
     return result;
@@ -1061,8 +1092,45 @@ struct PositiveInputWrapper {
   }
 };
 
-using CbrtOperator =
-  MathOperator<[](double input) { return std::cbrt(input); }>;
+double RoughCubeRoot(double x) {
+  constexpr uint32_t kTwoThirdsOfTheBias = 715094000;
+  const auto high = static_cast<uint32_t>(std::bit_cast<uint64_t>(x) >> 32);
+  return std::bit_cast<double>(
+    static_cast<uint64_t>(high / 3 + kTwoThirdsOfTheBias) << 32);
+}
+
+double InverseCubeRootNearOne(double x) {
+  return 1.872832129662107 +
+         x * (-1.8726451049980797 +
+              x * (1.6031669229310235 +
+                   x * (-0.7463968388343367 + x * 0.14304288164928303)));
+}
+
+double CubeRootOfPositive(double x) {
+  const double inverse = 1 / x;
+  double y = RoughCubeRoot(x);
+  y *= InverseCubeRootNearOne(y * y * y * inverse);
+  const double square = y * y;
+  const double cube = square * y;
+  const double excess =
+    (cube - x) + std::fma(square, y, -cube) + std::fma(y, y, -square) * y;
+  const double error = excess * inverse;
+  return y + y * error * (error * (2.0 / 9) - 1.0 / 3);
+}
+
+double CubeRoot(double x) {
+  constexpr double kSmall = 0x1p-700;
+  constexpr double kLarge = 0x1p700;
+  const double size = std::fabs(x);
+  const double up = size < kSmall ? 0x1p300 : size > kLarge ? 0x1p-300 : 1;
+  const double down = size < kSmall ? 0x1p-100 : size > kLarge ? 0x1p100 : 1;
+  const double root = CubeRootOfPositive(size * up) * down;
+  return size > 0 && size <= std::numeric_limits<double>::max()
+           ? std::copysign(root, x)
+           : x;
+}
+
+using CbrtOperator = MathOperator<CubeRoot>;
 using LnOperator = MathOperator<[](double input) { return std::log(input); }>;
 using Log2Operator =
   MathOperator<[](double input) { return std::log2(input); }>;
@@ -1302,7 +1370,8 @@ struct NoInfiniteDoubleWrapper {
       if (std::isnan(input)) {
         return input;
       }
-      throw OutOfRangeException("input is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("input is out of range"));
     }
     return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
@@ -1314,7 +1383,8 @@ struct DomainWrapper {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(INPUT_TYPE input) {
     if (input < MINIMUM || input > MAXIMUM) {
-      throw OutOfRangeException("input is out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("input is out of range"));
     }
     return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
   }
@@ -1326,10 +1396,12 @@ IRS_NO_INLINE double CheckedGamma(double input) {
     return result;
   }
   if (result == 0) {
-    throw OutOfRangeException("value out of range: underflow");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: underflow"));
   }
   if (!std::isnan(input) && input != std::numeric_limits<double>::infinity()) {
-    throw OutOfRangeException("value out of range: overflow");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: overflow"));
   }
   return result;
 }
@@ -1347,7 +1419,8 @@ struct GammaOperator {
 IRS_NO_INLINE double CheckedLogGamma(double input) {
   const double result = std::lgamma(input);
   if (std::isinf(result) && std::isfinite(input)) {
-    throw OutOfRangeException("value out of range: overflow");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("value out of range: overflow"));
   }
   return result;
 }
@@ -1491,12 +1564,14 @@ struct FactorialOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA left) {
     if (left < 0) {
-      throw OutOfRangeException("factorial of a negative number is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("factorial of a negative number is undefined"));
     }
     TR ret = 1;
     for (TA i = 2; i <= left; i++) {
       if (!TryMultiplyOperator::Operation(ret, TR(i), ret)) {
-        throw OutOfRangeException("Value out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Value out of range"));
       }
     }
     return ret;
@@ -1606,7 +1681,8 @@ struct LeastCommonMultipleOperator {
       TR result;
       if (!TryMultiplyOperator::Operation<TA, TB, TR>(
             left, right / GreatestCommonDivisor(left, right), result)) {
-        throw OutOfRangeException("lcm value is out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("lcm value is out of range"));
       }
       return TryAbsOperator::Operation<TR, TR>(result);
     } else {
@@ -1641,7 +1717,8 @@ struct BinomOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right) {
     if (left < 0 || right < 0) {
-      throw OutOfRangeException("binom with negative input is undefined");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("binom with negative input is undefined"));
     }
     if (left < right) {
       return 0;
@@ -1665,7 +1742,8 @@ struct BinomOperator {
       D_ASSERT(denominator == 1);
 
       if (!TryMultiplyOperator::Operation(ret, numerator, ret)) {
-        throw OutOfRangeException("Value out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Value out of range"));
       }
     }
     return ret;

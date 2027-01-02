@@ -79,6 +79,15 @@ class RepeatNode(GrammarNode):
     child: GrammarNode
 
 
+@dataclass
+class NamedNode(GrammarNode):
+    """member:A holds A's value in the member, member=CONSTANT:A sets the member where A is written."""
+
+    member: str
+    constant: "str | None"
+    child: GrammarNode
+
+
 def tokens_to_ast(tokens):
     """
     Parse a flat PEGToken list into a GrammarNode AST tree.
@@ -122,6 +131,10 @@ def tokens_to_ast(tokens):
         return SequenceNode(children) if len(children) > 1 else children[0]
 
     def parse_term():
+        token = peek()
+        if token and token.type == PEGTokenType.NAME:
+            member, _, constant = consume().text.partition("=")
+            return NamedNode(member, constant or None, parse_term())
         node = parse_atom()
         token = peek()
         if token and token.type == PEGTokenType.OPERATOR and token.text in ("?", "*", "+"):

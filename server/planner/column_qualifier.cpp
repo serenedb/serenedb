@@ -25,10 +25,14 @@
 
 #include <algorithm>
 #include <bit>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/search_path.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -152,7 +156,7 @@ void SpellField(Binder& binder, const LogicalType& type,
   if (is_recorded) {
     recorder->Name(field.node, field.parts_behind, Identifier{match.name});
   }
-  written = std::string{match.name};
+  written = match.name;
 }
 
 void ReplaceColumns(
@@ -326,6 +330,44 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
   return row;
 }
 
+std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
+  const StarExpression& star) {
+  if (!StarExpression::IsRow(star)) {
+    return nullptr;
+  }
+  ColumnRefExpression table{star.RelationName()};
+  table.node = star.node;
+  table.SetQueryLocation(star.GetQueryLocation());
+  if (auto row = WholeRow(table)) {
+    return row;
+  }
+  for (ExpressionBinder& scope : _binder.ScopesOfBody() | std::views::reverse) {
+    if (auto row = scope.CreateColumnQualifier()->WholeRow(table)) {
+      return row;
+    }
+  }
+  return ResolveUnqualified(table).expression;
+}
+
+void ColumnQualifier::TakeColumnsOfRows(FunctionExpression& row) {
+  std::vector<FunctionArgument> arguments;
+  for (auto& argument : row.GetArgumentsMutable()) {
+    const auto& value = argument.GetExpression();
+    auto fields = value.GetExpressionClass() == ExpressionClass::STAR
+                    ? WholeRow(downCast<StarExpression>(value))
+                    : nullptr;
+    if (!fields || RowNames(*fields).empty()) {
+      arguments.push_back(std::move(argument));
+      continue;
+    }
+    for (auto& field :
+         downCast<FunctionExpression>(*fields).GetArgumentsMutable()) {
+      arguments.emplace_back(std::move(field.GetExpressionMutable()));
+    }
+  }
+  row.GetArgumentsMutable() = std::move(arguments);
+}
+
 void ColumnQualifier::RecordTable(const ColumnRefExpression& column,
                                   size_t table_parts,
                                   const Binding& table) const {
@@ -384,6 +426,9 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveUnqualified(
   const ColumnRefExpression& column) {
   const auto sought = Sought(column, 0);
   const auto& name = sought.name;
+  if (_binder.bind_context.IsWritten(sought)) {
+    return ResolveInTables(column, sought);
+  }
   if (auto merged = ResolveMerged(column, name)) {
     return merged;
   }
@@ -441,7 +486,7 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveInBody(
 }
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
-  const ColumnRefExpression& column, ErrorData& error) {
+  const ColumnRefExpression& column, ColumnError& error) {
   auto& scope = _binder.bind_context;
   auto macro = _binder.macro_binding;
   const std::span<const Identifier> parts{column.ColumnNames()};
@@ -482,17 +527,15 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
       return ReferenceTo(column, *binding, found, table_parts);
     }
     const int rank = [&] {
-      int found = 0;
-      for (const auto& known : scope.GetBindingsList()) {
-        if (known->GetBindingAlias().EndsWith(table) ||
-            known->function.EndsWith(table)) {
-          return 2;
-        }
-        if (known->GetAlias() == table.name) {
-          found = 1;
-        }
+      if (scope.KnowsTable(table)) {
+        return 2;
       }
-      return found;
+      return absl::c_any_of(scope.GetBindingsList(),
+                            [&](const auto& known) {
+                              return known->GetAlias() == table.name;
+                            })
+               ? 1
+               : 0;
     }();
     if (rank > best_rank) {
       best_rank = rank;
@@ -520,7 +563,8 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
     }
   }
   if (report_errors) {
-    error = scope.NotFound(QualifiedNameView{parts.first(best)}, parts[best]);
+    error = {.error = std::make_unique<irs::pg::SqlErrorData>(scope.NotFound(
+               QualifiedNameView{parts.first(best)}, parts[best]))};
   }
   return {};
 }
@@ -538,8 +582,25 @@ bool ColumnQualifier::IsColumnOfEnclosingTable(
          table.only->NameOf(Sought(column, table_parts));
 }
 
+ColumnError ColumnNotFound(const Identifier& name,
+                           std::vector<Identifier> similar) {
+  auto error = std::make_unique<irs::pg::SqlErrorData>(
+    similar.empty()
+      ? SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("Referenced column \"", name.GetIdentifierName(),
+                  "\" was not found because the FROM clause is missing"))
+      : SQL_ERROR_DATA(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("Referenced column \"", name.GetIdentifierName(),
+                  "\" not found in FROM clause!",
+                  StringUtil::CandidatesMessage(IdentifiersToStrings(similar),
+                                                "Candidate bindings"))));
+  return {.error = std::move(error), .similar = std::move(similar)};
+}
+
 ColumnQualifier::Resolved ColumnQualifier::Resolve(
-  const ColumnRefExpression& column, ErrorData& error) {
+  const ColumnRefExpression& column, ColumnError& error) {
   if (body_parameters) {
     return ResolveInBody(column);
   }
@@ -558,8 +619,7 @@ ColumnQualifier::Resolved ColumnQualifier::Resolve(
   }
   if (!resolved && report_errors) {
     const auto& name = column.GetColumnName();
-    error = ErrorData(BinderException::ColumnNotFound(
-      name, _binder.bind_context.GetSimilarBindings(name)));
+    error = ColumnNotFound(name, _binder.bind_context.GetSimilarBindings(name));
   }
   return resolved;
 }
@@ -699,12 +759,12 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ColumnOfRow(
   }
   auto& reference = *row[column.position].GetExpressionMutable();
   reference.node = field.node;
-  ErrorData error;
+  ColumnError error;
   return QualifyColumnName(downCast<ColumnRefExpression>(reference), error);
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(
-  ColumnRefExpression& column, ErrorData& error) {
+  ColumnRefExpression& column, ColumnError& error) {
   auto [qualified, name, used_parts] = Resolve(column, error);
   const bool parameter = column.MacroParameter().IsValid();
   if (!qualified) {
@@ -747,7 +807,7 @@ void ColumnQualifier::QualifyColumnNames(
       if (SpellLambdaParameter(column, lambda_params)) {
         return;
       }
-      ErrorData error;
+      ColumnError error;
       if (auto qualified = QualifyColumnName(column, error)) {
         replace(std::move(qualified));
       }
@@ -770,6 +830,9 @@ void ColumnQualifier::QualifyColumnNames(
       if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         QualifyFunction(function, lambda_params);
       }
+      if (function.FunctionName() == "row") {
+        TakeColumnsOfRows(function);
+      }
       children_within_function = true;
       break;
     }
@@ -783,8 +846,16 @@ void ColumnQualifier::QualifyColumnNames(
     default:
       break;
   }
+  const bool counts_rows = Binder::CountedRelation(*expression) != nullptr;
   ParsedExpressionIterator::EnumerateChildren(
     *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+      if (child->GetExpressionClass() == ExpressionClass::STAR &&
+          !counts_rows) {
+        if (auto row = WholeRow(downCast<StarExpression>(*child))) {
+          child = std::move(row);
+          return;
+        }
+      }
       QualifyColumnNames(child, lambda_params, children_within_function);
     });
   if (auto column = ColumnOfRow(*expression)) {
@@ -862,7 +933,7 @@ FoundFunctions ColumnQualifier::QualifyFunction(
     auto column = QualifierOf(_binder, function);
     std::unique_ptr<ParsedExpression> argument;
     if (!SpellLambdaParameter(*column, lambda_params)) {
-      ErrorData error;
+      ColumnError error;
       argument = QualifyColumnName(*column, error);
     }
     if (!argument) {

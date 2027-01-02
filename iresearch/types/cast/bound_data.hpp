@@ -11,50 +11,41 @@
 
 #pragma once
 
+#include <span>
+#include <string>
+#include <vector>
+
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-struct ListBoundCastData : public BoundCastData {
-  explicit ListBoundCastData(BoundCastInfo child_cast)
-    : child_cast_info(std::move(child_cast)) {}
+struct ChildCastData : public BoundCastData {
+  explicit ChildCastData(BoundCastInfo child_cast, char delimiter = ',')
+    : child_cast_info(std::move(child_cast)), delimiter(delimiter) {}
 
   BoundCastInfo child_cast_info;
   std::vector<NestedChildText> child_texts;
-  static std::unique_ptr<BoundCastData> BindListToListCast(
-    BindCastInput& input, const LogicalType& source, const LogicalType& target);
-  static std::unique_ptr<FunctionLocalState> InitListLocalState(
-    CastLocalStateParameters& parameters);
+  char delimiter;
 
- public:
-  std::unique_ptr<BoundCastData> Copy() const override {
-    auto copy = std::make_unique<ListBoundCastData>(child_cast_info.Copy());
-    copy->child_texts = child_texts;
-    return std::move(copy);
-  }
-};
-
-struct ArrayBoundCastData : public BoundCastData {
-  explicit ArrayBoundCastData(BoundCastInfo child_cast)
-    : child_cast_info(std::move(child_cast)) {}
-
-  BoundCastInfo child_cast_info;
-  NestedChildText child_text{};
-
-  static std::unique_ptr<BoundCastData> BindArrayToArrayCast(
-    BindCastInput& input, const LogicalType& source, const LogicalType& target);
-  static std::unique_ptr<FunctionLocalState> InitArrayLocalState(
+  static std::unique_ptr<ChildCastData> Bind(BindCastInput& input,
+                                             const LogicalType& source,
+                                             const LogicalType& target);
+  static std::unique_ptr<ChildCastData> BindText(BindCastInput& input,
+                                                 const LogicalType& source);
+  static std::unique_ptr<FunctionLocalState> InitLocalState(
     CastLocalStateParameters& parameters);
   static bool CastElements(const BoundCastInfo& element_cast, Vector& source,
                            Vector& array, idx_t count,
                            CastParameters& parameters);
 
- public:
-  std::unique_ptr<BoundCastData> Copy() const override {
-    auto copy = std::make_unique<ArrayBoundCastData>(child_cast_info.Copy());
-    copy->child_text = child_text;
+  std::unique_ptr<BoundCastData> Copy() const final {
+    auto copy =
+      std::make_unique<ChildCastData>(child_cast_info.Copy(), delimiter);
+    copy->child_texts = child_texts;
     return std::move(copy);
   }
 };
@@ -62,9 +53,23 @@ struct ArrayBoundCastData : public BoundCastData {
 struct ListCast {
   static bool ListToListCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters);
-  static void WriteText(const Vector& elements,
-                        const NestedChildText& child_text, Vector& result,
-                        idx_t count);
+
+  template<cast_function_t TO_LIST>
+  static bool ToVarcharCast(Vector& source, Vector& result, idx_t count,
+                            CastParameters& parameters) {
+    auto text = downCast<ChildCastData>(*parameters.cast_data).child_texts[0];
+    return NestedToVarcharCast::WriteRows(
+      source, result, count, [&](idx_t rows) {
+        if (!text.NeedsCast()) {
+          NestedToVarcharCast::WriteLists(source, text, result, rows);
+          return;
+        }
+        Vector strings(LogicalType::LIST(LogicalType::VARCHAR), rows);
+        TO_LIST(source, strings, rows, parameters);
+        text.is_string = true;
+        NestedToVarcharCast::WriteLists(strings, text, result, rows);
+      });
+  }
 };
 
 struct StructBoundCastData : public BoundCastData {
@@ -97,11 +102,12 @@ struct StructBoundCastData : public BoundCastData {
   std::vector<idx_t> target_indexes;
   std::vector<idx_t> target_null_indexes;
   std::vector<NestedChildText> child_texts;
+  std::vector<std::string> text_frame;
 
   static std::unique_ptr<BoundCastData> BindStructToStructCast(
     BindCastInput& input, const LogicalType& source, const LogicalType& target);
-  static std::unique_ptr<BoundCastData> BindChildTexts(
-    BindCastInput& input, const LogicalType& source);
+  static std::unique_ptr<BoundCastData> BindText(BindCastInput& input,
+                                                 const LogicalType& source);
   static std::unique_ptr<FunctionLocalState> InitStructCastLocalState(
     CastLocalStateParameters& parameters);
   //! The shared (positional/by-name) value cast - used by both the STRUCT and
@@ -120,12 +126,20 @@ struct StructBoundCastData : public BoundCastData {
       std::move(copy_info), target, source_indexes, target_indexes,
       target_null_indexes);
     copy->child_texts = child_texts;
+    copy->text_frame = text_frame;
     return std::move(copy);
   }
 };
 
 struct StructCastLocalState : public FunctionLocalState {
- public:
+  StructCastLocalState(CastLocalStateParameters& parameters,
+                       std::span<const BoundCastInfo> casts) {
+    local_states.reserve(casts.size());
+    for (const auto& cast : casts) {
+      local_states.push_back(cast.InitChildState(parameters));
+    }
+  }
+
   std::vector<std::unique_ptr<FunctionLocalState>> local_states;
 };
 
@@ -147,7 +161,11 @@ struct MapBoundCastData : public BoundCastData {
 };
 
 struct MapCastLocalState : public FunctionLocalState {
- public:
+  MapCastLocalState(CastLocalStateParameters& parameters,
+                    const MapBoundCastData& data)
+    : key_state(data.key_cast.InitChildState(parameters)),
+      value_state(data.value_cast.InitChildState(parameters)) {}
+
   std::unique_ptr<FunctionLocalState> key_state;
   std::unique_ptr<FunctionLocalState> value_state;
 };
@@ -178,9 +196,13 @@ struct StructToMapBoundCastData : public BoundCastData {
 };
 
 struct StructToMapCastLocalState : public FunctionLocalState {
- public:
+  StructToMapCastLocalState(CastLocalStateParameters& parameters,
+                            const StructToMapBoundCastData& data)
+    : key_state(data.key_cast.InitChildState(parameters)),
+      values(parameters, data.value_casts) {}
+
   std::unique_ptr<FunctionLocalState> key_state;
-  std::vector<std::unique_ptr<FunctionLocalState>> value_states;
+  StructCastLocalState values;
 };
 
 struct StructToUnionCast {

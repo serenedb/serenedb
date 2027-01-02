@@ -22,7 +22,7 @@
 
 #include <string>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -171,10 +171,10 @@ std::vector<NameMatch> NameIndex::Match(
   std::span<const std::string_view> names) const {
   std::vector<NameMatch> matches;
   matches.reserve(names.size());
-  irs::containers::FlatHashMap<std::string, size_t> spellings;
+  case_insensitive_map_view_t<size_t> spellings;
   for (const auto name : names) {
     if (!matches.emplace_back(FindExactly(name))) {
-      ++spellings[absl::AsciiStrToLower(name)];
+      ++spellings[name];
     }
   }
   if (spellings.empty()) {
@@ -187,8 +187,7 @@ std::vector<NameMatch> NameIndex::Match(
     }
   }
   for (size_t i = 0; i < names.size(); ++i) {
-    if (matches[i] || (HasCapital(names[i]) &&
-                       spellings[absl::AsciiStrToLower(names[i])] != 1)) {
+    if (matches[i] || (HasCapital(names[i]) && spellings.at(names[i]) != 1)) {
       continue;
     }
     const auto match = Find(names[i]);
@@ -220,7 +219,7 @@ void ThrowAmbiguousName(std::string_view written, QueryLocation location) {
                   ERR_MSG("column reference \"", written, "\" is ambiguous"),
                   ERR_HINT("Several names differ only in case. Write the one "
                            "you mean with quotes."),
-                  CURSOR_POS(location.CursorPosition()));
+                  CURSOR_POS(location));
 }
 
 void ThrowListedTwice(std::string_view column, std::string_view option) {
@@ -237,7 +236,7 @@ void ThrowTwoMeanings(std::string_view written, std::string_view nearer,
                written, "\", which is written the same way."),
     ERR_HINT("Write \"", nearer, "\" with quotes, or \"", written,
              "\" with the name of its table or function."),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 }  // namespace duckdb

@@ -6,6 +6,7 @@ import http.server
 import json
 import threading
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 from shell_harness import ShellTest
 
@@ -31,7 +32,11 @@ class Catalog:
 
             def serve(self) -> None:
                 length = int(self.headers.get("Content-Length", "0"))
-                body = json.loads(self.rfile.read(length)) if length else {}
+                data = self.rfile.read(length)
+                if self.headers.get_content_type() == "application/x-www-form-urlencoded":
+                    body = dict(parse_qsl(data.decode()))
+                else:
+                    body = json.loads(data) if data else {}
                 status, reply = catalog.answer(self.command, self.path.partition("?")[0], body)
                 data = json.dumps(reply).encode()
                 self.send_response(status)

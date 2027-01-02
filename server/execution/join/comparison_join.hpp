@@ -35,13 +35,14 @@ class PhysicalComparisonJoin : public PhysicalJoin {
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
   void ClearStates() override;
 
+  std::unique_ptr<JoinFilterGlobalState> GlobalFilterState(
+    ClientContext& context) const;
+  std::unique_ptr<JoinFilterLocalState> LocalFilterState(
+    optional_ptr<JoinFilterGlobalState> global) const;
+
   //! Re-order join conditions so that equality predicates are first, followed
   //! by other predicates
   static void ReorderConditions(std::vector<JoinCondition>& conditions);
-
-  //! Construct the join result of a join with an empty RHS
-  static void ConstructEmptyJoinResult(JoinType type, bool has_null,
-                                       DataChunk& input, DataChunk& result);
 };
 
 }  // namespace duckdb

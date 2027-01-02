@@ -59,7 +59,7 @@ TEST(NetworkPgStartup, VersionAndParams) {
   const auto req = ParseStartup(StartupPayload(
     PG_PROTOCOL_LATEST, {{"user", "postgres"}, {"database", "mydb"}}));
   EXPECT_EQ(req.major, 3u);
-  EXPECT_EQ(req.minor, 0u);
+  EXPECT_EQ(req.minor, 2u);
   EXPECT_EQ(req.params.size(), 2u);
   EXPECT_EQ(req.params.at("user"), "postgres");
   EXPECT_EQ(req.params.at("database"), "mydb");
@@ -103,10 +103,12 @@ TEST(NetworkPgStartup, DuplicateKeyLastWins) {
   EXPECT_EQ(req.params.at("user"), "second");
 }
 
-TEST(NetworkPgStartup, NewerMinorPreserved) {
-  const auto req = ParseStartup(StartupPayload(PG_PROTOCOL(3, 2), {}));
-  EXPECT_EQ(req.major, 3u);
-  EXPECT_EQ(req.minor, 2u);
+TEST(NetworkPgStartup, OtherMinorPreserved) {
+  for (const uint32_t minor : {0u, 1u, 3u}) {
+    const auto req = ParseStartup(StartupPayload(PG_PROTOCOL(3, minor), {}));
+    EXPECT_EQ(req.major, 3u);
+    EXPECT_EQ(req.minor, minor);
+  }
 }
 
 TEST(NetworkPgStartup, ShortPayloadIsEmpty) {

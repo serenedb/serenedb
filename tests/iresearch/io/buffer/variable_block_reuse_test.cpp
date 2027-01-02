@@ -31,7 +31,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/memory_tag.hpp"
 #include "iresearch/io/buffer/standard_manager.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -129,7 +129,7 @@ TEST_F(VariableBlockReuseTest, PinnedBytesPreventALowerLimitUntilRelease) {
     auto pin = buffers.Allocate(kTag, kBytes, false);
     const auto previous = buffers.GetMaxMemory();
     EXPECT_THROW(buffers.SetMemoryLimit(initial + kBytes / 2),
-                 OutOfMemoryException);
+                 irs::OutOfMemory);
     EXPECT_EQ(buffers.GetMaxMemory(), previous);
     EXPECT_TRUE(pin.IsValid());
   }

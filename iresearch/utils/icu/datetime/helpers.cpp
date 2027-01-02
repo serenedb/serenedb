@@ -19,8 +19,8 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/time_zone_names.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/timezone.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -89,8 +89,8 @@ std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(std::string& tz_str,
       absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
     return nullptr;
   }
-  throw NotImplementedException("Unknown TimeZone '%s'!\n%s", tz_str,
-                                candidate_str);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown TimeZone '", tz_str, "'!\n", candidate_str));
 }
 
 std::unique_ptr<TimeZone> ICUHelpers::TryGetInputTimeZone(
@@ -126,7 +126,8 @@ int32_t ICUHelpers::ExtractField(Calendar* calendar, CalendarField field) {
   // a date the calendar cannot represent is something the query asked for, not
   // a defect
   if (calendar->HasFailed()) {
-    throw ConversionException("Unable to extract calendar part");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Unable to extract calendar part"));
   }
   return result;
 }
@@ -149,6 +150,21 @@ TimestampComponents ICUHelpers::GetComponents(timestamp_tz_t ts,
     micros);
   ts_data.nanosecond = 0;
   return ts_data;
+}
+
+uint64_t ICUHelpers::SetComponents(Calendar* calendar,
+                                   const TimestampComponents& local) {
+  constexpr auto MICROS_PER_MSEC = int32_t(Interval::MICROS_PER_MSEC);
+  calendar->Set(CAL_EXTENDED_YEAR, local.year);
+  calendar->Set(CAL_MONTH, local.month - 1);
+  calendar->Set(CAL_DATE, local.day);
+  calendar->Set(CAL_HOUR_OF_DAY, local.hour);
+  calendar->Set(CAL_MINUTE, local.minute);
+  calendar->Set(CAL_SECOND, local.second);
+  calendar->Set(CAL_MILLISECOND, local.microsecond / MICROS_PER_MSEC);
+  calendar->Clear(CAL_ZONE_OFFSET);
+  calendar->Clear(CAL_DST_OFFSET);
+  return uint64_t(local.microsecond % MICROS_PER_MSEC);
 }
 
 }  // namespace duckdb

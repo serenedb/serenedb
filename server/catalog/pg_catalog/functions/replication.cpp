@@ -135,16 +135,6 @@ void RequireIdle(const catalog::Object& origin) {
   }
 }
 
-uint64_t RequireLsn(std::string_view text) {
-  const auto lsn = irs::pg::ParseLsn(text);
-  if (!lsn) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-      ERR_MSG("invalid input syntax for type pg_lsn: \"", text, "\""));
-  }
-  return *lsn;
-}
-
 void ValidateNewName(std::string_view name) {
   if (name == "any" || name == "none" || name.starts_with("pg_")) {
     THROW_SQL_ERROR(
@@ -155,7 +145,7 @@ void ValidateNewName(std::string_view name) {
   }
   if (name.size() > kMaxOriginName) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("replication origin name is too long"),
       ERR_DETAIL("Replication origin names must be no longer than ",
                  kMaxOriginName, " bytes."));
@@ -275,7 +265,7 @@ void AdvanceOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     if (!names[i].IsValid() || !lsns[i].IsValid()) {
       continue;
     }
-    const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
+    const auto lsn = irs::pg::RequireLsn(lsns[i].GetValue().AsView());
     const auto& origin = *RequireOrigin(context, names[i].GetValue().AsView());
     RequireIdle(origin);
     ConnectionContext::Get(context).Transaction().Advance(
@@ -289,7 +279,7 @@ void SetupSession(duckdb::ClientContext& context, std::string_view name,
   auto& connection = ConnectionContext::Get(context);
   if (connection.replication_origin) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OBJECT_IN_USE),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("cannot setup replication origin when one is already setup"));
   }
   const auto& origin = RequireOrigin(context, name);
@@ -377,7 +367,7 @@ void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     if (!lsns[i].IsValid()) {
       continue;
     }
-    const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
+    const auto lsn = irs::pg::RequireLsn(lsns[i].GetValue().AsView());
     const auto& origin = *RequireOrigin(context, session.name);
     auto& transaction = ConnectionContext::Get(context).Transaction();
     transaction.ForgetPosition(origin.header.oid);

@@ -9,10 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/comparison_axis.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/join/nested_loop.hpp"
 
 namespace duckdb {
@@ -91,63 +93,23 @@ struct RefineNestedLoopJoin {
   }
 };
 
-template<typename NLTYPE, typename OP>
-static idx_t NestedLoopJoinTypeSwitch(const Vector& left, const Vector& right,
-                                      idx_t left_size, idx_t right_size,
-                                      idx_t& lpos, idx_t& rpos,
-                                      SelectionVector& lvector,
-                                      SelectionVector& rvector,
-                                      idx_t current_match_count) {
-  return irs::Resolve<PrimitiveTypes::BoolAsByte>(
-    left.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
-      return NLTYPE::template Operation<T, OP>(left, right, left_size,
-                                               right_size, lpos, rpos, lvector,
-                                               rvector, current_match_count);
-    });
-}
-
 template<typename NLTYPE>
 idx_t NestedLoopJoinComparisonSwitch(
   const Vector& left, const Vector& right, idx_t left_size, idx_t right_size,
   idx_t& lpos, idx_t& rpos, SelectionVector& lvector, SelectionVector& rvector,
   idx_t current_match_count, ExpressionType comparison_type) {
   D_ASSERT(left.GetType() == right.GetType());
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return NestedLoopJoinTypeSwitch<NLTYPE, Equals>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return NestedLoopJoinTypeSwitch<NLTYPE, NotEquals>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return NestedLoopJoinTypeSwitch<NLTYPE, LessThan>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return NestedLoopJoinTypeSwitch<NLTYPE, GreaterThan>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return NestedLoopJoinTypeSwitch<NLTYPE, LessThanEquals>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return NestedLoopJoinTypeSwitch<NLTYPE, GreaterThanEquals>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      return NestedLoopJoinTypeSwitch<NLTYPE, DistinctFrom>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      return NestedLoopJoinTypeSwitch<NLTYPE, NotDistinctFrom>(
-        left, right, left_size, right_size, lpos, rpos, lvector, rvector,
-        current_match_count);
-    default:
-      throw NotImplementedException("Unimplemented comparison type for join!");
-  }
+  return irs::ResolveOr<Comparisons>(
+    comparison_type,
+    [&]<typename OP> IRS_FORCE_INLINE {
+      return irs::Resolve<PrimitiveTypes::BoolAsByte>(
+        left.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+          return NLTYPE::template Operation<T, OP>(
+            left, right, left_size, right_size, lpos, rpos, lvector, rvector,
+            current_match_count);
+        });
+    },
+    [&] -> idx_t { ThrowUnsupportedComparison(comparison_type); });
 }
 
 idx_t NestedLoopJoinInner::Perform(idx_t& lpos, idx_t& rpos,

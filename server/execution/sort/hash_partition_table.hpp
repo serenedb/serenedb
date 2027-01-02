@@ -23,8 +23,8 @@
 #include <limits>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
@@ -47,7 +47,8 @@ class HashPartitionTable {
   static constexpr idx_t BYTES_PER_PARTITION =
     sizeof(HashPartition) + 4 * sizeof(Slot);
 
-  HashPartitionTable() : slots(INITIAL_SLOTS) {}
+  explicit HashPartitionTable(idx_t initial_slots = INITIAL_SLOTS)
+    : slots(initial_slots) {}
 
   uint32_t Find(const hash_t hash) {
     const auto partition = slots[SlotOf(hash)].partition;
@@ -64,12 +65,9 @@ class HashPartitionTable {
   static constexpr idx_t INITIAL_SLOTS = 256;
 
   idx_t SlotOf(const hash_t hash) const {
-    const auto mask = slots.size() - 1;
-    auto slot = hash & mask;
-    while (slots[slot].partition != EMPTY && slots[slot].hash != hash) {
-      slot = (slot + 1) & mask;
-    }
-    return slot;
+    return irs::ProbeSlots(slots.size(), hash, [&](size_t at) {
+      return slots[at].partition == EMPTY || slots[at].hash == hash;
+    });
   }
   uint32_t Add(hash_t hash);
 

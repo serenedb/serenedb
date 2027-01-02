@@ -13,7 +13,6 @@
 
 #include "iresearch/runtime/setting_info.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"

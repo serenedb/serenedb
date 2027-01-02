@@ -9,8 +9,8 @@ target_sources(
         index/options.cpp
         index/rows.cpp
         index/view_fast_path.cpp
-        operator/spatial_join.cpp
         relation/plan.cpp
+        relation/sequence_scan.cpp
 )
 
 sdb_unity_sources(
@@ -33,6 +33,7 @@ sdb_unity_sources(
     plan_verification_result.cpp
     plan_verifier.cpp
     planner.cpp
+    planning_reads.cpp
     result_modifier.cpp
     routine.cpp
     routine_body.cpp
@@ -56,6 +57,7 @@ sdb_unity_sources(
     binder/expression/conjunction.cpp
     binder/expression/constant.cpp
     binder/expression/function.cpp
+    binder/expression/hypothetical_set.cpp
     binder/expression/lambda.cpp
     binder/expression/macro.cpp
     binder/expression/operator.cpp
@@ -109,6 +111,7 @@ sdb_unity_sources(
     binder/statement/insert.cpp
     binder/statement/job.cpp
     binder/statement/label_command.cpp
+    binder/statement/lock.cpp
     binder/statement/logical_plan.cpp
     binder/statement/merge_into.cpp
     binder/statement/place.cpp
@@ -157,6 +160,7 @@ sdb_unity_sources(
     expression/expanded.cpp
     expression/expression.cpp
     expression/function.cpp
+    expression/invoke.cpp
     expression/iterator.cpp
     expression/lambda.cpp
     expression/lambdaref.cpp
@@ -207,11 +211,8 @@ sdb_unity_sources(
     operator/deep_copy.cpp
     operator/delete.cpp
     operator/dependent_join.cpp
-    operator/dummy_scan.cpp
     operator/empty_result.cpp
     operator/explain.cpp
-    operator/expression_get.cpp
-    operator/extension_operator.cpp
     operator/filter.cpp
     operator/get.cpp
     operator/insert.cpp

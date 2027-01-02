@@ -15,7 +15,6 @@
 #include <memory>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -78,9 +77,9 @@ struct Literal {
   static Literal String(std::string text) {
     return Literal(LiteralKind::STRING, std::move(text));
   }
-  //! Validates the hex digits (throws ParserException)
+  //! Validates the hex digits (throws irs::InvalidTextRepresentation)
   static Literal Hex(std::string text);
-  //! Validates the bit digits (throws ParserException)
+  //! Validates the bit digits (throws irs::InvalidTextRepresentation)
   static Literal Bit(std::string text);
   //! Wraps a host-program address; only reachable programmatically
   static Literal Pointer(uintptr_t address);
@@ -100,7 +99,13 @@ struct Literal {
   //! Renders the literal as SQL text that parses back to the same literal
   std::string ToString() const;
 
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const Literal& literal) {
+    state = H::combine(std::move(state), literal.kind, literal.holds_magnitude);
+    return literal.holds_magnitude
+             ? H::combine(std::move(state), literal.negative, literal.magnitude)
+             : H::combine(std::move(state), literal.text);
+  }
   bool operator==(const Literal& other) const;
 
   void Serialize(Serializer& serializer) const;
@@ -110,8 +115,9 @@ struct Literal {
   LiteralKind kind = LiteralKind::INVALID;
   //! Whether an INTEGER holds negative and magnitude; any other literal holds
   //! text
-  bool holds_magnitude = false;
-  bool negative = false;
+  bool holds_magnitude : 1 = false;
+  bool negative : 1 = false;
+  bool names_label : 1 = false;
   sdb::catalog::Kind named_builtin = sdb::catalog::Kind::None;
   sdb::catalog::Oid named_oid = 0;
   union {
@@ -135,6 +141,7 @@ inline Literal::Literal(const Literal& other)
   : kind(other.kind),
     holds_magnitude(other.holds_magnitude),
     negative(other.negative),
+    names_label(other.names_label),
     named_builtin(other.named_builtin),
     named_oid(other.named_oid) {
   if (holds_magnitude) {
@@ -148,6 +155,7 @@ inline Literal::Literal(Literal&& other) noexcept
   : kind(other.kind),
     holds_magnitude(other.holds_magnitude),
     negative(other.negative),
+    names_label(other.names_label),
     named_builtin(other.named_builtin),
     named_oid(other.named_oid) {
   if (holds_magnitude) {

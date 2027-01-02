@@ -26,10 +26,12 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
@@ -44,50 +46,18 @@ namespace duckdb {
 namespace {
 
 constexpr int64_t MonthsPerPart(DatePartSpecifier part) {
-  switch (part) {
-    case DatePartSpecifier::MONTH:
-      return 1;
-    case DatePartSpecifier::QUARTER:
-      return Interval::MONTHS_PER_QUARTER;
-    case DatePartSpecifier::YEAR:
-    case DatePartSpecifier::ISOYEAR:
-      return Interval::MONTHS_PER_YEAR;
-    case DatePartSpecifier::DECADE:
-      return Interval::MONTHS_PER_DECADE;
-    case DatePartSpecifier::CENTURY:
-      return Interval::MONTHS_PER_CENTURY;
-    case DatePartSpecifier::MILLENNIUM:
-      return Interval::MONTHS_PER_MILLENIUM;
-    default:
-      return 0;
+  if (part == DatePartSpecifier::ISOYEAR) {
+    return Interval::MONTHS_PER_YEAR;
   }
+  const auto unit = DateTrunc::UnitOf(part);
+  return unit && unit->unit == DateTruncUnit::Unit::MONTHS ? unit->width : 0;
 }
 
 constexpr int64_t MicrosPerPart(DatePartSpecifier part) {
-  switch (part) {
-    case DatePartSpecifier::MICROSECONDS:
-      return 1;
-    case DatePartSpecifier::MILLISECONDS:
-      return Interval::MICROS_PER_MSEC;
-    case DatePartSpecifier::SECOND:
-    case DatePartSpecifier::EPOCH:
-      return Interval::MICROS_PER_SEC;
-    case DatePartSpecifier::MINUTE:
-      return Interval::MICROS_PER_MINUTE;
-    case DatePartSpecifier::HOUR:
-      return Interval::MICROS_PER_HOUR;
-    case DatePartSpecifier::DAY:
-    case DatePartSpecifier::DOW:
-    case DatePartSpecifier::ISODOW:
-    case DatePartSpecifier::DOY:
-    case DatePartSpecifier::JULIAN_DAY:
-      return Interval::MICROS_PER_DAY;
-    case DatePartSpecifier::WEEK:
-    case DatePartSpecifier::YEARWEEK:
-      return Interval::MICROS_PER_WEEK;
-    default:
-      return 0;
-  }
+  const auto unit = DateTrunc::UnitOf(part);
+  return unit && unit->unit != DateTruncUnit::Unit::MONTHS
+           ? unit->InMicros().width
+           : 0;
 }
 
 int64_t Subtract(int64_t end, int64_t start) {
@@ -291,9 +261,11 @@ struct PlainCount {
     constexpr auto micros = MicrosPerPart(PART);
     if constexpr (std::is_same_v<T, dtime_t> &&
                   (micros == 0 || micros >= Interval::MICROS_PER_DAY)) {
-      throw NotImplementedException(
-        "\"time\" units \"%s\" not recognized",
-        absl::AsciiStrToLower(magic_enum::enum_name(PART)));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("\"time\" units \"",
+                absl::AsciiStrToLower(magic_enum::enum_name(PART)),
+                "\" not recognized"));
     } else {
       return Counter::template Count<PART>(start, end);
     }
@@ -356,8 +328,9 @@ auto VisitCountedPart(DatePartSpecifier part, Visitor&& visit) {
     case HOUR:
       return visit(std::integral_constant<DatePartSpecifier, HOUR>());
     default:
-      throw NotImplementedException("Specifier type not implemented for %s",
-                                    Counter::NAME);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Specifier type not implemented for ", Counter::NAME));
   }
 }
 
@@ -386,7 +359,8 @@ void CountParts(DataChunk& args, Vector& result, COUNT count) {
 
   // Common case of constant part.
   if (ConstantVector::IsNull(part_arg)) {
-    throw InternalException("%s called with constant NULL part", Counter::NAME);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(Counter::NAME, " called with constant NULL part"));
   }
   const auto name = *ConstantVector::GetData<string_t>(part_arg);
   VisitCountedPart<Counter>(

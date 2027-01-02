@@ -36,7 +36,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -63,7 +63,7 @@ struct ListedCell {
   static LogicalType Type() { return LogicalType::VARCHAR; }
   static void Write(Vector& vector, idx_t row, std::string_view value) {
     if (!Value::StringIsValid(value)) {
-      throw ErrorManager::InvalidUnicodeError(value, "value construction");
+      irs::utf8_utils::ThrowInvalid(value, "value construction");
     }
     FlatVector::GetDataMutable<string_t>(vector)[row] =
       StringVector::AddStringOrBlob(vector, value);
@@ -162,14 +162,6 @@ struct ListedCell<optional_idx> {
   }
 };
 
-inline idx_t AppendListedElements(Vector& vector, idx_t row, idx_t count) {
-  const auto offset = ListVector::GetListSize(vector);
-  ListVector::Reserve(vector, offset + count);
-  ListVector::SetListSize(vector, offset + count);
-  FlatVector::GetDataMutable<list_entry_t>(vector)[row] = {offset, count};
-  return offset;
-}
-
 template<std::ranges::forward_range T>
   requires(!std::is_convertible_v<const T&, std::string_view>)
 struct ListedCell<T> {
@@ -177,7 +169,7 @@ struct ListedCell<T> {
 
   static LogicalType Type() { return LogicalType::LIST(Element::Type()); }
   static void Write(Vector& vector, idx_t row, auto&& values) {
-    auto offset = AppendListedElements(
+    auto offset = ListVector::AppendList(
       vector, row, std::distance(values.begin(), values.end()));
     auto& elements = ListVector::GetChildMutable(vector);
     for (auto&& value : values) {
@@ -193,7 +185,7 @@ struct ListedCell<InsertionOrderPreservingMap<std::string>> {
   }
   static void Write(Vector& vector, idx_t row,
                     const InsertionOrderPreservingMap<std::string>& entries) {
-    auto offset = AppendListedElements(vector, row, entries.size());
+    auto offset = ListVector::AppendList(vector, row, entries.size());
     auto& fields =
       StructVector::GetEntries(ListVector::GetChildMutable(vector));
     for (const auto& [key, value] : entries) {

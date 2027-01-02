@@ -16,7 +16,8 @@
 #include <span>
 #include <string_view>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -36,30 +37,32 @@ ArrowStorage ArrowVariant::StorageOf(const LogicalType& fields) {
       // TODO: support shredded variants -- the value has to be re-assembled
       // from typed_value (and, when both are present, merged with the
       // residual value field).
-      throw NotImplementedException(
-        "arrow.parquet.variant column with a 'typed_value' field (a shredded "
-        "variant) is not supported yet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("arrow.parquet.variant column with a 'typed_value' field (a "
+                "shredded variant) is not supported yet"));
     }
     if ((name != "metadata" && name != "value") ||
         absl::c_any_of(children.first(i), [&](const auto& child) {
           return child.first == name;
         })) {
-      throw InvalidInputException(
-        "arrow.parquet.variant column has an unexpected or duplicate field "
-        "'%s' (expected 'metadata' and 'value')",
-        name.GetIdentifierName());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("arrow.parquet.variant column has an "
+                              "unexpected or duplicate field '",
+                              name, "' (expected 'metadata' and 'value')"));
     }
     if (type.id() != LogicalTypeId::BLOB) {
-      throw InvalidInputException(
-        "arrow.parquet.variant field '%s' must be a binary type, got %s",
-        name.GetIdentifierName(), type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("arrow.parquet.variant field '", name,
+                "' must be a binary type, got ", type.ToString()));
     }
   }
   if (children.size() != 2) {
-    throw InvalidInputException(
-      "arrow.parquet.variant column must have a 'metadata' and a 'value' "
-      "field, got %s",
-      fields.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("arrow.parquet.variant column must have a "
+                            "'metadata' and a 'value' field, got ",
+                            fields.ToString()));
   }
   return children[0].first == "value" ? ArrowStorage::VALUE_FIRST
                                       : ArrowStorage::PLAIN;

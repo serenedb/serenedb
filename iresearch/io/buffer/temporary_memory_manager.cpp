@@ -22,6 +22,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -507,8 +509,9 @@ idx_t TemporaryMemoryManager::ComputeReservation(
 
   // We cannot have gotten through the loop above without finding the current
   // state
-  throw InternalException(
-    "Did not find state_index in ComputeOptimalReservation");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Did not find state_index in ComputeOptimalReservation"));
 }
 
 void TemporaryMemoryManager::Verify(const TemporaryMemoryLevel& level) {

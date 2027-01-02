@@ -9,65 +9,33 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/variant/bind_data.hpp"
 
 namespace duckdb {
 
-VariantPathBindData::VariantPathBindData(const std::string& input_path)
-  : FunctionData() {
-  if (input_path.empty()) {
-    paths.emplace_back();
-  } else {
-    paths.push_back({VariantPathComponent(input_path)});
-  }
-}
-VariantPathBindData::VariantPathBindData(
-  std::span<const std::string> input_paths)
-  : FunctionData() {
-  for (const auto& path : input_paths) {
-    if (path.empty()) {
-      paths.emplace_back();
-    } else {
-      paths.push_back({VariantPathComponent(path)});
-    }
+void VariantPathBindData::AddPath(std::string_view path) {
+  auto& components = paths.emplace_back();
+  if (!path.empty()) {
+    components.emplace_back(path);
   }
 }
 
 bool VariantPathBindData::Equals(const FunctionData& other) const {
-  auto& bind_data = downCast<VariantPathBindData>(other);
-  if (paths.size() != bind_data.paths.size()) {
-    return false;
-  }
-
-  for (idx_t i = 0; i < paths.size(); i++) {
-    if (paths[i].size() != bind_data.paths[i].size()) {
-      return false;
-    }
-    for (idx_t j = 0; j < paths[i].size(); j++) {
-      if (paths[i][j] != bind_data.paths[i][j]) {
-        return false;
-      }
-    }
-  }
-  return true;
+  return paths == downCast<VariantPathBindData>(other).paths;
 }
 
-static std::vector<std::string> CollectPaths(const Value& constant_arg,
-                                             const std::string& function_name) {
-  std::vector<std::string> paths;
-  const auto& children = ListValue::GetChildren(constant_arg);
-  for (const auto& child : children) {
-    if (child.IsNull()) {
-      throw BinderException("'%s' does not accept NULL paths", function_name);
-    }
-    paths.push_back(child.GetValue<std::string>());
+static bool HoldsPaths(const LogicalType& type) {
+  if (type.id() != LogicalTypeId::LIST) {
+    return type.id() == LogicalTypeId::VARCHAR;
   }
-
-  return paths;
+  const auto element = ListType::GetChildType(type).id();
+  return element == LogicalTypeId::VARCHAR || element == LogicalTypeId::SQLNULL;
 }
 
 std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
@@ -76,55 +44,52 @@ std::unique_ptr<FunctionData> VariantBindUtils::VariantPathBind(
   const auto& function_name = input.GetBoundFunction().GetName();
 
   if (arguments.size() != 1 && arguments.size() != 2) {
-    throw BinderException(
-      "%s expects either one VARIANT column argument, or two VARIANT column "
-      "and "
-      "VARCHAR path arguments",
-      function_name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+                            " expects either one VARIANT column argument, or "
+                            "two VARIANT column and VARCHAR path arguments"));
   }
 
+  auto bind_data = std::make_unique<VariantPathBindData>();
   if (arguments.size() == 1) {
     // No path supplied, execute function over the root of the variant
-    return std::make_unique<VariantPathBindData>();
+    return bind_data;
   }
 
   const auto& path_expr = *arguments[1];
   const auto& return_type = path_expr.GetReturnType();
-  if (return_type.IsUnknown()) {
-    throw ParameterNotResolvedException();
-  }
-  if (return_type.id() != LogicalTypeId::VARCHAR &&
-      return_type.id() != LogicalTypeId::LIST) {
-    throw BinderException(
-      "%s expects the second argument to be of type VARCHAR or VARCHAR[], not "
-      "%s",
-      function_name, return_type.ToString());
-  }
-  if (return_type.id() == LogicalTypeId::LIST) {
-    const auto child_type_id = ListType::GetChildType(return_type).id();
-    if (child_type_id != LogicalTypeId::VARCHAR &&
-        child_type_id != LogicalTypeId::SQLNULL) {
-      throw BinderException(
-        "%s expects the second argument to be of type VARCHAR or VARCHAR[], "
-        "not %s",
-        function_name, return_type.ToString());
-    }
+  RequireKnown(return_type);
+  if (!HoldsPaths(return_type)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(
+        SQLQuotedIdentifier::ToString(function_name),
+        " expects the second argument to be of type VARCHAR or VARCHAR[], not ",
+        return_type.ToString()));
   }
 
-  auto constant_arg = input.GetNonNullConstant(1);
-
+  const auto constant_arg = input.GetNonNullConstant(1);
   const auto path_type_id = constant_arg.type().id();
   if (path_type_id == LogicalTypeId::VARCHAR) {
-    return std::make_unique<VariantPathBindData>(
-      constant_arg.GetValue<std::string>());
+    bind_data->AddPath(StringValue::Get(constant_arg));
+    return bind_data;
   }
   if (path_type_id == LogicalTypeId::LIST) {
-    return std::make_unique<VariantPathBindData>(
-      CollectPaths(constant_arg, function_name.GetIdentifierName()));
+    for (const auto& path : ListValue::GetChildren(constant_arg)) {
+      if (path.IsNull()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+          ERR_MSG("'", function_name, "' does not accept NULL paths"));
+      }
+      bind_data->AddPath(StringValue::Get(path));
+    }
+    return bind_data;
   }
 
-  throw BinderException(
-    "%s received an unexpected type for the second argument", function_name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+            " received an unexpected type for the second argument"));
 }
 
 }  // namespace duckdb

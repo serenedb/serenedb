@@ -1,0 +1,95 @@
+control substitution on
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+COPY (SELECT encode(json('{
+  "/v1/config":{"defaults":{},"overrides":{},"endpoints":[
+    "GET /v1/{prefix}/namespaces",
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/views/{view}",
+    "POST /v1/{prefix}/namespaces/{namespace}/properties",
+    "POST /v1/{prefix}/namespaces/{namespace}/views"
+  ]},
+  "/v1/namespaces":{"namespaces":[["db"]]},
+  "/v1/namespaces/db/properties":[500,{}],
+  "/v1/namespaces/db/views":[503,{}],
+  "/v1/tables/rename":[502,{}]
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+CREATE SCHEMA dire.pit WITH (owner_name = 'Roshan');
+
+statement error
+CALL set_iceberg_schema_properties('dire.db', {'draft':'Pudge'});
+----
+db error: ERROR: server "dire" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
+
+
+statement error
+CREATE VIEW dire.db.hooks AS SELECT 322 AS missed;
+----
+db error: ERROR: server "dire" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
+
+
+statement error
+ALTER TABLE dire.db.events RENAME TO replay;
+----
+db error: ERROR: server "dire" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
+
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA dire.buyback;
+
+statement ok
+COPY (SELECT encode('{"/v1/namespaces":[504,{}]}')) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement error
+COMMIT;
+----
+db error: ERROR: server "dire" did not confirm the commit
+HINT: The changes may be there or not. Check the data before you make them again.
+
+
+query
+SELECT replace(request.url, '${url}', '') AS path, count(*) AS attempts
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST' AND starts_with(request.url, '${url}/')
+GROUP BY 1 ORDER BY 1;
+----
+path	attempts
+/v1/namespaces	2
+/v1/namespaces/db/properties	1
+/v1/namespaces/db/views	1
+/v1/tables/rename	1
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

@@ -11,6 +11,7 @@
 
 #include "server/optimizer/statistics_propagator.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -54,8 +55,8 @@ StatisticsPropagator::StatisticsPropagator(
   StatisticsPropagationMode mode_p)
   : optimizer(optimizer_p),
     context(optimizer.context),
-    mode(mode_p),
-    root(root_p) {
+    root(root_p),
+    mode(mode_p) {
   root->ResolveOperatorTypes();
 }
 
@@ -198,6 +199,20 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return stats;
 }
 
+std::vector<BaseStatistics> StatisticsPropagator::PropagateArguments(
+  std::span<std::unique_ptr<Expression>> arguments) {
+  std::vector<BaseStatistics> stats;
+  stats.reserve(arguments.size());
+  for (auto& argument : arguments) {
+    if (auto stat = PropagateExpression(argument)) {
+      stats.push_back(std::move(*stat));
+    } else {
+      stats.push_back(BaseStatistics::CreateUnknown(argument->GetReturnType()));
+    }
+  }
+  return stats;
+}
+
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   Expression& expr, std::unique_ptr<Expression>& expr_ptr) {
   switch (expr.GetExpressionClass()) {
@@ -242,10 +257,15 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 #ifdef DEBUG
   auto return_type = expr->GetReturnType();
 #endif
+  const auto outer_may_be_volatile = may_be_volatile;
+  const absl::Cleanup restore = [&] {
+    may_be_volatile = outer_may_be_volatile;
+  };
+  may_be_volatile = may_be_volatile && expr->IsVolatile();
   auto stats = PropagateExpression(*expr, expr);
   D_ASSERT(expr->GetReturnType() != return_type ||
            expr->GetReturnType().EqualsIncludingCollation(return_type));
-  if (!stats || expr->IsVolatile()) {
+  if (!stats || (may_be_volatile && expr->IsVolatile())) {
     return nullptr;
   }
   if (!whole_columns ||

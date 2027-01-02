@@ -24,7 +24,6 @@
 #include <utility>
 #include <vector>
 
-#include "server/planner/operator/row_id_handling.hpp"
 #include "server/planner/operator/write.hpp"
 
 namespace duckdb {
@@ -40,12 +39,12 @@ class LogicalDelete final : public LogicalWrite {
 
   std::vector<ColumnBinding> GetColumnBindings() final;
 
-  RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
   std::vector<idx_t> return_columns;
   std::vector<column_t> returning_virtual_columns;
 
  protected:
   void ResolveTypes() final;
+  bool DropInputs(const std::vector<bool>& is_returned) final;
 };
 
 }  // namespace duckdb

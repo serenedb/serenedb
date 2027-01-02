@@ -22,11 +22,15 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/builtin.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/start.hpp"
 #include "server/catalog/system/acl.hpp"
 #include "server/catalog/system/array_table.hpp"
+#include "server/catalog/system/builtin_functions.hpp"
 #include "server/catalog/system/comments.hpp"
+#include "server/catalog/system/scan_function.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::ObjectPtr;
@@ -38,6 +42,7 @@ struct InitPrivilege {
   duckdb::idx_t objoid;
   duckdb::idx_t classoid;
   std::span<const catalog::Grant> grants;
+  int32_t objsubid = 0;
 };
 
 SystemRows<InitPrivilege> LoadOfBuiltins(duckdb::ClientContext&) {
@@ -52,12 +57,31 @@ SystemRows<InitPrivilege> LoadOfBuiltins(duckdb::ClientContext&) {
                                 ? kPgClassTable
                                 : ClassOf(header.kind),
                               *GrantsOf(*object));
+      const auto* table = object->If<catalog::SystemTableDefinition>();
+      if (!table) {
+        return;
+      }
+      const auto& sql =
+        irs::utils::downCast<SystemTableInfo>(*table->scan.function_info)
+          .table.Sql();
+      for (size_t i = 0; i < sql.columns.size(); ++i) {
+        if ((sql.public_columns >> i) & 1) {
+          privileges.emplace_back(header.oid, kPgClassTable,
+                                  std::span{&kPublicSelect, 1},
+                                  static_cast<int32_t>(i + 1));
+        }
+      }
     };
     const auto& version = catalog::Builtins::Get().Version();
     version.ForEachIn(
       kSchema, catalog::NameSet::Relations,
       [&](std::string_view, const ObjectPtr& object) { add(object); });
     add(version.Find(kSchema));
+    for (const auto& function : BuiltinFunctions::Get().All()) {
+      if (const auto grants = GrantsOf(function)) {
+        privileges.emplace_back(function.oid, kPgProcTable, *grants);
+      }
+    }
     return privileges;
   }();
   return std::span{kPrivileges};
@@ -76,7 +100,8 @@ class PgInitPrivs final : public SystemTableScan<kPgInitPrivsSql> {
 
   static constexpr auto kPrivilege = Shape<kSql, const InitPrivilege>(
     Col<"objoid">(&InitPrivilege::objoid),
-    Col<"classoid">(&InitPrivilege::classoid), Col<"privtype">(kAlways<'i'>),
+    Col<"classoid">(&InitPrivilege::classoid),
+    Col<"objsubid">(&InitPrivilege::objsubid), Col<"privtype">(kAlways<'i'>),
     Col<"initprivs">(&InitPrivilege::grants));
 
   void Row(const InitPrivilege& privilege) { Emit<kPrivilege>(privilege); }

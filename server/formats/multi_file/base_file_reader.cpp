@@ -12,13 +12,16 @@
 #include "server/formats/multi_file/base_file_reader.hpp"
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/async_result.hpp"
 
 namespace duckdb {
 
 std::shared_ptr<BaseUnionData> BaseFileReader::GetUnionData(idx_t file_idx) {
-  throw NotImplementedException(
-    "Union by name not supported for reader of type %s", GetReaderType());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Union by name not supported for reader of type ",
+                          GetReaderType()));
 }
 
 AsyncResult BaseFileReader::ScheduleIO(ClientContext&,
@@ -30,7 +33,9 @@ AsyncResult BaseFileReader::ScheduleIO(ClientContext&,
 void BaseFileReader::Lookup(ClientContext&, GlobalTableFunctionState&,
                             LocalTableFunctionState&, std::span<const int64_t>,
                             std::span<idx_t>, DataChunk&) {
-  throw InternalException("Reader %s does not support Lookup", GetReaderType());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Reader ", GetReaderType(), " does not support Lookup"));
 }
 
 InsertionOrderPreservingMap<Value> BaseFileReader::GetMetadata() const {
@@ -39,8 +44,9 @@ InsertionOrderPreservingMap<Value> BaseFileReader::GetMetadata() const {
 
 void BaseFileReader::SetPartitionsToScan(
   std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling) {
-  throw InternalException("Reader %s does not support SetPartitionsToScan",
-                          GetReaderType());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Reader ", GetReaderType(),
+                          " does not support SetPartitionsToScan"));
 }
 
 }  // namespace duckdb

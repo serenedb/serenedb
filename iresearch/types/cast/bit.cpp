@@ -15,6 +15,7 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 namespace {
@@ -30,7 +31,7 @@ struct BitToNumber {
       HandleCastError::AssignError(
         absl::StrCat("Bitstring doesn't fit inside of ",
                      magic_enum::enum_name(GetTypeId<Stored>())),
-        parameters);
+        parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
       return false;
     }
     result = Bit::BitToNumeric<Stored>(input);

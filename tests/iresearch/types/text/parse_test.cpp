@@ -171,10 +171,12 @@ TEST(TextParseTest, DuckDBIntegers) {
   CheckFailure<TextForm::DuckDB, int32_t>("2147483648", TextFailure::RANGE);
   CheckFailure<TextForm::DuckDB, int32_t>("-2147483649", TextFailure::RANGE);
   CheckFailure<TextForm::DuckDB, int32_t>("0x80000000", TextFailure::RANGE);
-  CheckFailure<TextForm::DuckDB, int8_t>("1000.0", TextFailure::SYNTAX);
+  CheckFailure<TextForm::DuckDB, int8_t>("1000.0", TextFailure::RANGE);
   CheckNumber<TextForm::DuckDB, int8_t>("1584.92e-2", 16);
-  CheckFailure<TextForm::DuckDB, int8_t>("-128.5", TextFailure::SYNTAX);
-  CheckFailure<TextForm::DuckDB, uint32_t>("-1", TextFailure::SYNTAX);
+  CheckFailure<TextForm::DuckDB, int8_t>("-128.5", TextFailure::RANGE);
+  CheckFailure<TextForm::DuckDB, int8_t>("1e30", TextFailure::RANGE);
+  CheckFailure<TextForm::DuckDB, int8_t>("1.2.3", TextFailure::SYNTAX);
+  CheckFailure<TextForm::DuckDB, uint32_t>("-1", TextFailure::RANGE);
   CheckFailure<TextForm::DuckDB, uint32_t>("-", TextFailure::SYNTAX);
   CheckFailure<TextForm::DuckDB, uint32_t>("-0.0", TextFailure::SYNTAX);
   CheckFailure<TextForm::DuckDB, uint32_t>("4294967296", TextFailure::RANGE);

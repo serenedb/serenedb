@@ -271,6 +271,75 @@ content
 1.5,t,xy,01:02:03|
 
 
+statement count 3
+COPY (
+  SELECT id, tm, body::XML
+  FROM (VALUES
+    (1, NULL::TIME, NULL),
+    (2, TIME '01:02:03.456', '<v>' || repeat('x', 131072) || '</v>'),
+    (3, TIME '23:59:59', '<?xml version="1.0"?><end/>')
+  ) AS t(id, tm, body)
+  ORDER BY id
+) TO '${__TEST_DIR__}/unquoted_values.csv' (FORMAT csv, QUOTE '');
+
+
+query
+SELECT replace(replace(content, repeat('x', 131072), '...'), chr(10), '|') AS content
+FROM read_text('${__TEST_DIR__}/unquoted_values.csv');
+----
+content
+1,,|2,01:02:03.456,<v>...</v>|3,23:59:59,<end/>|
+
+
+statement count 4
+COPY (
+  SELECT id, addr::MACADDR AS mac, body::XML AS body, tags::INTEGER[] AS tags
+  FROM (VALUES
+    (1, NULL, NULL, NULL),
+    (2, '08:00:2b:01:02:03', '<v a="1">' || repeat('x', 131072) || ',y</v>', '{1,NULL}'),
+    (3, NULL, '<a/>', '{}'),
+    (4, '08:00:2b:01:02:04', '<z/>', '{2}')
+  ) AS t(id, addr, body, tags)
+  ORDER BY id
+) TO '${__TEST_DIR__}/quoted_values.csv' (FORMAT csv, FORCE_QUOTE (mac), NULL 'missing');
+
+
+query
+SELECT replace(replace(content, repeat('x', 131072), '...'), chr(10), '|') AS content
+FROM read_text('${__TEST_DIR__}/quoted_values.csv');
+----
+content
+1,missing,missing,missing|2,"08:00:2b:01:02:03","<v a=""1"">...,y</v>","{1,NULL}"|3,missing,<a/>,{}|4,"08:00:2b:01:02:04",<z/>,{2}|
+
+
+statement count 3
+COPY (
+  SELECT id, body::XML
+  FROM (VALUES (1, NULL), (2, '<v>a|b</v>'), (3, '<z/>')) AS t(id, body)
+  ORDER BY id
+) TO '${__TEST_DIR__}/escaped_values.txt' (FORMAT text, DELIMITER '|', NULL 'missing');
+
+
+query
+SELECT replace(replace(content, chr(92), '!'), chr(10), ';') AS content
+FROM read_text('${__TEST_DIR__}/escaped_values.txt');
+----
+content
+1|missing;2|<v>a!|b</v>;3|<z/>;
+
+
+statement count 1
+COPY (SELECT NULL::TIME AS missing, TIME '12:34:56' AS exact, TIME '12:34:56.1' AS longer)
+TO '${__TEST_DIR__}/time_null_marker.csv' (FORMAT csv, NULL '12:34:56');
+
+
+query
+SELECT replace(content, chr(10), '|') AS content FROM read_text('${__TEST_DIR__}/time_null_marker.csv');
+----
+content
+12:34:56,"12:34:56",12:34:56.1|
+
+
 statement count 1
 COPY (SELECT 'a"b' AS s, 7 AS n) TO '${__TEST_DIR__}/beast_no_escape.csv' (FORMAT csv, ESCAPE '', FORCE_QUOTE (n));
 

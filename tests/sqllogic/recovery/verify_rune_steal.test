@@ -1,0 +1,46 @@
+statement ok
+SET debug_verification = true;
+
+query
+WITH grabs(minute, slot, hero, camp) AS (
+    VALUES (2, 1, 'Pudge', 'Dire'), (4, 3, 'Chinchopa', 'Dire'),
+           (6, 1, 'Pudge', 'Radiant'), (8, 2, 'Rubick', 'Radiant')
+)
+SELECT minute, hero,
+       bitstring_agg(slot, 1, 3) OVER early AS core_slots,
+       bitstring_agg(slot, 1, 5) OVER early AS all_slots,
+       bitstring_agg(slot, 0, 3) OVER early AS with_courier,
+       count(*) FILTER (WHERE slot = 1) OVER early AS carry_runes,
+       count(*) FILTER (WHERE slot <> 1) OVER early AS stolen,
+       count(*) OVER (PARTITION BY camp ORDER BY minute) AS camp_grabs,
+       count(*) OVER (PARTITION BY hero ORDER BY minute) AS hero_grabs
+FROM grabs WINDOW early AS (ORDER BY minute)
+ORDER BY minute;
+----
+minute	hero	core_slots	all_slots	with_courier	carry_runes	stolen	camp_grabs	hero_grabs
+2	Pudge	100	10000	0100	1	0	1	1
+4	Chinchopa	101	10100	0101	1	1	2	1
+6	Pudge	101	10100	0101	2	1	1	2
+8	Rubick	111	11100	0111	2	2	2	1
+
+query
+SELECT minute,
+       first_value(hero ORDER BY damage DESC) OVER w AS biggest_hit,
+       first_value(hero ORDER BY damage ASC) OVER w AS smallest_hit,
+       first_value(hero ORDER BY minute DESC) OVER w AS last_hit,
+       first_value(hero) OVER w AS first_hit,
+       first_value(victim) OVER w AS first_blood,
+       first_value(victim) OVER (ORDER BY minute DESC) AS last_victim
+FROM (VALUES (2, 'Pudge', 'Rubick', 100),
+             (4, 'Rubick', 'Pudge', 322),
+             (6, 'Pudge', 'Chinchopa', 50)) hits(minute, hero, victim, damage)
+WINDOW w AS (ORDER BY minute)
+ORDER BY minute;
+----
+minute	biggest_hit	smallest_hit	last_hit	first_hit	first_blood	last_victim
+2	Pudge	Pudge	Pudge	Pudge	Rubick	Chinchopa
+4	Rubick	Pudge	Rubick	Pudge	Rubick	Chinchopa
+6	Rubick	Pudge	Pudge	Pudge	Rubick	Chinchopa
+
+statement ok
+RESET debug_verification;

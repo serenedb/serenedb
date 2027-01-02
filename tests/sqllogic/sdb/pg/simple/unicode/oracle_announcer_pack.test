@@ -1,0 +1,16 @@
+query
+SELECT split_text_icu(line, 'en_US@calendar=gregorian', break := 'sentence') AS plain,
+       split_text_icu(line, 'en-US-POSIX@calendar=gregorian;ss=standard', break := 'sentence') AS announcer
+FROM (VALUES ('Mr. Pudge arrived. Run!')) dialogue(line);
+----
+plain	announcer
+{Mr.,"Pudge arrived.",Run!}	{"Mr. Pudge arrived.",Run!}
+
+query
+SELECT normalize_tokens('INVOKER', locale := 'af_ZA', case := 'lower') AS afrikaans,
+       normalize_tokens('LINA', locale := 'lv_LV', case := 'lower') AS latvian,
+       normalize_tokens('NIX', locale := 'nn_NO', case := 'lower') AS nynorsk,
+       normalize_tokens('INVOKER', locale := 'az_Latn_AZ', case := 'lower') AS azeri;
+----
+afrikaans	latvian	nynorsk	azeri
+{invoker}	{lina}	{nix}	{ınvoker}

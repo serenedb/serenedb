@@ -1,0 +1,59 @@
+statement ok
+CREATE TABLE lobby (hero TEXT, lane TEXT, ping INT, jitter INT);
+
+statement ok
+INSERT INTO lobby VALUES
+    ('Pudge', 'mid', 100, 4), ('Chinchopa', 'mid', 95, 4),
+    ('Riki', 'mid', NULL, 4), ('Rubick', 'mid', 105, 4),
+    ('Axe', 'offlane', 35, 2);
+
+statement ok
+CREATE TABLE forecasts (lane TEXT, heroes TEXT[], expected_ping INT, jitter INT);
+
+statement ok
+INSERT INTO forecasts VALUES
+    ('mid', ['Pudge', 'Chinchopa', 'Riki', 'Rubick'], 100, 4),
+    ('offlane', ['Axe'], NULL, 2);
+
+query
+SELECT hero FROM lobby l SEMI JOIN forecasts f
+ON l.ping <= f.expected_ping AND list_contains(f.heroes, l.hero)
+ORDER BY hero;
+----
+hero
+Chinchopa
+Pudge
+
+query
+SELECT hero FROM lobby l ANTI JOIN forecasts f
+ON l.ping >= f.expected_ping AND list_contains(f.heroes, l.hero)
+ORDER BY hero;
+----
+hero
+Axe
+Chinchopa
+Riki
+
+query
+SELECT hero FROM lobby l SEMI JOIN forecasts f
+ON l.ping IS DISTINCT FROM f.expected_ping AND list_contains(f.heroes, l.hero)
+ORDER BY hero;
+----
+hero
+Axe
+Chinchopa
+Riki
+Rubick
+
+query
+SELECT hero, (lane, row(ping, jitter)) <> ANY (
+    SELECT lane, row(expected_ping, jitter) FROM forecasts WHERE lane = 'mid'
+) AS different_from_mid
+FROM lobby ORDER BY hero;
+----
+hero	different_from_mid
+Axe	t
+Chinchopa	t
+Pudge	f
+Riki	t
+Rubick	t

@@ -1,17 +1,17 @@
 CopyStatement <- 'COPY' CopyVariations
-CopyVariations <- CopyTable / CopySelect / CopyFile / CopyFromDatabase
+CopyVariations <- CopyTable / CopySelect / CopyChanges / CopyFile / CopyDatabaseStatement
 
-CopyTable <- BaseTableName InsertColumnList? FromOrTo CopyFileName CopyOptions? WhereClause?
+CopyTable <- BaseTableName ParenthesizedColumnList? FromOrTo CopyFileName CopyOptions? WhereClause?
 FromOrTo <- CopyFrom / CopyTo
 CopyFrom <- 'FROM'
 CopyTo <- 'TO'
 
 CopySelect <- Parens(SelectStatementInternal) 'TO' CopyFileName CopyOptions?
-CopyFile <- StringLiteral InsertColumnList? 'TO' CopyFileName CopyOptions?
+CopyChanges <- Parens(Statement) 'TO' CopyFileName CopyOptions?
+CopyFile <- StringLiteral ParenthesizedColumnList? 'TO' CopyFileName CopyOptions?
 
-CopyFileName <- CopyFileNameExpression / CopyFileNameStringLiteral / CopyFileNameIdentifierColId / CopyFileNameIdentifier
+CopyFileName <- CopyFileNameExpression / StringConstant / CopyFileNameIdentifierColId / CopyFileNameIdentifier
 CopyFileNameExpression <- Parameter / ParensExpression
-CopyFileNameStringLiteral <- StringLiteral
 CopyFileNameIdentifier <- Identifier
 CopyFileNameIdentifierColId <- IdentifierColId
 IdentifierColId <- Identifier CopyFileNameSuffix+
@@ -34,16 +34,13 @@ DelimiterAsOption <- 'DELIMITER' 'AS'? StringLiteral
 QuoteAsOption <- 'QUOTE' 'AS'? StringLiteral
 EscapeAsOption <- 'ESCAPE' 'AS'? StringLiteral
 EncodingOption <- 'ENCODING' StringLiteral
-ForceQuoteOption <- ForceQuote? 'QUOTE' StarSymbolColumnList
+ForceQuoteOption <- ForceKeyword? 'QUOTE' StarSymbolColumnList
 StarSymbolColumnList <- StarSymbol / ColumnList
-ForceQuote <- 'FORCE'
 PartitionByOption <- ('PARTITION' / 'PARTITIONED') 'BY' PartitionByColumnList
-PartitionByColumnList <- StarPartitionByColumnList / ParenthesizedPartitionByColumnList / SinglePartitionByColumnList
+PartitionByColumnList <- StarPartitionByColumnList / ParenthesizedColumnList / SinglePartitionByColumnList
 StarPartitionByColumnList <- StarSymbol
-ParenthesizedPartitionByColumnList <- Parens(ColumnList)
 SinglePartitionByColumnList <- ColId
-ForceNullOption <- 'FORCE' ForceNotNull? 'NULL' ColumnList
-ForceNotNull <- 'NOT'
+ForceNullOption <- 'FORCE' NotKeyword? 'NULL' ColumnList
 StarSymbol <- '*'
 
 CopyGenericOptionList <- Parens(List(CopyGenericOption))
@@ -58,8 +55,8 @@ GenericCopyOptionExpression <- Expression
 GenericCopyOptionKeyword <- ColLabel
 GenericCopyOptionParenthesizedExpressionList <- Parens(OrderByExpressionList)
 
-CopyFromDatabase <- 'FROM' 'DATABASE' PlaceName 'TO' PlaceName CopyDatabaseFlag?
+CopyDatabaseStatement <- 'FROM' 'DATABASE' from:PlaceName 'TO' to:PlaceName CopyDatabaseFlag?
 CopyDatabaseFlag <- Parens(SchemaOrData)
 SchemaOrData <- CopySchema / CopyData
-CopySchema <- 'SCHEMA'
-CopyData <- 'DATA'
+CopySchema <- rows=false:'SCHEMA'
+CopyData <- objects=false:'DATA'

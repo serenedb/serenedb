@@ -19,6 +19,8 @@
 #include <cassert>
 
 #include "iresearch/types/time_zone_names.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/collation/collator.hpp"
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
@@ -57,7 +59,8 @@ static const collation::Collator& GetTaggedCollator(const std::string& tag) {
       {.strength = collation::CollationStrength::PRIMARY, .case_level = true});
     return collator;
   }
-  throw InvalidInputException("Unknown collation tag %s", tag);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("Unknown collation tag ", tag));
 }
 
 struct CollationTag final : ScalarFunctionInfo {
@@ -198,7 +201,8 @@ static std::unique_ptr<FunctionData> BindLanguageCollation(
     return std::make_unique<IcuBindData>(splits[0],
                                          splits.size() == 2 ? splits[1] : "");
   }
-  throw InvalidInputException("Expected one or two splits");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Expected one or two splits"));
 }
 
 static std::unique_ptr<FunctionData> ICUCollateBind(
@@ -288,8 +292,8 @@ void CalendarSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
     StringUtil::TopNJaroWinkler(Calendar::GetAvailableTypes(), name),
     "Candidate calendars");
 
-  throw NotImplementedException("Unknown Calendar '%s'!\n%s", name,
-                                candidate_str);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown Calendar '", name, "'!\n", candidate_str));
 }
 
 static bool IsTimeZoneName(std::string_view name) {
@@ -319,6 +323,7 @@ void RegisterIcu(BuiltinFunctions& loader) {
   for (auto& collation : collation::Collator::GetCollations()) {
     add_collation(collation, collation, "");
   }
+  add_collation("unicode", "und", "");
 
   /**
    * This collation function is inpired on the Postgres "ignore_accents":

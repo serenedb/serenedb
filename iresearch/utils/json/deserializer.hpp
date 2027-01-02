@@ -11,16 +11,23 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 
 namespace duckdb {
 
+enum class JsonDocumentSource : uint8_t {
+  INPUT,
+  STORAGE,
+};
+
 class JsonDeserializer final : public Deserializer {
  public:
   using List = TypedList<JsonDeserializer>;
 
-  explicit JsonDeserializer(const JSONNode* val) {
+  JsonDeserializer(const JSONNode* val, JsonDocumentSource source)
+    : source(source) {
     deserialize_enum_from_string = true;
     stack.emplace_back(val);
   }
@@ -29,6 +36,13 @@ class JsonDeserializer final : public Deserializer {
 
  private:
   friend class Deserializer;
+
+  template<typename T>
+  T CheckSignedRange(int64_t value, const char* type_name) const;
+  template<typename T>
+  T CheckUnsignedRange(uint64_t value, const char* type_name) const;
+
+  JsonDocumentSource source;
 
   struct StackFrame {
     const JSONNode* val;
@@ -50,7 +64,7 @@ class JsonDeserializer final : public Deserializer {
   void Pop() { stack.pop_back(); }
   const JSONNode* GetNextValue();
 
-  void ThrowTypeError(const JSONNode* val, const char* expected);
+  [[noreturn]] void ThrowTypeError(const JSONNode* val, const char* expected);
 
   //===--------------------------------------------------------------------===//
   // Nested Types Hooks

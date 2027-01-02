@@ -34,6 +34,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -55,6 +56,7 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/empty.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/planner/bind_helpers.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/bound_parameter_map.hpp"
@@ -69,6 +71,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/planning_reads.hpp"
 #include "server/planner/relation/column.hpp"
 #include "server/planner/routine.hpp"
 #include "server/planner/table_binding.hpp"
@@ -110,7 +113,7 @@ bool ReadsNoColumns(std::span<const FunctionArgument> arguments) {
 
 bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
                     std::span<const FunctionArgument> arguments) {
-  return parameters && parameters->GetParameterData().empty() &&
+  return parameters && parameters->arguments.empty() &&
          absl::c_any_of(arguments,
                         [](const FunctionArgument& argument) {
                           return argument.GetExpression().HasParameter();
@@ -142,15 +145,78 @@ CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
            : CallShape::Table;
 }
 
-bool SupportsCache(const LogicalOperator& plan) {
-  return LogicalOperatorVisitor::AllOperators(
-    plan, [](const LogicalOperator& op) {
-      if (op.type != LogicalOperatorType::LOGICAL_GET) {
-        return true;
-      }
-      const auto& get = downCast<LogicalGet>(op);
-      return !get.bind_data || get.bind_data->SupportStatementCache();
-    });
+bool IsSame(const Value& a, const Value& b) {
+  return a.type() == b.type() && a.HasSameData(b);
+}
+
+bool IsSameCall(const LogicalGet& get, TableFunctionBindInput& input,
+                const sdb::ConnectionContext::AccessScope& access) {
+  if (get.function.GetDefinition() != input.table_function.GetDefinition() ||
+      get.file_scan->role != access.role ||
+      get.file_scan->secrets != access.secrets) {
+    return false;
+  }
+  BindTypeNames(input);
+  return absl::c_equal(get.parameters, input.inputs, IsSame) &&
+         absl::c_equal(get.named_parameters, input.named_parameters,
+                       [](const auto& a, const auto& b) {
+                         return a.first == b.first &&
+                                IsSame(a.second, b.second);
+                       });
+}
+
+std::unique_ptr<FunctionData> BindScan(
+  TableFunctionBindInput& input,
+  const sdb::ConnectionContext::AccessScope& access,
+  std::vector<LogicalType>& types, std::vector<Identifier>& names,
+  std::unique_ptr<FileScan>& file_scan) {
+  auto& binder = *input.binder;
+  auto& function = input.table_function;
+  if (binder.GetBindingMode() != BindingMode::PREPARE) {
+    return function.bind(binder.context, input, types, names);
+  }
+  auto& properties = binder.GetStatementProperties();
+  auto& scans = binder.Reads().scans;
+  const auto known = absl::c_find_if(scans, [&](const auto& scan) {
+    return IsSameCall(downCast<LogicalGet>(*scan), input, access);
+  });
+  if (known != scans.end()) {
+    const auto scan = std::move(*known);
+    scans.erase(known);
+    auto& get = downCast<LogicalGet>(*scan);
+    function = std::move(get.function);
+    file_scan = std::move(get.file_scan);
+    names = file_scan->names;
+    types.assign(get.returned_types.begin(),
+                 get.returned_types.begin() + names.size());
+    properties.AddFiles(file_scan->files);
+    if (auto* reads = binder.context.ReadsOfPlan()) {
+      reads->elsewhere = true;
+      reads->files = true;
+    }
+    return std::move(get.bind_data);
+  }
+  StatementProperties files;
+  const sdb::ConnectionContext::AccessScope own{
+    .role = access.role,
+    .secrets = access.secrets,
+    .properties = &files,
+  };
+  auto bind_data = [&] {
+    const sdb::ConnectionContext::AccessScopeGuard guard{binder.context, own};
+    return function.bind(binder.context, input, types, names);
+  }();
+  properties.AddFiles(files);
+  if (auto* reads = binder.context.ReadsOfPlan();
+      reads && own.looks_at_files.load(std::memory_order_relaxed)) {
+    reads->files = true;
+  }
+  if (own.uses_files.load(std::memory_order_relaxed)) {
+    files.storage_locations = std::move(own.storage_locations);
+    file_scan = std::make_unique<FileScan>(access.role, access.secrets, names,
+                                           std::move(files));
+  }
+  return bind_data;
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -355,9 +421,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   };
   if (function.bind_operator) {
     if (auto plan = function.bind_operator(context, input, index, own_names)) {
-      if (!SupportsCache(*plan)) {
-        SetAlwaysRequireRebind();
-      }
       plan->ResolveOperatorTypes();
       SDB_ASSERT(plan->types.size() == own_names.size());
       SDB_ASSERT(absl::c_all_of(plan->GetColumnBindings(),
@@ -404,7 +467,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("function ", function.GetName(), "() is for internal use only"),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (const auto* created = global_binder_state->created;
       GetRecorder() && ref.node != 0 &&
@@ -420,15 +483,14 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(option, " is not allowed in a stored definition"),
                       ERR_DETAIL("It creates tables in pg_temp."),
-                      CURSOR_POS(ref.query_location.CursorPosition()));
+                      CURSOR_POS(ref.query_location));
     }
   }
-  auto bind_data = function.bind(context, input, result.types, own_names);
+  std::unique_ptr<FileScan> file_scan;
+  auto bind_data =
+    BindScan(input, access_scope, result.types, own_names, file_scan);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
-  if (bind_data && !bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
-  }
 
   auto virtual_columns =
     function.get_virtual_columns
@@ -475,6 +537,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     own_index, std::move(function), std::move(bind_data),
     counts_itself ? result.types : own_types, std::move(names_in_plan),
     virtual_columns);
+  get->file_scan = std::move(file_scan);
   get->bind_info = ref.bind_info;
   get->scope = GetRunScope();
   get->parameters = std::move(parameters);
@@ -564,9 +627,6 @@ CallArguments Binder::BindArguments(const Object& function,
     result.input = bind_input(input);
     result.input_types = result.input.types;
     if (waits_for_values) {
-      if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
-        throw ParameterNotResolvedException{};
-      }
       parameters->rebind |= reads_no_columns;
     }
     if (result.input_types.size() == arguments.size()) {
@@ -579,7 +639,7 @@ CallArguments Binder::BindArguments(const Object& function,
   }
   for (auto& argument : arguments) {
     auto& expression = argument.GetExpressionMutable();
-    const auto location = expression->GetQueryLocation().CursorPosition();
+    const auto location = expression->GetQueryLocation();
     auto name = argument.GetName();
     if (expression->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
       auto& comparison = downCast<ComparisonExpression>(*expression);
@@ -607,7 +667,7 @@ CallArguments Binder::BindArguments(const Object& function,
     TableFunctionBinder binder{*this, context, function.header.name};
     auto bound = binder.Bind(expression);
     if (bound->HasParameter()) {
-      throw ParameterNotResolvedException{};
+      throw irs::ParameterNotResolved{};
     }
     if (!bound->IsScalar()) {
       THROW_SQL_ERROR(
@@ -650,18 +710,30 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   FunctionBinder binder{*this};
   std::vector<Value> parameters;
   named_argument_map_t named_parameters;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
-      ? binder.BindFunction(name, functions, arguments.input_types, error)
+      ? binder.BindFunction(name, functions, arguments.input_types, error,
+                            Inference::Function)
       : binder.BindFunction(name, functions, arguments.positional,
                             arguments.named, parameters, named_parameters,
                             error);
   if (!chosen.IsValid()) {
-    error.AddQueryLocation(ref);
-    error.Throw();
+    SetLocation(*error, ref);
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& overload = functions.GetFunctionByOffset(chosen.GetIndex());
+  if (arguments.in_out) {
+    TypeBareParameters(input, [&](idx_t position) {
+      const auto& signature = overload->GetSignature();
+      return position < signature.GetPositionalParameterCount()
+               ? signature.GetParameter(position).GetType()
+               : LogicalType{LogicalTypeId::UNKNOWN};
+    });
+    if (absl::c_linear_search(input.types, LogicalType::UNKNOWN)) {
+      throw irs::ParameterNotResolved{};
+    }
+  }
 
   std::vector<LogicalType> input_types;
   std::vector<Identifier> input_names;

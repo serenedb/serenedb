@@ -21,6 +21,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -148,7 +150,8 @@ template<uint32_t FRACTION_DIGITS>
 static idx_t WriteTime(int64_t value, int64_t units_per_hour, char* data) {
   const auto time = static_cast<uint64_t>(value);
   if (time >= 100 * static_cast<uint64_t>(units_per_hour)) [[unlikely]] {
-    throw OutOfRangeException("Time %d is out of range", value);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Time ", value, " is out of range"));
   }
   return WriteCivilTime<FRACTION_DIGITS>(data, time);
 }

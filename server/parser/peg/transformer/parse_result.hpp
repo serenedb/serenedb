@@ -21,9 +21,8 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/containers/arena_linked_list.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
@@ -392,7 +391,7 @@ class StringLiteralParseResult : public ParseResult {
     } else if (string_type == SpecialStringCharacter::HEXADECIMAL_STRING) {
       special_string = "X";
     }
-    absl::StrAppend(out, ": ", special_string, "\"", result, "\"n");
+    absl::StrAppend(out, ": ", special_string, "\"", result, "\"\n");
   }
 };
 

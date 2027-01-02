@@ -148,11 +148,12 @@ void CheckDeltas() {
       const auto values = DeltaValues<T>(rng, kind, count);
       duckdb::MemoryStream stream(duckdb::Allocator::DefaultAllocator());
       duckdb::DbpEncoder encoder(count);
-      encoder.BeginWrite(stream, values[0]);
-      for (idx_t i = 1; i < count; ++i) {
-        encoder.WriteValue(stream, values[i]);
+      for (idx_t at = 0; at < count;) {
+        const auto batch = std::min<idx_t>(count - at, 1 + rng() % 700);
+        encoder.Write(stream, std::span<const T>{values}.subspan(at, batch));
+        at += batch;
       }
-      encoder.FinishWrite(stream);
+      encoder.Finish(stream);
       const idx_t encoded = stream.GetPosition();
       for (idx_t i = 0; i < kTrailer; ++i) {
         stream.Write(static_cast<uint8_t>(0xA5));
@@ -195,15 +196,14 @@ void CheckSplitBytes() {
     }
     const auto* bytes = reinterpret_cast<const uint8_t*>(values.data());
     auto& allocator = duckdb::Allocator::DefaultAllocator();
-    duckdb::BssEncoder encoder(count, sizeof(T));
-    encoder.BeginWrite(allocator);
+    duckdb::BssEncoder encoder(allocator, count, sizeof(T));
+    duckdb::MemoryStream stream(allocator);
     for (idx_t at = 0; at < count;) {
       const auto batch = std::min<idx_t>(count - at, 1 + rng() % 700);
-      encoder.WriteData(bytes + at * sizeof(T), batch * sizeof(T));
+      encoder.Write(stream, std::span<const T>{values}.subspan(at, batch));
       at += batch;
     }
-    duckdb::MemoryStream stream(allocator);
-    encoder.FinishWrite(stream);
+    encoder.Finish(stream);
     ASSERT_EQ(count * sizeof(T), stream.GetPosition());
     for (idx_t i = 0; i < count; ++i) {
       for (idx_t b = 0; b < sizeof(T); ++b) {

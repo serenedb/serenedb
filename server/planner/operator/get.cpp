@@ -17,9 +17,10 @@
 
 #include <span>
 
-#include "iresearch/runtime/config.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -159,9 +160,9 @@ ProjectionIndex LogicalGet::TryGetProjectionIndex(idx_t col_idx) const {
 
 const ColumnIndex& LogicalGet::GetColumnIndex(ColumnBinding binding) const {
   if (binding.table_index != table_index) {
-    throw InternalException(
-      "LogicalGet::GetColumnIndex - table index does not match LogicalGet "
-      "table index");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("LogicalGet::GetColumnIndex - table index does not "
+                            "match LogicalGet table index"));
   }
   return column_ids[binding.column_index];
 }
@@ -183,8 +184,9 @@ std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
     result.append_range(children[0]->GetColumnBindings());
   } else if (!projected_input.empty()) {
     if (children.size() != 1) {
-      throw InternalException(
-        "LogicalGet::project_input can only be set for table-in-out functions");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("LogicalGet::project_input can only be set for "
+                              "table-in-out functions"));
     }
     auto child_bindings = children[0]->GetColumnBindings();
     for (auto entry : projected_input) {
@@ -199,8 +201,9 @@ const LogicalType& LogicalGet::GetColumnType(const ColumnIndex& index) const {
   if (index.IsVirtualColumn()) {
     auto entry = virtual_columns.find(index.GetPrimaryIndex());
     if (entry == virtual_columns.end()) {
-      throw InternalException("Failed to find referenced virtual column %d",
-                              index.GetPrimaryIndex());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to find referenced virtual column ",
+                              index.GetPrimaryIndex()));
     }
     return entry->second.type;
   } else if (index.HasType()) {
@@ -214,8 +217,9 @@ const Identifier& LogicalGet::GetColumnName(const ColumnIndex& index) const {
   if (index.IsVirtualColumn()) {
     auto entry = virtual_columns.find(index.GetPrimaryIndex());
     if (entry == virtual_columns.end()) {
-      throw InternalException("Failed to find referenced virtual column %d",
-                              index.GetPrimaryIndex());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to find referenced virtual column ",
+                              index.GetPrimaryIndex()));
     }
     return entry->second.name;
   }
@@ -235,6 +239,14 @@ column_t LogicalGet::GetAnyColumn() const {
   }
   // otherwise return the first column
   return 0;
+}
+
+FieldReads LogicalGet::GetFieldReads(const ColumnIndex& column) const {
+  return !column.IsPushdownExtract() && function.field_reads &&
+             !function.statistics
+           ? function.field_reads(*bind_data,
+                                  LogicalIndex(column.GetPrimaryIndex()))
+           : FieldReads::NEVER;
 }
 
 void LogicalGet::ResolveTypes() {
@@ -257,8 +269,9 @@ void LogicalGet::ResolveTypes() {
     types.append_range(children[0]->types);
   } else if (!projected_input.empty()) {
     if (children.size() != 1) {
-      throw InternalException(
-        "LogicalGet::project_input can only be set for table-in-out functions");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("LogicalGet::project_input can only be set for "
+                              "table-in-out functions"));
     }
     for (auto entry : projected_input) {
       D_ASSERT(entry < children[0]->types.size());
@@ -327,9 +340,9 @@ idx_t LogicalGet::EstimateInOutCardinality(idx_t input_rows) const {
 void LogicalGet::SetScanOrder(ClientContext& context,
                               std::unique_ptr<RowGroupOrderOptions> options) {
   if (!function.set_scan_order) {
-    throw InternalException(
-      "LogicalGet::SetScanOrder called but function does not have scan order "
-      "defined");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("LogicalGet::SetScanOrder called but function does "
+                            "not have scan order defined"));
   }
   row_group_order_options = std::make_unique<RowGroupOrderOptions>(*options);
   function.set_scan_order(context, std::move(options), bind_data.get());
@@ -337,8 +350,10 @@ void LogicalGet::SetScanOrder(ClientContext& context,
 
 void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
   if (!function.set_partitions_to_scan) {
-    throw InternalException(
-      "LogicalGet::SetPartitionsToScan called but function is not defined");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "LogicalGet::SetPartitionsToScan called but function is not defined"));
   }
   scan_partition_indices = partition_indices;
   function.set_partitions_to_scan(std::move(partition_indices),
@@ -449,18 +464,7 @@ std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
   return WithChildren(std::move(copy));
 }
 
-std::vector<TableIndex> LogicalGet::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 std::string LogicalGet::GetName() const {
-#ifdef DEBUG
-  if (RuntimeOptions::debug_print_bindings) {
-    return absl::StrCat(
-      absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #",
-      table_index.index);
-  }
-#endif
   return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 

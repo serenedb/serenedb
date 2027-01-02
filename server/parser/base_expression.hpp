@@ -11,6 +11,10 @@
 
 #pragma once
 
+#include <concepts>
+#include <memory>
+#include <utility>
+
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/error/query_location.hpp"
@@ -116,6 +120,12 @@ class BaseExpression {
   }
   bool operator==(const BaseExpression& rhs) const { return Equals(rhs); }
 
+  template<typename H, std::derived_from<BaseExpression> T>
+  friend H AbslHashValue(H state, const std::unique_ptr<T>& expr) {
+    return expr ? H::combine(std::move(state), *expr)
+                : H::combine(std::move(state), nullptr);
+  }
+
   virtual void Verify() const {}
 
  public:
@@ -123,9 +133,6 @@ class BaseExpression {
   bool AllowsDownCast() const {
     return expression_class == T::TYPE;
   }
-
- protected:
-  virtual hash_t NodeHash() const = 0;
 };
 
 struct ExpressionNameFormatter {

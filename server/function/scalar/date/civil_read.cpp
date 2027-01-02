@@ -358,8 +358,9 @@ void RowReader::ReadDates(size_t rows) {
   _any_irregular = any != 0;
   _irregular.fill(0);
   for (size_t i = 0; _any_irregular && i < rows; ++i) {
-    _irregular[i / kMaskRows] |= uint64_t{_columns.irregular[i] != 0}
-                                 << i % kMaskRows;
+    const bool irregular = _columns.irregular[i] != 0;
+    _columns.days[i] = irregular ? 0 : _columns.days[i];
+    _irregular[i / kMaskRows] |= uint64_t{irregular} << i % kMaskRows;
   }
 }
 

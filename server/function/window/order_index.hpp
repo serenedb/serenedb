@@ -80,9 +80,10 @@ class WindowOrderIndex final : public WindowIndexSort {
   //! The end of the row's peers within the range
   idx_t PeerEnd(idx_t lower, idx_t upper, idx_t row) const;
 
-  //! Returns {the n-th row of the frames, 0} or {0, how many rows are missing}
-  std::pair<idx_t, idx_t> SelectNth(std::span<const FrameBounds> frames,
-                                    idx_t n) const;
+  //! The n-th row of the frames, beginning with 1, counted from their begin or
+  //! from their end, or INVALID_INDEX if they have fewer rows
+  idx_t SelectNth(std::span<const FrameBounds> frames, idx_t n,
+                  bool from_end) const;
 
   //! The row of the frame that is so many places behind the row, or before it
   std::optional<idx_t> SelectFrom(const FrameBounds& frame, idx_t row,
@@ -143,6 +144,7 @@ class WindowOrderIndex final : public WindowIndexSort {
   template<typename E>
   void PlaceRows(idx_t place, std::span<const E> rows);
   idx_t CountBefore(const WindowWavelet::Range& range, idx_t place) const;
+  std::optional<idx_t> SelectNear(idx_t place, bool is_behind) const;
   idx_t PlaceFrom(const WindowWavelet::Range& range, idx_t limit) const;
   idx_t PlaceBelow(const WindowWavelet::Range& range, idx_t limit) const;
 

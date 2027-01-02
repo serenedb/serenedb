@@ -17,6 +17,8 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 
@@ -58,7 +60,8 @@ std::string Prompt::HandleColor(const PromptComponent& component) {
       return ShellHighlight::TerminalCode(element.color, element.intensity);
     }
     default:
-      throw InternalException("Invalid prompt color component");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid prompt color component"));
   }
 }
 
@@ -66,7 +69,8 @@ bool Prompt::ParseSetting(const std::string& bracket_type,
                           const std::string& value) {
   if (bracket_type == "max_length") {
     if (value.empty()) {
-      throw InvalidInputException("max_length requires a parameter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("max_length requires a parameter"));
     }
     max_length = StringUtil::ToUnsigned(value);
     return true;
@@ -80,25 +84,29 @@ void Prompt::AddComponent(const std::string& bracket_type,
   PromptComponent component;
   if (bracket_type == "setting") {
     if (value.empty()) {
-      throw InvalidInputException("setting requires a parameter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("setting requires a parameter"));
     }
     auto supported_settings = GetSupportedSettings();
     if (!absl::c_linear_search(supported_settings, value)) {
-      throw InvalidInputException(
-        "unsupported setting \"%s\" for setting, supported values: %s", value,
-        absl::StrJoin(supported_settings, ", "));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("unsupported setting \"", value,
+                              "\" for setting, supported values: ",
+                              absl::StrJoin(supported_settings, ", ")));
     }
     component.type = PromptComponentType::SETTING;
     component.literal = value;
   } else if (bracket_type == "sql") {
     if (value.empty()) {
-      throw InvalidInputException("sql requires a parameter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("sql requires a parameter"));
     }
     component.type = PromptComponentType::SQL;
     component.literal = value;
   } else if (bracket_type == "color") {
     if (value.empty()) {
-      throw InvalidInputException("color requires a parameter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("color requires a parameter"));
     }
     if (value == "bold") {
       component.type = PromptComponentType::SET_INTENSITY;
@@ -113,25 +121,29 @@ void Prompt::AddComponent(const std::string& bracket_type,
       std::string error_msg;
       if (!ShellHighlight::TryGetPrintColor(value.c_str(), component.color,
                                             error_msg)) {
-        throw InvalidInputException(error_msg);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG(error_msg));
       }
       component.type = PromptComponentType::SET_COLOR;
     }
   } else if (bracket_type == "highlight_element") {
     if (value.empty()) {
-      throw InvalidInputException("highlight_element requires a parameter");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("highlight_element requires a parameter"));
     }
     component.type = PromptComponentType::SET_HIGHLIGHT_ELEMENT;
     std::string error_msg;
     component.highlight_element =
       ShellHighlight::TryGetHighlightElement(value.c_str(), error_msg);
     if (!error_msg.empty()) {
-      throw InvalidInputException(error_msg);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(error_msg));
     }
   } else if (ParseSetting(bracket_type, value)) {
     return;
   } else {
-    throw InvalidInputException("Unknown bracket type %s", bracket_type);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Unknown bracket type ", bracket_type));
   }
   components.push_back(std::move(component));
 }
@@ -218,12 +230,14 @@ void Prompt::ParsePrompt(const std::string& prompt) {
         }
         break;
       default:
-        throw InternalException("Invalid prompt state");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid prompt state"));
     }
   }
   if (parse_state != PromptParseState::STANDARD) {
-    throw InvalidInputException(
-      "Failed to parse prompt \"%s\" - unterminated bracket or escape", prompt);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Failed to parse prompt \"", prompt,
+                            "\" - unterminated bracket or escape"));
   }
   if (!literal.empty()) {
     AddLiteral(literal);
@@ -276,7 +290,8 @@ std::string Prompt::HandleSetting(ShellState& state,
     return absl::StrCat(state.current_database, both ? "." : "",
                         state.current_schema);
   }
-  throw InternalException("Unsupported setting %s", setting);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Unsupported setting ", setting));
 }
 
 std::string Prompt::HandleText(ShellState& state, const std::string& text,
@@ -374,7 +389,8 @@ std::string Prompt::GeneratePrompt(ShellState& state) {
         break;
       }
       default:
-        throw InternalException("Invalid prompt component");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid prompt component"));
     }
   }
   return prompt;
@@ -425,7 +441,8 @@ void Prompt::PrintPrompt(ShellState& state, PrintOutput output) {
         break;
       }
       default:
-        throw InternalException("Invalid prompt component");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid prompt component"));
     }
   }
 }

@@ -1,0 +1,14 @@
+control substitution on
+
+statement count 1
+COPY (SELECT encode(E'"Pudge ""GG"" lobby"\nhero,kills,team|assists\nPudge,2,red|1\nRiki,0,blue|6\nZeus,3,red|7\n')) TO '${__TEST_DIR__}/draft.csv' (FORMAT blob);
+
+query
+SELECT hero, kills, split_part("team|assists", '|', 2) AS assists
+FROM read_csv('${__TEST_DIR__}/draft.csv', header = true)
+ORDER BY hero;
+----
+hero	kills	assists
+Pudge	2	1
+Riki	0	6
+Zeus	3	7

@@ -19,6 +19,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -71,7 +73,7 @@ struct JSONPath {
 class JSONPathIterator {
  public:
   //! The path must start with '$' (validate before constructing)
-  JSONPathIterator(const char* ptr, idx_t len, bool binder);
+  JSONPathIterator(const char* ptr, idx_t len);
   //! Get the next path element, returns false when the path is exhausted.
   //! Throws on a malformed path.
   bool Next(JSONPathElement& element);
@@ -80,7 +82,6 @@ class JSONPathIterator {
  private:
   const char* ptr;
   const char* const end;
-  const bool binder;
   bool pending = false;
   std::string pending_key;
 };
@@ -147,8 +148,9 @@ struct JSONCommon {
       case JSONValueType::RAW:
         return LogicalTypeId::DOUBLE;
       default:
-        throw InternalException(
-          "Unexpected JSON value type in ValTypeToLogicalTypeId");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unexpected JSON value type in ValTypeToLogicalTypeId"));
     }
   }
 
@@ -197,7 +199,8 @@ struct JSONCommon {
   static void ThrowParseError(const char* data, idx_t length,
                               const JSONParseError& error,
                               std::string_view extra = {}) {
-    throw InvalidInputException(FormatParseError(data, length, error, extra));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(FormatParseError(data, length, error, extra)));
   }
   static inline string_t WriteDocument(JSONTreeParser& parser,
                                        const string_t& input,
@@ -248,18 +251,17 @@ struct JSONCommon {
 
   //! Validate JSON Path ($.field[index]... syntax), returns true if there are
   //! wildcards in the path
-  static JSONPathType ValidatePath(const char* ptr, const idx_t& len,
-                                   const bool binder);
+  static JSONPathType ValidatePath(const char* ptr, const idx_t& len);
 
   static JSONPathType ParsePath(const char* ptr, idx_t len, bool integral,
-                                bool binder, JSONPath& path);
+                                JSONPath& path);
   //! Get JSON path ($.field[index]... syntax)
   static const JSONNode* GetPath(const JSONNode* val, const char* ptr,
                                  const idx_t& len);
   //! Parse a JSON path ($.field[index]... syntax, no wildcards) into path
   //! elements
   static std::vector<JSONPathElement> ParsePathElements(const char* ptr,
-                                                        idx_t len, bool binder);
+                                                        idx_t len);
 
   //! Decodes the JSON Pointer reference token at [ptr] up to the next '/',
   //! false on an invalid '~' escape

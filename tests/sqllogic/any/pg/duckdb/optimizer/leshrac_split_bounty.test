@@ -1,0 +1,26 @@
+statement ok
+CREATE TABLE payouts(side TEXT, hero TEXT, gold FLOAT8);
+
+statement ok
+INSERT INTO payouts VALUES
+    ('Dire', 'Leshrac', 3.25), ('Radiant', 'Chen', 2.5), ('Dire', 'Axe', 0),
+    ('Radiant', 'Pudge', 4.25), ('Dire', 'Riki', 1.5);
+
+query
+WITH awards AS (
+    SELECT shares.*, winners.paid FROM (
+        SELECT count(*) FILTER (WHERE gold > 0) AS paid FROM payouts
+    ) winners CROSS JOIN (
+        SELECT side, string_agg(hero, ',' ORDER BY hero) AS lineup, sum(gold) AS bounty
+        FROM payouts GROUP BY GROUPING SETS ((side), ())
+    ) shares
+)
+SELECT a.side, a.lineup, (100 * a.bounty)::INT AS share,
+       (100 * b.bounty)::INT AS purse, b.paid
+FROM awards a CROSS JOIN awards b
+WHERE a.side IS NOT NULL AND b.side IS NULL
+ORDER BY a.bounty DESC LIMIT 2;
+----
+side	lineup	share	purse	paid
+Radiant	Chen,Pudge	675	1150	4
+Dire	Axe,Leshrac,Riki	475	1150	4

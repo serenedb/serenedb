@@ -36,6 +36,12 @@ enum class RecursiveProbeSidePreference : uint8_t {
   SWAP,
 };
 
+enum class RangeOfLargeScan : uint8_t {
+  NONE,
+  KNOWN,
+  DYNAMIC,
+};
+
 class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
@@ -50,6 +56,8 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   bool HasFewOuterRows(const LogicalComparisonJoin& subquery_join) const;
   bool IsWorthBuildingOnOuterRows(LogicalComparisonJoin& subquery_join);
+  RangeOfLargeScan FindRangeOfLargeScan(LogicalComparisonJoin& join,
+                                        idx_t outer_rows, idx_t searched_rows);
   bool CanFlip(const LogicalComparisonJoin& join);
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);
@@ -65,7 +73,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   ClientContext& context;
   std::vector<ColumnBinding> preferred_on_probe_side;
   irs::containers::FlatHashSet<TableIndex> active_recursive_cte_indexes;
-  reference_map_t<const LogicalOperator, bool> filtering;
+  reference_memo_t<const LogicalOperator, bool> filtering;
 };
 
 }  // namespace duckdb

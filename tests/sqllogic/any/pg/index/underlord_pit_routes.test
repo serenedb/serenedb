@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE gates(hero TEXT PRIMARY KEY, source INET, target INET);
+
+onlyif serenedb
+statement ok
+CREATE INDEX pit_routes ON gates USING inverted(hero, source, target);
+
+skipif serenedb
+statement ok
+CREATE VIEW pit_routes AS SELECT * FROM gates;
+
+statement ok
+INSERT INTO gates VALUES
+    ('Underlord', '10.0.0.2', '10.0.0.1'), ('Pudge', '10.0.0.3', '10.0.0.3'),
+    ('Riki', NULL, '10.0.0.4'), ('Rubick', '2001:db8::1', NULL);
+
+query
+SELECT hero FROM pit_routes
+WHERE source BETWEEN target AND INET '10.0.0.3'
+   OR source BETWEEN INET '10.0.0.4' AND target
+ORDER BY hero;
+----
+hero
+Pudge
+Underlord
+
+query
+SELECT hero FROM pit_routes
+WHERE source IN (target, INET '2001:db8::1') OR target IN (source, NULL::INET)
+ORDER BY hero;
+----
+hero
+Pudge
+Rubick
+
+query
+SELECT hero FROM pit_routes
+WHERE source << target OR target <<= source OR INET '2001:db8::/32' && source
+ORDER BY hero;
+----
+hero
+Pudge
+Rubick
+
+query
+SELECT hero FROM pit_routes
+WHERE source IS NOT DISTINCT FROM NULL::INET
+   OR source NOT IN (target, INET '10.0.0.9')
+ORDER BY hero;
+----
+hero
+Riki
+Underlord

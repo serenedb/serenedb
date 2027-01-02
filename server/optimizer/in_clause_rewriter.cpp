@@ -12,6 +12,7 @@
 #include "server/optimizer/in_clause_rewriter.hpp"
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/collection/row_appender.hpp"
 #include "server/execution/expression/constant_in_list.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -121,6 +122,10 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
     return nullptr;
   }
   D_ASSERT(root);
+  if (expr.GetChildren().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
+      ConstantInList::Supports(expr)) {
+    return nullptr;
+  }
   auto in_type = expr.GetChildrenMutable()[0]->GetReturnType();
   bool is_regular_in = expr.GetExpressionType() == ExpressionType::COMPARE_IN;
   bool all_scalar = true;
@@ -131,20 +136,6 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
     if (!expr.GetChildrenMutable()[i]->IsFoldable()) {
       // non-scalar expression
       all_scalar = false;
-    }
-  }
-  if (expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
-      expr.GetChildrenMutable().size() - 1 <= ConstantInList::MAX_CONSTANTS &&
-      ConstantInList::Supports(in_type)) {
-    bool all_constant = true;
-    for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
-      auto& child = *expr.GetChildrenMutable()[i];
-      all_constant &=
-        child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-        child.GetReturnType() == in_type;
-    }
-    if (all_constant) {
-      return nullptr;
     }
   }
   const auto& operand = *expr.GetChildren()[0];
@@ -193,11 +184,7 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   // first generate a ColumnDataCollection from the set of expressions
   std::vector<LogicalType> types = {in_type};
   auto collection = std::make_unique<ColumnDataCollection>(context, types);
-  ColumnDataAppendState append_state;
-  collection->InitializeAppend(append_state);
-
-  DataChunk chunk;
-  chunk.Initialize(context, types);
+  RowAppender rows{*collection};
   for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
     // resolve this expression to a constant
     Value value;
@@ -206,14 +193,9 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
       // error while evaluating scalar
       return nullptr;
     }
-    chunk.data[0].Append(value);
-    if (chunk.size() == STANDARD_VECTOR_SIZE ||
-        i + 1 == expr.GetChildrenMutable().size()) {
-      // chunk full: append to chunk collection
-      collection->Append(append_state, chunk);
-      chunk.Reset();
-    }
+    rows.Append(value);
   }
+  rows.Finish();
   // now generate a ChunkGet that scans this collection
   auto chunk_index = optimizer.binder.GenerateTableIndex();
   auto chunk_scan = std::make_unique<LogicalColumnDataGet>(

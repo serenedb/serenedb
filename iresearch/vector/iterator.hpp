@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/base/attributes.h>
+
 #include <compare>
 #include <tuple>
 #include <utility>
@@ -143,7 +145,9 @@ class VectorIterator {
     return Iterator(format, data, count);
   }
   idx_t size() const { return count; }
-  ValueEntry operator[](idx_t i) const { return ValueEntry(format, data, i); }
+  ValueEntry operator[](idx_t i) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return ValueEntry(format, data, i);
+  }
   //! Returns the value at the specified location without checking the NULL mask
   T GetValueUnsafe(idx_t i) const { return data[format.sel->get_index(i)]; }
   bool CanHaveNull() const { return format.validity.CanHaveNull(); }
@@ -267,7 +271,7 @@ class VectorIterator<VectorStructType<Args...>> {
     return Iterator(format, children, count);
   }
   idx_t size() const { return count; }
-  ValueEntry operator[](idx_t i) const {
+  ValueEntry operator[](idx_t i) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return ValueEntry(format, children, i);
   }
   bool CanHaveNull() const { return format.validity.CanHaveNull(); }
@@ -425,7 +429,7 @@ class VectorIterator<VectorListType<T>> {
     return Iterator(format, list_data, child_iter, count);
   }
   idx_t size() const { return count; }
-  ValueEntry operator[](idx_t i) const {
+  ValueEntry operator[](idx_t i) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return ValueEntry(format, list_data, child_iter, i);
   }
   bool CanHaveNull() const { return format.validity.CanHaveNull(); }

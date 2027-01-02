@@ -23,10 +23,13 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <numeric>
 #include <span>
 #include <string>
+#include <utility>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
@@ -233,6 +236,29 @@ bool ZoneLUT::TryCommonOffset(int64_t first, int64_t last,
   return next == transitions.end() || next->transition > last;
 }
 
+std::optional<ZonePeriod> ZoneLUT::PeriodAround(int64_t micros) const {
+  ZonePeriod period;
+  if (!TryOffset(micros, period.offset)) {
+    return std::nullopt;
+  }
+  if (fixed) {
+    period.begin = offset_min_input;
+    period.end = offset_max_input;
+    return period;
+  }
+  constexpr auto kFirst =
+    int64_t{DateTruncTable::FIRST_DAY} * Interval::MICROS_PER_DAY;
+  constexpr auto kLast =
+    kFirst + int64_t{DateTruncTable::DAY_COUNT} * Interval::MICROS_PER_DAY;
+  const auto next = absl::c_upper_bound(transitions, micros, IsBefore);
+  const auto before =
+    next == transitions.begin() ? kFirst : std::prev(next)->transition;
+  const auto after = next == transitions.end() ? kLast : next->transition;
+  period.begin = before + Interval::MICROS_PER_DAY;
+  period.end = after - Interval::MICROS_PER_DAY;
+  return period;
+}
+
 bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,
                                   int64_t hi_day) const {
   if (fixed) {
@@ -293,28 +319,22 @@ std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   static uint64_t clock = 0;
 
   const auto& key = tz.GetId();
+  const auto build = [&] {
+    auto lut = std::make_shared<const ZoneLUT>(tz);
+    return std::pair{key,
+                     CacheEntry{lut->IsValid() ? std::move(lut) : nullptr}};
+  };
 
   absl::MutexLock guard(lock);
-  auto entry = cache.find(key);
-  if (entry != cache.end()) {
-    entry->second.last_use = ++clock;
-    return entry->second.lut;
+  const auto entry = irs::containers::FindOrMake(cache, key, build);
+  entry->second.last_use = ++clock;
+  auto lut = entry->second.lut;
+  if (cache.size() > CACHE_LIMIT) {
+    cache.erase(
+      absl::c_min_element(cache, [](const auto& lhs, const auto& rhs) {
+        return lhs.second.last_use < rhs.second.last_use;
+      }));
   }
-  std::shared_ptr<const ZoneLUT> lut;
-  auto built = std::make_shared<ZoneLUT>(tz);
-  if (built->IsValid()) {
-    lut = std::move(built);
-  }
-  if (cache.size() >= CACHE_LIMIT) {
-    auto victim = cache.begin();
-    for (auto it = cache.begin(); it != cache.end(); ++it) {
-      if (it->second.last_use < victim->second.last_use) {
-        victim = it;
-      }
-    }
-    cache.erase(victim);
-  }
-  cache.emplace(key, CacheEntry{lut, ++clock});
   return lut;
 }
 

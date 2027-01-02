@@ -16,7 +16,8 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -38,12 +39,14 @@ struct ICUTimeBucket : public ICUDateFunc {
       return kind;
     }
     if ((width.months != 0) + (width.days != 0) + (width.micros != 0) > 1) {
-      throw NotImplementedException(
-        width.months == 0
-          ? "Day intervals cannot have time component"
-          : "Month intervals cannot have day or time component");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(width.months == 0
+                  ? "Day intervals cannot have time component"
+                  : "Month intervals cannot have day or time component"));
     }
-    throw NotImplementedException("Period must be greater than 0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Period must be greater than 0"));
   }
 
   static inline timestamp_tz_t WidthConvertibleToDaysCommon(
@@ -54,7 +57,8 @@ struct ICUTimeBucket : public ICUDateFunc {
     int64_t result_days = (ts_days / bucket_width_days) * bucket_width_days;
     if (result_days < std::numeric_limits<int32_t>::min() ||
         result_days > std::numeric_limits<int32_t>::max()) {
-      throw OutOfRangeException("Timestamp out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Timestamp out of range"));
     }
     auto bucket = Add(calendar, origin,
                       interval_t{0, static_cast<int32_t>(result_days), 0});
@@ -80,13 +84,14 @@ struct ICUTimeBucket : public ICUDateFunc {
     auto truncated_origin = GetTimeUnsafe(calendar, tmp_micros);
 
     int32_t ts_months = NumericCast<int64_t, int32_t>(
-      Subtract(calendar, DatePartSpecifier::MONTH, truncated_origin,
-               truncated_ts));  // NOLINT
+      SubtractTruncated(calendar, DatePartSpecifier::MONTH, truncated_origin,
+                        truncated_ts));  // NOLINT
     auto result_months =
       (ts_months / bucket_width_months) * bucket_width_months;
     if (result_months < std::numeric_limits<int32_t>::min() ||
         result_months > std::numeric_limits<int32_t>::max()) {
-      throw OutOfRangeException("Timestamp out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Timestamp out of range"));
     }
     if (ts_months < 0 && ts_months % bucket_width_months != 0) {
       result_months =

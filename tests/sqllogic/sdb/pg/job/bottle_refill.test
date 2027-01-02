@@ -1,0 +1,87 @@
+statement ok
+CREATE TABLE bottle AS SELECT 'Water' AS rune;
+
+statement ok
+CREATE TEMP JOB bottle_refill EVERY 1 HOUR SUSPENDED AS
+CREATE TEMP TABLE bottle AS SELECT 'Haste' AS rune;
+
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+query
+SELECT rune FROM bottle;
+----
+rune
+Water
+
+statement ok
+EXECUTE JOB bottle_refill;
+
+query
+SELECT rune FROM bottle;
+----
+rune
+Haste
+
+statement ok
+ROLLBACK;
+
+query
+SELECT rune FROM bottle;
+----
+rune
+Haste
+
+statement ok
+DROP TABLE pg_temp.bottle;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+query
+SELECT rune FROM bottle;
+----
+rune
+Water
+
+statement ok
+EXECUTE JOB bottle_refill;
+
+query
+SELECT rune FROM bottle;
+----
+rune
+Water
+
+statement ok
+COMMIT;
+
+query
+SELECT rune FROM bottle;
+----
+rune
+Haste
+
+statement ok
+DROP TABLE pg_temp.bottle;
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP VIEW stash AS SELECT rune FROM bottle;
+
+statement ok
+EXECUTE JOB bottle_refill;
+
+statement ok
+COMMIT;
+
+query
+SELECT stash.rune AS stored, bottle.rune AS refilled FROM stash CROSS JOIN bottle;
+----
+stored	refilled
+Water	Haste
+
+statement ok
+DROP JOB bottle_refill;

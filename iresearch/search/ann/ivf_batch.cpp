@@ -216,17 +216,18 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   const auto beam =
     IvfSearchBeam(nprobe, opts.min_search_fanout, opts.max_search_fanout);
 
-  idx_in.Seek(tree.QuantStatsOffset());
-  const auto stats = ReadQuantizerStats(idx_in, opts.quant, d, opts.metric);
-  if (!stats) {
-    return;
-  }
   std::vector<IvfQueryScan> scans;
-  scans.reserve(batch.Size());
-  for (uint32_t q = 0; q < batch.Size(); ++q) {
-    scans.emplace_back(
-      MakeQuantizerReader(stats->MakeCodebook(queries.Query(q))), ctx.boost,
-      opts.rescore_width);
+  {
+    const auto stats = tree.Stats(idx_in, opts.quant);
+    if (!stats) {
+      return;
+    }
+    scans.reserve(batch.Size());
+    for (uint32_t q = 0; q < batch.Size(); ++q) {
+      scans.emplace_back(
+        MakeQuantizerReader(stats->MakeCodebook(queries.Query(q))), ctx.boost,
+        opts.rescore_width);
+    }
   }
   const bool centroids = QuantizerNeedsCentroid(opts.quant);
 

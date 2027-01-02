@@ -1,0 +1,47 @@
+statement ok
+CREATE TABLE casts(tick INT, ability TEXT, message TEXT);
+
+statement count 6
+INSERT INTO casts VALUES
+    (1, 'spell steal', 'rubick stole hex'),
+    (2, 'spell steal', 'hex then hex'),
+    (3, 'steal spell', 'hex'),
+    (4, 'spell steal', 'stole blink'),
+    (5, 'spell steal', NULL),
+    (6, 'spell steal', 'spell steal into hex');
+
+onlyif serenedb
+statement ok
+CREATE TEXT SEARCH DICTIONARY spell_words AS split_text() WITH (frequency, position, offset);
+
+onlyif serenedb
+statement ok
+CREATE INDEX spells ON casts USING inverted(ability spell_words, message spell_words)
+    INCLUDE (tick, message);
+
+onlyif serenedb
+statement ok
+CREATE VIEW stolen_hex AS
+SELECT tick, ts_highlight(message, ts_offsets(message)) AS marked
+FROM spells WHERE ability @@ ts_phrase('spell steal') AND message @@ 'hex';
+
+onlyif postgres
+statement ok
+CREATE VIEW stolen_hex AS
+SELECT tick, replace(message, 'hex', '<b>hex</b>') AS marked
+FROM casts WHERE ability LIKE '%spell steal%' AND message LIKE '%hex%';
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT json) SELECT tick, marked FROM stolen_hex;
+----
+QUERY PLAN
+<slt:ignore>"Index": "spells"<slt:ignore>"name": "Phrase"<slt:ignore>"Field": "ability(string)"<slt:ignore>"Offsets": "message"<slt:ignore>
+
+query
+SELECT tick, marked FROM stolen_hex ORDER BY tick;
+----
+tick	marked
+1	rubick stole <b>hex</b>
+2	<b>hex</b> then <b>hex</b>
+6	spell steal into <b>hex</b>

@@ -1,0 +1,60 @@
+# A row of columns in a correlated IN is joined on its columns, and any other comparison with a subquery reads one row of aggregates.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE crpl_big AS SELECT i::INT AS a, (i * 7 % 1000)::INT AS b, (i % 1000)::INT AS k FROM range(200000) r(i);
+
+
+statement ok
+CREATE TABLE crpl_small AS SELECT i::INT AS a, (i * 7 % 1000)::INT AS b, (i % 1000)::INT AS k FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big o WHERE (a, b) IN (SELECT s.a, s.b FROM crpl_small s WHERE s.k = o.k);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=40000) Join Type: SEMI; Conditions: k = k, a = #0, b = #1
+    IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: k, a, b; Column Filter: (a <= 19999)
+    IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: a, b, k
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) < ANY (SELECT b, a FROM crpl_small);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: (ROW(a, b) < ROW(struct_extract(#2, 2), struct_extract(#2, 4)))
+    IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
+    UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+      PROJECTION (est=20000) Projections: "\\"row\\"(true, #0, true, #1)"
+        IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: b, a
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) >= ALL (SELECT b, a FROM crpl_small);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: (((#2 > 0) IS DISTINCT FROM true) OR (NOT (NOT (ROW(a, b) >= ROW(struct_extract(#3, 1), struct_extract(#3, 2))))))
+    IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
+    UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), max(#0)
+      PROJECTION (est=20000) Projections: "\\"row\\"(#0, #1)"
+        IRESEARCH_SCAN (est=20000) Table: crpl_small; Projections: b, a
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM crpl_big WHERE (a, b) <> ANY (SELECT b, a FROM crpl_small);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  BLOCKWISE_NL_JOIN (est=200000) Join Type: INNER; Condition: ((NOT (a BETWEEN #2 AND #3)) OR (NOT (b BETWEEN #4 AND #5)))
+    IRESEARCH_SCAN (est=200000) Table: crpl_big; Projections: a, b
+    COLUMN_DATA_SCAN (est=1)
+
+
+statement ok
+DROP TABLE crpl_big, crpl_small;

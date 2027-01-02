@@ -19,7 +19,8 @@
 #include <utility>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/errors.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -168,33 +169,27 @@ struct GenericListType {
   using STRUCT_STATE = PrimitiveTypeState;
 
   struct RESULT_STATE {
-    explicit RESULT_STATE(Vector& result)
-      : result(result),
-        entries(FlatVector::GetDataMutable<list_entry_t>(result)) {}
+    explicit RESULT_STATE(Vector& result) : result(result) {}
 
     Vector& result;
-    list_entry_t* entries;
   };
 
   static bool ConstructType(STRUCT_STATE& state, idx_t i,
                             GenericListType<CHILD_TYPE>& result) {
-    throw InternalException("FIXME: implement ConstructType for lists");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FIXME: implement ConstructType for lists"));
   }
 
   static void AssignResult(RESULT_STATE& state, idx_t i,
                            const GenericListType<CHILD_TYPE>& value) {
-    const auto offset = ListVector::GetListSize(state.result);
     const auto length = value.values.size();
-    ListVector::Reserve(state.result, offset + length);
-    state.entries[i] = {offset, length};
-
+    const auto offset = ListVector::AppendList(state.result, i, length);
     typename CHILD_TYPE::RESULT_STATE child(
       ListVector::GetChildMutable(state.result));
     for (idx_t child_idx = 0; child_idx < length; child_idx++) {
       CHILD_TYPE::AssignResult(child, offset + child_idx,
                                value.values[child_idx]);
     }
-    ListVector::SetListSize(state.result, offset + length);
   }
 };
 
@@ -253,10 +248,11 @@ struct GenericExecutor {
     idx_t count = (*inputs.begin())->size();
     for (auto* v : inputs) {
       if (v->size() != count) {
-        throw InternalException(
-          "Mismatch in input vector sizes for GenericExecutor - "
-          "expected %d rows but got %d",
-          count, v->size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Mismatch in input vector sizes for GenericExecutor - expected ",
+            count, " rows but got ", v->size()));
       }
     }
     return count;

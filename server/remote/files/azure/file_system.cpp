@@ -25,7 +25,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
-#include <initializer_list>
+#include <span>
+#include <string_view>
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -33,8 +34,9 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -50,26 +52,10 @@ namespace {
 
 constexpr uint64_t kDeletesInFlight = 64;
 
-bool Missing(const std::exception& ex) {
-  duckdb::ErrorData error{ex};
-  auto status = error.ExtraInfo().find("status_code");
-  return status != error.ExtraInfo().end() && status->second == "404";
-}
-
-void DeleteOne(AzureStore& store, const std::string& key) {
-  try {
-    store.Delete(key);
-  } catch (const std::exception& ex) {
-    if (!Missing(ex)) {
-      throw;
-    }
-  }
-}
-
 void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
   if (keys.size() <= 1) {
     for (const auto& key : keys) {
-      DeleteOne(store, key);
+      store.TryDelete(key, false);
     }
     return;
   }
@@ -77,23 +63,16 @@ void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
                                 duckdb::TaskSchedulerType::ASYNC};
   for (auto& key : keys) {
     executor.ScheduleTask(
-      [&store, key = std::move(key)] { DeleteOne(store, key); }, "DeleteTask",
-      kDeletesInFlight);
+      [&store, key = std::move(key)] { store.TryDelete(key, false); },
+      "DeleteTask", kDeletesInFlight);
   }
   executor.WorkOnTasks();
 }
 
 std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  auto scope = input.scope;
-  if (scope.empty()) {
-    scope = {"azure://", "az://", "abfss://", "abfs://"};
-  }
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    std::move(scope), input.type, input.provider, input.name);
-  for (const auto& [name, value] : input.options) {
-    secret->secret_map.emplace(name, value);
-  }
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(input, kPrefixes);
+  secret->secret_map.insert(input.options.begin(), input.options.end());
   secret->redact_keys = {"proxy_password", "connection_string", "client_secret",
                          "client_certificate_path", "access_token"};
   return secret;
@@ -103,15 +82,12 @@ void RegisterSecretType(duckdb::BuiltinFunctions& loader) {
   auto type = std::make_shared<sdb::catalog::SecretTypeDefinition>();
   type->module = "azure";
   const auto add = [&](const char* name,
-                       std::initializer_list<const char*> own_parameters) {
+                       std::span<const std::string_view> own_parameters) {
     duckdb::named_parameter_type_map_t parameters;
-    for (const auto* parameter : {"account_name", "endpoint", "http_proxy",
-                                  "proxy_user_name", "proxy_password"}) {
-      parameters.emplace(parameter, duckdb::LogicalType::VARCHAR);
-    }
-    for (const auto* parameter : own_parameters) {
-      parameters.emplace(parameter, duckdb::LogicalType::VARCHAR);
-    }
+    sdb::catalog::AddTextOptions(
+      parameters, {"account_name", "endpoint", "http_proxy", "proxy_user_name",
+                   "proxy_password"});
+    sdb::catalog::AddTextOptions(parameters, own_parameters);
     type->providers.emplace_back(name, &CreateSecret, std::move(parameters));
   };
   add("config", {"connection_string"});
@@ -154,8 +130,8 @@ std::shared_ptr<AzureStore> AzureFileSystem::Open(
   auto config = Resolve(opener, path, url, _service);
   auto block = Setting<duckdb::AzureWriteBlockSizeSetting>(opener);
   if (block > kMaxBlockSize) {
-    throw duckdb::InvalidInputException(
-      "azure_write_block_size must be at most 4000 MiB");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("azure_write_block_size must be at most 4000 MiB"));
   }
   const Layout layout{
     .block_size = block == 0 ? kBlockSize : block,
@@ -172,13 +148,14 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
   const std::string_view kind = _service == Service::Blob ? "blob" : "file";
   if (flags.OpenForReading() &&
       (flags.OpenForWriting() || flags.OpenForAppending())) {
-    throw duckdb::NotImplementedException(
-      "Unsupported: cannot open an Azure %s in read+write mode",
-      std::string{kind});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unsupported: cannot open an Azure ", kind,
+                            " in read+write mode"));
   }
   if (flags.OpenForAppending()) {
-    throw duckdb::NotImplementedException(
-      "Unsupported: cannot open an Azure %s in append mode", std::string{kind});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Unsupported: cannot open an Azure ", kind, " in append mode"));
   }
   auto store = Open(file.path, opener);
   auto key = store->Location().path;
@@ -197,8 +174,8 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
     config.parts_in_flight = static_cast<uint32_t>(std::max<uint64_t>(
       Setting<duckdb::AzureWriteBlocksInFlightSetting>(opener), 1));
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _buffers,
+                                              config, QueryState::Get(opener));
   }
   return handle;
 }
@@ -214,15 +191,7 @@ bool AzureFileSystem::TryRemoveFile(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Forget(path);
   auto store = Open(path, opener);
-  try {
-    store->Delete(store->Location().path);
-    return true;
-  } catch (const std::exception& ex) {
-    if (Missing(ex)) {
-      return false;
-    }
-    throw;
-  }
+  return store->TryDelete(store->Location().path, false);
 }
 
 void AzureFileSystem::RemoveFiles(
@@ -285,7 +254,7 @@ void AzureFileSystem::RemoveDirectory(
   auto store = Open(path, opener);
   const auto& prefix = store->Location().path;
   if (_service == Service::Dfs) {
-    store->DeleteTree(url::WithoutSlashes(prefix));
+    store->TryDelete(url::WithoutSlashes(prefix), true);
     return;
   }
   std::vector<std::string> keys;
@@ -304,7 +273,7 @@ void AzureFileSystem::RemoveDirectory(
 
 duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
   const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     const auto path = absl::StrCat(url::WithoutSlashes(directory), "/");
     auto store = Open(path, opener);
@@ -313,15 +282,7 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
       return duckdb::FileExistence::EXISTS;
     }
     if (_service == Service::Blob) {
-      duckdb::OpenFileInfo marker{path};
-      auto handle =
-        CreateHandle(marker,
-                     duckdb::FileFlags::FILE_FLAGS_READ |
-                       duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                     opener);
-      handle->metadata_only = true;
-      Initialize(*handle, opener);
-      if (!handle->not_found) {
+      if (!OpenMetadata(path, opener)->not_found) {
         return duckdb::FileExistence::EXISTS;
       }
       ListPage page;
@@ -330,18 +291,12 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
                ? duckdb::FileExistence::MISSING
                : duckdb::FileExistence::EXISTS;
     }
-    duckdb::OpenFileInfo file{std::string{url::WithoutSlashes(directory)}};
-    auto handle =
-      CreateHandle(file,
-                   duckdb::FileFlags::FILE_FLAGS_READ |
-                     duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS,
-                   opener);
-    handle->metadata_only = true;
-    Initialize(*handle, opener);
+    const auto handle =
+      OpenMetadata(std::string{url::WithoutSlashes(directory)}, opener);
     return !handle->not_found && handle->meta.directory
              ? duckdb::FileExistence::EXISTS
              : duckdb::FileExistence::MISSING;
-  } catch (std::exception& ex) {
+  } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }
@@ -352,7 +307,8 @@ bool AzureFileSystem::ListFilesExtended(
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   if (directory.contains('*')) {
-    throw duckdb::InvalidInputException("ListFiles does not support globs");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("ListFiles does not support globs"));
   }
   const auto path = absl::StrCat(url::WithoutSlashes(directory), "/");
   auto store = Open(path, opener);
@@ -364,11 +320,11 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
-    throw duckdb::InternalException(
-      "Cannot do Azure storage Glob without FileOpener");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot do Azure storage Glob without FileOpener"));
   }
   auto url = Url::Parse(path);
-  if (url.path.find_first_of("*[\\") == std::string::npos) {
+  if (!IsGlob(url.path)) {
     std::vector<duckdb::OpenFileInfo> files;
     if (FileExists(path, opener)) {
       files.emplace_back(path);

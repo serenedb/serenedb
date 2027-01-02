@@ -14,7 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 
@@ -67,8 +68,9 @@ static uint8_t PathComponentOrder(
     case LogicalPlanVerificationPathComponentType::EXPRESSION_CHILD:
       return 2;
   }
-  throw InternalException(
-    "Unknown logical plan verification path component type");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Unknown logical plan verification path component type"));
 }
 
 bool LogicalPlanVerificationPath::operator<(
@@ -149,14 +151,6 @@ LogicalPlanVerificationConstructIdentity::BindingTypeMismatch(
 }
 
 LogicalPlanVerificationConstructIdentity
-LogicalPlanVerificationConstructIdentity::Extension(std::string identifier) {
-  LogicalPlanVerificationConstructIdentity result;
-  result.type = LogicalPlanVerificationConstructType::EXTENSION;
-  result.identifier = std::move(identifier);
-  return result;
-}
-
-LogicalPlanVerificationConstructIdentity
 LogicalPlanVerificationConstructIdentity::ExportFeature(
   std::string identifier) {
   LogicalPlanVerificationConstructIdentity result;
@@ -185,7 +179,6 @@ bool LogicalPlanVerificationConstructIdentity::IsValid() const {
       return logical_type && logical_type->IsComplete();
     case LogicalPlanVerificationConstructType::BINDING_TYPE_MISMATCH:
       return type_mismatch && type_mismatch->IsValid();
-    case LogicalPlanVerificationConstructType::EXTENSION:
     case LogicalPlanVerificationConstructType::EXPORT_FEATURE:
       return identifier && !identifier->empty();
     default:
@@ -303,7 +296,6 @@ bool LogicalPlanVerificationConstructIdentity::operator<(
         return false;
       }
       return TypeMismatchLess(*type_mismatch, *other.type_mismatch);
-    case LogicalPlanVerificationConstructType::EXTENSION:
     case LogicalPlanVerificationConstructType::EXPORT_FEATURE:
       return identifier < other.identifier;
     default:
@@ -322,7 +314,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
         default:
@@ -335,7 +326,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::TYPE_MISMATCH:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -350,7 +340,6 @@ static bool PhaseAllowsIssue(LogicalPlanVerificationPhase phase,
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_FUNCTION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE:
-        case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
         case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
         case LogicalPlanVerificationIssueCode::INTERNAL_INVARIANT:
           return true;
@@ -430,10 +419,7 @@ bool LogicalPlanVerificationIssue::IsValid() const {
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_OPERATOR:
       return path && construct &&
              construct->type ==
-               LogicalPlanVerificationConstructType::LOGICAL_OPERATOR &&
-             construct->logical_operator &&
-             *construct->logical_operator !=
-               LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR;
+               LogicalPlanVerificationConstructType::LOGICAL_OPERATOR;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPRESSION:
       return path && construct &&
              construct->type ==
@@ -445,9 +431,6 @@ bool LogicalPlanVerificationIssue::IsValid() const {
       return path && construct &&
              construct->type ==
                LogicalPlanVerificationConstructType::SOURCE_FUNCTION;
-    case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXTENSION:
-      return path && construct &&
-             construct->type == LogicalPlanVerificationConstructType::EXTENSION;
     case LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE:
       return path && construct &&
              construct->type !=

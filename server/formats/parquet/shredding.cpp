@@ -16,7 +16,8 @@
 
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/planner/binder.hpp"
 
@@ -62,9 +63,11 @@ static ShreddingType ConvertShreddingTypeRecursive(const LogicalType& type) {
     default:
       break;
   }
-  throw BinderException(
-    "VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type, not %s",
-    type.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(
+      "VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type, not ",
+      type.ToString()));
 }
 
 optional_ptr<const ShreddingType> ShreddingType::GetChild(
@@ -75,9 +78,9 @@ optional_ptr<const ShreddingType> ShreddingType::GetChild(
 ShreddingType ShreddingType::GetShreddingTypes(const Value& val,
                                                ClientContext& context) {
   if (val.type().id() != LogicalTypeId::VARCHAR) {
-    throw BinderException(
-      "SHREDDING value should be of type VARCHAR, a stringified type to use "
-      "for the column");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("SHREDDING value should be of type VARCHAR, a "
+                            "stringified type to use for the column"));
   }
   auto type_str = val.GetValue<std::string>();
   auto logical_type = Binder::CreateBinder(context)->GetNamedType(type_str);

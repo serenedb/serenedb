@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -42,7 +44,8 @@ BindResult LateralBinder::BindColumnRef(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
   if (depth == 0) {
-    throw InternalException("Lateral binder can only bind correlated columns");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Lateral binder can only bind correlated columns"));
   }
   auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
   if (result.HasError()) {
@@ -57,11 +60,11 @@ BindResult LateralBinder::BindExpression(
   bool root_expression) {
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, "LATERAL join cannot contain DEFAULT clause!");
     case ExpressionClass::WINDOW:
-      return BindResult("LATERAL join cannot contain window functions!");
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
+        ERR_MSG("LATERAL join cannot contain window functions!"),
+        CURSOR_POS(expr));
     case ExpressionClass::COLUMN_REF:
       return BindColumnRef(expr_ptr, depth, root_expression);
     default:
@@ -186,6 +189,13 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
     return std::move(correlated_columns);
   }
 
+  void Extend(LogicalOperator& op, CorrelatedColumns& correlated) {
+    correlated_columns = std::move(correlated);
+    CollectLocalBindings(op);
+    VisitOperatorExpressions(op);
+    correlated = std::move(correlated_columns);
+  }
+
  protected:
   void VisitOperator(LogicalOperator& op) override {
     if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
@@ -273,6 +283,13 @@ CorrelatedColumns LateralBinder::InsertLateralScope(
   const irs::containers::FlatHashSet<TableIndex>& lateral_bindings) {
   LateralScopeInserter inserter(lateral_bindings);
   return inserter.Insert(op);
+}
+
+void LateralBinder::ExtendLateralScope(
+  LogicalOperator& op,
+  const irs::containers::FlatHashSet<TableIndex>& lateral_bindings,
+  CorrelatedColumns& correlated) {
+  LateralScopeInserter{lateral_bindings}.Extend(op, correlated);
 }
 
 }  // namespace duckdb

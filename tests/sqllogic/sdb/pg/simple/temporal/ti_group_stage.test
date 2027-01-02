@@ -1,0 +1,34 @@
+query
+SELECT try_strptime('24 01 1', '%y %W %w')::DATE AS radiant,
+       try_strptime('24 060', '%-y %j')::DATE AS dire,
+       try_strptime('24 01 1', '%y %V %u')::DATE AS mixed,
+       try_strptime('24 01 1', '%-y %V %u')::DATE AS rematch;
+----
+radiant	dire	mixed	rematch
+2024-01-01	2024-02-29	NULL	NULL
+
+query
+SELECT try_strptime('2024 24 060', '%G %y %j')::DATE AS roshan,
+       try_strptime('01 24 060', '%V %-y %j')::DATE AS tormented,
+       try_strptime('24 2024 060', '%y %G %j')::DATE AS aegis,
+       try_strptime('01 2024 1', '%V %G %u')::DATE AS monday;
+----
+roshan	tormented	aegis	monday
+2024-02-29	2024-02-29	2024-02-29	2024-01-01
+
+query
+SELECT try_strptime('29 2024 02 24', '%d %G %m %y')::DATE AS pudge,
+       try_strptime('2 2024 29 24', '%-m %G %-d %y')::DATE AS chinchopa,
+       try_strptime('01 01 1', '%V %V %u')::DATE AS double_draft;
+----
+pudge	chinchopa	double_draft
+2024-02-29	2024-02-29	NULL
+
+query
+SELECT min(strptime(entry, ['%d/%m/%y', '%y %j'])) AS opening,
+       max(strptime(entry, ['%d/%m/%y', '%y %j'])) AS finals,
+       count(DISTINCT strptime(entry, ['%d/%m/%y', '%y %j'])) AS days_played
+FROM (VALUES ('29/02/24'), ('24 060'), ('24 082')) AS schedule(entry);
+----
+opening	finals	days_played
+2024-02-29 00:00:00	2024-03-22 00:00:00	2

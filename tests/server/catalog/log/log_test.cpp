@@ -40,8 +40,9 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/local_file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/storage_version.hpp"
 #include "server/catalog/log/log.hpp"
 #include "tests/iresearch/storage_versions.hpp"
@@ -80,7 +81,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             duckdb::idx_t location) final {
     if (fail_reads) {
-      throw duckdb::IOException("the disk refused the read");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the read"));
     }
     LocalFileSystem::Read(handle, buffer, nr_bytes, location);
   }
@@ -88,7 +90,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   int64_t Read(duckdb::FileHandle& handle, void* buffer,
                int64_t nr_bytes) final {
     if (fail_reads) {
-      throw duckdb::IOException("the disk refused the read");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the read"));
     }
     return LocalFileSystem::Read(handle, buffer, nr_bytes);
   }
@@ -96,7 +99,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
              duckdb::idx_t location) final {
     if (fail_writes) {
-      throw duckdb::IOException("the disk refused the write");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the write"));
     }
     LocalFileSystem::Write(handle, buffer, nr_bytes, location);
   }
@@ -104,7 +108,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   bool TryRemoveFile(const std::string& filename,
                      duckdb::optional_ptr<duckdb::FileOpener> opener) final {
     if (fail_removal) {
-      throw duckdb::IOException("the disk refused the removal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the removal"));
     }
     return LocalFileSystem::TryRemoveFile(filename, opener);
   }
@@ -650,6 +655,27 @@ TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
   EXPECT_THROW(std::ignore = Log::ReadSegments(*_fs, path), irs::SqlException);
 }
 
+TEST_F(LogTest, ASnapshotHoldsRecordsOfEverySize) {
+  constexpr size_t kWindow = size_t{64} << 10;
+  constexpr size_t kSizes[]{
+    1, kWindow - 9, kWindow, 100, 3 * kWindow + 1, size_t{9} << 20, 7,
+  };
+  std::vector<std::string> holds;
+  for (const auto size : kSizes) {
+    auto& payload = holds.emplace_back(size, '\0');
+    for (size_t i = 0; i != size; ++i) {
+      payload[i] = static_cast<char>(holds.size() * 31 + i * 7 + i / 251);
+    }
+  }
+  {
+    auto log = Open();
+    Snapshot(*log, log->Append(Bytes(Payload('A'))), holds);
+    EXPECT_EQ(log->SnapshotBytes(), std::filesystem::file_size(SnapshotPath()));
+  }
+  Open();
+  EXPECT_EQ(_records, holds);
+}
+
 TEST_F(LogTest, ACleanSnapshotIsReadWithTheLogThatGoesOnFromIt) {
   {
     auto log = Open();
@@ -748,7 +774,7 @@ TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
     log->Append(Bytes(Payload('A')));
     _fs->fail_writes = true;
     _fs->fail_removal = true;
-    EXPECT_THROW(log->PrepareNext(), duckdb::IOException);
+    EXPECT_THROW(log->PrepareNext(), irs::IoError);
     EXPECT_FALSE(log->HasNext());
     _fs->fail_writes = false;
     _fs->fail_removal = false;

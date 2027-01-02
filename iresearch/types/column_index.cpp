@@ -13,6 +13,9 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 void ColumnIndex::SetPushdownExtractType(
@@ -86,10 +89,10 @@ void ColumnIndex::VerifySinglePath() const {
     return;
   }
   if (child_indexes.size() != 1) {
-    throw InternalException(
-      "We were expecting to find a single path in the index, meaning 0 or 1 "
-      "children, found: %d",
-      child_indexes.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("We were expecting to find a single path in the "
+                            "index, meaning 0 or 1 children, found: ",
+                            child_indexes.size()));
   }
   child_indexes[0].VerifySinglePath();
 }
@@ -125,8 +128,9 @@ bool ColumnIndex::IsChildPathOf(const ColumnIndex& path) const {
       return false;
     }
     if (!b_has_children) {
-      //! b's path is a subset of a's path, so it's a parent path
-      return true;
+      //! b's path is a subset of a's path, so it's a parent path - unless b is
+      //! read as another type
+      return !b.get().HasType();
     }
     a = a.get().GetChildIndexes()[0];
     b = b.get().GetChildIndexes()[0];

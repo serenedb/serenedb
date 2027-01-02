@@ -39,8 +39,8 @@
 #include "iresearch/utils/bits/swar.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -56,7 +56,9 @@ idx_t StringUtil::ToUnsigned(std::string_view str) {
   auto res =
     fast_float::from_chars(str.data(), str.data() + str.size(), result);
   if (res.ec != std::errc()) {
-    throw InternalException("Could not parse '%s' as an unsigned integer", str);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not parse '", str, "' as an unsigned integer"));
   }
   return result;
 }
@@ -78,23 +80,50 @@ std::string StringUtil::Repeat(std::string_view str, idx_t n) {
   return absl::StrJoin(std::views::repeat(str, n), "");
 }
 
+void StringUtil::AppendDigitGroups(std::string& out, std::string_view digits,
+                                   char separator) {
+  while (digits.size() > 3) {
+    const auto group = (digits.size() - 1) % 3 + 1;
+    out += digits.substr(0, group);
+    out += separator;
+    digits.remove_prefix(group);
+  }
+  out += digits;
+}
+
 bool StringUtil::TryParseQuotedString(std::string_view str, idx_t& pos,
                                       std::string& result, char quote) {
   if (pos >= str.size() || str[pos] != quote) {
     return false;
   }
-  std::string value;
-  for (idx_t i = pos + 1; i < str.size(); i++) {
-    if (str[i] != quote) {
-      value += str[i];
-    } else if (i + 1 < str.size() && str[i + 1] == quote) {
-      value += quote;
-      i++;
-    } else {
-      pos = i + 1;
-      result = std::move(value);
-      return true;
+  const auto start = pos + 1;
+  idx_t escaped = 0;
+  for (idx_t end = start; end < str.size(); ++end) {
+    if (str[end] != quote) {
+      continue;
     }
+    if (end + 1 < str.size() && str[end + 1] == quote) {
+      ++escaped;
+      ++end;
+      continue;
+    }
+    const auto body = str.substr(start, end - start);
+    if (!escaped) {
+      result.assign(body);
+    } else {
+      const auto length = body.size() - escaped;
+      result.resize_and_overwrite(length, [&](char* out, size_t n) {
+        for (size_t i = 0; i < body.size(); ++i) {
+          *out++ = body[i];
+          if (body[i] == quote) {
+            ++i;
+          }
+        }
+        return n;
+      });
+    }
+    pos = end + 1;
+    return true;
   }
   return false;
 }
@@ -118,8 +147,9 @@ std::vector<std::string> StringUtil::SplitWithParentheses(std::string_view str,
       if (!parentheses.empty()) {
         parentheses.pop();
       } else {
-        throw InvalidInputException("Incongruent parentheses in string: '%s'",
-                                    str);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Incongruent parentheses in string: '", str, "'"));
       }
     }
     // split if not within parentheses
@@ -135,7 +165,8 @@ std::vector<std::string> StringUtil::SplitWithParentheses(std::string_view str,
     result.push_back(current);
   }
   if (!parentheses.empty()) {
-    throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Incongruent parentheses in string: '", str, "'"));
   }
   return result;
 }
@@ -168,12 +199,12 @@ std::string StringUtil::BytesToHumanReadableString(idx_t bytes,
 
 std::string StringUtil::FormatTiming(double seconds) {
   if (seconds >= 1.0) {
-    return StringUtil::Format("%.2fs", seconds);
+    return absl::StrFormat("%.2fs", seconds);
   }
   if (seconds >= 0.001) {
-    return StringUtil::Format("%.1fms", seconds * 1000.0);
+    return absl::StrFormat("%.1fms", seconds * 1000.0);
   }
-  return StringUtil::Format("%.0fµs", seconds * 1000000.0);
+  return absl::StrFormat("%.0fµs", seconds * 1000000.0);
 }
 
 std::string StringUtil::StripOuterParens(std::string text) {
@@ -296,7 +327,7 @@ idx_t StringUtil::ParseFormattedBytes(const std::string& arg) {
   idx_t result;
   const std::string error = TryParseFormattedBytes(arg, result);
   if (!error.empty()) {
-    throw InvalidInputException(error);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
   }
   return result;
 }
@@ -430,26 +461,28 @@ std::string StringUtil::CandidatesErrorMessage(
 //! Converts a single JSON value to its string representation: scalars become
 //! their literal value, nested objects/arrays are re-serialized as a JSON
 //! string.
-static std::string JSONValueToString(std::string_view json, JSONValue value) {
-  switch (value.GetType()) {
+static std::string JSONValueToString(std::string_view json,
+                                     const JSONNode& value) {
+  switch (value.type) {
     case JSONValueType::STRING:
       return std::string(value.GetString());
     case JSONValueType::BOOLEAN:
-      return value.GetBoolean() ? "true" : "false";
+      return value.boolean ? "true" : "false";
     case JSONValueType::UNSIGNED_INTEGER:
-      return absl::StrCat(value.GetUnsignedInteger());
+      return absl::StrCat(value.unsigned_integer);
     case JSONValueType::SIGNED_INTEGER:
-      return absl::StrCat(value.GetSignedInteger());
+      return absl::StrCat(value.signed_integer);
     case JSONValueType::DOUBLE:
     case JSONValueType::RAW:
-      return absl::StrFormat("%f", value.GetDouble());
+      return absl::StrFormat("%f", value.GetNumber());
     case JSONValueType::JSON_NULL:
       return "null";
     case JSONValueType::OBJECT:
     case JSONValueType::ARRAY:
       return value.ToString(JSONWriteFlags::ALLOW_INVALID_UNICODE);
     default:
-      throw SerializationException("Failed to parse JSON string: %s", json);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("Failed to parse JSON string: ", json));
   }
 }
 
@@ -466,18 +499,20 @@ irs::containers::FlatHashMap<std::string, std::string> StringUtil::ParseJSONMap(
     if (ignore_errors) {
       return result;
     }
-    throw SerializationException("Failed to parse JSON string: %s", json);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse JSON string: ", json));
   }
-  auto root = doc->GetRoot();
-  if (!root.IsObject()) {
+  const auto& root = doc->GetRoot();
+  if (root.type != JSONValueType::OBJECT) {
     if (ignore_errors) {
       return result;
     }
-    throw SerializationException("Failed to parse JSON string: %s", json);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse JSON string: ", json));
   }
-  root.IterateObject([&](std::string_view key, JSONValue value) {
-    result[key] = JSONValueToString(json, value);
-  });
+  for (const auto& key : root.Keys()) {
+    result[key.GetString()] = JSONValueToString(json, *(&key + 1));
+  }
   return result;
 }
 
@@ -490,26 +525,6 @@ std::string StringUtil::ValidateJSON(const char* data, const idx_t& len) {
                         std::string_view(data, len), "\"");
   }
   return std::string();
-}
-
-std::string StringUtil::ExceptionToJSONMap(
-  ExceptionType type, std::string_view message,
-  const irs::containers::FlatHashMap<std::string, std::string>& map) {
-  D_ASSERT(map.find("exception_type") == map.end());
-  D_ASSERT(map.find("exception_message") == map.end());
-
-  JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
-  writer.StartObject();
-  writer.Key("exception_type");
-  writer.String(Exception::ExceptionTypeToString(type));
-  writer.Key("exception_message");
-  writer.String(message);
-  for (auto& entry : map) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
-  }
-  writer.EndObject();
-  return writer.ToString();
 }
 
 std::string_view StringUtil::GetFileName(std::string_view file_path) {
@@ -556,12 +571,6 @@ std::string_view StringUtil::GetFilePath(std::string_view file_path) {
   return file_path.substr(0, pos + 1);
 }
 
-std::string StringUtil::URLEncode(std::string_view input) {
-  std::string result;
-  irs::url::AppendEncoded(result, input);
-  return result;
-}
-
 std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
   std::string result;
   CheckURLDecoded(irs::url::AppendDecoded(result, input, plus_to_space), input);
@@ -571,10 +580,10 @@ std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
 void StringUtil::CheckURLDecoded(std::string_view decoded,
                                  std::string_view input) {
   if (!irs::utf8_utils::IsValid(decoded.data(), decoded.size())) {
-    throw InvalidInputException(
-      "Failed to decode string \"%s\" using URL decoding - decoded value is "
-      "invalid UTF8",
-      input);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+      ERR_MSG("Failed to decode string \"", input,
+              "\" using URL decoding - decoded value is invalid UTF8"));
   }
 }
 

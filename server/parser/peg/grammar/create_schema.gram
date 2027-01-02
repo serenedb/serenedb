@@ -1,4 +1,4 @@
-CreateSchemaStmt <- 'SCHEMA' IfNotExists? QualifiedName? SchemaAuthorization? WithOptionList?
+CreateSchemaInfo <- 'SCHEMA' on_conflict=IGNORE_ON_CONFLICT:IfNotExists? name:QualifiedName? owner:SchemaAuthorization? options:WithOptionList?
 
 SchemaAuthorization <- 'AUTHORIZATION' OwnerRoleSpec
 

@@ -1,0 +1,53 @@
+# description: BOOLEAN in arrays, lists and structs inside lists, stored as bitmaps and read with more elements than rows
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE flags (id BIGINT, three BOOLEAN[3], few BOOLEAN[], fields STRUCT(b BOOLEAN, n BIGINT)[], pairs BOOLEAN[2][3]) WITH (compaction_interval = 0);
+
+loop part 0 25
+
+statement ok
+INSERT INTO flags SELECT i, ARRAY[3 * i % 997 = 0, (3 * i + 1) % 997 = 0, (3 * i + 2) % 997 = 0], list_transform(range(i, i + i % 5), lambda x: CASE WHEN x % 1009 <> 1 THEN x % 991 = 0 END), list_transform(range(i, i + i % 4), lambda x: {'b': x % 983 = 0, 'n': x}), ARRAY[ARRAY[i % 977 = 0, i % 977 = 1], ARRAY[i % 977 = 2, i % 977 = 3], ARRAY[i % 977 = 4, i % 977 = 5]] FROM range(${part} * 4000, ${part} * 4000 + 4000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) flags;
+
+endloop
+
+statement ok
+RESET threads;
+
+query
+SELECT string_agg(DISTINCT column_name, ',' ORDER BY column_name) AS as_bitmaps FROM pragma_storage_info('flags') WHERE compression = 'Roaring' AND segment_type = 'BOOLEAN';
+----
+as_bitmaps
+few,fields,pairs,three
+
+foreach step two one
+
+query
+SELECT count(three::VARCHAR) AS arrays, count(few::VARCHAR) AS lists, count(fields::VARCHAR) AS structs, count(pairs::VARCHAR) AS nested FROM flags;
+----
+arrays	lists	structs	nested
+100000	100000	100000	100000
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE three IS DISTINCT FROM ARRAY[3 * id % 997 = 0, (3 * id + 1) % 997 = 0, (3 * id + 2) % 997 = 0]) AS arrays, count(*) FILTER (WHERE few IS DISTINCT FROM list_transform(range(id, id + id % 5), lambda x: CASE WHEN x % 1009 <> 1 THEN x % 991 = 0 END)) AS lists, count(*) FILTER (WHERE fields IS DISTINCT FROM list_transform(range(id, id + id % 4), lambda x: {'b': x % 983 = 0, 'n': x})) AS structs, count(*) FILTER (WHERE pairs IS DISTINCT FROM ARRAY[ARRAY[id % 977 = 0, id % 977 = 1], ARRAY[id % 977 = 2, id % 977 = 3], ARRAY[id % 977 = 4, id % 977 = 5]]) AS nested FROM flags;
+----
+rows	arrays	lists	structs	nested
+100000	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE three[1]) AS firsts, count(*) FILTER (WHERE few[2]) AS seconds, count(*) FILTER (WHERE fields[3].b) AS thirds, count(*) FILTER (WHERE pairs[3][2]) AS last FROM flags WHERE id % 3 = 0;
+----
+rows	firsts	seconds	thirds	last
+33334	34	20	8	34
+
+statement ok
+VACUUM (COMPACT_TABLE) flags;
+
+endloop

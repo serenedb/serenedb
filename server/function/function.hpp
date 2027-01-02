@@ -36,6 +36,7 @@
 #include "iresearch/types/cast/local_state.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -66,6 +67,8 @@ enum class FunctionStability : uint8_t {
 enum class FunctionCollationHandling : uint8_t {
   PROPAGATE_COLLATIONS,
   PUSH_COMBINABLE_COLLATIONS,
+  COMPARE_DISTINCT_ARGUMENTS,
+  COMPARE_ARGUMENTS,
   IGNORE_COLLATIONS,
 };
 
@@ -74,7 +77,6 @@ struct FunctionData : Castable {
 
   virtual std::unique_ptr<FunctionData> Copy() const = 0;
   virtual bool Equals(const FunctionData& other) const = 0;
-  virtual bool SupportStatementCache() const { return true; }
   virtual bool ReadsParametersAtExecution() const { return false; }
   virtual bool IsPointRead() const { return false; }
 
@@ -450,7 +452,12 @@ class BoundSimpleFunction {
   }
 
   std::string ToString() const;
-  hash_t Hash() const;
+  template<typename H>
+  friend H AbslHashValue(H state, const BoundSimpleFunction& function) {
+    return H::combine(std::move(state), function.arguments,
+                      function.positional_arguments, function.named_arguments,
+                      function.return_type);
+  }
 
   template<typename Self>
   auto& GetArguments(this Self& self) noexcept {
@@ -506,6 +513,12 @@ class BoundSimpleFunction {
   LogicalType logical_return_type;
 };
 
+inline void RequireKnown(const LogicalType& type) {
+  if (type.IsUnknown()) {
+    throw irs::ParameterNotResolved{};
+  }
+}
+
 class BindFunctionInput {
  public:
   BindFunctionInput(ClientContext& context, const BoundSimpleFunction& function,
@@ -521,6 +534,8 @@ class BindFunctionInput {
     return _arguments;
   }
   std::string_view GetArgumentName(idx_t index) const noexcept;
+
+  void RequireKnownTypes() const;
 
   Value GetConstant(idx_t index, bool accept_null = true) const;
   Value GetNonNullConstant(idx_t index) const {

@@ -278,10 +278,9 @@ struct SortKeyLeastGreatest {
       *ExecuteFunctionState::GetFunctionState(state));
     auto result_keys =
       FlatVector::GetData<string_t>(lstate.intermediate.data[0]);
-    auto& result_mask = FlatVector::ValidityMutable(result);
     for (idx_t i = 0; i < rows; i++) {
       if (!result_has_value[i]) {
-        result_mask.SetInvalid(i);
+        FlatVector::SetNull(result, i, true);
       } else {
         CreateSortKeyHelpers::DecodeSortKey(result_keys[i], result, i,
                                             lstate.modifiers);
@@ -568,15 +567,16 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
     auto arg_type = ExpressionBinder::GetExpressionReturnType(*arguments[i]);
     if (!LogicalType::TryGetMaxLogicalType(context, child_type, arg_type,
                                            child_type)) {
-      throw BinderException(
-        arguments[i]->GetQueryLocation(),
-        "Cannot combine types of %s and %s - an explicit cast is required",
-        child_type.ToString(), arg_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Cannot combine types of ", child_type.ToString(), " and ",
+                arg_type.ToString(), " - an explicit cast is required"),
+        CURSOR_POS(arguments[i]->GetQueryLocation()));
     }
   }
   switch (child_type.id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::INTEGER_LITERAL:
       child_type = IntegerLiteral::GetType(child_type);
       break;

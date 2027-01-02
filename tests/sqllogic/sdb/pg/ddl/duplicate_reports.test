@@ -1,0 +1,54 @@
+statement ok
+CREATE TABLE bans(hero TEXT PRIMARY KEY, reports INT);
+
+statement ok
+INSERT INTO bans VALUES ('Pudge', 4);
+
+statement error
+SELECT (WITH report AS (
+            INSERT INTO bans VALUES ('Pudge', 1)
+            ON CONFLICT (hero) DO UPDATE SET reports = bans.reports + 1 RETURNING reports
+        ) SELECT reports FROM report) AS first_report,
+       (WITH report AS (
+            INSERT INTO bans VALUES ('Pudge', 1)
+            ON CONFLICT (hero) DO UPDATE SET reports = bans.reports + 1 RETURNING reports
+        ) SELECT reports FROM report) AS duplicate_report
+ORDER BY first_report;
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+statement error
+SELECT (WITH report AS (
+            MERGE INTO bans USING (SELECT 'Riki' AS name) t ON hero = name
+            WHEN MATCHED THEN UPDATE SET reports = reports + 1
+            WHEN NOT MATCHED THEN INSERT VALUES (name, 1)
+            RETURNING hero
+        ) SELECT hero FROM report) AS first_report,
+       (WITH report AS (
+            MERGE INTO bans USING (SELECT 'Riki' AS name) t ON hero = name
+            WHEN MATCHED THEN UPDATE SET reports = reports + 1
+            WHEN NOT MATCHED THEN INSERT VALUES (name, 1)
+            RETURNING hero
+        ) SELECT hero FROM report) AS duplicate_report
+ORDER BY first_report;
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+query
+WITH report AS (
+    INSERT INTO bans VALUES ('Pudge', 1)
+    ON CONFLICT (hero) DO UPDATE SET reports = bans.reports + 1 RETURNING reports
+)
+SELECT (SELECT reports FROM report) AS first_report, (SELECT reports FROM report) AS duplicate_report
+ORDER BY first_report;
+----
+first_report	duplicate_report
+5	5
+
+query
+SELECT hero, reports FROM bans ORDER BY hero;
+----
+hero	reports
+Pudge	5

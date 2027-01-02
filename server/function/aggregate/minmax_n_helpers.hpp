@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -24,6 +25,8 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -37,6 +40,8 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/arena_value.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -64,6 +69,18 @@ class BestNValues {
 
   bool Rejects(const K& key) const {
     return size == n && !COMPARATOR::Operation(key, worst);
+  }
+
+  template<idx_t COUNT>
+  bool RejectsAll(const K* keys) const {
+    if (IsEmpty() || size != n) {
+      return false;
+    }
+    bool has_better = false;
+    for (idx_t i = 0; i < COUNT; i++) {
+      has_better |= COMPARATOR::Operation(keys[i], worst);
+    }
+    return !has_better;
   }
 
   void Insert(ArenaAllocator& allocator, const K& key, const V& value = V()) {
@@ -177,95 +194,11 @@ struct ArgMinMaxFunctionData : FunctionData {
   bool nulls_last;
 };
 
-//------------------------------------------------------------------------------
-// Specializations for fixed size types, strings, and anything else (using
-// sortkey)
-//------------------------------------------------------------------------------
-template<typename T>
-struct MinMaxFixedValue {
-  using TYPE = T;
-  using EXTRA_STATE = bool;
-
-  static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
-    return UnifiedVectorFormat::GetData<T>(format)[idx];
-  }
-
-  static void Assign(Vector& vector, const idx_t idx, const TYPE& value,
-                     const bool nulls_last) {
-    FlatVector::GetDataMutable<T>(vector)[idx] = value;
-  }
-
-  // Nothing to do here
-  static EXTRA_STATE CreateExtraState() { return false; }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE&,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    input.ToUnifiedFormat(format);
-  }
-};
-
-struct MinMaxStringValue {
-  using TYPE = string_t;
-  using EXTRA_STATE = bool;
-
-  static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
-    return UnifiedVectorFormat::GetData<string_t>(format)[idx];
-  }
-
-  static void Assign(Vector& vector, const idx_t idx, const TYPE& value,
-                     const bool nulls_last) {
-    FlatVector::GetDataMutable<string_t>(vector)[idx] =
-      StringVector::CopyBlob(vector, value);
-  }
-
-  // Nothing to do here
-  static EXTRA_STATE CreateExtraState() { return false; }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE&,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    input.ToUnifiedFormat(format);
-  }
-};
-
-struct MinMaxSortKey {
-  using TYPE = string_t;
-  using EXTRA_STATE = Vector;
-
-  static OrderModifiers Modifiers(const bool nulls_last) {
-    return OrderModifiers(
-      OrderType::ASCENDING,
-      nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST);
-  }
-
-  static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
-    return UnifiedVectorFormat::GetData<string_t>(format)[idx];
-  }
-
-  static EXTRA_STATE CreateExtraState() { return Vector(LogicalTypeId::BLOB); }
-
+struct MinMaxSortKey : SortKeyValue {
   static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
                           UnifiedVectorFormat& format, const bool nulls_last) {
     CreateSortKeyHelpers::CreateSortKeyWithValidity(
       input, extra_state, Modifiers(nulls_last), input.size());
-    input.Flatten();
-    extra_state.ToUnifiedFormat(format);
-  }
-};
-
-// Use sort key to serialize/deserialize values
-struct MinMaxFallbackValue : MinMaxSortKey {
-  static void Assign(Vector& vector, const idx_t idx, const TYPE& value,
-                     const bool nulls_last) {
-    CreateSortKeyHelpers::DecodeSortKey(value, vector, idx,
-                                        Modifiers(nulls_last));
-  }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    CreateSortKeyHelpers::CreateExactSortKey(
-      input, input.size(), Modifiers(nulls_last), extra_state);
-    CreateSortKeyHelpers::CopyValidity(input, input.size(), extra_state);
-    input.Flatten();
     extra_state.ToUnifiedFormat(format);
   }
 };
@@ -292,9 +225,8 @@ struct ValueOrNull {
 };
 
 template<typename T, bool NULLS_LAST>
-struct MinMaxFixedValueOrNull {
+struct MinMaxFixedValueOrNull : PlainValue<T> {
   using TYPE = ValueOrNull<T, NULLS_LAST>;
-  using EXTRA_STATE = bool;
 
   static TYPE Create(const UnifiedVectorFormat& format, const idx_t idx) {
     return TYPE{UnifiedVectorFormat::GetData<T>(format)[idx],
@@ -305,13 +237,6 @@ struct MinMaxFixedValueOrNull {
                      const bool nulls_last) {
     FlatVector::ValidityMutable(vector).Set(idx, value.is_valid);
     FlatVector::GetDataMutable<T>(vector)[idx] = value.value;
-  }
-
-  static EXTRA_STATE CreateExtraState() { return false; }
-
-  static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
-                          UnifiedVectorFormat& format, const bool nulls_last) {
-    input.ToUnifiedFormat(format);
   }
 };
 
@@ -369,6 +294,16 @@ struct MinMaxWidenedValueOrNull : MinMaxFixedValueOrNull<int64_t, NULLS_LAST> {
   }
 };
 
+template<typename KEY>
+const KEY* KeysForBlocks(const UnifiedVectorFormat& keys) {
+  if constexpr (std::is_integral_v<KEY> && !std::is_same_v<KEY, bool>) {
+    if (!keys.sel->IsSet()) {
+      return UnifiedVectorFormat::GetData<KEY>(keys);
+    }
+  }
+  return nullptr;
+}
+
 //------------------------------------------------------------------------------
 // MinMaxN Operation (common for both ArgMinMaxN and MinMaxN)
 //------------------------------------------------------------------------------
@@ -384,8 +319,9 @@ struct MinMaxNOperation {
     if (!target.best.IsInitialized()) {
       target.best.Initialize(source.best.Capacity());
     } else if (source.best.Capacity() != target.best.Capacity()) {
-      throw InvalidInputException(
-        "Mismatched n values in min/max/arg_min/arg_max");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Mismatched n values in min/max/arg_min/arg_max"));
     }
 
     target.best.Insert(aggr_input.allocator, source.best);
@@ -402,52 +338,23 @@ struct MinMaxNOperation {
         ? downCast<ArgMinMaxFunctionData>(*input_data.bind_data).nulls_last
         : true;
 
-    UnifiedVectorFormat state_format;
-    state_vector.ToUnifiedFormat(state_format);
-
-    const auto states = UnifiedVectorFormat::GetData<STATE*>(state_format);
-
-    const auto old_len = ListVector::GetListSize(result);
-
-    // Count the number of new entries
-    idx_t new_entries = 0;
-    for (idx_t i = 0; i < count; i++) {
-      const auto state_idx = state_format.sel->get_index(i);
-      auto& state = *states[state_idx];
-      new_entries += state.best.Size();
-    }
-
-    // Resize the list vector to fit the new entries
-    ListVector::Reserve(result, old_len + new_entries);
-
-    auto result_data = FlatVector::Writer<list_entry_t>(result, count, offset);
-    auto& child_data = ListVector::GetChildMutable(result);
-
-    idx_t current_offset = old_len;
-    for (idx_t i = 0; i < count; i++) {
-      const auto state_idx = state_format.sel->get_index(i);
-      auto& state = *states[state_idx];
-
-      if (state.best.IsEmpty()) {
-        result_data.WriteNull();
-        continue;
-      }
-
-      // Add the entries to the list vector
-      list_entry_t list_entry;
-      list_entry.offset = current_offset;
-      list_entry.length = state.best.Size();
-      result_data.WriteValue(list_entry);
-
-      state.best.VisitSorted([&](const auto& value) {
-        STATE::VAL_TYPE::Assign(child_data, current_offset++, value,
-                                nulls_last);
+    FinalizeLists<STATE>(
+      state_vector, result, count, offset,
+      [](const STATE& state) -> std::optional<idx_t> {
+        if (state.best.IsEmpty()) {
+          return {};
+        }
+        return state.best.Size();
+      },
+      [&] {
+        return [nulls_last, &child_data = ListVector::GetChildMutable(result)](
+                 STATE& state, idx_t row) {
+          state.best.VisitSorted([&](const auto& value) {
+            STATE::VAL_TYPE::Assign(child_data, row++, value, nulls_last);
+          });
+          return row;
+        };
       });
-    }
-
-    D_ASSERT(current_offset == old_len + new_entries);
-    ListVector::SetListSize(result, current_offset);
-    result.Verify();
   }
 
   static bool IgnoreNull() { return true; }
@@ -459,17 +366,20 @@ struct MinMaxNOperation {
                                             const char* function_name) {
     const auto n_idx = n_format.sel->get_index(row);
     if (!n_format.validity.RowIsValid(n_idx)) {
-      throw InvalidInputException(
-        "Invalid input for %s: n value cannot be NULL", function_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Invalid input for ", function_name,
+                              ": n value cannot be NULL"));
     }
     const auto n = UnifiedVectorFormat::GetData<int64_t>(n_format)[n_idx];
     if (n <= 0) {
-      throw InvalidInputException("Invalid input for %s: n value must be > 0",
-                                  function_name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid input for ", function_name, ": n value must be > 0"));
     }
     if (n >= MIN_MAX_N_MAX_VALUE) {
-      throw InvalidInputException("Invalid input for %s: n value must be < %d",
-                                  function_name, MIN_MAX_N_MAX_VALUE);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid input for ", function_name,
+                              ": n value must be < ", MIN_MAX_N_MAX_VALUE));
     }
     state.best.Initialize(UnsafeNumericCast<idx_t>(n));
   }
@@ -489,13 +399,29 @@ struct MinMaxNOperation {
   template<typename STATE, typename ROWS>
   static void ClusterUpdate(Vector inputs[], AggregateInputData& aggr_input,
                             idx_t, const ClusteredAggr& clustered, idx_t) {
+    static constexpr idx_t BLOCK = 16;
     ROWS rows(inputs, aggr_input);
-    for (const auto& run : clustered.runs()) {
-      auto& state = *reinterpret_cast<STATE*>(run.state);
-      for (idx_t i = 0; i < run.count; i++) {
-        rows.Insert(state, run.sel ? run.sel[i] : i);
+    const auto* const keys = KeysForBlocks<typename ROWS::KEY>(rows.keys);
+    clustered.VisitRuns([&](data_ptr_t state_ptr, const auto& run) {
+      auto& state = *reinterpret_cast<STATE*>(state_ptr);
+      idx_t i = 0;
+      if constexpr (std::remove_cvref_t<decltype(run)>::CONSECUTIVE) {
+        bool had_better = false;
+        for (; keys && i + BLOCK <= run.count; i += BLOCK) {
+          if (!had_better &&
+              state.best.template RejectsAll<BLOCK>(keys + run[i])) {
+            continue;
+          }
+          had_better = !had_better;
+          for (idx_t row = run[i]; row < run[i] + BLOCK; row++) {
+            rows.Insert(state, row);
+          }
+        }
       }
-    }
+      for (; i < run.count; i++) {
+        rows.Insert(state, run[i]);
+      }
+    });
   }
 
   template<typename STATE, typename ROWS, typename FUNCTION>

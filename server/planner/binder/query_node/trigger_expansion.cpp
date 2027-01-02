@@ -66,7 +66,7 @@
 #include "server/planner/operator/write.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/table_binding.hpp"
-#include "server/session/settings/config.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -168,17 +168,8 @@ bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
   }
 }
 
-auto& ReturningOf(QueryNode& node) {
-  switch (node.type) {
-    case QueryNodeType::INSERT_QUERY_NODE:
-      return downCast<InsertQueryNode>(node).returning_list;
-    case QueryNodeType::UPDATE_QUERY_NODE:
-      return downCast<UpdateQueryNode>(node).returning_list;
-    case QueryNodeType::MERGE_QUERY_NODE:
-      return downCast<MergeQueryNode>(node).returning_list;
-    default:
-      return downCast<DeleteQueryNode>(node).returning_list;
-  }
+std::vector<std::unique_ptr<ParsedExpression>>& ReturningOf(QueryNode& write) {
+  return static_cast<WriteQueryNode&>(write).returning_list;
 }
 
 template<typename Node>
@@ -259,7 +250,7 @@ CommonTableExpressionMap TransitionTables(const TriggerDefinition& trigger,
     }
     auto table = std::make_unique<CommonTableExpressionInfo>();
     table->query_node = std::move(rows);
-    tables.map.try_emplace(Identifier{name}, std::move(table));
+    tables.map.try_emplace(name, std::move(table));
   };
   add(trigger.new_table, false);
   add(trigger.old_table, is_update);
@@ -318,7 +309,7 @@ std::vector<const Object*> Binder::FiringTriggers(const QueryNode& node,
             absl::c_linear_search(created->As<TriggerDefinition>().events,
                                   event));
   });
-  const auto role = sdb::GetReplicationRole(context);
+  const auto role = Settings::Get<SessionReplicationRoleSetting>(context);
   const auto add = [&](TriggerTiming timing, TriggerEventType event) {
     for (const auto* trigger : triggers) {
       const auto& definition = trigger->As<TriggerDefinition>();
@@ -398,12 +389,12 @@ std::optional<BoundStatement> Binder::TryExpandTriggers(
                           " TABLE AS triggers"));
     }
   }
-  auto& expanded = global_binder_state->expanded_triggers;
-  const auto outer = expanded[table];
-  expanded[table].append_range(EventsOf(node));
+  auto& expanded = global_binder_state->expanded_triggers[table];
+  const auto outer = expanded.size();
+  expanded.append_range(EventsOf(node));
   auto result = per_row ? ExpandRowTriggers(node, target, triggers)
                         : ExpandTriggers(node, target, triggers);
-  expanded[table] = outer;
+  expanded.resize(outer);
   return result;
 }
 
@@ -426,14 +417,15 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
                  return !trigger->As<TriggerDefinition>().old_table.empty();
                })};
   BoundStatement result;
-  auto returning = std::exchange(ReturningOf(node), {});
+  auto returning = static_cast<WriteQueryNode&>(node).TakeReturning();
   const auto index = GenerateTableIndex();
   std::vector<std::unique_ptr<ParsedExpression>> written_columns;
-  if (!returning.empty()) {
+  if (!returning.list.empty()) {
     auto returned = irs::Indexes<ColumnIndex>(target.columns.size());
-    auto rows = WrittenRows(node, target, index, returned);
-    const auto virtual_columns = rows->virtual_columns;
-    result = BindReturning(std::move(returning), std::move(rows));
+    const ReturnedRows rows{
+      .node = node, .target = target, .index = index, .columns = returned};
+    const auto virtual_columns = WrittenRows(rows)->virtual_columns;
+    result = BindReturning(std::move(returning), rows);
     written_columns.reserve(returned.size());
     for (const auto& column : target.columns) {
       written_columns.push_back(
@@ -550,8 +542,8 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
   return result;
 }
 
-void Binder::BindTrigger(const Object& trigger, QueryNode& body,
-                         const SeenRelation& rows, uint32_t node) {
+BoundStatement Binder::BindTrigger(const Object& trigger, QueryNode& body,
+                                   const SeenRelation& rows, uint32_t node) {
   const auto& definition = trigger.As<TriggerDefinition>();
   const auto& table = View().Get(trigger.header.parent);
   if (definition.for_each == TriggerForEach::ROW) {
@@ -568,8 +560,7 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
         {.column = columns[i].oid, .node = node, .position = i});
     }
     CorrelatedColumns correlated;
-    BindRowTrigger(trigger, body, std::move(row), correlated);
-    return;
+    return BindRowTrigger(trigger, body, std::move(row), correlated);
   }
   CommonTableExpressionMap tables;
   for (const auto* name : {&definition.new_table, &definition.old_table}) {
@@ -584,11 +575,11 @@ void Binder::BindTrigger(const Object& trigger, QueryNode& body,
     auto transition = std::make_unique<CommonTableExpressionInfo>();
     transition->query_node = std::move(select);
     transition->rows_of = node;
-    tables.map.try_emplace(Identifier{*name}, std::move(transition));
+    tables.map.try_emplace(*name, std::move(transition));
   }
   body.cte_map.PutFirst(std::move(tables));
   EnterTrigger(trigger);
-  Bind(body);
+  return Bind(body);
 }
 
 BoundStatement Binder::ExpandRowTriggers(

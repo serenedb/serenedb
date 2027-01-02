@@ -149,6 +149,7 @@ class CsvColumnCounter {
   bool NextBoundary(idx_t& boundary) const;
   bool AddRows(idx_t first);
   void AddRow(const RowCount& row);
+  bool IsEndMarker(const RowCount& row) const;
   std::string LineText(idx_t begin, idx_t end) const;
   bool LineTooLong(idx_t begin, idx_t end);
 

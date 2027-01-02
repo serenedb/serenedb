@@ -140,12 +140,11 @@ static JSONBuildValue* BuildNodeJSON(JSONBuilder& builder, RenderTree& tree,
     JSONBuilder::Add(*detail, "key",
                      builder.String(RenderTree::DisplayKey(key)));
     auto values = builder.Array();
-    std::vector<std::string_view> lines =
-      absl::StrSplit(value, '\n', absl::SkipEmpty());
-    if (lines.empty()) {
-      lines.push_back(value);
+    const auto lines = absl::StrSplit(value, '\n', absl::SkipEmpty());
+    if (lines.begin() == lines.end()) {
+      JSONBuilder::Append(*values, builder.String(value));
     }
-    for (auto line : lines) {
+    for (const std::string_view line : lines) {
       JSONBuilder::Append(*values, builder.String(line));
     }
     JSONBuilder::Add(*detail, "values", values);
@@ -219,7 +218,7 @@ static std::string HighlightSQL(const std::string& sql) {
   std::vector<SimplifiedToken> tokens;
   try {
     tokens = Parser::Tokenize(sql);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     // tokenization can throw on invalid SQL - fall back to escaped plain text
     return HTML_ESCAPER.Escaped(sql);
   }
@@ -286,7 +285,7 @@ void HTMLTreeRenderer::RenderProfiler(const QueryProfiler& profiler,
     query_timings.emplace_back(entry.first,
                                static_cast<double>(entry.second) / 1e9);
   }
-  has_query_metrics = true;
+  has_query_metrics = parts.summary;
   profiler.RenderProfilingNodeTree(*this, ss);
 }
 

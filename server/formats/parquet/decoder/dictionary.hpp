@@ -14,13 +14,13 @@
 #include <stdint.h>
 
 #include <memory>
+#include <optional>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/formats/parquet/encoding/rle_bp_decoder.hpp"
-#include "server/formats/parquet/resizable_buffer.hpp"
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
@@ -29,14 +29,12 @@ namespace duckdb {
 class ColumnReader;
 struct TableFilterState;
 class DictionaryEntry;
-class ResizeableBuffer;
 class Vector;
 
 class DictionaryDecoder {
  public:
-  explicit DictionaryDecoder(ColumnReader& reader);
+  explicit DictionaryDecoder(ColumnReader& reader) : reader(reader) {}
 
- public:
   void InitializeDictionary(idx_t dictionary_size,
                             optional_ptr<TableFilterState> filter_state,
                             bool has_defines);
@@ -57,21 +55,16 @@ class DictionaryDecoder {
 
  private:
   void CreateFilterCache(TableFilterState& state);
-  idx_t GetValidValues(uint8_t* defines, idx_t read_count, idx_t result_offset);
-  void ConvertDictToSelVec(uint32_t* offsets, const SelectionVector& rows,
-                           idx_t count);
 
  private:
   ColumnReader& reader;
-  ResizeableBuffer& offset_buffer;
-  std::unique_ptr<RleBpDecoder> dict_decoder;
-  SelectionVector valid_sel;
+  std::optional<RleBpDecoder> dict_decoder;
   SelectionVector dictionary_selection_vector;
   idx_t dictionary_size{0};
   std::shared_ptr<DictionaryEntry> dictionary;
   std::unique_ptr<TableFilterCache> filter_cache;
   bool filter_rejects_null = false;
-  bool can_have_nulls;
+  bool can_have_nulls = false;
 };
 
 }  // namespace duckdb

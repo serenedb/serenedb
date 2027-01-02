@@ -19,6 +19,8 @@
 #include <vector>
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -41,7 +43,8 @@ static const Value& GetIssueFact(const LogicalPlanVerificationIssue& issue,
       return fact.second;
     }
   }
-  throw InternalException("Missing logical plan SQL export issue fact");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Missing logical plan SQL export issue fact"));
 }
 
 TEST(SqlExportExpressionLiteralsTest,

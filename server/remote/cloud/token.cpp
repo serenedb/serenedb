@@ -28,7 +28,8 @@
 
 #include <memory>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/object.hpp"
 
@@ -48,13 +49,14 @@ std::string SignRs256(std::string_view private_key_pem,
     &EVP_PKEY_free,
   };
   if (!key) {
-    throw duckdb::InvalidConfigurationException(
-      "Could not parse the private key (%s); expected a PEM private key",
-      LastOpenSslError());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Could not parse the private key (", LastOpenSslError(),
+              "); expected a PEM private key"));
   }
   if (EVP_PKEY_base_id(key.get()) != EVP_PKEY_RSA) {
-    throw duckdb::InvalidConfigurationException(
-      "The private key is not an RSA key");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The private key is not an RSA key"));
   }
   std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context{
     EVP_MD_CTX_new(), &EVP_MD_CTX_free};
@@ -65,16 +67,16 @@ std::string SignRs256(std::string_view private_key_pem,
                          key.get()) != 1 ||
       EVP_DigestSign(context.get(), nullptr, &size, data, message.size()) !=
         1) {
-    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
-                                                LastOpenSslError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not sign a JWT (", LastOpenSslError(), ")"));
   }
   std::string signature;
   signature.resize_and_overwrite(size, [](char*, size_t n) { return n; });
   if (EVP_DigestSign(context.get(),
                      reinterpret_cast<unsigned char*>(signature.data()), &size,
                      data, message.size()) != 1) {
-    throw duckdb::InvalidConfigurationException("Could not sign a JWT (%s)",
-                                                LastOpenSslError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Could not sign a JWT (", LastOpenSslError(), ")"));
   }
   signature.resize(size);
   return signature;
@@ -97,24 +99,32 @@ http::Options TokenOptions(const http::Options& base) {
   return options;
 }
 
+int ErrcodeForRefusal(const http::Response& response) {
+  return response.status == 0 ? ERRCODE_CONNECTION_FAILURE
+                              : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
+}
+
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {
-    throw duckdb::IOException(
-      "Could not get a token from %s: %s", std::string{source},
-      response.status == 0 ? response.error
-                           : absl::StrCat("HTTP ", response.status, " ",
-                                          response.body.substr(0, 500)));
+    THROW_SQL_ERROR(ERR_CODE(ErrcodeForRefusal(response)),
+                    ERR_MSG("Could not get a token from ", source, ": ",
+                            response.status == 0
+                              ? response.error
+                              : absl::StrCat("HTTP ", response.status, " ",
+                                             response.body.substr(0, 500))));
   }
   auto json = Json::Parse(response.body);
   if (!json) {
-    throw duckdb::IOException("Could not get a token from %s: invalid JSON",
-                              std::string{source});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Could not get a token from ", source, ": invalid JSON"));
   }
   Token token{.value = std::string{json->Text(token_field)}};
   if (token.value.empty()) {
-    throw duckdb::IOException("Could not get a token from %s: no %s",
-                              std::string{source}, std::string{token_field});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      ERR_MSG("Could not get a token from ", source, ": no ", token_field));
   }
   const auto now = UnixNow();
   if (auto lifetime = json->Integer("expires_in")) {

@@ -39,6 +39,9 @@ std::optional<irs::pg::SqlErrorData> ParseAcl(std::string_view text,
                                               const catalog::CatalogView& view,
                                               bool oids, catalog::Grant& grant);
 
+inline constexpr catalog::Grant kPublicSelect{
+  catalog::kPublic, catalog::kBootstrapRole, catalog::AclMode::Select};
+
 std::optional<std::span<const catalog::Grant>> GrantsOf(
   const catalog::Object& object);
 std::optional<std::span<const catalog::Grant>> GrantsOf(

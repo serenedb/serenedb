@@ -22,7 +22,6 @@
       "server/planner/operator/execute.hpp",
       "server/planner/operator/explain.hpp",
       "server/planner/operator/expression_get.hpp",
-      "server/planner/operator/extension_operator.hpp",
       "server/planner/operator/fill_table.hpp",
       "server/planner/operator/filter.hpp",
       "server/planner/operator/get.hpp",
@@ -44,6 +43,7 @@
       "server/planner/operator/secure_view.hpp",
       "server/planner/operator/set.hpp",
       "server/planner/operator/set_operation.hpp",
+      "server/planner/operator/spatial_join.hpp",
       "server/planner/operator/top_n.hpp",
       "server/planner/operator/trigger.hpp",
       "server/planner/operator/unnest.hpp",
@@ -149,12 +149,6 @@
       },
       {
         "id": 207,
-        "name": "distinct_validity",
-        "type": "TupleDataValidityType",
-        "default": "TupleDataValidityType::CAN_HAVE_NULL_VALUES"
-      },
-      {
-        "id": 208,
         "name": "removes_duplicates",
         "type": "bool"
       }
@@ -559,6 +553,51 @@
         "id": 204,
         "name": "condition",
         "type": "Expression*"
+      }
+    ],
+    "constructor": [
+      "join_type"
+    ]
+  },
+  {
+    "class": "LogicalSpatialJoin",
+    "base": "LogicalOperator",
+    "enum": "LOGICAL_SPATIAL_JOIN",
+    "members": [
+      {
+        "id": 200,
+        "name": "join_type",
+        "type": "JoinType"
+      },
+      {
+        "id": 201,
+        "name": "mark_index",
+        "type": "TableIndex"
+      },
+      {
+        "id": 202,
+        "name": "left_projection_map",
+        "type": "std::vector<ProjectionIndex>"
+      },
+      {
+        "id": 203,
+        "name": "right_projection_map",
+        "type": "std::vector<ProjectionIndex>"
+      },
+      {
+        "id": 204,
+        "name": "spatial_predicate",
+        "type": "Expression*"
+      },
+      {
+        "id": 205,
+        "name": "has_const_distance",
+        "type": "bool"
+      },
+      {
+        "id": 206,
+        "name": "const_distance",
+        "type": "double"
       }
     ],
     "constructor": [

@@ -202,6 +202,7 @@ class Search final {
   const Object* Find(NameSet set);
   NamedType FindType();
   Functions FindFunctions(const ArgumentNames& arguments);
+  std::vector<const Constraint*> GetConstraints();
   std::vector<SchemaOnPath> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
   WayToSchema WayTo(Oid schema, NameSet set);
@@ -632,7 +633,7 @@ void Search::RefuseTimeTravel() const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("relation \"", absl::StrJoin(_name.Parts(), "."),
                             "\" does not support time travel"),
-                    CURSOR_POS(_asked.location.CursorPosition()));
+                    CURSOR_POS(_asked.location));
   }
 }
 
@@ -1136,8 +1137,10 @@ bool Search::LeadsTo(Oid schema, NameSet set, std::string_view key) {
   bool leads = false;
   ForEachSchema(set, [&](const SchemaPlace& in) {
     if (in.IsRemote()) {
+      // the server may know the name, unless it can't have such objects
       leads = false;
-      return true;
+      return set == NameSet::Relations ||
+             (is_type && SourceKindOf(*in.server).dialect);
     }
     const auto oid = in.schema->header.oid;
     if (oid == schema && !is_type) {
@@ -1383,7 +1386,7 @@ void Search::Throw(NameSet set, std::string_view written,
             set == NameSet::Collations ? " for encoding \"UTF8\"" : "",
             " does not exist"),
     ERR_DETAIL(reason.detail), ERR_HINT(reason.hint),
-    CURSOR_POS(_asked.location.CursorPosition()));
+    CURSOR_POS(_asked.location));
 }
 
 void Search::ThrowMissing(NameSet set) {
@@ -1409,6 +1412,39 @@ void Search::ThrowMissing(NameSet set) {
     reason.hint = Suggestions(set, _name.name.GetIdentifierName(), false);
   }
   Throw(set, absl::StrJoin(_name.Parts(), "."), reason);
+}
+
+std::vector<const Constraint*> Search::GetConstraints() {
+  const std::string_view wanted = _name.name;
+  std::vector<const Constraint*> found;
+  ForEachSchema(NameSet::Relations, [&](const SchemaPlace& in) {
+    if (in.IsRemote() || in.directory) {
+      return false;
+    }
+    in.version->ForEachIn(
+      in.schema->header.oid, NameSet::Relations,
+      [&](std::string_view name, const ObjectPtr& object) {
+        const auto* table = object->If<TableDefinition>();
+        if (!table || name != object->header.name || !Sees(*object)) {
+          return;
+        }
+        for (const auto& constraint : table->constraints) {
+          if (constraint.name == wanted) {
+            found.push_back(&constraint);
+          }
+        }
+      });
+    return !found.empty();
+  });
+  if (!found.empty()) {
+    return found;
+  }
+  if (_missing != Missing::Object) {
+    Throw(NameSet::Schemas, _name.schema,
+          WhyMissing(NameSet::Schemas, _name.schema));
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("constraint \"", wanted, "\" does not exist"));
 }
 
 Acting Complete(Acting acting, const duckdb::ClientContext& context) {
@@ -1542,6 +1578,11 @@ Functions Lookup::GetFunctions(const Asked& asked,
     return found;
   }
   search.ThrowMissing(NameSet::Functions);
+}
+
+std::vector<const Constraint*> Lookup::GetConstraints(
+  const Asked& asked) const {
+  return Search{_context, *this, _on_path, asked}.GetConstraints();
 }
 
 std::vector<SchemaOnPath> Lookup::SchemasOnPath(bool implicit) const {

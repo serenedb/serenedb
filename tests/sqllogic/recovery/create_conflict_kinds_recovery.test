@@ -134,7 +134,7 @@ ROLLBACK;
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed
@@ -215,7 +215,7 @@ INSERT INTO cck.t (w) VALUES (2);
 
 connection after_crash
 query
-SELECT count(*) AS n, count(DISTINCT id) AS d FROM cck.t;
+SELECT count(*) AS n, count(DISTINCT -id) AS d FROM cck.t;
 ----
 n	d
 2	2

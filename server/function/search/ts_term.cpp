@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
+#include <absl/strings/str_cat.h>
 
 #include <tuple>
 
@@ -54,12 +55,26 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
   }
+  if (EqualsSkippedTime(ctx.client_context, column_info.logical_type, value,
+                        *exact)) {
+    AddNumericRange(MaybeNegated(parent, ctx, column_info), ctx, column_info,
+                    &value, false, &value, false);
+    return;
+  }
   if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(s.message()),
       ERR_HINT("The value's type must match the column's indexed type."));
   }
   MaybeNegated(parent, ctx, column_info).Add(std::move(clause));
+}
+
+void ThrowRejectedText(std::string_view text, ArgError err) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(err.label.empty() ? "Failed" : absl::StrCat(err.label, " failed"),
+            " to analyse '", text, "'"),
+    ERR_HINT(err.hint));
 }
 
 namespace {
@@ -70,9 +85,8 @@ void AnalyzeText(irs::analysis::Tokenizer& analyzer, std::string_view text,
   irs::ValueAnalyzer value_analyzer;
   if (!value_analyzer.Analyze(analyzer, duckdb::string_t::Unsafe(text),
                               tokens)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Failed to analyse '", text, "'"),
-                    ERR_HINT("The column's analyzer rejected the input text."));
+    ThrowRejectedText(text,
+                      {{}, "The column's analyzer rejected the input text."});
   }
 }
 
@@ -159,8 +173,7 @@ bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text) {
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all) {
-  if (column_info.logical_type.id() != duckdb::LogicalTypeId::VARCHAR &&
-      column_info.logical_type.id() != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(column_info.logical_type.id())) {
     BuildFtsTerm(parent, ctx, column_info, duckdb::Value(text));
     return;
   }

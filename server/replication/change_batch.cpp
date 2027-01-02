@@ -25,6 +25,7 @@
 
 #include <utility>
 
+#include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -152,6 +153,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildInsert(
     node->columns.emplace_back(c);
   }
   node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
+  node->overriding = duckdb::InsertOverriding::SYSTEM_VALUE;
 
   auto select = std::make_unique<duckdb::SelectStatement>();
   auto sel = std::make_unique<duckdb::SelectNode>();
@@ -287,13 +289,13 @@ void BuildKey(std::string& key, std::span<const size_t> keys,
 
 bool Touch(ReplBatch& batch, std::string_view key) {
   bool added = false;
-  batch.touched.lazy_emplace(key, [&](const auto& construct) {
+  irs::containers::FindOrMake(batch.touched, key, [&] {
     message::Writer writer{batch.touched_keys};
     auto* data = writer.Alloc(key.size());
     std::memcpy(data, key.data(), key.size());
     writer.Commit(false);
-    construct(reinterpret_cast<const char*>(data), key.size());
     added = true;
+    return std::string_view{reinterpret_cast<const char*>(data), key.size()};
   });
   return added;
 }
@@ -402,7 +404,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto result = std::make_unique<ReplSourceGlobalState>();
   result->batch = ConnectionContext::Get(context).GetSideChannel<ReplBatch>();
-  irs::pg::FillDeserializeContext(context, result->dctx);
+  result->dctx.client = &context;
   return result;
 }
 

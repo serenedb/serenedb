@@ -39,7 +39,7 @@ That example replaces a whole row when `sku` matches. Often the source is a _cha
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_003" />
 
-A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condition after `AND` and its own `UPDATE` or `DELETE`. For each row, the first clause whose condition holds is the one that runs. `RETURNING` lists the rows the statement changed, and `merge_action` tells what happened to each. `INSERT BY NAME` takes the source columns by name, and fills the other columns of the table with their defaults, `NULL` for a column without one.
+A `MERGE INTO` can have several `WHEN MATCHED` clauses, each with its own condition after `AND` and its own `UPDATE` or `DELETE`. For each row, the first clause whose condition holds is the one that runs. `RETURNING` lists the rows the statement changed, and the function `merge_action()` tells what happened to each. It reads the source as well as the table: `RETURNING *` lists the columns of the source, then those of the table. `INSERT BY NAME` takes the source columns by name, and fills the other columns of the table with their defaults, `NULL` for a column without one.
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_006" />
 
@@ -58,6 +58,8 @@ A `WHEN` clause can have a condition of its own after `AND`. Of the rows in this
 `WHEN NOT MATCHED BY SOURCE` acts on the rows of the table that no source row matches. Here the source lists every row the table should keep, and the other rows are deleted:
 
 <SqlLogicTest id="reference/sql/statements/merge-into/example_007" />
+
+A `MERGE INTO` that deletes rows checks primary keys and unique constraints once, when all of its clauses have run. So another clause can give a row the key of a deleted one.
 
 ## MERGE or INSERT ... ON CONFLICT?
 

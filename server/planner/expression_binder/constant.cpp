@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/keyword_reference.hpp"
@@ -39,17 +41,18 @@ BindResult ConstantBinder::BindExpression(
         expr_ptr = std::move(keyword);
         return BindExpression(expr_ptr, depth, root_expression);
       }
-      throw BinderException::Unsupported(
-        expr, absl::StrCat(clause, " cannot contain column names"));
+      THROW_SQL_ERROR(ERR_CODE(column_errcode),
+                      ERR_MSG(clause, " cannot contain column names"),
+                      CURSOR_POS(expr));
     }
     case ExpressionClass::SUBQUERY:
-      throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
-    case ExpressionClass::DEFAULT:
-      return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
+      THROW_SQL_ERROR(ERR_CODE(subquery_errcode),
+                      ERR_MSG(clause, " cannot contain subqueries"),
+                      CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        absl::StrCat(clause, " cannot contain window functions!"));
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }

@@ -21,6 +21,7 @@
 #include "server/parser/tableref/join.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -229,11 +230,11 @@ std::unique_ptr<Expression> CompareSides(Binder& left, Binder& right,
   ExpressionBinder expression_binder{left, left.context};
   auto left_side = BindSide(left, column.left);
   auto right_side = BindSide(right, column.right);
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto condition = expression_binder.CreateBoundComparison(
     type, std::move(left_side), std::move(right_side), error);
   if (!condition) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return condition;
 }
@@ -329,6 +330,9 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   join.type = ref.type;
   join.left_per_outer_row = ref.left_per_outer_row;
   join.left = left_binder.BindJoin(*this, *ref.left);
+  const absl::Cleanup keep_scans = [&] {
+    Reads().Keep(std::move(join.left.plan));
+  };
   {
     LateralBinder lateral_binder{left_binder, context};
     right_binder.BeginSubqueryBind(left_binder, lateral_binder);

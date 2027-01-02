@@ -21,6 +21,8 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
@@ -322,9 +324,10 @@ static std::unique_ptr<WindowExecutor> WindowExecutorFactory(
     return std::make_unique<WindowAggregateExecutor>(wexpr, client, shared);
   } else {
     if (!wexpr.WindowFunction()) {
-      throw InternalException(
-        "Window expression type %s",
-        ExpressionTypeToString(wexpr.GetExpressionType()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Window expression type ",
+                ExpressionTypeToString(wexpr.GetExpressionType())));
     }
     return std::make_unique<WindowExecutor>(wexpr, shared);
   }
@@ -350,15 +353,14 @@ WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow& op,
     op.estimated_cardinality);
   strategy_sink = sort_strategy->GetGlobalSinkState(client);
 
-  for (const auto& expr :
-       WindowSharedExpressions::GetSortedExpressions(shared.coll_shared)) {
-    if (expr->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+  for (const Expression& expr : shared.coll_shared.expressions) {
+    if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF) {
       collected_ids.clear();
       break;
     }
     collected_ids.emplace_back(
       sort_strategy
-        ->scan_ids[downCast<BoundReferenceExpression>(*expr).Index()]);
+        ->scan_ids[downCast<BoundReferenceExpression>(expr).Index()]);
   }
 }
 
@@ -563,10 +565,11 @@ void WindowGlobalSourceState::CreateTaskList() {
     std::max(WindowHashGroup::BinValue(max_block.first, threads),
              total_blocks / (threads * TASKS_PER_THREAD));
   if (!per_thread) {
-    throw InternalException(
-      "No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash "
-      "group",
-      threads, partition_blocks.size(), max_block.first, max_block.second);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No blocks per thread! ", threads, " threads, ",
+              partition_blocks.size(), " groups, ", max_block.first,
+              " blocks, ", max_block.second, " hash group"));
   }
 
   for (const auto& b : partition_blocks) {
@@ -595,11 +598,11 @@ WindowHashGroup::WindowHashGroup(WindowGlobalSinkState& gsink,
   // 3. Multiple partitions (sorting and hashing)
 
   // Set up the collection for any fully materialised data
-  const auto& shared =
-    WindowSharedExpressions::GetSortedExpressions(gsink.shared.coll_shared);
+  const auto& shared = gsink.shared.coll_shared.expressions;
   std::vector<LogicalType> types;
-  for (auto& expr : shared) {
-    types.emplace_back(expr->GetReturnType());
+  types.reserve(shared.size());
+  for (const Expression& expr : shared) {
+    types.emplace_back(expr.GetReturnType());
   }
   auto& buffer_manager = BufferManager::GetBufferManager(gsink.client);
   collection = std::make_unique<WindowCollection>(buffer_manager, count, types);
@@ -1175,7 +1178,8 @@ void WindowLocalSourceState::ExecuteTask(ExecutionContext& context,
       GetData(context, result, interrupt);
       break;
     case WindowGroupStage::DONE:
-      throw InternalException("Invalid window source state.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid window source state."));
   }
 
   // Count this task as finished.
@@ -1304,8 +1308,10 @@ OperatorPartitionData PhysicalWindow::GetPartitionData(
   LocalSourceState& lstate_p,
   const OperatorPartitionInfo& partition_info) const {
   if (partition_info.RequiresPartitionColumns()) {
-    throw InternalException(
-      "PhysicalWindow::GetPartitionData: partition columns not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "PhysicalWindow::GetPartitionData: partition columns not supported"));
   }
   auto& lstate = downCast<WindowLocalSourceState>(lstate_p);
   return OperatorPartitionData(lstate.batch_index);

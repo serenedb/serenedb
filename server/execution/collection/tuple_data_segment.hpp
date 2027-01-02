@@ -19,7 +19,6 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/utils/containers/perfect_map_set.hpp"
 #include "iresearch/utils/helper.hpp"
 
 namespace duckdb {

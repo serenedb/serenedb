@@ -57,7 +57,7 @@ class AzureFileSystem final : public RemoteFileSystem {
   duckdb::FileExistence TryDirectoryExists(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener,
-    duckdb::optional_ptr<duckdb::ErrorData> error) final;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error) final;
 
  protected:
   std::unique_ptr<RemoteHandle> CreateHandle(

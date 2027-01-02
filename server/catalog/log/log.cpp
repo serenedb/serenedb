@@ -42,12 +42,12 @@
 #include "iresearch/index/files.hpp"
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/io/files/buffered_file_reader.hpp"
+#include "iresearch/io/files/buffered_file_writer.hpp"
 #include "iresearch/io/files/path.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
@@ -333,82 +333,42 @@ SnapshotFile ReadSnapshot(duckdb::FileSystem& fs, const std::string& path) {
   return snapshot;
 }
 
-class SnapshotWriter {
- public:
-  explicit SnapshotWriter(duckdb::FileHandle& file) : _file{file} {}
-
-  void Record(std::span<const uint8_t> payload) {
-    SDB_ASSERT(!payload.empty());
-    const auto size = Size(payload.size());
-    Put(Frame(size, absl::ExtendCrc32c(RecordSeed(_position, size),
-                                       View(payload.data(), payload.size()))));
-    Put(payload.data(), payload.size());
+uint32_t SnapshotRecordSize(size_t payload) {
+  if (payload > kMaxRecordBytes) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("a snapshot record would take ", payload,
+                            " bytes, more than the ", kMaxRecordBytes,
+                            " a WAL record can hold"));
   }
+  return static_cast<uint32_t>(payload);
+}
 
-  void Record(const RecordBuffer& record) {
-    const auto size = Size(record.PayloadBytes());
-    auto crc = RecordSeed(_position, size);
-    record.ForEachPayload([&](std::span<const uint8_t> part) {
-      crc = absl::ExtendCrc32c(crc, View(part.data(), part.size()));
-    });
-    Put(Frame(size, crc));
-    record.ForEachPayload(
-      [&](std::span<const uint8_t> part) { Put(part.data(), part.size()); });
-  }
+void WriteFrame(duckdb::BufferedFileWriter& out, uint32_t size,
+                absl::crc32c_t crc) {
+  out.Write(FrameHeader{.crc = static_cast<uint32_t>(crc), .size = size});
+}
 
-  uint64_t Finish() {
-    Flush();
-    return _position;
-  }
+void WriteRecord(duckdb::BufferedFileWriter& out,
+                 std::span<const uint8_t> payload) {
+  SDB_ASSERT(!payload.empty());
+  const auto size = SnapshotRecordSize(payload.size());
+  WriteFrame(out, size,
+             absl::ExtendCrc32c(RecordSeed(out.Position(), size),
+                                View(payload.data(), payload.size())));
+  out.WriteData(payload.data(), payload.size());
+}
 
- private:
-  static uint32_t Size(size_t payload) {
-    if (payload > kMaxRecordBytes) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-                      ERR_MSG("a snapshot record would take ", payload,
-                              " bytes, more than the ", kMaxRecordBytes,
-                              " a WAL record can hold"));
-    }
-    return static_cast<uint32_t>(payload);
-  }
-
-  static FrameHeader Frame(uint32_t size, absl::crc32c_t crc) {
-    return {.crc = static_cast<uint32_t>(crc), .size = size};
-  }
-
-  void Put(const FrameHeader& header) { Put(&header, sizeof(header)); }
-
-  void Put(const void* data, size_t size) {
-    const auto* from = static_cast<const uint8_t*>(data);
-    _position += size;
-    while (size != 0) {
-      if (_used == kIoBytes) {
-        Flush();
-      }
-      const auto take = std::min(size, kIoBytes - _used);
-      std::memcpy(_buffer.get() + _used, from, take);
-      _used += take;
-      from += take;
-      size -= take;
-    }
-  }
-
-  void Flush() {
-    if (_used == 0) {
-      return;
-    }
-    _file.Write(duckdb::QueryContext{}, _buffer.get(), _used, _offset);
-    _offset += _used;
-    _used = 0;
-  }
-
-  duckdb::FileHandle& _file;
-  std::unique_ptr<uint8_t[]> _buffer =
-    std::make_unique_for_overwrite<uint8_t[]>(kIoBytes);
-  size_t _used = 0;
-  uint64_t _offset = 0;
-  uint64_t _position = 0;
-};
+void WriteRecord(duckdb::BufferedFileWriter& out, const RecordBuffer& record) {
+  const auto size = SnapshotRecordSize(record.PayloadBytes());
+  auto crc = RecordSeed(out.Position(), size);
+  record.ForEachPayload([&](std::span<const uint8_t> part) {
+    crc = absl::ExtendCrc32c(crc, View(part.data(), part.size()));
+  });
+  WriteFrame(out, size, crc);
+  record.ForEachPayload([&](std::span<const uint8_t> part) {
+    out.WriteData(part.data(), part.size());
+  });
+}
 
 SnapshotHeader HeaderOf(const Log::Identity& identity, uint64_t oids,
                         bool clean) {
@@ -425,13 +385,14 @@ template<typename Records>
 uint64_t WriteRecords(duckdb::FileHandle& file, const SnapshotHeader& header,
                       std::span<const uint8_t> segments,
                       const Records& records) {
-  SnapshotWriter out{file};
-  out.Record({reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
-  out.Record(segments);
+  duckdb::BufferedFileWriter out{file};
+  WriteRecord(out, {reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
+  WriteRecord(out, segments);
   for (const auto& record : records) {
-    out.Record(record);
+    WriteRecord(out, record);
   }
-  return out.Finish();
+  out.Flush();
+  return out.Position();
 }
 
 [[noreturn]] void ThrowDamaged(const std::string& dir, std::string_view why) {
@@ -838,7 +799,7 @@ void Log::PrepareNext() {
         _fs.TryRemoveFile(ChunkPath(number));
       } catch (const std::exception& e) {
         SDB_WARN(GENERAL, "could not remove '", ChunkPath(number),
-                 "': ", duckdb::ErrorData{e}.RawMessage());
+                 "': ", e.what());
       }
     }
     absl::MutexLock lock{&_mutex};
@@ -887,8 +848,7 @@ void Log::Write(const Range& range, RecordBuffer& record) {
     }
   } catch (const std::exception& e) {
     SDB_FATAL(GENERAL, "WAL '", _dir,
-              "': a committed record could not be written: ",
-              duckdb::ErrorData{e}.RawMessage());
+              "': a committed record could not be written: ", e.what());
   }
   auto& slot = _written_ring[range.seq % kWrittenRing];
   slot.end.store(range.end, std::memory_order_relaxed);
@@ -965,8 +925,7 @@ void Log::SyncTo(Lsn target) {
     }
   } catch (const std::exception& e) {
     SDB_FATAL(GENERAL, "WAL '", _dir,
-              "': committed records could not be synced: ",
-              duckdb::ErrorData{e}.RawMessage());
+              "': committed records could not be synced: ", e.what());
   }
   {
     absl::MutexLock lock{&_mutex};

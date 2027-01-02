@@ -17,6 +17,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -44,7 +45,9 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -59,14 +62,13 @@
 #include "server/formats/parquet/interval.hpp"
 #include "server/formats/parquet/reader.hpp"
 #include "server/formats/parquet/reader/string.hpp"
-#include "server/formats/parquet/reader/uuid.hpp"
 #include "server/formats/parquet/reader/variant.hpp"
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/formats/parquet/timestamp.hpp"
+#include "server/function/scalar/struct/utils.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -95,60 +97,48 @@ static bool KnowsDeprecatedOrder(
   }
 }
 
-static std::optional<std::string_view> FindMin(
+struct ParquetBounds {
+  std::optional<std::string_view> min;
+  std::optional<std::string_view> max;
+};
+
+static ParquetBounds FindBounds(
   const LogicalType& type, const ParquetColumnSchema& schema_ele,
   const duckdb_parquet::Statistics& parquet_stats) {
-  if (parquet_stats.__isset.min_value) {
-    return parquet_stats.min_value;
-  }
-  if (parquet_stats.__isset.min &&
-      KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
-    return parquet_stats.min;
-  }
-  return std::nullopt;
-}
-
-static std::optional<std::string_view> FindMax(
-  const LogicalType& type, const ParquetColumnSchema& schema_ele,
-  const duckdb_parquet::Statistics& parquet_stats) {
-  if (parquet_stats.__isset.max_value) {
-    return parquet_stats.max_value;
-  }
-  if (parquet_stats.__isset.max &&
-      KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
-    return parquet_stats.max;
-  }
-  return std::nullopt;
-}
-
-static Value ValueOf(const LogicalType& type,
-                     const ParquetColumnSchema& schema_ele,
-                     std::optional<std::string_view> stats) {
-  return stats ? ParquetStatisticsUtils::ConvertValue(type, schema_ele, *stats)
-               : Value(type);
+  const auto& isset = parquet_stats.__isset;
+  const auto find =
+    [&](bool has_value, std::string_view value, bool has_deprecated,
+        std::string_view deprecated) -> std::optional<std::string_view> {
+    if (has_value) {
+      return value;
+    }
+    if (has_deprecated &&
+        KnowsDeprecatedOrder(type, schema_ele, parquet_stats)) {
+      return deprecated;
+    }
+    return std::nullopt;
+  };
+  return {
+    .min = find(isset.min_value, parquet_stats.min_value, isset.min,
+                parquet_stats.min),
+    .max = find(isset.max_value, parquet_stats.max_value, isset.max,
+                parquet_stats.max),
+  };
 }
 
 std::unique_ptr<BaseStatistics> ParquetStatisticsUtils::CreateNumericStats(
   const LogicalType& type, const ParquetColumnSchema& schema_ele,
-  const duckdb_parquet::Statistics& parquet_stats) {
+  const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan) {
+  const auto bounds = FindBounds(type, schema_ele, parquet_stats);
+  const auto value_of = [&](std::optional<std::string_view> bound) {
+    return bound ? ConvertValue(type, schema_ele, *bound) : Value(type);
+  };
   auto stats = NumericStats::CreateUnknown(type);
-  NumericStats::SetMin(
-    stats, ValueOf(type, schema_ele, FindMin(type, schema_ele, parquet_stats)));
-  NumericStats::SetMax(
-    stats, ValueOf(type, schema_ele, FindMax(type, schema_ele, parquet_stats)));
-  return stats.ToUnique();
-}
-
-static std::unique_ptr<BaseStatistics> CreateFloatingPointStats(
-  const LogicalType& type, const ParquetColumnSchema& schema_ele,
-  const duckdb_parquet::Statistics& parquet_stats) {
-  auto stats = NumericStats::CreateUnknown(type);
-
-  // floating point values can always have NaN values - hence we cannot use the
-  // max value from the file
-  NumericStats::SetMin(
-    stats, ValueOf(type, schema_ele, FindMin(type, schema_ele, parquet_stats)));
-  NumericStats::SetMax(stats, Value("nan").DefaultCastAs(type));
+  NumericStats::SetMin(stats, value_of(bounds.min));
+  // NaN compares larger than anything else and is not included in the Parquet
+  // min/max - hence we cannot use the max value from the file
+  NumericStats::SetMax(stats, can_have_nan ? Value("nan").DefaultCastAs(type)
+                                           : value_of(bounds.max));
   return stats.ToUnique();
 }
 
@@ -178,7 +168,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN: {
       if (stats.size() != sizeof(bool)) {
-        throw InvalidInputException("Incorrect stats size for type BOOLEAN");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type BOOLEAN"));
       }
       return Value::BOOLEAN(Load<bool>(stats_data));
     }
@@ -186,36 +177,42 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::USMALLINT:
     case LogicalTypeId::UINTEGER:
       if (stats.size() != sizeof(uint32_t)) {
-        throw InvalidInputException("Incorrect stats size for type UINTEGER");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type UINTEGER"));
       }
       return Value::UINTEGER(Load<uint32_t>(stats_data));
     case LogicalTypeId::UBIGINT:
       if (stats.size() != sizeof(uint64_t)) {
-        throw InvalidInputException("Incorrect stats size for type UBIGINT");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type UBIGINT"));
       }
       return Value::UBIGINT(Load<uint64_t>(stats_data));
     case LogicalTypeId::TINYINT:
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
       if (stats.size() != sizeof(int32_t)) {
-        throw InvalidInputException("Incorrect stats size for type INTEGER");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type INTEGER"));
       }
       return Value::INTEGER(Load<int32_t>(stats_data));
     case LogicalTypeId::BIGINT:
       if (stats.size() != sizeof(int64_t)) {
-        throw InvalidInputException("Incorrect stats size for type BIGINT");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type BIGINT"));
       }
       return Value::BIGINT(Load<int64_t>(stats_data));
     case LogicalTypeId::FLOAT: {
       float val;
       if (schema_ele.type_info == ParquetExtraTypeInfo::FLOAT16) {
         if (stats.size() != sizeof(uint16_t)) {
-          throw InvalidInputException("Incorrect stats size for type FLOAT16");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type FLOAT16"));
         }
         val = Float16ToFloat32(Load<uint16_t>(stats_data));
       } else {
         if (stats.size() != sizeof(float)) {
-          throw InvalidInputException("Incorrect stats size for type FLOAT");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type FLOAT"));
         }
         val = Load<float>(stats_data);
       }
@@ -231,7 +228,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
           stats_data, stats.size(), schema_ele));
       }
       if (stats.size() != sizeof(double)) {
-        throw InvalidInputException("Incorrect stats size for type DOUBLE");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type DOUBLE"));
       }
       auto val = Load<double>(stats_data);
       if (!std::isfinite(val)) {
@@ -245,14 +243,16 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       switch (schema_ele.type_info) {
         case ParquetExtraTypeInfo::DECIMAL_INT32:
           if (stats.size() != sizeof(int32_t)) {
-            throw InvalidInputException("Incorrect stats size for type %s",
-                                        type.ToString());
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+              ERR_MSG("Incorrect stats size for type ", type.ToString()));
           }
           return Value::DECIMAL(Load<int32_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_INT64:
           if (stats.size() != sizeof(int64_t)) {
-            throw InvalidInputException("Incorrect stats size for type %s",
-                                        type.ToString());
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+              ERR_MSG("Incorrect stats size for type ", type.ToString()));
           }
           return Value::DECIMAL(Load<int64_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_BYTE_ARRAY:
@@ -264,12 +264,12 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
                                     width, scale);
             },
             [&] {
-              throw InvalidInputException(
-                "Unsupported internal type for decimal");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                              ERR_MSG("Unsupported internal type for decimal"));
             });
         default:
-          throw NotImplementedException(
-            "Unrecognized Parquet type for Decimal");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                          ERR_MSG("Unrecognized Parquet type for Decimal"));
       }
     }
     case LogicalTypeId::BLOB:
@@ -281,7 +281,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       return Value(stats);
     case LogicalTypeId::DATE:
       if (stats.size() != sizeof(int32_t)) {
-        throw InvalidInputException("Incorrect stats size for type DATE");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type DATE"));
       }
       return Value::DATE(date_t(Load<int32_t>(stats_data)));
     case LogicalTypeId::TIME: {
@@ -291,7 +292,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       } else if (stats.size() == sizeof(int64_t)) {
         val = Load<int64_t>(stats_data);
       } else {
-        throw InvalidInputException("Incorrect stats size for type TIME");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIME"));
       }
       switch (schema_ele.type_info) {
         case ParquetExtraTypeInfo::UNIT_MS:
@@ -304,10 +306,12 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     }
     case LogicalTypeId::TIME_NS: {
       if (stats.size() != sizeof(int64_t)) {
-        throw InvalidInputException("Incorrect stats size for type TIME_NS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIME_NS"));
       }
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
-        throw InternalException("TIME_NS requires nanosecond type info");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("TIME_NS requires nanosecond type info"));
       }
       return Value::TIME_NS(ParquetIntToTimeNs(Load<int64_t>(stats_data)));
     }
@@ -318,7 +322,8 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       } else if (stats.size() == sizeof(int64_t)) {
         val = Load<int64_t>(stats_data);
       } else {
-        throw InvalidInputException("Incorrect stats size for type TIMETZ");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIMETZ"));
       }
       switch (schema_ele.type_info) {
         case ParquetExtraTypeInfo::UNIT_MS:
@@ -335,14 +340,14 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       timestamp_t timestamp_value;
       if (schema_ele.type_info == ParquetExtraTypeInfo::IMPALA_TIMESTAMP) {
         if (stats.size() != sizeof(Int96)) {
-          throw InvalidInputException(
-            "Incorrect stats size for type TIMESTAMP");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type TIMESTAMP"));
         }
         timestamp_value = ImpalaTimestampToTimestamp(Load<Int96>(stats_data));
       } else {
         if (stats.size() != sizeof(int64_t)) {
-          throw InvalidInputException(
-            "Incorrect stats size for type TIMESTAMP");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Incorrect stats size for type TIMESTAMP"));
         }
         auto val = Load<int64_t>(stats_data);
         switch (schema_ele.type_info) {
@@ -363,11 +368,12 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::TIMESTAMP_NS: {
       if (stats.size() != sizeof(int64_t)) {
-        throw InvalidInputException(
-          "Incorrect stats size for type TIMESTAMP_NS");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type TIMESTAMP_NS"));
       }
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
-        throw InternalException("TIMESTAMP_NS requires nanosecond type info");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("TIMESTAMP_NS requires nanosecond type info"));
       }
       const timestamp_ns_t timestamp_value(Load<int64_t>(stats_data));
       if (type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
@@ -377,17 +383,18 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     }
     case LogicalTypeId::UUID: {
       if (stats.size() != 16) {
-        throw InvalidInputException("Incorrect stats size for type UUID");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                        ERR_MSG("Incorrect stats size for type UUID"));
       }
-      auto uuid_val =
-        UUIDValueConversion::ReadParquetUUID(const_data_ptr_cast(stats.data()));
+      auto uuid_val = BaseUUID::FromBlob(const_data_ptr_cast(stats.data()));
       return Value::UUID(uuid_val);
     }
     case LogicalTypeId::SQLNULL:
     case LogicalTypeId::INTERVAL:
       return Value();
     default:
-      throw InternalException("Unsupported type for stats %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for stats ", type.ToString()));
   }
 }
 
@@ -513,6 +520,9 @@ ParquetStatisticsUtils::TransformParquetStatistics(
   const LogicalType& type, const ParquetColumnSchema& schema,
   const duckdb_parquet::Statistics& parquet_stats, bool can_have_nan,
   optional_ptr<const ColumnChunk> column_chunk) {
+  if (schema.unrecognized_logical_type) {
+    return BaseStatistics::CreateUnknown(type).ToUnique();
+  }
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
     case LogicalTypeId::UTINYINT:
@@ -538,15 +548,8 @@ ParquetStatisticsUtils::TransformParquetStatistics(
       return CreateNumericStats(type, schema, parquet_stats);
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
-      if (CanHaveNaN(parquet_stats, can_have_nan)) {
-        // The column can contain NaN values - create stats without an upper max
-        // value, as NaN compares larger than anything else and is not included
-        // in the Parquet min/max
-        return CreateFloatingPointStats(type, schema, parquet_stats);
-      } else {
-        // Otherwise we use the numeric stats as usual
-        return CreateNumericStats(type, schema, parquet_stats);
-      }
+      return CreateNumericStats(type, schema, parquet_stats,
+                                CanHaveNaN(parquet_stats, can_have_nan));
     case LogicalTypeId::BLOB:
     case LogicalTypeId::VARCHAR: {
       if (schema.schema_type != ParquetColumnSchemaType::COLUMN) {
@@ -561,12 +564,11 @@ ParquetStatisticsUtils::TransformParquetStatistics(
                                 parquet_stats.is_max_value_exact
                               ? StringStatsType::EXACT_STATS
                               : StringStatsType::TRUNCATED_STATS;
-      auto min_stats = FindMin(type, schema, parquet_stats);
+      auto [min_stats, max_stats] = FindBounds(type, schema, parquet_stats);
       if (min_stats &&
           !StringStatsAreValid(*min_stats, is_varchar, min_stats_type)) {
         min_stats.reset();
       }
-      auto max_stats = FindMax(type, schema, parquet_stats);
       if (max_stats &&
           !StringStatsAreValid(*max_stats, is_varchar, max_stats_type)) {
         max_stats.reset();
@@ -761,106 +763,110 @@ ParquetStatisticsUtils::TransformColumnStatistics(
   return row_group_stats;
 }
 
-static bool UsesNormalizedIntervalHash(
-  ParquetBloomFilterHashStrategy hash_strategy) {
-  return hash_strategy ==
-         ParquetBloomFilterHashStrategy::NORMALIZED_INTERVAL_V1;
-}
-
-static bool IsBloomFilterColumn(const Expression& expr,
-                                ParquetBloomFilterHashStrategy hash_strategy) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-    return downCast<BoundReferenceExpression>(expr).Index() == 0;
+static const ParquetColumnSchema* TryGetLeaf(const ParquetColumnSchema& schema,
+                                             const Expression& column) {
+  if (column.GetExpressionClass() == ExpressionClass::BOUND_REF) {
+    return downCast<BoundReferenceExpression>(column).Index() == 0 ? &schema
+                                                                   : nullptr;
   }
-  if (!UsesNormalizedIntervalHash(hash_strategy) ||
-      expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    return false;
-  }
-  auto& function = downCast<BoundFunctionExpression>(expr);
-  if (function.Function().GetName() != "normalized_interval" ||
-      function.GetChildren().size() != 1) {
-    return false;
-  }
-  auto& child = *function.GetChildren()[0];
-  return child.GetExpressionClass() == ExpressionClass::BOUND_REF &&
-         downCast<BoundReferenceExpression>(child).Index() == 0;
-}
-
-// Bloom filters can only probe IN lists over this column and constants of the
-// same type.
-static optional_ptr<const BoundOperatorExpression> GetBloomFilterInExpression(
-  const Expression& expr, ParquetBloomFilterHashStrategy hash_strategy) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_OPERATOR ||
-      expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& in_expr = downCast<BoundOperatorExpression>(expr);
-  auto& children = in_expr.GetChildren();
-  if (children.size() <= 1 ||
-      !IsBloomFilterColumn(*children[0], hash_strategy)) {
+  const auto& function = downCast<BoundFunctionExpression>(column);
+  if (function.GetChildren().empty()) {
     return nullptr;
   }
-  auto& column = *children[0];
-  for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-    const auto* constant =
-      BoundConstantExpression::TryGet(*children[child_idx]);
-    if (!constant ||
-        (!constant->IsNull() && column.GetReturnType() != constant->type())) {
-      return nullptr;
+  const auto* source = TryGetLeaf(schema, *function.GetChildren()[0]);
+  if (!source) {
+    return nullptr;
+  }
+  const auto& name = function.Function().GetName();
+  switch (source->type.id()) {
+    case LogicalTypeId::INTERVAL:
+      return name == "normalized_interval" && function.GetChildren().size() == 1
+               ? source
+               : nullptr;
+    case LogicalTypeId::LIST:
+      return name == "list_extract" || name == "array_extract"
+               ? &source->children[0]
+               : nullptr;
+    case LogicalTypeId::MAP:
+      return name == "map_extract_value" ? &source->children[0].children[1]
+                                         : nullptr;
+    case LogicalTypeId::STRUCT:
+    case LogicalTypeId::TUPLE: {
+      idx_t field;
+      return TryGetStructExtractChildIndex(function, field) &&
+                 field < source->children.size()
+               ? &source->children[field]
+               : nullptr;
     }
+    default:
+      return nullptr;
   }
-  return in_expr;
 }
 
-static const Value* GetBloomFilterConstant(
-  const Expression& expr, ParquetBloomFilterHashStrategy hash_strategy) {
-  if (!BoundComparisonExpression::IsComparison(expr)) {
-    return nullptr;
+struct BloomProbe {
+  const Expression& column;
+  std::span<const std::unique_ptr<Expression>> constants;
+};
+
+static std::optional<BloomProbe> TryGetBloomProbe(const Expression& expr) {
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
+      expr.GetExpressionType() == ExpressionType::COMPARE_IN) {
+    const std::span children =
+      downCast<BoundOperatorExpression>(expr).GetChildren();
+    if (children.size() <= 1) {
+      return std::nullopt;
+    }
+    return BloomProbe{*children[0], children.subspan(1)};
   }
-  auto& comp = downCast<BoundFunctionExpression>(expr);
-  if (comp.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
-      comp.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-    return nullptr;
+  if (!BoundComparisonExpression::IsComparison(expr) ||
+      (expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL &&
+       expr.GetExpressionType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
+    return std::nullopt;
   }
-  const auto [column, constant, type] =
-    BoundComparisonExpression::ConstantOnTheRight(comp);
-  const auto* value = BoundConstantExpression::TryGetNotNull(constant);
-  return value && IsBloomFilterColumn(column, hash_strategy) &&
-             column.GetReturnType() == value->type()
-           ? value
-           : nullptr;
+  const std::span children =
+    downCast<BoundFunctionExpression>(expr).GetChildren();
+  if (BoundConstantExpression::TryGetNotNull(*children[1])) {
+    return BloomProbe{*children[0], children.last(1)};
+  }
+  if (BoundConstantExpression::TryGetNotNull(*children[0])) {
+    return BloomProbe{*children[1], children.first(1)};
+  }
+  return std::nullopt;
 }
 
-static bool HasFilterConstants(const Expression& expr,
-                               ParquetBloomFilterHashStrategy hash_strategy) {
-  if (BoundComparisonExpression::IsComparison(expr)) {
-    return GetBloomFilterConstant(expr, hash_strategy) != nullptr;
+// Bloom filters can only probe the column and constants of the same type.
+static bool CanProbe(const BloomProbe& probe, const ParquetColumnSchema& schema,
+                     const ParquetColumnSchema& leaf) {
+  return TryGetLeaf(schema, probe.column) == &leaf &&
+         absl::c_all_of(probe.constants, [&](const auto& child) {
+           const auto* constant = BoundConstantExpression::TryGet(*child);
+           return constant &&
+                  (constant->IsNull() || constant->type() == leaf.type);
+         });
+}
+
+template<typename Excludes>
+static bool FilterExcludes(const Expression& expr, const Excludes& excludes) {
+  if (const auto probe = TryGetBloomProbe(expr)) {
+    return excludes(*probe);
   }
-  if (GetBloomFilterInExpression(expr, hash_strategy)) {
-    return true;
-  }
-  auto optional_filter_child = ExpressionFilter::GetOptionalFilterChild(expr);
-  if (optional_filter_child) {
-    return HasFilterConstants(*optional_filter_child, hash_strategy);
+  if (const auto child = ExpressionFilter::GetOptionalFilterChild(expr)) {
+    return FilterExcludes(*child, excludes);
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return false;
   }
-  const auto has_constant = [&](const auto& child) {
-    return HasFilterConstants(*child, hash_strategy);
+  const auto child_excludes = [&](const auto& child) {
+    return FilterExcludes(*child, excludes);
   };
   const auto& children =
     downCast<BoundConjunctionExpression>(expr).GetChildren();
   return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
-           ? absl::c_any_of(children, has_constant)
-           : absl::c_all_of(children, has_constant);
-}
-
-static bool HasFilterConstants(const TableFilter& duckdb_filter,
-                               ParquetBloomFilterHashStrategy hash_strategy) {
-  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-    duckdb_filter, "ParquetStatistics::HasFilterConstants");
-  return HasFilterConstants(*expr_filter.expr, hash_strategy);
+           ? absl::c_any_of(children, child_excludes)
+           : absl::c_all_of(children, child_excludes);
 }
 
 template<typename T>
@@ -879,93 +885,48 @@ static uint64_t ValueXH64FixedWidth(T val) {
   return XXH64(&val, sizeof(val), 0);
 }
 
-static std::optional<uint64_t> TryHashTime(const Value& constant,
-                                           const ParquetColumnSchema& schema) {
-  switch (constant.type().id()) {
-    case LogicalTypeId::TIME: {
-      auto value = constant.GetValue<dtime_t>().value;
-      switch (schema.type_info) {
-        case ParquetExtraTypeInfo::UNIT_MS:
-          return ValueXH64FixedWidth(
-            NumericCast<int32_t>(value / Interval::MICROS_PER_MSEC));
-        case ParquetExtraTypeInfo::UNIT_MICROS:
-          return ValueXH64FixedWidth(value);
-        case ParquetExtraTypeInfo::UNIT_NS:
-          // TIME loses sub-microsecond precision, so the Parquet hash cannot be
-          // recovered.
-          return std::nullopt;
-        default:
-          return std::nullopt;
-      }
-    }
-    case LogicalTypeId::TIME_NS: {
-      auto value = constant.GetValue<dtime_ns_t>().value;
-      switch (schema.type_info) {
-        case ParquetExtraTypeInfo::UNIT_MS:
-          return ValueXH64FixedWidth(
-            NumericCast<int32_t>(value / Interval::NANOS_PER_MSEC));
-        case ParquetExtraTypeInfo::UNIT_MICROS:
-          return ValueXH64FixedWidth(value / Interval::NANOS_PER_MICRO);
-        case ParquetExtraTypeInfo::UNIT_NS:
-          return ValueXH64FixedWidth(value);
-        default:
-          return std::nullopt;
-      }
-    }
-    case LogicalTypeId::TIME_TZ: {
-      auto value = Time::NormalizeTimeTZ(constant.GetValue<dtime_tz_t>()).value;
-      switch (schema.type_info) {
-        case ParquetExtraTypeInfo::UNIT_MS:
-          return ValueXH64FixedWidth(
-            NumericCast<int32_t>(value / Interval::MICROS_PER_MSEC));
-        case ParquetExtraTypeInfo::UNIT_MICROS:
-          return ValueXH64FixedWidth(value);
-        case ParquetExtraTypeInfo::UNIT_NS:
-          // TIME_TZ loses sub-microsecond precision, so the Parquet hash cannot
-          // be recovered.
-          return std::nullopt;
-        default:
-          return std::nullopt;
-      }
-    }
-    default:
-      return std::nullopt;
-  }
-}
-
-// Recreate the Parquet millisecond hash input from DuckDB's microsecond
-// timestamp representation.
-static std::optional<uint64_t> TryHashTimestamp(
-  const Value& constant, const ParquetColumnSchema& schema) {
-  D_ASSERT(constant.type().id() == LogicalTypeId::TIMESTAMP ||
-           constant.type().id() == LogicalTypeId::TIMESTAMP_TZ);
-  auto value = constant.GetValue<int64_t>();
+static int64_t ValuesPerFileUnit(const ParquetColumnSchema& schema) {
+  const auto type = schema.type.id();
+  const auto per_second = type == LogicalTypeId::TIME_NS ||
+                              type == LogicalTypeId::TIMESTAMP_NS ||
+                              type == LogicalTypeId::TIMESTAMP_TZ_NS
+                            ? Interval::NANOS_PER_SEC
+                            : Interval::MICROS_PER_SEC;
   switch (schema.type_info) {
     case ParquetExtraTypeInfo::UNIT_MS:
-      // DuckDB stores timestamps in microseconds, while the Parquet bloom
-      // filter hashes the stored milliseconds.
-      if (timestamp_t{value}.IsFinite()) {
-        value /= Interval::MICROS_PER_MSEC;
-      }
-      return ValueXH64FixedWidth(value);
+      return per_second / Interval::MSECS_PER_SEC;
     case ParquetExtraTypeInfo::UNIT_MICROS:
-      return ValueXH64FixedWidth(value);
+      return per_second / Interval::MICROS_PER_SEC;
+    case ParquetExtraTypeInfo::UNIT_NS:
+      // Nanosecond values lose sub-microsecond precision when read as TIME or
+      // TIME_TZ, so the Parquet hash cannot be recovered.
+      return per_second / Interval::NANOS_PER_SEC;
     default:
-      return std::nullopt;
+      return 0;
   }
 }
 
-static uint64_t HashNormalizedInterval(const Value& constant) {
-  return ParquetIntervalUtils::HashNormalized(constant.GetValue<interval_t>());
+static uint64_t HashTime(const Value& constant,
+                         const ParquetColumnSchema& schema) {
+  auto value = constant.type().id() == LogicalTypeId::TIME_TZ
+                 ? Time::NormalizeTimeTZ(constant.GetValue<dtime_tz_t>()).value
+                 : constant.GetValueUnsafe<int64_t>();
+  // DuckDB stores times in microseconds or nanoseconds, while the Parquet bloom
+  // filter hashes them in the unit of the file.
+  if (timestamp_t{value}.IsFinite()) {
+    value /= ValuesPerFileUnit(schema);
+  }
+  return schema.parquet_type == duckdb_parquet::Type::INT32
+           ? ValueXH64FixedWidth(NumericCast<int32_t>(value))
+           : ValueXH64FixedWidth(value);
 }
 
 // TODO we can only this if the parquet representation of the type exactly
 // matches the duckdb rep!
 // TODO TEST THIS!
 // TODO perhaps we can re-use some writer infra here
-static std::optional<uint64_t> ValueXXH64(
-  const Value& constant, const ParquetColumnSchema& schema,
-  ParquetBloomFilterHashStrategy hash_strategy) {
+static std::optional<uint64_t> ValueXXH64(const Value& constant,
+                                          const ParquetColumnSchema& schema) {
   // Handle logical types whose Parquet representation needs special hashing.
   switch (constant.type().id()) {
     case LogicalTypeId::UUID: {
@@ -976,25 +937,25 @@ static std::optional<uint64_t> ValueXXH64(
     case LogicalTypeId::TIME:
     case LogicalTypeId::TIME_NS:
     case LogicalTypeId::TIME_TZ:
-      return TryHashTime(constant, schema);
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ:
-      return TryHashTimestamp(constant, schema);
+    case LogicalTypeId::TIMESTAMP_NS:
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return HashTime(constant, schema);
     case LogicalTypeId::INTERVAL:
-      return UsesNormalizedIntervalHash(hash_strategy)
-               ? std::optional<uint64_t>(HashNormalizedInterval(constant))
-               : std::nullopt;
+      return ParquetIntervalUtils::HashNormalized(
+        constant.GetValue<interval_t>());
     case LogicalTypeId::DECIMAL:
       if (schema.parquet_type == duckdb_parquet::Type::INT32) {
         return ValueXH64FixedWidth<int32_t>(constant);
       } else if (schema.parquet_type == duckdb_parquet::Type::INT64) {
         return ValueXH64FixedWidth<int64_t>(constant);
+      } else {
+        data_t bytes[sizeof(hugeint_t)];
+        Decimal::EncodeBigEndian(IntegralValue::Get(constant),
+                                 schema.type_length, bytes);
+        return XXH64(bytes, schema.type_length, 0);
       }
-      // We do not support bloom filter hashing for FLBA/BYTE_ARRAY decimals
-      // yet. Returning nullopt safely disables pruning for this column without
-      // throwing an error, which is necessary for reading Parquet files
-      // generated by other systems.
-      return std::nullopt;
     default:
       break;
   }
@@ -1014,10 +975,9 @@ static std::optional<uint64_t> ValueXXH64(
     [] { return std::nullopt; });
 }
 
-static bool BloomFilterExcludes(const Value& constant,
-                                ParquetBloomFilter& bloom_filter,
-                                const ParquetColumnSchema& schema,
-                                ParquetBloomFilterHashStrategy hash_strategy) {
+static bool IsAbsent(const Value& constant,
+                     const ParquetBloomFilter& bloom_filter,
+                     const ParquetColumnSchema& schema) {
   // Floating-point equality treats positive and negative zero as equal, but
   // Parquet hashes their bit patterns. Likewise, all NaN payloads compare
   // equal, so no single hash can rule out a row group containing one.
@@ -1052,73 +1012,8 @@ static bool BloomFilterExcludes(const Value& constant,
       break;
   }
 
-  auto hash = ValueXXH64(constant, schema, hash_strategy);
+  auto hash = ValueXXH64(constant, schema);
   return hash && !bloom_filter.FilterCheck(*hash);
-}
-
-static bool ApplyBloomFilter(const Expression& expr,
-                             ParquetBloomFilter& bloom_filter,
-                             const ParquetColumnSchema& schema,
-                             ParquetBloomFilterHashStrategy hash_strategy) {
-  if (BoundComparisonExpression::IsComparison(expr)) {
-    auto constant = GetBloomFilterConstant(expr, hash_strategy);
-    if (!constant) {
-      return false;
-    }
-    return BloomFilterExcludes(*constant, bloom_filter, schema, hash_strategy);
-  }
-  auto in_expr = GetBloomFilterInExpression(expr, hash_strategy);
-  if (in_expr) {
-    auto& children = in_expr->GetChildren();
-    // An IN filter is excluded only when every candidate is absent.
-    for (idx_t child_idx = 1; child_idx < children.size(); ++child_idx) {
-      const auto* constant =
-        BoundConstantExpression::TryGetNotNull(*children[child_idx]);
-      if (constant && !BloomFilterExcludes(*constant, bloom_filter, schema,
-                                           hash_strategy)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  auto optional_filter_child = ExpressionFilter::GetOptionalFilterChild(expr);
-  if (optional_filter_child) {
-    return ApplyBloomFilter(*optional_filter_child, bloom_filter, schema,
-                            hash_strategy);
-  }
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
-    return false;
-  }
-  switch (expr.GetExpressionType()) {
-    case ExpressionType::CONJUNCTION_AND: {
-      bool any_children_true = false;
-      ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-        any_children_true |=
-          ApplyBloomFilter(child, bloom_filter, schema, hash_strategy);
-      });
-      return any_children_true;
-    }
-    case ExpressionType::CONJUNCTION_OR: {
-      bool all_children_true = true;
-      ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-        all_children_true &=
-          ApplyBloomFilter(child, bloom_filter, schema, hash_strategy);
-      });
-      return all_children_true;
-    }
-    default:
-      return false;
-  }
-}
-
-static bool ApplyBloomFilter(const TableFilter& duckdb_filter,
-                             ParquetBloomFilter& bloom_filter,
-                             const ParquetColumnSchema& schema,
-                             ParquetBloomFilterHashStrategy hash_strategy) {
-  auto& expr_filter = ExpressionFilter::GetExpressionFilter(
-    duckdb_filter, "ParquetStatistics::ApplyBloomFilter");
-  return ApplyBloomFilter(*expr_filter.expr, bloom_filter, schema,
-                          hash_strategy);
 }
 
 ParquetIntervalBloomFilterVersion
@@ -1136,10 +1031,10 @@ ParquetStatisticsUtils::GetIntervalBloomFilterVersion(
   return ParquetIntervalBloomFilterVersion::NONE;
 }
 
-std::optional<ParquetBloomFilterHashStrategy>
-ParquetStatisticsUtils::GetBloomFilterHashStrategy(
+static bool HasKnownBloomHash(
   const ParquetColumnSchema& schema,
   ParquetIntervalBloomFilterVersion interval_bloom_filter_version) {
+  using duckdb_parquet::Type;
   switch (schema.type.id()) {
     case LogicalTypeId::TINYINT:
     case LogicalTypeId::UTINYINT:
@@ -1149,106 +1044,73 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
     case LogicalTypeId::UINTEGER:
     case LogicalTypeId::BIGINT:
     case LogicalTypeId::UBIGINT:
-      if (schema.parquet_type != duckdb_parquet::Type::INT32 &&
-          schema.parquet_type != duckdb_parquet::Type::INT64) {
-        return std::nullopt;
-      }
-      return ParquetBloomFilterHashStrategy::STANDARD;
+      return schema.parquet_type == Type::INT32 ||
+             schema.parquet_type == Type::INT64;
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
-      if (schema.parquet_type != duckdb_parquet::Type::FLOAT &&
-          schema.parquet_type != duckdb_parquet::Type::DOUBLE &&
-          schema.type_info != ParquetExtraTypeInfo::FLOAT16) {
-        return std::nullopt;
-      }
-      return ParquetBloomFilterHashStrategy::STANDARD;
+      return schema.parquet_type == Type::FLOAT ||
+             schema.parquet_type == Type::DOUBLE ||
+             schema.type_info == ParquetExtraTypeInfo::FLOAT16;
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::DATE:
-      return ParquetBloomFilterHashStrategy::STANDARD;
+      return true;
     case LogicalTypeId::INTERVAL:
-      if (interval_bloom_filter_version ==
-            ParquetIntervalBloomFilterVersion::NORMALIZED_V1 &&
-          schema.parquet_type == duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY &&
-          schema.type_length == 12) {
-        return ParquetBloomFilterHashStrategy::NORMALIZED_INTERVAL_V1;
-      }
-      return std::nullopt;
+      return interval_bloom_filter_version ==
+               ParquetIntervalBloomFilterVersion::NORMALIZED_V1 &&
+             schema.parquet_type == Type::FIXED_LEN_BYTE_ARRAY &&
+             schema.type_length == 12;
     case LogicalTypeId::UUID:
-      if (schema.parquet_type == duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY &&
-          schema.type_length == 16) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      return std::nullopt;
+      return schema.parquet_type == Type::FIXED_LEN_BYTE_ARRAY &&
+             schema.type_length == 16;
     case LogicalTypeId::DECIMAL:
-      // We currently only support decimal bloom filters backed by 32-bit or
-      // 64-bit integers.
-      if (schema.parquet_type == duckdb_parquet::Type::INT32 ||
-          schema.parquet_type == duckdb_parquet::Type::INT64) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      return std::nullopt;
+      return schema.parquet_type == Type::INT32 ||
+             schema.parquet_type == Type::INT64 ||
+             (schema.parquet_type == Type::FIXED_LEN_BYTE_ARRAY &&
+              schema.type_length <= sizeof(hugeint_t));
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ:
-      // When type info is UNIT_NS, DuckDB type TIMESTAMP_NS/TIMESTAMP_TZ_NS is
-      // used.
-      if (schema.parquet_type == duckdb_parquet::Type::INT64 &&
-          (schema.type_info == ParquetExtraTypeInfo::UNIT_MS ||
-           schema.type_info == ParquetExtraTypeInfo::UNIT_MICROS)) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      return std::nullopt;
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
-      if (schema.parquet_type == duckdb_parquet::Type::INT64 &&
-          schema.type_info == ParquetExtraTypeInfo::UNIT_NS) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      return std::nullopt;
+      return schema.parquet_type == Type::INT64 &&
+             ValuesPerFileUnit(schema) != 0;
     case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_TZ: {
-      // Nanosecond values lose sub-microsecond precision when read as TIME or
-      // TIME_TZ.
-      if (schema.parquet_type == duckdb_parquet::Type::INT32 &&
-          schema.type_info == ParquetExtraTypeInfo::UNIT_MS) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      if (schema.parquet_type == duckdb_parquet::Type::INT64 &&
-          schema.type_info == ParquetExtraTypeInfo::UNIT_MICROS) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      return std::nullopt;
-    }
-    case LogicalTypeId::TIME_NS: {
-      if (schema.parquet_type == duckdb_parquet::Type::INT32 &&
-          schema.type_info == ParquetExtraTypeInfo::UNIT_MS) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      if (schema.parquet_type == duckdb_parquet::Type::INT64 &&
-          schema.type_info == ParquetExtraTypeInfo::UNIT_MICROS) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      if (schema.parquet_type == duckdb_parquet::Type::INT64 &&
-          schema.type_info == ParquetExtraTypeInfo::UNIT_NS) {
-        return ParquetBloomFilterHashStrategy::STANDARD;
-      }
-      return std::nullopt;
-    }
+    case LogicalTypeId::TIME_TZ:
+    case LogicalTypeId::TIME_NS:
+      return schema.parquet_type ==
+               (schema.type_info == ParquetExtraTypeInfo::UNIT_MS
+                  ? Type::INT32
+                  : Type::INT64) &&
+             ValuesPerFileUnit(schema) != 0;
     default:
-      return std::nullopt;
+      return false;
   }
 }
 
 bool ParquetStatisticsUtils::BloomFilterExcludes(
-  const TableFilter& duckdb_filter, const duckdb_parquet::ColumnChunk& column,
-  ThriftFileTransport& transport, Allocator& allocator,
-  const ParquetColumnSchema& schema,
-  ParquetBloomFilterHashStrategy hash_strategy, const ParquetReader& reader,
-  int16_t row_group_ordinal) {
+  const TableFilter& filter, const ParquetColumnSchema& schema,
+  const duckdb_parquet::RowGroup& group, ThriftFileTransport& transport,
+  const ParquetReader& reader) {
+  const auto& expr = *ExpressionFilter::GetExpressionFilter(
+                        filter, "ParquetStatisticsUtils::BloomFilterExcludes")
+                        .expr;
+  const auto* leaf = &schema;
+  if (schema.type.IsNested()) {
+    const auto probe = TryGetBloomProbe(expr);
+    leaf = probe ? TryGetLeaf(schema, probe->column) : nullptr;
+  }
+  if (!leaf || leaf->schema_type != ParquetColumnSchemaType::COLUMN ||
+      leaf->column_index >= group.columns.size() ||
+      !HasKnownBloomHash(*leaf, reader.GetIntervalBloomFilterVersion())) {
+    return false;
+  }
+  const auto& column = group.columns[leaf->column_index];
   const auto& column_meta_data = column.meta_data;
-  if (!HasFilterConstants(duckdb_filter, hash_strategy) ||
-      !column_meta_data.__isset.bloom_filter_offset ||
-      column_meta_data.bloom_filter_offset <= 0) {
+  if (!column_meta_data.__isset.bloom_filter_offset ||
+      column_meta_data.bloom_filter_offset <= 0 ||
+      !FilterExcludes(expr, [&](const BloomProbe& probe) {
+        return CanProbe(probe, schema, *leaf);
+      })) {
     return false;
   }
 
@@ -1275,6 +1137,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
     transport.Prefetch(bloom_filter_start, bloom_filter_length);
   }
 
+  auto& allocator = reader.allocator;
   duckdb_parquet::BloomFilterHeader filter_header;
   ArenaAllocator header_arena(allocator);
   ResizeableBuffer header_copy;
@@ -1285,8 +1148,8 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
     const auto file =
       ParquetCrypto::UniqueFileIdentifier(file_crypto->encryption_algorithm);
     is_encrypted = ParquetCrypto::EncryptsColumn(file, column);
-    crypto.Initialize(file, row_group_ordinal,
-                      NumericCast<int16_t>(schema.column_index),
+    crypto.Initialize(file, group.ordinal,
+                      NumericCast<int16_t>(leaf->column_index),
                       ParquetCrypto::BLOOM_FILTER_HEADER);
   }
   if (is_encrypted) {
@@ -1335,8 +1198,16 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   } else {
     transport.read(new_buffer->ptr, bitset_size);
   }
-  ParquetBloomFilter bloom_filter(std::move(new_buffer));
-  return ApplyBloomFilter(duckdb_filter, bloom_filter, schema, hash_strategy);
+  const ParquetBloomFilter bloom_filter(std::move(new_buffer));
+  return FilterExcludes(expr, [&](const BloomProbe& probe) {
+    // An IN filter is excluded only when every candidate is absent.
+    return CanProbe(probe, schema, *leaf) &&
+           absl::c_all_of(probe.constants, [&](const auto& child) {
+             const auto* constant =
+               BoundConstantExpression::TryGetNotNull(*child);
+             return !constant || IsAbsent(*constant, bloom_filter, *leaf);
+           });
+  });
 }
 
 ParquetBloomFilter::ParquetBloomFilter(

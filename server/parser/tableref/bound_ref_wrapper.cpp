@@ -11,22 +11,29 @@
 
 #include "server/parser/tableref/bound_ref_wrapper.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 std::string BoundRefWrapper::ToString() const {
-  throw InternalException("Method not implemented for BoundRefWrapper");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 bool BoundRefWrapper::Equals(const TableRef& other_p) const {
-  throw InternalException("Method not implemented for BoundRefWrapper");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
-std::unique_ptr<TableRef> BoundRefWrapper::Copy() {
-  throw InternalException("Method not implemented for BoundRefWrapper");
+std::unique_ptr<TableRef> BoundRefWrapper::Copy() const {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 void BoundRefWrapper::Serialize(Serializer& serializer) const {
-  throw InternalException("Method not implemented for BoundRefWrapper");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Method not implemented for BoundRefWrapper"));
 }
 
 }  // namespace duckdb

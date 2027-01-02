@@ -20,8 +20,11 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -30,10 +33,10 @@ namespace duckdb {
 
 static void AssertVariant(const BaseStatistics& stats) {
   if (stats.GetStatsType() != StatisticsType::VARIANT_STATS) [[unlikely]] {
-    throw InternalException(
-      "Calling a VariantStats method on BaseStatistics that are not of type "
-      "VARIANT, but of type %s",
-      magic_enum::enum_name(stats.GetStatsType()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling a VariantStats method on BaseStatistics "
+                            "that are not of type VARIANT, but of type ",
+                            magic_enum::enum_name(stats.GetStatsType())));
   }
 }
 
@@ -136,24 +139,26 @@ static void AssertShreddedStats(const BaseStatistics& stats) {
   auto& struct_children = StructType::GetChildTypes(stats_type);
   if (struct_children.size() > 2 ||
       struct_children[VariantStats::TYPED_VALUE_INDEX].first != "typed_value") {
-    throw InternalException(
-      "Shredded stats need to consist of 1 or 2 children, 'typed_value' and "
-      "optionally "
-      "'untyped_value_index', not: %s",
-      stats.GetType().ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Shredded stats need to consist of 1 or 2 children, "
+              "'typed_value' and optionally 'untyped_value_index', not: ",
+              stats.GetType().ToString()));
   }
 
   if (struct_children.size() == 2) {
     auto& untyped_entry = struct_children[VariantStats::UNTYPED_VALUE_INDEX];
     if (untyped_entry.first != "untyped_value_index") {
-      throw InternalException(
-        "Untyped value index entry should be called \"untyped_value_index\"");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Untyped value index entry should be called "
+                              "\"untyped_value_index\""));
     }
     if (untyped_entry.second.id() != LogicalTypeId::UINTEGER) {
-      throw InternalException(
-        "Shredded stats 'untyped_value_index' should be of type UINTEGER, not "
-        "%s",
-        magic_enum::enum_name(untyped_entry.second.id()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Shredded stats 'untyped_value_index' should be of type "
+                "UINTEGER, not ",
+                magic_enum::enum_name(untyped_entry.second.id())));
     }
   }
 }
@@ -186,19 +191,18 @@ optional_ptr<const BaseStatistics> VariantShreddedStats::FindChildStats(
       if (typed_value_type.id() != LogicalTypeId::STRUCT) {
         return nullptr;
       }
-      auto& object_fields = StructType::GetChildTypes(typed_value_type);
-      for (idx_t i = 0; i < object_fields.size(); i++) {
-        auto& object_field = object_fields[i];
-        if (object_field.first.GetIdentifierName() == component.key) {
-          return StructStats::GetChildStats(typed_value_stats, i);
-        }
+      const auto field =
+        VariantUtils::FindTypedField(typed_value_type, component.key);
+      if (!field.IsValid()) {
+        return nullptr;
       }
-      return nullptr;
+      return StructStats::GetChildStats(typed_value_stats, field.GetIndex());
     }
     default:
-      throw InternalException(
-        "VariantChildLookupMode::%s not implemented for FindShreddedStats",
-        magic_enum::enum_name(component.lookup_mode));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("VariantChildLookupMode::",
+                              magic_enum::enum_name(component.lookup_mode),
+                              " not implemented for FindShreddedStats"));
   }
 }
 
@@ -613,11 +617,14 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
   D_ASSERT(base_variant.type.id() == LogicalTypeId::VARIANT);
   AssertShreddedStats(extracted_field);
 
-  BaseStatistics copy = BaseStatistics::CreateUnknown(base_variant.GetType());
-  copy.Copy(base_variant);
-  copy.child_stats[1] =
+  auto result = std::unique_ptr<BaseStatistics>(
+    new BaseStatistics(BaseStatistics::CreateUnknown(base_variant.GetType())));
+  result->CopyBase(base_variant);
+  result->stats_union = base_variant.stats_union;
+  result->child_stats[0].Copy(base_variant.child_stats[0]);
+  result->child_stats[1] =
     BaseStatistics::CreateUnknown(extracted_field.GetType());
-  copy.child_stats[1].Copy(extracted_field);
+  result->child_stats[1].Copy(extracted_field);
   // The extraction can produce NULL when the field's typed value is NULL, even
   // if the input variant is not - descend through the shredding STRUCTs to the
   // typed value.
@@ -631,9 +638,9 @@ std::unique_ptr<BaseStatistics> VariantStats::WrapExtractedFieldAsVariant(
     effective = &VariantStats::GetTypedStats(*effective);
   }
   if (can_have_null) {
-    copy.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+    result->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
   }
-  return copy.ToUnique();
+  return result;
 }
 
 bool VariantStats::MergeShredding(const BaseStatistics& stats,

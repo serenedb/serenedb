@@ -32,7 +32,9 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -151,7 +153,8 @@ class NumberFormat final : public ResultFormatBase<NumberFormat> {
  private:
   void Check(FailAt stage) const {
     if (_fail == stage) {
-      throw InvalidInputException("number format failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("number format failure"));
     }
   }
 
@@ -163,7 +166,8 @@ class FailedFinalize final : public DefaultRetainedCollection<NumberFormat> {
  public:
   using DefaultRetainedCollection::DefaultRetainedCollection;
   void Finalize() final {
-    throw InvalidInputException("number format failure");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("number format failure"));
   }
 };
 
@@ -315,9 +319,9 @@ TEST(UnitFormatTest, FetchCopiesAndTakeTransfersEvenTheFetchedUnits) {
     result->ThrowIfError();
     EXPECT_EQ(result->FormatState<NumberFormat>().rows.load(), 5000);
     EXPECT_EQ(&result->Format(), format.get());
-    EXPECT_THROW(result->FetchRaw(), InvalidInputException);
-    EXPECT_THROW(result->Collection(), InvalidInputException);
-    EXPECT_THROW(result->TakeCollection<ChunkFormat>(), InvalidInputException);
+    EXPECT_THROW(result->FetchRaw(), irs::InternalError);
+    EXPECT_THROW(result->Collection(), irs::InternalError);
+    EXPECT_THROW(result->TakeCollection<ChunkFormat>(), irs::InternalError);
     first = result->Fetch<NumberFormat>();
     const auto& units = result->Collection<NumberFormat>();
     ASSERT_TRUE(first);
@@ -332,10 +336,10 @@ TEST(UnitFormatTest, FetchCopiesAndTakeTransfersEvenTheFetchedUnits) {
     EXPECT_FALSE(result->Fetch<NumberFormat>());
     EXPECT_FALSE(result->Fetch<NumberFormat>());
     all = result->TakeCollection<NumberFormat>();
-    EXPECT_THROW(result->RowCount(), InvalidInputException);
+    EXPECT_THROW(result->RowCount(), irs::ObjectNotInPrerequisiteState);
     EXPECT_THROW(
       QueryResultStream<>{con.Submit("SELECT 1::bigint", {.format = format})},
-      InvalidInputException);
+      irs::InternalError);
   }
   ASSERT_EQ(all->size(), 17);
   EXPECT_EQ(*first, *all->front());

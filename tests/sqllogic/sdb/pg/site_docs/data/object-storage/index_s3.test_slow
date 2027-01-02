@@ -328,7 +328,7 @@ SELECT count(*)
 FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_os/orders/*.parquet');
 ----
 db error: ERROR: permission denied to access "s3://<slt:ignore>_os/orders/*.parquet"
-DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+DETAIL: Only roles with privileges of the "pg_read_server_files" role or USAGE on a persistent secret for this URL may read it.
 
 
 statement ok

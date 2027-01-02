@@ -40,7 +40,8 @@
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
@@ -50,7 +51,7 @@
 namespace sdb::connector {
 namespace {
 
-using Builder = sdb::utils::JsonBuilder;
+using duckdb::JSONStringWriter;
 using duckdb::VariantLogicalType;
 using duckdb::VariantNode;
 using irs::explain::Node;
@@ -211,7 +212,7 @@ class Emitter {
           [&](duckdb::idx_t j) {
             const auto bound = j == 0 ? position->gap_max : position->gap_min;
             if (bound) {
-              _builder->EmitFixed(VariantLogicalType::INT64, *bound);
+              _builder->Emit(VariantLogicalType::INT64, *bound);
             } else {
               _builder->EmitNull();
             }
@@ -227,11 +228,11 @@ class Emitter {
   }
 
   void String(std::string_view text) {
-    _builder->EmitString(VariantLogicalType::VARCHAR, duckdb::string_t{text});
+    _builder->Emit(VariantLogicalType::VARCHAR, duckdb::string_t{text});
   }
 
   void Whole(uint64_t value) {
-    _builder->EmitFixed(VariantLogicalType::UINT64, value);
+    _builder->Emit(VariantLogicalType::UINT64, value);
   }
 
   template<typename T>
@@ -240,7 +241,7 @@ class Emitter {
     [[maybe_unused]] const auto parsed =
       fast_float::from_chars(text.data(), text.data() + text.size(), value);
     SDB_ASSERT(parsed.ec == std::errc{});
-    _builder->EmitFixed(type, value);
+    _builder->Emit(type, value);
   }
 
   void Number(const irs::explain::Value& value) {
@@ -424,7 +425,7 @@ struct Fields {
 
 Fields FieldsOf(const VariantNode& node) {
   Fields fields;
-  for (const auto& entry : node.GetObjectChildren()) {
+  for (const auto entry : node.GetObjectChildren()) {
     const auto it = absl::c_find(kFieldNames, entry.key.AsView());
     if (it == kFieldNames.end()) {
       continue;
@@ -510,7 +511,7 @@ void AppendPhrase(std::string& text, const VariantNode& phrase) {
       case VariantLogicalType::OBJECT: {
         int64_t min = 0;
         std::string max = "0";
-        for (const auto& entry : element.GetObjectChildren()) {
+        for (const auto entry : element.GetObjectChildren()) {
           const auto key = entry.key.AsView();
           if (key == "min") {
             min = IntOf(entry.value);
@@ -602,71 +603,69 @@ std::string LuceneDescription(const Fields& node, std::string_view key,
 }
 
 template<typename T>
-void AppendReal(Builder& out, T value) {
+void WriteReal(JSONStringWriter& out, T value) {
   if (!std::isfinite(value)) {
     out.Null();
     return;
   }
-  char buffer[irs::pg::kNumberStrMaxLen];
-  const auto* end =
-    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, buffer);
-  out.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
+  char* text = out.RawSpace(irs::pg::kNumberStrMaxLen);
+  out.RawEnd(
+    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(value, text));
 }
 
-void AppendNumber(Builder& out, const VariantNode& node) {
+void WriteNumber(JSONStringWriter& out, const VariantNode& node) {
   if (Is(node, VariantLogicalType::FLOAT)) {
-    AppendReal(out, node.GetData<float>());
+    WriteReal(out, node.GetData<float>());
   } else if (Is(node, VariantLogicalType::DOUBLE)) {
-    AppendReal(out, node.GetData<double>());
+    WriteReal(out, node.GetData<double>());
   } else if (const auto value = UnsignedOf(node)) {
-    out.AppendRaw(absl::AlphaNum(*value).Piece());
+    out.UnsignedInteger(*value);
   } else if (const auto value = SignedOf(node)) {
-    out.AppendRaw(absl::AlphaNum(*value).Piece());
+    out.SignedInteger(*value);
   } else {
     out.Null();
   }
 }
 
-void AppendLucene(Builder& out, const Fields& node, std::string_view key) {
+void WriteLucene(JSONStringWriter& out, const Fields& node,
+                 std::string_view key) {
   duckdb::StackDepth::Check();
   const bool has_clauses = Is(node.clauses, VariantLogicalType::ARRAY);
   const bool has_parts = Is(node.parts, VariantLogicalType::ARRAY);
   const bool has_inputs = Is(node.inputs, VariantLogicalType::OBJECT);
-  out.AppendRaw(R"({"value":)");
-  AppendNumber(out, node.value);
-  out.AppendRaw(R"(,"description":)");
-  out.AppendQuoted(
+  out.StartObject();
+  out.Key("value");
+  WriteNumber(out, node.value);
+  out.Key("description");
+  out.String(
     LuceneDescription(node, key, has_clauses || has_parts || has_inputs));
-  out.AppendRaw(R"(,"details":[)");
-  bool first = true;
-  const auto append = [&](const VariantNode& element,
-                          std::string_view child_key) {
+  out.Key("details");
+  out.StartArray();
+  const auto write = [&](const VariantNode& element,
+                         std::string_view child_key) {
     if (!Is(element, VariantLogicalType::OBJECT)) {
       return;
     }
-    if (!first) {
-      out.AppendRaw(',');
-    }
-    first = false;
     const auto child = FieldsOf(element);
-    AppendLucene(out, child, child_key.empty() ? ClauseKey(child) : child_key);
+    WriteLucene(out, child, child_key.empty() ? ClauseKey(child) : child_key);
   };
   if (has_clauses) {
     for (const auto clause : node.clauses.GetArrayChildren()) {
-      append(clause, {});
+      write(clause, {});
     }
   }
   if (has_parts) {
     for (const auto part : node.parts.GetArrayChildren()) {
-      append(part, key);
+      write(part, key);
     }
   }
   if (has_inputs) {
-    for (const auto& entry : node.inputs.GetObjectChildren()) {
-      append(entry.value, entry.key.AsView());
+    for (const auto entry : node.inputs.GetObjectChildren()) {
+      write(entry.value, entry.key.AsView());
     }
   }
-  out.AppendRaw("]}");
+  out.EndArray();
+  out.EndObject();
 }
 
 }  // namespace
@@ -682,7 +681,7 @@ void ExplainJsonFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   const auto count = args.size();
   const duckdb::VariantIterator variants{args.data[0]};
   auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count);
-  Builder builder;
+  JSONStringWriter json{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
   for (duckdb::idx_t row = 0; row != count; ++row) {
     if (!variants.RowIsValid(row)) {
       writer.WriteNull();
@@ -695,9 +694,8 @@ void ExplainJsonFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               "ts_explain()"));
     }
     const auto fields = FieldsOf(root);
-    builder.Clear();
-    AppendLucene(builder, fields, ClauseKey(fields));
-    writer.WriteValue(duckdb::string_t{builder.View()});
+    writer.WriteStringRef(duckdb::JSONCommon::WriteTo(
+      result, 0, json, [&] { WriteLucene(json, fields, ClauseKey(fields)); }));
   }
 }
 

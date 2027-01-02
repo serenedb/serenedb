@@ -60,7 +60,6 @@ class LogicalJoin : public LogicalOperator {
     return GetDerivedColumnBindings();
   }
   std::vector<TableIndex> GetTableIndex() const override;
-  std::string GetName() const override;
 
  protected:
   void ResolveTypes() override;
@@ -68,6 +67,17 @@ class LogicalJoin : public LogicalOperator {
     return children[OutputsSide(join_type, 0) ? 0 : 1].get();
   }
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
+};
+
+struct JoinTables {
+  JoinTables() = default;
+  JoinTables(LogicalOperator& left_child, LogicalOperator& right_child) {
+    LogicalJoin::GetTableReferences(left_child, left);
+    LogicalJoin::GetTableReferences(right_child, right);
+  }
+
+  irs::containers::FlatHashSet<TableIndex> left;
+  irs::containers::FlatHashSet<TableIndex> right;
 };
 
 }  // namespace duckdb

@@ -43,8 +43,8 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/entries_by_key.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/heap.hpp"
@@ -190,8 +190,8 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo&, Value& input) {
 Value AllowedConfigsSetting::GetGlobal(const RuntimeConfig& config) {
   std::vector<std::string> names;
   names.reserve(config.options.allowed_configs.size());
-  for (const auto index : config.options.allowed_configs) {
-    names.emplace_back(RuntimeConfig::GetOptions()[index].name);
+  for (const auto& [stored, named] : config.options.allowed_configs) {
+    names.emplace_back(RuntimeConfig::GetOptions()[named].name);
   }
   absl::c_sort(names);
   return TextList(names);
@@ -199,7 +199,7 @@ Value AllowedConfigsSetting::GetGlobal(const RuntimeConfig& config) {
 
 void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config,
                                       const Value& input) {
-  irs::containers::FlatHashSet<uint32_t> allowed;
+  irs::containers::FlatHashMap<uint32_t, uint32_t> allowed;
   for (const auto& child : ListValue::GetChildren(input)) {
     const auto name = child.ToString();
     if (name.empty()) {
@@ -216,7 +216,7 @@ void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config,
       Settings::ThrowInvalid("Cannot include \"", name,
                              "\" in allowed_configs");
     }
-    allowed.insert(option->index);
+    allowed.try_emplace(option->StoredIndex(), option->index);
   }
   config.options.allowed_configs = std::move(allowed);
 }
@@ -376,18 +376,18 @@ uint64_t DisabledOptimizersSetting::Number(std::string_view,
                 OptimizerType{64});
   uint64_t disabled = 0;
   for (const auto& name : SplitList(value)) {
-    const auto type = OptimizerTypeFromString(absl::AsciiStrToLower(name));
-    disabled |= uint64_t{1} << std::to_underlying(type);
+    disabled |= uint64_t{1}
+                << std::to_underlying(OptimizerTypeFromString(name));
   }
   return disabled;
 }
 
 void DisabledOptimizersSetting::OnSet(SettingCallbackInfo&, Value& input) {
-  std::vector<std::string_view> names;
+  std::vector<std::string> names;
   for (auto disabled = Number(Name, input); disabled != 0;
        disabled &= disabled - 1) {
-    names.push_back(OptimizerTypeToString(
-      static_cast<OptimizerType>(std::countr_zero(disabled))));
+    names.push_back(absl::AsciiStrToLower(magic_enum::enum_name(
+      static_cast<OptimizerType>(std::countr_zero(disabled)))));
   }
   input = Value{absl::StrJoin(names, ",")};
 }
@@ -680,7 +680,7 @@ void ProfilingOutputSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (type != "txt") {
     try {
       QueryProfiler::Get(context).CreateProfiler(type);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       Settings::ThrowInvalid("Invalid output file type: ", type);
     }
   }
@@ -696,18 +696,12 @@ void ProfilingOutputSetting::SetLocal(ClientContext& context,
 Value ProfilingRendererSettingsSetting::GetLocal(const ClientContext& context) {
   const auto& settings = context.config.profiling_renderer_settings;
   std::vector<Value> names;
-  names.reserve(settings.size());
-  for (const auto& [name, value] : settings) {
-    names.emplace_back(name);
-  }
-  absl::c_sort(names, [](const Value& a, const Value& b) {
-    return StringValue::Get(a) < StringValue::Get(b);
-  });
   std::vector<Value> values;
-  values.reserve(names.size());
-  for (const auto& name : names) {
-    values.push_back(
-      settings.at(StringValue::Get(name)).DefaultCastAs(LogicalType::VARCHAR));
+  names.reserve(settings.size());
+  values.reserve(settings.size());
+  for (const auto* setting : irs::containers::EntriesByKey(settings)) {
+    names.emplace_back(setting->first);
+    values.push_back(setting->second.DefaultCastAs(LogicalType::VARCHAR));
   }
   return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
                     std::move(names), std::move(values));
@@ -900,8 +894,9 @@ void TransactionDeferrableSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionDeferrableSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid(
-    "parameter \"transaction_deferrable\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_deferrable\" cannot be reset"));
 }
 
 Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
@@ -932,7 +927,9 @@ void TransactionIsolationSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_isolation\" cannot be reset"));
 }
 
 Value TransactionReadOnlySetting::GetLocal(const ClientContext& context) {
@@ -950,13 +947,9 @@ void TransactionReadOnlySetting::SetLocal(ClientContext& context,
 }
 
 void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
-}
-
-std::vector<ConfigurationOption> GeneratedSettings() {
-  return {
-#include "server/session/settings/config_options.gen.inc"
-  };
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_read_only\" cannot be reset"));
 }
 
 }  // namespace duckdb

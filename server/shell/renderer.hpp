@@ -12,9 +12,11 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/utils/system/time_point.hpp"
+#include "server/session/result/table_layout.hpp"
 #include "server/shell/highlight.hpp"
 #include "server/shell/state.hpp"
 
@@ -31,7 +33,6 @@ struct ResultMetadata {
 
   std::vector<std::string> column_names;
   std::vector<duckdb::LogicalType> types;
-  std::vector<std::string> type_names;
 
   idx_t ColumnCount() const { return column_names.size(); }
 };
@@ -75,45 +76,21 @@ struct RenderingQueryResult {
   RenderingResultIterator end();    // NOLINT: match stl API
 };
 
-enum class TextAlignment {
-  CENTER,
-  LEFT,
-  RIGHT,
-};
-
 struct PrintStream {
  public:
   explicit PrintStream(ShellState& state) : state(state) {}
   virtual ~PrintStream() = default;
 
-  virtual void Print(const std::string& str) { state.Print(str); }
-  virtual void Print(duckdb::string_t str) { state.Print(str); }
-  virtual void Print(const char* str) { state.Print(str); }
+  virtual void Print(std::string_view text) { state.Print(text); }
   virtual void SetBinaryMode() { state.SetBinaryMode(); }
   virtual void SetTextMode() { state.SetTextMode(); }
   virtual bool SupportsHighlight() { return true; }
 
   // Print a complete SQL statement, applying syntax highlighting when the
   // output stream supports it
-  void PrintSQL(const std::string& sql);
+  void PrintSQL(std::string sql);
 
-  void RenderAlignedValue(const std::string& str, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER) {
-    RenderAlignedValue(str.c_str(), str.size(), width, alignment);
-  }
-  void RenderAlignedValue(const char* str, idx_t str_len, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER);
-  void RenderAlignedValue(duckdb::string_t str, idx_t width,
-                          TextAlignment alignment = TextAlignment::CENTER) {
-    RenderAlignedValue(str.GetData(), str.GetSize(), width, alignment);
-  }
   void PrintDashes(idx_t N) { Print(std::string(N, '-')); }
-  void OutputQuotedIdentifier(const std::string& str) {
-    Print(SQLIdentifier::ToString(str));
-  }
-  void OutputQuotedString(std::string_view str) {
-    Print(SQLString::ToString(str));
-  }
 
  public:
   ShellState& state;
@@ -130,9 +107,9 @@ class ShellRenderer {
 
   ShellState& state;
   bool show_header;
+  bool automatic_pager = true;
   std::string col_sep;
   std::string row_sep;
-  bool automatic_pager = true;
 
  public:
   virtual SuccessState RenderQueryResult(PrintStream& out, ShellState& state,
@@ -156,26 +133,44 @@ class ShellRenderer {
   virtual std::string ConvertValue(const char* value, idx_t str_len) {
     return std::string(value, str_len);
   }
+
+ protected:
+  std::unique_ptr<duckdb::DataChunk> CastColumns(
+    duckdb::DataChunk& chunk, std::span<const duckdb::LogicalType> types);
 };
 
 class ColumnRenderer : public ShellRenderer {
  public:
-  explicit ColumnRenderer(ShellState& state) : ShellRenderer(state) {}
+  ColumnRenderer(ShellState& state, const duckdb::LineStyle& line_style)
+    : ShellRenderer(state), line_style(line_style) {}
 
   void Analyze(RenderingQueryResult& result) override;
   void RenderRow(PrintStream& out, ResultMetadata& result,
                  RowData& row) override;
 
-  virtual const char* GetColumnSeparator() = 0;
-  virtual const char* GetRowSeparator() = 0;
-  virtual const char* GetRowStart() { return nullptr; }
   bool RequireMaterializedResult() const override { return true; }
   bool ShouldUsePager(RenderingQueryResult& result,
                       PagerMode global_mode) override;
 
  protected:
+  duckdb::ValueRenderAlignment ValueAlignment(idx_t c) const {
+    return right_align[c] ? duckdb::ValueRenderAlignment::RIGHT
+                          : duckdb::ValueRenderAlignment::LEFT;
+  }
+  void StartCell(idx_t c) {
+    text_line += c == 0 ? line_style.start : line_style.separator;
+  }
+  void AppendCell(idx_t c, std::string_view text,
+                  duckdb::ValueRenderAlignment alignment);
+  void PrintLine(PrintStream& out);
+  void PrintRule(PrintStream& out, const duckdb::LineStyle& style,
+                 std::string_view line, idx_t padding);
+  void RenderCenteredNames(PrintStream& out, const ResultMetadata& result);
+
+  duckdb::LineStyle line_style;
   std::vector<idx_t> column_width;
   std::vector<bool> right_align;
+  std::string text_line;
 };
 
 class RowRenderer : public ShellRenderer {

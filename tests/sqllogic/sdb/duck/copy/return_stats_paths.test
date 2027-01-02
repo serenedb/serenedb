@@ -1,0 +1,51 @@
+# RETURN_STATS lists the columns of a file by their quoted paths, and the statistics of a column by their names.
+
+control substitution on
+
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+
+query
+WITH stats AS (
+  COPY (SELECT 1 AS "a""b", 2 AS a, {'x': 3} AS "a!", 4 AS "B", 5 AS "a b") TO '${__TEST_DIR__}/paths.parquet' (RETURN_STATS)
+)
+SELECT array_to_string(map_keys(column_statistics), ', ') AS paths FROM stats;
+----
+paths
+"B", "a b", "a!", "a!"."x", "a", "a""b"
+
+
+query
+WITH stats AS (
+  COPY (SELECT unnest(['POINT M(1 2 3)'::GEOMETRY, 'POINT ZM(4 5 6 7)'::GEOMETRY]) AS g) TO '${__TEST_DIR__}/box.parquet' (RETURN_STATS)
+)
+SELECT array_to_string([s.key || '=' || s.value for s in map_entries(column_statistics['"g"']) if s.key <> 'column_size_bytes'], ', ') AS statistics FROM stats;
+----
+statistics
+bbox_mmax=7, bbox_mmin=3, bbox_xmax=4, bbox_xmin=1, bbox_ymax=5, bbox_ymin=2, bbox_zmax=6, bbox_zmin=6, geo_types=[point_m, point_zm], null_count=0, num_values=2
+
+
+query
+WITH stats AS (
+  COPY (SELECT 1::HUGEINT AS big, 'b'::ENUM('a', 'b') AS letter, NULL::INTEGER AS nothing) TO '${__TEST_DIR__}/unbounded.parquet' (RETURN_STATS)
+)
+SELECT c.key AS path, array_to_string([s.key || '=' || s.value for s in map_entries(c.value) if s.key <> 'column_size_bytes'], ', ') AS statistics
+FROM stats, unnest(map_entries(column_statistics)) t(c) ORDER BY path;
+----
+path	statistics
+"big"	null_count=0, num_values=1
+"letter"	null_count=0, num_values=1
+"nothing"	null_count=1, num_values=1
+
+
+query
+WITH stats AS (
+  COPY (SELECT CASE WHEN i >= 2048 THEN i END AS half FROM range(4096) t(i)) TO '${__TEST_DIR__}/half.parquet' (ROW_GROUP_SIZE 2048, RETURN_STATS)
+)
+SELECT extra_info['row_group_count']::INTEGER AS row_groups,
+       array_to_string([s.key || '=' || s.value for s in map_entries(column_statistics['"half"']) if s.key <> 'column_size_bytes'], ', ') AS statistics FROM stats;
+----
+row_groups	statistics
+2	null_count=2048, num_values=4096

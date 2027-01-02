@@ -1,0 +1,90 @@
+control substitution on
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+SET GLOBAL http_retries = 0;
+
+statement ok
+ATTACH '' AS referee (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+CALL enable_logging('', level='warning', storage='memory');
+
+statement ok
+CREATE TABLE calls AS
+SELECT row_number() OVER (ORDER BY code) AS n, code, reason
+FROM (VALUES
+    (203, 'Non-Authoritative Information'),
+    (207, 'Multi-Status'),
+    (208, 'Already Reported'),
+    (226, 'IM Used'),
+    (300, 'Multiple Choices'),
+    (303, 'See Other'),
+    (305, 'Use Proxy'),
+    (307, 'Temporary Redirect'),
+    (308, 'Permanent Redirect'),
+    (402, 'Payment Required'),
+    (410, 'Gone'),
+    (411, 'Length Required'),
+    (414, 'URI Too Long'),
+    (416, 'Range Not Satisfiable'),
+    (421, 'Misdirected Request'),
+    (423, 'Locked'),
+    (424, 'Failed Dependency'),
+    (425, 'Too Early'),
+    (426, 'Upgrade Required'),
+    (428, 'Precondition Required'),
+    (431, 'Request Header Fields Too Large'),
+    (451, 'Unavailable For Legal Reasons'),
+    (501, 'Not Implemented'),
+    (505, 'HTTP Version Not Supported'),
+    (506, 'Variant Also Negotiates'),
+    (507, 'Insufficient Storage'),
+    (508, 'Loop Detected'),
+    (510, 'Not Extended'),
+    (511, 'Network Authentication Required'),
+    (599, 'Unknown')
+) AS replies(code, reason);
+
+loop i 1 31
+
+statement ok
+COPY (SELECT encode(json_object('/v1/namespaces/db/tables/events/plan', json_array(code,
+             json_object('error', json_object('type', 'ReplayUnavailable', 'code', code, 'message', 'Pudge disconnected'))
+     ))::VARCHAR) FROM calls WHERE n = ${i})
+TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement error
+SELECT * FROM referee.db.events;
+----
+db error: ERROR: Unable to plan scan for table db.events, but table's config disabled non-server-side scan planning
+
+
+query
+SELECT CASE WHEN bool_or(contains(message, 'server "referee" answered with HTTP ' || code || ' (' || reason || '): Pudge disconnected'))
+            THEN 'ok' ELSE string_agg(message, ' | ' ORDER BY message) END AS diagnosis
+FROM sdb_logs(), calls WHERE n = ${i} AND type = '';
+----
+diagnosis
+ok
+
+endloop
+
+statement ok
+DETACH referee;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

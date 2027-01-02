@@ -15,12 +15,10 @@
 
 namespace duckdb {
 
-class WindowAggregateExecutor;
-
 // Used for validation
 class WindowNaiveAggregator : public WindowAggregator {
  public:
-  WindowNaiveAggregator(const WindowAggregateExecutor& executor,
+  WindowNaiveAggregator(const BoundWindowExpression& wexpr,
                         WindowSharedExpressions& shared);
 
   std::unique_ptr<GlobalSinkState> GetGlobalState(
@@ -42,8 +40,6 @@ class WindowNaiveAggregator : public WindowAggregator {
 
   static bool CanAggregate(const BoundWindowExpression& wexpr);
 
-  //! The parent executor
-  const WindowAggregateExecutor& executor;
   //! The column indices of any ORDER BY argument expressions
   std::vector<column_t> arg_order_idx;
 };

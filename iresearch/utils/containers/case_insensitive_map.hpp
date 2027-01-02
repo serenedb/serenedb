@@ -13,10 +13,9 @@
 
 #include <absl/strings/match.h>
 
-#include <map>
 #include <string>
+#include <string_view>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -58,12 +57,15 @@ struct CaseInsensitiveStringCompare {
   }
 };
 
-// For lookups over a set of STATIC string literals (compile-time arrays): a
-// contiguous flat table of non-owning string_views -- no per-element allocation
-// and no node indirection, so faster than the node_hash<string> variants above.
-// The views must point at storage that outlives the container.
+// The texts must live as long as the set
 using case_insensitive_set_view_t =
   irs::containers::FlatHashSet<std::string_view,
+                               CaseInsensitiveStringHashFunction,
+                               CaseInsensitiveStringEquality>;
+
+template<typename T>
+using case_insensitive_map_view_t =
+  irs::containers::FlatHashMap<std::string_view, T,
                                CaseInsensitiveStringHashFunction,
                                CaseInsensitiveStringEquality>;
 

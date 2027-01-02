@@ -23,7 +23,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -34,12 +35,13 @@ const DateSpecial Date::PINF = {"infinity", 3};   // NOLINT
 const DateSpecial Date::NINF = {"-infinity", 4};  // NOLINT
 const DateSpecial Date::EPOCH = {"epoch", 5};     // NOLINT
 
-const string_t Date::MONTH_NAMES_ABBREVIATED[] = {"Jan", "Feb", "Mar", "Apr",
-                                                  "May", "Jun", "Jul", "Aug",
-                                                  "Sep", "Oct", "Nov", "Dec"};
+const string_t Date::MONTH_NAMES_ABBREVIATED[] = {
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
+  "Aug", "Sep", "Oct", "Nov", "Dec", "Und"};
 const string_t Date::MONTH_NAMES[] = {
-  "January", "February", "March",     "April",   "May",      "June",
-  "July",    "August",   "September", "October", "November", "December"};
+  "January",  "February", "March",     "April",     "May",
+  "June",     "July",     "August",    "September", "October",
+  "November", "December", "Undecimber"};
 const string_t Date::DAY_NAMES[] = {
   "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
 const string_t Date::DAY_NAMES_ABBREVIATED[] = {"Sun", "Mon", "Tue", "Wed",
@@ -55,7 +57,8 @@ void Date::Convert(date_t d, int32_t& year, int32_t& month, int32_t& day) {
 date_t Date::FromDate(int32_t year, int32_t month, int32_t day) {
   date_t result;
   if (!Date::TryFromDate(year, month, day, result)) {
-    throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+                    ERR_MSG("Date out of range: ", year, "-", month, "-", day));
   }
   return result;
 }
@@ -297,8 +300,9 @@ int64_t Date::EpochMicroseconds(date_t date) {
   int64_t result;
   if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
         date.days, Interval::MICROS_PER_DAY, result)) {
-    throw ConversionException("Could not convert DATE (%s) to microseconds",
-                              Date::ToString(date));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Could not convert DATE (", Date::ToString(date),
+                            ") to microseconds"));
   }
   return result;
 }
@@ -309,8 +313,9 @@ int64_t Date::EpochMilliseconds(date_t date) {
     Interval::MICROS_PER_DAY / Interval::MICROS_PER_MSEC;
   if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
         date.days, MILLIS_PER_DAY, result)) {
-    throw ConversionException("Could not convert DATE (%s) to milliseconds",
-                              Date::ToString(date));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Could not convert DATE (", Date::ToString(date),
+                            ") to milliseconds"));
   }
   return result;
 }

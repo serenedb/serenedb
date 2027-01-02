@@ -1,0 +1,42 @@
+control substitution on
+
+statement ok
+CREATE TABLE last_hits (hero TEXT, creeps INT);
+
+statement count 3
+INSERT INTO last_hits VALUES ('Pudge', 0), ('Crystal Maiden', 0), ('Chinchopa', 322);
+
+statement ok
+CREATE VIEW battle_log AS SELECT last_hits AS score FROM last_hits;
+
+statement ok
+CREATE VIEW farm_report AS
+SELECT (score).creeps AS farm, count(*) AS players
+FROM battle_log
+GROUP BY (score).creeps
+ORDER BY (score).creeps;
+
+statement ok
+ALTER TABLE last_hits RENAME COLUMN hero TO captain;
+
+let replay
+SELECT pg_get_viewdef('farm_report'::regclass);
+
+statement ok
+CREATE VIEW farm_replay AS ${replay}
+
+query
+SELECT farm, players FROM farm_replay ORDER BY farm;
+----
+farm	players
+0	2
+322	1
+
+query
+SELECT (score).captain AS captain, (score).creeps AS creeps
+FROM battle_log ORDER BY captain;
+----
+captain	creeps
+Chinchopa	322
+Crystal Maiden	0
+Pudge	0

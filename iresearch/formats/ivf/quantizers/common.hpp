@@ -35,6 +35,8 @@
 #endif
 
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -133,11 +135,62 @@ std::unique_ptr<QuantizerReader> MakeReaderT(const Codebook* self) {
     std::static_pointer_cast<const Codebook>(self->shared_from_this()));
 }
 
-template<typename Stats, typename Codebook>
+template<typename Stats, typename Codebook, typename... Args>
 std::shared_ptr<const QuantizerCodebook> MakeCodebookT(
-  const Stats* self, std::span<const float> query) {
+  const Stats* self, std::span<const float> query, Args... args) {
   return std::make_shared<const Codebook>(
-    std::static_pointer_cast<const Stats>(self->shared_from_this()), query);
+    std::static_pointer_cast<const Stats>(self->shared_from_this()), query,
+    args...);
+}
+
+template<typename Codebook, typename... Args>
+const Codebook* KeyOwnCodebook(std::unique_ptr<Codebook>& own,
+                               const Codebook& shared,
+                               std::span<const float> query, Args... args) {
+  if (own) {
+    own->Rekey(query);
+  } else {
+    own = std::make_unique<Codebook>(shared.StatsPtr(), query, args...);
+  }
+  return own.get();
+}
+
+struct BlockRows {
+  const byte_type* base;
+  size_t stride;
+
+  IRS_FORCE_INLINE const byte_type* operator()(size_t i) const noexcept {
+    return base + i * stride;
+  }
+
+  BlockRows From(size_t first) const noexcept {
+    return {base + first * stride, stride};
+  }
+};
+
+struct GatheredRows {
+  const byte_type* base;
+  size_t stride;
+  const uint32_t* ids;
+
+  IRS_FORCE_INLINE const byte_type* operator()(size_t i) const noexcept {
+    return base + size_t{ids[i]} * stride;
+  }
+
+  GatheredRows From(size_t first) const noexcept {
+    return {base, stride, ids + first};
+  }
+};
+
+template<typename Score>
+IRS_FORCE_INLINE void ScoreBlockRows(std::span<const byte_type> block,
+                                     size_t record_size, score_t* out,
+                                     Score&& score) {
+  SDB_ASSERT(block.size() % record_size == 0);
+  const size_t n = block.size() / record_size;
+  for (size_t i = 0; i < n; ++i) {
+    out[i] = score(block.data() + i * record_size);
+  }
 }
 
 struct FastScanChunk {
@@ -248,9 +301,7 @@ void ScoreGatheredRows(const byte_type* base, uint32_t record_size,
   const size_t ahead = std::clamp<size_t>(
     kGatherLines * kCacheLine / std::max<size_t>(record_size, 1), 1,
     kGatherAhead);
-  const auto row = [&](size_t i) {
-    return base + static_cast<size_t>(ids[i]) * record_size;
-  };
+  const GatheredRows row{base, record_size, ids.data()};
   for (size_t i = 0; i < n; ++i) {
     __builtin_prefetch(row(i), 0, 3);
     __builtin_prefetch(row(i) + record_size - 1, 0, 3);
@@ -330,20 +381,8 @@ inline uint32_t BqXorPopcount(const uint8_t* a, const uint8_t* b,
     return BqXorPopcount512(a, b, bytes);
   }
 #endif
-  uint32_t count = 0;
-  uint32_t p = 0;
-  for (; p + 8 <= bytes; p += 8) {
-    uint64_t x = 0;
-    uint64_t y = 0;
-    std::memcpy(&x, a + p, sizeof(x));
-    std::memcpy(&y, b + p, sizeof(y));
-    count += static_cast<uint32_t>(std::popcount(x ^ y));
-  }
-  for (; p < bytes; ++p) {
-    count +=
-      static_cast<uint32_t>(std::popcount(static_cast<uint32_t>(a[p] ^ b[p])));
-  }
-  return count;
+  return static_cast<uint32_t>(
+    CountSetBits(bytes, [](uint64_t x, uint64_t y) { return x ^ y; }, a, b));
 }
 
 template<typename Dots>
@@ -565,8 +604,9 @@ std::shared_ptr<const QuantizerStats> MakeStatsWithMetric(VectorMetric metric,
 
 std::unique_ptr<QuantizerWriter> MakePanoramaWriter(uint32_t d,
                                                     VectorMetric metric);
-std::shared_ptr<const QuantizerStats> MakePanoramaStats(
-  VectorMetric metric, uint32_t d, std::span<const byte_type> blob);
+std::shared_ptr<const QuantizerStats> MakePanoramaStats(VectorMetric metric,
+                                                        uint32_t d,
+                                                        duckdb::FilePin&& blob);
 
 std::unique_ptr<QuantizerWriter> MakeScalarWriter(uint32_t d,
                                                   VectorQuantization quant);

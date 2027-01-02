@@ -13,7 +13,8 @@
 #include <vector>
 
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/tz_data.hpp"
 
@@ -61,7 +62,8 @@ class BlockReader {
 
   void Advance(idx_t bytes) {
     if (bytes > idx_t(end - position)) {
-      throw InternalException("The time zone data is corrupt");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("The time zone data is corrupt"));
     }
     position += bytes;
   }
@@ -116,7 +118,8 @@ static std::unique_ptr<TZBlock> Decompress() {
   if (!BlockDecompressor().TryDecompress(BlockCodec::ZSTD, TZ_COMPRESSED,
                                          TZ_COMPRESSED_SIZE, block->bytes.get(),
                                          TZ_UNCOMPRESSED_SIZE, error)) {
-    throw InternalException("Failed to decompress the time zone data");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Failed to decompress the time zone data"));
   }
 
   BlockReader reader(block->bytes.get(), TZ_UNCOMPRESSED_SIZE);
@@ -140,7 +143,8 @@ static std::unique_ptr<TZBlock> Decompress() {
   block->zone_data.resize(header->zone_data_count);
   for (idx_t i = 0; i < header->zone_data_count; i++) {
     if (data_offsets[i] >= header->zone_region_size) {
-      throw InternalException("The time zone data is corrupt");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("The time zone data is corrupt"));
     }
     ReadZone(zone_region + data_offsets[i], block->zone_data[i]);
   }
@@ -149,7 +153,8 @@ static std::unique_ptr<TZBlock> Decompress() {
   for (idx_t i = 0; i < header->zone_count; i++) {
     if (name_offsets[i] >= header->pool_size ||
         data_indexes[i] >= header->zone_data_count) {
-      throw InternalException("The time zone data is corrupt");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("The time zone data is corrupt"));
     }
     block->zones[i].name = pool + name_offsets[i];
     block->zones[i].data_index = data_indexes[i];
@@ -177,7 +182,8 @@ static std::unique_ptr<TZBlock> Decompress() {
     const auto entry = windows_entries + i * 3;
     if (entry[0] >= header->pool_size || entry[1] >= header->pool_size ||
         entry[2] >= header->pool_size) {
-      throw InternalException("The time zone data is corrupt");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("The time zone data is corrupt"));
     }
     block->windows_zones[i].windows_name = pool + entry[0];
     block->windows_zones[i].region = pool + entry[1];

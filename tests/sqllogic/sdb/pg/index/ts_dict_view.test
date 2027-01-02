@@ -140,6 +140,29 @@ PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
         Or
           Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'alpha', 'beta'}
 
+query
+EXPLAIN (FORMAT compact)
+SELECT Status, count(*) FROM vlog_idx
+WHERE Body @@ 'error' AND split_by_non_alpha(Body, case := 'lower') @@ 'beta'
+GROUP BY Status
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: status, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: vlog_idx; TsDict: status; Projections: sdb_inverted_index_term$status, sdb_inverted_index_term_count$status
+      Index Filter:
+        And
+          Terms {Field: body(string); Values: 'error'}
+          Terms {Field: split_by_non_alpha(body, case := 'lower'); Values: 'beta'}
+
+query
+SELECT Status, count(*) AS n FROM vlog_idx
+WHERE Body @@ 'error' AND split_by_non_alpha(Body, case := 'lower') @@ 'beta'
+GROUP BY Status ORDER BY Status
+----
+status	n
+done	1
+
 # --- GROUPING SETS over two view keys: marginal counts for each dimension in
 # --- one query.
 query TI
@@ -158,15 +181,15 @@ EXPLAIN (FORMAT compact) SELECT Brand, Status, count(*) FROM vlog_idx
 GROUP BY GROUPING SETS ((Brand), (Status))
 ----
 QUERY PLAN
-CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=1) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=5) Index: vlog_idx; Lookup: parquet; Projections: brand, status
   UNION
-    PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1
-      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: #0, NULL::VARCHAR, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: brand
           CTE_SCAN (est=5) CTE Index: 7
-    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1
-      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: status
           CTE_SCAN (est=5) CTE Index: 7
 
@@ -222,7 +245,7 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT Brand) FROM vlog_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  HASH_GROUP_BY (est=2) Groups: #0
+  HASH_GROUP_BY (est=5) Groups: #0
     IRESEARCH_SCAN (est=5) Index: vlog_idx; Lookup: parquet; Projections: brand
 
 query T

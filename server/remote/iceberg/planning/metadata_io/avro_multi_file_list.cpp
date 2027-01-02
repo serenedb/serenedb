@@ -12,6 +12,8 @@
 #include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
@@ -42,14 +44,18 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     manifest_locks.push_back(std::make_unique<absl::Mutex>());
   }
   irs::containers::FlatHashSet<int32_t> partition_spec_ids;
+  std::vector<const IcebergPartitionSpec*> partition_specs;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= manifest_files.size()) {
-      throw InternalException("Manifest selection index %llu is out of bounds",
-                              manifest_idx);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Manifest selection index ", manifest_idx,
+                              " is out of bounds"));
     }
     auto& manifest_list_entry = manifest_files[manifest_idx];
     auto& manifest = manifest_list_entry.file;
-    partition_spec_ids.insert(manifest.partition_spec_id);
+    if (partition_spec_ids.insert(manifest.partition_spec_id).second) {
+      partition_specs.push_back(&manifest.GetPartitionSpec(metadata));
+    }
   }
   //! The schema of a manifest is affected by the 'partition_spec_id' of the
   //! 'manifest_file', because the 'partition' struct has a field for every
@@ -59,13 +65,14 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
   //! these schemas, and to do that we create a map of all relevant partition
   //! fields
   partition_field_id_to_type = IcebergDataFile::GetFieldIdToTypeMapping(
-    snapshot_info, metadata, partition_spec_ids);
+    snapshot_info, metadata, partition_specs);
 }
 
 idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {
   if (scan_index >= manifest_indexes.size()) {
-    throw InternalException("Manifest scan index %llu is out of bounds",
-                            scan_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Manifest scan index ", scan_index, " is out of bounds"));
   }
   return manifest_indexes[scan_index];
 }
@@ -73,8 +80,9 @@ idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {
 absl::Mutex& IcebergManifestFileScanInfo::GetManifestLock(
   idx_t manifest_index) {
   if (manifest_index >= manifest_locks.size()) {
-    throw InternalException("Manifest lock index %llu is out of bounds",
-                            manifest_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Manifest lock index ", manifest_index, " is out of bounds"));
   }
   return *manifest_locks[manifest_index];
 }

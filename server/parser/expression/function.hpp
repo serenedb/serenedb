@@ -30,6 +30,8 @@
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/meta/are_equal.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/reference.hpp"
@@ -57,9 +59,13 @@ class FunctionArgument {
     return {name, expression ? expression->Copy() : nullptr};
   }
 
-  bool Equals(const FunctionArgument& other) const {
+  bool operator==(const FunctionArgument& other) const {
     return name == other.name &&
-           ParsedExpression::Equals(expression, other.expression);
+           irs::utils::AreEqual(expression, other.expression);
+  }
+  template<typename H>
+  friend H AbslHashValue(H state, const FunctionArgument& argument) {
+    return H::combine(std::move(state), argument.name, argument.expression);
   }
 
   std::string ToString() const {
@@ -102,7 +108,7 @@ class FunctionExpression : public ParsedExpression {
   static std::unique_ptr<FunctionExpression> OfKeyword(std::string_view word);
   static std::unique_ptr<FunctionExpression> OfOperator(
     std::string_view symbol,
-    std::vector<std::unique_ptr<ParsedExpression>> operands);
+    std::span<std::unique_ptr<ParsedExpression>> operands);
   static std::unique_ptr<FunctionExpression> SimilarPattern(
     std::vector<std::unique_ptr<ParsedExpression>> pattern);
 
@@ -124,6 +130,11 @@ class FunctionExpression : public ParsedExpression {
   bool& IsOperatorMutable() noexcept { return is_operator; }
   bool IsFromKeyword() const noexcept { return from_keyword; }
   bool& FromKeywordMutable() noexcept { return from_keyword; }
+  static bool NamesHypotheticalSet(std::string_view name);
+  bool IsHypotheticalSet() const {
+    return order_bys && !order_bys->orders.empty() &&
+           NamesHypotheticalSet(qualified_name.name);
+  }
   bool IsBuiltin() const noexcept {
     return reference.builtin != sdb::catalog::Kind::None;
   }
@@ -155,7 +166,7 @@ class FunctionExpression : public ParsedExpression {
   std::string ToString() const final;
   std::unique_ptr<ParsedExpression> Copy() const final;
   bool Equals(const ParsedExpression& other) const final;
-  hash_t NodeHash() const final;
+  absl::HashState HashTo(absl::HashState state) const final;
 
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<ParsedExpression> Deserialize(

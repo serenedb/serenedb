@@ -12,11 +12,16 @@
 #include "iresearch/types/uuid.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/strip.h>
 
+#include <array>
 #include <chrono>
 #include <cstring>
 
+#include "iresearch/utils/bits/digits.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 
@@ -25,50 +30,51 @@ namespace duckdb {
 //////////////////
 // Base UUID
 //////////////////
+static bool TryFromDigits(const char* digits, hugeint_t& result) {
+  std::array<data_t, sizeof(hugeint_t)> bytes;
+  const std::string_view hex{digits, 2 * bytes.size()};
+  if (irs::HexToBytes(hex, bytes.data()) != hex.size()) {
+    return false;
+  }
+  result = BaseUUID::FromBlob(bytes.data());
+  return true;
+}
+
 bool BaseUUID::FromString(std::string_view str, hugeint_t& result,
                           bool strict) {
-  if (str.empty()) {
-    return false;
+  if (str.size() == STRING_SIZE && str[8] == '-' && str[13] == '-' &&
+      str[18] == '-' && str[23] == '-') {
+    const auto four_digits = [&](idx_t at) {
+      return uint64_t(absl::little_endian::Load32(str.data() + at));
+    };
+    const irs::simd::U64x4 digits = {
+      absl::little_endian::Load64(str.data()),
+      four_digits(9) | four_digits(14) << 32,
+      four_digits(19) | four_digits(24) << 32,
+      absl::little_endian::Load64(str.data() + 28)};
+    return TryFromDigits(reinterpret_cast<const char*>(&digits), result);
   }
-  idx_t has_braces = 0;
-  if (str.front() == '{') {
-    has_braces = 1;
-  }
-  if (has_braces && str.back() != '}') {
-    return false;
-  }
-
   if (strict) {
-    // 32 characters and 4 hyphens
-    if (str.length() != 36) {
-      return false;
-    }
-    if (str[8] != '-' || str[13] != '-' || str[18] != '-' || str[23] != '-') {
-      return false;
-    }
+    return false;
   }
-
-  result.lower = 0;
-  result.upper = 0;
+  if (absl::ConsumePrefix(&str, "{") && !absl::ConsumeSuffix(&str, "}")) {
+    return false;
+  }
+  std::array<char, 2 * sizeof(hugeint_t)> digits;
+  if (str.size() < digits.size()) {
+    return false;
+  }
   size_t count = 0;
-  for (size_t i = has_braces; i < str.size() - has_braces; ++i) {
-    if (str[i] == '-') {
+  for (const char c : str) {
+    if (c == '-') {
       continue;
     }
-    if (count >= 32 || !absl::IsHexDigit(str[i])) {
+    if (count == digits.size() || !absl::ascii_isxdigit(c)) {
       return false;
     }
-    if (count >= 16) {
-      result.lower = (result.lower << 4) |
-                     static_cast<uint64_t>(absl::HexDigitValue(str[i]));
-    } else {
-      result.upper = (result.upper << 4) | absl::HexDigitValue(str[i]);
-    }
-    count++;
+    digits[count++] = c;
   }
-  // Flip the first bit to make `order by uuid` same as `order by uuid::varchar`
-  result.upper ^= std::numeric_limits<int64_t>::min();
-  return count == 32;
+  return count == digits.size() && TryFromDigits(digits.data(), result);
 }
 
 void BaseUUID::BytesToString(const uint8_t* bytes, char* buf) {
@@ -86,37 +92,9 @@ void BaseUUID::BytesToString(const uint8_t* bytes, char* buf) {
 }
 
 void BaseUUID::ToString(hugeint_t input, char* buf) {
-  // Flip back before convert to string
   uint8_t bytes[16];
-  absl::big_endian::Store64(bytes, uint64_t(input.upper) ^ (uint64_t(1) << 63));
-  absl::big_endian::Store64(bytes + 8, input.lower);
+  ToBlob(input, bytes);
   BytesToString(bytes, buf);
-}
-
-hugeint_t BaseUUID::FromUHugeint(uhugeint_t input) {
-  hugeint_t result;
-  result.lower = input.lower;
-  if (input.upper > uint64_t(std::numeric_limits<int64_t>::max())) {
-    result.upper =
-      int64_t(input.upper - uint64_t(std::numeric_limits<int64_t>::max()) - 1);
-  } else {
-    result.upper =
-      int64_t(input.upper) - std::numeric_limits<int64_t>::max() - 1;
-  }
-  return result;
-}
-
-uhugeint_t BaseUUID::ToUHugeint(hugeint_t input) {
-  uhugeint_t result;
-  result.lower = input.lower;
-  if (input.upper >= 0) {
-    result.upper =
-      uint64_t(input.upper) + uint64_t(std::numeric_limits<int64_t>::max()) + 1;
-  } else {
-    result.upper =
-      uint64_t(input.upper + std::numeric_limits<int64_t>::max() + 1);
-  }
-  return result;
 }
 
 hugeint_t BaseUUID::Convert(const std::array<uint8_t, 16>& bytes) {
@@ -204,21 +182,11 @@ hugeint_t UUIDv7::GenerateRandomUUID(RandomEngine& engine, int64_t unix_ts_ms) {
   // Fill in variant field.
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
-  // Flip the top byte
-  auto result = Convert(bytes);
-  result.upper ^= std::numeric_limits<int64_t>::min();
-  return result;
+  return FromBlob(bytes.data());
 }
 
 hugeint_t UUIDv7::GenerateRandomUUID() {
   return GenerateRandomUUID(ThreadEngine());
-}
-
-void BaseUUID::ToBlob(hugeint_t input, data_ptr_t output) {
-  // Based on ParquetUUIDOperator::Operation from parquet extension
-  absl::big_endian::Store64(
-    output, static_cast<uint64_t>(input.upper) ^ (uint64_t(1) << 63));
-  absl::big_endian::Store64(output + 8, input.lower);
 }
 
 }  // namespace duckdb

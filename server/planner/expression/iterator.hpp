@@ -11,11 +11,15 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
 #include <functional>
 #include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -272,8 +276,9 @@ class ExpressionIterator {
         // these node types have no children
         return false;
       default:
-        throw InternalException(
-          "ExpressionIterator used on unbound expression");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ExpressionIterator used on unbound expression"));
     }
   }
 
@@ -290,18 +295,20 @@ class ExpressionIterator {
 };
 
 template<typename F>
-bool Expression::IsVolatile(F&& child_is_volatile) const {
-  return IsNodeVolatile() ||
-         ExpressionIterator::AnyChild(*this, child_is_volatile);
-}
-
-template<typename F>
 hash_t Expression::Hash(F&& child_hash) const {
-  hash_t hash = NodeHash();
-  ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
-    hash += duckdb::Hash<hash_t>(child_hash(child));
-  });
-  return hash;
+  absl::Hasher hasher;
+  HashNode(hasher);
+  if (GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
+    hash_t in_any_order = 0;
+    ExpressionIterator::EnumerateChildren(*this, [&](const Expression& child) {
+      in_any_order += child_hash(child);
+    });
+    hasher.Add(in_any_order);
+  } else {
+    ExpressionIterator::EnumerateChildren(
+      *this, [&](const Expression& child) { hasher.Add(child_hash(child)); });
+  }
+  return hasher.Hash();
 }
 
 }  // namespace duckdb

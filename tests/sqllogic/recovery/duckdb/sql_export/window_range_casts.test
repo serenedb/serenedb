@@ -1,0 +1,47 @@
+statement ok
+CREATE TEMP VIEW hook_replay AS
+SELECT tick, hero, sum(hooks) OVER (
+    ORDER BY tick DESC RANGE BETWEEN 2::BIGINT PRECEDING AND 1::INTEGER FOLLOWING
+) AS landed
+FROM (VALUES (1, 'Pudge', 2), (3, 'Chinchopa', 3), (4, 'Rubick', 5), (8, 'Techies', 11)) AS lane(tick, hero, hooks);
+
+query
+SELECT key, value -> 0 -> 'source_type' ->> 'id' AS src, value -> 0 -> 'target_type' ->> 'id' AS dst
+FROM json_tree(json_serialize_plan('SELECT * FROM hook_replay'))
+WHERE key IN ('order_casts', 'result_casts', 'sql_range_order_casts') AND json_array_length(value) > 0
+ORDER BY key;
+----
+key	src	dst
+order_casts	INTEGER	BIGINT
+result_casts	INTEGER	BIGINT
+sql_range_order_casts	INTEGER	BIGINT
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT * FROM hook_replay ORDER BY tick;
+----
+tick	hero	landed
+1	Pudge	5
+3	Chinchopa	8
+4	Rubick	8
+8	Techies	11
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement error
+EXPLAIN (SQL)
+SELECT sum(hooks) OVER (ORDER BY 42::INTEGER RANGE BETWEEN 2::BIGINT PRECEDING AND CURRENT ROW)
+FROM (VALUES (3), (5)) AS pudge(hooks);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The RANGE endpoint does not retain its SQL offset and ordering operand
+
+
+statement error
+EXPLAIN (SQL)
+SELECT sum(hooks) OVER (ORDER BY 42::INTEGER RANGE BETWEEN CURRENT ROW AND 1::INTEGER FOLLOWING)
+FROM (VALUES (3), (5)) AS pudge(hooks);
+----
+db error: ERROR: EXPLAIN (SQL) cannot render this query: The RANGE endpoint does not retain its SQL offset and ordering operand

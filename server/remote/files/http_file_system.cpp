@@ -27,14 +27,15 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/catalog/secret/key_value_secret.hpp"
 #include "server/network/http/status.hpp"
 #include "server/remote/cloud/command.hpp"
 #include "server/remote/files/glob.hpp"
-#include "server/remote/files/http_exception.hpp"
 #include "server/remote/files/settings.hpp"
 
 namespace irs::httpfs {
@@ -50,10 +51,11 @@ std::string Join(std::string_view base, std::string_view segment) {
 }
 
 [[noreturn]] void HfUrlError(std::string_view url) {
-  throw duckdb::IOException(
-    "Failed to parse '%s'. Please format url like: "
-    "'hf://datasets/my-username/my-dataset/path/to/file.parquet'",
-    std::string{url});
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Failed to parse '", url,
+            "'. Please format url like: "
+            "'hf://datasets/my-username/my-dataset/path/to/file.parquet'"));
 }
 
 std::string NextPage(std::string_view link) {
@@ -61,23 +63,24 @@ std::string NextPage(std::string_view link) {
     std::vector<std::string_view> pieces =
       absl::StrSplit(absl::StripSuffix(part, ";"), ';');
     if (pieces.size() != 2) {
-      throw duckdb::IOException(
-        "Unexpected link header for huggingface pagination: %s",
-        std::string{link});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Unexpected link header for huggingface pagination: ", link));
     }
     if (absl::StripAsciiWhitespace(pieces[1]) != "rel=\"next\"") {
       continue;
     }
     auto target = absl::StripAsciiWhitespace(pieces[0]);
     if (!absl::StartsWith(target, "<") || !absl::EndsWith(target, ">")) {
-      throw duckdb::IOException(
-        "Unexpected link header for huggingface pagination: %s",
-        std::string{link});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Unexpected link header for huggingface pagination: ", link));
     }
     return std::string{target.substr(1, target.size() - 2)};
   }
-  throw duckdb::IOException(
-    "Failed to parse Link header for paginated response, pagination support");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                  ERR_MSG("Failed to parse Link header for paginated response, "
+                          "pagination support"));
 }
 
 HfUrl ParseHf(std::string_view path,
@@ -128,9 +131,11 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   if (path.contains('*') && opener &&
       !Setting<duckdb::AllowAsterisksInHttpPathsSetting>(opener)) {
-    throw duckdb::InvalidInputException(
-      "Globs (`*`) for generic HTTP file is are not supported.\nConsider `SET "
-      "allow_asterisks_in_http_paths = true;` to allow this behaviour");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "Globs (`*`) for generic HTTP file is are not supported.\nConsider "
+        "`SET allow_asterisks_in_http_paths = true;` to allow this behaviour"));
   }
   return {duckdb::OpenFileInfo{path}};
 }
@@ -138,15 +143,17 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
 std::unique_ptr<RemoteHandle> HttpFileSystem::CreateHandle(
   const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
-  auto store = std::make_shared<HttpStore>(
-    file.path, file.path, HttpOptions(opener, file.path, kHttpSecret));
+  auto options = HttpOptions(opener, file.path, kHttpSecret);
+  options.follow_redirects = OpensAnyFile(opener);
+  auto store =
+    std::make_shared<HttpStore>(file.path, file.path, std::move(options));
   return std::make_unique<RemoteHandle>(*this, file, flags, std::move(store),
                                         file.path);
 }
 
 HfUrl HfUrl::Parse(std::string_view url) {
   if (!absl::StartsWith(url, "hf://")) {
-    throw duckdb::InternalException("Not an hf url");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Not an hf url"));
   }
   HfUrl result;
   const auto type_end = url.find('/', 5);
@@ -156,11 +163,12 @@ HfUrl HfUrl::Parse(std::string_view url) {
   result.repo_type = url.substr(5, type_end - 5);
   if (result.repo_type != "datasets" && result.repo_type != "spaces" &&
       !result.Bucket()) {
-    throw duckdb::IOException(
-      "Failed to parse: '%s'. Only Hugging Face datasets, spaces, or buckets "
-      "are supported, so the url should start with 'hf://datasets', "
-      "'hf://spaces', or 'hf://buckets'",
-      std::string{url});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Failed to parse: '", url,
+              "'. Only Hugging Face datasets, spaces, or buckets are "
+              "supported, so the url should start with 'hf://datasets', "
+              "'hf://spaces', or 'hf://buckets'"));
   }
   const auto owner_end = url.find('/', type_end + 1);
   if (owner_end == std::string_view::npos) {
@@ -173,9 +181,9 @@ HfUrl HfUrl::Parse(std::string_view url) {
   }
   if (at != std::string_view::npos && at < slash) {
     if (result.Bucket()) {
-      throw duckdb::IOException(
-        "Hugging Face buckets do not support revisions: '%s'",
-        std::string{url});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Hugging Face buckets do not support revisions: '", url, "'"));
     }
     result.repository = url.substr(type_end + 1, at - type_end - 1);
     result.revision = url.substr(at + 1, slash - at - 1);
@@ -240,14 +248,16 @@ void HfFileSystem::ParseListing(std::string_view body,
                                 std::vector<std::string>& directories) {
   auto json = cloud::Json::Parse(body, duckdb::JSONValueType::ARRAY);
   if (!json) {
-    throw duckdb::IOException("Failed to parse list result");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("Failed to parse list result"));
   }
   for (const auto& entry : json->Root()->Elements()) {
     const auto type = cloud::Json::Text(&entry, "type");
     const auto* path = cloud::Json::Member(&entry, "path");
     if (!path || path->type != duckdb::JSONValueType::STRING ||
         (type != "file" && type != "directory")) {
-      throw duckdb::IOException("Failed to parse list result");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                      ERR_MSG("Failed to parse list result"));
     }
     auto& target = type == "file" ? files : directories;
     target.push_back(absl::StrCat("/", path->GetString()));
@@ -257,11 +267,10 @@ void HfFileSystem::ParseListing(std::string_view body,
 std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
   const std::string& path, duckdb::FileOpener* opener) {
   auto url = ParseHf(path, opener);
-  const auto wildcard = url.path.find_first_of("*[\\");
-  if (wildcard == std::string::npos) {
+  if (!IsGlob(url.path)) {
     return {duckdb::OpenFileInfo{path}};
   }
-  const auto slash = url.path.rfind('/', wildcard);
+  const auto slash = LiteralPrefix(url.path).rfind('/');
   const auto pattern = url.path;
   const auto pattern_parts = SplitPath(pattern);
   auto options = HfOptions(opener, path);
@@ -278,16 +287,18 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
     }
     auto response = http::Fetch({.url = page}, options);
     if (response.status == 0) {
-      throw duckdb::IOException("%s for HTTP GET to '%s'", response.error,
-                                page);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+                      ERR_MSG(response.error, " for HTTP GET to '", page, "'"));
     }
     if (response.status != 200) {
-      const std::string reason{
-        sdb::network::http::ReasonPhrase(response.status)};
-      throw duckdb::HTTPException(
-        response.status, response.body, response.headers, reason,
-        "HTTP %s error %s '%s' (HTTP %d %s)", "GET", "listing", page,
-        static_cast<int>(response.status), reason);
+      const std::string_view body{response.body};
+      THROW_SQL_ERROR(
+        ERR_REMOTE(), ERR_CODE(sdb::network::http::ErrcodeOf(response.status)),
+        ERR_MSG("HTTP GET error listing '", page, "' (HTTP ", response.status,
+                " ", sdb::network::http::ReasonPhrase(response.status), ")"),
+        ERR_DETAIL(
+          body.substr(0, irs::utf8_utils::ValidPrefixLength(
+                           body.data(), std::min<size_t>(body.size(), 500)))));
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

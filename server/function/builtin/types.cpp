@@ -56,7 +56,7 @@ using Constructors = void (*)(TypeConstructorSet& constructors);
 [[noreturn]] void ThrowInvalidModifier(QueryLocation location,
                                        const auto&... message) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(message...), CURSOR_POS(location.CursorPosition()));
+                  ERR_MSG(message...), CURSOR_POS(location));
 }
 
 FunctionSignature Modifier(const char* name, const LogicalType& type) {
@@ -68,8 +68,6 @@ FunctionSignature Modifier(const char* name, const LogicalType& type) {
 int64_t IntegerOf(const BindLogicalTypeInput& input, idx_t modifier) {
   return input.modifiers[modifier].GetValue().GetValue<int64_t>();
 }
-
-LogicalType BaseType(BindLogicalTypeInput& input) { return input.base_type; }
 
 LogicalType BindLength(BindLogicalTypeInput& input) {
   if (IntegerOf(input, 0) < 1) {
@@ -101,8 +99,8 @@ void AddFloat(TypeConstructorSet& constructors) {
 
 void AddDecimal(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  auto signature = Modifier("width", LogicalType::UTINYINT);
-  signature.AddParameter("scale", LogicalType::UTINYINT, Value::UTINYINT(0));
+  auto signature = Modifier("width", LogicalType::BIGINT);
+  signature.AddParameter("scale", LogicalType::BIGINT, Value::BIGINT(0));
   constructors.AddFunction(TypeConstructor{
     std::move(signature), [](BindLogicalTypeInput& input) -> LogicalType {
       const auto width = IntegerOf(input, 0);
@@ -111,6 +109,10 @@ void AddDecimal(TypeConstructorSet& constructors) {
         ThrowInvalidModifier(input.GetLocation(0),
                              "DECIMAL type width must be between 1 and ",
                              uint32_t{Decimal::MAX_WIDTH_DECIMAL});
+      }
+      if (scale < 0) {
+        ThrowInvalidModifier(input.GetLocation(1),
+                             "DECIMAL type scale cannot be negative");
       }
       if (scale > width) {
         ThrowInvalidModifier(input.GetLocation(1),
@@ -121,14 +123,22 @@ void AddDecimal(TypeConstructorSet& constructors) {
     }});
 }
 
-int64_t TimestampPrecision(const BindLogicalTypeInput& input) {
+int64_t PrecisionOf(const BindLogicalTypeInput& input) {
   const auto precision = IntegerOf(input, 0);
   if (precision > 9) {
-    ThrowInvalidModifier(
-      input.GetLocation(0),
-      "TIMESTAMP only supports until nano-second precision (9)");
+    ThrowInvalidModifier(input.GetLocation(0), input.base_type.ToString(),
+                         " only supports until nano-second precision (9)");
   }
   return precision;
+}
+
+void AddTime(TypeConstructorSet& constructors) {
+  constructors.AddFunction(TypeConstructor::Identity(constructors.name));
+  constructors.AddFunction(TypeConstructor{
+    Modifier("precision", LogicalType::UTINYINT),
+    [](BindLogicalTypeInput& input) -> LogicalType {
+      return PrecisionOf(input) <= 6 ? LogicalType::TIME : LogicalType::TIME_NS;
+    }});
 }
 
 void AddTimestamp(TypeConstructorSet& constructors) {
@@ -136,7 +146,7 @@ void AddTimestamp(TypeConstructorSet& constructors) {
   constructors.AddFunction(
     TypeConstructor{Modifier("precision", LogicalType::UTINYINT),
                     [](BindLogicalTypeInput& input) -> LogicalType {
-                      const auto precision = TimestampPrecision(input);
+                      const auto precision = PrecisionOf(input);
                       return precision == 0   ? LogicalType::TIMESTAMP_S
                              : precision <= 3 ? LogicalType::TIMESTAMP_MS
                              : precision <= 6 ? LogicalType::TIMESTAMP
@@ -144,13 +154,13 @@ void AddTimestamp(TypeConstructorSet& constructors) {
                     }});
 }
 
-void AddTimestampTz(TypeConstructorSet& constructors) {
+void AddPrecision(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
   constructors.AddFunction(
     TypeConstructor{Modifier("precision", LogicalType::UTINYINT),
                     [](BindLogicalTypeInput& input) -> LogicalType {
-                      TimestampPrecision(input);
-                      return LogicalType::TIMESTAMP_TZ;
+                      PrecisionOf(input);
+                      return input.base_type;
                     }});
 }
 
@@ -163,12 +173,6 @@ void AddWithLength(TypeConstructorSet& constructors) {
 void AddText(TypeConstructorSet& constructors) {
   AddWithLength(constructors);
   constructors.AddFunction(TypeConstructor::Collation(constructors.name));
-}
-
-void AddInterval(TypeConstructorSet& constructors) {
-  constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  constructors.AddFunction(
-    TypeConstructor{Modifier("precision", LogicalType::UTINYINT), BaseType});
 }
 
 void AddEnum(TypeConstructorSet& constructors) {
@@ -336,14 +340,14 @@ class DefaultTypes final {
       {pg::kBpchar, "bpchar", LogicalType::VARCHAR, AddText},
       {pg::kVarchar, "varchar", LogicalType::VARCHAR, AddText},
       {pg::kDate, "date", LogicalType::DATE},
-      {pg::kTime, "time", LogicalType::TIME},
+      {pg::kTime, "time", LogicalType::TIME, AddTime},
       {pg::kTimestamp, "timestamp", LogicalType::TIMESTAMP, AddTimestamp},
       {pg::kTimestamptz, "timestamptz", LogicalType::TIMESTAMP_TZ,
-       AddTimestampTz},
-      {pg::kInterval, "interval", LogicalType::INTERVAL, AddInterval},
-      {pg::kTimetz, "timetz", LogicalType::TIME_TZ},
+       AddPrecision},
+      {pg::kInterval, "interval", LogicalType::INTERVAL, AddPrecision},
+      {pg::kTimetz, "timetz", LogicalType::TIME_TZ, AddPrecision},
       {pg::kBit, "bit", LogicalType::BIT, AddWithLength},
-      {pg::kVarbit, "varbit", LogicalType::BIT},
+      {pg::kVarbit, "varbit", LogicalType::BIT, AddWithLength},
       {pg::kNumeric, "numeric", DefaultNumericType(), AddDecimal},
       {pg::kUuid, "uuid", LogicalType::UUID},
       {pg::kVoid, "void", pg::VOID()},
@@ -399,9 +403,9 @@ class DefaultTypes final {
       {alias(25), "signed", LogicalType::INTEGER},
       {alias(26), "smallint", LogicalType::SMALLINT},
       {alias(27), "string", LogicalType::VARCHAR, AddText},
-      {alias(28), "time with time zone", LogicalType::TIME_TZ},
+      {alias(28), "time with time zone", LogicalType::TIME_TZ, AddPrecision},
       {alias(29), "timestamp with time zone", LogicalType::TIMESTAMP_TZ,
-       AddTimestampTz},
+       AddPrecision},
       {alias(30), "timestamp_us", LogicalType::TIMESTAMP},
       {alias(31), "uint8", LogicalType::UTINYINT},
       {alias(32), "uint16", LogicalType::USMALLINT},

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <re2/regexp.h>
@@ -37,7 +38,6 @@
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/all.hpp"
 #include "iresearch/search/filters/automaton.hpp"
 #include "iresearch/search/filters/boolean.hpp"
@@ -92,6 +92,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
 #include "server/planner/index/expression.hpp"
+#include "server/session/settings/settings.hpp"
 #include "server/storage/index_terms.hpp"
 #include "server/storage/keys/constraint_keys.hpp"
 
@@ -301,9 +302,7 @@ std::optional<uint32_t> TryGetMinMatchModifier(
 }
 
 bool TermsAreValues(const SearchColumnInfo& info) {
-  const auto element = irs::analysis::ElementType(info.logical_type).id();
-  if (element != duckdb::LogicalTypeId::VARCHAR &&
-      element != duckdb::LogicalTypeId::BLOB) {
+  if (!IsText(irs::analysis::ElementType(info.logical_type).id())) {
     return true;
   }
   return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
@@ -407,6 +406,21 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
          : irs::analysis::ElementType(info.logical_type).id()};
 }
 
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
+  const FilterContext& ctx, std::string_view name,
+  const SearchColumnInfo& column_info, std::string_view call) {
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
+                                  FieldInput(column_info));
+  if (!wrapper) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG(call, "'", name, "'): tokenizer not found in catalog"),
+      ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
+               "or use 'keyword' for raw bytes."));
+  }
+  return wrapper;
+}
+
 bool TermsAreBytes(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
@@ -471,11 +485,6 @@ irs::BooleanFilter& AddTermSet(BoolTarget parent, irs::field_id field,
   return node;
 }
 
-void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
-                irs::Filter::ptr target) {
-  NegateScoped(parent, info).Add(std::move(target));
-}
-
 namespace {
 
 std::unique_ptr<duckdb::Expression> NegatedComparison(
@@ -505,21 +514,6 @@ void CollectNullableMarkers(const FilterContext& ctx,
     expr, [&](const duckdb::Expression& child) {
       CollectNullableMarkers(ctx, child, markers);
     });
-}
-
-irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
-  const FilterContext& ctx, std::string_view name,
-  const SearchColumnInfo& column_info) {
-  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
-                                  FieldInput(column_info));
-  if (!wrapper) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("::tokenize('", name, "'): tokenizer not found in catalog"),
-      ERR_HINT("Create it via CREATE TEXT SEARCH DICTIONARY "
-               "or use 'keyword' for raw bytes."));
-  }
-  return wrapper;
 }
 
 bool IsNullConstant(const duckdb::Expression& expr) {
@@ -985,18 +979,21 @@ absl::Status FromKeyLookup(BoolTarget filter, const FilterContext& ctx,
     return absl::UnimplementedError(
       "a negated key lookup would admit the column's NULL rows");
   }
-  if (!duckdb::StringType::GetCollation(info.logical_type).empty()) {
+  if (!HasKeyOfItsOwn(info.logical_type, info.key_type)) {
     return absl::UnimplementedError(
-      "a key lookup on a collated column compares the collation's form");
+      "values that differ in the column can have the same key");
   }
   std::vector<irs::bstring> terms;
   terms.reserve(values.size());
   for (const auto* value : values) {
     if (value->type() != info.logical_type) {
-      return absl::UnimplementedError("the value's type is not the key's");
+      return absl::UnimplementedError("the value's type is not the column's");
     }
-    const auto key = EncodeKeyValue(*value);
-    terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{key}));
+    const auto key = EncodeKeyValue(ctx.client_context, *value, info.key_type);
+    if (!key) {
+      return absl::UnimplementedError("no key equals the value");
+    }
+    terms.emplace_back(irs::ViewCast<irs::byte_type>(std::string_view{*key}));
   }
   auto& node = AddTermSet(negated ? NegateScoped(filter, info) : filter,
                           info.key_field, kConstraintKeyDict, terms,
@@ -1437,12 +1434,9 @@ std::unique_ptr<duckdb::Expression> WrapTextAsConstantList(
 std::unique_ptr<duckdb::Expression> BuildAnyToken(
   std::vector<std::unique_ptr<duckdb::Expression>>&& args,
   const std::vector<duckdb::Identifier>&) {
-  const auto type = args.at(0)->GetReturnType().id();
-  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
-                       type == duckdb::LogicalTypeId::BLOB;
   const bool has_min_match = args.size() >= 2;
 
-  if (!is_text) {
+  if (!IsText(args.at(0)->GetReturnType().id())) {
     auto tokenize = MakeTSQueryTokenizeList(std::move(args[0]));
     return MakeTSQueryCall(
       kTSQAnyOf, has_min_match
@@ -2387,13 +2381,13 @@ bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("::tokenize('keyword'): inner expression has unsupported "
               "shape"));
   }
-  auto wrapper = ResolveTokenizerOrThrow(ctx, tokenizer, column_info);
+  auto wrapper =
+    ResolveTokenizerOrThrow(ctx, tokenizer, column_info, "::tokenize(");
   auto sub_ctx = ctx.WithTokenizer(*wrapper);
   if (val) {
     // Don't recurse on a folded constant: its type still carries the
     // modifier and would re-enter this branch.
-    if (val->IsNull() || (val->type().id() != duckdb::LogicalTypeId::VARCHAR &&
-                          val->type().id() != duckdb::LogicalTypeId::BLOB)) {
+    if (val->IsNull() || !IsText(val->type().id())) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("::tokenize(<name>): inner value must be "
                               "VARCHAR or BLOB"));
@@ -2597,6 +2591,9 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
     return HoldsEveryValue(irs::analysis::ElementType(to),
                            irs::analysis::ElementType(from));
   }
+  if (from.id() == duckdb::LogicalTypeId::VARCHAR) {
+    return !duckdb::BoundCastExpression::CastCanThrow(from, to, false);
+  }
   if (from.id() == to.id() && !from.IsNested() &&
       from.id() != duckdb::LogicalTypeId::DECIMAL &&
       from.id() != duckdb::LogicalTypeId::ENUM) {
@@ -2605,34 +2602,43 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
   return duckdb::LogicalType::DefaultForceMaxLogicalType(from, to) == to;
 }
 
+bool IsUnreadableArray(const duckdb::Value& value,
+                       const duckdb::LogicalType& type) {
+  if ((type.id() != duckdb::LogicalTypeId::LIST &&
+       type.id() != duckdb::LogicalTypeId::ARRAY) ||
+      value.type().id() != duckdb::LogicalTypeId::VARCHAR || value.IsNull()) {
+    return false;
+  }
+  const auto text =
+    absl::StripLeadingAsciiWhitespace(duckdb::StringValue::Get(value));
+  return text.starts_with('{') || text.starts_with('[');
+}
+
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  return duckdb::BoundConstantExpression::TryGet(
+  const auto* value = duckdb::BoundConstantExpression::TryGet(
     duckdb::BoundCastExpression::BelowCasts(
       expr, [](const auto& cast, const auto& child) {
         return HoldsEveryValue(cast.GetReturnType(), child.GetReturnType());
       }));
+  return value && IsUnreadableArray(*value, expr.GetReturnType()) ? nullptr
+                                                                  : value;
 }
 
 namespace {
 
 const SearchColumnInfo* LookupColumnRef(
   const FilterContext& ctx, const duckdb::BoundColumnRefExpression& ref) {
-  auto cache_it = ctx.column_cache.find(ref.Binding());
-  if (cache_it != ctx.column_cache.end()) {
-    SDB_ASSERT(cache_it->second.logical_type.id() !=
-                 duckdb::LogicalTypeId::VARCHAR ||
-               cache_it->second.tokenizer.analyzer);
-    return &cache_it->second;
+  const auto [cached, is_new] = ctx.column_cache.try_emplace(ref.Binding());
+  auto& info = cached->second;
+  if (is_new) {
+    info = ctx.column_getter(ref);
+    if (info) {
+      info->logical_type = irs::analysis::ElementType(info->logical_type);
+    }
   }
-  auto info = ctx.column_getter(ref);
-  if (!info) {
-    return nullptr;
-  }
-  info->logical_type = irs::analysis::ElementType(info->logical_type);
-  return &ctx.column_cache.emplace(ref.Binding(), *std::move(info))
-            .first->second;
+  return info ? &*info : nullptr;
 }
 
 bool KeyOnly(const SearchColumnInfo& info) {
@@ -3024,8 +3030,7 @@ void SetNumericBound(irs::ByGranularRangeOptions::range_type& range, bool upper,
 bool TryEncodeTerm(irs::DictLayout layout, const duckdb::LogicalType& type,
                    const duckdb::Value& value, irs::TermClause& out) {
   const auto type_id = type.id();
-  if (type_id == duckdb::LogicalTypeId::VARCHAR ||
-      type_id == duckdb::LogicalTypeId::BLOB) {
+  if (IsText(type_id)) {
     out.dict = {.layout = layout, .member = irs::DictMember::Strings};
     out.term.assign(AsRawBytes(value));
     return true;
@@ -3102,6 +3107,17 @@ static std::optional<duckdb::LocalTimes> LocalTimesNotBefore(
   }
   return duckdb::ICUZoneTransitions::NotBefore(
     context, instant.value + (strict ? 1 : 0));
+}
+
+bool EqualsSkippedTime(duckdb::ClientContext& context,
+                       const duckdb::LogicalType& type,
+                       const duckdb::Value& value, const duckdb::Value& exact) {
+  const auto times = LocalTimesNotBefore(context, type, &value, false);
+  return times &&
+         CastToColumn(
+           context, duckdb::Value::TIMESTAMP(duckdb::timestamp_t{times->begin}),
+           type)
+             .value != exact;
 }
 
 void AddNumericRange(BoolTarget target, const FilterContext& ctx,
@@ -3236,6 +3252,12 @@ namespace {
 
 }  // namespace
 
+void RequireText(const SearchColumnInfo& column_info, ArgError err) {
+  if (!IsText(column_info.logical_type.id())) {
+    ThrowArgError(err, " field is not VARCHAR");
+  }
+}
+
 void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
                    ArgError err) {
   const auto& unwrapped = UnwrapTSQueryCast(expr);
@@ -3244,14 +3266,14 @@ void GetVarcharArg(const duckdb::Expression& expr, std::string& out,
     ThrowArgError(err, " must be a non-null VARCHAR constant");
   }
   if (irs::pg::IsTsquery(val->type())) {
-    auto parts = TryGetTSQueryParts(*val);
+    const auto parts = TryGetTSQueryParts(*val);
     if (!parts) {
       ThrowArgError(err, " must be a non-null VARCHAR constant");
     }
     if (!parts->tokenizer.empty() || parts->boost != 1.0f) {
       ThrowArgError(err, " must not carry boost or tokenize modifiers");
     }
-    out = std::move(parts->text);
+    out = parts->text;
     return;
   }
   if (val->type().id() == duckdb::LogicalTypeId::BLOB) {
@@ -3376,7 +3398,7 @@ void RejectWholeIndexOperand(const SearchColumnInfo& column_info,
 void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
                        const SearchColumnInfo& column_info,
                        const duckdb::Value& value) {
-  auto parts = TryGetTSQueryParts(value);
+  const auto parts = TryGetTSQueryParts(value);
   if (!parts) {
     AddFilter<irs::Empty>(parent);
     return;
@@ -3417,8 +3439,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
     } else if (parts->tokenizer == irs::KeywordTokenizer::type_name()) {
       emit(sub_ctx.WithTokenizer(sub_ctx.identity));
     } else {
-      auto wrapper =
-        ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info);
+      auto wrapper = ResolveTokenizerOrThrow(ctx, parts->tokenizer, column_info,
+                                             "::tokenize(");
       emit(sub_ctx.WithTokenizer(*wrapper));
     }
   };
@@ -3515,15 +3537,12 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
     }
     RejectSlopOnNonPhrase(ctx);
     RejectWholeIndexOperand(column_info, "a bare string");
-    if (val.type().id() == duckdb::LogicalTypeId::VARCHAR ||
-        val.type().id() == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(val.type().id())) {
       BuildFtsTokens(parent, ctx, column_info, duckdb::StringValue::Get(val),
                      /*require_all=*/false);
       return;
     }
-    if (const auto column = column_info.logical_type.id();
-        column == duckdb::LogicalTypeId::VARCHAR ||
-        column == duckdb::LogicalTypeId::BLOB) {
+    if (IsText(column_info.logical_type.id())) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("cannot search a text column for a value of type ",
@@ -3671,7 +3690,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
+    duckdb::Settings::Get<duckdb::SdbLevenshteinMaxTermsSetting>(context);
 
   FilterContext ctx{
     .negated = false,

@@ -1,0 +1,132 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_placed (
+  id BIGINT, run BIGINT USING COMPRESSION rle, code INTEGER USING COMPRESSION dict
+) WITH (compaction_interval = 0)
+
+foreach first,last 0,3000 3000,303000 303000,306000
+
+statement ok
+INSERT INTO rep_placed SELECT i, i // 100, (i * 3 + 5) % 7 FROM range(${first}, ${last}) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_placed
+
+endloop
+
+statement ok
+SET sdb_compact_target_segments = 2
+
+statement ok
+VACUUM (COMPACT_TABLE) rep_placed
+
+statement ok
+RESET sdb_compact_target_segments
+
+query
+SELECT row_group_id AS segment, count(*) AS blocks FROM pragma_storage_info('rep_placed') WHERE column_name = 'id' AND segment_type <> 'VALIDITY' GROUP BY row_group_id ORDER BY row_group_id
+----
+segment	blocks
+0	3
+1	1
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT run FROM rep_placed
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=306000, rows=3060) Projections: CAST(#0 AS BIGINT)
+      PERFECT_HASH_GROUP_BY (est=306000, rows=3060) Groups: #0
+        PROJECTION (est=306000, rows=3062) Projections: CAST(run AS SMALLINT)
+          TABLE_SCAN (est=306000, rows=3062) Table: rep_placed; Projections: run
+            Index Filter Prepare: Segments: 2 of 2
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT DISTINCT code FROM rep_placed
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    PROJECTION (est=306000, rows=7) Projections: CAST(#0 AS INTEGER)
+      PERFECT_HASH_GROUP_BY (est=306000, rows=7) Groups: #0
+        PROJECTION (est=306000, rows=28) Projections: CAST(code AS TINYINT)
+          TABLE_SCAN (est=306000, rows=28) Table: rep_placed; Projections: code
+            Index Filter Prepare: Segments: 2 of 2
+
+query
+EXPLAIN (ANALYZE, TIMING OFF, SUMMARY OFF, FORMAT compact) SELECT first(run) AS run, first(code) AS code FROM rep_placed
+----
+QUERY PLAN
+RESULT_COLLECTOR (rows=0)
+  EXPLAIN_ANALYZE (rows=0)
+    UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: first(#0), first(#1)
+      TABLE_SCAN (est=306000, rows=306000) Table: rep_placed; Projections: run, code
+        Index Filter Prepare: Segments: 2 of 2
+
+query
+SELECT first(id) AS id, first(run) AS run, first(code) AS code FROM rep_placed
+----
+id	run	code
+0	0	5
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads}
+
+query
+SELECT count(DISTINCT run) AS runs, min(run) AS first_run, max(run) AS last_run, count(DISTINCT code) AS codes, min(code) AS least, max(code) AS most FROM rep_placed
+----
+runs	first_run	last_run	codes	least	most
+3060	0	3059	7	0	6
+
+query
+SELECT DISTINCT code FROM rep_placed ORDER BY code
+----
+code
+0
+1
+2
+3
+4
+5
+6
+
+query
+SELECT count(DISTINCT rowid) AS places, min(rowid) AS first_place, max(rowid) AS last_place, count(DISTINCT ctid) AS ctids FROM rep_placed
+----
+places	first_place	last_place	ctids
+306000	0	305999	306000
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT code, rowid FROM rep_placed)
+----
+n
+306000
+
+query
+SELECT count(DISTINCT -number) AS numbers, max(number) AS last_number FROM (SELECT row_number() OVER () AS number FROM rep_placed)
+----
+numbers	last_number
+306000	306000
+
+query
+(SELECT id, run FROM rep_placed LIMIT 2 OFFSET 302999) UNION ALL SELECT count(DISTINCT run), max(run) FROM rep_placed
+----
+id	run
+302999	3029
+303000	3030
+3060	3059
+
+endloop
+
+statement ok
+DROP TABLE rep_placed

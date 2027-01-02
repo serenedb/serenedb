@@ -28,20 +28,15 @@ class BoundUnnestExpression : public Expression {
  public:
   const std::unique_ptr<Expression>& Child() const { return child; }
   std::unique_ptr<Expression>& ChildMutable() { return child; }
-  bool IsFoldable() const override { return false; }
   std::string ToString() const override {
     return absl::StrCat("UNNEST(", child->ToString(), ")");
   }
 
-  using Expression::Hash;
   bool Equals(const BaseExpression& other) const override;
 
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  hash_t NodeHash() const override;
 
  private:
   std::unique_ptr<Expression> child;

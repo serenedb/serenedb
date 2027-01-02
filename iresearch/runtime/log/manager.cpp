@@ -30,7 +30,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/find.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -98,7 +97,7 @@ void LogManager::FlushStorage() {
       Printer::Print(OutputStream::STREAM_STDERR,
                      absl::StrCat("could not write the log, its entries are "
                                   "dropped until a write succeeds: ",
-                                  ErrorData{ex}.RawMessage()));
+                                  ex.what()));
     }
   }
 }
@@ -106,41 +105,6 @@ void LogManager::FlushStorage() {
 void LogManager::SetConfig(LogConfig config, const LogStorageOptions& options) {
   absl::MutexLock lock{_lock};
   UseStorage(config.storage, options);
-  Publish(std::move(config));
-}
-
-void LogManager::SetEnableLogging(bool enable) {
-  absl::MutexLock lock{_lock};
-  auto config = GetConfig();
-  config.enabled = enable;
-  Publish(std::move(config));
-}
-
-void LogManager::SetLogMode(LogMode mode) {
-  absl::MutexLock lock{_lock};
-  auto config = GetConfig();
-  config.mode = mode;
-  Publish(std::move(config));
-}
-
-void LogManager::SetLogLevel(LogLevel level) {
-  absl::MutexLock lock{_lock};
-  auto config = GetConfig();
-  config.level = level;
-  Publish(std::move(config));
-}
-
-void LogManager::SetEnabledLogTypes(std::vector<std::string> types) {
-  absl::MutexLock lock{_lock};
-  auto config = GetConfig();
-  config.enabled_log_types = std::move(types);
-  Publish(std::move(config));
-}
-
-void LogManager::SetDisabledLogTypes(std::vector<std::string> types) {
-  absl::MutexLock lock{_lock};
-  auto config = GetConfig();
-  config.disabled_log_types = std::move(types);
   Publish(std::move(config));
 }
 

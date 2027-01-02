@@ -89,7 +89,7 @@ std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
   const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<ConflictKey> keys;
   for (const auto& constraint : definition.constraints) {
-    if (!constraint.IsKey() || constraint.IsDeferred()) {
+    if (!constraint.IsKey() || constraint.IsDeferrable()) {
       continue;
     }
     UniqueForm key;
@@ -143,8 +143,8 @@ void KeyProbe::AddLive(const LiveSegments& live,
   }
 }
 
-void KeyProbe::ForEach(std::string_view key,
-                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+bool KeyProbe::ForEachInSegments(
+  std::string_view key, absl::FunctionRef<bool(const KeyHolder&)> visit) const {
   bool more = true;
   for (const auto& source : _segments) {
     source.field->ReadDocs(Bytes(key), [&](irs::doc_id_t doc) {
@@ -155,9 +155,15 @@ void KeyProbe::ForEach(std::string_view key,
       return more;
     });
     if (!more) {
-      return;
+      break;
     }
   }
+  return more;
+}
+
+bool KeyProbe::ForEachBuffered(
+  const HashedKey& key, absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  bool more = true;
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
       if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
@@ -167,8 +173,23 @@ void KeyProbe::ForEach(std::string_view key,
       return more;
     });
     if (!more) {
-      return;
+      break;
     }
+  }
+  return more;
+}
+
+void KeyProbe::ForEach(std::string_view key,
+                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  if (ForEachInSegments(key, visit) && !_hots.empty()) {
+    ForEachBuffered(HashedKey{key}, visit);
+  }
+}
+
+void KeyProbe::ForEach(const HashedKey& key,
+                       absl::FunctionRef<bool(const KeyHolder&)> visit) const {
+  if (ForEachInSegments(key.key.AsView(), visit)) {
+    ForEachBuffered(key, visit);
   }
 }
 
@@ -199,15 +220,6 @@ void KeyProbe::ForEachSorted(
       });
     std::erase_if(rest, [&](uint32_t index) { return found[index]; });
   }
-}
-
-bool KeyProbe::Exists(std::string_view key) const {
-  bool found = false;
-  ForEach(key, [&](const KeyHolder&) {
-    found = true;
-    return false;
-  });
-  return found;
 }
 
 void ForEachSegmentKey(
@@ -246,12 +258,16 @@ void ForEachSegmentKey(
       }
       const auto* gone =
         merged ? merged.get() : (deleted ? deleted : segment.removed);
-      auto postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
+      auto postings =
+        gone ? irs::OpenPostings(*reader, irs::IndexFeatures::None) : nullptr;
       cursors.push_back({.merged = std::move(merged),
                          .gone = gone,
                          .terms = std::move(terms),
                          .postings = std::move(postings)});
     }
+  }
+  if (cursors.empty()) {
+    return;
   }
   irs::TermMerge merge;
   merge.Start(cursors.size(), [&](size_t i) {
@@ -269,10 +285,19 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings->Reset(cursor.terms->cookie(), {});
+      const auto& meta = cursor.terms->cookie();
+      rows += meta.docs_count;
+      if (!cursor.gone) {
+        continue;
+      }
+      if (irs::Holes(meta) == 0) {
+        rows -= cursor.gone->CountInRange(meta.first, meta.last + 1);
+        continue;
+      }
+      cursor.postings->Reset(meta, {});
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
-        rows += n - gone.CountMasked(docs, n);
+        rows -= gone.CountMasked(docs, n);
       }
     }
     if (rows != 0 && !visit(Chars(least), rows)) {

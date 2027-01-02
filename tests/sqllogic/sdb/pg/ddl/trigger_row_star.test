@@ -43,3 +43,30 @@ SELECT * FROM star_audit;
 id	val
 1	a
 1	a
+
+
+# Inside of an expression each is one value
+
+statement ok
+TRUNCATE star_audit;
+
+
+statement ok
+CREATE TABLE star_other (id INT, val TEXT);
+
+
+statement ok
+CREATE TRIGGER star_added AFTER INSERT ON star_other FOR EACH ROW
+    INSERT INTO star_audit SELECT NEW.id, to_json(NEW.*)::TEXT || ' ' || (NEW.*)::TEXT WHERE NEW.* IS DISTINCT FROM ROW(4, 'skipped');
+
+
+statement ok
+INSERT INTO star_other VALUES (3, 'c'), (4, 'skipped'), (5, NULL);
+
+
+query
+SELECT * FROM star_audit ORDER BY id;
+----
+id	val
+3	{"id":3,"val":"c"} {'id': 3, 'val': c}
+5	{"id":5,"val":null} {'id': 5, 'val': NULL}

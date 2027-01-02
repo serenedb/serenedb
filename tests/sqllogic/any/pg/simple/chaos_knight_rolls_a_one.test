@@ -1,0 +1,15 @@
+query
+SELECT hero, random(lo, hi) AS damage,
+       random(lo::bigint, hi::bigint) AS critical,
+       uuid_extract_version(uuidv7(delay)) AS replay_version
+FROM (VALUES ('Chaos Knight', 1, 1, INTERVAL '1 second'),
+             ('Pudge', NULL, 400, NULL),
+             ('Rubick', 42, NULL, INTERVAL '1 second'),
+             ('Void Spirit', 0, 0, NULL)) AS spells(hero, lo, hi, delay)
+ORDER BY hero;
+----
+hero	damage	critical	replay_version
+Chaos Knight	1	1	7
+Pudge	NULL	NULL	NULL
+Rubick	NULL	NULL	7
+Void Spirit	0	0	NULL

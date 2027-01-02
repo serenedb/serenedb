@@ -12,12 +12,24 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
+#include <absl/hash/stable_hash.h>
 
+#include <algorithm>
+#include <array>
 #include <bit>
+#include <functional>
+#include <memory>
+#include <span>
+#include <type_traits>
+#include <utility>
 
+#include "iresearch/types/float_bits.hpp"
+#include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
 
@@ -46,12 +58,53 @@ class PrimitiveDictionary {
  private:
   static constexpr idx_t LOAD_FACTOR = 2;
   static constexpr idx_t INITIAL_CAPACITY = 1024;
+  static constexpr idx_t HASHED_TOGETHER = 128;
 
   static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
+
+  static uint32_t HashOf(const SRC& value) {
+    return static_cast<uint32_t>(absl::StableHash(value));
+  }
+
+  static void HashesOf(std::span<const SRC> values, hash_t* hashes) {
+    auto type = GetTypeId<SRC>();
+    // told apart by their bits
+    if constexpr (std::is_same_v<SRC, FloatBits<float>>) {
+      type = PhysicalType::UINT32;
+    } else if constexpr (std::is_same_v<SRC, FloatBits<double>>) {
+      type = PhysicalType::UINT64;
+    } else if constexpr (std::is_same_v<SRC, interval_exact_t>) {
+      type = PhysicalType::UINT128;
+    }
+    VectorOperations::Hash(type, const_data_ptr_cast(values.data()),
+                           values.size(), hashes);
+  }
+
+  struct NoHash {};
+  static constexpr bool KEEPS_HASH = alignof(SRC) > alignof(uint32_t);
+
   struct primitive_dictionary_entry_t {
     SRC value;
     uint32_t index;
+    //! Kept where the entry has room for it, so that no value is hashed again
+    //! to grow the table and no text is read to see that another one differs
+    [[no_unique_address]] std::conditional_t<KEEPS_HASH, uint32_t, NoHash> hash;
+
     bool IsEmpty() const { return index == INVALID_INDEX; }
+    uint32_t Hash() const {
+      if constexpr (KEEPS_HASH) {
+        return hash;
+      } else {
+        return HashOf(value);
+      }
+    }
+    bool Holds(const SRC& other, uint32_t other_hash) const {
+      if constexpr (std::is_same_v<SRC, string_t>) {
+        return hash == other_hash && value == other;
+      } else {
+        return value == other;
+      }
+    }
   };
 
  public:
@@ -85,30 +138,27 @@ class PrimitiveDictionary {
   //! Insert value into dictionary (if not full)
   template<bool ADD_TO_TARGET = false>
   uint32_t Insert(SRC value) {
-    if (full) {
-      return INVALID_INDEX;
-    }
-    auto* entry = &Lookup(value);
-    if (entry->IsEmpty()) {
-      if (size + 1 > maximum_size || (ADD_TO_TARGET && !AddToTarget(value))) {
-        full = true;
-        return INVALID_INDEX;
-      }
-      if ((size + 1) * LOAD_FACTOR > capacity) {
-        Grow();
-        entry = &Lookup(value);
-      }
-      entry->value = value;
-      entry->index = size++;
-    }
-    return entry->index;
+    return InsertHashed<ADD_TO_TARGET>(value, HashOf(value));
+  }
+
+  //! Insert values into dictionary (if not full) and pass on their indices
+  template<bool ADD_TO_TARGET = false, typename F>
+  void Insert(std::span<const SRC> values, F&& take_index) {
+    ForEachHash(values, [&](const SRC& value, uint32_t hash) {
+      take_index(InsertHashed<ADD_TO_TARGET>(value, hash));
+    });
   }
 
   //! Get dictionary index of an already inserted value
   uint32_t GetIndex(const SRC& value) const {
-    const auto& entry = Lookup(value);
-    D_ASSERT(!entry.IsEmpty());
-    return entry.index;
+    return GetIndexHashed(value, HashOf(value));
+  }
+
+  template<typename F>
+  void GetIndices(std::span<const SRC> values, F&& take_index) const {
+    ForEachHash(values, [&](const SRC& value, uint32_t hash) {
+      take_index(GetIndexHashed(value, hash));
+    });
   }
 
   //! Iterates over inserted values
@@ -156,19 +206,64 @@ class PrimitiveDictionary {
     size = 0;
     full = false;
   }
+
+ private:
+  template<typename F>
+  static void ForEachHash(std::span<const SRC> values, F&& f) {
+    std::array<hash_t, HASHED_TOGETHER> hashes;
+    while (!values.empty()) {
+      const auto block = values.first(std::min(values.size(), hashes.size()));
+      HashesOf(block, hashes.data());
+      for (idx_t i = 0; i < block.size(); i++) {
+        f(block[i], static_cast<uint32_t>(hashes[i]));
+      }
+      values = values.subspan(block.size());
+    }
+  }
+
+  uint32_t GetIndexHashed(const SRC& value, uint32_t hash) const {
+    const auto& entry = Lookup(value, hash);
+    D_ASSERT(!entry.IsEmpty());
+    return entry.index;
+  }
+
+  template<bool ADD_TO_TARGET>
+  uint32_t InsertHashed(SRC value, uint32_t hash) {
+    if (full) {
+      return INVALID_INDEX;
+    }
+    auto* entry = &Lookup(value, hash);
+    if (entry->IsEmpty()) {
+      if (size + 1 > maximum_size || (ADD_TO_TARGET && !AddToTarget(value))) {
+        full = true;
+        return INVALID_INDEX;
+      }
+      if ((size + 1) * LOAD_FACTOR > capacity) {
+        Grow();
+        entry = &Lookup(value, hash);
+      }
+      entry->value = value;
+      entry->index = size++;
+      if constexpr (KEEPS_HASH) {
+        entry->hash = hash;
+      }
+    }
+    return entry->index;
+  }
+
   //! Look up a value in the dictionary using linear probing
-  primitive_dictionary_entry_t& Lookup(const SRC& value) const {
-    auto offset = Hash(value) & capacity_mask;
-    while (!dictionary[offset].IsEmpty() && dictionary[offset].value != value) {
+  primitive_dictionary_entry_t& Lookup(const SRC& value, uint32_t hash) const {
+    auto offset = hash & capacity_mask;
+    while (!dictionary[offset].IsEmpty() &&
+           !dictionary[offset].Holds(value, hash)) {
       ++offset &= capacity_mask;
     }
     return dictionary[offset];
   }
 
- private:
   void Grow() {
-    const idx_t grown_capacity = capacity * 2;
-    D_ASSERT(grown_capacity <= maximum_capacity);
+    D_ASSERT(capacity < maximum_capacity);
+    const idx_t grown_capacity = std::min(capacity * 4, maximum_capacity);
     auto grown =
       allocator.Allocate(grown_capacity * sizeof(primitive_dictionary_entry_t));
     auto grown_dictionary =
@@ -182,7 +277,7 @@ class PrimitiveDictionary {
       if (entry.IsEmpty()) {
         continue;
       }
-      auto offset = Hash(entry.value) & grown_mask;
+      auto offset = entry.Hash() & grown_mask;
       while (!grown_dictionary[offset].IsEmpty()) {
         ++offset &= grown_mask;
       }
@@ -273,6 +368,8 @@ class PrimitiveDictionary {
   //! Maximum size and current size
   const idx_t maximum_size;
   uint32_t size{0};
+  //! More values inserted than possible
+  bool full{false};
 
   //! Dictionary capacity (power of two) and corresponding mask
   const idx_t maximum_capacity;
@@ -290,9 +387,6 @@ class PrimitiveDictionary {
 
   //! Pointers to allocated regions for convenience
   primitive_dictionary_entry_t* dictionary;
-
-  //! More values inserted than possible
-  bool full{false};
 };
 
 }  // namespace duckdb

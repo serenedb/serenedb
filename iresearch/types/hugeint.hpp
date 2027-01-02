@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cmath>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -19,7 +20,6 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 
@@ -89,10 +89,9 @@ class Hugeint {
   template<typename T>
   static hugeint_t Convert(T value) {
     hugeint_t result;
-    if (!TryConvert(value, result)) {  // LCOV_EXCL_START
-      throw OutOfRangeException(double(value), GetTypeId<T>(),
-                                GetTypeId<hugeint_t>());
-    }  // LCOV_EXCL_STOP
+    if (!TryConvert(value, result)) [[unlikely]] {
+      ThrowConvertOutOfRange(double(value), GetTypeId<T>());
+    }
     return result;
   }
 
@@ -105,9 +104,12 @@ class Hugeint {
     return true;
   }
 
+  [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(
+    double value, PhysicalType source);
   [[noreturn, gnu::noinline]] static void ThrowNegateOutOfRange();
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(const char* format,
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(std::string_view what,
                                                           hugeint_t lhs,
+                                                          std::string_view op,
                                                           hugeint_t rhs);
 
   static hugeint_t Negate(hugeint_t input) {
@@ -141,7 +143,7 @@ class Hugeint {
   static hugeint_t Multiply(hugeint_t lhs, hugeint_t rhs) {
     hugeint_t result;
     if (!TryMultiply(lhs, rhs, result)) {
-      ThrowOutOfRange("Overflow in HUGEINT multiplication: %s * %s", lhs, rhs);
+      ThrowOutOfRange("Overflow in HUGEINT multiplication", lhs, "*", rhs);
     }
     return result;
   }
@@ -158,7 +160,7 @@ class Hugeint {
   static hugeint_t Add(hugeint_t lhs, hugeint_t rhs) {
     auto result = lhs;
     if (!TryAddInPlace(result, rhs)) {
-      ThrowOutOfRange("Overflow in HUGEINT addition: %s + %s", lhs, rhs);
+      ThrowOutOfRange("Overflow in HUGEINT addition", lhs, "+", rhs);
     }
     return result;
   }

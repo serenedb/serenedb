@@ -297,7 +297,7 @@ std::optional<irs::pg::SqlErrorData> MakeRange(
 template<typename Traits>
 Range<typename Traits::Element> Make(Range<typename Traits::Element> range) {
   if (auto error = MakeRange<Traits>(range)) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(*error));
+    irs::ThrowSqlError(std::move(*error));
   }
   return range;
 }

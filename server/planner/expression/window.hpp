@@ -74,7 +74,9 @@ class BoundWindowExpression : public Expression {
   WindowBoundary& WindowEndMutable() { return end; }
   WindowExcludeMode WindowExclude() const { return exclude_clause; }
   WindowExcludeMode& WindowExcludeMutable() { return exclude_clause; }
+  bool FramesStartWithPartitions() const;
   bool FramesArePartitions() const;
+  bool ArgumentsDecide(const std::vector<BoundOrderByNode>& keys) const;
   const std::unique_ptr<Expression>& StartExpr() const { return start_expr; }
   std::unique_ptr<Expression>& StartExprMutable() { return start_expr; }
   const std::unique_ptr<Expression>& EndExpr() const { return end_expr; }
@@ -123,8 +125,7 @@ class BoundWindowExpression : public Expression {
   }
 
   bool IsWindow() const override { return true; }
-  bool IsFoldable() const override { return false; }
-  using Expression::IsVolatile;
+  bool IsNodeVolatile() const override;
   std::string ToString() const override;
 
   //! The number of ordering clauses the functions share
@@ -135,15 +136,12 @@ class BoundWindowExpression : public Expression {
   }
 
   bool PartitionsAreEquivalent(const BoundWindowExpression& other) const;
-  bool KeysAreCompatible(const BoundWindowExpression& other) const;
   bool Equals(const BaseExpression& other) const override;
+  void HashNode(absl::Hasher& hasher) const override;
 
   std::unique_ptr<Expression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;
-
- protected:
-  bool IsNodeVolatile() const override;
 
  private:
   //! The bound aggregate function

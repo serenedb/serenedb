@@ -1,0 +1,19 @@
+statement ok
+PREPARE delivery AS
+SELECT parcel.hero AS recipient, parcel.cargo AS delivered
+FROM (SELECT finalize(list({'hero': $1, 'cargo': $2}) EXPORT_STATE)[1] AS parcel) courier;
+
+query
+EXECUTE delivery('Phantom Assassin', 'Black King Bar');
+----
+recipient	delivered
+Phantom Assassin	Black King Bar
+
+query
+EXECUTE delivery('Meepo', ['Blink Dagger', NULL, 'Boots']);
+----
+recipient	delivered
+Meepo	{"Blink Dagger",NULL,Boots}
+
+statement ok
+DEALLOCATE delivery;

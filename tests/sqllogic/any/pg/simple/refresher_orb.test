@@ -1,0 +1,73 @@
+control substitution on
+
+statement ok
+CREATE TABLE picks (hero TEXT, cooldown INTERVAL);
+
+statement count 5
+INSERT INTO picks VALUES ('Pudge', INTERVAL '1 month'), ('Chinchopa', INTERVAL '30 days'),
+    ('Riki', NULL), ('Rubick', INTERVAL '30 days'), ('Lina', INTERVAL '2 months');
+
+statement ok
+CREATE TABLE charges (delay INTERVAL, mana INT);
+
+statement count 4
+INSERT INTO charges VALUES (INTERVAL '1 month', 50), (INTERVAL '30 days', 100),
+    (INTERVAL '60 days', 200), (NULL, 322);
+
+foreach disabled join_order join_order,domain_elimination
+
+onlyif serenedb
+statement ok
+SET disabled_optimizers = '${disabled}';
+
+query
+SELECT p.hero, c.mana, c.months, c.days
+FROM picks p LEFT JOIN LATERAL (
+    SELECT mana, date_part('month', p.cooldown) AS months, date_part('day', delay) AS days
+    FROM charges WHERE delay = p.cooldown ORDER BY mana DESC LIMIT 1
+) c ON true ORDER BY p.hero;
+----
+hero	mana	months	days
+Chinchopa	100	0	30
+Lina	200	2	60
+Pudge	100	1	30
+Riki	NULL	NULL	NULL
+Rubick	100	0	30
+
+query
+SELECT p.hero, r.mana
+FROM picks p CROSS JOIN LATERAL (
+    SELECT mana FROM charges WHERE delay IS NOT DISTINCT FROM p.cooldown
+    UNION
+    SELECT mana FROM charges WHERE delay = p.cooldown
+) r ORDER BY p.hero, r.mana;
+----
+hero	mana
+Chinchopa	50
+Chinchopa	100
+Lina	200
+Pudge	50
+Pudge	100
+Riki	322
+Rubick	50
+Rubick	100
+
+query
+SELECT p.hero, (
+    WITH ready AS MATERIALIZED (SELECT mana FROM charges WHERE delay = p.cooldown)
+    SELECT sum(a.mana + b.mana) FROM ready a JOIN ready b ON a.mana < b.mana
+) AS double_cast
+FROM picks p ORDER BY p.hero;
+----
+hero	double_cast
+Chinchopa	150
+Lina	NULL
+Pudge	150
+Riki	NULL
+Rubick	150
+
+endloop
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;

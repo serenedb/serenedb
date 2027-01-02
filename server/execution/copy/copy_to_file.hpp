@@ -13,9 +13,14 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <memory>
+#include <span>
+
 #include "iresearch/io/files/file_system.hpp"
 #include "server/execution/operator.hpp"
 #include "server/formats/copy/overwrite_mode.hpp"
+#include "server/formats/copy/temp_file.hpp"
+#include "server/formats/copy/written_file.hpp"
 #include "server/formats/multi_file/filename_pattern.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
@@ -24,15 +29,6 @@ namespace duckdb {
 
 struct FileStateHandle;
 struct BoundOrderByNode;
-
-struct CopyToFileInfo {
-  explicit CopyToFileInfo(std::string file_path_p)
-    : file_path(std::move(file_path_p)) {}
-
-  std::string file_path;
-  std::unique_ptr<CopyFunctionFileStatistics> file_stats;
-  Value partition_keys;
-};
 
 //! Copy the contents of a query into a table
 class PhysicalCopyToFile : public PhysicalOperator {
@@ -53,16 +49,15 @@ class PhysicalCopyToFile : public PhysicalOperator {
  public:
   static std::string GetTrimmedPath(ClientContext& context,
                                     const std::string& file_path);
-  static void MoveTmpFile(ClientContext& context,
-                          const std::string& tmp_file_path);
-  static std::string GetNonTmpFile(ClientContext& context,
-                                   const std::string& tmp_file_path);
   static void ReturnStatistics(DataChunk& chunk,
-                               CopyToFileInfo& written_file_info);
+                               CopyToFileInfo& written_file_info,
+                               const Value& partition_keys);
+  std::span<const std::unique_ptr<CopyToFileInfo>> WrittenFiles() const;
 
   bool Rotate() const {
     return file_size_bytes.IsValid() || batches_per_file.IsValid();
   }
+  bool EndsBatch(const CopyFunctionBatchAnalyzer& batch) const;
   bool DirectSink() const;
 
   void PrepareAndFlushBatch(
@@ -149,7 +144,7 @@ class PhysicalCopyToFile : public PhysicalOperator {
   //! Whether each threads creates their own output file
   bool per_thread_output;
   //! Whether to write to a temp file before writing to the file at "file_path"
-  bool use_tmp_file;
+  CopyTempFile temp_file;
   //! What to do when the "file_path" conflicts with an existing file
   CopyOverwriteMode overwrite_mode;
   //! What to return, e.g., number of written rows

@@ -83,9 +83,7 @@ class ListedColumns {
     _definitions = {};
     try {
       _columns = sdb::connector::ColumnsOf(context, RelationOf(relation));
-    } catch (const InterruptException&) {
-      throw;
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return;
     }
     if (const auto* table = relation.object
@@ -115,14 +113,19 @@ NumericDetails NumericDetailsOf(const LogicalType& type) {
     case LogicalTypeId::DECIMAL:
       return {DecimalType::GetWidth(type), 10, DecimalType::GetScale(type)};
     case LogicalTypeId::HUGEINT:
+    case LogicalTypeId::UHUGEINT:
       return {128, 2, 0};
     case LogicalTypeId::BIGINT:
+    case LogicalTypeId::UBIGINT:
       return {64, 2, 0};
     case LogicalTypeId::INTEGER:
+    case LogicalTypeId::UINTEGER:
       return {32, 2, 0};
     case LogicalTypeId::SMALLINT:
+    case LogicalTypeId::USMALLINT:
       return {16, 2, 0};
     case LogicalTypeId::TINYINT:
+    case LogicalTypeId::UTINYINT:
       return {8, 2, 0};
     case LogicalTypeId::FLOAT:
       return {24, 2, 0};

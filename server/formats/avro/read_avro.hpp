@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/utils/compression/block_codecs.hpp"
 #include "server/formats/multi_file/table_function.hpp"
 #include "server/function/set.hpp"
 #include "server/function/table_function.hpp"
@@ -27,6 +28,12 @@
 namespace duckdb {
 
 struct ReadAvro {
+  static constexpr BlockCodec BLOCK_CODECS[] = {
+    BlockCodec::DEFLATE,
+    BlockCodec::SNAPPY,
+    BlockCodec::ZSTD,
+  };
+
   static TableFunction GetSingleFileFunction();
   static TableFunctionMultiFileSettings GetMultiFileSettings();
   static TableFunctionSet GetFunctionSet();

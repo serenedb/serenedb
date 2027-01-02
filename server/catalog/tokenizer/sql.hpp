@@ -51,6 +51,7 @@ class BoundSqlExpression final : private util::Noncopyable {
  private:
   std::string _bytes;
   absl::Mutex _mutex;
+  std::unique_ptr<duckdb::ClientContext> _session ABSL_GUARDED_BY(_mutex);
   std::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
 };
 

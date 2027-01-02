@@ -31,7 +31,6 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -245,105 +244,44 @@ duckdb::Expression* WrittenBranches(duckdb::Expression& operand) {
             "against an inverted-indexed column."));
 }
 
-template<typename T>
-void WriteFlat(duckdb::Vector& vec, duckdb::idx_t row, T value) {
-  duckdb::FlatVector::GetDataMutable<T>(vec)[row] = value;
-}
-
-void WriteStr(duckdb::Vector& vec, duckdb::idx_t row, std::string_view value) {
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-    duckdb::StringVector::AddString(vec, value.data(), value.size());
-}
-
-void WriteStrOrNull(duckdb::Vector& vec, duckdb::idx_t row,
-                    std::string_view value) {
-  if (value.empty()) {
-    duckdb::FlatVector::SetNull(vec, row, true);
-  } else {
-    WriteStr(vec, row, value);
-  }
-}
-
-template<typename T>
-std::optional<T> ReadFlat(const duckdb::Vector& vec, duckdb::idx_t row) {
-  if (duckdb::FlatVector::IsNull(vec, row)) {
-    return std::nullopt;
-  }
-  return duckdb::FlatVector::GetData<T>(vec)[row];
-}
-
-std::optional<std::string_view> ReadStr(const duckdb::Vector& vec,
-                                        duckdb::idx_t row) {
-  if (duckdb::FlatVector::IsNull(vec, row)) {
-    return std::nullopt;
-  }
-  const auto& s = duckdb::FlatVector::GetData<duckdb::string_t>(vec)[row];
-  return s.AsView();
-}
-
 struct TSQueryStructWriter {
-  duckdb::Vector& text;
-  duckdb::Vector& tokenizer;
-  duckdb::Vector& boost;
-  duckdb::Vector& slop;
-  duckdb::Vector& scorer;
-  duckdb::Vector& merge;
-  duckdb::Vector& min_match;
+  std::vector<duckdb::Vector>& children;
 
   explicit TSQueryStructWriter(duckdb::Vector& result)
-    : text{duckdb::StructVector::GetEntries(result)[kTSQueryTextChild]},
-      tokenizer{
-        duckdb::StructVector::GetEntries(result)[kTSQueryTokenizerChild]},
-      boost{duckdb::StructVector::GetEntries(result)[kTSQueryBoostChild]},
-      slop{duckdb::StructVector::GetEntries(result)[kTSQuerySlopChild]},
-      scorer{duckdb::StructVector::GetEntries(result)[kTSQueryScorerChild]},
-      merge{duckdb::StructVector::GetEntries(result)[kTSQueryMergeChild]},
-      min_match{
-        duckdb::StructVector::GetEntries(result)[kTSQueryMinMatchChild]} {}
+    : children{duckdb::StructVector::GetEntries(result)} {}
 
   template<typename Str>
   void Write(duckdb::idx_t row, const TSQueryFields<Str>& parts) {
-    WriteStr(text, row, parts.text);
-    WriteStr(tokenizer, row, parts.tokenizer);
-    WriteFlat(boost, row, parts.boost);
-    WriteFlat(slop, row, parts.slop);
-    WriteStrOrNull(scorer, row, parts.scorer);
-    WriteFlat(merge, row, static_cast<uint8_t>(parts.merge));
-    WriteFlat(min_match, row, parts.min_match);
+    VisitTSQueryChildren(
+      parts, [&]<typename T>(duckdb::idx_t child, const T& field) {
+        auto& vec = children[child];
+        if constexpr (!std::is_same_v<T, Str>) {
+          duckdb::FlatVector::GetDataMutable<TSQueryStored<T>>(vec)[row] =
+            static_cast<TSQueryStored<T>>(field);
+        } else if (child == kTSQueryScorerChild && field.empty()) {
+          duckdb::FlatVector::SetNull(vec, row, true);
+        } else {
+          duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
+            duckdb::StringVector::AddString(vec, field.data(), field.size());
+        }
+      });
   }
 };
 
-std::optional<TSQueryRowView> ReadTSQueryRow(const duckdb::Vector& vec,
-                                             duckdb::idx_t row) {
-  if (duckdb::FlatVector::IsNull(vec, row)) {
-    return std::nullopt;
+template<typename Write>
+void ForEachTSQuery(const duckdb::Vector& source, duckdb::Vector& result,
+                    duckdb::idx_t count, Write&& write) {
+  duckdb::RecursiveUnifiedVectorFormat format;
+  duckdb::Vector::RecursiveToUnifiedFormat(source, format);
+  const auto& text = format.children[kTSQueryTextChild].unified;
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    if (format.unified.validity.RowIsValid(format.unified.sel->get_index(i)) &&
+        text.validity.RowIsValid(text.sel->get_index(i))) {
+      write(i, ReadTSQueryRow(format, i));
+    } else {
+      duckdb::FlatVector::SetNull(result, i, true);
+    }
   }
-  auto& entries = duckdb::StructVector::GetEntries(vec);
-  const auto text = ReadStr(entries[kTSQueryTextChild], row);
-  if (!text) {
-    return std::nullopt;
-  }
-  TSQueryRowView parts;
-  parts.text = *text;
-  if (auto v = ReadStr(entries[kTSQueryTokenizerChild], row)) {
-    parts.tokenizer = *v;
-  }
-  if (auto v = ReadFlat<float>(entries[kTSQueryBoostChild], row)) {
-    parts.boost = *v;
-  }
-  if (auto v = ReadFlat<uint16_t>(entries[kTSQuerySlopChild], row)) {
-    parts.slop = *v;
-  }
-  if (auto v = ReadStr(entries[kTSQueryScorerChild], row)) {
-    parts.scorer = *v;
-  }
-  if (auto v = ReadFlat<uint32_t>(entries[kTSQueryMinMatchChild], row)) {
-    parts.min_match = *v;
-  }
-  if (auto v = ReadFlat<uint8_t>(entries[kTSQueryMergeChild], row)) {
-    parts.merge = static_cast<TSQueryMerge>(*v);
-  }
-  return parts;
 }
 
 bool TSQueryFromStringCast(duckdb::Vector& source, duckdb::Vector& result,
@@ -403,16 +341,11 @@ duckdb::BoundCastInfo BindTSQueryFromStringCast(
 bool TSQueryBoostCast(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& params) {
   const auto& data = irs::utils::downCast<TSQueryCastData>(*params.cast_data);
-  source.Flatten();
   TSQueryStructWriter writer{result};
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    auto parts = ReadTSQueryRow(source, i);
-    if (!parts) {
-      duckdb::FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    writer.Write(i, ComposeParts(*parts, data.parts));
-  }
+  ForEachTSQuery(source, result, count,
+                 [&](duckdb::idx_t row, const TSQueryRowView& parts) {
+                   writer.Write(row, ComposeParts(parts, data.parts));
+                 });
   return true;
 }
 
@@ -425,18 +358,14 @@ duckdb::BoundCastInfo BindTSQueryBoostCast(duckdb::BindCastInput&,
 
 bool TSQueryToVarcharCast(duckdb::Vector& source, duckdb::Vector& result,
                           duckdb::idx_t count, duckdb::CastParameters&) {
-  source.Flatten();
   std::string scratch;
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    auto parts = ReadTSQueryRow(source, i);
-    if (!parts) {
-      duckdb::FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    const auto rendered = RenderTSQueryValueText(*parts, scratch);
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result)[i] =
-      duckdb::StringVector::AddString(result, rendered);
-  }
+  auto* const out =
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
+  ForEachTSQuery(source, result, count,
+                 [&](duckdb::idx_t row, const TSQueryRowView& parts) {
+                   out[row] = duckdb::StringVector::AddString(
+                     result, RenderTSQueryValueText(parts, scratch));
+                 });
   return true;
 }
 
@@ -466,24 +395,25 @@ std::unique_ptr<duckdb::FunctionData> TSQueryBoostBind(
 
 void TSQueryBoostFn(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
-  const auto count = args.size();
-  args.Flatten();
-  const auto* factors = duckdb::FlatVector::GetData<double>(args.data[1]);
+  auto factors = args.data[1].Values<double>();
   TSQueryStructWriter writer{result};
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    auto parts = ReadTSQueryRow(args.data[0], i);
-    if (!parts || duckdb::FlatVector::IsNull(args.data[1], i)) {
-      duckdb::FlatVector::SetNull(result, i, true);
-      continue;
-    }
-    const auto factor = factors[i];
-    if (factor < 0.0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("boost factor must be >= 0, got ", factor),
-                      ERR_HINT("Example: ts_phrase('text') ^ 2.0."));
-    }
-    writer.Write(i, ComposeParts(*parts, {.boost = ClampedBoost(factor)}));
-  }
+  ForEachTSQuery(
+    args.data[0], result, args.size(),
+    [&](duckdb::idx_t row, const TSQueryRowView& parts) {
+      const auto factor = factors[row];
+      if (!factor.IsValid()) {
+        duckdb::FlatVector::SetNull(result, row, true);
+        return;
+      }
+      if (factor.GetValue() < 0.0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("boost factor must be >= 0, got ", factor.GetValue()),
+          ERR_HINT("Example: ts_phrase('text') ^ 2.0."));
+      }
+      writer.Write(
+        row, ComposeParts(parts, {.boost = ClampedBoost(factor.GetValue())}));
+    });
 }
 
 // Folds ts_* constructor/operator/parser calls into TSQUERY constants whose
@@ -938,8 +868,8 @@ void RegisterTSQueryListCast(duckdb::BuiltinFunctions& loader) {
         const duckdb::LogicalType& target) -> duckdb::BoundCastInfo {
       return duckdb::BoundCastInfo(
         duckdb::ListCast::ListToListCast,
-        duckdb::ListBoundCastData::BindListToListCast(input, source, target),
-        duckdb::ListBoundCastData::InitListLocalState);
+        duckdb::ChildCastData::Bind(input, source, target),
+        duckdb::ChildCastData::InitLocalState);
     },
     /*implicit_cast_cost=*/0);
 }

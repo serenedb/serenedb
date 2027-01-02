@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE drafts AS
+SELECT game,
+       string_agg(hero, '>' ORDER BY pick DESC NULLS LAST, hero) EXPORT_STATE AS roster,
+       list(hero ORDER BY pick ASC NULLS FIRST, hero) EXPORT_STATE AS queue
+FROM (VALUES
+    (1, 2, 'Pudge'), (1, 1, 'Riki'), (1, NULL, 'Chinchopa'),
+    (2, 1, 'Silencer'), (2, 1, 'Rubick'), (2, NULL, 'Puck')
+) lobby(game, pick, hero)
+GROUP BY game;
+
+query
+SELECT game, finalize(roster) AS lineup, split_part(finalize(roster), '>', 1) AS captain,
+       finalize(queue)[1] AS reserve, finalize(queue)[-1] AS last_pick
+FROM drafts ORDER BY game;
+----
+game	lineup	captain	reserve	last_pick
+1	Pudge>Riki>Chinchopa	Pudge	Chinchopa	Pudge
+2	Rubick>Silencer>Puck	Rubick	Puck	Silencer
+
+query
+SELECT finalize(combine(a.queue, b.queue)) AS all_picks,
+       finalize(combine(a.queue, b.queue))[3] AS first_confirmed,
+       split_part(finalize(combine(a.roster, b.roster)), '>', 2) AS second
+FROM drafts a, drafts b WHERE a.game = 1 AND b.game = 2;
+----
+all_picks	first_confirmed	second
+{Chinchopa,Puck,Riki,Rubick,Silencer,Pudge}	Riki	Riki

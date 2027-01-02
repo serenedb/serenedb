@@ -27,7 +27,9 @@
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace duckdb {
@@ -126,13 +128,16 @@ TEST_F(AsyncTaskExecutorTest, PropagatesFailuresWithAndWithoutWorkers) {
     Start(threads);
     TaskExecutor executor{scheduler, TaskSchedulerType::ASYNC};
     executor.ScheduleTask(
-      [] { throw IOException("Injected async task failure"); }, "Fail");
+      [] {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("Injected async task failure"));
+      },
+      "Fail");
     try {
       executor.WorkOnTasks();
       FAIL() << "Expected async task failure";
-    } catch (const IOException& error) {
-      EXPECT_TRUE(
-        std::string_view(error.what()).contains("Injected async task failure"));
+    } catch (const irs::IoError& error) {
+      EXPECT_TRUE(error.Message().contains("Injected async task failure"));
     }
     executor.Join();
   }
@@ -143,11 +148,15 @@ TEST_F(AsyncTaskExecutorTest, FailureRetiresQueuedWork) {
   int completed = 0;
   TaskExecutor executor{scheduler, TaskSchedulerType::ASYNC};
   executor.ScheduleTask(
-    [] { throw IOException("Injected async task failure"); }, "Fail");
+    [] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected async task failure"));
+    },
+    "Fail");
   executor.ScheduleTask([&] { ++completed; }, "Queued");
   executor.Join();
   ASSERT_TRUE(executor.HasError());
-  EXPECT_THROW(executor.WorkOnTasks(), IOException);
+  EXPECT_THROW(executor.WorkOnTasks(), irs::IoError);
   EXPECT_EQ(completed, 0);
 }
 

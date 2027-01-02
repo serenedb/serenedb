@@ -15,6 +15,8 @@
 
 #include <ranges>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/subquery.hpp"
@@ -52,8 +54,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
   std::unique_ptr<UpdateSetInfo> update_set_clause,
   std::optional<std::unique_ptr<TableRef>> from_clause,
   std::optional<std::unique_ptr<ParsedExpression>> where_clause,
-  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
-    returning_clause) {
+  std::optional<ReturningClause> returning_clause) {
   auto result = std::make_unique<UpdateStatement>();
   auto& node = *result->node;
   if (with_clause) {
@@ -68,12 +69,12 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
     node.set_info->condition = std::move(*where_clause);
   }
   if (returning_clause) {
-    node.returning_list = std::move(*returning_clause);
+    node.SetReturning(std::move(*returning_clause));
   }
   return std::move(result);
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableSet(
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTable(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> base_table_name) {
   return std::move(base_table_name);
 }
@@ -85,12 +86,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableAliasSet(
     base_table_name->alias = *update_alias;
   }
   return std::move(base_table_name);
-}
-
-Identifier PEGTransformerFactory::TransformUpdateAlias(
-  PEGTransformer& transformer, const bool& has_result,
-  const Identifier& col_id) {
-  return Identifier(col_id);
 }
 
 std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
@@ -116,9 +111,10 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(
   if (is_row_assignment) {
     auto& func_expr = downCast<FunctionExpression>(*expression);
     if (func_expr.GetArguments().size() != result->columns.size()) {
-      throw ParserException(
-        "Could not perform assignment, expected %d values, got %d",
-        result->columns.size(), func_expr.GetArguments().size());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Could not perform assignment, expected ",
+                              result->columns.size(), " values, got ",
+                              func_expr.GetArguments().size()));
     }
     for (auto& arg : func_expr.GetArgumentsMutable()) {
       result->expressions.push_back(std::move(arg.GetExpressionMutable()));
@@ -164,8 +160,9 @@ std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(
   PEGTransformer& transformer, const Identifier& column_name,
   const std::optional<std::vector<Identifier>>& dot_identifier) {
   if (dot_identifier) {
-    throw ParserException(
-      "Qualified column names in UPDATE .. SET not supported");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Qualified column names in UPDATE .. SET not supported"));
   }
   return column_name.GetIdentifierName();
 }

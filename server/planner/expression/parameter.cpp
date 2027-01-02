@@ -15,7 +15,6 @@
 
 #include <string>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/iterator.hpp"
 
@@ -36,6 +35,35 @@ std::unique_ptr<Expression> BoundParameterExpression::OfResult(
   return result;
 }
 
+bool BoundParameterExpression::IsUntyped(const Expression& expr) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_PARAMETER &&
+         expr.GetReturnType().IsUnknown();
+}
+
+void BoundParameterExpression::TakeKnownType(Expression& expr) {
+  if (!IsUntyped(expr)) {
+    return;
+  }
+  auto& parameter = downCast<BoundParameterExpression>(expr);
+  if (const auto& known = parameter.parameter_data->return_type;
+      known.IsValid()) {
+    parameter.SetReturnType(known);
+  }
+}
+
+void BoundParameterExpression::TakeType(Expression& expr,
+                                        const LogicalType& type) {
+  TakeKnownType(expr);
+  if (!IsUntyped(expr)) {
+    return;
+  }
+  auto& parameter = downCast<BoundParameterExpression>(expr);
+  if (parameter.parameter_data->return_type.IsUnknown()) {
+    parameter.parameter_data->return_type = type.WithBases();
+  }
+  parameter.SetReturnType(type.WithBases());
+}
+
 bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   if (!Expression::Equals(other_p)) {
     return false;
@@ -44,11 +72,9 @@ bool BoundParameterExpression::Equals(const BaseExpression& other_p) const {
   return identifier == other.identifier;
 }
 
-hash_t BoundParameterExpression::NodeHash() const {
-  hash_t result = Expression::NodeHash();
-  result =
-    CombineHash(duckdb::Hash(identifier.c_str(), identifier.size()), result);
-  return result;
+void BoundParameterExpression::HashNode(absl::Hasher& hasher) const {
+  Expression::HashNode(hasher);
+  hasher.Add(identifier);
 }
 
 std::unique_ptr<Expression> BoundParameterExpression::Copy() const {

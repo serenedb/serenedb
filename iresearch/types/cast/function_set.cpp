@@ -24,6 +24,8 @@
 #include "iresearch/types/type_map.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -107,6 +109,9 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
   if (result.HasFunction()) {
     if (!result.HasStatisticsCallback()) {
       result.SetStatisticsCallback(CastStatistics::Propagate);
+    }
+    if (target.id() == LogicalTypeId::VARCHAR) {
+      result.SetTextForm(CastTextForm::DUCKDB);
     }
     return result;
   }
@@ -273,8 +278,9 @@ struct MapCastInfo : public BindCastInfo {
     if (!casts[source.id()][source][target.id()]
            .emplace(target, std::move(node))
            .second) {
-      throw InternalException("A cast from %s to %s is already registered",
-                              source.ToString(), target.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("A cast from ", source.ToString(), " to ",
+                              target.ToString(), " is already registered"));
     }
     auto source_id = static_cast<uint8_t>(source.id());
     auto target_id = static_cast<uint8_t>(target.id());

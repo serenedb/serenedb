@@ -33,7 +33,8 @@ Text without a collation compares and sorts fastest, so give text a collation on
 | `nfc` | Compares text in [Unicode normalization form](https://www.unicode.org/reports/tr15/) NFC, so an accented letter equals the same letter written with a combining accent. |
 | `icu_noaccent` | Ignores accents and sorts in alphabetical order. |
 | `de`, `fr`, `sv` and the other language codes | Compare and sort by the rules of a language or region. See [Language collations](#language-collations). |
-| `C`, `POSIX`, `"binary"` | Compare bytes, whatever the default collation. |
+| `unicode` | Compares and sorts by the root rules of Unicode, which belong to no language. |
+| `C`, `POSIX`, `ucs_basic`, `pg_c_utf8`, `pg_unicode_fast`, `"binary"` | Compare bytes, whatever the default collation. |
 | `"default"` | Takes away the collation of a value. See [Mixed collations](#mixed-collations). |
 
 `pg_collation` lists these collations, except `"binary"`:
@@ -98,6 +99,10 @@ A column gets a collation in `CREATE TABLE`. Comparisons and sorts of the column
 
 <SqlLogicTest id="reference/sql/expressions/collations/column" />
 
+The result of a function or a cast keeps the collation of its text, so `left(email, 1)` and `email::text` match in any letter case too. A [domain](../statements/create-domain.md) with a `COLLATE` gives its collation to every column of its type:
+
+<SqlLogicTest id="reference/sql/expressions/collations/domain" />
+
 A `PRIMARY KEY` or `UNIQUE` column with a collation rejects a value that the collation finds equal to a stored one. This `INSERT` fails with `duplicate key value violates unique constraint "users_pkey"`:
 
 <SqlLogicTest id="reference/sql/expressions/collations/column_duplicate" hideResult />
@@ -136,21 +141,17 @@ A join on two columns with different collations fails too. Write the same `COLLA
 
 ## Default collation
 
-The `default_collation` setting gives a collation to every text value that has none of its own, including the columns declared without one. A plain `SET` changes it for every session on the server:
+The `default_collation` setting gives a collation to every text value that has none of its own, including the columns declared without one:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default" />
 
-The server-wide value lasts until `RESET` or a server restart:
+The value applies to the current session, until `RESET` or the end of the session:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default_reset" />
 
-Only a superuser can change the server-wide value. Other users get an error:
+`SET GLOBAL` changes the default collation of every session on the server that has no value of its own. Only a superuser can do that. Other users get an error:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default_superuser" />
-
-`SET SESSION` changes the default collation of the current session only, and any user can run it:
-
-<SqlLogicTest id="reference/sql/expressions/collations/default_session" />
 
 [SET and RESET](../statements/set.md) describes the scopes of a setting.
 

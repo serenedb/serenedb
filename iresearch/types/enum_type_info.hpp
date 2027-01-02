@@ -13,7 +13,8 @@
 
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/vector/string.hpp"
 
@@ -36,13 +37,15 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
     for (idx_t i = 0; i < size_p; i++) {
       auto idx = vdata.sel->get_index(i);
       if (!vdata.validity.RowIsValid(idx)) {
-        throw InternalException(
-          "Attempted to create ENUM type with NULL value");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Attempted to create ENUM type with NULL value"));
       }
       if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
-        throw InvalidInputException(
-          "Attempted to create ENUM type with duplicate value %s",
-          data[idx].AsView());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+          ERR_MSG("Attempted to create ENUM type with duplicate value ",
+                  data[idx].AsView()));
       }
     }
     values = std::move(positions);
@@ -73,6 +76,7 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
       deserializer.ThrowInvalid(absl::StrCat(
         "Corrupted enum: expected ", size, " values, but found ", read_count));
     }
+    FlatVector::SetSize(values_insert_order, size);
     return std::make_unique<EnumTypeInfoTemplated>(values_insert_order, size);
   }
 

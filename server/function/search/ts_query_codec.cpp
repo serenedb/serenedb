@@ -37,7 +37,6 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -211,7 +210,7 @@ std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
       return nullptr;
     }
     return std::move(exprs[0]);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
 }
@@ -428,35 +427,30 @@ void WriteTSQueryValueText(const TSQueryRowView& parts,
   WriteTSQueryPartsSQL(parts, write);
 }
 
+TSQueryRowView ReadTSQueryRow(const duckdb::RecursiveUnifiedVectorFormat& value,
+                              duckdb::idx_t row) {
+  TSQueryRowView parts;
+  VisitTSQueryChildren(parts, [&]<typename T>(duckdb::idx_t child, T& field) {
+    const auto& unified = value.children[child].unified;
+    const auto idx = unified.sel->get_index(row);
+    if (!unified.validity.RowIsValid(idx)) {
+      return;
+    }
+    if constexpr (std::is_same_v<T, std::string_view>) {
+      field =
+        duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(unified)[idx]
+          .AsView();
+    } else {
+      field = static_cast<T>(
+        duckdb::UnifiedVectorFormat::GetData<TSQueryStored<T>>(unified)[idx]);
+    }
+  });
+  return parts;
+}
+
 void WriteTSQueryRowText(const duckdb::RecursiveUnifiedVectorFormat& value,
                          duckdb::idx_t row, TSQueryTextWrite write) {
-  const auto read_string = [&](duckdb::idx_t child) -> std::string_view {
-    const auto& unified = value.children[child].unified;
-    const auto idx = unified.sel->get_index(row);
-    if (!unified.validity.RowIsValid(idx)) {
-      return {};
-    }
-    return duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(unified)[idx]
-      .AsView();
-  };
-  const auto read_flat = [&]<typename T>(duckdb::idx_t child, T fallback) {
-    const auto& unified = value.children[child].unified;
-    const auto idx = unified.sel->get_index(row);
-    if (!unified.validity.RowIsValid(idx)) {
-      return fallback;
-    }
-    return duckdb::UnifiedVectorFormat::GetData<T>(unified)[idx];
-  };
-  TSQueryRowView parts;
-  parts.text = read_string(kTSQueryTextChild);
-  parts.tokenizer = read_string(kTSQueryTokenizerChild);
-  parts.scorer = read_string(kTSQueryScorerChild);
-  parts.boost = read_flat(kTSQueryBoostChild, parts.boost);
-  parts.slop = read_flat(kTSQuerySlopChild, parts.slop);
-  parts.merge = static_cast<TSQueryMerge>(
-    read_flat(kTSQueryMergeChild, static_cast<uint8_t>(parts.merge)));
-  parts.min_match = read_flat(kTSQueryMinMatchChild, parts.min_match);
-  WriteTSQueryValueText(parts, write);
+  WriteTSQueryValueText(ReadTSQueryRow(value, row), write);
 }
 
 std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
@@ -472,22 +466,12 @@ std::string_view RenderTSQueryValueText(const TSQueryRowView& parts,
 namespace {
 
 std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
-  auto parts = TryGetTSQueryParts(value);
+  const auto parts = TryGetTSQueryParts(value);
   if (!parts) {
     return "NULL";
   }
   std::string out;
-  WriteTSQueryPartsSQL(
-    {
-      .text = parts->text,
-      .tokenizer = parts->tokenizer,
-      .scorer = parts->scorer,
-      .slop = parts->slop,
-      .boost = parts->boost,
-      .merge = parts->merge,
-      .min_match = parts->min_match,
-    },
-    AppendTo(out));
+  WriteTSQueryPartsSQL(*parts, AppendTo(out));
   return out;
 }
 
@@ -648,9 +632,9 @@ std::optional<std::string> RenderTSQueryExpression(
 
 std::optional<std::string> RenderTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call) {
-  const auto name = call.Function().GetName().GetIdentifierName();
+  const auto& name = call.Function().GetName().GetIdentifierName();
   const auto& children = call.GetChildren();
-  if (name == "list_value" || name == "array_value") {
+  if (MakesList(call)) {
     return RenderJoinedArgs(context, children, {}, "[", "]");
   }
   switch (const auto op = ClassifyTSQueryFunction(name); op) {
@@ -708,41 +692,26 @@ std::optional<std::string> RenderTSQueryCall(
 
 }  // namespace
 
-std::optional<TSQueryParts> TryGetTSQueryParts(const duckdb::Value& value) {
+std::optional<TSQueryRowView> TryGetTSQueryParts(const duckdb::Value& value) {
   if (!irs::pg::IsTsquery(value.type()) || value.IsNull()) {
     return std::nullopt;
   }
   const auto& children = duckdb::StructValue::GetChildren(value);
-  if (children.size() <= kTSQueryBoostChild ||
-      children[kTSQueryTextChild].IsNull()) {
+  if (children[kTSQueryTextChild].IsNull()) {
     return std::nullopt;
   }
-  TSQueryParts parts;
-  parts.text = duckdb::StringValue::Get(children[kTSQueryTextChild]);
-  if (!children[kTSQueryTokenizerChild].IsNull()) {
-    parts.tokenizer =
-      duckdb::StringValue::Get(children[kTSQueryTokenizerChild]);
-  }
-  if (!children[kTSQueryBoostChild].IsNull()) {
-    parts.boost = children[kTSQueryBoostChild].GetValue<float>();
-  }
-  if (children.size() > kTSQuerySlopChild &&
-      !children[kTSQuerySlopChild].IsNull()) {
-    parts.slop = children[kTSQuerySlopChild].GetValue<uint16_t>();
-  }
-  if (children.size() > kTSQueryScorerChild &&
-      !children[kTSQueryScorerChild].IsNull()) {
-    parts.scorer = duckdb::StringValue::Get(children[kTSQueryScorerChild]);
-  }
-  if (children.size() > kTSQueryMergeChild &&
-      !children[kTSQueryMergeChild].IsNull()) {
-    parts.merge = static_cast<TSQueryMerge>(
-      children[kTSQueryMergeChild].GetValue<uint8_t>());
-  }
-  if (children.size() > kTSQueryMinMatchChild &&
-      !children[kTSQueryMinMatchChild].IsNull()) {
-    parts.min_match = children[kTSQueryMinMatchChild].GetValue<uint32_t>();
-  }
+  TSQueryRowView parts;
+  VisitTSQueryChildren(parts, [&]<typename T>(duckdb::idx_t child, T& field) {
+    if (child >= children.size() || children[child].IsNull()) {
+      return;
+    }
+    if constexpr (std::is_same_v<T, std::string_view>) {
+      field = duckdb::StringValue::Get(children[child]);
+    } else {
+      field =
+        static_cast<T>(children[child].template GetValue<TSQueryStored<T>>());
+    }
+  });
   return parts;
 }
 
@@ -774,17 +743,18 @@ duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
   SDB_ASSERT(irs::pg::IsTsquery(type));
   const auto parts = TSQueryPartsForType(type, text);
   std::vector<duckdb::Value> children;
-  children.reserve(7);
-  children.emplace_back(parts.text);
-  children.emplace_back(parts.tokenizer);
-  children.emplace_back(duckdb::Value::FLOAT(parts.boost));
-  children.emplace_back(duckdb::Value::USMALLINT(parts.slop));
-  children.emplace_back(parts.scorer.empty()
-                          ? duckdb::Value{duckdb::LogicalType::VARCHAR}
-                          : duckdb::Value{parts.scorer});
-  children.emplace_back(
-    duckdb::Value::UTINYINT(static_cast<uint8_t>(parts.merge)));
-  children.emplace_back(duckdb::Value::UINTEGER(parts.min_match));
+  children.reserve(kTSQueryMinMatchChild + 1);
+  VisitTSQueryChildren(
+    parts, [&]<typename T>(duckdb::idx_t child, const T& field) {
+      if constexpr (std::is_same_v<T, std::string>) {
+        children.push_back(child == kTSQueryScorerChild && field.empty()
+                             ? duckdb::Value{duckdb::LogicalType::VARCHAR}
+                             : duckdb::Value{field});
+      } else {
+        children.push_back(
+          duckdb::Value::CreateValue(static_cast<TSQueryStored<T>>(field)));
+      }
+    });
   return duckdb::Value::STRUCT(type, std::move(children));
 }
 
@@ -837,9 +807,11 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
     auto binder = duckdb::Binder::CreateBinder(context);
     duckdb::ConstantBinder constant_binder{*binder, context, "TSQUERY"};
     bound = constant_binder.Bind(parsed);
-  } catch (const irs::SqlException&) {
-    throw;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError& error) {
+    if (error.Code() != ERRCODE_UNDEFINED_FUNCTION &&
+        error.Code() != ERRCODE_AMBIGUOUS_FUNCTION) {
+      throw;
+    }
     return nullptr;
   }
   if (!bound || !irs::pg::IsTsquery(bound->GetReturnType())) {

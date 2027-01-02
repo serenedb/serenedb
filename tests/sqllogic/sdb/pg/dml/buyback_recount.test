@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE buybacks(hero TEXT PRIMARY KEY, lane TEXT, gold INT);
+
+statement count 2
+INSERT INTO buybacks VALUES ('pudge', 'mid', 300), ('chinchopa', 'safe', 42);
+
+statement error
+SELECT (WITH receipt AS (
+            INSERT INTO buybacks SELECT 'pudge' AS hero, 'mid' AS lane, 22 AS gold
+            ON CONFLICT (hero) DO UPDATE SET gold = excluded.gold RETURNING gold
+        ) SELECT gold FROM receipt),
+       (WITH receipt AS (
+            INSERT INTO buybacks BY NAME SELECT 'pudge' AS hero, 'mid' AS lane, 22 AS gold
+            ON CONFLICT (hero) DO UPDATE SET gold = excluded.gold RETURNING gold
+        ) SELECT gold FROM receipt),
+       (WITH receipt AS (
+            INSERT INTO buybacks BY NAME SELECT 'pudge' AS hero, 'mid' AS lane, 22 AS gold
+            ON CONFLICT (hero) DO UPDATE SET gold = excluded.gold WHERE buybacks.gold = 0 RETURNING gold
+        ) SELECT gold FROM receipt),
+       (WITH receipt AS (
+            MERGE INTO buybacks USING buybacks rival ON false
+            WHEN NOT MATCHED BY SOURCE THEN DELETE RETURNING gold
+        ) SELECT gold FROM receipt),
+       (WITH receipt AS (
+            DELETE FROM buybacks WHERE hero = 'pudge' RETURNING gold
+        ) SELECT gold FROM receipt)
+ORDER BY 1;
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+query
+WITH receipt AS (
+    INSERT INTO buybacks BY NAME SELECT 22 AS gold, 'pudge' AS hero, 'mid' AS lane
+    ON CONFLICT (hero) DO UPDATE SET gold = buybacks.gold + excluded.gold
+    WHERE buybacks.lane = excluded.lane RETURNING hero, gold
+)
+SELECT * FROM receipt;
+----
+hero	gold
+pudge	322
+
+query
+SELECT (SELECT count(*) FROM buybacks PIVOT (sum(gold) FOR hero IN (pudge, chinchopa))) AS lanes,
+       (SELECT count(*) FROM buybacks PIVOT (sum(gold) FOR hero IN (pudge, chinchopa) lane IN (mid, safe))) AS matches
+ORDER BY lanes;
+----
+lanes	matches
+2	1
+
+query
+SELECT pudge_mid, pudge_safe, chinchopa_mid, chinchopa_safe
+FROM buybacks PIVOT (sum(gold) FOR hero IN (pudge, chinchopa) lane IN (mid, safe));
+----
+pudge_mid	pudge_safe	chinchopa_mid	chinchopa_safe
+322	NULL	NULL	42

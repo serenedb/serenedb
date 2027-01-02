@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <atomic>
+#include <optional>
 #include <utility>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -24,10 +25,11 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -58,6 +60,7 @@
 #include "server/planner/filter/state.hpp"
 #include "server/planner/filter/table_filter.hpp"
 #include "server/session/log_types.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -81,14 +84,16 @@ static bool ParquetScanPushdownExpression(ClientContext& context,
   return true;
 }
 
-static bool ParquetScanSupportPushdownExtract(const FunctionData& bind_data_p,
-                                              const LogicalIndex& col_idx) {
+static FieldReads ParquetFieldReads(const FunctionData& bind_data_p,
+                                    const LogicalIndex& col_idx) {
   auto& bind_data = downCast<MultiFileBindData>(bind_data_p);
 
   auto& column = bind_data.columns[col_idx.index];
   auto& column_type = column.type;
   return StructType::IsStruct(column_type) ||
-         column_type.id() == LogicalTypeId::VARIANT;
+             column_type.id() == LogicalTypeId::VARIANT
+           ? FieldReads::UNLESS_WHOLE_IS_READ
+           : FieldReads::NEVER;
 }
 
 static std::vector<column_t> ParquetGetRowIdColumns(
@@ -112,7 +117,7 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(
   ClientContext& context, MultiFileList& file_list) {
   std::vector<ParquetMetadataCacheEntry> result;
   // if we are reading multiple files - we check if we have caching enabled
-  if (!ParquetReader::MetadataCacheEnabled(context)) {
+  if (!Settings::Get<ParquetMetadataCacheSetting>(context)) {
     // no caching - bail
     return result;
   }
@@ -150,19 +155,11 @@ static std::vector<PartitionStatistics> GetCachedPartitionStats(
     // no cached metadata - bail
     return result;
   }
-  ParquetFileMetadataCache::EncryptionKeyHash encryption_key_hash{};
-  optional_ptr<const ParquetFileMetadataCache::EncryptionKeyHash>
-    encryption_key_hash_ptr;
+  std::optional<ParquetFileMetadataCache::EncryptionKeyHash> key_hash;
   // first check if all caches are valid and there are no deletes
   for (auto& cache : cached_metadata) {
-    if (cache.metadata->IsEncrypted() && encryption_config &&
-        !encryption_key_hash_ptr) {
-      encryption_key_hash =
-        ParquetFileMetadataCache::CreateEncryptionKeyHash(*encryption_config);
-      encryption_key_hash_ptr = encryption_key_hash;
-    }
     if (!cache.metadata->CanUseMetadataStatistics(encryption_config,
-                                                  encryption_key_hash_ptr)) {
+                                                  key_hash)) {
       return result;
     }
     if (cache.has_deletes) {
@@ -421,29 +418,19 @@ void ParquetScanFunction::AddNamedParameters(TableFunction& table_function) {
   }
 }
 
-//! Bind a parquet scan. The wrapped single-file function is resolved here
-//! rather than taken from the function that is being bound - callers that
-//! manage parquet files themselves (e.g. Iceberg) bind this through a
-//! TableFunction they construct, which carries none of our info
-static std::unique_ptr<FunctionData> ParquetMultiFileBind(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
-  return TableFunctionMultiFileWrapper::MultiFileBindWith(
-    context, input, return_types, names,
-    ParquetScanFunction::GetSingleFileFunction(),
-    ParquetScanFunction::GetMultiFileSettings());
-}
-
 TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
   // the multi-file parquet reader is the single-file parquet reader wrapped
-  // into a multi-file function
+  // into a multi-file function. The wrapped single-file function is resolved in
+  // the bind rather than taken from the function that is being bound - callers
+  // that manage parquet files themselves (e.g. Iceberg) bind this through a
+  // TableFunction they construct, which carries none of our info
   auto result = TableFunctionMultiFileWrapper::CreateFunction(
     GetSingleFileFunction(), std::move(name), GetMultiFileSettings(),
-    ParquetMultiFileBind);
+    TableFunctionMultiFileWrapper::MultiFileBindFormat<ParquetScanFunction>);
   // the callbacks below describe the scan rather than one of its files, so they
   // are set on the wrapper
   result.get_row_id_columns = ParquetGetRowIdColumns;
-  result.supports_pushdown_extract = ParquetScanSupportPushdownExtract;
+  result.field_reads = ParquetFieldReads;
   result.pushdown_expression = ParquetScanPushdownExpression;
   result.get_partition_stats = ParquetMultiFileGetPartitionStats;
   result.projection_expression_pushdown =
@@ -456,7 +443,9 @@ void ParquetScanFunction::ParseOption(ClientContext& context,
                                       const Identifier& key, const Value& val,
                                       ParquetOptions& options) {
   if (val.IsNull()) {
-    throw BinderException("Cannot use NULL as argument to %s", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("Cannot use NULL as argument to ",
+                            SQLQuotedIdentifier::ToString(key)));
   }
   if (key == "binary_as_string") {
     options.binary_as_string = BooleanValue::Get(val);

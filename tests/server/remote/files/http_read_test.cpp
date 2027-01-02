@@ -30,9 +30,7 @@
 #include <vector>
 
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "server/remote/files/http_exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/remote/files/http_file_system.hpp"
 #include "tests/iresearch/utils/system/environment.hpp"
 #include "tests/server/remote/files/remote_file_test_helpers.hpp"
@@ -128,7 +126,7 @@ TEST(HttpReadTest, failed_precondition_does_not_move_the_cursor) {
     fs.OpenFile(server.Url("/condition"), FileFlags::FILE_FLAGS_READ);
   handle->Seek(2);
   char bytes[2];
-  EXPECT_THROW(handle->Read(bytes, 2), duckdb::HTTPException);
+  EXPECT_THROW(handle->Read(bytes, 2), irs::SerializationFailure);
   EXPECT_EQ(gets, 1);
   EXPECT_EQ(handle->SeekPosition(), 2);
   EXPECT_EQ(handle->Read(bytes, 2), 2);
@@ -169,7 +167,7 @@ TEST(HttpReadTest, rejects_a_truncated_range) {
   HttpFileSystem fs;
   auto handle = fs.OpenFile(server.Url("/short"), FileFlags::FILE_FLAGS_READ);
   char bytes[4];
-  EXPECT_THROW(handle->Read(bytes, 4), duckdb::IOException);
+  EXPECT_THROW(handle->Read(bytes, 4), irs::ProtocolViolation);
   EXPECT_EQ(handle->SeekPosition(), 0);
 }
 
@@ -219,7 +217,7 @@ TEST(HttpReadTest, fallback_rejects_a_changed_length) {
     auto handle =
       fs.OpenFile(server.Url("/length"), FileFlags::FILE_FLAGS_READ);
     char bytes[2];
-    EXPECT_THROW(handle->Read(bytes, 2), duckdb::HTTPException);
+    EXPECT_THROW(handle->Read(bytes, 2), irs::FdwError);
     EXPECT_EQ(handle->SeekPosition(), 0);
   }
 }
@@ -283,7 +281,7 @@ TEST(HttpReadTest, hugging_face_paths_and_incomplete_entries) {
                        R"([{"type":"file","path":1}])",
                        R"([{"type":"unknown","path":"file"}])", "{}", "bad"}) {
     EXPECT_THROW(HfFileSystem::ParseListing(listing, files, directories),
-                 duckdb::IOException);
+                 irs::ProtocolViolation);
   }
 }
 
@@ -298,11 +296,10 @@ TEST(HttpReadTest, hugging_face_listing_retains_status_and_body) {
   try {
     fs.Glob("hf://datasets/owner/repo/data/*.csv", nullptr);
     FAIL();
-  } catch (const duckdb::HTTPException& ex) {
-    const duckdb::ErrorData error{ex};
-    EXPECT_EQ(error.ExtraInfo().at("status_code"), "400");
-    EXPECT_EQ(error.ExtraInfo().at("response_body"), "bad listing");
-    EXPECT_TRUE(error.RawMessage().contains("HTTP GET error listing"));
+  } catch (const irs::FdwError& error) {
+    EXPECT_TRUE(error.Message().contains("HTTP GET error listing"));
+    EXPECT_TRUE(error.Message().contains("(HTTP 400 Bad Request)"));
+    EXPECT_EQ(error.Error().errdetail, "bad listing");
   }
   EXPECT_EQ(server.Requests(), 1);
 }

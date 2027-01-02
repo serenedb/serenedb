@@ -14,9 +14,12 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/enum_type_info.hpp"
+#include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/iterative_delete.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -131,8 +134,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
       (server != 0 && name != other.name)) {
     return false;
   }
-  const bool is_stored = !sdb::catalog::IsBuiltin(oid);
-  if (!is_stored &&
+  if (sdb::catalog::IsBuiltin(oid) &&
       !ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
     return false;
   }
@@ -143,8 +145,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
     return false;
   }
   StackDepth::Check();
-  return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
-         EqualsInternal(&other);
+  return EqualsInternal(&other);
 }
 
 bool LogicalTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
@@ -206,8 +207,9 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
   } else if (size <= std::numeric_limits<uint32_t>::max()) {
     return PhysicalType::UINT32;
   } else {
-    throw InternalException(absl::StrCat("Enum size must be lower than ",
-                                         std::numeric_limits<uint32_t>::max()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+                    ERR_MSG("Enum size must be lower than ",
+                            std::numeric_limits<uint32_t>::max()));
   }
 }
 
@@ -258,17 +260,25 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(
       absl::StrCat("Corrupted enum: enum size ", values_count,
                    " exceeds maximum ", std::numeric_limits<uint32_t>::max()));
   }
-  auto enum_internal_type = EnumTypeInfo::DictType(values_count);
-  return irs::Resolve<EnumTypes>(
-    enum_internal_type, [&]<typename T> -> std::unique_ptr<LogicalTypeInfo> {
+  auto result = irs::Resolve<EnumTypes>(
+    EnumTypeInfo::DictType(values_count),
+    [&]<typename T> -> std::unique_ptr<EnumTypeInfo> {
       return EnumTypeInfoTemplated<T>::Deserialize(
         deserializer, NumericCast<uint32_t>(values_count));
     });
+  deserializer.ReadPropertyWithDefault<uint32_t>(202, "layout", result->layout);
+  return result;
 }
 
-// Equalities are only used in enums with different catalog entries
 bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<EnumTypeInfo>(*other_p);
+  if (!sdb::catalog::IsBuiltin(oid)) {
+    return other.layout == layout;
+  }
+  return HasLabelsOf(other);
+}
+
+bool EnumTypeInfo::HasLabelsOf(const EnumTypeInfo& other) const {
   if (dict_type != other.dict_type) {
     return false;
   }
@@ -280,6 +290,9 @@ bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto other_vector_ptr =
     FlatVector::GetData<string_t>(other.values_insert_order);
   auto this_vector_ptr = FlatVector::GetData<string_t>(values_insert_order);
+  if (other_vector_ptr == this_vector_ptr) {
+    return true;
+  }
 
   // Now we must check if all strings are the same
   for (idx_t i = 0; i < dict_size; i++) {
@@ -300,6 +313,7 @@ void EnumTypeInfo::Serialize(Serializer& serializer) const {
   serializer.WriteList(
     201, "values", dict_size,
     [&](Serializer::List& list, idx_t i) { list.WriteElement(strings[i]); });
+  serializer.WritePropertyWithDefault<uint32_t>(202, "layout", layout);
 }
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
@@ -309,6 +323,7 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
     });
   }();
   CopyBaseInfo(*result);
+  downCast<EnumTypeInfo>(*result).layout = layout;
   return result;
 }
 
@@ -338,7 +353,8 @@ IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
   : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO),
     constant_value(std::move(constant_value_p)) {
   if (constant_value.IsNull()) {
-    throw InternalException("Integer literal cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Integer literal cannot be NULL"));
   }
 }
 

@@ -27,7 +27,9 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/url.hpp"
 #include "server/remote/files/glob.hpp"
 #include "server/remote/files/settings.hpp"
@@ -43,9 +45,9 @@ std::string_view VersionName(VersionKind kind) {
 
 void ReadOnly(const Version& version) {
   if (version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "%s is only supported for reading",
-      std::string{VersionName(version.kind)});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(VersionName(version.kind), " is only supported for reading"));
   }
 }
 
@@ -124,12 +126,13 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     ReadOnly(object.version);
   }
   if (flags.OpenForReading() && flags.OpenForWriting()) {
-    throw duckdb::NotImplementedException(
-      "Cannot open an HTTP file for both reading and writing");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cannot open an HTTP file for both reading and writing"));
   }
   if (flags.OpenForAppending()) {
-    throw duckdb::NotImplementedException(
-      "Cannot open an HTTP file for appending");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot open an HTTP file for appending"));
   }
   if (file.extended_info) {
     const auto& options = file.extended_info->options;
@@ -146,18 +149,20 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     const auto& options = file.extended_info->options;
     for (const auto kind :
          {VersionKind::S3VersionId, VersionKind::GcsGeneration}) {
-      auto entry = options.find(std::string{VersionName(kind)});
+      auto entry = options.find(VersionName(kind));
       if (entry == options.end()) {
         continue;
       }
       if (kind == VersionKind::GcsGeneration &&
           store->Settings()->route.kind != Kind::Gcs) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation is only supported for GCS URLs");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("gcs_generation is only supported for GCS URLs"));
       }
       if (handle->meta.version.IsSet()) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation and s3_version_id cannot be combined");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("gcs_generation and s3_version_id cannot be combined"));
       }
       handle->meta.version = ParseVersion(kind, entry->second.ToString());
     }
@@ -182,8 +187,8 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     config.checksum =
       config.checksum && Setting<duckdb::S3UploadChecksumSetting>(opener);
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _buffers,
+                                              config, QueryState::Get(opener));
   }
   return handle;
 }
@@ -225,10 +230,10 @@ void S3FileSystem::CopyFile(const std::string& source,
                             const std::string& target,
                             duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!CanHandleFile(target)) {
-    throw duckdb::NotImplementedException(
-      "%s: CopyFile copies \"%s\" only to an object of the same store, not to "
-      "\"%s\"",
-      GetName(), source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(GetName(), ": CopyFile copies \"", source,
+                            "\" only to an object of the same store, not to \"",
+                            target, "\""));
   }
   Forget(target);
   auto [object, store] = Open(target, opener);
@@ -288,7 +293,7 @@ void S3FileSystem::RemoveDirectory(
 
 duckdb::FileExistence S3FileSystem::TryDirectoryExists(
   const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     const auto path = DirectoryPath(directory);
     auto [object, store] = Open(path, opener);
@@ -303,7 +308,7 @@ duckdb::FileExistence S3FileSystem::TryDirectoryExists(
     store->List(object.key, false, {}, 1, page);
     return page.objects.empty() ? duckdb::FileExistence::MISSING
                                 : duckdb::FileExistence::EXISTS;
-  } catch (std::exception& ex) {
+  } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }
@@ -312,20 +317,20 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
-    throw duckdb::InternalException("Cannot S3 Glob without FileOpener");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot S3 Glob without FileOpener"));
   }
   auto config = Resolve(opener, path);
-  if (config.compatibility ||
-      Display(path, config).find_first_of("*[\\") == std::string::npos) {
+  if (config.compatibility || !IsGlob(Display(path, config))) {
     return std::make_unique<duckdb::SimpleMultiFileList>(
       std::vector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
   }
   const auto prefix = config.route.prefix;
   auto [object, store] = Open(path, opener, std::move(config));
   if (object.version.IsSet()) {
-    throw duckdb::NotImplementedException(
-      "The %s parameter cannot be used with glob patterns",
-      std::string{VersionName(object.version.kind)});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("The ", VersionName(object.version.kind),
+                            " parameter cannot be used with glob patterns"));
   }
   ListTarget target{
     .store = store,

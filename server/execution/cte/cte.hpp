@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/table_index.hpp"
 #include "server/execution/operator.hpp"
 
 namespace duckdb {

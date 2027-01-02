@@ -198,7 +198,8 @@ OperatorFinalizeResultType PhysicalTableInOutFunction::FinalExecute(
   auto& gstate = downCast<TableInOutGlobalState>(gstate_p);
   auto& state = downCast<TableInOutLocalState>(state_p);
   if (!projected_input.empty()) {
-    throw InternalException("FinalExecute not supported for project_input");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FinalExecute not supported for project_input"));
   }
   TableFunctionInput data(bind_data.get(), state.local_state.get(),
                           gstate.global_state.get());

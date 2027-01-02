@@ -4,7 +4,6 @@ sdb_unity_sources(
     sereneserver
     parser
     base_expression.cpp
-    common_table_expression_info.cpp
     expression_depth_check.cpp
     expression_util.cpp
     keyword_helper.cpp
@@ -28,7 +27,6 @@ sdb_unity_sources(
     sereneserver
     parser_expression
     expression/array_operator.cpp
-    expression/case.cpp
     expression/cast.cpp
     expression/collate.cpp
     expression/columnref.cpp
@@ -55,9 +53,9 @@ sdb_unity_sources(
     info/copy.cpp
     info/create.cpp
     info/create_function.cpp
-    info/drop.cpp
     info/object_name.cpp
     info/pragma.cpp
+    info/sample_options.cpp
     info/transaction.cpp
     info/vacuum.cpp
     info/write.cpp
@@ -88,9 +86,9 @@ sdb_unity_sources(
     sereneserver
     parser_peg_transformer
     ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/generated.cpp
+    ${CMAKE_BINARY_DIR}/server/parser/peg/transformer/to_string.cpp
     peg/transformer/alter.cpp
     peg/transformer/attach.cpp
-    peg/transformer/call.cpp
     peg/transformer/comment.cpp
     peg/transformer/common.cpp
     peg/transformer/copy.cpp
@@ -105,7 +103,7 @@ sdb_unity_sources(
     peg/transformer/create_trigger.cpp
     peg/transformer/create_type.cpp
     peg/transformer/create_view.cpp
-    peg/transformer/deallocate.cpp
+    peg/transformer/cursor.cpp
     peg/transformer/delete.cpp
     peg/transformer/describe.cpp
     peg/transformer/drop.cpp
@@ -115,6 +113,7 @@ sdb_unity_sources(
     peg/transformer/factory.cpp
     peg/transformer/generic_copy_option.cpp
     peg/transformer/insert.cpp
+    peg/transformer/lock.cpp
     peg/transformer/match_recognize.cpp
     peg/transformer/merge_into.cpp
     peg/transformer/notify.cpp
@@ -138,6 +137,7 @@ sdb_unity_sources(
     query_node/insert.cpp
     query_node/merge.cpp
     query_node/recursive_cte.cpp
+    query_node/returning.cpp
     query_node/select.cpp
     query_node/set_operation.cpp
     query_node/update.cpp
@@ -159,9 +159,7 @@ sdb_unity_sources(
     tableref/base_table.cpp
     tableref/bound_ref_wrapper.cpp
     tableref/column_data.cpp
-    tableref/empty.cpp
     tableref/expression_list.cpp
-    tableref/file_ref.cpp
     tableref/join.cpp
     tableref/match_recognize.cpp
     tableref/pivot.cpp

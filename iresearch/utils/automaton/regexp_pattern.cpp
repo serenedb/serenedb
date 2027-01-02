@@ -30,29 +30,6 @@ constexpr bytes_view kDotAllFlag{kDotAllFlagBytes, std::size(kDotAllFlagBytes)};
 
 }  // namespace
 
-bytes_view UnescapeRegexp(bytes_view in, bstring& out) {
-  out.clear();
-  out.reserve(in.size());
-
-  bool escaped = false;
-  for (byte_type c : in) {
-    if (escaped) {
-      // Should only be called for patterns classified as
-      // LiteralEscaped/PrefixEscaped - only simple escapes allowed.
-      SDB_ASSERT(IsSimpleEscape(c));
-      out.push_back(c);
-      escaped = false;
-    } else if (c == AsByte(RegexpMeta::kEscape)) {
-      escaped = true;
-    } else {
-      out.push_back(c);
-    }
-  }
-  SDB_ASSERT(!escaped);
-
-  return bytes_view{out.data(), out.size()};
-}
-
 RegexpType ComputeRegexpType(bytes_view pattern, RegexpSyntax syntax) noexcept {
   if (pattern.empty()) {
     return RegexpType::Literal;

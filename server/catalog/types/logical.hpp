@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -130,25 +131,7 @@ DECLARE_PG_TYPE(VOID,            Void,           kVoid,           SQLNULL)
 #undef DECLARE_PG_TYPE
 
 constexpr bool IsOidLike(int32_t oid) noexcept {
-  switch (oid) {
-    case kOid:
-    case kRegproc:
-    case kRegprocedure:
-    case kRegoper:
-    case kRegoperator:
-    case kRegclass:
-    case kRegtype:
-    case kRegrole:
-    case kRegnamespace:
-    case kRegconfig:
-    case kRegdictionary:
-    case kRegcollation:
-    case kXid:
-    case kCid:
-      return true;
-    default:
-      return false;
-  }
+  return oid == kOid || oid == kXid || oid == kCid || RegKindOf(oid);
 }
 
 inline bool IsOidLike(const duckdb::LogicalType& type) {
@@ -212,6 +195,8 @@ inline duckdb::LogicalType INT2VECTOR() {
 inline duckdb::LogicalType OIDVECTOR() {
   return NamedType<kOidvector>([] { return duckdb::LogicalType::LIST(OID()); });
 }
+
+inline constexpr size_t kNameDataLen = 64;
 
 inline constexpr duckdb::idx_t kInetIpTypeChild = 0;
 inline constexpr duckdb::idx_t kInetAddressChild = 1;

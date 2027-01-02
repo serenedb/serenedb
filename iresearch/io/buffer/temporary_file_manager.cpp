@@ -24,7 +24,9 @@
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 
@@ -74,8 +76,9 @@ static const std::vector<TemporaryBufferSize> TemporaryBufferSizes() {
 }
 
 [[noreturn]] static void ThrowDamagedFile(const std::string& path) {
-  throw IOException(
-    "Could not read temporary file \"%s\": it was changed or damaged", path);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                  ERR_MSG("Could not read temporary file \"", path,
+                          "\": it was changed or damaged"));
 }
 
 static TemporaryBufferSize MinimumCompressedTemporaryBufferSize() {
@@ -125,8 +128,9 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
   // remove this block from the set of blocks
   auto entry = indexes_in_use.find(index);
   if (entry == indexes_in_use.end()) {
-    throw InternalException(
-      "RemoveIndex - index %llu not found in indexes_in_use", index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("RemoveIndex - index ", index, " not found in indexes_in_use"));
   }
   indexes_in_use.erase(entry);
   free_indexes.insert(index);
@@ -474,14 +478,17 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
     current_size_on_disk -= std::min(current_size_on_disk, copies->Bytes());
   }
   if (current_size_on_disk > new_limit) {
-    auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
-    auto max = StringUtil::BytesToHumanReadableString(new_limit);
-    throw OutOfMemoryException(
-      R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
-Please increase the limit or destroy the buffers stored in the temp directory by e.g removing temporary tables.
-To get usage information of the temp_directory, use 'CALL sdb_temporary_files();'
-		)",
-      used, max);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+      ERR_MSG("failed to adjust the 'max_temp_directory_size', currently used "
+              "space (",
+              StringUtil::BytesToHumanReadableString(current_size_on_disk),
+              ") exceeds the new limit (",
+              StringUtil::BytesToHumanReadableString(new_limit),
+              ")\nPlease increase the limit or destroy the buffers stored in "
+              "the temp directory by e.g removing temporary tables.\nTo get "
+              "usage information of the temp_directory, use 'CALL "
+              "sdb_temporary_files();'"));
   }
   max_swap_space.store(new_limit, std::memory_order_relaxed);
   if (copies) {
@@ -500,17 +507,19 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
   if (TryIncreaseSizeOnDisk(bytes) || (copies && copies->TryMakeRoom(bytes))) {
     return;
   }
-  auto used =
-    StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes());
-  auto max = StringUtil::BytesToHumanReadableString(
-    max_swap_space.load(std::memory_order_relaxed));
-  auto data_size = StringUtil::BytesToHumanReadableString(bytes);
-  throw OutOfMemoryException(
-    R"(failed to offload data block of size %s (%s/%s used).
-This limit was set by the 'max_temp_directory_size' setting.
-By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) SET max_temp_directory_size='10GiB')",
-    data_size, used, max);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
+    ERR_MSG(
+      "failed to offload data block of size ",
+      StringUtil::BytesToHumanReadableString(bytes), " (",
+      StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes()), "/",
+      StringUtil::BytesToHumanReadableString(
+        max_swap_space.load(std::memory_order_relaxed)),
+      " used).\nThis limit was set by the 'max_temp_directory_size' "
+      "setting.\nBy default, this setting utilizes the available disk space on "
+      "the drive where the 'temp_directory' is located.\nYou can adjust this "
+      "setting, by using (for example) SET max_temp_directory_size='10GiB'",
+      irs::pg::kOutOfMemoryAdvice));
 }
 
 bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
@@ -675,8 +684,9 @@ void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock& lock,
                                           TemporaryFileIndex index) {
   auto entry = used_blocks.find(id);
   if (entry == used_blocks.end()) {
-    throw InternalException(
-      "EraseUsedBlock - Block %llu not found in used blocks", id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("EraseUsedBlock - Block ", id, " not found in used blocks"));
   }
   used_blocks.erase(entry);
   handle.EraseBlockIndex(NumericCast<block_id_t>(index.block_index.GetIndex()));
@@ -810,20 +820,28 @@ void TemporaryDirectoryHandle::ClaimOwner() {
     owner.instance = NextInstanceId();
     auto marker_path =
       fs.JoinPath(temp_directory, TemporaryOwnerMarkerName(name_prefix, owner));
+    std::unique_ptr<FileHandle> marker;
     try {
-      auto marker =
+      marker =
         fs.OpenFile(marker_path, FileFlags::FILE_FLAGS_WRITE |
                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                   FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE |
                                    FileFlags::FILE_FLAGS_DISABLE_LOGGING);
-      marker->Close();
-      break;
-    } catch (std::exception&) {
+    } catch (const irs::SqlError&) {
       // taken, by a live instance or by one that died holding it - either way
       // not ours
       if (!fs.FileExists(marker_path)) {
         throw;
       }
+      continue;
     }
+    try {
+      marker->Close();
+    } catch (...) {
+      marker->AbortWrite();
+      throw;
+    }
+    break;
   }
   file_prefix = TemporaryFilePrefix(name_prefix, owner);
 }

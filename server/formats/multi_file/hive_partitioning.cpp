@@ -12,15 +12,14 @@
 #include "server/formats/multi_file/hive_partitioning.hpp"
 
 #include <absl/strings/ascii.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -111,25 +110,6 @@ static void ConvertKnownColRefToConstants(
   }
 }
 
-std::string HivePartitioning::EscapeValue(std::string_view input) {
-  auto result = Escape(input);
-  // the comparison is case-insensitive because on a case-insensitive file
-  // system a value that differs only in case still lands in the directory that
-  // is reserved for NULL values
-  if (!IsNull(result) &&
-      !absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
-    return result;
-  }
-  // percent-encode the first character so the value gets its own directory
-  // while still unescaping back to the original value
-  const auto first = static_cast<unsigned char>(result[0]);
-  char percent_encoded[3] = {'%'};
-  absl::BytesToHexStringInternal<true>(&first, percent_encoded + 1, 1);
-  return absl::StrCat(
-    std::string_view(percent_encoded, sizeof(percent_encoded)),
-    std::string_view(result).substr(1));
-}
-
 bool HivePartitioning::IsNull(std::string_view input) {
   return absl::EqualsIgnoreCase(input, "NULL") ||
          input == DEFAULT_PARTITION_NAME;
@@ -207,9 +187,11 @@ Value HivePartitioning::GetValue(ClientContext& context, std::string_view key,
                 ? value.DefaultTryCastAs(type)
                 : value.TryCastAs(context, type);
   if (!cast) {
-    throw InvalidInputException(
-      "Unable to cast '%s' (from hive partition column '%s') to: '%s'",
-      value.ToString(), absl::AsciiStrToUpper(key), type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Unable to cast '", value.ToString(),
+              "' (from hive partition column '", absl::AsciiStrToUpper(key),
+              "') to: '", type.ToString(), "'"));
   }
   return std::move(*cast);
 }
@@ -225,7 +207,7 @@ void HivePartitioning::ApplyFiltersToFileList(
   std::vector<OpenFileInfo> pruned_files;
   std::vector<bool> have_preserved_filter(filters.size(), false);
   std::vector<std::unique_ptr<Expression>> pruned_filters;
-  irs::containers::FlatHashSet<idx_t> filters_applied_to_files;
+  std::vector<bool> have_applied_filter(filters.size(), false);
   auto table_index = info.table_index;
 
   if ((!filter_info.filename_enabled && !filter_info.hive_enabled) ||
@@ -259,10 +241,9 @@ void HivePartitioning::ApplyFiltersToFileList(
         // filter evaluates to false
         should_prune_file = true;
         // convert the filter to a table filter.
-        if (filters_applied_to_files.find(j) ==
-            filters_applied_to_files.end()) {
+        if (!have_applied_filter[j]) {
           info.extra_info.file_filters += filter->ToString();
-          filters_applied_to_files.insert(j);
+          have_applied_filter[j] = true;
         }
       }
     }

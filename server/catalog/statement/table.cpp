@@ -52,7 +52,8 @@
 #include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
-#include "server/session/settings/config_variable_names.hpp"
+#include "server/session/settings/settings.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -64,14 +65,14 @@ struct TableOption {
 };
 
 constexpr auto kTableOptions = std::to_array<TableOption>({
-  {.name = kCompactionIntervalSetting, .alterable = true},
-  {.name = kCompactionMaxSegmentsSetting, .alterable = true},
-  {.name = kCompactionMaxSegmentsBytesSetting, .alterable = true},
-  {.name = kCompactionFloorSegmentBytesSetting, .alterable = true},
-  {.name = kSegmentMemoryMaxSetting},
-  {.name = kRowGroupSizeSetting, .of_database = true},
-  {.name = kBlockSizeSetting, .of_database = true},
-  {.name = kOptimizeTopKSetting},
+  {.name = duckdb::CompactionIntervalSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionMaxSegmentsSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionMaxSegmentsBytesSetting::Name, .alterable = true},
+  {.name = duckdb::CompactionFloorSegmentBytesSetting::Name, .alterable = true},
+  {.name = duckdb::SegmentMemoryMaxSetting::Name},
+  {.name = duckdb::RowGroupSizeSetting::Name, .of_database = true},
+  {.name = search::kBlockSizeOption, .of_database = true},
+  {.name = search::kOptimizeTopKOption},
 });
 
 const TableOption* FindOption(std::string_view name) noexcept {
@@ -97,7 +98,7 @@ void RequireAlterable(const TableOption& option) {
 
 duckdb::Value CheckedOption(duckdb::ClientContext& context,
                             std::string_view name, const duckdb::Value& value) {
-  if (name == kOptimizeTopKSetting) {
+  if (name == search::kOptimizeTopKOption) {
     auto scorer = value.CastAs(context, duckdb::LogicalType::VARCHAR);
     search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
     return scorer;
@@ -296,8 +297,8 @@ void NameConstraints(const Change& change, const Header& header,
     }
     const auto stem = DefaultConstraintName(header, columns, constraint);
     constraint.name =
-      FirstFree(stem, suffixes[stem], [&](std::string_view name) {
-        if (names.contains(name)) {
+      FirstFree(stem, suffixes[stem], [&](const std::string& name) {
+        if (!names.insert(name).second) {
           return true;
         }
         const auto holder =
@@ -306,7 +307,6 @@ void NameConstraints(const Change& change, const Header& header,
             : 0;
         return holder != 0 && version.ObjectOfPart(holder) != header.oid;
       });
-    names.insert(constraint.name);
   }
 }
 
@@ -350,10 +350,12 @@ void RenameConstraint(Change& change, const Object& table,
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name) {
-  const auto setting = name == kBlockSizeSetting ? "default_block_size" : name;
+  const auto setting = name == search::kBlockSizeOption
+                         ? duckdb::DefaultBlockSizeSetting::Name
+                         : name;
   const auto* option = duckdb::RuntimeConfig::GetOptionByName(setting);
   duckdb::Value value;
-  if (option && name != kOptimizeTopKSetting &&
+  if (option && name != search::kOptimizeTopKOption &&
       ConnectionContext::Get(context).TryGetCurrentSetting(setting, value) &&
       value != option->initial.value) {
     options.insert_or_assign(name, CheckedOption(context, name, value));
@@ -361,7 +363,7 @@ void TakeSessionValue(duckdb::ClientContext& context, Options& options,
 }
 
 void RefuseOptionOfTable(std::string_view name) {
-  if (name == kSegmentDocsMaxSetting) {
+  if (name == duckdb::SegmentDocsMaxSetting::Name) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(name, " does not apply to an index on a table"));
   }
@@ -413,15 +415,13 @@ Options NewTableOptions(duckdb::ClientContext& context,
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
   for (const auto& option : kTableOptions) {
-    if (options.contains(option.name)) {
-      continue;
+    const auto it =
+      option.of_database ? of_database.find(option.name) : of_database.end();
+    if (it != of_database.end()) {
+      options.try_emplace(option.name, it->second);
+    } else if (!options.contains(option.name)) {
+      TakeSessionValue(context, options, option.name);
     }
-    if (const auto it = of_database.find(option.name);
-        option.of_database && it != of_database.end()) {
-      options.insert_or_assign(option.name, it->second);
-      continue;
-    }
-    TakeSessionValue(context, options, option.name);
   }
   return options;
 }

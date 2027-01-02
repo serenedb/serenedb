@@ -90,6 +90,7 @@ void SerializeField(const LogicalType& type, const AggregateStateField& field,
       SerializeField(type, field.children[0], result, count, addresses, base,
                      offset);
       break;
+    case AggregateFieldKind::ORDER_KEY:
     case AggregateFieldKind::SORT_KEY:
       for (idx_t i = 0; i < count; i++) {
         if (!FlatVector::Validity(result).RowIsValid(offset + i)) {
@@ -196,12 +197,16 @@ void DeserializeField(const LogicalType& type, const AggregateStateField& field,
                        stride, base, allocator, ownership);
       break;
     }
+    case AggregateFieldKind::ORDER_KEY:
     case AggregateFieldKind::SORT_KEY: {
       Vector sort_keys(LogicalType::BLOB);
-      OrderedValue::Encode(
-        input_vec, count,
-        OrderModifiers(field.sort_key_order, OrderByNullType::NULLS_LAST),
-        sort_keys);
+      const OrderModifiers modifiers{field.sort_key_order,
+                                     OrderByNullType::NULLS_LAST};
+      if (field.kind == AggregateFieldKind::ORDER_KEY) {
+        OrderedValue::EncodeOrder(input_vec, count, modifiers, sort_keys);
+      } else {
+        OrderedValue::Encode(input_vec, count, modifiers, sort_keys);
+      }
       auto* key_data = FlatVector::GetData<string_t>(sort_keys);
       const auto validity = input_vec.Validity();
       for (idx_t i = 0; i < count; i++) {

@@ -919,6 +919,11 @@ bool OrderedValue::NeedsPayload(const LogicalType& type) {
          });
 }
 
+void OrderedValue::EncodePayload(const Vector& input, idx_t count,
+                                 Vector& result) {
+  CreateSortKeyInternal(input, count, {}, result, SortKeyValues::Payload);
+}
+
 void OrderedValue::Encode(const Vector& input, idx_t count,
                           OrderModifiers modifiers, Vector& result) {
   CreateSortKeyInternal(input, count, modifiers, result,
@@ -933,7 +938,6 @@ bool OrderedValue::EncodeOrder(const Vector& input, idx_t count,
   CreateSortKeyInternal(
     input, count, modifiers, result,
     preserve ? SortKeyValues::OrderedWithPayload : SortKeyValues::Ordered);
-  CreateSortKeyHelpers::CopyValidity(input, count, result);
   return preserve;
 }
 

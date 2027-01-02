@@ -164,6 +164,8 @@ Finds the row with the minimum `val` and calculates the `arg` expression at that
 
 <SqlLogicTest id="reference/sql/functions/aggregates/arg_min" />
 
+When you combine `arg_min` or `arg_max` states created with `to_aggregate_state`, intervals in the `by` field follow the same ordering as in the original aggregate. One month compares equal to 30 days, including inside arrays and rows. The selected `arg` keeps its original interval units.
+
 #### `arg_min(arg, val, n)`
 
 The generalized case of [`arg_min`](#arg_minarg-val) for `n` values: returns a `LIST` containing the `arg` expressions for the bottom `n` rows ordered by `val` ascending. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Aliases: `argmin(arg, val, n)`, `min_by(arg, val, n)`.
@@ -362,6 +364,8 @@ The table below shows the available approximate aggregate functions. [Approximat
 | `approx_quantile(x, pos)`                             | Calculates the approximate quantile using T-Digest.                                                                        | `approx_quantile(A, 0.5)`          |
 | `approx_top_k(arg, k)`                                | Calculates a `LIST` of the `k` approximately most frequent values of `arg` using Filtered Space-Saving.                    |                                    |
 | `reservoir_quantile(x, quantile, sample_size = 8192)` | Calculates the approximate quantile using reservoir sampling, the sample size is optional and uses 8192 as a default size. | `reservoir_quantile(A, 0.5, 1024)` |
+
+`approx_top_k` counts `-0` and `0` together and keeps the sign of the value it returns, including zeros inside arrays and rows.
 
 ## Statistical Aggregates
 

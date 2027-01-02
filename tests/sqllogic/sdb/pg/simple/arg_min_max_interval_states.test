@@ -1,0 +1,87 @@
+statement ok
+CREATE TEMP TABLE interval_states AS
+SELECT i, to_aggregate_state(ROW(i, d)::STRUCT(arg INTEGER, "by" INTERVAL),
+                             'arg_min', ['INTEGER', 'INTERVAL']) AS lo,
+       to_aggregate_state(ROW(i, d)::STRUCT(arg INTEGER, "by" INTERVAL),
+                          'arg_max', ['INTEGER', 'INTERVAL']) AS hi
+FROM (VALUES (1, INTERVAL '1 month'), (2, INTERVAL '31 days')) t(i, d);
+
+
+query
+SELECT finalize(combine(a.lo, b.lo)) AS lowest, finalize(combine(b.lo, a.lo)) AS low_reversed,
+       finalize(combine(a.hi, b.hi)) AS highest, finalize(combine(b.hi, a.hi)) AS high_reversed
+FROM interval_states a, interval_states b WHERE a.i = 1 AND b.i = 2;
+----
+lowest	low_reversed	highest	high_reversed
+1	1	2	2
+
+
+query
+SELECT finalize(combine_aggr(lo)) AS lowest, finalize(combine_aggr(hi)) AS highest
+FROM interval_states;
+----
+lowest	highest
+1	2
+
+
+query
+WITH states AS (
+    SELECT to_aggregate_state(ROW(INTERVAL '48 hours', ARRAY[INTERVAL '1 month'])::STRUCT(arg INTERVAL, "by" INTERVAL[]),
+                              'min_by', ['INTERVAL', 'INTERVAL[]']) AS a,
+           to_aggregate_state(ROW(INTERVAL '72 hours', ARRAY[INTERVAL '30 days'])::STRUCT(arg INTERVAL, "by" INTERVAL[]),
+                              'min_by', ['INTERVAL', 'INTERVAL[]']) AS b
+)
+SELECT finalize(combine(a, b))::TEXT AS first_arg, finalize(combine(b, a))::TEXT AS second_arg
+FROM states;
+----
+first_arg	second_arg
+48:00:00	72:00:00
+
+
+query
+WITH states AS (
+    SELECT to_aggregate_state(ROW(NULL, ARRAY[INTERVAL '1 month'])::STRUCT(arg INTEGER, "by" INTERVAL[]),
+                              'arg_min_null', ['INTEGER', 'INTERVAL[]']) AS a,
+           arg_min_null(2, ARRAY[INTERVAL '31 days']) EXPORT_STATE AS b,
+           to_aggregate_state(ROW(3, ARRAY[INTERVAL '31 days'])::STRUCT(arg INTEGER, "by" INTERVAL[]),
+                              'arg_max_nulls_last', ['INTEGER', 'INTERVAL[]']) AS c,
+           arg_max_nulls_last(4, ARRAY[INTERVAL '1 month']) EXPORT_STATE AS d
+)
+SELECT finalize(combine(a, b)) IS NULL AS null_arg, finalize(combine(c, d)) AS highest
+FROM states;
+----
+null_arg	highest
+t	3
+
+
+query
+WITH states AS (
+    SELECT to_aggregate_state(ROW(1, ROW(INTERVAL '1 month', 1))::STRUCT(arg INTEGER, "by" STRUCT(d INTERVAL, i INTEGER)),
+                              'arg_min', ['INTEGER', 'STRUCT(d INTERVAL, i INTEGER)']) AS a,
+           to_aggregate_state(ROW(2, ROW(INTERVAL '30 days', 2))::STRUCT(arg INTEGER, "by" STRUCT(d INTERVAL, i INTEGER)),
+                              'arg_min', ['INTEGER', 'STRUCT(d INTERVAL, i INTEGER)']) AS b
+)
+SELECT finalize(combine(a, b)) AS lowest, finalize(combine(b, a)) AS reversed
+FROM states;
+----
+lowest	reversed
+1	1
+
+
+query
+WITH states AS (
+    SELECT to_aggregate_state(ROW(1, ROW(INTERVAL '1 month', '-0'::FLOAT8))::STRUCT(arg INTEGER, "by" STRUCT(d INTERVAL, x DOUBLE)),
+                              'arg_min', ['INTEGER', 'STRUCT(d INTERVAL, x DOUBLE)']) AS a,
+           to_aggregate_state(ROW(2, ROW(INTERVAL '30 days', 0::FLOAT8))::STRUCT(arg INTEGER, "by" STRUCT(d INTERVAL, x DOUBLE)),
+                              'arg_min', ['INTEGER', 'STRUCT(d INTERVAL, x DOUBLE)']) AS b
+), combined AS (
+    SELECT combine(a, b)::STRUCT(arg INTEGER, "by" STRUCT(d INTERVAL, x DOUBLE)) AS same,
+           combine(b, a)::STRUCT(arg INTEGER, "by" STRUCT(d INTERVAL, x DOUBLE)) AS reversed
+    FROM states
+)
+SELECT (same).arg AS first_arg, signbit(((same)."by").x) AS first_sign,
+       (reversed).arg AS second_arg, signbit(((reversed)."by").x) AS second_sign
+FROM combined;
+----
+first_arg	first_sign	second_arg	second_sign
+1	t	2	f

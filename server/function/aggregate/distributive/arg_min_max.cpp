@@ -111,9 +111,9 @@ struct ArgMinMaxVectorState : ArgMinMaxState<string_t, B> {
 template<OrderType ORDER>
 struct ArgMinMaxSortKeyState : ArgMinMaxVectorState<ORDER, string_t> {
   static constexpr bool BY_IS_SORT_KEY = true;
-  using STATE_TYPE = OptionalStateType<
-    StructStateType<OptionalStateType<StateSortKey<StateReturnType, ORDER>>,
-                    OptionalStateType<StateSortKey<StateInputType<1>, ORDER>>>>;
+  using STATE_TYPE = OptionalStateType<StructStateType<
+    OptionalStateType<StateSortKey<StateReturnType, ORDER>>,
+    OptionalStateType<StateOrderKey<StateInputType<1>, ORDER>>>>;
 };
 
 struct OrderLess {
@@ -177,8 +177,12 @@ struct ArgMinMaxBase {
                      Vector& state_vector, idx_t count) {
     if constexpr (STATE::BY_IS_SORT_KEY) {
       Vector keys(LogicalType::BLOB);
-      if (OrderedValue::EncodeOrder(inputs[1], inputs[1].size(),
-                                    STATE::MODIFIERS, keys)) {
+      auto& by = inputs[1];
+      const auto size = by.size();
+      const bool preserve =
+        OrderedValue::EncodeOrder(by, size, STATE::MODIFIERS, keys);
+      CreateSortKeyHelpers::CopyValidity(by, size, keys);
+      if (preserve) {
         return UpdateRows<STATE, OrderLess>(inputs[0], keys, input,
                                             state_vector, count);
       }

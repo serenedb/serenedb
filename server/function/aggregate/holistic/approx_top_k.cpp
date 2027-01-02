@@ -28,6 +28,7 @@
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/operations/ordered_value.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/holistic/functions.hpp"
@@ -235,8 +236,7 @@ struct ApproxTopKState {
 };
 
 struct ApproxTopKOperation {
-  static void Operation(ApproxTopKState& aggr_state,
-                        const ApproxTopKString& key, const string_t& value,
+  static void Operation(ApproxTopKState& aggr_state, const auto& input,
                         AggregateInputData& aggr_input,
                         const Vector& top_k_vector, idx_t offset) {
     auto& state = aggr_state.GetState();
@@ -264,6 +264,7 @@ struct ApproxTopKOperation {
       }
       state.Initialize(UnsafeNumericCast<idx_t>(kval));
     }
+    const auto key = input.Key(offset);
     auto entry = state.lookup_map.find(key);
     if (entry != state.lookup_map.end()) {
       // the input is monitored - increment the count
@@ -271,7 +272,7 @@ struct ApproxTopKOperation {
     } else if (!state.CountInFilter(key)) {
       // the input is not monitored - replace the first entry with the current
       // entry and increment
-      state.InsertOrReplaceEntry(key, value, aggr_input);
+      state.InsertOrReplaceEntry(key, input.Value(offset), aggr_input);
     }
   }
 
@@ -375,18 +376,30 @@ struct ApproxTopKOperation {
 
 template<typename VALUE, bool HAS_KEY>
 struct ApproxTopKInput {
+  static constexpr bool kEncoded = std::is_same_v<VALUE, SortKeyValue>;
+
   ApproxTopKInput(const Vector& value_vector, const Vector& key_vector,
                   idx_t count)
     : hash_state(LogicalType::HASH, std::max<idx_t>(count, 1)) {
-    VALUE::PrepareData(value_vector, value_state, values);
-    if constexpr (HAS_KEY) {
-      auto& sort_keys = key_state.emplace(
-        LogicalType::BLOB, std::max<idx_t>(key_vector.size(), 1));
-      CreateSortKeyHelpers::CreateSortKey(key_vector, OrderModifiers(),
-                                          sort_keys);
-      sort_keys.ToUnifiedFormat(keys);
+    value_vector.ToUnifiedFormat(values);
+    if constexpr (HAS_KEY || kEncoded) {
+      const auto capacity = std::max<idx_t>(count, 1);
+      auto& sort_keys = key_state.emplace(LogicalType::BLOB, capacity);
+      if constexpr (HAS_KEY) {
+        CreateSortKeyHelpers::CreateSortKey(key_vector, count, {}, sort_keys);
+      }
+      if constexpr (kEncoded) {
+        if (HAS_KEY || !CreateSortKeyHelpers::CreateCheckedSortKey(
+                         value_vector, count, {}, sort_keys)) {
+          auto& payload = value_state.emplace(LogicalType::BLOB, capacity);
+          OrderedValue::EncodePayload(value_vector, count, payload);
+          payloads = FlatVector::GetData<string_t>(payload);
+        }
+      }
+      keys = FlatVector::GetData<string_t>(sort_keys);
     }
-    VectorOperations::Hash(HashedVector(value_vector), hash_state, count);
+    VectorOperations::Hash(key_state ? *key_state : value_vector, hash_state,
+                           count);
     hash_state.ToUnifiedFormat(hashes);
   }
 
@@ -394,33 +407,30 @@ struct ApproxTopKInput {
     return values.validity.RowIsValid(values.sel->get_index(row));
   }
   ApproxTopKString Key(idx_t row) const {
-    return {At<string_t>(HAS_KEY ? keys : values, row),
+    return {HAS_KEY || kEncoded ? keys[row] : At<string_t>(values, row),
             At<hash_t>(hashes, row)};
   }
   string_t Value(idx_t row) const {
-    return HAS_KEY ? At<string_t>(values, row) : string_t(UINT32_C(0));
+    if constexpr (HAS_KEY) {
+      return kEncoded ? payloads[row] : At<string_t>(values, row);
+    } else {
+      return payloads && payloads[row] != keys[row] ? payloads[row]
+                                                    : string_t(UINT32_C(0));
+    }
   }
 
  private:
-  const Vector& HashedVector(const Vector& value_vector) const {
-    if constexpr (HAS_KEY) {
-      return *key_state;
-    } else if constexpr (std::is_same_v<VALUE, SortKeyValue>) {
-      return value_state;
-    } else {
-      return value_vector;
-    }
-  }
   template<typename T>
   static T At(const UnifiedVectorFormat& format, idx_t row) {
     return UnifiedVectorFormat::GetData<T>(format)[format.sel->get_index(row)];
   }
 
-  VALUE::EXTRA_STATE value_state = VALUE::CreateExtraState();
+  std::optional<Vector> value_state;
   std::optional<Vector> key_state;
+  const string_t* payloads = nullptr;
+  const string_t* keys = nullptr;
   Vector hash_state;
   UnifiedVectorFormat values;
-  UnifiedVectorFormat keys;
   UnifiedVectorFormat hashes;
 };
 
@@ -432,8 +442,8 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData& aggr_input,
   auto states = state_vector.Values<ApproxTopKState*>();
   for (idx_t i = 0; i < count; i++) {
     if (input.IsValid(i)) {
-      ApproxTopKOperation::Operation(*states[i].GetValue(), input.Key(i),
-                                     input.Value(i), aggr_input, inputs[1], i);
+      ApproxTopKOperation::Operation(*states[i].GetValue(), input, aggr_input,
+                                     inputs[1], i);
     }
   }
 }
@@ -441,7 +451,9 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData& aggr_input,
 template<typename VALUE, bool HAS_KEY>
 void WriteApproxTopKValue(const ApproxTopKValue& value, Vector& result,
                           idx_t offset) {
-  VALUE::Assign(result, offset, HAS_KEY ? value.Value() : value.key.value);
+  const auto payload = value.Value();
+  VALUE::Assign(result, offset,
+                HAS_KEY || payload.GetSize() ? payload : value.key.value);
 }
 
 template<typename VALUE, bool HAS_KEY>

@@ -27,6 +27,8 @@ namespace duckdb {
 struct OrderedValue {
   static bool NeedsPayload(const LogicalType& type);
 
+  static void EncodePayload(const Vector& input, idx_t count, Vector& result);
+
   static void Encode(const Vector& input, idx_t count, OrderModifiers modifiers,
                      Vector& result);
 

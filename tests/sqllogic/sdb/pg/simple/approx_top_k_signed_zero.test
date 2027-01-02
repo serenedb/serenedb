@@ -1,0 +1,99 @@
+query
+SELECT approx_top_k(x, 2) AS scalar, approx_top_k(ARRAY[x], 2) AS nested,
+       finalize(approx_top_k(x, 2) EXPORT_STATE) AS scalar_restore,
+       finalize(approx_top_k(ARRAY[x], 2) EXPORT_STATE) AS nested_restore
+FROM (VALUES ('-0'::FLOAT8)) t(x);
+----
+scalar	nested	scalar_restore	nested_restore
+{-0}	{{-0}}	{-0}	{{-0}}
+
+
+query
+SELECT approx_top_k(x, 2 ORDER BY i) AS negative_first,
+       approx_top_k(x, 2 ORDER BY i DESC) AS positive_first,
+       approx_top_k(ARRAY[x, 0::REAL, x], 2 ORDER BY i) FILTER (WHERE x IS NOT NULL) AS nested
+FROM (VALUES (1, NULL::REAL), (2, '-0'::REAL), (3, 5::REAL), (4, 0::REAL)) t(i, x);
+----
+negative_first	positive_first	nested
+{-0,5}	{0,5}	{{-0,0,-0},{5,0,5}}
+
+
+query
+SELECT approx_top_k(ROW(x, INTERVAL '31 days'), 2) AS mixed,
+       finalize(approx_top_k(ROW(x, INTERVAL '31 days'), 2) EXPORT_STATE) AS restored
+FROM (VALUES ('-0'::FLOAT8)) t(x);
+----
+mixed	restored
+{"(-0,\\"31 days\\")"}	{"(-0,\\"31 days\\")"}
+
+
+query
+WITH states AS (
+    SELECT approx_top_k(ARRAY['-0'::REAL], 2) EXPORT_STATE AS a,
+           approx_top_k(ARRAY[0::REAL], 2) EXPORT_STATE AS b,
+           approx_top_k(ARRAY[1::REAL], 2) EXPORT_STATE AS c
+)
+SELECT combine(a, b)::STRUCT(k UBIGINT, "values" STRUCT("value" REAL[], "count" UBIGINT)[], "filter" UBIGINT[])."values" AS merged,
+       finalize(combine(b, a)) AS reversed,
+       finalize(combine(c, combine(a, b))) AS retained
+FROM states;
+----
+merged	reversed	retained
+{"({-0},2)"}	{{0}}	{{-0},{1}}
+
+
+query
+WITH inputs AS (
+    SELECT x, ARRAY[x, NULL::FLOAT8, 0::FLOAT8, x] AS a
+    FROM (VALUES (NULL::FLOAT8), ('-0'::FLOAT8), ('-0'::FLOAT8), (2::FLOAT8)) t(x)
+)
+SELECT finalize(approx_top_k(x, 2) EXPORT_STATE) AS numbers,
+       finalize(approx_top_k(a, 3) FILTER (WHERE x IS NOT NULL) EXPORT_STATE) AS lists
+FROM inputs;
+----
+numbers	lists
+{-0,2}	{{-0,NULL,0,-0},{2,NULL,0,2}}
+
+
+query
+SELECT approx_top_k(x, 2) AS strings, approx_top_k(x COLLATE nocase, 2) AS collated
+FROM (VALUES (''), (''), ('a')) t(x);
+----
+strings	collated
+{"",a}	{"",a}
+
+
+query
+SELECT approx_top_k(x, 1 ORDER BY i) AS evicted, approx_top_k(y, 1 ORDER BY i) AS replaced
+FROM (VALUES (1, 1::REAL, 1::REAL), (2, 2, 2), (3, '-0'::REAL, 7),
+             (4, 7, '-0'::REAL), (5, 7, '-0'::REAL)) t(i, x, y);
+----
+evicted	replaced
+{7}	{-0}
+
+
+query
+SELECT list_aggregate(ARRAY['-0'::FLOAT8, 0::FLOAT8, 1], 'approx_top_k', 2) AS array_top;
+----
+array_top
+{-0,1}
+
+
+query
+WITH top AS (
+    SELECT finalize(approx_top_k(CASE WHEN i < 2 THEN '-0'::FLOAT8 ELSE i END, 4096) EXPORT_STATE) AS a
+    FROM range(4097) r(i)
+)
+SELECT len(a) AS n, a[1] AS frequent FROM top;
+----
+n	frequent
+4096	-0
+
+
+statement error
+SELECT finalize(to_aggregate_state(
+    ROW(1, ARRAY[ROW('-0'::REAL, 1), ROW(0::REAL, 1)], array_fill(0::UBIGINT, ARRAY[32]))
+        ::STRUCT(k UBIGINT, "values" STRUCT("value" REAL, "count" UBIGINT)[], "filter" UBIGINT[]),
+    'approx_top_k', ['REAL', 'BIGINT']));
+----
+db error: ERROR: Invalid approx_top_k state - the state values must be unique

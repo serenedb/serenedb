@@ -95,16 +95,21 @@ LogicalType ResolveStateSourceType(const StateLayoutTypeInfo& info) {
 //! decoded/encoded via CreateSortKeyHelpers when exporting/importing aggregate
 //! state. SOURCE describes where the decoded logical type comes from; ORDER is
 //! the ordering used when creating the sort key.
-template<typename SOURCE, OrderType ORDER = OrderType::ASCENDING>
+template<typename SOURCE, OrderType ORDER = OrderType::ASCENDING,
+         bool RANKED = false>
 struct StateSortKey {
   using SOURCE_TYPE = SOURCE;
   static constexpr OrderType order_type = ORDER;
+  static constexpr bool ranked = RANKED;
 };
+
+template<typename SOURCE, OrderType ORDER>
+using StateOrderKey = StateSortKey<SOURCE, ORDER, true>;
 
 template<typename T>
 constexpr bool IsStateSortKeyType = false;
-template<typename S, OrderType O>
-constexpr bool IsStateSortKeyType<StateSortKey<S, O>> = true;
+template<typename S, OrderType O, bool RANKED>
+constexpr bool IsStateSortKeyType<StateSortKey<S, O, RANKED>> = true;
 
 //! Phantom marker type for fields that are physically stored as T, while their
 //! exported logical type comes from the bound aggregate function as described
@@ -213,6 +218,7 @@ enum class AggregateFieldKind {
   //! The segment functions used to read/write the linked list live in
   //! AggregateStateField::list_functions.
   LIST,
+  ORDER_KEY,
 };
 
 //! Per-field layout information within an aggregate state.
@@ -229,8 +235,7 @@ struct AggregateStateField {
   //! the field size
   idx_t field_alignment = 0;
   AggregateFieldKind kind = AggregateFieldKind::PRIMITIVE;
-  OrderType sort_key_order =
-    OrderType::ASCENDING;  // only meaningful when kind == SORT_KEY
+  OrderType sort_key_order = OrderType::ASCENDING;
   //! For LIST: always holds a single element descriptor (children[0]). A
   //! SORT_KEY element means the linked list physically stores binary sort keys;
   //! any other kind means the elements are stored directly.
@@ -500,7 +505,8 @@ AggregateStateField BuildStateField() {
     field.field_size = value_child.field_size + sizeof(bool);
     field.children.push_back(std::move(value_child));
   } else if constexpr (IsStateSortKeyType<T>) {
-    field.kind = AggregateFieldKind::SORT_KEY;
+    field.kind =
+      T::ranked ? AggregateFieldKind::ORDER_KEY : AggregateFieldKind::SORT_KEY;
     field.sort_key_order = T::order_type;
     field.field_size = sizeof(string_t);
     field.field_alignment = alignof(string_t);

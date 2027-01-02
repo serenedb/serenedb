@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>
 #include <vector>
 
 #include "iresearch/parallel/interrupt.hpp"
@@ -94,6 +95,8 @@ class GlobalSourceState : public StateWithBlockableTasks {
 
   virtual idx_t MaxThreads() { return 1; }
   virtual idx_t MaxThreadsInOrder() { return MaxThreads(); }
+  virtual idx_t FirstThreads() { return MaxThreads(); }
+  virtual void HoldBack(idx_t threads, std::function<void(idx_t)> start) {}
 
   virtual bool SupportsReuse() const { return false; }
 

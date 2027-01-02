@@ -98,6 +98,12 @@ class TableScanGlobalSourceState : public GlobalSourceState {
     return table_filters ? table_filters.get() : op.table_filters.get();
   }
   idx_t MaxThreads() override { return max_threads; }
+  idx_t FirstThreads() override {
+    return global_state ? global_state->FirstThreads() : max_threads;
+  }
+  void HoldBack(idx_t threads, std::function<void(idx_t)> start) override {
+    global_state->HoldBack(threads, std::move(start));
+  }
 
   bool SupportsReuse() const override { return true; }
 

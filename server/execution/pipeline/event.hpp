@@ -55,6 +55,7 @@ class Event : public std::enable_shared_from_this<Event> {
   void CompleteDependency();
 
   void SetTasks(std::vector<std::shared_ptr<Task>> tasks);
+  void AddTasks(std::vector<std::shared_ptr<Task>> tasks);
 
   void InsertEvent(std::shared_ptr<Event> replacement_event);
   std::shared_ptr<Event> LastInsertedEvent() const;

@@ -22,6 +22,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -106,6 +107,8 @@ struct GlobalTableFunctionState : Castable {
   virtual ~GlobalTableFunctionState() = default;
 
   virtual idx_t MaxThreads() const { return 1; }
+  virtual idx_t FirstThreads() const { return MaxThreads(); }
+  virtual void HoldBack(idx_t threads, std::function<void(idx_t)> start) {}
 };
 
 struct TableFunctionBindInput {

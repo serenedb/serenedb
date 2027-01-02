@@ -277,6 +277,30 @@ class ScanUnits {
       return_busy();
     }
   }
+  template<typename Pruned>
+  bool HasMoreThan(size_t units, Pruned&& pruned) const {
+    size_t left = 0;
+    for (const auto& [key, run] : _sorted_runs) {
+      if (pruned(key)) {
+        break;
+      }
+      const auto& order = _orders[run];
+      if (order.sorted.Done()) {
+        const auto taken = std::min<size_t>(
+          order.next.load(std::memory_order_relaxed), order.units.size());
+        const auto rest = std::span{order.units}.subspan(taken);
+        left += std::ranges::partition_point(
+                  rest, [&](const auto& unit) { return !pruned(unit.key); }) -
+                rest.begin();
+      } else {
+        left += _runs[run].count;
+      }
+      if (left > units) {
+        return true;
+      }
+    }
+    return false;
+  }
   uint32_t Left(uint32_t seg) const noexcept {
     return _left[seg].load(std::memory_order_relaxed);
   }
@@ -384,6 +408,17 @@ struct ScanOrderBound {
 
 using LeastKeys =
   irs::ordering::BestValues<duckdb::RowGroupOrderKey, std::less<>>;
+
+struct ScanHeldThreads {
+  std::function<void(duckdb::idx_t)> start;
+  uint32_t most = 0;
+  std::atomic_uint32_t started{0};
+  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t windows{0};
+
+  bool Any() const noexcept {
+    return started.load(std::memory_order_relaxed) < most;
+  }
+};
 
 struct ScanKnownKeys {
   LeastKeys wanted;
@@ -591,6 +626,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ScanShape shape = ScanShape::Stream;
   bool splittable = true;
   uint32_t workers = 1;
+  uint32_t first_threads = std::numeric_limits<uint32_t>::max();
+  ScanHeldThreads held_threads;
   uint64_t rg_size = 0;
   uint64_t fold_rgs = 0;
   std::vector<irs::field_id> ahead_fields;
@@ -673,6 +710,15 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::unique_ptr<ScanProfile> profile;
 
   duckdb::idx_t MaxThreads() const final { return workers; }
+  duckdb::idx_t FirstThreads() const final {
+    return std::min(workers, first_threads);
+  }
+  void HoldBack(duckdb::idx_t threads,
+                std::function<void(duckdb::idx_t)> start) final {
+    held_threads.start = std::move(start);
+    held_threads.most = first_threads + static_cast<uint32_t>(threads);
+    held_threads.started.store(first_threads, std::memory_order_relaxed);
+  }
 
   const ScanBindData& Bind() const noexcept { return *scan; }
   std::shared_ptr<const irs::Filter> ClaimedWhere() const {
@@ -864,6 +910,7 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
                      ScanLocalState& l);
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
+void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);

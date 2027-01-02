@@ -398,12 +398,25 @@ bool Pipeline::LaunchScanTasks(std::shared_ptr<Event>& event,
   }
 
   // launch a task for every thread
-  std::vector<std::shared_ptr<Task>> tasks;
-  for (idx_t i = 0; i < max_threads; i++) {
-    tasks.push_back(std::make_unique<PipelineTask>(*this, event));
+  const auto make_tasks = [this](Event& event, const idx_t threads) {
+    std::vector<std::shared_ptr<Task>> tasks(threads);
+    absl::c_generate(tasks, [&] {
+      return std::make_shared<PipelineTask>(*this, event.shared_from_this());
+    });
+    return tasks;
+  };
+  auto& source_state = *GetSourceState();
+  const auto first_threads =
+    ReadsInOrder() ? max_threads
+                   : std::min(max_threads, source_state.FirstThreads());
+  if (first_threads < max_threads) {
+    source_state.HoldBack(max_threads - first_threads,
+                          [&event = *event, make_tasks](const idx_t threads) {
+                            event.AddTasks(make_tasks(event, threads));
+                          });
   }
   scheduled_threads.store(max_threads, std::memory_order_relaxed);
-  event->SetTasks(std::move(tasks));
+  event->SetTasks(make_tasks(*event, first_threads));
   return true;
 }
 

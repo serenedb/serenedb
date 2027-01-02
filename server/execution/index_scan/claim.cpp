@@ -481,6 +481,15 @@ auto KeysOfRuns(ScanGlobalState& g) {
   };
 }
 
+constexpr uint32_t kThreadsToFindBound = 16;
+
+bool MayFindBoundFirst(const ScanGlobalState& g,
+                       std::span<const duckdb::RowGroupOrderKey> keys) {
+  return g.shape == ScanShape::ColScan && !g.remote && g.order_dynamic_filter &&
+         !keys.empty() &&
+         absl::c_count(keys, *absl::c_min_element(keys)) <= kThreadsToFindBound;
+}
+
 void OrderUnits(ScanGlobalState& g,
                 std::vector<duckdb::RowGroupOrderKey> keys) {
   if (g.order_dynamic_filter) {
@@ -496,6 +505,9 @@ void OrderUnits(ScanGlobalState& g,
     g.known_keys.least = g.known_keys.wanted;
   }
   g.ordered = true;
+  if (MayFindBoundFirst(g, keys)) {
+    g.first_threads = kThreadsToFindBound;
+  }
   g.units.Order(std::move(keys));
   if (!g.remote) {
     g.units.OrderFewRuns(KeysOfRuns(g));
@@ -919,6 +931,22 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                    (bind.IsMatchAll() && (g.shape == ScanShape::ColScan ||
                                           g.shape == ScanShape::Count)))) {
     PlanReadAhead(g, context);
+  }
+}
+
+void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
+  constexpr uint32_t kWindowsPerThread = 2;
+  auto& held = g.held_threads;
+  auto started = held.started.load(std::memory_order_relaxed);
+  if (held.windows.fetch_add(1, std::memory_order_relaxed) <
+        kWindowsPerThread * started ||
+      !g.units.HasMoreThan(started, OrderPruned(g, l))) {
+    return;
+  }
+  const auto more = std::min(started, held.most - started);
+  if (more != 0 && held.started.compare_exchange_strong(
+                     started, started + more, std::memory_order_relaxed)) {
+    held.start(more);
   }
 }
 

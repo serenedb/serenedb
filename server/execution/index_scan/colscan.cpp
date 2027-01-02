@@ -118,6 +118,9 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
   while (l.doc_cursor < l.doc_end) {
+    if (g.held_threads.Any()) [[unlikely]] {
+      StartMoreThreads(g, l);
+    }
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     if (dead_end > l.doc_cursor) {
       l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);

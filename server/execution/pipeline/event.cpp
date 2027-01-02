@@ -67,8 +67,8 @@ Event::GetParentsVerification() const {
 
 void Event::FinishTask() {
   D_ASSERT(finished_tasks.load() < total_tasks.load());
-  idx_t current_tasks = total_tasks;
   idx_t current_finished = ++finished_tasks;
+  idx_t current_tasks = total_tasks;
   D_ASSERT(current_finished <= current_tasks);
   if (current_finished == current_tasks) {
     Finish();
@@ -106,6 +106,13 @@ void Event::SetTasks(std::vector<std::shared_ptr<Task>> tasks) {
     return;
   }
   ts.ScheduleConcurrentTasks(executor.GetToken(), std::span(tasks).subspan(1));
+}
+
+void Event::AddTasks(std::vector<std::shared_ptr<Task>> tasks) {
+  D_ASSERT(finished_tasks.load() < total_tasks.load());
+  total_tasks += tasks.size();
+  irs::Runtime::Get().Scheduler().ScheduleConcurrentTasks(executor.GetToken(),
+                                                          tasks);
 }
 
 }  // namespace duckdb

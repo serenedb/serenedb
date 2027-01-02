@@ -493,6 +493,8 @@ struct SixWay {
   bool asks_all = false;
   bool checks_groups = true;
   bool in_bytes = false;
+  bool stops = false;
+  bool first_table = false;
   bool is_alone = false;
   double tables = 3;
   idx_t steps = 8;
@@ -515,6 +517,8 @@ static const SixWay& Way() {
         result.asks_all = tail.find('a') != std::string_view::npos;
         result.checks_groups = tail.find('n') == std::string_view::npos;
         result.is_alone = tail.find('o') != std::string_view::npos;
+        result.stops = tail.find('s') != std::string_view::npos;
+        result.first_table = tail.find('t') != std::string_view::npos;
       }
     }
     return result;
@@ -894,6 +898,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   bool sampled = false;
   idx_t held_bytes = 0;
   idx_t stored_rows = 0;
+  mutable std::shared_ptr<GlobalSourceState> six_source;
   idx_t last_bytes = 0;
   idx_t next_check_bytes = 0;
   idx_t table_count = 1;
@@ -998,6 +1003,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   bounded_groups.reset();
   sampled = false;
   held_bytes = 0;
+  six_source.reset();
   stored_rows = 0;
   last_bytes = 0;
   next_check_bytes = 0;
@@ -1910,6 +1916,10 @@ static bool CountStoredRows(RadixHTGlobalSinkState& gstate,
   if (!gstate.asks_source || rows - lstate.stored_rows < least_rows) {
     return false;
   }
+  if ((Way().stops && lstate.ht->GetRadixBits() >= 6) ||
+      (Way().first_table && least_rows != 0 && lstate.table_count > 1)) {
+    return false;
+  }
   gstate.stored_rows.fetch_add(rows - std::exchange(lstate.stored_rows, rows),
                                std::memory_order_relaxed);
   return true;
@@ -1956,14 +1966,16 @@ static bool GroupsFitOneTable(const RadixHTGlobalSinkState& gstate,
 static std::optional<bool> ManyRowsToCome(ExecutionContext& context,
                                           const RadixHTGlobalSinkState& gstate,
                                           const RadixHTLocalSinkState& lstate) {
-  const auto source_state =
-    context.pipeline ? SourceStateOf(*context.pipeline) : nullptr;
+  if (!lstate.six_source && context.pipeline) {
+    lstate.six_source = SourceStateOf(*context.pipeline);
+  }
+  const auto* const source_state = lstate.six_source.get();
   if (!gstate.asks_source || !source_state || gstate.Pruning() ||
       EndsBeforeSource(*context.pipeline)) {
     return std::nullopt;
   }
   const auto read = context.pipeline->GetSource()->GetProgress(
-    context.client, *source_state);
+    context.client, const_cast<GlobalSourceState&>(*source_state));
   if (!read.IsValid() || read.done == 0) {
     return std::nullopt;
   }

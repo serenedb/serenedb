@@ -56,7 +56,7 @@ With `false`, SereneDB may return the rows of a query without `ORDER BY` in any 
 
 ## Filter conditions that can fail
 
-SereneDB checks the conditions joined by `AND` one after another, and a row that one condition rejects never reaches the next, so it checks the cheapest conditions first. Many conditions can raise an error while the query runs, though: arithmetic, which fails on overflow, a cast that can overflow (such as `BIGINT` to `SMALLINT`), `error()`, or a call to an external service. Moving one of those changes the rows it sees, and so whether the query fails. The `filter_reorder` setting decides how far conditions may move around the ones that can fail:
+SereneDB checks the conditions joined by `AND` one after another, and a row that one condition rejects never reaches the next, so it checks the cheapest conditions first. While the query runs, it counts the rows that each condition rejects, and the condition that rejects rows at the lowest cost moves ahead. Many conditions can raise an error while the query runs, though: arithmetic, which fails on overflow, a cast that can overflow (such as `BIGINT` to `SMALLINT`), `error()`, or a call to an external service. Moving one of those changes the rows it sees, and so whether the query fails. The `filter_reorder` setting decides how far conditions may move around the ones that can fail:
 
 | Value | What moves |
 |---|---|

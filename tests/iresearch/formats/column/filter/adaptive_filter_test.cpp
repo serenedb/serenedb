@@ -18,55 +18,203 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <vector>
+
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
-class AdaptiveFilterTrial : public ::testing::Test {
- protected:
-  AdaptiveFilterTrial() : _filter{duckdb::FilterOrder::AsGiven(2)} {
-    for (int i = 0; i < 25; ++i) {
-      _filter.AdaptRuntimeStatistics(1);
+using Order = std::vector<duckdb::idx_t>;
+
+constexpr duckdb::idx_t kChunksPerRowGroup =
+  duckdb::DEFAULT_ROW_GROUP_SIZE / STANDARD_VECTOR_SIZE;
+
+void Filter(duckdb::AdaptiveFilter& filter, const std::vector<double>& passing,
+            duckdb::idx_t chunks) {
+  for (; chunks != 0; --chunks) {
+    double rows = STANDARD_VECTOR_SIZE;
+    for (const auto index : filter.GetPermutation()) {
+      const auto left = rows * passing[index];
+      filter.Count(index, static_cast<duckdb::idx_t>(rows),
+                   static_cast<duckdb::idx_t>(rows - left));
+      rows = left;
+    }
+    filter.Adapt();
+  }
+}
+
+struct Work {
+  int64_t nanos;
+  double passing;
+  duckdb::idx_t answered = STANDARD_VECTOR_SIZE;
+};
+
+void Filter(duckdb::AdaptiveFilter& filter, const std::vector<Work>& work,
+            duckdb::idx_t chunks) {
+  for (; chunks != 0; --chunks) {
+    filter.Adapt();
+    duckdb::idx_t rows = STANDARD_VECTOR_SIZE;
+    for (const auto index : Order{filter.GetPermutation()}) {
+      const auto start = duckdb::TimePoint::ThreadNanos();
+      while (duckdb::TimePoint::ThreadNanos() - start < work[index].nanos) {
+      }
+      const auto left = static_cast<duckdb::idx_t>(static_cast<double>(rows) *
+                                                   work[index].passing);
+      filter.Count(index, rows, rows - left,
+                   std::max(rows, work[index].answered));
+      rows = left;
     }
   }
-
-  duckdb::idx_t First() const { return _filter.GetPermutation()[0]; }
-
-  duckdb::AdaptiveFilter _filter;
-};
+}
 
 }  // namespace
 
-TEST_F(AdaptiveFilterTrial, WarmupEndsWithTheGuaranteedSwap) {
-  EXPECT_EQ(1, First());
+TEST(AdaptiveFilterTest, StartsWithTheCheapestFilter) {
+  const duckdb::AdaptiveFilter filter{
+    duckdb::FilterOrder::ByPrice({300, 5, 200})};
+  EXPECT_EQ((Order{1, 2, 0}), filter.GetPermutation());
+  EXPECT_FALSE(filter.WasMeasured());
 }
 
-TEST_F(AdaptiveFilterTrial, OneExpensiveChunkExhaustsTheTrialBudget) {
-  _filter.AdaptRuntimeStatistics(11);
-  EXPECT_EQ(0, First());
+TEST(AdaptiveFilterTest, TheFilterThatDecidesMoreRowsForItsPriceGoesFirst) {
+  duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice({100, 100, 100})};
+  Filter(filter, {0.9, 1, 0.3}, kChunksPerRowGroup);
+  EXPECT_EQ((Order{2, 0, 1}), filter.GetPermutation());
+  EXPECT_TRUE(filter.WasMeasured());
 }
 
-TEST_F(AdaptiveFilterTrial, SeveralChunksExhaustTheTrialBudget) {
-  _filter.AdaptRuntimeStatistics(6);
-  EXPECT_EQ(1, First());
-  _filter.AdaptRuntimeStatistics(4);
-  EXPECT_EQ(0, First());
+TEST(AdaptiveFilterTest, ADearFilterStaysBehindACheapOneThatDecidesHalf) {
+  duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice({900, 10})};
+  Filter(filter, {0.01, 0.5}, 100);
+  EXPECT_EQ((Order{1, 0}), filter.GetPermutation());
 }
 
-TEST_F(AdaptiveFilterTrial, AnInitiallySlowerTrialCanStillImproveOverall) {
-  _filter.AdaptRuntimeStatistics(2);
-  for (int i = 0; i < 9; ++i) {
-    _filter.AdaptRuntimeStatistics(0.5);
+TEST(AdaptiveFilterTest, TheOrderFollowsRowsThatChange) {
+  duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice({100, 100})};
+  Filter(filter, {0, 1}, 100 * kChunksPerRowGroup);
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+  Filter(filter, {1, 0}, 2 * kChunksPerRowGroup);
+  EXPECT_EQ((Order{1, 0}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, AFilterThatNoRowReachesIsAskedAgainIfItIsMuchCheaper) {
+  for (const auto& [price, order] :
+       {std::pair<double, Order>{10, {0, 1}}, {90, {1, 0}}}) {
+    duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice({price, 100})};
+    Filter(filter, {1, 0}, kChunksPerRowGroup);
+    EXPECT_EQ((Order{1, 0}), filter.GetPermutation()) << price;
+    Filter(filter, {0, 0}, 2 * kChunksPerRowGroup);
+    EXPECT_EQ(order, filter.GetPermutation()) << price;
   }
-  EXPECT_EQ(1, First());
 }
 
-TEST_F(AdaptiveFilterTrial, ATieIsRejectedOnlyWhenItsBudgetIsExhausted) {
-  for (int i = 0; i < 9; ++i) {
-    _filter.AdaptRuntimeStatistics(1);
-    EXPECT_EQ(1, First());
+TEST(AdaptiveFilterTest, AFilterThatCanThrowSeesNoRowsItDidNotSeeBefore) {
+  auto order = duckdb::FilterOrder::AsGiven({100, 100});
+  order.can_throw = {false, true};
+  order.reorder = duckdb::FilterReorder::SAFE;
+  duckdb::AdaptiveFilter filter{std::move(order)};
+  Filter(filter, {1, 0}, kChunksPerRowGroup);
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, AFixedOrderStays) {
+  auto order = duckdb::FilterOrder::AsGiven({100, 100});
+  order.fixed = true;
+  duckdb::AdaptiveFilter filter{std::move(order)};
+  Filter(filter, {1, 0}, kChunksPerRowGroup);
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, WhatWasCountedMovesWithTheFiltersOfTheNextFile) {
+  auto order = duckdb::FilterOrder::ByPrice({100, 100, 100});
+  order.positions = {7, 8, 9};
+  duckdb::AdaptiveFilter filter{std::move(order)};
+  Filter(filter, {1, 0.5, 0}, 4);
+  EXPECT_EQ((Order{2, 1, 0}), filter.GetPermutation());
+  EXPECT_TRUE(filter.Remap({9, 7, 8}));
+  EXPECT_EQ((Order{0, 2, 1}), filter.GetPermutation());
+  Filter(filter, {0, 1, 0.5}, 1);
+  EXPECT_EQ((Order{0, 2, 1}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, AnUnknownPriceIsMeasured) {
+  for (const auto& [nanos, order] :
+       {std::pair<int64_t, Order>{10000, {1, 0}}, {1000000, {0, 1}}}) {
+    duckdb::AdaptiveFilter filter{
+      duckdb::FilterOrder::ByPrice({200, duckdb::FilterOrder::UNKNOWN_PRICE})};
+    EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+    Filter(filter,
+           std::vector<Work>{{.nanos = 0, .passing = 0.1},
+                             {.nanos = nanos, .passing = 0.1}},
+           8);
+    EXPECT_EQ(order, filter.GetPermutation());
   }
-  _filter.AdaptRuntimeStatistics(1);
-  EXPECT_EQ(0, First());
+}
+
+TEST(AdaptiveFilterTest, AKnownPriceIsNotMeasured) {
+  duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice({200, 900})};
+  Filter(filter,
+         std::vector<Work>{{.nanos = 1000000, .passing = 0.1},
+                           {.nanos = 10000, .passing = 0.1}},
+         8);
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, AMeasuredPriceStays) {
+  duckdb::AdaptiveFilter filter{
+    duckdb::FilterOrder::ByPrice({200, duckdb::FilterOrder::UNKNOWN_PRICE})};
+  Filter(filter,
+         std::vector<Work>{{.nanos = 1000000, .passing = 0.1},
+                           {.nanos = 10000, .passing = 0.1}},
+         8);
+  Filter(filter,
+         std::vector<Work>{{.nanos = 0, .passing = 0.1},
+                           {.nanos = 1000000, .passing = 0.1}},
+         8);
+  EXPECT_EQ((Order{1, 0}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, EveryAnsweredBlockCountsForTheMeasuredPrice) {
+  duckdb::AdaptiveFilter filter{
+    duckdb::FilterOrder::ByPrice({200, duckdb::FilterOrder::UNKNOWN_PRICE})};
+  constexpr duckdb::idx_t kBlock = 20000;
+  Filter(
+    filter,
+    std::vector<Work>{{.nanos = 0, .passing = 0.1},
+                      {.nanos = 20000, .passing = 0.1, .answered = kBlock}},
+    1);
+  filter.Adapt();
+  EXPECT_EQ((Order{1, 0}), filter.GetPermutation());
+  Filter(
+    filter,
+    std::vector<Work>{{.nanos = 0, .passing = 0.1},
+                      {.nanos = 4000000, .passing = 0.1, .answered = kBlock}},
+    2);
+  filter.Adapt();
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, AnswersForMoreRowsShareTheirPrice) {
+  duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice(
+    {duckdb::FilterOrder::UNKNOWN_PRICE, duckdb::FilterOrder::UNKNOWN_PRICE})};
+  Filter(
+    filter,
+    std::vector<Work>{{.nanos = 1000000, .passing = 0.1, .answered = 1000000},
+                      {.nanos = 100000, .passing = 0.1}},
+    8);
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+}
+
+TEST(AdaptiveFilterTest, AKnownAnswerCostsALookup) {
+  duckdb::AdaptiveFilter filter{duckdb::FilterOrder::ByPrice({50, 400})};
+  Filter(filter, {0.5, 0.5}, 8);
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
+  filter.SetAnswersKnown(1, true);
+  filter.Adapt();
+  EXPECT_EQ((Order{1, 0}), filter.GetPermutation());
+  filter.SetAnswersKnown(1, false);
+  filter.Adapt();
+  EXPECT_EQ((Order{0, 1}), filter.GetPermutation());
 }

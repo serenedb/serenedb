@@ -152,9 +152,9 @@ info
 SEEDED
 
 # File 2's seeded ordering matches file 1's latest ordering by column identity
-# INIT or the last REORDER shows that ordering. A trial that file 1 left unfinished has two neighbours of it swapped.
+# INIT or the last REORDER shows that ordering.
 query
-SELECT second.columns IN (first.columns, [first.columns[2], first.columns[1], first.columns[3]], [first.columns[1], first.columns[3], first.columns[2]]) FROM
+SELECT second.columns = first.columns FROM
     (SELECT permutation::INTEGER[] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event IN ('INIT', 'REORDER') AND file_path LIKE '%ord_abc.parquet'
      ORDER BY timestamp DESC LIMIT 1) AS first,

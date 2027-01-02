@@ -20,6 +20,9 @@
 
 namespace duckdb {
 
+double PriceOf(const Expression& condition);
+double PriceOf(const TableFilter& filter);
+
 FilterOrder OrderOf(const Expression& conjunction, FilterReorder reorder);
 FilterOrder OrderOf(const TableFilterSet& filters,
                     std::vector<idx_t> positions = {});

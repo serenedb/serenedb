@@ -1365,6 +1365,7 @@ struct DictionaryScan final : SegmentScanState {
       FilterEveryEntry(filter);
     }
     const bool lazy = verdicts.Lazy();
+    filter_state.answers_known = !lazy;
     if (!lazy && verdicts.Matches() == 0) {
       sel_count = 0;
       return;
@@ -1380,6 +1381,7 @@ struct DictionaryScan final : SegmentScanState {
     if (lazy) {
       FilterTouchedEntries(state, codes, vector_count, sel, sel_count,
                            filter_state);
+      filter_state.answers_known = !verdicts.Lazy();
     } else if (!every_row) {
       sel_count = verdicts.KeepAccepted(codes, sel, sel_count, vector_count);
     }

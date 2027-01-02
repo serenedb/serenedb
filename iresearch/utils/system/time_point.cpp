@@ -11,6 +11,8 @@
 
 #include "iresearch/utils/system/time_point.hpp"
 
+#include <time.h>
+
 namespace duckdb {
 
 static double TicksPerNano() {
@@ -25,6 +27,12 @@ int64_t TimePoint::FromNanos(int64_t nanos) {
 
 int64_t TimePoint::ToNanos(int64_t ticks) {
   return static_cast<int64_t>(static_cast<double>(ticks) / TicksPerNano());
+}
+
+int64_t TimePoint::ThreadNanos() {
+  timespec used{};
+  ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used);
+  return used.tv_sec * 1'000'000'000LL + used.tv_nsec;
 }
 
 }  // namespace duckdb

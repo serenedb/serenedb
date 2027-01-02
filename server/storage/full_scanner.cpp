@@ -433,6 +433,7 @@ uint64_t FullScanner::NextLive(uint64_t row) {
   if (row >= _live_end) {
     _live_end = std::numeric_limits<uint64_t>::max();
   }
+  _scanned_end = std::max(_scanned_end, row);
   const auto live = _filters.NextLive(row);
   const auto* const column = _filters.WindowColumn();
   if (live != row && live < column->RowCount()) {

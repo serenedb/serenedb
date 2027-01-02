@@ -231,3 +231,28 @@ EXECUTE show_join(NULL);
 ----
 n
 0
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l LEFT JOIN r ON l.k = r.k
+WHERE COALESCE(r.k, l.k) = 2
+ORDER BY 1, 2;
+----
+lid	rid
+2	NULL
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM l LEFT JOIN r ON l.k = r.k
+WHERE l.id + r.id = 11;
+----
+lid	rid
+1	10
+
+query
+SELECT l.id AS lid, r.id AS rid
+FROM (VALUES (1, 1)) l(id, k) LEFT JOIN r ON l.k = r.k
+WHERE CAST(COALESCE(r.k::text, 'missing') AS integer) = 1;
+----
+lid	rid
+1	10

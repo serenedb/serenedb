@@ -41,36 +41,28 @@ namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
 
-static std::unique_ptr<Expression> ReplaceColRefWithNull(
-  std::unique_ptr<Expression> root_expr,
-  const irs::containers::FlatHashSet<TableIndex>& bindings) {
-  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-    root_expr, [&](BoundColumnRefExpression& bound_colref,
-                   std::unique_ptr<Expression>& expr) {
-      if (bindings.contains(bound_colref.Binding().table_index)) {
-        // replace it with a constant NULL
-        expr = std::make_unique<BoundConstantExpression>(
-          Value(expr->GetReturnType()));
-      }
-    });
-  return root_expr;
-}
-
 bool FilterRemovesNull(
   Optimizer& optimizer, const Expression& expr,
   const irs::containers::FlatHashSet<TableIndex>& bindings) {
+  const auto missing = [&](const BoundColumnRefExpression& column) {
+    return bindings.contains(column.Binding().table_index);
+  };
   const auto is_null = [&](const Expression& child) {
-    return ExpressionBecomesNull(
-      child, [&](const BoundColumnRefExpression& column) {
-        return column.Depth() == 0 &&
-               bindings.contains(column.Binding().table_index);
-      });
+    return ExpressionBecomesNull(child, missing);
   };
   if (ConditionIsNotTrue(expr, is_null, is_null)) {
     return true;
   }
   auto filter = std::make_unique<LogicalFilter>();
-  filter->expressions.push_back(ReplaceColRefWithNull(expr.Copy(), bindings));
+  auto& copy = filter->expressions.emplace_back(expr.Copy());
+  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+    copy,
+    [&](BoundColumnRefExpression& column, std::unique_ptr<Expression>& child) {
+      if (missing(column)) {
+        child = std::make_unique<BoundConstantExpression>(
+          Value(column.GetReturnType()));
+      }
+    });
   optimizer.rewriter.VisitOperator(*filter);
 
   // check if all expressions are foldable

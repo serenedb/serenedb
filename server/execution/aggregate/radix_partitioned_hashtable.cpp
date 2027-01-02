@@ -678,9 +678,8 @@ void RadixHTConfig::RaiseRadixBits(const idx_t width) {
 }
 
 bool RadixHTConfig::SetRadixBitsToExternal(const double size_at_end) {
-  const auto merged_at_once = std::max<idx_t>(sink.number_of_threads / 2, 4);
   const auto needed_partitions =
-    size_at_end * static_cast<double>(merged_at_once) /
+    size_at_end * static_cast<double>(sink.number_of_threads) /
     static_cast<double>(sink.temporary_memory_state->GetReservation());
   const auto radix_bits = sink_radix_bits.load();
   const auto suffices =

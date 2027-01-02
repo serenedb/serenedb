@@ -854,6 +854,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                 BoundStatement&& from_table);
   std::vector<bool> NameSelectList(SelectNode& statement,
                                    BoundSelectNode& result);
+  void ExpandRowsInGroups(GroupByNode& groups);
   void QualifyGroups(SelectNode& statement, BoundSelectNode& result);
   void BindWhere(SelectNode& statement, BoundSelectNode& result);
   void BindGroups(SelectNode& statement, BoundSelectNode& result);

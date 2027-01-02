@@ -210,7 +210,7 @@ void Binder::PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
               ExpressionType::STAR) {
           auto& star = downCast<StarExpression>(*order.orders[0].expression);
           if (star.ExcludeList().empty() && star.ReplaceList().empty() &&
-              !star.Expression()) {
+              !star.Expression() && !StarExpression::IsRow(star)) {
             // ORDER BY ALL
             // replace the order list with the all elements in the SELECT list
             const auto [type, nulls] = ResolveOrder(order.orders[0]);
@@ -728,8 +728,39 @@ IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(
   return has_alias;
 }
 
+void Binder::ExpandRowsInGroups(GroupByNode& groups) {
+  auto& expressions = groups.group_expressions;
+  if (absl::c_none_of(expressions, [](const auto& expression) {
+        return StarExpression::IsRow(*expression);
+      })) {
+    return;
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> expanded;
+  std::vector<idx_t> begins;
+  for (auto& expression : expressions) {
+    begins.push_back(expanded.size());
+    if (StarExpression::IsRow(*expression)) {
+      ExpandStarExpression(std::move(expression), expanded);
+    } else {
+      expanded.push_back(std::move(expression));
+    }
+  }
+  begins.push_back(expanded.size());
+  for (auto& set : groups.grouping_sets) {
+    GroupingSet columns;
+    for (const auto group : set) {
+      for (auto i = begins[group]; i < begins[group + 1]; ++i) {
+        columns.insert(ProjectionIndex(i));
+      }
+    }
+    set = std::move(columns);
+  }
+  expressions = std::move(expanded);
+}
+
 IRS_NO_INLINE void Binder::QualifyGroups(SelectNode& statement,
                                          BoundSelectNode& result) {
+  ExpandRowsInGroups(statement.groups);
   auto& bind_state = result.bind_state;
   const auto names_output = [&](const ParsedExpression& group) {
     if (group.GetExpressionType() != ExpressionType::COLUMN_REF) {

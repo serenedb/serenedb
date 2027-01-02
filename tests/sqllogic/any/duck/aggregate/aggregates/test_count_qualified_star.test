@@ -269,7 +269,7 @@ SELECT count(* RENAME (y AS z)) FROM r;
 <REGEX>:.*STAR expression.*
 
 
-# GROUP BY tbl.* keeps its existing meaning (GROUP BY ALL)
+# GROUP BY tbl.* groups by the columns of tbl
 query
 SELECT l.id, count(*) FROM l GROUP BY l.* ORDER BY 1;
 ----

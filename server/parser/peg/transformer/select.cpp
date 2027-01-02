@@ -253,7 +253,8 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformSimpleSelect(
   transformer.TransformOptional(list_pr, 1, select_node->where_clause);
   transformer.TransformOptional(list_pr, 2, select_node->groups);
   if (select_node->groups.group_expressions.size() == 1 &&
-      ExpressionIsEmptyStar(*select_node->groups.group_expressions[0])) {
+      ExpressionIsEmptyStar(*select_node->groups.group_expressions[0]) &&
+      !StarExpression::IsRow(*select_node->groups.group_expressions[0])) {
     select_node->aggregate_handling = AggregateHandling::FORCE_AGGREGATES;
     select_node->groups.group_expressions.clear();
     select_node->groups.grouping_sets.clear();

@@ -2032,7 +2032,7 @@ PEGTransformerFactory::TransformWindowFrameContents(
     for (auto& order : result->OrderByMutable()) {
       if (order.expression->GetExpressionType() == ExpressionType::STAR) {
         auto& star = downCast<StarExpression>(*order.expression);
-        if (!star.Expression()) {
+        if (!star.Expression() && !StarExpression::IsRow(star)) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG("Cannot ORDER BY ALL in a window expression"));

@@ -102,21 +102,18 @@ class DecodedTexts final : public duckdb::ObjectCacheEntry {
   idx_t _bytes;
 };
 
-class KeptTable final : public duckdb::ObjectCacheEntry {
+template<typename T>
+class KeptForTexts final : public duckdb::ObjectCacheEntry {
  public:
-  explicit KeptTable(std::shared_ptr<const encoding::PieceTable> table) noexcept
-    : _table{std::move(table)} {}
+  explicit KeptForTexts(std::shared_ptr<const T> kept) noexcept
+    : _kept{std::move(kept)} {}
 
-  idx_t GetEstimatedCacheMemory() const final {
-    return sizeof(encoding::PieceTable) + _table->MemoryUsage();
-  }
+  idx_t GetEstimatedCacheMemory() const final { return _kept->MemoryUsage(); }
 
-  const std::shared_ptr<const encoding::PieceTable>& Table() const noexcept {
-    return _table;
-  }
+  const std::shared_ptr<const T>& Get() const noexcept { return _kept; }
 
  private:
-  std::shared_ptr<const encoding::PieceTable> _table;
+  std::shared_ptr<const T> _kept;
 };
 
 std::string KeyOf(const ReadContext::CacheSlot& slot) {
@@ -309,18 +306,38 @@ class TextPart final : private encoding::PieceTables {
     _texts.UseDecoded(_decoded ? _decoded->Texts() : nullptr);
   }
 
-  std::shared_ptr<const encoding::PieceTable> Find() final {
-    const auto kept = duckdb::GlobalObjectCache::Get().Get<KeptTable>(
-      _slot.cache, KeyOf(_slot));
-    return kept ? kept->Table() : nullptr;
+  std::shared_ptr<const encoding::PieceTable> FindTable() final {
+    return FindKept<encoding::PieceTable>(KeyOf(_slot));
+  }
+
+  std::shared_ptr<const encoding::PieceRows> FindRows() final {
+    return FindKept<encoding::PieceRows>(KeyOfRows());
   }
 
   void Keep(const std::shared_ptr<const encoding::PieceTable>& table) final {
+    KeepFor(KeyOf(_slot), table);
+  }
+
+  void Keep(const std::shared_ptr<const encoding::PieceRows>& rows) final {
+    KeepFor(KeyOfRows(), rows);
+  }
+
+  std::string KeyOfRows() const { return absl::StrCat(KeyOf(_slot), ":rows"); }
+
+  template<typename T>
+  std::shared_ptr<const T> FindKept(const std::string& key) const {
+    const auto kept =
+      duckdb::GlobalObjectCache::Get().Get<KeptForTexts<T>>(_slot.cache, key);
+    return kept ? kept->Get() : nullptr;
+  }
+
+  template<typename T>
+  void KeepFor(std::string key, const std::shared_ptr<const T>& made) const {
     auto& cache = duckdb::GlobalObjectCache::Get();
-    auto kept = std::make_shared<KeptTable>(table);
+    auto kept = std::make_shared<KeptForTexts<T>>(made);
     if (cache.CanAdmit(_slot.cache, kept->GetEstimatedCacheMemory(),
                        /*scan=*/true)) {
-      cache.Put(_slot.cache, KeyOf(_slot), std::move(kept));
+      cache.Put(_slot.cache, std::move(key), std::move(kept));
     }
   }
 

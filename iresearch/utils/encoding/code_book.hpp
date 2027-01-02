@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <span>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/encoding/bin_table.hpp"
 #include "iresearch/utils/encoding/packed_line.hpp"
 #include "iresearch/utils/encoding/part_bytes.hpp"
@@ -55,6 +56,14 @@ class CodeBook {
   void Pack(std::span<const uint16_t> codes, Buffer& out) const;
 
   void Unpack(const byte_type* in, size_t count, uint16_t* out) const noexcept;
+
+  const byte_type* PlainAt(const byte_type* in, size_t first) const noexcept {
+    SDB_ASSERT(!_binned);
+    return in + first * _bits / 8;
+  }
+
+  void UnpackPlain(const byte_type* in, size_t first, size_t count,
+                   uint16_t* out) const noexcept;
 
  private:
   PivotTree _tree;

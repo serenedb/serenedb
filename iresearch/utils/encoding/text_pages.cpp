@@ -46,7 +46,7 @@ char* CopyPieces(const byte_type* rows, const uint16_t* codes, size_t count,
                  char* to) noexcept {
 #pragma clang loop unroll_count(4)
   for (size_t i = 0; i != count; ++i) {
-    to += PieceTable::Copy<kStride>(rows, codes[i], to);
+    to += PieceRows::Copy<kStride>(rows, codes[i], to);
   }
   return to;
 }
@@ -127,19 +127,20 @@ void WriteTextPage(const TextPage& page, const CodeBook& codes, Buffer& out) {
   }
 }
 
-void PageReader::ReadPieces(const PageCodes& codes, const PieceTable& table,
-                            char* out) {
+void PageReader::ReadPieces(const PageCodes& codes, const CodeBook& book,
+                            const PieceRows& rows, char* out) {
   auto* const some = RoomFor(_codes, kCodeChunk + 64);
   for (size_t chunk = 0; chunk * kCodeChunk < codes.Count(); ++chunk) {
     const size_t count = codes.CodesIn(chunk);
-    table.Codes().Unpack(codes[chunk], count, some);
-    out = table.Wide() ? CopyPieces<kPieceReach>(table.Rows(), some, count, out)
-                       : CopyPieces<16>(table.Rows(), some, count, out);
+    book.Unpack(codes[chunk], count, some);
+    out = rows.Wide() ? CopyPieces<kPieceReach>(rows.Data(), some, count, out)
+                      : CopyPieces<16>(rows.Data(), some, count, out);
   }
 }
 
 void PageReader::Read(const byte_type* page, std::span<const uint32_t> sizes,
-                      const PieceTable& table, char* out, uint32_t* text_ends) {
+                      const CodeBook& book, const PieceRows& rows, char* out,
+                      uint32_t* text_ends) {
   const size_t texts = sizes.size();
   const PageCodes codes{page, texts};
   PageParts parts;
@@ -147,13 +148,13 @@ void PageReader::Read(const byte_type* page, std::span<const uint32_t> sizes,
   const size_t nodes = parts.nodes;
   const auto& ends = parts.ends;
   if (nodes == 0) {
-    ReadPieces(codes, table, out);
+    ReadPieces(codes, book, rows, out);
     std::copy_n(ends.data(), texts + 1, text_ends);
     return;
   }
   text_ends[0] = 0;
   auto* const flat = RoomFor(_flat, ends[nodes + texts] + kTextStep);
-  ReadPieces(codes, table, flat);
+  ReadPieces(codes, book, rows, flat);
   const auto& sizes_of = parts.node_sizes;
   size_t room = 0;
   for (size_t node = 0; node != nodes; ++node) {

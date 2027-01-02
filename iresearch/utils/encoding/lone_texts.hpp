@@ -44,11 +44,11 @@ class LoneTexts {
     return TextWindow::Of(_texts[i].page, _texts[i].texts, _texts[i].at);
   }
 
-  void Open(size_t i, const uint32_t* sizes);
+  void Open(size_t i, const uint32_t* sizes, const CodeBook& book);
 
-  void Find(const PieceTable& table);
+  void Find(const PieceTable& table, const byte_type* pool);
 
-  std::string_view Read(size_t i, const PieceTable& table);
+  std::string_view Read(size_t i, const byte_type* pool);
 
  private:
   struct Text {
@@ -69,7 +69,7 @@ class LoneTexts {
 
   std::vector<Text> _texts;
   std::vector<Part> _parts;
-  std::vector<uint16_t> _pieces;
+  std::vector<PiecePlace> _pieces;
   ScratchVector<char> _flat;
 };
 

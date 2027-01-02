@@ -30,21 +30,26 @@
 
 namespace irs::encoding {
 
-template<size_t kStride>
-void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
+void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
+                       const CodeBook& codes) {
+  using simd::U8x32;
+  _codes = codes;
+  const size_t count = classes.size() - static_cast<size_t>(std::count(
+                                          classes.begin(), classes.end(), 0));
+  _places.resize(count);
+  _ids.resize(count);
   std::array<size_t, 256> next;
-  next.fill(_size);
+  next.fill(count);
   for (size_t bin = 0; bin != _codes.Bins(); ++bin) {
     next[bin + 1] = _codes.FirstCode(bin);
   }
-  auto* const rows = _rows.data();
   for (const auto& group : pool.Groups()) {
     if (group.first >= classes.size()) {
       break;
     }
     const size_t end = std::min<size_t>(group.end, classes.size());
-    const auto* const bytes = pool.Bytes() + group.start;
     const size_t size = group.size;
+    CheckPart(PiecePlace::Holds(group.start + (end - group.first) * size));
     for (size_t id = group.first; id != end; ++id) {
       if (id + 8 <= end && ReadAs<uint64_t>(classes.data() + id) == 0) {
         id += 7;
@@ -55,48 +60,42 @@ void PieceTable::Fill(const PoolView& pool, std::span<const uint8_t> classes) {
         continue;
       }
       const size_t code = next[kind]++;
-      CheckPart(code < _size);
+      CheckPart(code < count);
+      const auto start =
+        static_cast<uint32_t>(group.start + (id - group.first) * size);
       _ids[code] = static_cast<uint32_t>(id);
-      auto* const row = rows + code * kStride;
-      __builtin_memcpy_inline(row, bytes + (id - group.first) * size, kStride);
-      using Row = simd::Vec<uint8_t, kStride>;
-      const uint64_t high = simd::MoveMask(simd::Load<Row>(row) > 127);
+      _places[code] = {start, size};
+      const uint64_t high =
+        simd::MoveMask(simd::Load<U8x32>(pool.Bytes() + start) > 127);
       if ((high & LowBits(size)) != 0) {
         _non_ascii.push_back(static_cast<uint16_t>(code));
       }
-      row[kStride - 1] = static_cast<byte_type>(size);
-      _sizes[code] = static_cast<uint8_t>(size);
+      _wide = _wide || size >= 16;
     }
+  }
+  for (size_t code = 0; code < count; code += kFence) {
+    _fences.push_back(_ids[code]);
   }
 }
 
-void PieceTable::Build(const PoolView& pool, std::span<const uint8_t> classes,
-                       const CodeBook& codes) {
-  _codes = codes;
-  _size = classes.size() -
-          static_cast<size_t>(std::count(classes.begin(), classes.end(), 0));
-  bool wide = false;
-  for (const auto& group : pool.Groups()) {
-    if (group.first >= classes.size() || wide) {
-      break;
-    }
-    wide =
-      group.size >= 16 &&
-      std::any_of(classes.begin() + group.first,
-                  classes.begin() + std::min<size_t>(group.end, classes.size()),
-                  [](uint8_t kind) { return kind != 0; });
+template<size_t kStride>
+void PieceRows::Fill(const byte_type* pool, const PieceTable& table) noexcept {
+  const auto* const places = table.Places();
+  auto* row = _rows.data();
+  for (size_t code = 0; code != table.Size(); ++code, row += kStride) {
+    const auto place = places[code];
+    __builtin_memcpy_inline(row, pool + place.Start(), kStride);
+    row[kStride - 1] = static_cast<byte_type>(place.Size());
   }
-  _stride = wide ? kPieceReach : 16;
-  _rows.resize(_size * _stride);
-  _sizes.resize(_size);
-  _ids.resize(_size);
-  if (wide) {
-    Fill<kPieceReach>(pool, classes);
+}
+
+void PieceRows::Build(const PoolView& pool, const PieceTable& table) {
+  _stride = table.Wide() ? kPieceReach : 16;
+  _rows.resize(table.Size() * _stride);
+  if (Wide()) {
+    Fill<kPieceReach>(pool.Bytes(), table);
   } else {
-    Fill<16>(pool, classes);
-  }
-  for (size_t code = 0; code < _size; code += kFence) {
-    _fences.push_back(_ids[code]);
+    Fill<16>(pool.Bytes(), table);
   }
 }
 
@@ -105,7 +104,7 @@ void PieceTable::CodesOf(std::span<const uint32_t> ids,
   for (size_t bin = 0; bin != _codes.Bins(); ++bin) {
     const size_t first = _codes.FirstCode(bin);
     const size_t end =
-      bin + 1 == _codes.Bins() ? _size : _codes.FirstCode(bin + 1);
+      bin + 1 == _codes.Bins() ? _ids.size() : _codes.FirstCode(bin + 1);
     auto fence = _fences.begin() + (first + kFence - 1) / kFence;
     const auto last = _fences.begin() + (end + kFence - 1) / kFence;
     for (const uint32_t id : ids) {

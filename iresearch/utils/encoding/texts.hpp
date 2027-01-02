@@ -113,7 +113,7 @@ class Texts {
       const size_t count = std::min(LoneTexts::kMost, texts.size() - first);
       auto& lone = FindEach(texts.subspan(first, count));
       for (size_t i = 0; i != count; ++i) {
-        take(first + i, lone.Read(i, Table()));
+        take(first + i, lone.Read(i, _pool->Bytes()));
       }
     }
   }
@@ -143,6 +143,7 @@ class Texts {
   }
 
   const PieceTable& Table();
+  const PieceRows& Rows();
   PageSearch& Search();
   LoneTexts& FindEach(std::span<const uint32_t> texts);
   void OpenFields(PartCursor& in, const PoolView& pool);
@@ -162,6 +163,7 @@ class Texts {
   PieceTables* _tables = nullptr;
   size_t _visible = 0;
   std::shared_ptr<const PieceTable> _table;
+  std::shared_ptr<const PieceRows> _rows;
   PageReader _pages;
   std::unique_ptr<PageSearch> _page_search;
   std::unique_ptr<LoneTexts> _lone;

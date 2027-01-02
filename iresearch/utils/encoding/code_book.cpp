@@ -214,10 +214,17 @@ void CodeBook::Pack(std::span<const uint16_t> codes, Buffer& out) const {
   out.resize(out.size() - sizeof(uint64_t));
 }
 
+void CodeBook::UnpackPlain(const byte_type* in, size_t first, size_t count,
+                           uint16_t* out) const noexcept {
+  duckdb::bitpacking::UnpackValues<uint16_t>(
+    PlainAt(in, first), static_cast<uint32_t>(first * _bits % 8), out, count,
+    _bits);
+}
+
 void CodeBook::Unpack(const byte_type* in, size_t count,
                       uint16_t* out) const noexcept {
   if (!_binned) {
-    duckdb::bitpacking::UnpackValues<uint16_t>(in, 0, out, count, _bits);
+    UnpackPlain(in, 0, count, out);
     return;
   }
   alignas(64) std::array<uint8_t, kCodeChunk + kLaneBytes> ids;

@@ -52,10 +52,12 @@ void WriteTextPage(const TextPage& page, const CodeBook& codes, Buffer& out);
 class PageReader {
  public:
   void Read(const byte_type* page, std::span<const uint32_t> sizes,
-            const PieceTable& table, char* out, uint32_t* ends);
+            const CodeBook& book, const PieceRows& rows, char* out,
+            uint32_t* ends);
 
  private:
-  void ReadPieces(const PageCodes& codes, const PieceTable& table, char* out);
+  void ReadPieces(const PageCodes& codes, const CodeBook& book,
+                  const PieceRows& rows, char* out);
 
   ScratchVector<uint16_t> _codes;
   ScratchVector<char> _flat;

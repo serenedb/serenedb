@@ -194,7 +194,7 @@ const PieceTable& Texts::Table() {
     return *_table;
   }
   if (_tables) {
-    _table = _tables->Find();
+    _table = _tables->FindTable();
   }
   if (!_table) {
     ScratchVector<uint8_t> classes(BlocksOf(_visible) * kBlockRows);
@@ -209,6 +209,24 @@ const PieceTable& Texts::Table() {
     }
   }
   return *_table;
+}
+
+const PieceRows& Texts::Rows() {
+  if (_rows) {
+    return *_rows;
+  }
+  if (_tables) {
+    _rows = _tables->FindRows();
+  }
+  if (!_rows) {
+    auto rows = std::make_shared<PieceRows>();
+    rows->Build(*_pool, Table());
+    _rows = std::move(rows);
+    if (_tables) {
+      _tables->Keep(_rows);
+    }
+  }
+  return *_rows;
 }
 
 PageSearch& Texts::Search() {
@@ -246,7 +264,7 @@ bool Texts::IsAscii(size_t page) {
   return !_non_ascii->any ||
          (!_non_ascii->many &&
           !Search().Holds(_data + _starts[page], TextsIn(page), Table(),
-                              _non_ascii->codes));
+                          _non_ascii->codes));
 }
 
 void Texts::Read(size_t page, char* out, uint32_t* ends, size_t bytes) {
@@ -258,8 +276,8 @@ void Texts::Read(size_t page, char* out, uint32_t* ends, size_t bytes) {
     ReadFields(page, out, ends, bytes);
     return;
   }
-  _pages.Read(_data + _starts[page], {Sizes(page), TextsIn(page)}, Table(), out,
-              ends);
+  _pages.Read(_data + _starts[page], {Sizes(page), TextsIn(page)}, _codes,
+              Rows(), out, ends);
 }
 
 LoneTexts& Texts::FindEach(std::span<const uint32_t> texts) {
@@ -282,9 +300,9 @@ LoneTexts& Texts::FindEach(std::span<const uint32_t> texts) {
       texts[i] / kBlockRows, window.count,
       [&](size_t k) IRS_FORCE_INLINE { return first + k; },
       [&](size_t k, uint32_t size) IRS_FORCE_INLINE { sizes[k] = size; });
-    lone.Open(i, sizes.data());
+    lone.Open(i, sizes.data(), _codes);
   }
-  lone.Find(Table());
+  lone.Find(Table(), _pool->Bytes());
   return lone;
 }
 
@@ -295,7 +313,7 @@ std::string_view Texts::ReadOne(size_t text) {
   }
   if (!texts) {
     const auto wanted = static_cast<uint32_t>(text);
-    return FindEach({&wanted, 1}).Read(0, Table());
+    return FindEach({&wanted, 1}).Read(0, _pool->Bytes());
   }
   const size_t page = text / kPageTexts;
   const size_t at = text % kPageTexts;

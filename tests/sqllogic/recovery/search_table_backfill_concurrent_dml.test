@@ -11,10 +11,8 @@
 # flushed but not yet swapped, so every statement below is guaranteed to be
 # mid-build.
 
-# Fault points are process-global and survive a failed run (the disarm
-# statements never execute on error), so a leaked arm would fail the SET below.
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 ## Part 1 -- the delete-log ordering invariant
@@ -34,7 +32,7 @@ VACUUM (FLUSH_TABLE) bfc;
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 
 connection builder
@@ -55,7 +53,7 @@ tuples_done
 
 
 statement ok
-SET sdb_faults = 'pause_search_commit_after_irs';
+SET GLOBAL sdb_faults = 'pause_search_commit_after_irs';
 
 
 connection deleter
@@ -72,7 +70,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 
 # The build must reach its drain-and-reissue before the deleter is released:
@@ -86,7 +84,7 @@ count
 
 
 statement ok
-SET sdb_faults = '-pause_search_commit_after_irs';
+SET GLOBAL sdb_faults = '-pause_search_commit_after_irs';
 
 
 wait
@@ -153,7 +151,7 @@ VACUUM (FLUSH_TABLE) bfd;
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 
 connection builder2
@@ -201,7 +199,7 @@ VACUUM (FLUSH_TABLE) bfd;
 
 
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 
 wait
@@ -296,7 +294,7 @@ VACUUM (FLUSH_TABLE) bfe;
 
 
 statement ok
-SET sdb_faults = 'pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = 'pause_search_backfill_before_swap';
 
 
 connection builder3
@@ -319,7 +317,7 @@ INSERT INTO bfe VALUES (3, 'epsilon zeta');
 
 
 statement ok
-SET sdb_faults = '-pause_search_backfill_before_swap';
+SET GLOBAL sdb_faults = '-pause_search_backfill_before_swap';
 
 
 wait
@@ -358,4 +356,4 @@ DROP TABLE bfe;
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;

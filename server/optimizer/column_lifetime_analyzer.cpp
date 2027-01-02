@@ -24,7 +24,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
-#include "server/planner/expression/iterator.hpp"
+#include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/order.hpp"
@@ -94,14 +94,6 @@ void ColumnLifetimeAnalyzer::StandardVisitOperator(LogicalOperator& op) {
   VisitOperatorChildren(op);
 }
 
-void ColumnLifetimeAnalyzer::ExtractColumnBindings(
-  const Expression& expr, std::vector<ColumnBinding>& bindings) {
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& bound_ref) {
-      bindings.push_back(bound_ref.Binding());
-    });
-}
-
 void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
   Verify(op);
   if (TopN::CanOptimize(op) &&
@@ -132,7 +124,15 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
   }
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      // FIXME: groups that are not referenced can be removed from projection
+      auto& aggregate = downCast<LogicalAggregate>(op);
+      aggregate.unread_groups.clear();
+      if (!everything_referenced) {
+        for (const auto group :
+             ProjectionIndex::GetIndexes(aggregate.groups.size())) {
+          aggregate.unread_groups.push_back(!column_references.contains(
+            ColumnBinding(aggregate.group_index, group)));
+        }
+      }
       // recurse into the children of the aggregate
       ColumnLifetimeAnalyzer analyzer(optimizer, root);
       analyzer.StandardVisitOperator(op);
@@ -189,6 +189,7 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
+    case LogicalOperatorType::LOGICAL_PIVOT:
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
       // for set operations/materialized CTEs we don't remove anything, just

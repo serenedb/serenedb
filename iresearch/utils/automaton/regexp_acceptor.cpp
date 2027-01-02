@@ -21,10 +21,12 @@
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <simdutf.h>
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <memory>
 #include <new>
 #include <ranges>
@@ -33,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
 #include "iresearch/utils/containers/find_or_make.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
@@ -175,17 +178,14 @@ void AppendPieces(re2::Regexp* re, std::vector<re2::Regexp*>& pieces) {
 bool ExactRunes(re2::Regexp* re, std::vector<re2::Rune>& runes) {
   switch (re->op()) {
     case re2::kRegexpLiteral:
+    case re2::kRegexpLiteralString: {
       if ((re->parse_flags() & re2::Regexp::FoldCase) != 0) {
         return false;
       }
-      runes.push_back(re->rune());
+      re2::Rune single;
+      runes.append_range(LiteralRunes(*re, single));
       return true;
-    case re2::kRegexpLiteralString:
-      if ((re->parse_flags() & re2::Regexp::FoldCase) != 0) {
-        return false;
-      }
-      runes.insert(runes.end(), re->runes(), re->runes() + re->nrunes());
-      return true;
+    }
     case re2::kRegexpCharClass:
       if (re->cc()->size() != 1 ||
           re->cc()->begin()->lo != re->cc()->begin()->hi) {
@@ -236,13 +236,13 @@ ByteSet RequiredBytesOf(re2::Regexp* re, size_t depth) {
   const int flags = re->parse_flags();
   switch (re->op()) {
     case re2::kRegexpLiteral:
-      AddRune(out, re->rune(), flags);
-      break;
-    case re2::kRegexpLiteralString:
-      for (int i = 0; i != re->nrunes(); ++i) {
-        AddRune(out, re->runes()[i], flags);
+    case re2::kRegexpLiteralString: {
+      re2::Rune single;
+      for (const auto rune : LiteralRunes(*re, single)) {
+        AddRune(out, rune, flags);
       }
       break;
+    }
     case re2::kRegexpCharClass:
       if (re->cc()->size() == 1) {
         AddRune(out, re->cc()->begin()->lo, flags & ~re2::Regexp::FoldCase);
@@ -1261,8 +1261,14 @@ void RegexpAcceptor::Setup() {
       return;
     }
 
-    _index.assign(static_cast<size_t>(Size()), 0);
-    _resolved_index.assign(static_cast<size_t>(Size()), 0);
+    const auto size = static_cast<size_t>(Size());
+    if (size >= kLargeProgram) {
+      _max_mem += _max_mem / 2;
+    }
+    _known.resize(std::min(std::bit_ceil(size), kMaxKnown));
+    _steps.resize(_classes);
+    _index.assign(size, 0);
+    _resolved_index.assign(size, 0);
     _queue.clear();
     AddStarts(_queue, _index, _stack);
     _start = InternLocked(_queue, kStartContext);
@@ -1351,20 +1357,50 @@ ByteSet RegexpAcceptor::DeadBytesLocked() const {
 RegexpAcceptor::State RegexpAcceptor::TargetLocked(const Row& from,
                                                    byte_type label) const {
   SDB_ASSERT(_prog);
+  const auto before = from.assertions ? BeforeByte(from.context, label) : 0;
+  if (_collected != std::pair{&from, before}) {
+    CollectLocked(from, before);
+  }
+  const auto& steps = _steps[_bytemap[label]];
+  if (steps.empty()) {
+    return _dead;
+  }
+  const auto context = AfterByte(label);
+  auto& known = _known[absl::HashOf(steps, context) % _known.size()];
+  if (known.steps != steps || known.context != context) {
+    _queue.clear();
+    for (const int id : steps) {
+      AddToQueue(_queue, _index, _stack, id, 0);
+    }
+    known = {steps, context, InternLocked(_queue, context)};
+  }
+  return known.target;
+}
+
+void RegexpAcceptor::CollectLocked(const Row& from, uint32_t before) const {
+  _collected = {};
+  for (auto& steps : _steps) {
+    steps.clear();
+  }
   std::span set{from.set, from.set_size};
   if (from.assertions) {
-    Resolve(from.set, from.set_size, BeforeByte(from.context, label), _resolved,
-            _resolved_index, _stack);
+    Resolve(from.set, from.set_size, before, _resolved, _resolved_index,
+            _stack);
     set = _resolved;
   }
-  _queue.clear();
   for (const int id : set) {
     auto* ip = Inst(id);
-    if (ip->opcode() == re2::kInstByteRange && ip->Matches(label)) {
-      AddToQueue(_queue, _index, _stack, Out(id, ip), 0);
+    if (ip->opcode() != re2::kInstByteRange) {
+      continue;
+    }
+    for (uint32_t c = ip->foldcase() ? 0 : _bytemap[ip->lo()];
+         c != _classes && _representative[c] <= ip->hi(); ++c) {
+      if (ip->Matches(_representative[c])) {
+        _steps[c].push_back(Out(id, ip));
+      }
     }
   }
-  return InternLocked(_queue, AfterByte(label));
+  _collected = {&from, before};
 }
 
 RegexpAcceptor::State RegexpAcceptor::InternLocked(std::span<const int> queue,
@@ -1482,6 +1518,8 @@ size_t RegexpAcceptor::MemoryUsage() const {
     _index.capacity() * sizeof(uint32_t) +
     (_queue.capacity() + _stack.capacity() + _canon.capacity()) * sizeof(int);
   bytes += static_cast<size_t>(Size()) * sizeof(re2::Prog::Inst);
+  bytes +=
+    _known.capacity() * sizeof(Known) + _steps.capacity() * sizeof(_steps[0]);
   return bytes;
 }
 

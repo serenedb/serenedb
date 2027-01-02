@@ -1,0 +1,19 @@
+query
+SELECT hero, cast_at AT TIME ZONE 'Australia/Lord_Howe' AS local_cast,
+       time_bucket(INTERVAL '1 day', cast_at, 'Australia/Lord_Howe') AT TIME ZONE 'UTC' AS opens,
+       time_bucket(INTERVAL '30 minutes', cast_at, 'Australia/Lord_Howe') AT TIME ZONE 'UTC' AS half_hour
+FROM (VALUES ('Rubick', TIMESTAMPTZ '2024-04-06 14:45:00+00'),
+             ('Puck', TIMESTAMPTZ '2024-04-06 15:15:00+00'),
+             ('Pudge', TIMESTAMPTZ '2024-10-05 15:29:59.999999+00'),
+             ('Luna', TIMESTAMPTZ '2024-10-05 15:30:00+00'),
+             ('Riki', TIMESTAMPTZ '2024-10-05 15:45:00+00'),
+             ('Chinchopa', TIMESTAMPTZ '2024-10-06 15:15:00+00')) t(hero, cast_at)
+ORDER BY hero;
+----
+hero	local_cast	opens	half_hour
+Chinchopa	2024-10-07 02:15:00	2024-10-06 13:00:00	2024-10-06 15:00:00
+Luna	2024-10-06 02:30:00	2024-10-05 13:30:00	2024-10-05 15:30:00
+Puck	2024-04-07 01:45:00	2024-04-06 13:00:00	2024-04-06 15:00:00
+Pudge	2024-10-06 01:59:59.999999	2024-10-05 13:30:00	2024-10-05 15:00:00
+Riki	2024-10-06 02:45:00	2024-10-05 13:30:00	2024-10-05 15:30:00
+Rubick	2024-04-07 01:45:00	2024-04-06 13:00:00	2024-04-06 14:30:00

@@ -26,7 +26,7 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 3192	5000	8191
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -44,7 +44,7 @@ statement count 3192
 DELETE FROM tbl
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;

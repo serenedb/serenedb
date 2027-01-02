@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE replays(hero TEXT, opened TIMESTAMP);
+
+statement count 6
+INSERT INTO replays VALUES
+    ('Pudge', '2020-12-27 23:59:59.999999'), ('Riki', '2020-12-28 00:00:00'),
+    ('Rubick', '2021-01-03 23:59:59.999999'), ('Luna', '2021-01-04 00:00:00'),
+    ('Chinchopa', NULL), ('Oracle', 'infinity');
+
+query
+SELECT hero,
+       date_trunc('week', opened) IS NOT DISTINCT FROM TIMESTAMP '2020-12-28' AS final_week,
+       date_trunc('month', opened) IS DISTINCT FROM TIMESTAMP '2021-01-01' AS outside_january,
+       date_trunc('week', opened) IS NOT DISTINCT FROM TIMESTAMP '2021-01-01' AS new_year_reset
+FROM replays ORDER BY hero;
+----
+hero	final_week	outside_january	new_year_reset
+Chinchopa	f	t	f
+Luna	f	f	f
+Oracle	f	t	f
+Pudge	f	t	f
+Riki	t	t	f
+Rubick	t	f	f
+
+query
+SELECT hero FROM replays
+WHERE date_trunc('week', opened) IN (NULL::TIMESTAMP, NULL::TIMESTAMP)
+ORDER BY hero;
+----
+hero
+
+query
+SELECT hero FROM replays
+WHERE date_trunc('week', opened) IN (TIMESTAMP '2021-01-04', TIMESTAMP '-infinity', NULL)
+ORDER BY hero;
+----
+hero
+Luna

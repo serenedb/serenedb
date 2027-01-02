@@ -1,0 +1,64 @@
+control substitution on
+
+statement ok
+CREATE TABLE plain (id INTEGER PRIMARY KEY, l2 FLOAT[2], cosine FLOAT[2], ip FLOAT[2], l1 FLOAT[2], words FLOAT[2][]);
+
+statement ok
+INSERT INTO plain SELECT i, v, v, v, v, CASE WHEN v IS NULL THEN [] ELSE [v] END
+FROM (SELECT i, CASE WHEN i % 5 <> 0 THEN [i, i % 3]::FLOAT[2] END AS v FROM range(1, 21) t(i));
+
+statement ok
+INSERT INTO plain SELECT 21, v, NULL, v, v, [] FROM (SELECT ['NaN'::FLOAT, 1]::FLOAT[2] AS v);
+
+statement ok
+CREATE TABLE indexed (LIKE plain INCLUDING ALL);
+
+statement ok
+CREATE INDEX indexed_idx ON indexed USING inverted (id, l2 hnsw (metric = 'l2'), cosine ivf (metric = 'cosine'), ip hnsw (metric = 'ip'), l1 ivf (metric = 'l1'), words hnsw (metric = 'ip'));
+
+statement ok
+INSERT INTO indexed SELECT * FROM plain;
+
+statement ok
+CREATE VIEW viewed AS SELECT * FROM indexed;
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM viewed WHERE l2 <-> [3, 1]::FLOAT[2] >= 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=4) Table: indexed; Score: l2_distance(l2, FLOAT[2]); Exact: brute force over the stored vectors; Projections: id; Column Filter: (sdb_inverted_index_score >= 10)
+
+foreach source plain indexed viewed
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE l2 <-> [3, 1]::FLOAT[2] >= 10) AS l2,
+       (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE cosine <=> [3, 1]::FLOAT[2] >= 0.04) AS cosine,
+       (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE ip <#> [3, 1]::FLOAT[2] >= -20) AS ip,
+       (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE l1 <+> [3, 1]::FLOAT[2] >= 15) AS l1,
+       (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE inner_product(ip, [3, 1]::FLOAT[2]) >= 50) AS similar,
+       (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE maxsim(words, [[3, 1]]::FLOAT[2][]) >= 50) AS words;
+----
+l2	cosine	ip	l1	similar	words
+{13,14,16,17,18,19,21}	{1,2,3,6,9,12,18}	{1,2,3,4,6,21}	{17,18,19,21}	{17,18,19,21}	{17,18,19}
+
+query
+SELECT (SELECT array_agg(round(l2 <-> [3, 1]::FLOAT[2], 2) ORDER BY id) FROM ${source} WHERE id > 18) AS l2,
+       (SELECT array_agg(round(cosine <=> [3, 1]::FLOAT[2], 2) ORDER BY id) FROM ${source} WHERE id > 18) AS cosine,
+       (SELECT array_agg(round(ip <#> [3, 1]::FLOAT[2], 2) ORDER BY id) FROM ${source} WHERE id > 18) AS ip,
+       (SELECT array_agg(round(l1 <+> [3, 1]::FLOAT[2], 2) ORDER BY id) FROM ${source} WHERE id > 18) AS l1,
+       (SELECT array_agg(round(inner_product(ip, [3, 1]::FLOAT[2]), 2) ORDER BY id) FROM ${source} WHERE id > 18) AS similar,
+       (SELECT array_agg(round(maxsim(words, [[3, 1]]::FLOAT[2][]), 2) ORDER BY id) FROM ${source} WHERE id > 18) AS words;
+----
+l2	cosine	ip	l1	similar	words
+{16,NULL,NaN}	{0.04,NULL,NULL}	{-58,NULL,NaN}	{16,NULL,NaN}	{58,NULL,NaN}	{58,NULL,NULL}
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM ${source} WHERE (l2 <-> [3, 1]::FLOAT[2]) IS NULL) AS missing,
+       (SELECT count(*) FROM ${source} WHERE (l2 <-> [3, 1]::FLOAT[2]) IS NOT NULL) AS known,
+       (SELECT count(*) FROM ${source} WHERE NOT (l2 <-> [3, 1]::FLOAT[2] < 10)) AS far,
+       (SELECT count(*) FROM ${source} WHERE (l2 <-> [3, 1]::FLOAT[2] >= 10) IS NOT TRUE) AS near_or_missing;
+----
+missing	known	far	near_or_missing
+{5,10,15,20}	17	7	14
+
+endloop

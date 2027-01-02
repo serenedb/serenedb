@@ -11,7 +11,6 @@
 
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -28,11 +27,8 @@ static std::unique_ptr<Expression> BindReplaceTypeFunction(
   FunctionBindExpressionInput& input) {
   const auto& from = input.children[1]->GetReturnType();
   const auto& to = input.children[2]->GetReturnType();
-  if (from.id() == LogicalTypeId::UNKNOWN ||
-      to.id() == LogicalTypeId::UNKNOWN) {
-    // parameters - unknown return type
-    throw irs::ParameterNotResolved{};
-  }
+  RequireKnown(from);
+  RequireKnown(to);
   if (to.id() == LogicalTypeId::SQLNULL) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

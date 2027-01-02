@@ -24,7 +24,7 @@ INSERT INTO crs_t VALUES (-1, NULL);
 
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 
 statement error connection closed
@@ -78,7 +78,7 @@ ALTER TABLE crs_t ALTER COLUMN b SET NOT NULL;
 
 connection after_restart
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 connection after_restart

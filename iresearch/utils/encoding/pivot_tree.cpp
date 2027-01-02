@@ -421,6 +421,7 @@ IRS_TARGET_AVX512_VBMI2 void FillWide(const FoundNodes& found,
 }  // namespace
 
 SymbolDepths DepthsFor(std::span<const uint64_t> counts) noexcept {
+  constexpr unsigned kRarestBits = 11;
   SDB_ASSERT(counts.size() <= kMostSymbols);
   SymbolDepths depths{};
   std::array<uint64_t, 2 * kMostSymbols> weight{};
@@ -431,7 +432,7 @@ SymbolDepths DepthsFor(std::span<const uint64_t> counts) noexcept {
   const uint64_t total =
     std::accumulate(counts.begin(), counts.end(), uint64_t{0});
   for (size_t i = 0; i != counts.size(); ++i) {
-    weight[i] = std::max(counts[i], total >> (kDeepestSymbol - 1));
+    weight[i] = std::max(counts[i], total >> kRarestBits);
     open[i] = counts[i] != 0;
     left += open[i] ? 1 : 0;
   }
@@ -544,18 +545,16 @@ void PivotLabels::Number(std::span<const PivotNode> tree) noexcept {
 }
 
 void PivotTree::Open(PartCursor& in, size_t symbols) {
-  constexpr unsigned kDeepest = 15;
   const auto* const packed = in.Take((symbols + 1) / 2);
   SymbolDepths depths{};
   size_t leaves = 0;
   for (size_t symbol = 0; symbol != symbols; ++symbol) {
     const auto depth =
       static_cast<uint8_t>(packed[symbol / 2] >> symbol % 2 * 4 & 0xF);
-    CheckPart(depth <= kDeepestSymbol);
     depths[symbol] = depth;
-    leaves += depth == 0 ? 0 : size_t{1} << (kDeepest - depth);
+    leaves += depth == 0 ? 0 : size_t{1} << (kDeepestSymbol - depth);
   }
-  CheckPart(leaves == 0 || leaves == size_t{1} << kDeepest);
+  CheckPart(leaves == 0 || leaves == size_t{1} << kDeepestSymbol);
   Build(depths, symbols);
 }
 

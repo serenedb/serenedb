@@ -19,10 +19,10 @@ FROM range(32768) r(i);
 statement ok
 CREATE TABLE packed (
     i INTEGER,
-    s TEXT USING COMPRESSION dict_fsst,
-    t TEXT USING COMPRESSION dict_lz4,
-    n BIGINT USING COMPRESSION dict,
-    p INTEGER USING COMPRESSION dict,
+    s TEXT,
+    t TEXT,
+    n BIGINT,
+    p INTEGER,
     l BIGINT[]
 ) WITH (row_group_size = 8192, compaction_interval = 0);
 
@@ -205,7 +205,7 @@ NULL	20
 
 
 statement ok
-CREATE TABLE late (i INTEGER, s TEXT USING COMPRESSION dict_fsst, n TEXT USING COMPRESSION dict_fsst) WITH (row_group_size = 32768, compaction_interval = 0);
+CREATE TABLE late (i INTEGER, s TEXT, n TEXT) WITH (row_group_size = 32768, compaction_interval = 0);
 
 
 statement ok

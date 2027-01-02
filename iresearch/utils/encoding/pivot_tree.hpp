@@ -31,7 +31,7 @@
 namespace irs::encoding {
 
 inline constexpr size_t kMostSymbols = 16;
-inline constexpr unsigned kDeepestSymbol = 12;
+inline constexpr unsigned kDeepestSymbol = kMostSymbols - 1;
 
 using SymbolCounts = std::array<uint64_t, kMostSymbols>;
 using SymbolDepths = std::array<uint8_t, kMostSymbols>;

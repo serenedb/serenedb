@@ -64,7 +64,7 @@ To change a field in a table, store the result of one of these functions. An `UP
 
 <SqlLogicTest id="reference/sql/types/json/update_field" />
 
-Functions that change a document remove its white space and can rewrite its numbers: here, `19.90` became `19.9`.
+Editing or merging a JSON document removes extra white space and keeps numbers as written. Here, adding `status` leaves `amount` at `19.90`.
 
 ## Valid and invalid JSON {#valid-json}
 

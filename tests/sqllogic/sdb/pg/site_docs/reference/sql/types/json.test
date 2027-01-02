@@ -100,7 +100,7 @@ ORDER BY id;
 ----
 id	has_amount	by_ana	without_user
 1	f	t	{"type":"signup"}
-2	t	f	{"type":"order","amount":19.9}
+2	t	f	{"type":"order","amount":19.90}
 3	t	t	{"type":"order","amount":45}
 
 # DOCS_TEST_END
@@ -160,7 +160,7 @@ ORDER BY id;
 ----
 id	payload
 1	{"type": "signup", "user": "ana"}
-2	{"type":"order","user":"ben","amount":19.9,"status":"paid"}
+2	{"type":"order","user":"ben","amount":19.90,"status":"paid"}
 3	{"type":"order","user":"ana","amount":40,"status":"open"}
 
 # DOCS_TEST: invalid

@@ -221,7 +221,8 @@ void TaskSchedulerQueue::Remove(SchedulerAccount& account) {
 
 int64_t TaskSchedulerQueue::Clamp(int64_t vruntime) const {
   const auto lowest = floor.load(std::memory_order_relaxed);
-  return std::min(std::max(vruntime, lowest), lowest + TURN_NANOS);
+  return std::min(std::max(vruntime, lowest - TURN_NANOS / 2),
+                  lowest + TURN_NANOS);
 }
 
 void TaskSchedulerQueue::List(std::shared_ptr<SchedulerAccount> account) {

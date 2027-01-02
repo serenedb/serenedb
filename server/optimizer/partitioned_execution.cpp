@@ -156,11 +156,7 @@ static optional_ptr<LogicalGet> PartitionedExecutionTraceColumns(
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         auto& proj = downCast<LogicalProjection>(child_ref.get());
         for (auto it = columns.begin(); it != columns.end();) {
-          auto& expr =
-            *proj.expressions[it->column_binding.column_index.GetIndex()];
-          if (expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-            it->column_binding =
-              downCast<BoundColumnRefExpression>(expr).Binding();
+          if (proj.RebindToInput(it->column_binding)) {
             it++;
           } else {
             it = PartitionedExecutionHandleColumnRemoval(op.type, columns, it);

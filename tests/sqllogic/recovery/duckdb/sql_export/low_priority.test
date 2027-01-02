@@ -5,7 +5,7 @@ statement ok
 INSERT INTO bans VALUES ('Pudge', 14), ('Pudge', 2), ('Chinchopa', 1), ('Riki', 42), ('Riki', NULL);
 
 statement ok
-SET sdb_faults = 'verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
 
 query
 SELECT hero, finalize(cast_to_type(reports::BIGINT, (SELECT count(*) EXPORT_STATE FROM bans))) AS reported
@@ -78,4 +78,4 @@ db error: ERROR: EXPLAIN (SQL) cannot render this query: Aggregate state TRY_CAS
 
 
 statement ok
-SET sdb_faults = '-verify_statement_explain_sql_strict';
+SET GLOBAL sdb_faults = '-verify_statement_explain_sql_strict';

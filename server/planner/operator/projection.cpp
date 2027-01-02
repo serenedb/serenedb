@@ -39,8 +39,10 @@ static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child) {
   child->ResolveOperatorTypes();
-  return std::make_unique<LogicalProjection>(
-    table_index, IdentityExpressions(*child), std::move(child));
+  auto projection = std::make_unique<LogicalProjection>(
+    table_index, IdentityExpressions(*child));
+  projection->PutOnTopOf(std::move(child));
+  return projection;
 }
 
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(
@@ -74,6 +76,28 @@ bool LogicalProjection::RebindToInput(Expression& expression) const {
   }
   return ExpressionIterator::AllChild(
     expression, [&](Expression& child) { return RebindToInput(child); });
+}
+
+bool LogicalProjection::RebindToInput(ColumnBinding& column) const {
+  if (column.table_index != table_index ||
+      column.column_index.GetIndexUnsafe() >= expressions.size()) {
+    return false;
+  }
+  const auto& source = *expressions[column.column_index];
+  if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return false;
+  }
+  column = downCast<BoundColumnRefExpression>(source).Binding();
+  return true;
+}
+
+bool LogicalProjection::RebindToInput(std::span<ColumnBinding> columns) const {
+  for (auto& column : columns) {
+    if (!RebindToInput(column)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void LogicalProjection::ResolveTypes() { AppendTypesOf(expressions); }

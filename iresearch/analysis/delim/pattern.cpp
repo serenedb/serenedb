@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/automaton/parsed_regexp.hpp"
 #include "iresearch/utils/automaton/regexp_pattern.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -51,15 +52,9 @@ bool AppendLiteral(std::span<const re2::Rune> runes, bool fold_case,
 bool AppendLiteralOf(re2::Regexp& re, bool fold_case, bstring& literal) {
   const bool fold =
     fold_case || (re.parse_flags() & re2::Regexp::FoldCase) != 0;
-  if (re.op() == re2::kRegexpLiteral) {
-    const re2::Rune rune = re.rune();
-    return AppendLiteral({&rune, 1}, fold, literal);
-  }
-  if (re.op() == re2::kRegexpLiteralString) {
-    return AppendLiteral({re.runes(), static_cast<size_t>(re.nrunes())}, fold,
-                         literal);
-  }
-  return false;
+  re2::Rune single;
+  const auto runes = LiteralRunes(re, single);
+  return !runes.empty() && AppendLiteral(runes, fold, literal);
 }
 
 PatternFinder SplitOnLiteral(std::span<const re2::Rune> runes, bool fold_case) {
@@ -126,16 +121,14 @@ PatternFinder FinderFor(const re2::RE2& pattern, int group) {
     greedy = greedy && (re->parse_flags() & re2::Regexp::NonGreedy) == 0;
   }
   const bool fold_case = (re->parse_flags() & re2::Regexp::FoldCase) != 0;
-  if (group < 0 && re->op() == re2::kRegexpLiteral) {
-    const re2::Rune rune = re->rune();
-    return SplitOnLiteral({&rune, 1}, fold_case);
-  }
-  if (group < 0 && re->op() == re2::kRegexpLiteralString) {
-    return SplitOnLiteral({re->runes(), static_cast<size_t>(re->nrunes())},
-                          fold_case);
-  }
-  if (group < 0 && re->op() == re2::kRegexpAlternate) {
-    return SplitOnAlternation(*re, fold_case);
+  if (group < 0) {
+    re2::Rune single;
+    if (const auto runes = LiteralRunes(*re, single); !runes.empty()) {
+      return SplitOnLiteral(runes, fold_case);
+    }
+    if (re->op() == re2::kRegexpAlternate) {
+      return SplitOnAlternation(*re, fold_case);
+    }
   }
   if (re->op() != re2::kRegexpCharClass || (group == 0 && !(plus && greedy))) {
     return {};

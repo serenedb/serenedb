@@ -41,7 +41,7 @@ INSERT INTO acos_t VALUES (1, 1, 1);
 
 
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 
 statement error connection closed

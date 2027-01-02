@@ -1,0 +1,44 @@
+control substitution on
+
+statement ok
+COPY (
+	SELECT * FROM (VALUES
+		(1, {'b': 1::INTEGER, 'a': 'x'}::VARIANT),
+		(2, {'a': 'y', 'c': true}::VARIANT),
+		(3, NULL::VARIANT),
+		(4, [1, 2, 3]::VARIANT),
+		(5, {'b': 'not an integer', 'a': 'z'}::VARIANT),
+		(6, 42::INTEGER::VARIANT)
+	) t(id, v)
+) TO '${__TEST_DIR__}/variant_typeof_shredded.parquet' (
+	SHREDDING {v: 'STRUCT(a VARCHAR, b INTEGER)'}
+)
+
+query
+SELECT DISTINCT vector_type(v) AS kind
+FROM '${__TEST_DIR__}/variant_typeof_shredded.parquet'
+----
+kind
+SHREDDED_VECTOR
+
+query
+SELECT id, variant_typeof(v) AS type_name
+FROM '${__TEST_DIR__}/variant_typeof_shredded.parquet'
+ORDER BY id
+----
+id	type_name
+1	OBJECT(a, b)
+2	OBJECT(a, c)
+3	VARIANT_NULL
+4	ARRAY(3)
+5	OBJECT(a, b)
+6	INT32
+
+query
+SELECT
+	count(*) FILTER (WHERE variant_typeof(v) = variant_typeof(variant_normalize(v))) AS same,
+	count(*) AS total
+FROM '${__TEST_DIR__}/variant_typeof_shredded.parquet'
+----
+same	total
+6	6

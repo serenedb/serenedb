@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <ranges>
 #include <span>
 #include <vector>
 
@@ -96,6 +97,7 @@ class DataChunk {
   //! Initializes a DataChunk with the given types and without any vector data
   //! allocation.
   void InitializeEmpty(std::span<const LogicalType> types);
+  void InitializeEmpty(const DataChunk& source);
 
   //! Initializes a DataChunk with the given types. Then, if the corresponding
   //! boolean in the initialize-vector is true, it initializes the vector for
@@ -114,6 +116,9 @@ class DataChunk {
   void Initialize(Allocator& allocator, std::span<const LogicalType> types,
                   const std::vector<bool>& initialize,
                   idx_t capacity = STANDARD_VECTOR_SIZE);
+  void InitializeProjected(Allocator& allocator,
+                           std::span<const LogicalType> types,
+                           std::span<const column_t> columns);
 
   //! Append the other DataChunk to this one. The column count and types of
   //! the two DataChunks have to match exactly. Throws an exception if there
@@ -177,6 +182,9 @@ class DataChunk {
 
   //! Returns a list of types of the vectors of this data chunk
   std::vector<LogicalType> GetTypes() const;
+  auto GetTypesView() const {
+    return data | std::views::transform(&Vector::GetType);
+  }
 
   //! Converts this DataChunk to a printable string representation
   std::string ToString() const;

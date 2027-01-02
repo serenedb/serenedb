@@ -1,0 +1,32 @@
+statement ok
+CREATE TABLE buybacks(hero TEXT, ready TIMESTAMP_S, expires TIMESTAMP_MS);
+
+statement count 5
+INSERT INTO buybacks VALUES
+    ('Faceless Void', 'infinity', 'infinity'),
+    ('Pudge', '2024-02-29 23:59:59', '2024-02-29 23:59:59.999'),
+    ('Chinchopa', '2024-02-29 23:59:59', '2024-03-01 00:00:00.001'),
+    ('Dazzle', '2024-03-01 00:00:00', 'infinity'),
+    ('Riki', NULL, NULL);
+
+query
+SELECT time_bucket(INTERVAL '1 minute', ready) AS slot,
+       string_agg(hero, ', ' ORDER BY hero) AS team
+FROM buybacks GROUP BY slot ORDER BY slot NULLS LAST;
+----
+slot	team
+2024-02-29 23:59:00	Chinchopa, Pudge
+2024-03-01 00:00:00	Dazzle
+infinity	Faceless Void
+NULL	Riki
+
+query
+SELECT date_trunc('month', expires) AS season,
+       string_agg(hero, ', ' ORDER BY hero) AS team
+FROM buybacks GROUP BY season ORDER BY season NULLS LAST;
+----
+season	team
+2024-02-01 00:00:00	Pudge
+2024-03-01 00:00:00	Chinchopa
+infinity	Dazzle, Faceless Void
+NULL	Riki

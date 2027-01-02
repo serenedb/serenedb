@@ -64,22 +64,19 @@ sdb_faults
 (empty)
 
 
-# ---------------------------------------------------------------------------
-# `sdb_faults` is superuser-only. The registry behind it is process-global, so
-# an armed point fires in every session: before the gate, a bare LOGIN role
-# with no privileges could arm 'crash_on_packet' and take the server down for
-# everyone. PG's rule for developer knobs that can damage the backend
-# (zero_damaged_pages, allow_system_table_mods, debug_discard_caches) is
-# PGC_SUSET -- readable by all, settable only by a superuser -- and that is the
-# shape here: 42501, and nothing armed.
-# ---------------------------------------------------------------------------
-
 statement ok
 DROP ROLE IF EXISTS flt_lowly;
 
 
 statement ok
 CREATE ROLE flt_lowly LOGIN PASSWORD 'flt_pw';
+
+
+connection c_lowly user=flt_lowly password=flt_pw
+statement error
+SET GLOBAL sdb_faults = 'crash_on_packet';
+----
+db error: ERROR: permission denied to set parameter "sdb_faults"<slt:ignore>
 
 
 connection c_lowly user=flt_lowly password=flt_pw
@@ -147,7 +144,7 @@ CREATE TABLE flt_parked (step INT);
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run';
+SET GLOBAL sdb_faults = 'pause_job_before_run';
 
 
 statement ok
@@ -155,11 +152,11 @@ CREATE JOB flt_parked_job AFTER 1 SECOND AS INSERT INTO flt_parked VALUES (1);
 
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_before_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 query ok retry 40 backoff 250ms
@@ -209,7 +206,7 @@ CREATE TABLE flt_rearm (step INT);
 
 
 statement ok
-SET sdb_faults = 'pause_job_before_run';
+SET GLOBAL sdb_faults = 'pause_job_before_run';
 
 
 statement ok
@@ -217,7 +214,7 @@ BEGIN;
 
 
 statement error
-SET sdb_faults = '-pause_job_before_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 ----
 db error: ERROR: failure point '-pause_job_before_run:parked' not set
 
@@ -229,7 +226,7 @@ CREATE JOB flt_rearm_job AFTER 1 SECOND AS INSERT INTO flt_rearm VALUES (1);
 
 connection c_job
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_job_before_run:parked';
+SET GLOBAL sdb_faults = '-pause_job_before_run:parked';
 
 
 connection default
@@ -252,7 +249,7 @@ flt_probe
 
 connection c_job
 statement ok
-SET sdb_faults = 'pause_job_before_run:release';
+SET GLOBAL sdb_faults = 'pause_job_before_run:release';
 
 
 connection c_job
@@ -265,7 +262,7 @@ runs
 
 connection default
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 
 connection default
@@ -276,3 +273,38 @@ DROP JOB IF EXISTS flt_rearm_job;
 connection default
 statement ok
 DROP TABLE flt_rearm;
+
+
+connection default
+statement ok
+BEGIN;
+
+
+connection default
+statement ok
+SET GLOBAL sdb_faults = 'array_shuffle_limit_4';
+
+
+connection default
+statement ok
+ROLLBACK;
+
+
+connection c_job
+statement error
+SELECT array_sample(ARRAY[1, 2, 3, 4, 5], 1);
+----
+db error: ERROR: array size exceeds the maximum allowed (4294967296)
+
+
+connection c_job
+statement ok
+RESET GLOBAL sdb_faults;
+
+
+connection default
+query
+SELECT len(array_sample(ARRAY[1, 2, 3, 4, 5], 1)) AS n;
+----
+n
+1

@@ -35,7 +35,7 @@ statement ok
 CALL postgres_execute('radiant', 'ALTER PUBLICATION picks_b SET TABLE draft (id, ban) WHERE (id = 2)');
 
 statement ok
-SET sdb_faults = 'subscription_disable_after_failed_start';
+SET GLOBAL sdb_faults = 'subscription_disable_after_failed_start';
 
 statement ok
 ALTER SUBSCRIPTION draft_picks ENABLE;
@@ -47,7 +47,7 @@ subenabled
 f
 
 statement ok
-SET sdb_faults = '-subscription_disable_after_failed_start';
+SET GLOBAL sdb_faults = '-subscription_disable_after_failed_start';
 
 query
 SELECT apply_error_count, sync_error_count, (SELECT count(*) FROM draft) AS visible

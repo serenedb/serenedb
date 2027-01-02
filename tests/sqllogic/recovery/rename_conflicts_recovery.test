@@ -141,7 +141,7 @@ INSERT INTO rcr2.t2 VALUES (3, 30);
 
 # Crash with everything only in the WAL.
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -175,7 +175,7 @@ CHECKPOINT;
 
 connection after_wal_replay
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection after_wal_replay
 statement error connection closed

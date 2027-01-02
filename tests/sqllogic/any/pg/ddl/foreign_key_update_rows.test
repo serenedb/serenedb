@@ -1,0 +1,73 @@
+statement ok
+CREATE TABLE fk_codes (code text PRIMARY KEY);
+
+statement ok
+INSERT INTO fk_codes VALUES ('A'), ('a valid parent code longer than twenty-two bytes');
+
+statement ok
+CREATE TABLE fk_rows (id int PRIMARY KEY, code text);
+
+statement ok
+INSERT INTO fk_rows VALUES
+    (1, NULL),
+    (2, 'missing parent code longer than twenty-two bytes'),
+    (3, 'A'),
+    (4, 'missing parent code longer than twenty-two bytes'),
+    (5, 'a valid parent code longer than twenty-two bytes'),
+    (6, 'old');
+
+statement ok
+ALTER TABLE fk_rows ADD CONSTRAINT fk_code FOREIGN KEY (code) REFERENCES fk_codes NOT VALID;
+
+statement count 6
+UPDATE fk_rows SET id = id + 10;
+
+statement count 6
+UPDATE fk_rows SET id = id + 10,
+    code = CASE id
+        WHEN 11 THEN 'a valid parent code longer than twenty-two bytes'
+        WHEN 13 THEN NULL
+        WHEN 15 THEN 'A'
+        ELSE code
+    END;
+
+statement error
+UPDATE fk_rows SET code = 'missing parent code longer than twenty-two bytes'
+WHERE id IN (22, 23, 24);
+----
+db error: ERROR: insert or update on table "fk_rows" violates foreign key constraint "fk_code"
+DETAIL: Key (code)=(missing parent code longer than twenty-two bytes) is not present in table "fk_codes".
+
+
+query
+SELECT id, code FROM fk_rows ORDER BY id;
+----
+id	code
+21	a valid parent code longer than twenty-two bytes
+22	missing parent code longer than twenty-two bytes
+23	NULL
+24	missing parent code longer than twenty-two bytes
+25	A
+26	old
+
+statement count 128
+WITH added AS (
+    INSERT INTO fk_rows
+    SELECT 1000 + i, CASE WHEN i % 5 <> 0 THEN 'a valid parent code longer than twenty-two bytes' END
+    FROM generate_series(0, 2047) AS g(i) ORDER BY i
+    RETURNING id, code
+)
+INSERT INTO fk_rows SELECT id + 2048, code FROM added WHERE id < 1128 ORDER BY id;
+
+statement count 2176
+UPDATE fk_rows SET id = id + 3000 WHERE id >= 1000;
+
+query
+SELECT count(*) AS rows, count(code) AS codes, min(id) AS first_id, max(id) AS last_id
+FROM fk_rows WHERE id >= 1000;
+----
+rows	codes	first_id	last_id
+2176	1740	4000	6175
+
+statement ok
+DROP TABLE fk_rows, fk_codes;

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -20,6 +21,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
+#include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "server/execution/expression/state.hpp"
@@ -27,8 +29,6 @@
 #include "server/function/scalar_function.hpp"
 
 namespace duckdb {
-
-class TimestampTzZone;
 
 struct ICUDateFunc : ICUHelpers {
   struct BindData : public FunctionData {
@@ -74,23 +74,18 @@ struct ICUDateFunc : ICUHelpers {
                                                     std::string_view source,
                                                     std::string_view target);
 
-  //! The rows of a cast that need the calendar. A TRY_CAST makes the ones that
+  //! The rows of a cast that need the time zone. A TRY_CAST makes the ones that
   //! fail NULL
-  class CalendarRows {
+  class ZonedRows {
    public:
-    explicit CalendarRows(CastParameters& parameters)
+    explicit ZonedRows(CastParameters& parameters)
       : parameters(parameters), info(GetInfo(*parameters.cast_data)) {}
 
     const ZoneLUT& GetTable() const {
       return info.lut ? *info.lut : ZoneLUT::Empty();
     }
 
-    Calendar* GetCalendar() {
-      if (!calendar) {
-        calendar = info.calendar->Copy();
-      }
-      return calendar.get();
-    }
+    const TimestampTzZone* GetZone() const { return info.zone.get(); }
 
     void Fail(std::string_view error,
               int errcode = ERRCODE_DATETIME_VALUE_OUT_OF_RANGE) {
@@ -103,7 +98,6 @@ struct ICUDateFunc : ICUHelpers {
    private:
     CastParameters& parameters;
     const BindData& info;
-    CalendarPtr calendar;
     bool all_converted = true;
   };
 
@@ -124,31 +118,42 @@ struct ICUDateFunc : ICUHelpers {
     };
 
     explicit CalendarCacheState(const BindData& info)
-      : base_calendar(info.calendar->Copy()), cal_setting(info.cal_setting) {}
+      : cal_setting(info.cal_setting) {
+      session.calendar.emplace(*info.calendar, cal_setting);
+      session.zone = info.zone;
+    }
 
+    [[noreturn]] static void ThrowUnknownZone(const CacheEntry& entry);
+    static CacheEntry& CheckKnown(CacheEntry& entry) {
+      if (!entry.calendar) [[unlikely]] {
+        ThrowUnknownZone(entry);
+      }
+      return entry;
+    }
     //! Returns a calendar for the time zone. Throws for unknown zones.
-    TZCalendar& GetTZCalendar(const string_t& tz_id);
+    TZCalendar& GetTZCalendar(const string_t& tz_id) {
+      return *CheckKnown(GetEntry(tz_id)).calendar;
+    }
     Calendar* GetCalendar(const string_t& tz_id) {
       return GetTZCalendar(tz_id).GetCalendar();
     }
-    Calendar* TryGetCalendar(const string_t& tz_id) {
-      auto& entry = GetEntry(tz_id);
-      return entry.calendar ? entry.calendar->GetCalendar() : nullptr;
+    const TimestampTzZone* GetZone(const string_t& tz_id) {
+      return CheckKnown(GetEntry(tz_id)).zone.get();
     }
-    const std::string& GetError(const string_t& tz_id) {
-      return GetEntry(tz_id).error;
-    }
-    const TimestampTzZone* GetZone(const string_t& tz_id);
     const TimeZone* TryGetTimeZone(const string_t& tz_id) {
       return GetEntry(tz_id).tz.get();
     }
 
-    Calendar* GetBaseCalendar() { return base_calendar.get(); }
+    CacheEntry& ZoneOfText(const string_t& tz_id) {
+      return tz_id.GetSize() == 0 ? session : GetEntry(tz_id);
+    }
+
+    Calendar* GetBaseCalendar() { return session.calendar->GetCalendar(); }
 
    private:
     CacheEntry& GetEntry(const string_t& tz_id);
 
-    CalendarPtr base_calendar;
+    CacheEntry session;
     std::string cal_setting;
     irs::containers::NodeHashMap<std::string, CacheEntry> cache;
     //! Exploit locality for timestamp rows
@@ -179,10 +184,7 @@ struct ICUDateFunc : ICUHelpers {
   static bool TryGetTime(Calendar* calendar, uint64_t micros,
                          timestamp_tz_t& result);
   //! Gets the timestamp from the calendar, throwing if it is not in range.
-  static timestamp_tz_t GetTime(Calendar* calendar, uint64_t micros = 0);
-  //! Gets the timestamp from the calendar, throwing if it is not in range.
-  static bool TryGetTimeNS(Calendar* calendar, uint64_t nanos,
-                           timestamp_tz_ns_t& result);
+  static timestamp_tz_t GetTime(Calendar* calendar, uint64_t micros);
   //! Gets the timestamp from the calendar, assuming it is in range.
   static timestamp_tz_t GetTimeUnsafe(Calendar* calendar, uint64_t micros = 0);
   //! Sets the calendar to the timestamp, returning the unused ns part
@@ -198,6 +200,7 @@ struct ICUDateFunc : ICUHelpers {
   //! cannot represent it
   static int32_t GetTimeTZOffset(Calendar* calendar);
   static std::string TimeTZOffsetError(int32_t offset);
+  [[noreturn]] static void ThrowTimeTZOffset(int32_t offset);
   //! Subtracts the field of the given date from the calendar
   static int32_t SubtractField(Calendar* calendar, CalendarField field,
                                timestamp_tz_t end_date);
@@ -209,13 +212,51 @@ struct ICUDateFunc : ICUHelpers {
                             interval_t interval) {
     return Add(calendar, timestamp, Interval::Invert(interval));
   }
-  //! Pulls out the bin values from the timestamp assuming it is an instant,
-  //! constructs an ICU timestamp, and then converts that back to a DuckDB
-  //! instant Adding offset doesn't really work around DST because the bin
-  //! values are ambiguous
-  static timestamp_tz_t FromNaive(Calendar* calendar, timestamp_t naive);
+
+  static constexpr std::string_view INSTANT_OUT_OF_RANGE =
+    "ICU date overflows timestamp range";
+  static constexpr int64_t FIRST_DAY_START =
+    std::numeric_limits<int64_t>::min() / Interval::MICROS_PER_DAY *
+    Interval::MICROS_PER_DAY;
+
+  static bool IsInRange(timestamp_tz_t instant) {
+    return instant.value >= FIRST_DAY_START &&
+           instant != timestamp_tz_t::infinity();
+  }
+
+  [[noreturn]] static void ThrowInstantOutOfRange();
+
+  static bool TryFromNaive(const TimestampTzZone* zone, timestamp_t naive,
+                           timestamp_tz_t& result) {
+    if (!zone || !naive.IsFinite()) {
+      result = timestamp_tz_t(naive);
+      return true;
+    }
+    return zone->TryResolve(naive.value, result.value) && IsInRange(result);
+  }
+  static bool TryFromNaive(const TimeZone& zone, timestamp_t naive,
+                           timestamp_tz_t& result) {
+    return TimestampTzZone::TryResolveIn(zone, naive.value, result.value) &&
+           IsInRange(result);
+  }
   static bool TryFromNaive(Calendar* calendar, timestamp_t naive,
-                           timestamp_tz_t& result, std::string& error);
+                           timestamp_tz_t& result);
+  static bool TryFromNaive(CalendarCacheState::CacheEntry& entry,
+                           timestamp_t naive, timestamp_tz_t& result) {
+    const auto* const zone = entry.zone.get();
+    return !zone || zone->Gregorian()
+             ? TryFromNaive(zone, naive, result)
+             : TryFromNaive(entry.calendar->GetCalendar(), naive, result);
+  }
+
+  template<typename ZONE>
+  static timestamp_tz_t FromNaive(ZONE* zone, timestamp_t naive) {
+    timestamp_tz_t result;
+    if (!TryFromNaive(zone, naive, result)) {
+      ThrowInstantOutOfRange();
+    }
+    return result;
+  }
 
   //! Truncates the calendar time to the given part precision
   using part_trunc_t = void (*)(Calendar* calendar, uint64_t& micros);
@@ -225,8 +266,6 @@ struct ICUDateFunc : ICUHelpers {
   static timestamp_tz_t Truncate(const TimestampTzZone* zone,
                                  Calendar* calendar, DatePartSpecifier part,
                                  timestamp_tz_t input);
-  static timestamp_tz_t CurrentMidnight(Calendar* calendar,
-                                        ExpressionState& state);
 
   //! Subtracts the two times at the given part precision
   static int64_t Subtract(Calendar* calendar, DatePartSpecifier part,

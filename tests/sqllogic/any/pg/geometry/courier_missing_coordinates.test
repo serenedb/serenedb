@@ -1,0 +1,44 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+statement ok
+CREATE TABLE waypoints(hero TEXT, pos GEOMETRY);
+
+onlyif postgres
+statement error
+INSERT INTO waypoints VALUES ('Pudge', ST_GeomFromWKB(decode('0101000020E610', 'hex')));
+----
+db error: ERROR: WKB structure does not match expected size!
+
+
+onlyif serenedb
+statement error
+INSERT INTO waypoints VALUES ('Pudge', ST_GeomFromWKB(decode('0101000020E610', 'hex')));
+----
+db error: ERROR: Unexpected end of binary data at position 5
+
+
+onlyif postgres
+statement error
+INSERT INTO waypoints VALUES ('Riki', ST_GeomFromWKB(decode('01070000000100000001030000000100', 'hex')));
+----
+db error: ERROR: WKB structure does not match expected size!
+
+
+onlyif serenedb
+statement error
+INSERT INTO waypoints VALUES ('Riki', ST_GeomFromWKB(decode('01070000000100000001030000000100', 'hex')));
+----
+db error: ERROR: Unexpected end of binary data at position 14
+
+
+statement count 1
+INSERT INTO waypoints VALUES
+    ('Chinchopa', ST_GeomFromWKB(decode('010700000001000000010300000000000000', 'hex')));
+
+query
+SELECT hero, ST_IsEmpty(pos) AS no_vision FROM waypoints ORDER BY hero;
+----
+hero	no_vision
+Chinchopa	t

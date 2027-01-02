@@ -39,8 +39,8 @@ class Node:
 
 def find_nodes(asts, headers):
     """
-    The rules with names that are called like a class of the syntax tree. Such a rule can be a choice between the rules of
-    the node, and one that leads to other nodes only says what stands before them.
+    The rules that are called like a class of the syntax tree and have named parts, or are a choice between rules that have
+    them. A rule that leads to another node isn't one itself: it only says what stands before that node.
     """
     defined = {}
     for path, text in headers.items():
@@ -241,8 +241,10 @@ class NodeRules:
                 raise UnsupportedRule(f"alternative {index + 1} is never written, one before it always fits")
             known.append(set(conditions))
             printed = self.print_ast(ast, path)
-            if not conditions or index + 1 == len(alternatives):
+            if index + 1 == len(alternatives):
                 return code + (["} else {", *indent(printed), "}"] if code else printed)
+            if not conditions:
+                raise UnsupportedRule(f"alternative {index + 1} always fits, those after it are never written")
             code += [f"{'} else ' if code else ''}if ({' && '.join(conditions)}) {{", *indent(printed)]
         raise UnsupportedRule("nothing in it has a name")
 

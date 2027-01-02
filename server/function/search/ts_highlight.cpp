@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <span>
 
+#include "iresearch/search/offsets/root.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -142,13 +143,13 @@ class HitsView {
   size_t size() const noexcept { return _count; }
   bool empty() const noexcept { return _count == 0; }
 
-  highlight::HitRange operator[](size_t i) const noexcept {
+  irs::offsets::Range operator[](size_t i) const noexcept {
     const auto [start, end] = GetIndexes(i);
     return {static_cast<uint32_t>(_data[start]),
             static_cast<uint32_t>(_data[end])};
   }
 
-  highlight::HitRange at(size_t i) const {
+  irs::offsets::Range at(size_t i) const {
     const auto [start, end] = GetIndexes(i);
     if (!_fmt->validity.RowIsValid(start) || !_fmt->validity.RowIsValid(end)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -179,26 +180,26 @@ void ValidateHits(std::string_view doc, const HitsView& view) {
   for (size_t i = 0; i < view.size(); ++i) {
     const auto h = view.at(i);
     const bool negative_end =
-      h.second > doc_size && static_cast<int32_t>(h.second) < 0;
-    if (h.first > h.second || negative_end) {
+      h.end > doc_size && static_cast<int32_t>(h.end) < 0;
+    if (h.start > h.end || negative_end) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ts_highlight: malformed offset pair (start=", h.first,
-                ", end=", h.second, "); expected non-negative start <= end"));
+        ERR_MSG("ts_highlight: malformed offset pair (start=", h.start,
+                ", end=", h.end, "); expected non-negative start <= end"));
     }
-    if (h.first > doc_size) {
+    if (h.start > doc_size) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("ts_highlight: offset start (", h.first,
+                      ERR_MSG("ts_highlight: offset start (", h.start,
                               ") past document size (", doc_size, ")"));
     }
-    if (has_prev && h.first < prev_start) {
+    if (has_prev && h.start < prev_start) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: offsets array must be sorted ascending by "
                 "start; saw start=",
-                h.first, " after start=", prev_start));
+                h.start, " after start=", prev_start));
     }
-    prev_start = h.first;
+    prev_start = h.start;
     has_prev = true;
   }
 }
@@ -248,7 +249,7 @@ void TokenizeSentence(irs::TrackedVector<highlight::DocToken>& out,
   out.clear();
   word_iter.SetText(slice.data(), slice.size());
   size_t hit_cursor = hit_lo;
-  highlight::HitRange hit;
+  irs::offsets::Range hit;
   if (hit_cursor < hit_hi) {
     hit = hits[hit_cursor];
   }
@@ -258,12 +259,12 @@ void TokenizeSentence(irs::TrackedVector<highlight::DocToken>& out,
     if (word_iter.GetRuleStatus() >= WORD_NONE_LIMIT) {
       const auto start = static_cast<uint32_t>(prev) + sentence.byte_start;
       const auto end = static_cast<uint32_t>(cur) + sentence.byte_start;
-      while (hit_cursor < hit_hi && hit.second <= start) {
+      while (hit_cursor < hit_hi && hit.end <= start) {
         if (++hit_cursor < hit_hi) {
           hit = hits[hit_cursor];
         }
       }
-      const bool is_hit = hit_cursor < hit_hi && hit.first < end;
+      const bool is_hit = hit_cursor < hit_hi && hit.start < end;
       out.emplace_back(start, end, is_hit);
     }
     prev = cur;
@@ -315,11 +316,12 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
   return 1.0 / (1.0 + static_cast<double>(hit_offset_in_passage));
 }
 
-highlight::HitRange WholeCharacters(std::string_view doc,
-                                    highlight::HitRange hit) noexcept {
-  return {
-    irs::utf8_utils::CharacterStart(doc, hit.first),
-    hit.second == 0 ? 0 : irs::utf8_utils::CharacterEnd(doc, hit.second - 1)};
+irs::offsets::Range WholeCharacters(std::string_view doc,
+                                    irs::offsets::Range hit) noexcept {
+  const auto start = irs::utf8_utils::CharacterStart(doc, hit.start);
+  const auto end =
+    hit.end == 0 ? 0 : irs::utf8_utils::CharacterEnd(doc, hit.end - 1);
+  return {static_cast<uint32_t>(start), static_cast<uint32_t>(end)};
 }
 
 std::span<const highlight::Passage> GetPassages(
@@ -337,7 +339,7 @@ std::span<const highlight::Passage> GetPassages(
 
   for (size_t cursor = 0; cursor < view.size();) {
     highlight::Passage passage;
-    const auto hit_start = view[cursor].first;
+    const auto hit_start = view[cursor].start;
     const auto start =
       sentence_iter.Preceding(irs::utf8_utils::CharacterEnd(doc, hit_start));
     passage.range.byte_start =
@@ -349,10 +351,10 @@ std::span<const highlight::Passage> GetPassages(
     double sum = 0.0;
     for (; cursor < view.size(); ++cursor) {
       const auto h = view[cursor];
-      if (h.first >= passage.range.byte_end) {
+      if (h.start >= passage.range.byte_end) {
         break;
       }
-      sum += SloppyWeight(h.first - passage.range.byte_start);
+      sum += SloppyWeight(h.start - passage.range.byte_start);
     }
     SDB_ASSERT(cursor >= passage.start);
     if (cursor == passage.start) {
@@ -387,8 +389,8 @@ duckdb::string_t RenderHighlightAll(duckdb::Vector& result,
   uint32_t cursor = 0;
   for (size_t i = 0; i < view.size();) {
     auto [start, end] = WholeCharacters(doc, view[i++]);
-    while (i < view.size() && view[i].first <= end) {
-      end = std::max(end, WholeCharacters(doc, view[i++]).second);
+    while (i < view.size() && view[i].start <= end) {
+      end = std::max(end, WholeCharacters(doc, view[i++]).end);
     }
     Append(dst, pos, doc.substr(cursor, start - cursor));
     Append(dst, pos, opts.start_sel);

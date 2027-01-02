@@ -355,7 +355,6 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
   }
 
   if (!nocc) {
-    _docs_count = 0;
     return;
   }
 
@@ -411,14 +410,12 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
   LogColumnReader doc_tokens{log.DocTokens(), field};
   const uint64_t doc_slots = log.DocTokens().Size();
   size_t doc_idx = 0;
-  uint32_t docs_count = 0;
   uint64_t consumed = 0;
   [[maybe_unused]] uint64_t pos_consumed = 0;
   for (const auto& run : log.Runs()) {
     for (uint32_t k = 0; k < run.ndocs; ++k, ++doc_idx) {
       const doc_id_t doc = run.first_doc + k;
       const uint32_t ntokens = doc_tokens.Read();
-      docs_count += ntokens != 0;
       if constexpr (kRefs) {
         if (log.DocRef(doc_idx)) {
           if (ScatterEntry<Log>(log, log.Entries()[refs.Read()], ntokens, doc,
@@ -461,7 +458,6 @@ void ScatteredField::Scatter(const Log& log, uint64_t nocc) {
       }
     }
   }
-  _docs_count = docs_count;
   if (doc_idx != doc_slots) [[unlikely]] {
     ThrowDesyncedLog(_field->Meta().id, "runs disagree with doc slots");
   }

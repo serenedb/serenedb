@@ -47,7 +47,7 @@
 #include "server/execution/dml/insert_limits.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/function/search/highlight/memory_index.hpp"
+#include "server/function/search/highlight/query_matcher.hpp"
 #include "server/function/search/search.hpp"
 #include "server/function/search/tokenizer_functions.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
@@ -135,12 +135,10 @@ irs::analysis::TokenizerPool::Lease EnsureOffsets(
 
 struct OffsetsLocalState final : duckdb::FunctionLocalState {
   explicit OffsetsLocalState(const OffsetsBindData& data)
-    : bind{data},
-      memory_index{highlight::LightweightMemoryIndex::Create(data.filter,
-                                                             data.column_id)} {}
+    : bind{data}, matcher{*data.filter, data.column_id, data.limit} {}
 
   const OffsetsBindData& bind;
-  highlight::LightweightMemoryIndex memory_index;
+  highlight::QueryMatcher matcher;
   irs::analysis::TokenizerPool::Lease tokens;
 };
 
@@ -196,8 +194,8 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   SDB_ASSERT(args.ColumnCount() >= 2);
   auto bodies = args.data[1].Values<duckdb::string_t>();
 
-  auto& index = local_state.memory_index;
-  auto& sink = index.Begin(tokens->Traits());
+  auto& matcher = local_state.matcher;
+  auto& sink = matcher.Begin(tokens->Traits(), result);
   for (duckdb::idx_t r = 0; r < count; ++r) {
     auto body = bodies[r];
     if (!body.IsValid()) {
@@ -209,7 +207,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    {irs::TokenLayout::TermsPosOffs});
     }
   }
-  index.Write(static_cast<uint32_t>(count), bind.limit, result);
+  matcher.Finish(static_cast<uint32_t>(count));
 }
 
 namespace {

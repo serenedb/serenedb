@@ -67,7 +67,6 @@ class ScatteredField : util::Noncopyable {
 
   const FieldInverter& Field() const noexcept { return *_field; }
   size_t TermCount() const noexcept { return _ranked.size(); }
-  uint32_t DocsCount() const noexcept { return _docs_count; }
 
   const duckdb::string_t& TermAt(size_t rank) const noexcept {
     const auto entries = _field->Dictionary().Entries();
@@ -128,7 +127,6 @@ class ScatteredField : util::Noncopyable {
   std::span<const ordering::WordRow> _ranked;
   uint64_t _term_bytes = 0;
   uint32_t _width = kNoWidth;
-  uint32_t _docs_count = 0;
 };
 
 uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept;

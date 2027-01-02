@@ -667,22 +667,6 @@ TEST(InverterOneToOneTest, MatchesGeneralPath) {
   }
 }
 
-TEST(InverterScatterTest, CountDocumentsAcrossBridgedGaps) {
-  auto& mem = DefaultMemory();
-  FieldsInverter inv{mem};
-  auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
-  ASSERT_TRUE(InvertKeyword(*field, 0, ToBytesView("fox")));
-  ASSERT_TRUE(InvertKeyword(*field, 5, ToBytesView("fox")));
-  ASSERT_TRUE(InvertKeyword(*field, 5, ToBytesView("dog")));
-  ASSERT_EQ(6, field->Log().DocTokens().Size());
-  ScatterScratch scratch;
-  ScatteredField scattered{mem, scratch};
-  scattered.Reset(*field);
-  EXPECT_EQ(2, scattered.DocsCount());
-  scattered.Reset(*inv.Emplace(2, StringLayout::kStrings, IndexFeatures::Freq));
-  EXPECT_EQ(0, scattered.DocsCount());
-}
-
 TEST(InverterScatterTest, PresortedKeysTieBreak) {
   auto& mem = DefaultMemory();
   FieldsInverter inv{mem};

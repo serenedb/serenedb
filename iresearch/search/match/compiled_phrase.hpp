@@ -31,9 +31,11 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/phrase.hpp"
+#include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/match/phrase_slop_matcher.hpp"
 #include "iresearch/search/terms/predicate.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -53,6 +55,12 @@ std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
 std::vector<PhraseWordStat> PhraseWordStats(
   const ByPhraseOptions& phrase, std::span<const SegmentView> segments,
   field_id field, DictRef dict);
+
+TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
+                             bytes_view separator);
+containers::Fixed<TermInterval> PositionsOf(
+  const ByPhraseOptions& phrase,
+  std::span<const TrackedVector<TrackedBytes>> expanded = {});
 
 struct CompiledPhrase {
   static constexpr uint32_t kMaxBits = 64;

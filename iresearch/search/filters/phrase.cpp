@@ -42,7 +42,6 @@
 #include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/match/compiled_phrase.hpp"
-#include "iresearch/search/match/phrase_matcher.hpp"
 #include "iresearch/search/queries/boolean.hpp"
 #include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/search/queries/phrase.hpp"
@@ -55,13 +54,12 @@
 #include "iresearch/search/terms/top_terms_selector.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/automaton/wildcard_pattern.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/tracked.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -371,71 +369,6 @@ SlotCounts CountSlots(const ByPhraseOptions& options) {
   return counts;
 }
 
-PhraseQuery::Positions MakePositions(const ByPhraseOptions& options) {
-  PhraseQuery::Positions positions(options.size());
-  auto position = positions.begin();
-  uint64_t look_back = 0;
-  for (const auto& word : options) {
-    position->offs_max = word.offs_max;
-    position->offs_min = word.offs_min;
-    look_back += ByPhraseOptions::WidthOf(word);
-    SDB_ASSERT(options.max_width() != 0 || look_back <= pos_limits::max());
-    position->lead_offset = static_cast<PosAttr::value_t>(
-      std::min<uint64_t>(look_back, pos_limits::max()));
-    ++position;
-  }
-  return positions;
-}
-
-void ApplyTermGroups(const ByPhraseOptions& options,
-                     std::span<const TrackedVector<TrackedBytes>> part_terms,
-                     std::span<TermInterval> positions) {
-  const auto n = positions.size();
-  for (size_t i = 0; i != n; ++i) {
-    positions[i].term_group = static_cast<uint32_t>(i);
-  }
-  const auto find = [&](uint32_t x) {
-    return detail::slop::FindGroup(
-      [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
-  };
-
-  TrackedFlatHashMap<bytes_view, uint32_t> first_owner;
-  const auto add_term = [&](bytes_view term, uint32_t slot) {
-    const auto [it, inserted] = first_owner.emplace(term, slot);
-    if (!inserted) {
-      const auto a = find(it->second);
-      const auto b = find(slot);
-      if (a != b) {
-        positions[b].term_group = a;
-      }
-    }
-  };
-
-  uint32_t slot = 0;
-  for (const auto& word : options) {
-    switch (ByPhraseOptions::KindOf(word.part)) {
-      case SlotKind::Term:
-        add_term(ByPhraseOptions::TermOf(word.part), slot);
-        break;
-      case SlotKind::Set:
-        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
-          add_term(term, slot);
-        }
-        break;
-      case SlotKind::Expansion:
-        for (const auto& term : part_terms[slot]) {
-          add_term(term, slot);
-        }
-        break;
-    }
-    ++slot;
-  }
-
-  for (size_t i = 0; i != n; ++i) {
-    positions[i].term_group = find(static_cast<uint32_t>(i));
-  }
-}
-
 QueryBuilder::ptr MakeTokenPhraseQuery(
   const SegmentView& segment, const PrepareContext& ctx,
   const TermReader& reader, const PhraseState& state,
@@ -640,10 +573,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                          ctx.Record(), false, state.positions.front());
   }
 
-  auto positions = MakePositions(options);
-  if (options.slop() != 0) {
-    ApplyTermGroups(options, part_terms, positions);
-  }
+  auto positions = PositionsOf(options, part_terms);
 
   const auto boost = ctx.boost;
   if (state.Fixed()) {

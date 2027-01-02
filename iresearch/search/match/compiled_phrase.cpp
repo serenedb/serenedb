@@ -29,6 +29,7 @@
 #include <utility>
 
 #include "iresearch/search/match/phrase_open_gap_matcher.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -64,34 +65,54 @@ void AddWordStats(const ByPhraseOptions& phrase, const TermReader& reader,
   }
 }
 
-TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
-                             bytes_view separator) {
-  auto pattern = std::visit(
-    []<typename Part>(const Part& options) -> TermPredicate::ptr {
-      if constexpr (std::is_same_v<Part, ByPrefixOptions>) {
-        return MakeTermPredicate(
-          [prefix = bstring{options.term}](bytes_view term) {
-            return term.starts_with(prefix);
-          });
-      } else if constexpr (std::is_same_v<Part, ByRangeOptions>) {
-        return MakeTermPredicate([range = options.range](bytes_view term) {
-          return RangeAcceptor{{&range}, {&range}}(term);
-        });
-      } else if constexpr (std::is_same_v<Part, AutomatonOptions> ||
-                           std::is_same_v<Part, LevenshteinAutomatonOptions>) {
-        return options.source ? options.source->Predicate() : nullptr;
-      } else {
-        return nullptr;
-      }
-    },
-    part);
-  if (!pattern || separator.empty()) {
-    return pattern;
+void ApplyTermGroups(const ByPhraseOptions& phrase,
+                     std::span<const TrackedVector<TrackedBytes>> expanded,
+                     std::span<TermInterval> positions) {
+  const auto n = positions.size();
+  for (size_t i = 0; i != n; ++i) {
+    positions[i].term_group = static_cast<uint32_t>(i);
   }
-  return MakeTermPredicate([separator = bstring{separator},
-                            word = std::move(pattern)](bytes_view term) {
-    return !term.contains(separator) && word->Accepts(term);
-  });
+  const auto find = [&](uint32_t x) {
+    return detail::slop::FindGroup(
+      [&](uint32_t i) -> uint32_t& { return positions[i].term_group; }, x);
+  };
+
+  TrackedFlatHashMap<bytes_view, uint32_t> first_owner;
+  const auto add_term = [&](bytes_view term, uint32_t slot) {
+    const auto [it, inserted] = first_owner.emplace(term, slot);
+    if (!inserted) {
+      const auto a = find(it->second);
+      const auto b = find(slot);
+      if (a != b) {
+        positions[b].term_group = a;
+      }
+    }
+  };
+
+  uint32_t slot = 0;
+  for (const auto& word : phrase) {
+    switch (ByPhraseOptions::KindOf(word.part)) {
+      case SlotKind::Term:
+        add_term(ByPhraseOptions::TermOf(word.part), slot);
+        break;
+      case SlotKind::Set:
+        for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
+          add_term(term, slot);
+        }
+        break;
+      case SlotKind::Expansion:
+        SDB_ASSERT(slot < expanded.size());
+        for (const auto& term : expanded[slot]) {
+          add_term(term, slot);
+        }
+        break;
+    }
+    ++slot;
+  }
+
+  for (size_t i = 0; i != n; ++i) {
+    positions[i].term_group = find(static_cast<uint32_t>(i));
+  }
 }
 
 void LayoutSlop(CompiledPhrase& phrase) {
@@ -215,6 +236,57 @@ bool IsAnchored(const ByPhraseOptions& phrase) noexcept {
 }
 
 }  // namespace
+
+TermPredicate::ptr PatternOf(const ByPhraseOptions::PhrasePart& part,
+                             bytes_view separator) {
+  auto pattern = std::visit(
+    []<typename Part>(const Part& options) -> TermPredicate::ptr {
+      if constexpr (std::is_same_v<Part, ByPrefixOptions>) {
+        return MakeTermPredicate(
+          [prefix = bstring{options.term}](bytes_view term) {
+            return term.starts_with(prefix);
+          });
+      } else if constexpr (std::is_same_v<Part, ByRangeOptions>) {
+        return MakeTermPredicate([range = options.range](bytes_view term) {
+          return RangeAcceptor{{&range}, {&range}}(term);
+        });
+      } else if constexpr (std::is_same_v<Part, AutomatonOptions> ||
+                           std::is_same_v<Part, LevenshteinAutomatonOptions>) {
+        return options.source ? options.source->Predicate() : nullptr;
+      } else {
+        return nullptr;
+      }
+    },
+    part);
+  if (!pattern || separator.empty()) {
+    return pattern;
+  }
+  return MakeTermPredicate([separator = bstring{separator},
+                            word = std::move(pattern)](bytes_view term) {
+    return !term.contains(separator) && word->Accepts(term);
+  });
+}
+
+containers::Fixed<TermInterval> PositionsOf(
+  const ByPhraseOptions& phrase,
+  std::span<const TrackedVector<TrackedBytes>> expanded) {
+  containers::Fixed<TermInterval> positions(phrase.size());
+  auto position = positions.begin();
+  uint64_t look_back = 0;
+  for (const auto& word : phrase) {
+    position->offs_max = word.offs_max;
+    position->offs_min = word.offs_min;
+    look_back += ByPhraseOptions::WidthOf(word);
+    SDB_ASSERT(phrase.max_width() != 0 || look_back <= pos_limits::max());
+    position->lead_offset = static_cast<PosAttr::value_t>(
+      std::min<uint64_t>(look_back, pos_limits::max()));
+    ++position;
+  }
+  if (phrase.slop() != 0) {
+    ApplyTermGroups(phrase, expanded, {positions.begin(), positions.end()});
+  }
+  return positions;
+}
 
 std::vector<PhraseWordStat> PhraseWordStats(const ByPhraseOptions& phrase,
                                             const TermReader& reader) {

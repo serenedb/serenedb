@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <concepts>
 #include <limits>
 #include <span>
@@ -160,6 +162,8 @@ class NGramPosition : public PosAttr {
     SDB_ASSERT(state.start <= state.offs);
     _offsets.emplace_back(OffsAttr{{}, state.start, state.offs});
   }
+
+  void ReverseOffsets() noexcept { absl::c_reverse(_offsets); }
 
   std::span<const OffsAttr> Offsets() const noexcept {
     return {_offsets.data(), _offsets.size()};
@@ -488,6 +492,9 @@ bool NGramMatcher<Base, CollectAll, N>::Match(size_t potential, doc_id_t doc) {
               static_cast<NGramPosition&>(*this).PushOffset(*state);
             }
           }
+        }
+        if constexpr (kHasPosition) {
+          static_cast<NGramPosition&>(*this).ReverseOffsets();
         }
       } else {
         freq = 1;

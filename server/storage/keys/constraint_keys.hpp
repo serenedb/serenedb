@@ -99,6 +99,7 @@ class ConstraintKeyEncoder {
     explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
 
     std::vector<std::unique_ptr<duckdb::Expression>> parts;
+    std::vector<std::unique_ptr<duckdb::Expression>> values;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;
     std::optional<KeyEncoder> encoder;
@@ -112,6 +113,7 @@ class ConstraintKeyEncoder {
   void Prepare(const duckdb::DataChunk& chunk,
                std::span<const ColumnId> column_ids);
   void EncodeAll(duckdb::DataChunk& chunk, duckdb::Vector& keys);
+  void EncodeWithoutEqual(duckdb::DataChunk& chunk, duckdb::Vector& keys) const;
   void EncodeKept(duckdb::DataChunk& chunk, duckdb::Vector& keys);
 
   duckdb::ClientContext* _context;
@@ -128,7 +130,12 @@ std::optional<std::string> ConstraintKeyText(
   std::span<const duckdb::Value> values,
   std::span<const catalog::Oid> order = {});
 
-std::string EncodeKeyValue(const duckdb::Value& value);
+bool HasKeyOfItsOwn(const duckdb::LogicalType& own,
+                    const duckdb::LogicalType& type);
+
+std::optional<std::string> EncodeKeyValue(duckdb::ClientContext& context,
+                                          const duckdb::Value& value,
+                                          const duckdb::LogicalType& type);
 
 std::string KeyValueText(std::string_view key, const duckdb::LogicalType& type);
 

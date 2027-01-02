@@ -1,10 +1,10 @@
-CreateJobStmt <- 'JOB' IfNotExists? QualifiedName JobSchedule JobSuspended? 'AS' JobBody
+CreateJobStmt <- 'JOB' IfNotExists? QualifiedName ParsedSchedule JobSuspended? 'AS' JobBody
 
 JobBody <- JobScript / JobStatement
 JobScript <- StringLiteral
 JobStatement <- Statement
 
-JobSchedule <- JobEvery / JobAfter
+ParsedSchedule <- JobEvery / JobAfter
 JobEvery <- kind=EVERY:'EVERY' interval:JobInterval offset:JobOffset? randomize:JobRandomize? concurrent:JobConcurrent?
 JobAfter <- kind=AFTER:'AFTER' interval:JobInterval randomize:JobRandomize?
 JobOffset <- 'OFFSET' JobInterval

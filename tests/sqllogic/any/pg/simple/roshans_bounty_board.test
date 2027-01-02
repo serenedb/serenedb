@@ -1,0 +1,21 @@
+statement ok
+CREATE TABLE bounties (hero TEXT, coins INTEGER);
+
+statement count 2
+INSERT INTO bounties VALUES ('Pudge', 322), ('Lina', 16);
+
+query
+SELECT hero, tableoid::regclass::text AS board FROM bounties WHERE coins > 20;
+----
+hero	board
+Pudge	bounties
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT hero, tableoid FROM bounties WHERE coins > 20;
+----
+QUERY PLAN
+<REGEX>:IRESEARCH_SCAN .*Projections: hero, tableoid.*
+
+statement ok
+DROP TABLE bounties;

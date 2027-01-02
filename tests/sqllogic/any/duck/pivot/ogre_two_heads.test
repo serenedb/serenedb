@@ -1,0 +1,43 @@
+statement ok
+CREATE TYPE elements AS ENUM ('fire', 'ice', 'wind');
+
+statement ok
+CREATE TABLE spells(hero VARCHAR, element VARCHAR, hits INTEGER);
+
+statement ok
+INSERT INTO spells VALUES ('Ogre', 'fire', 2), ('Ogre', 'fire', 4), ('Invoker', 'ice', 3), ('Invoker', 'wind', NULL);
+
+statement ok
+SET SESSION pivot_filter_threshold = 0;
+
+statement ok
+CREATE VIEW two_heads AS SELECT * FROM spells PIVOT (sum(hits) FOR element IN elements) AS tally;
+
+query
+SELECT hero, fire, ice, wind FROM two_heads ORDER BY hero;
+----
+hero	fire	ice	wind
+Invoker	NULL	3	NULL
+Ogre	6	NULL	NULL
+
+statement ok
+CREATE VIEW multicast AS PIVOT spells ON element IN ('fire', 'ice') USING sum(hits) AS damage GROUP BY hero;
+
+query
+SELECT hero, fire_damage, ice_damage FROM multicast ORDER BY hero;
+----
+hero	fire_damage	ice_damage
+Invoker	NULL	3
+Ogre	6	NULL
+
+statement ok
+DROP VIEW multicast;
+
+statement ok
+DROP VIEW two_heads;
+
+statement ok
+DROP TABLE spells;
+
+statement ok
+DROP TYPE elements;

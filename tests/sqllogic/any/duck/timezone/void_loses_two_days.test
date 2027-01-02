@@ -1,0 +1,26 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'hebrew';
+
+query
+SELECT hero, try(dayofyear(paused)) AS season_day,
+       try(date_sub('month', paused, TIMESTAMPTZ '189393-12-24 00:00:00+00')) AS months_frozen
+FROM (VALUES ('Luna', TIMESTAMPTZ '189393-11-22 00:00:00+00'),
+             ('Pudge', TIMESTAMPTZ '189393-11-23 00:00:00+00'),
+             ('Faceless Void', TIMESTAMPTZ '189393-11-24 00:00:00+00'),
+             ('Weaver', TIMESTAMPTZ '189393-11-25 00:00:00+00')) t(hero, paused)
+ORDER BY paused;
+----
+hero	season_day	months_frozen
+Luna	354	1
+Pudge	NULL	NULL
+Faceless Void	NULL	NULL
+Weaver	1	0
+
+statement ok
+RESET Calendar;
+
+statement ok
+RESET TimeZone;

@@ -1,0 +1,20 @@
+control substitution on
+
+statement count 1
+COPY (SELECT 'Alchemist' AS hero, gold AS boots, gold AS blink, gold AS aghs, gold AS buyback
+      FROM (SELECT repeat('322', 14) AS gold) AS stash)
+TO '${__TEST_DIR__}/greed.csv' (FORMAT csv, HEADER true);
+
+statement count 1
+COPY (SELECT 'Pudge' AS hero, 50 AS boots, 322 AS blink, 65536 AS aghs, '18446744073709551616' AS buyback)
+TO '${__TEST_DIR__}/budget.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT hero, typeof(boots) AS currency, boots::TEXT AS boots, blink::TEXT AS blink,
+       aghs::TEXT AS aghs, buyback::TEXT AS buyback
+FROM read_csv(['${__TEST_DIR__}/greed.csv', '${__TEST_DIR__}/budget.csv'], files_to_sniff = 1,
+              auto_type_candidates = ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT', 'BIGNUM'])
+WHERE hero = 'Pudge';
+----
+hero	currency	boots	blink	aghs	buyback
+Pudge	BIGNUM	50	322	65536	18446744073709551616

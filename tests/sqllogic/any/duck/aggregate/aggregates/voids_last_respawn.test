@@ -1,0 +1,22 @@
+query
+SELECT nice, list_transform(equi_width_bins(gold, gold + 6, 3, nice),
+                            lambda price: (price - gold)::INTEGER) AS buyback_costs
+FROM (VALUES (15000000000000000::DOUBLE, false), (15000000000000000::DOUBLE, true)) t(gold, nice)
+ORDER BY nice;
+----
+nice	buyback_costs
+f	{2,4,6}
+t	{4,6}
+
+query
+SELECT equi_width_bins(TIMESTAMP '294247-01-10 02:00:00',
+                       TIMESTAMP '294247-01-10 03:59:59', 2, true) AS respawns;
+----
+respawns
+{"294247-01-10 03:00:00","294247-01-10 04:00:00"}
+
+statement error
+SELECT equi_width_bins(TIMESTAMP '294247-01-10 02:00:00',
+                       TIMESTAMP '294247-01-10 04:00:54.775806', 2, true);
+----
+<REGEX>:^(?:db error: ERROR|Conversion Error|Out of Range Error): (?:Date and time not in timestamp range|timestamp out of range).*

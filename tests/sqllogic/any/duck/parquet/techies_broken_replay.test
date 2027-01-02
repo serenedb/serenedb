@@ -1,0 +1,28 @@
+control substitution on
+
+statement ok
+COPY (SELECT 1 AS replay, '{"Techies":322}'::JSON AS stats)
+TO '${__TEST_DIR__}/draft.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+statement ok
+COPY (SELECT unhex(replace(hex(content), hex('{"Techies":322}'), hex('{"Techies":GG!}')))
+      FROM read_blob('${__TEST_DIR__}/draft.parquet'))
+TO '${__TEST_DIR__}/broken.parquet' (FORMAT blob);
+
+query
+SELECT replay FROM read_parquet('${__TEST_DIR__}/broken.parquet');
+----
+replay
+1
+
+statement error
+SELECT stats FROM read_parquet('${__TEST_DIR__}/broken.parquet');
+----
+<REGEX>:^(?:db error: ERROR|Invalid Input Error): Invalid JSON found in Parquet file: .*
+
+
+query
+SELECT stats->>'Techies' AS damage FROM read_parquet('${__TEST_DIR__}/draft.parquet');
+----
+damage
+322

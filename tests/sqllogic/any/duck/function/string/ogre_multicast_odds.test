@@ -1,0 +1,31 @@
+query
+SELECT hero, try(printf(mask, rolls)) AS badge
+FROM (VALUES
+    ('Chinchopa', '%n', 322),
+    ('Invoker', '%+', 10),
+    ('Ogre Magi', '%#hho', 256),
+    ('Pudge', '%0d', 0),
+    ('Riki', '%.', 1)
+) AS bets(hero, mask, rolls)
+ORDER BY hero;
+----
+hero	badge
+Chinchopa	322
+Invoker	NULL
+Ogre Magi	0
+Pudge	0
+Riki	NULL
+
+query
+SELECT hero, try(printf('[%*.*s]', width, digits, hero)) AS tag
+FROM (VALUES
+    ('Chinchopa', 6::UBIGINT, 4::BIGINT),
+    ('Ogre Magi', 5::UBIGINT, -2147483648::BIGINT),
+    ('Pudge', 4::UBIGINT, -2147483649::BIGINT)
+) AS bets(hero, width, digits)
+ORDER BY hero;
+----
+hero	tag
+Chinchopa	[  Chin]
+Ogre Magi	[     ]
+Pudge	NULL

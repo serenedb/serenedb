@@ -1,0 +1,40 @@
+statement ok
+CREATE TABLE heroes(hero TEXT PRIMARY KEY, score INT);
+
+statement ok
+INSERT INTO heroes VALUES ('Rubick', 322), ('Riki', 42), ('Pudge', 42), ('Axe', 0);
+
+query
+WITH standings AS (
+    SELECT ranked.*, entrants.total FROM (
+        SELECT hero, dense_rank() OVER board AS place,
+               percent_rank() OVER board AS fraction, cume_dist() OVER board AS cumulative
+        FROM heroes WINDOW board AS (ORDER BY score DESC)
+    ) ranked CROSS JOIN (SELECT count(*) AS total FROM heroes) entrants
+)
+SELECT a.hero, b.hero AS chasing, round(100 * a.fraction)::INT AS percentile,
+       round(b.cumulative * a.total)::INT AS through_place
+FROM standings a JOIN standings b ON b.place = a.place + 1
+ORDER BY a.place, a.hero, b.hero LIMIT 3;
+----
+hero	chasing	percentile	through_place
+Rubick	Pudge	0	3
+Rubick	Riki	0	3
+Pudge	Axe	33	4
+
+query
+WITH payout AS (
+    SELECT queue.*, pool.total FROM (
+        SELECT hero, lead(hero) OVER (ORDER BY hero) AS next_up,
+               sum(score) OVER (ORDER BY hero ROWS BETWEEN UNBOUNDED PRECEDING AND 1 FOLLOWING) AS through_next,
+               sum(score) OVER (ORDER BY hero ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS remaining
+        FROM heroes
+    ) queue CROSS JOIN (SELECT sum(score) AS total FROM heroes) pool
+)
+SELECT a.hero, b.hero AS next_up, a.total - b.remaining AS paid, a.through_next
+FROM payout a JOIN payout b ON a.next_up = b.hero
+ORDER BY a.hero LIMIT 2;
+----
+hero	next_up	paid	through_next
+Axe	Pudge	0	42
+Pudge	Riki	42	84

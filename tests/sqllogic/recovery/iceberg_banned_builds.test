@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+SET logging_level = 'debug';
+
+statement ok
+COPY (SELECT encode(json('{
+  "/v1/config":{"defaults":{},"overrides":{},"endpoints":[
+    "GET /v1/{prefix}/namespaces",
+    "GET /v1/{prefix}/namespaces/{namespace}",
+    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
+    "GET /v1/{prefix}/namespaces/{namespace}/views/{view}",
+    "POST /v1/{prefix}/namespaces/{namespace}/properties",
+    "POST /v1/{prefix}/namespaces/{namespace}/views"
+  ]},
+  "/v1/namespaces":{"namespaces":[["db"]]}
+}')::VARCHAR)) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS dire (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement error
+CREATE TABLE dire.db.first_blood (hero varchar) WITH ('format-version' = 0);
+----
+db error: ERROR: The lowest supported iceberg version is 1!
+
+
+statement error
+CREATE TABLE dire.db.first_blood (hero varchar) TABLESPACE fountain;
+----
+db error: ERROR: Tablespaces are not supported for Iceberg tables
+
+
+statement error
+CREATE TABLE dire.db.first_blood (slot serial, hero varchar);
+----
+db error: ERROR: Serial columns are not supported for Iceberg tables
+
+
+statement error
+CREATE TABLE dire.db.first_blood (slot bigint GENERATED ALWAYS AS IDENTITY, hero varchar);
+----
+db error: ERROR: Identity columns are not supported for Iceberg tables
+
+
+statement error
+CREATE VIEW dire.db.first_blood(hero, kills) AS SELECT 'Pudge' AS hero;
+----
+db error: ERROR: CREATE VIEW specifies more column names than columns
+
+
+statement error
+ALTER TABLE dire.db.events ADD CONSTRAINT must_buy_wards CHECK (id > 0);
+----
+db error: ERROR: This change is not supported for Iceberg tables
+
+
+statement error
+COMMENT ON CONSTRAINT must_buy_wards ON dire.db.events IS 'Chinchopa';
+----
+db error: ERROR: Comments on constraints are not supported for Iceberg tables
+
+
+query
+SELECT count(*) AS writes
+FROM sdb_logs_parsed('HTTP') WHERE request.type = 'POST' AND starts_with(request.url, '${url}/');
+----
+writes
+0
+
+statement ok
+DETACH dire;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

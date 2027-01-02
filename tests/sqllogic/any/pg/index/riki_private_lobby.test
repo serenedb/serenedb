@@ -1,0 +1,53 @@
+statement ok
+CREATE TABLE lobby(hero TEXT PRIMARY KEY, client INET, relay INET);
+
+statement ok
+INSERT INTO lobby VALUES
+    ('Riki', NULL, '192.0.2.1'),
+    ('Pudge', '192.0.2.2', '192.0.2.1'),
+    ('Meepo', '192.0.2.1', '192.0.2.1'),
+    ('Rubick', '2001:db8::1', NULL);
+
+onlyif serenedb
+statement ok
+CREATE INDEX gateways ON lobby USING inverted(hero, client, relay);
+
+onlyif serenedb
+statement ok
+SET VARIABLE invisible = NULL::INET;
+
+onlyif serenedb
+statement ok
+SET SESSION disabled_optimizers = 'expression_rewriter,search_constant_folding,statistics_propagation';
+
+onlyif serenedb
+statement ok
+CREATE VIEW listings AS SELECT *, getvariable('invisible') AS hidden FROM gateways;
+
+onlyif postgres
+statement ok
+CREATE VIEW listings AS SELECT *, NULL::INET AS hidden FROM lobby;
+
+query
+SELECT hero FROM listings
+WHERE client = hidden OR client IS NULL
+ORDER BY hero;
+----
+hero
+Riki
+
+query
+SELECT hero FROM listings
+WHERE hidden <> client OR hidden >>= client OR relay IS NULL
+ORDER BY hero;
+----
+hero
+Rubick
+
+onlyif serenedb
+statement ok
+RESET disabled_optimizers;
+
+onlyif serenedb
+statement ok
+RESET VARIABLE invisible;

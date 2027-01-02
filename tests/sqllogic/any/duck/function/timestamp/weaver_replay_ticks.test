@@ -1,0 +1,20 @@
+statement ok
+CREATE TABLE replay_ticks(hero VARCHAR, landed TIMESTAMP);
+
+statement count 5
+INSERT INTO replay_ticks VALUES
+    ('Weaver', '1969-12-31 23:59:59.999001'),
+    ('Luna', '1969-12-31 23:59:59.999999'),
+    ('Pudge', '1970-01-01 00:00:00'),
+    ('Rubick', '1970-01-01 00:00:00.000999'),
+    ('Chinchopa', '1970-01-01 00:00:00.001');
+
+query
+SELECT make_timestamp(epoch_us(date_trunc('millisecond', landed))) AS tick,
+       string_agg(hero, ', ' ORDER BY landed) AS heroes
+FROM replay_ticks GROUP BY 1 ORDER BY 1;
+----
+tick	heroes
+1969-12-31 23:59:59.999	Weaver, Luna
+1970-01-01 00:00:00	Pudge, Rubick
+1970-01-01 00:00:00.001	Chinchopa

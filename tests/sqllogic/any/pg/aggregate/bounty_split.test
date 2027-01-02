@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE bounty_split(hero text, nearby double precision);
+
+statement count 5
+INSERT INTO bounty_split VALUES
+    ('Pudge', 1.1),
+    ('Riki', 1.9),
+    ('Oracle', 2),
+    ('Meepo', 4.5),
+    ('Chinchopa', NULL);
+
+query
+SELECT 300 / floor(nearby) AS gold, count(*) AS kills, min(hero) AS first_hero
+FROM bounty_split GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+gold	kills	first_hero
+75	1	Meepo
+150	1	Oracle
+300	2	Pudge
+NULL	1	Chinchopa
+
+query
+SELECT floor(nearby) * 0 AS gold, count(*) AS kills
+FROM bounty_split GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+gold	kills
+0	4
+NULL	1

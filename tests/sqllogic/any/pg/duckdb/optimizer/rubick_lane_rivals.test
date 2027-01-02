@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE picks(hero TEXT, lane INT, spell INT);
+
+statement ok
+INSERT INTO picks VALUES
+    ('Rubick', 1, 14), ('Pudge', 1, 14), ('Riki', 1, NULL),
+    ('Chen', 2, 32), ('Chinchopa', 2, 322), ('Axe', NULL, 42);
+
+query
+WITH rivals AS MATERIALIZED (SELECT lane, hero, spell FROM picks)
+SELECT r.hero, EXISTS (
+    SELECT 1 FROM picks p WHERE p.lane = r.lane AND p.spell <> r.spell
+) AS can_steal
+FROM rivals r ORDER BY r.hero;
+----
+hero	can_steal
+Axe	f
+Chen	t
+Chinchopa	t
+Pudge	f
+Riki	f
+Rubick	f
+
+query
+WITH known AS MATERIALIZED (SELECT hero, lane, spell FROM picks WHERE spell IS NOT NULL),
+     rivals AS MATERIALIZED (SELECT spell, hero, lane FROM known)
+SELECT r.hero FROM rivals r
+WHERE NOT EXISTS (
+    SELECT 1 FROM picks p WHERE p.lane = r.lane AND p.spell <> r.spell
+)
+ORDER BY r.hero;
+----
+hero
+Axe
+Pudge
+Rubick

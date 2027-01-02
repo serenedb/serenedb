@@ -1,0 +1,63 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY draft_words AS split_text() WITH (frequency, position);
+
+statement ok
+CREATE TABLE drafts (id INT PRIMARY KEY, lineup TEXT NOT NULL);
+
+statement count 5
+INSERT INTO drafts VALUES
+    (1, 'pudge techies riki'),
+    (2, 'pudge riki'),
+    (3, 'riki'),
+    (4, 'axe'),
+    (5, 'techies riki');
+
+statement ok
+CREATE INDEX draft_idx ON drafts USING inverted (id, lineup draft_words);
+
+query
+EXPLAIN (FORMAT json)
+SELECT id FROM draft_idx
+WHERE lineup @@ ts_compound(NULL, [ts_phrase('pudge'), ts_phrase('techies')],
+    [ts_phrase('pudge'), ts_phrase('techies'), ts_phrase('riki')], 2);
+----
+QUERY PLAN
+<slt:ignore>"name": "Empty"<slt:ignore>
+
+query
+SELECT count(*) AS eligible FROM draft_idx
+WHERE lineup @@ ts_compound(NULL, [ts_phrase('pudge'), ts_phrase('techies')],
+    [ts_phrase('pudge'), ts_phrase('techies'), ts_phrase('riki')], 2);
+----
+eligible
+0
+
+query
+SELECT id FROM draft_idx
+WHERE lineup @@ ts_compound(NULL, [ts_phrase('pudge'), ts_phrase('techies')],
+    [ts_phrase('pudge'), ts_phrase('techies'), ts_phrase('riki')], 1)
+ORDER BY id;
+----
+id
+3
+
+query
+SELECT id FROM draft_idx
+WHERE lineup @@ ts_compound(ts_phrase('riki'),
+    ts_compound(NULL, ts_phrase('pudge'), NULL), NULL)
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM draft_idx
+WHERE lineup @@ ts_compound(ts_phrase('riki'),
+    ts_compound(NULL, [ts_phrase('pudge'), ts_phrase('techies')], NULL), NULL)
+ORDER BY id;
+----
+id
+1
+2
+5

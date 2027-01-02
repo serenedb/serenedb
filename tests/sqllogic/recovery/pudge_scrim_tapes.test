@@ -1,0 +1,50 @@
+control substitution on
+
+statement ok
+CREATE TABLE scrim (captain TEXT, hooks INTEGER);
+
+statement count 1
+INSERT INTO scrim VALUES ('Pudge', 0);
+
+connection archivist
+query
+SELECT pg_backup_start('replay') IS NOT NULL AS started;
+----
+started
+t
+
+system ok
+mkdir '$__TEST_DIR__/replay' && cp -r "${SDB_DATADIR}/snapshot" "${SDB_DATADIR}/wal" "${SDB_DATADIR}/segments" "${SDB_DATADIR}/PG_VERSION" '$__TEST_DIR__/replay/'
+
+connection archivist
+statement ok
+SELECT * FROM pg_backup_stop();
+
+statement count 1
+UPDATE scrim SET hooks = 322;
+
+statement ok
+CREATE SERVER hook_archive TYPE 'scrim replay' VERSION '7.33'
+FOREIGN DATA WRAPPER serenedb_fdw
+OPTIONS (path '${__TEST_DIR__}/replay', database '${__DATABASE__}');
+
+statement ok
+CREATE SERVER IF NOT EXISTS hook_archive TYPE 'highlight reel' VERSION '7.34'
+FOREIGN DATA WRAPPER serenedb_fdw
+OPTIONS (path '${__TEST_DIR__}/replay', database '${__DATABASE__}');
+
+query
+SELECT srvname, srvtype, srvversion FROM pg_foreign_server WHERE srvname = 'hook_archive';
+----
+srvname	srvtype	srvversion
+hook_archive	scrim replay	7.33
+
+query
+SELECT captain, replay.hooks AS recorded, live.hooks AS claimed
+FROM hook_archive.public.scrim replay JOIN scrim live USING (captain);
+----
+captain	recorded	claimed
+Pudge	0	322
+
+statement ok
+DROP SERVER hook_archive;

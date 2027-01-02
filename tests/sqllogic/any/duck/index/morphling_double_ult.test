@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE replays(id INT PRIMARY KEY, won BOOLEAN, spells FLOAT[2][]);
+
+statement ok
+INSERT INTO replays VALUES
+    (1, true, [[1, 0], [0, 4]]), (2, false, [[10, 0], [0, 10]]),
+    (3, true, [[3, 0], [0, 3]]), (4, true, [[-1, 0], [0, 1]]),
+    (5, NULL, [[9, 0], [0, 9]]);
+
+onlyif serenedb
+statement ok
+CREATE INDEX double_ult ON replays USING inverted(id, spells ivf (metric = 'ip', quant = 'none')) INCLUDE (won);
+
+onlyif serenedb
+statement ok
+VACUUM (FLUSH_TABLE) replays;
+
+onlyif serenedb
+statement ok
+SET SESSION sdb_ivf_search_nprobe = 16;
+
+onlyif duckdb
+statement ok
+CREATE VIEW double_ult AS SELECT * FROM replays;
+
+onlyif duckdb
+statement ok
+CREATE MACRO maxsim(spells, aims) AS
+    list_sum(list_transform(aims, lambda aim:
+        list_max(list_transform(spells, lambda spell: array_inner_product(spell, aim)))));
+
+query
+SELECT id, maxsim(spells, [[1, 0], [0, 1]]::FLOAT[2][]) AS score
+FROM double_ult WHERE won ORDER BY score DESC LIMIT 2;
+----
+id	score
+3	6
+1	5
+
+query
+SELECT id, maxsim(spells, [[1, 0], [0, 1]]::FLOAT[2][]) AS score
+FROM double_ult WHERE won IS NULL ORDER BY score DESC LIMIT 1;
+----
+id	score
+5	18
+
+onlyif serenedb
+statement ok
+RESET sdb_ivf_search_nprobe;

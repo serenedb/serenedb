@@ -1,0 +1,36 @@
+control substitution on
+
+system ok
+TERM=xterm NO_COLOR=1 SDB_HISTORY="$__TEST_DIR__/history" python3 -c '
+import os, pty, signal, sys
+signal.alarm(20 * int(os.environ.get("SDB_SLOWDOWN", "1")))
+steps = [
+    (b"Tinker> ", b".docs --li\t"),
+    (b"--li", b"X\x15.docs --missing reference/limi\t"),
+    (b"--missing reference/limi", b"Z\x15.docs --list -- reference/limi\t"),
+    (b"limits.md", b"\x15.docs --kind function -- row_numbe\t"),
+    (b"row_number", b"\x15.quit\r"),
+]
+pending = bytearray()
+def respond(fd):
+    data = os.read(fd, 4096)
+    pending.extend(data)
+    if steps and steps[0][0] in pending:
+        os.write(fd, steps.pop(0)[1])
+        pending.clear()
+    return data
+status = pty.spawn(sys.argv[1:], respond)
+sys.exit(os.waitstatus_to_exitcode(status) or bool(steps))
+' sh -c 'stty cols 100 rows 32 && exec "$@"' sh "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --interactive --bail \
+    --cmd ".startup_text none" --cmd ".pager off" --cmd ".highlight off" \
+    --cmd ".render_completion off" --cmd ".singleline" --cmd ".prompt 'Tinker> '" </dev/null > "$__TEST_DIR__/tome"
+
+query
+SELECT contains(content, '.docs --liX') AS unfinished,
+       contains(content, '.docs --missing reference/limiZ') AS unknown_flag,
+       contains(content, '.docs --list -- reference/limits.md') AS page,
+       contains(content, '.docs --kind function -- row_number') AS spell
+FROM read_text('${__TEST_DIR__}/tome');
+----
+unfinished	unknown_flag	page	spell
+t	t	t	t

@@ -1,0 +1,28 @@
+statement ok
+CREATE TABLE stolen_spells(hero TEXT, spell TEXT, casts INTEGER);
+
+statement count 3
+INSERT INTO stolen_spells VALUES ('Pudge', 'Hook', 3), ('Pudge', 'Rot', 2), ('Lion', 'Hex', 1);
+
+onlyif serenedb
+statement error
+SELECT s.hero, picks.*
+FROM (SELECT DISTINCT hero FROM stolen_spells) s,
+LATERAL (
+    WITH spells AS MATERIALIZED (SELECT spell, casts FROM stolen_spells WHERE hero = s.hero)
+    PIVOT spells ON spell USING sum(casts)
+) picks;
+----
+db error: ERROR: PIVOT is not supported in correlated subqueries yet
+
+
+query
+WITH spells AS MATERIALIZED (SELECT hero, spell, casts FROM stolen_spells)
+SELECT hero, "Hex", "Hook", "Rot" FROM (PIVOT spells ON spell USING sum(casts)) picks ORDER BY hero;
+----
+hero	Hex	Hook	Rot
+Lion	1	NULL	NULL
+Pudge	NULL	3	2
+
+statement ok
+DROP TABLE stolen_spells;

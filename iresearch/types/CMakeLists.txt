@@ -29,6 +29,7 @@ sdb_unity_sources(
     cast/union_from_struct.cpp
     cast/uuid.cpp
     cast/variant/from_variant.cpp
+    cast/variant/leaves.cpp
     cast/variant/text_writer.cpp
     cast/variant/to_json.cpp
     cast/variant/to_variant.cpp

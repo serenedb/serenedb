@@ -371,14 +371,11 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   idx_t ThreadPart(const idx_t bytes) const {
     return bytes / number_of_threads / 10 * 8;
   }
-  idx_t GetThreadLimit() const {
-    return ThreadPart(temporary_memory_state->GetReservation());
-  }
   idx_t SureReservation() const {
     return std::min(temporary_memory_state->GetReservation(), memory_limit / 2);
   }
-  idx_t TableLimit() const {
-    const auto share = GetThreadLimit();
+  idx_t GetThreadLimit() const {
+    const auto share = ThreadPart(temporary_memory_state->GetReservation());
     const auto most = memory_limit / number_of_threads;
     const auto open_blocks =
       RadixPartitioning::NumberOfPartitions(config.GetRadixBits()) *
@@ -387,8 +384,12 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
                     std::min(share - std::min(share, radix_ht.op.LimitSize()),
                              most - std::min(most, open_blocks)));
   }
-  bool IsOverLimit(const idx_t thread_bytes) const {
-    const auto share = TableLimit();
+  bool IsOverLimit(const idx_t thread_bytes, const double size_at_end) const {
+    auto share = GetThreadLimit();
+    if (config.GrowsTables() && !spill_plan &&
+        size_at_end > static_cast<double>(share * number_of_threads)) {
+      share = std::min(share, ThreadPart(memory_limit / 2));
+    }
     return thread_bytes > share &&
            (external || held_bytes.load(std::memory_order_relaxed) >
                           share * number_of_threads);
@@ -693,12 +694,11 @@ void RadixHTConfig::RaiseRadixBits(const idx_t width) {
 }
 
 bool RadixHTConfig::SetRadixBitsToExternal(const double size_at_end) {
-  static constexpr double ROOM_PER_PARTITION = 2;
   const auto reservation =
     static_cast<double>(sink.temporary_memory_state->GetReservation());
-  const auto needed_partitions = ROOM_PER_PARTITION * size_at_end *
-                                 static_cast<double>(sink.number_of_threads) /
-                                 reservation;
+  const auto merged_at_once = std::max<idx_t>(sink.number_of_threads / 2, 4);
+  const auto needed_partitions =
+    size_at_end * static_cast<double>(merged_at_once) / reservation;
   const auto radix_bits = sink_radix_bits.load();
   const auto suffices =
     radix_bits != 0 &&
@@ -1663,6 +1663,7 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
       context, gstate.radix_ht.GetLayout(), *gstate.spill_plan, partition,
       lstate.abandoned_exported_data, exported_radix_bits, scratch_allocator);
   }
+  lstate.ht->GetAggregateAllocator()->Destroy();
   // The finalize phase imports and combines one exported partition at a time,
   // so their size must stay well below the memory limit: grow the exported
   // partitions when they get too big
@@ -1840,7 +1841,8 @@ static void KeepWithinLimit(ClientContext& context,
   gstate.held_bytes.fetch_add(
     total_size - std::exchange(lstate.held_bytes, total_size),
     std::memory_order_relaxed);
-  if (!gstate.IsOverLimit(total_size)) {
+  const auto size_at_end = SizeAtEnd(gstate, ht, total_size);
+  if (!gstate.IsOverLimit(total_size, size_at_end)) {
     return;
   }
   // We're over the thread memory limit
@@ -1848,18 +1850,18 @@ static void KeepWithinLimit(ClientContext& context,
     // We haven't yet triggered out-of-core behavior, but maybe we don't have
     // to, grab the lock and check again
     const absl::MutexLock guard{gstate.lock};
-    if (!gstate.IsOverLimit(total_size)) {
+    if (!gstate.IsOverLimit(total_size, size_at_end)) {
       return;
     }
     // Out-of-core would be triggered below, update minimum reservation and
     // try to increase the reservation
     GrowReservation(context, gstate, aggregate_allocator_size, total_size);
-    if (!gstate.IsOverLimit(total_size)) {
+    if (!gstate.IsOverLimit(total_size, size_at_end)) {
       return;
     }
   }
 
-  if (!config.SetRadixBitsToExternal(SizeAtEnd(gstate, ht, total_size))) {
+  if (!config.SetRadixBitsToExternal(size_at_end)) {
     return;
   }
   SDB_IF_FAILURE("groups_leave_memory") {
@@ -1953,7 +1955,6 @@ static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
                 AbandonedData(context, gstate, lstate, ht.GetRadixBits()));
   if (gstate.spill_plan) {
     ExportAbandonedData(context, gstate, lstate);
-    ht.GetAggregateAllocator()->Destroy();
   }
 }
 
@@ -2274,7 +2275,6 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     // Everything this thread produced is in abandoned_data now, export it and
     // free the arena
     ExportAbandonedData(context.client, gstate, lstate);
-    ht.GetAggregateAllocator()->Destroy();
   }
 
   D_ASSERT(!gstate.finalized);

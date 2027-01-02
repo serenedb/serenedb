@@ -88,12 +88,11 @@ RESULT_COLLECTOR (rows=0)
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PROJECTION (est=2000, rows=572) Projections: 42
           PERFECT_HASH_GROUP_BY (est=2000, rows=572) Groups: #0
-            HASH_GROUP_BY (est=300000, rows=572) Groups: #0
-              HASH_JOIN (est=300000, rows=85800) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
-                TABLE_SCAN (est=300000, rows=300000) Table: rep_many; Projections: v
-                  Index Filter Prepare: Segments: 1 of 1
-                TABLE_SCAN (est=50000, rows=1432) Table: rep_join_runs; Projections: v
-                  Index Filter Prepare: Segments: 1 of 1
+            HASH_JOIN (est=300000, rows=85800) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
+              TABLE_SCAN (est=300000, rows=300000) Table: rep_many; Projections: v
+                Index Filter Prepare: Segments: 1 of 1
+              TABLE_SCAN (est=50000, rows=1432) Table: rep_join_runs; Projections: v
+                Index Filter Prepare: Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1) Aggregates: count_star()
         PERFECT_HASH_GROUP_BY (est=5000000, rows=2000) Groups: #0
           PROJECTION (est=5000000, rows=125300) Projections: v

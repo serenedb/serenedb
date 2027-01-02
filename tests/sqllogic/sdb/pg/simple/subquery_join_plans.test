@@ -385,13 +385,10 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT max(q.total) FROM (SELECT sum(p.id) AS total FROM sj_plain p WHERE p.grp = f.grp) q) AS m FROM sj_few f;
 ----
 QUERY PLAN
-PROJECTION (est=10000000) Projections: id, m
-  HASH_JOIN (est=10000000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
-    PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: max(#1)
-      PROJECTION (est=100000) Projections: grp, total
-        PROJECTION (est=100000) Projections: total, grp
-          PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
-            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+PROJECTION (est=20000000) Projections: id, m
+  HASH_JOIN (est=20000000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
 
 
@@ -696,13 +693,12 @@ CTE (est=300) CTE Name: __correlated_rows_33; Table Index: 33; Execution Mode: P
     IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
     HASH_JOIN (est=300) Join Type: LEFT; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
       CTE_SCAN (est=300) CTE Index: 27
-      PERFECT_HASH_GROUP_BY (est=75) Groups: #0, #1; Aggregates: max(#2)
-        PROJECTION (est=150) Projections: grp, id, levenshtein(name, CAST(grp AS VARCHAR))
-          HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
-            IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
-            PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
-              PROJECTION (est=300) Projections: #[0.1], #[0.0]
-                CTE_SCAN (est=300) CTE Index: 27
+      PROJECTION (est=150) Projections: grp, id, levenshtein(name, CAST(grp AS VARCHAR))
+        HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
+          IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+          PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+            PROJECTION (est=300) Projections: #[0.1], #[0.0]
+              CTE_SCAN (est=300) CTE Index: 27
   HASH_JOIN (est=300) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
     CTE_SCAN (est=300) CTE Index: 33
     PROJECTION (est=150) Projections: levenshtein(name, CAST(grp AS VARCHAR)), grp, id
@@ -845,12 +841,12 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT DISTINCT max(p.v) FROM sj_plain p WHERE p.grp = f.grp) AS m FROM sj_few f;
 ----
 QUERY PLAN
-HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
-  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
-  PERFECT_HASH_GROUP_BY (est=94916) Groups: #0, #1
+PROJECTION (est=2000) Projections: id, m
+  HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
     PROJECTION (est=100000) Projections: max(v), grp
       PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: max(#1)
         IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
 
 
 query
@@ -953,15 +949,16 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT sum(p.v) * (SELECT max(id) FROM sj_wide) + (SELECT min(grp) FROM sj_wide) FROM sj_plain p WHERE p.grp = f.grp) AS s FROM sj_few f;
 ----
 QUERY PLAN
-HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
-  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
-  PROJECTION (est=100000) Projections: ((sum(v) * CAST(SUBQUERY AS HUGEINT)) + CAST(SUBQUERY AS HUGEINT)), grp
-    CROSS_PRODUCT
-      PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
-        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+PROJECTION (est=2000) Projections: id, s
+  HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PROJECTION (est=100000) Projections: ((sum(v) * CAST(SUBQUERY AS HUGEINT)) + CAST(SUBQUERY AS HUGEINT)), grp
       CROSS_PRODUCT
-        COLUMN_DATA_SCAN (est=1)
-        COLUMN_DATA_SCAN (est=1)
+        PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+        CROSS_PRODUCT
+          COLUMN_DATA_SCAN (est=1)
+          COLUMN_DATA_SCAN (est=1)
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
 
 
 query

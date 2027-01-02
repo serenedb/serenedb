@@ -718,10 +718,6 @@ bool MultiStageAggregateRewriter::TryRewrite(
     return false;
   }
 
-  const auto& source = *op->children[0];
-  const bool may_repeat =
-    source.type != LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
-    !source.ReturnsOneRow();
   bool has_rewrite = false;
   std::vector<bool> rewrite_candidates(aggr.expressions.size(), false);
   for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size();
@@ -731,9 +727,6 @@ bool MultiStageAggregateRewriter::TryRewrite(
       return false;
     }
     auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-    if (!may_repeat) {
-      aggregate.GetAggregateTypeMutable() = AggregateType::NON_DISTINCT;
-    }
     if (rewrite_distinct && aggregate.IsDistinct()) {
       has_rewrite = true;
       continue;

@@ -280,7 +280,7 @@ n
 
 
 query
-SELECT min(b) AS lo, max(b) AS hi, count(DISTINCT b) AS distinct_b FROM kdl_parent;
+SELECT min(b) AS lo, max(b) AS hi, count(DISTINCT -b) AS distinct_b FROM kdl_parent;
 ----
 lo	hi	distinct_b
 10	1000	100

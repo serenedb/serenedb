@@ -20,32 +20,33 @@
 
 #pragma once
 
-#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/typedefs.hpp"
 #include "server/planner/column_binding.hpp"
-#include "server/planner/column_binding_map.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 
-class Expression;
-class LogicalComparisonJoin;
-class LogicalGet;
-class LogicalOperator;
-
-std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
+std::optional<ColumnBinding> KeyColumn(const Expression& key);
+void AddKeyColumns(const Expression& key, std::vector<ColumnBinding>& columns);
+std::vector<ColumnBinding> KeyColumns(
+  std::span<const std::unique_ptr<Expression>> keys);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
-                   bool trace_sources = false);
+                   std::vector<ColumnBinding> without_null = {});
 
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const ColumnBinding column);
 bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
                    const Expression& expr);
 
-bool MatchesAtMostOneRow(LogicalComparisonJoin& join, idx_t side = 1,
-                         bool trace_sources = false);
+bool MatchesAtMostOneRow(LogicalComparisonJoin& join, idx_t side = 1);
 
 bool RepeatsMatter(const LogicalOperator& op, idx_t child, bool matter_above);
 

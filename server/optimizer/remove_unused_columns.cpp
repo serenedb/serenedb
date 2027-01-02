@@ -525,8 +525,7 @@ optional_idx RemoveUnusedColumns::UnreadSide(LogicalOperator& op) const {
       op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN
         ? type == JoinType::LEFT
         : op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-            MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side,
-                                true);
+            MatchesAtMostOneRow(downCast<LogicalComparisonJoin>(op), side);
     if (!matches_one_row && repeats_matter) {
       return {};
     }

@@ -71,7 +71,8 @@ Declare a key when:
 
 - your application relies on the guarantee: no duplicate keys, no rows referencing a missing parent;
 - a statement requires one: `INSERT ... ON CONFLICT` needs a unique key on its conflict target;
-- a [view](../../reference/sql/statements/create-view.md) adds columns with a `LEFT JOIN` on the key, and most queries don't read them: such a query runs without the join.
+- a [view](../../reference/sql/statements/create-view.md) adds columns with a `LEFT JOIN` on the key, and most queries don't read them: such a query runs without the join;
+- reports count rows with `count(DISTINCT id)` or start with `SELECT DISTINCT`, as many BI tools do: if a key already keeps the rows apart, both cost the same as without `DISTINCT`.
 
 To look rows up or search by a column, create an [index](../../search/inverted-index.md) on it instead of a key.
 

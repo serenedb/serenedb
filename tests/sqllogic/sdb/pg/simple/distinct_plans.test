@@ -320,7 +320,7 @@ PERFECT_HASH_GROUP_BY (est=200000) Groups: #0, #1
 
 
 query
-SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT i FROM range(100000000000) r(i)) q WHERE i + i > 10 LIMIT 3) z;
+SELECT count(*) AS n FROM (SELECT * FROM (SELECT DISTINCT -i AS i FROM range(100000000000) r(i)) q WHERE i + i < 10 LIMIT 3) z;
 ----
 n
 3

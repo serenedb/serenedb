@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE vanguard(hero TEXT, bounty INT);
+
+statement count 3
+INSERT INTO vanguard VALUES ('Axe', 60), ('Pudge', 322), ('Riki', NULL);
+
+query
+SELECT a.hero FROM vanguard a
+WHERE EXISTS (
+    SELECT 1 FROM vanguard b
+    WHERE a.ctid IS NOT DISTINCT FROM b.ctid AND b.bounty > 0
+)
+ORDER BY a.hero;
+----
+hero
+Axe
+Pudge
+
+query
+SELECT a.hero FROM vanguard a
+JOIN vanguard b ON a.tableoid IS NOT DISTINCT FROM b.tableoid
+WHERE b.bounty IS NULL ORDER BY a.hero;
+----
+hero
+Axe
+Pudge
+Riki
+
+query
+SELECT a.hero FROM vanguard a
+JOIN vanguard b ON a.ctid IS NOT DISTINCT FROM b.ctid
+WHERE b.bounty IS NULL;
+----
+hero
+Riki
+
+query
+SELECT hero, slot
+FROM (
+    SELECT hero, row_number() OVER (PARTITION BY bounty ORDER BY ctid) AS slot
+    FROM vanguard
+) AS ranks
+WHERE slot <= 1 ORDER BY hero;
+----
+hero	slot
+Axe	1
+Pudge	1
+Riki	1
+
+statement ok
+DROP TABLE vanguard;

@@ -1,0 +1,24 @@
+onlyif duckdb
+statement error
+SELECT hero, printf('[%' || chr(0) || ']', bounty) AS badge, printf('%.d', bounty) AS total
+FROM (VALUES ('Pudge', 322), ('Alchemist', 1500000)) AS teams(hero, bounty)
+ORDER BY hero;
+----
+<REGEX>:.*Invalid type specifier "%" for formatting a value of type int.*
+
+
+onlyif serenedb
+query
+SELECT hero, printf('[%' || chr(0) || ']', bounty) AS badge, printf('%.d', bounty) AS total
+FROM (VALUES ('Pudge', 322), ('Alchemist', 1500000)) AS teams(hero, bounty)
+ORDER BY hero;
+----
+hero	badge	total
+Alchemist	[1500000]	1.500.000
+Pudge	[322]	322
+
+query
+SELECT printf('%c', 0) = chr(0) AS muted, length(printf('%c', 0)) AS characters;
+----
+muted	characters
+t	1

@@ -25,6 +25,7 @@
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -42,7 +43,9 @@ VariantFieldReader::VariantFieldReader(const StoredField& field,
     _type{type},
     _context{context},
     _shared{shared},
-    _part{part} {}
+    _part{part} {
+  SDB_ASSERT(field.Leaf().Type().id() == duckdb::LogicalTypeId::VARIANT);
+}
 
 void VariantFieldReader::Read(const SelectedRows& rows, duckdb::Vector& out,
                               duckdb::idx_t at, bool entire) {

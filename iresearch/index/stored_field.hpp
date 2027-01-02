@@ -29,6 +29,7 @@
 
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_tree.hpp"
+#include "iresearch/io/files/file_range.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/variant/variant.hpp"

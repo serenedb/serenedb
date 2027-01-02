@@ -206,7 +206,7 @@ StoredField::Values StoredField::ValuesIn(const RowGroup& group) const {
     const auto* leftovers = Leftovers(*node.column);
     return {.column = leftovers,
             .typed_keys = node.typed_keys,
-            .has_leftovers = leftovers != nullptr};
+            .has_leftovers = static_cast<bool>(leftovers)};
   }
   const auto& typed = TypedValues(*node.column);
   const bool has_leftovers = HasLeftovers(*node.column);

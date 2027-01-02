@@ -46,6 +46,7 @@ void TupleDataAllocator::Reset() {
   SetDestroyBufferUponUnpin();
   row_blocks.clear();
   heap_blocks.clear();
+  block_bytes = 0;
 }
 
 void TupleDataAllocator::DestroyRowBlocks(const idx_t row_block_begin,
@@ -81,17 +82,6 @@ TupleDataAllocator::~TupleDataAllocator() { SetDestroyBufferUponUnpin(); }
 
 Allocator& TupleDataAllocator::GetAllocator() {
   return buffer_manager.GetBufferAllocator();
-}
-
-idx_t TupleDataAllocator::GetBlockAllocationSize() const {
-  idx_t result = 0;
-  for (const auto& block : row_blocks) {
-    result += block.capacity;
-  }
-  for (const auto& block : heap_blocks) {
-    result += block.capacity;
-  }
-  return result;
 }
 
 void TupleDataAllocator::SetPartitionIndex(const idx_t index) {
@@ -669,6 +659,7 @@ void TupleDataAllocator::CreateBlock(arena_vector<TupleDataBlock>& blocks,
   }
   auto block_index = NumericCast<uint32_t>(blocks.size());
   blocks.emplace_back(std::move(block_handle), size);
+  block_bytes += size;
   pinned_handles.resize(blocks.size());
   handles.emplace(block_index, std::move(buffer_handle));
 }

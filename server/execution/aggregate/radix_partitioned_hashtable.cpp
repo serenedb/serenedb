@@ -366,10 +366,10 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   void Destroy();
 
  public:
-  idx_t GetThreadLimit() const {
-    return temporary_memory_state->GetReservation() / number_of_threads / 10 *
-           8;
+  idx_t GetThreadShare() const {
+    return temporary_memory_state->GetReservation() / number_of_threads;
   }
+  idx_t GetThreadLimit() const { return GetThreadShare() / 10 * 8; }
   bool IsOverLimit(const idx_t thread_bytes) const {
     const auto share = GetThreadLimit();
     return thread_bytes > share &&
@@ -1784,10 +1784,12 @@ static idx_t TableSize(const RadixHTGlobalSinkState& gstate,
                        const GroupedAggregateHashTable& ht,
                        const idx_t rows_to_come) {
   const auto& rows = ht.GetPartitionedData();
-  return gstate.radix_ht.StoresHashOnly()
-           ? rows.GetAllocatedSizeInBytes() +
-               ht.CapacityToAdd(rows_to_come) * sizeof(ht_entry_t)
-           : rows.SizeInBytes() + ht.Capacity() * sizeof(ht_entry_t);
+  const auto slots_size = ht.Capacity() * sizeof(ht_entry_t);
+  if (!gstate.radix_ht.StoresHashOnly()) {
+    return rows.SizeInBytes() + slots_size;
+  }
+  const auto grows = ht.Count() + rows_to_come > ht.ResizeThreshold();
+  return rows.GetAllocatedSizeInBytes() + (grows ? 3 : 1) * slots_size;
 }
 
 static bool HasRoomToAdd(ClientContext& context,
@@ -1796,13 +1798,23 @@ static bool HasRoomToAdd(ClientContext& context,
                          const idx_t row_count) {
   const auto& rows = ht.GetPartitionedData();
   const auto size = rows.SizeInBytes();
+  // Most of what has only begun would be taken again
   if (row_count == 0 ||
       size < rows.PartitionCount() * gstate.block_alloc_size) {
     return true;
   }
-  const auto wanted = gstate.number_of_threads * ht.BytesToAdd(row_count);
-  // A table with less than that would free too little by leaving
-  return size < wanted || BufferPool::Get().MissingFor(context, wanted) == 0;
+  const auto wanted = ht.BytesToAdd(row_count);
+  if (wanted == 0) {
+    return true;
+  }
+  // Once tables go to disk, all of them together have to fit
+  if (gstate.external && rows.GetAllocatedSizeInBytes() +
+                             ht.Capacity() * sizeof(ht_entry_t) + wanted >
+                           gstate.GetThreadShare()) {
+    return false;
+  }
+  const auto of_all = gstate.number_of_threads * wanted;
+  return size < of_all || BufferPool::Get().MissingFor(context, of_all) == 0;
 }
 
 static void KeepWithinLimit(ClientContext& context,

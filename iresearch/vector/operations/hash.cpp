@@ -1357,7 +1357,7 @@ void Prepare(Column& column, const Vector& vector, Rows rows, Room& room) {
     column.sel = DictionaryVector::SelVector(vector).data();
     if (DictionaryVector::CanCacheHashes(vector)) {
       column.data =
-        FlatVector::GetData(DictionaryVector::GetCachedHashes(vector));
+        FlatVector::GetData(*DictionaryVector::GetCachedHashes(vector));
       return SetHashes(column, &NumberWords<hash_t>);
     }
     values = &DictionaryVector::Child(vector);

@@ -59,9 +59,8 @@ class KeySampler {
       _runs_per_look{runs_per_look},
       _looks(looks) {}
 
-  bool LooksOn(size_t look) const {
-    return _looks[look].key_runs.size() < _runs_per_look;
-  }
+  const LookedAt& Seen(size_t look) const { return _looks[look]; }
+  size_t RunsPerLook() const { return _runs_per_look; }
   void Add(size_t look, duckdb::DataChunk& rows, size_t read_rows);
   KeySample Summarize(size_t limit) const;
 

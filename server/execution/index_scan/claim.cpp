@@ -765,7 +765,10 @@ static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
   if (rows < least || (live < kFewLive && top.RowsExpected() < least)) {
     return;
   }
-  const auto looks = std::bit_floor(std::min(kMostLooks, units.size()));
+  const auto live_per_thread =
+    live / std::min(threads, irs::TopGroups::kMostThreads);
+  const auto looks = std::bit_floor(std::min(
+    units.size(), std::clamp(live_per_thread, kFewestLooks, kMostLooks)));
   for (size_t i = 0; i < looks; ++i) {
     std::swap(units[i],
               units[i + irs::ScatteredPlace(i + 1, units.size() - i)]);

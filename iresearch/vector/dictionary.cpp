@@ -190,7 +190,8 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
+const Vector* DictionaryVector::GetCachedHashes(const Vector& input,
+                                                idx_t most_to_hash) {
   D_ASSERT(CanCacheHashes(input));
 
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
@@ -199,11 +200,14 @@ const Vector& DictionaryVector::GetCachedHashes(const Vector& input) {
   if (!entry.cached_hashes) {
     // Uninitialized: hash the dictionary
     const auto dictionary_size = DictionarySize(input).GetIndex();
+    if (dictionary_size > most_to_hash) {
+      return nullptr;
+    }
     entry.cached_hashes =
       std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
     VectorOperations::Hash(entry.data, *entry.cached_hashes);
   }
-  return *entry.cached_hashes;
+  return entry.cached_hashes.get();
 }
 
 bool DictionaryBuffer::TrySerialize(Serializer& serializer,

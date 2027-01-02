@@ -210,7 +210,9 @@ struct DictionaryVector {
     return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
            downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().sorted;
   }
-  static const Vector& GetCachedHashes(const Vector& input);
+  static const Vector* GetCachedHashes(
+    const Vector& input,
+    idx_t most_to_hash = std::numeric_limits<idx_t>::max());
 };
 
 }  // namespace duckdb

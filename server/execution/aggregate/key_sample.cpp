@@ -90,9 +90,8 @@ KeySample KeySampler::Summarize(size_t limit) const {
   static constexpr size_t kSlotsOfTable = size_t{1} << 16;
   size_t looks = 0;
   size_t runs = 0;
-  size_t read_rows = 0;
-  size_t passed_rows = 0;
-  size_t places = 0;
+  double places = 0;
+  double passing = 0;
   double least_passing = 1;
   double most_passing = 0;
   RowsTogether looked_at;
@@ -103,12 +102,11 @@ KeySample KeySampler::Summarize(size_t limit) const {
     ++places;
     looks += look.rows != 0;
     runs += look.key_runs.size();
-    read_rows += look.read_rows;
-    passed_rows += look.passed_rows;
-    const double passing = static_cast<double>(look.passed_rows) /
-                           static_cast<double>(look.read_rows);
-    least_passing = std::min(least_passing, passing);
-    most_passing = std::max(most_passing, passing);
+    const double share = static_cast<double>(look.passed_rows) /
+                         static_cast<double>(look.read_rows);
+    passing += share;
+    least_passing = std::min(least_passing, share);
+    most_passing = std::max(most_passing, share);
     looked_at.Add(static_cast<double>(look.rows));
   }
   if (looks == 0) {
@@ -153,19 +151,16 @@ KeySample KeySampler::Summarize(size_t limit) const {
     duckdb::GroupedAggregateHashTable::ResizeThreshold(kSlotsOfTable));
   const bool has_many_groups =
     LeastGroups(different, met, looked_at) >= fit_into_table;
-  const double rarer =
-    places == _looks.size() ? RarerThanTwice(met, looked_at) : 0;
+  const auto planned = static_cast<double>(_looks.size());
+  const double rarer = places == planned ? RarerThanTwice(met, looked_at) : 0;
   KeySample sample{
     .rows = looked_at.in_one,
     .runs = static_cast<double>(runs),
     .rare_keys = has_many_groups ? met.once : rarer,
     .most_rare_keys = met.once,
-    .passing =
-      static_cast<double>(passed_rows) / static_cast<double>(read_rows),
+    .passing = passing / places,
     .least_passing = least_passing,
-    .most_passing =
-      std::min(1.0, most_passing * static_cast<double>(_looks.size()) /
-                      static_cast<double>(places)),
+    .most_passing = std::min(1.0, most_passing * planned / places),
   };
   for (const Key* const key : frequent) {
     sample.rows_of_winners += key->rows;

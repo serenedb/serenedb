@@ -236,11 +236,16 @@ struct ScalarExecutor {
                                         idx_t end,
                                         ValidityMask& result_validity,
                                         ADAPTER& adapter, const ROWS... rows) {
-    result_validity.ForEachValidRow(
-      begin, end, [&](idx_t row) IRS_FORCE_INLINE {
-        result_data[row] =
-          adapter.Operation(result_validity, row, rows[row]...);
-      });
+    const auto execute_row = [&](idx_t row) IRS_FORCE_INLINE {
+      result_data[row] = adapter.Operation(result_validity, row, rows[row]...);
+    };
+    if (!result_validity.CheckAllValid(end, begin)) {
+      result_validity.ForEachValidRow(begin, end, execute_row);
+      return;
+    }
+    for (idx_t row = begin; row < end; row++) {
+      execute_row(row);
+    }
   }
 
   static constexpr bool AreFew(idx_t uncovered, idx_t rows) {
@@ -414,16 +419,18 @@ struct ScalarExecutor {
       static constexpr std::array SOURCES{(CONSTANT_MASK & (uint64_t(1) << Is))
                                             ? BatchSource::CONSTANT
                                             : BatchSource::FLAT...};
-      if (CoversMost(result_validity, count, adapter,
-                     BatchRows<ARGS, SOURCES[Is]>{std::get<Is>(input_data),
-                                                  nullptr}...)) {
+      const std::tuple rows{
+        BatchRows<ARGS, SOURCES[Is]>{std::get<Is>(input_data), nullptr}...};
+      if (!HAS_UNCOVERED_VALUES<ADAPTER> ||
+          CoversMost(result_validity, count, adapter, std::get<Is>(rows)...)) {
         ExecuteBatches(
           result_data, count, result_validity, adapter,
           BatchInput<ARGS, SOURCES[Is]>(std::get<Is>(input_data), nullptr)...);
-        return;
+      } else {
+        ExecuteRows(result_data, 0, count, result_validity, adapter,
+                    std::get<Is>(rows)...);
       }
-    }
-    if constexpr (!TAKES_BATCHES<ADAPTER> || HAS_UNCOVERED_VALUES<ADAPTER>) {
+    } else {
       const auto execute_row = [&](idx_t row) __attribute__((always_inline)) {
         result_data[row] = adapter.Operation(
           result_validity, row,
@@ -596,13 +603,12 @@ struct ScalarExecutor {
           }
         }
       }
-      if (!CoversMost(
-            result_validity, count, adapter,
-            BatchRows<ARGS, BatchSource::SELECTED>{
-              std::get<Is>(input_data), formats[Is].sel->data()}...)) {
+      const std::tuple rows{BatchRows<ARGS, BatchSource::SELECTED>{
+        std::get<Is>(input_data), formats[Is].sel->data()}...};
+      if (HAS_UNCOVERED_VALUES<ADAPTER> &&
+          !CoversMost(result_validity, count, adapter, std::get<Is>(rows)...)) {
         ExecuteRows(result_data, 0, count, result_validity, adapter,
-                    BatchRows<ARGS, BatchSource::SELECTED>{
-                      std::get<Is>(input_data), formats[Is].sel->data()}...);
+                    std::get<Is>(rows)...);
         return;
       }
       ExecuteBatches(result_data, count, result_validity, adapter,

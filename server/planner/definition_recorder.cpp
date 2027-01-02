@@ -481,6 +481,13 @@ void DefinitionRecorder::Share() {
       to.order = from.order;
       learned = true;
     }
+    if (to.arguments.empty() && !from.arguments.empty()) {
+      to.arguments.reserve(from.arguments.size());
+      for (const auto& argument : from.arguments) {
+        to.arguments.push_back(argument->Copy());
+      }
+      learned = true;
+    }
   };
   while (std::exchange(learned, false)) {
     for (const auto& [item, used] : _same) {
@@ -645,8 +652,22 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
                  !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         ThrowUnknown(function.FunctionName());
       }
-      function.GetArgumentsMutable().append_range(
-        std::views::as_rvalue(answer.arguments));
+      if (!answer.arguments.empty()) {
+        auto& arguments = function.GetArgumentsMutable();
+        const auto list = absl::c_find_if(arguments, [](const auto& argument) {
+          return !argument.HasName() || argument.GetName() == "list";
+        });
+        SDB_ASSERT(list != arguments.end());
+        auto input = std::move(list->GetExpressionMutable());
+        arguments.clear();
+        arguments.reserve(1 + answer.arguments.size());
+        arguments.emplace_back(std::move(input));
+        arguments.append_range(std::views::as_rvalue(answer.arguments));
+        if (function.FunctionName() == "list_reverse_sort" ||
+            function.FunctionName() == "array_reverse_sort") {
+          function.SetFunctionName("list_sort");
+        }
+      }
       if (auto& order_bys = function.OrderByMutable()) {
         WriteOrders(order_bys->orders);
       }

@@ -495,6 +495,7 @@ struct SixWay {
   bool in_bytes = false;
   bool stops = false;
   bool first_table = false;
+  bool follows = false;
   bool is_alone = false;
   double tables = 3;
   idx_t steps = 8;
@@ -519,6 +520,7 @@ static const SixWay& Way() {
         result.is_alone = tail.find('o') != std::string_view::npos;
         result.stops = tail.find('s') != std::string_view::npos;
         result.first_table = tail.find('t') != std::string_view::npos;
+        result.follows = tail.find('w') != std::string_view::npos;
       }
     }
     return result;
@@ -2150,6 +2152,9 @@ static void FinishChunk(ExecutionContext& execution,
   if (!is_done && !MustLeaveMemory(context, gstate, lstate)) {
     if (asks) {
       AskSource(execution, gstate, lstate);
+    } else if (Way().follows && gstate.asks_source && !gstate.external &&
+               FollowPartitions(gstate, lstate, false)) {
+      lstate.AbandonTable();
     }
     return;
   }

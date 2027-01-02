@@ -35,7 +35,6 @@
 
 namespace duckdb {
 
-//! Whether a part of a statement that may be left out is there
 template<typename T>
 bool IsGiven(const T& member) {
   if constexpr (std::is_enum_v<T>) {
@@ -53,8 +52,6 @@ bool IsSpelled(T member, std::initializer_list<std::string_view> words) {
   return absl::c_linear_search(words, magic_enum::enum_name(member));
 }
 
-//! Joins the words and values of a statement, for the ToString functions that
-//! the grammar generates
 class SqlText final {
  public:
   void Word(std::string_view word) {

@@ -25,7 +25,6 @@
 
 namespace duckdb {
 
-//! Puts what a part of a rule returned into the member of a node
 template<typename Member, typename Value>
 void Fill(Member& member, Value&& value) {
   if constexpr (std::is_assignable_v<Member&, Value&&>) {

@@ -232,9 +232,9 @@
   },
   "types/settings.test": {
    "area": "*",
-   "blob": "5f339db7626417365086437ccd61b932e3b85bb9",
+   "blob": "d0900688c7c221879d7935f1daf4f27a22b13ae7",
    "edits": [
-    "line 5: `memory_limit` is a server-wide setting in serened: the file runs on a server of its own"
+    "line 5: `allocator_background_threads` is a server-wide setting in serened: the file runs on a server of its own"
    ],
    "parts": [
     {

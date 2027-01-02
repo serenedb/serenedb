@@ -3,7 +3,7 @@
 # group: [types]
 
 statement ok
-SET memory_limit='1GB'
+SET allocator_background_threads=true
 
 query I
 SELECT 42

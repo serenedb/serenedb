@@ -17,7 +17,7 @@ SQLLOGIC = Path("tests/sqllogic")
 
 LIBRARY_SETTINGS = [
     {"name": "threads", "type": "BIGINT", "scope": "global_local"},
-    {"name": "memory_limit", "type": "VARCHAR", "scope": "global"},
+    {"name": "allocator_background_threads", "type": "BOOLEAN", "scope": "global"},
 ]
 CORE_SETTINGS = [
     {"name": "default_null_order", "type": "VARCHAR", "default_scope": "local"},
@@ -1267,11 +1267,11 @@ def test_a_reference_keeps_no_piece_of_the_machine_s_paths_either(conv, text, cu
 
 
 def test_server_wide_settings_are_the_global_ones_of_every_module(conv):
-    assert conv.server_wide(conv.SERENED) == {"all", "memory_limit", "demo_global"}
+    assert conv.server_wide(conv.SERENED) == {"all", "allocator_background_threads", "demo_global"}
 
 
 @pytest.mark.parametrize("sql, isolated", [
-    ("SET memory_limit = '1GB'", True),
+    ("SET allocator_background_threads = true", True),
     ("PRAGMA demo_global=true", True),
     ("SET GLOBAL default_null_order='nulls_first'", True),
     ("RESET ALL", True),

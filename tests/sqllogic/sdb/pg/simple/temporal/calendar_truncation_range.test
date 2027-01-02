@@ -1,0 +1,52 @@
+statement ok
+SET SESSION TimeZone = 'UTC';
+
+statement ok
+SET SESSION Calendar = 'chinese';
+
+statement error
+SELECT date_trunc('year', TIMESTAMPTZ '200000-01-01 12:00:00+00');
+----
+db error: ERROR: ICU date overflows timestamp range
+
+
+query
+SELECT id, try(year(ts)) AS yr,
+       try(make_timestamp(epoch_us(date_trunc('year', ts)))) AS first_day,
+       try(make_timestamp(epoch_us(date_trunc('month', ts)))) AS first_of_month,
+       try(make_timestamp(epoch_us(date_trunc('isoyear', ts)))) AS first_week
+FROM (VALUES (1, TIMESTAMPTZ '190000-01-01 12:00:00+00'),
+             (2, TIMESTAMPTZ '2024-01-01 12:00:00+00'),
+             (3, TIMESTAMPTZ '200000-01-01 12:00:00+00')) t(id, ts)
+ORDER BY id;
+----
+id	yr	first_day	first_of_month	first_week
+1	NULL	NULL	NULL	NULL
+2	40	2023-01-22 00:00:00	2023-12-13 00:00:00	2023-01-23 00:00:00
+3	NULL	NULL	NULL	NULL
+
+query
+SELECT try(date_diff('year', current_ts, distant_ts)) AS years,
+       try(date_diff('month', distant_ts, current_ts)) AS months,
+       try(date_trunc('year', distant_ts, 'UTC')) AS zoned
+FROM (VALUES (TIMESTAMPTZ '2024-01-01 12:00:00+00',
+              TIMESTAMPTZ '200000-01-01 12:00:00+00')) t(current_ts, distant_ts);
+----
+years	months	zoned
+NULL	NULL	NULL
+
+statement ok
+SET SESSION Calendar = 'hebrew';
+
+query
+SELECT id, try(make_timestamp(epoch_us(date_trunc('year', ts)))) AS first_day,
+       try(make_timestamp(epoch_us(date_trunc('quarter', ts)))) AS first_of_quarter
+FROM (VALUES (1, TIMESTAMPTZ '189393-11-22 12:00:00+00'),
+             (2, TIMESTAMPTZ '189393-11-23 12:00:00+00'),
+             (3, TIMESTAMPTZ '189393-11-25 12:00:00+00')) t(id, ts)
+ORDER BY id;
+----
+id	first_day	first_of_quarter
+1	189392-12-04 00:00:00	189393-10-25 00:00:00
+2	NULL	NULL
+3	189393-11-25 00:00:00	189393-11-25 00:00:00

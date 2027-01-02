@@ -1239,10 +1239,11 @@ bool TsDictFacetPushdown::ResolveKey(TsDictFacetKey& key) const {
       !connector::ComputedFromRowAlone(source)) {
     return false;
   }
-  const auto* term = index
-                       .FindExpressionKeys(connector::NormalizedExpression(
-                         source, _found->Ids(), _context))
-                       .term;
+  const auto* term =
+    index
+      .FindExpressionKeys(_context, connector::NormalizedExpression(
+                                      source, _found->Ids(), _context))
+      .term;
   if (!term) {
     return false;
   }

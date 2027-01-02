@@ -296,6 +296,50 @@ std::vector<ColumnId> NumbersOfColumns(const catalog::Object& relation) {
   return numbers;
 }
 
+struct KeyValue {
+  std::string label;
+  duckdb::LogicalType type;
+  ColumnId column = kInvalidColumnId;
+  std::unique_ptr<duckdb::Expression> expression;
+};
+
+KeyValue ColumnOfView(const catalog::ViewDefinition& view, Oid column) {
+  const auto own = absl::c_find_if(
+    view.columns, [&](const auto& each) { return each.oid == column; });
+  SDB_ASSERT(own != view.columns.end());
+  return {
+    .label = own->name,
+    .type = own->type,
+    .column = static_cast<ColumnId>(own - view.columns.begin()),
+  };
+}
+
+KeyValue ValueOf(duckdb::ClientContext& context,
+                 const catalog::Object& relation, Oid column,
+                 const catalog::StoredExpression& expression) {
+  const auto* table = relation.If<TableDefinition>();
+  if (table && column != 0) {
+    const auto& own = *ColumnOf(*table, column);
+    if (own.content != catalog::Column::Content::Virtual) {
+      return {.label = own.name, .type = own.type, .column = own.storage};
+    }
+    return {
+      .label = own.name,
+      .type = own.type,
+      .expression = BindOverColumns(context, relation, *own.value, own.type),
+    };
+  }
+  if (column != 0) {
+    return ColumnOfView(relation.As<catalog::ViewDefinition>(), column);
+  }
+  auto bound = BindOverColumns(context, relation, *expression);
+  return {
+    .label = expression->ToString(),
+    .type = bound->GetReturnType(),
+    .expression = std::move(bound),
+  };
+}
+
 class FormBuilder final {
  public:
   FormBuilder(const catalog::Change& change, const catalog::Object& relation,
@@ -334,13 +378,6 @@ class FormBuilder final {
   }
 
  private:
-  struct Value {
-    std::string label;
-    duckdb::LogicalType type;
-    ColumnId column = kInvalidColumnId;
-    std::unique_ptr<duckdb::Expression> expression;
-  };
-
   struct Added {
     void RefuseTwice(std::string_view what, std::string_view hint) const {
       THROW_SQL_ERROR(
@@ -363,40 +400,8 @@ class FormBuilder final {
                   : ++_last_number;
   }
 
-  Value ColumnOfView(Oid column) const {
-    const auto& columns = _relation.As<catalog::ViewDefinition>().columns;
-    const auto own = absl::c_find_if(
-      columns, [&](const auto& each) { return each.oid == column; });
-    SDB_ASSERT(own != columns.end());
-    return {
-      .label = own->name,
-      .type = own->type,
-      .column = static_cast<ColumnId>(own - columns.begin()),
-    };
-  }
-
-  Value ValueOf(Oid column, const catalog::StoredExpression& expression) const {
-    if (_table && column != 0) {
-      const auto& own = *ColumnOf(*_table, column);
-      if (own.content != catalog::Column::Content::Virtual) {
-        return {.label = own.name, .type = own.type, .column = own.storage};
-      }
-      return {.label = own.name,
-              .type = own.type,
-              .expression =
-                BindOverColumns(_context, _relation, *own.value, own.type)};
-    }
-    if (column != 0) {
-      return ColumnOfView(column);
-    }
-    auto bound = BindOverColumns(_context, _relation, *expression);
-    return {.label = expression->ToString(),
-            .type = bound->GetReturnType(),
-            .expression = std::move(bound)};
-  }
-
   Added Add(Oid column, const catalog::StoredExpression& expression) {
-    auto value = ValueOf(column, expression);
+    auto value = ValueOf(_context, _relation, column, expression);
     const auto block =
       kFirstIndexFieldId + _form.keys.size() * kNumbersOfExpression;
     _last_number = block;
@@ -405,9 +410,8 @@ class FormBuilder final {
     key.type = value.type;
     if (value.expression) {
       CheckExpression(_context, *value.expression);
-      key.expression =
-        NormalizedExpression(*value.expression, _columns, _context);
-      const auto [it, added] = _expressions.try_emplace(key.expression, block);
+      const auto [it, added] = _expressions.try_emplace(
+        NormalizedExpression(*value.expression, _columns, _context), block);
       if (added && _table) {
         it->second = NewNumber();
       }
@@ -524,14 +528,6 @@ class FormBuilder final {
     for (const auto& key : keys) {
       unique.columns.push_back(key.column);
     }
-    if (absl::c_any_of(keys, [](const search::FormKey& key) {
-          return !key.expression.empty();
-        })) {
-      unique.expressions.reserve(keys.size());
-      for (const auto& key : keys) {
-        unique.expressions.push_back(key.expression);
-      }
-    }
   }
 
   void SetPredicate() {
@@ -564,8 +560,6 @@ class FormBuilder final {
           unique.predicate_columns.push_back(column);
         }
       });
-    unique.predicate =
-      NormalizedConjuncts(std::move(predicate), _columns, _context);
   }
 
   std::optional<duckdb::LogicalType> KeyOfRows() {
@@ -629,6 +623,33 @@ std::unique_ptr<duckdb::Expression> BindOverColumns(
     context, relation, expression, type, duckdb::RowBinder::kIndex));
 }
 
+search::BoundKeys BindKeys(duckdb::ClientContext& context,
+                           const catalog::Object& relation,
+                           const catalog::IndexDefinition& index) {
+  const auto columns = NumbersOfColumns(relation);
+  search::BoundKeys keys;
+  keys.expressions.reserve(index.keys.size() + index.included.size());
+  const auto add = [&](Oid column,
+                       const catalog::StoredExpression& expression) {
+    const auto value = ValueOf(context, relation, column, expression);
+    keys.expressions.push_back(
+      value.expression
+        ? NormalizedExpression(*value.expression, columns, context)
+        : std::string{});
+  };
+  for (const auto& key : index.keys) {
+    add(key.column, key.expression);
+  }
+  for (const auto& included : index.included) {
+    add(included.column, included.expression);
+  }
+  if (index.unique && index.predicate) {
+    keys.predicate = NormalizedConjuncts(
+      BindOverColumns(context, relation, *index.predicate), columns, context);
+  }
+  return keys;
+}
+
 std::shared_ptr<const search::IndexForm> MakeIndexForm(
   const catalog::Change& change, const catalog::Object& relation,
   const catalog::IndexDefinition& index) {
@@ -637,3 +658,13 @@ std::shared_ptr<const search::IndexForm> MakeIndexForm(
 }
 
 }  // namespace sdb::connector
+namespace sdb::search {
+
+const BoundKeys& KeyExpressions::Bound(duckdb::ClientContext& context) const {
+  return _bound.Get([&] {
+    return connector::BindKeys(context, _relation,
+                               _index.As<catalog::IndexDefinition>());
+  });
+}
+
+}  // namespace sdb::search

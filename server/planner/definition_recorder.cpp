@@ -300,6 +300,10 @@ void DefinitionRecorder::Label(uint32_t node,
   answer.is_label = true;
 }
 
+void DefinitionRecorder::Text(uint32_t node, std::string text) {
+  _answers[node].text = std::move(text);
+}
+
 void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
   if (auto& read = _answers[node].read; column < read.size()) {
     read[column] = true;
@@ -675,6 +679,9 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
     }
     case ExpressionClass::CONSTANT: {
       auto& literal = downCast<ConstantExpression>(node).GetLiteralMutable();
+      if (!answer.text.empty()) {
+        literal.text = answer.text;
+      }
       for (const auto& [_, name] : answer.names) {
         literal.text = name.GetIdentifierName();
       }

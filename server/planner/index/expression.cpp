@@ -31,9 +31,12 @@
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
+#include "server/catalog/oid.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
+#include "server/function/type_constructor.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -42,13 +45,31 @@
 #include "server/planner/expression/lambda.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/operator/filter.hpp"
+#include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
 
-std::string SerializeBoundExpression(const duckdb::Expression& expr) {
+// A type that has an object is written by its number: a new name or a new
+// definition of it leaves the bytes as they are
+std::string SerializeBoundExpression(const duckdb::Expression& expr,
+                                     duckdb::ClientContext& context) {
+  const auto& view = ConnectionContext::Get(context).View();
+  const auto has_object = [&](const duckdb::LogicalType& type) {
+    const auto oid = type.Oid();
+    if (catalog::IsBuiltin(oid)) {
+      return false;
+    }
+    const auto& object = view.Holding(oid);
+    return object &&
+           duckdb::TypeOf(*object, oid).EqualsIncludingCollation(type);
+  };
   duckdb::MemoryStream stream;
-  duckdb::BinarySerializer::Serialize(expr, stream);
+  duckdb::BinarySerializer serializer{stream};
+  serializer.known_type.emplace(has_object);
+  serializer.Begin();
+  expr.Serialize(serializer);
+  serializer.End();
   return std::string{reinterpret_cast<const char*>(stream.GetData()),
                      stream.GetPosition()};
 }
@@ -123,8 +144,13 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   duckdb::MemoryStream stream(
     reinterpret_cast<duckdb::data_ptr_t>(const_cast<char*>(bytes.data())),
     bytes.size());
+  const auto find_type = [&](catalog::Oid oid) {
+    return duckdb::TypeOf(*ConnectionContext::Get(context).View().Holding(oid),
+                          oid);
+  };
   duckdb::BinaryDeserializer deserializer{stream};
   deserializer.Set<duckdb::ClientContext&>(context);
+  deserializer.Set(duckdb::FindType{find_type});
   return deserializer.Deserialize<duckdb::Expression>();
 }
 
@@ -167,10 +193,10 @@ void ExpandStoredExpressions(std::unique_ptr<duckdb::Expression>& expr,
     if (!column.IsValid()) {
       return;
     }
-    const auto stored = stored_expressions.StoredExpression(
-      static_cast<ColumnId>(column.GetIndex()));
-    if (!stored.empty()) {
-      expr = DeserializeBoundExpression(stored, context);
+    if (const auto* stored = stored_expressions.StoredExpression(
+          static_cast<ColumnId>(column.GetIndex()))) {
+      expr = DeserializeBoundExpression(
+        stored_expressions.ExpressionOf(context, *stored), context);
     }
     return;
   }
@@ -190,7 +216,7 @@ std::string NormalizedExpression(
   if (stored_expressions && stored_expressions->StoresExpressions()) {
     ExpandStoredExpressions(normalized, *stored_expressions, context);
   }
-  return SerializeBoundExpression(*normalized);
+  return SerializeBoundExpression(*normalized, context);
 }
 
 std::vector<std::string> NormalizedConjuncts(
@@ -230,15 +256,11 @@ bool IsParallelUnsafe(duckdb::ClientContext& context,
     return !expression.empty() &&
            DeserializeBoundExpression(expression, context)->IsParallelUnsafe();
   };
-  return absl::c_any_of(config.keys,
-                        [&](const search::FormKey& key) {
-                          return unsafe(key.expression);
-                        }) ||
-         absl::c_any_of(config.constraint_keys,
-                        [&](const search::ConstraintKey& key) {
-                          return absl::c_any_of(key.expressions, unsafe) ||
-                                 absl::c_any_of(key.predicate, unsafe);
-                        });
+  return absl::c_any_of(config.sources, [&](const search::KeySource& source) {
+    const auto& bound = source.expressions->Bound(context);
+    return absl::c_any_of(bound.expressions, unsafe) ||
+           absl::c_any_of(bound.predicate, unsafe);
+  });
 }
 
 namespace {

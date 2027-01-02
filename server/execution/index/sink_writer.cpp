@@ -1011,10 +1011,11 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
   const auto& config = layout.Config();
   std::vector<IndexedExpression> indexed_exprs;
   for (const auto& key : config->keys) {
-    if (key.expression.empty() || !config->WritesField(key)) {
+    if (!key.IsComputed() || !config->WritesField(key)) {
       continue;
     }
-    indexed_exprs.emplace_back(context, key.expression, key.field);
+    indexed_exprs.emplace_back(context, config->ExpressionOf(context, key),
+                               key.field);
   }
   std::vector<ConstraintKeyEncoder> constraint_keys;
   constraint_keys.reserve(config->constraint_keys.size());

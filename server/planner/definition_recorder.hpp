@@ -65,6 +65,7 @@ class DefinitionRecorder final {
   void Mark(uint32_t node, const sdb::catalog::Object& object,
             sdb::catalog::Oid oid);
   void Label(uint32_t node, const sdb::catalog::Object& type);
+  void Text(uint32_t node, std::string text);
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
@@ -158,6 +159,7 @@ class DefinitionRecorder final {
     uint32_t fields = 0;
     uint32_t dot_call = 0;
     uint32_t rows_of = 0;
+    std::string text;
     bool in_tree = false;
     bool is_label = false;
   };

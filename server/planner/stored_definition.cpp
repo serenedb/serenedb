@@ -202,6 +202,14 @@ bool Fits(ClientContext& context, const LogicalType& type,
          CastFunctionSet::Get().HasCast(context, type, wanted);
 }
 
+bool TakesTimeZone(const LogicalType& type) {
+  return TypeVisitor::Contains(type, [](const LogicalType& part) {
+    return part.id() == LogicalTypeId::TIMESTAMP_TZ ||
+           part.id() == LogicalTypeId::TIMESTAMP_TZ_NS ||
+           part.id() == LogicalTypeId::TIME_TZ;
+  });
+}
+
 bool IsLiteral(const ParsedExpression& tree) {
   return tree.GetExpressionClass() == ExpressionClass::CAST
            ? IsLiteral(downCast<CastExpression>(tree).Child())
@@ -479,15 +487,32 @@ class Creation final {
                  const LogicalType& type) {
     const auto& value = constant.GetValue();
     const auto it = _texts.find(constant.GetQueryLocation().Start());
-    if (type.id() != LogicalTypeId::ENUM || it == _texts.end() ||
-        value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
+    if (it == _texts.end() || value.IsNull() ||
+        value.type().id() != LogicalTypeId::VARCHAR) {
       return;
     }
     const auto& [text, node] = it->second;
+    if (TakesTimeZone(type)) {
+      FixTimeZone(value, type, node);
+    }
+    if (type.id() != LogicalTypeId::ENUM) {
+      return;
+    }
     const auto& object = view.Holding(type.Oid());
     if (object && text == StringValue::Get(value) &&
         EnumType::GetPos(type, string_t{text}) >= 0) {
       recorder.Label(node, *object);
+    }
+  }
+
+  // Without an offset, each session would read the text in its own time zone
+  void FixTimeZone(const Value& text, const LogicalType& type, uint32_t node) {
+    if (in.place == StoredPlace::FunctionBody) {
+      return;
+    }
+    if (const auto value = text.TryCastAs(binder->context, type)) {
+      recorder.Text(node, StringValue::Get(value->CastAs(
+                            binder->context, LogicalType::VARCHAR)));
     }
   }
 

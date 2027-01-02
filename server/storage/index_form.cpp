@@ -36,11 +36,11 @@
 
 namespace sdb::search {
 
-IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
-  : keys{std::move(index_keys)}, fields{std::move(index_fields)} {
-  const auto stored = [&](uint32_t key) {
-    return FindEntry(keys[key].field)->IsStored();
-  };
+IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields,
+                         std::vector<KeySource> key_sources)
+  : keys{std::move(index_keys)},
+    fields{std::move(index_fields)},
+    sources{std::move(key_sources)} {
   for (uint32_t i = 0; i < keys.size(); ++i) {
     const auto& key = keys[i];
     _field_keys.try_emplace(key.field, i);
@@ -56,23 +56,10 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
         ids.push_back(ann->index_id);
       }
     }
-    if (key.expression.empty()) {
-      continue;
-    }
-    auto& slots = _expressions.try_emplace(key.expression).first->second;
-    if (slots.first == kNoKey) {
-      slots.first = i;
-    }
-    if (entry->IsStored()) {
-      _stores_expressions = true;
-      if (slots.stored == kNoKey) {
-        slots.stored = i;
-      }
-    }
-    if (entry->IsTermDict() &&
-        (slots.term == kNoKey || (entry->IsStored() && !stored(slots.term)))) {
-      _has_term_expressions = true;
-      slots.term = i;
+    if (key.IsComputed()) {
+      _has_expression_keys = true;
+      _stores_expressions |= entry->IsStored();
+      _has_term_expressions |= entry->IsTermDict();
     }
   }
   for (const auto& [owner, field] : fields) {
@@ -93,6 +80,37 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
       }
     }
   }
+}
+
+const IndexConfig::Expressions& IndexConfig::BoundExpressions(
+  duckdb::ClientContext& context) const {
+  return _expressions.Get([&] {
+    Expressions result;
+    result.of_keys.resize(keys.size());
+    for (const auto& source : sources) {
+      absl::c_copy(source.expressions->Bound(context).expressions,
+                   result.of_keys.begin() + source.first);
+    }
+    for (uint32_t i = 0; i < keys.size(); ++i) {
+      if (!keys[i].IsComputed()) {
+        continue;
+      }
+      const auto& entry = *FindEntry(keys[i].field);
+      auto& slots = result.slots.try_emplace(result.of_keys[i]).first->second;
+      if (slots.first == kNoKey) {
+        slots.first = i;
+      }
+      if (entry.IsStored() && slots.stored == kNoKey) {
+        slots.stored = i;
+      }
+      if (entry.IsTermDict() &&
+          (slots.term == kNoKey ||
+           (entry.IsStored() && !Stores(keys[slots.term])))) {
+        slots.term = i;
+      }
+    }
+    return result;
+  });
 }
 
 irs::ColumnOptions IndexConfig::GetColumnOptions(irs::field_id id) const {
@@ -191,8 +209,7 @@ bool IndexConfig::IsKeywordField(irs::field_id field) const noexcept {
 duckdb::LogicalType IndexConfig::ExpressionType(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
-  return key && !key->expression.empty() ? key->type
-                                         : duckdb::LogicalType::INVALID;
+  return key && key->IsComputed() ? key->type : duckdb::LogicalType::INVALID;
 }
 
 std::string_view IndexConfig::ExpressionText(
@@ -204,28 +221,36 @@ std::string_view IndexConfig::ExpressionText(
 }
 
 IndexConfig::ExpressionSlots IndexConfig::SlotsOf(
-  std::string_view normalized) const noexcept {
-  const auto it = _expressions.find(normalized);
-  return it == _expressions.end() ? ExpressionSlots{} : it->second;
+  duckdb::ClientContext& context, std::string_view normalized) const {
+  if (!_has_expression_keys) {
+    return {};
+  }
+  const auto& slots = BoundExpressions(context).slots;
+  const auto it = slots.find(normalized);
+  return it == slots.end() ? ExpressionSlots{} : it->second;
 }
 
 irs::field_id IndexConfig::FindFieldIdByExpression(
-  std::string_view normalized) const noexcept {
-  const auto* key = KeyAt(SlotsOf(normalized).first);
+  duckdb::ClientContext& context, std::string_view normalized) const {
+  const auto* key = KeyAt(SlotsOf(context, normalized).first);
   return key ? key->field : irs::field_limits::invalid();
 }
 
 ExpressionKeys IndexConfig::FindExpressionKeys(
-  std::string_view normalized) const noexcept {
-  const auto slots = SlotsOf(normalized);
+  duckdb::ClientContext& context, std::string_view normalized) const {
+  const auto slots = SlotsOf(context, normalized);
   return {.term = KeyAt(slots.term), .stored = KeyAt(slots.stored)};
 }
 
+std::string_view IndexConfig::ExpressionOf(duckdb::ClientContext& context,
+                                           const FormKey& key) const {
+  SDB_ASSERT(key.IsComputed());
+  return BoundExpressions(context).of_keys[&key - keys.data()];
+}
+
 bool IndexConfig::StoresExpressionOf(const duckdb::LogicalType& type) const {
-  return absl::c_any_of(_expressions, [&](const auto& expression) {
-    const auto* stored = KeyAt(expression.second.stored);
-    return stored && stored->type == type;
-  });
+  return absl::c_any_of(
+    keys, [&](const FormKey& key) { return Stores(key) && key.type == type; });
 }
 
 const FormKey* IndexConfig::FindKey(irs::field_id field) const noexcept {
@@ -233,12 +258,10 @@ const FormKey* IndexConfig::FindKey(irs::field_id field) const noexcept {
   return it == _field_keys.end() ? nullptr : &keys[it->second];
 }
 
-std::string_view IndexConfig::StoredExpression(
+const FormKey* IndexConfig::StoredExpression(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
-  const auto* entry = FindEntry(field);
-  return key && entry && entry->IsStored() ? std::string_view{key->expression}
-                                           : std::string_view{};
+  return key && Stores(*key) ? key : nullptr;
 }
 
 ColumnTokenizer IndexConfig::Acquire(duckdb::ClientContext& context,

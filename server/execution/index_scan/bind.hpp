@@ -281,7 +281,7 @@ struct RelationSpec {
     return info && info->IsStored();
   }
   bool StoresExpression(ColumnId field) const noexcept {
-    return !config->StoredExpression(field).empty();
+    return config->StoredExpression(field) != nullptr;
   }
   bool Reads(ColumnId column) const noexcept {
     return column > kMaxRealColumnIdValue ? StoresExpression(column)

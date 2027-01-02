@@ -84,6 +84,28 @@ different
 0
 
 
+foreach operation,texts INTERSECT,2041 EXCEPT,479
+
+query
+SELECT (SELECT count(*) FROM (SELECT t FROM gct WHERE n < 50 ${operation} SELECT t FROM gct WHERE n >= 50)) = ${texts} AS counted, count(*) AS different FROM (
+  (SELECT t FROM gct_rows(20000) WHERE n < 50 ${operation} SELECT t FROM gct_rows(20000) WHERE n >= 50)
+  EXCEPT ALL
+  (SELECT t FROM gct WHERE n < 50 ${operation} SELECT t FROM gct WHERE n >= 50 LIMIT 20000)
+);
+----
+counted	different
+t	0
+
+endloop
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT DISTINCT t, c FROM (SELECT t, count(*) AS c FROM gct GROUP BY t));
+----
+groups	rows
+2909	20000
+
+
 query
 WITH RECURSIVE steps(step, texts) AS (
   SELECT 0, 0::BIGINT

@@ -526,8 +526,7 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      SDB_ENSURE(StructType::IsUnnamed(declared), "the template types of ",
-                 declared.ToString(), " have no positions");
+      SDB_ASSERT(StructType::IsUnnamed(declared));
       if (!StructType::IsStruct(given)) {
         return;
       }
@@ -539,8 +538,7 @@ void TemplateTypes::Infer(const LogicalType& declared, const LogicalType& given,
       return;
     }
     default:
-      SDB_ENSURE(declared.id() != LogicalTypeId::UNION,
-                 "the members of a union can't be template types");
+      SDB_ASSERT(declared.id() != LogicalTypeId::UNION);
       return;
   }
 }

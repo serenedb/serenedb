@@ -660,7 +660,7 @@ Buckets count from an origin. By default, buckets of days or smaller units count
 
 #### time_bucket(bucket_width, value)
 
-Returns the start of the bucket of width `bucket_width` that holds the value. It takes a date, a time of day or a timestamp, and returns the same type. A `TIMESTAMPTZ` is bucketed in UTC.
+Returns the start of the bucket of width `bucket_width` that holds the value. It takes a date, a time of day or a timestamp, and returns the same type. For a `DATE`, the input is midnight and the result is the date on which the bucket starts. If two buckets start on the same date, `GROUP BY` that date combines them. A `TIMESTAMPTZ` is bucketed in UTC.
 
 <a id="time_bucketbucket_width-date-offset"></a>
 <a id="time_bucketbucket_width-timestamptz-offset"></a>

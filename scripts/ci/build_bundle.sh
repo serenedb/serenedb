@@ -66,15 +66,6 @@ ccache_container
 	-v "$WORKSPACE:/serenedb" \
 	"$BUILD_IMAGE" /serenedb/scripts/ci/build.bash "${TARGETS[@]}"
 
-if [[ "$CONFIG" == dev && "$ARCH" == x86_64 && -n "${SDB_PR:-}" ]]; then
-	git diff -M -U0 --inter-hunk-context=0 --no-color --no-ext-diff origin/main...HEAD -- server iresearch |
-		./scripts/ci/machine.sh shared docker run --rm -i \
-			${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
-			--user "$(id -u):$(id -g)" -e HOME=/serenedb/out/home \
-			-v "$WORKSPACE:/serenedb" -w /serenedb "$BUILD_IMAGE" \
-			python3 scripts/ci/clang_tidy.py "$BUILD_DIR" 2>&1 | tee out/logs/clang-tidy.log
-fi
-
 runner=()
 if [[ "$CONFIG" != bench ]]; then
 	./scripts/ci/machine.sh shared docker run --rm \

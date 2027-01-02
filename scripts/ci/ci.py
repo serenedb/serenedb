@@ -35,7 +35,7 @@ NOT_BUILD_INPUTS = (
     "scripts/ci/tests/*",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
     "scripts/ci/run_shard.sh", "scripts/ci/bugfix_check.sh", "scripts/ci/report.py",
-    "scripts/ci/classify-changes.sh", "scripts/ci/config.sh", "scripts/ci/ccache.sh",
+    "scripts/ci/classify-changes.sh", "scripts/ci/config.sh", "scripts/ci/ccache.sh", "scripts/ci/clang_tidy.py",
     "scripts/coverage/*", "scripts/land.sh", "scripts/setup_*.sh",
     "scripts/check_submodule_pointers.py",
     "*.md", ".pre-commit-config.yaml", ".clang-format", ".clang-tidy", ".lldbinit",

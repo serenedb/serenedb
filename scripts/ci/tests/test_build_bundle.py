@@ -20,10 +20,6 @@ elif args[0] in ("run", "rm"):
     if args[:2] == ["run", "-d"]:
         print("signer-id")
         sys.exit(int(os.environ.get("SIGNER_FAILS", 0)))
-    if "scripts/ci/clang_tidy.py" in args:
-        print(sys.stdin.read(), end="")
-    if os.environ.get("BUILD_OK") and "/serenedb/scripts/ci/build.bash" in args:
-        sys.exit(0)
     sys.exit(args[0] == "run")
 """
 CI_STUB = r"""#!/bin/bash
@@ -103,13 +99,3 @@ def test_a_signer_that_does_not_start_costs_only_the_s3_cache(tmp_path):
                        SDB_STORE_S3="s3://some-bucket?region=eu-central-1", SIGNER_FAILS="1")
     assert "--network" not in compile["args"]
     assert "CCACHE_REMOTE_STORAGE=" in compile["args"]
-
-
-def test_a_failed_tidy_check_stops_a_pr_build_before_it_can_be_reused(tmp_path):
-    stubs = {"docker": DOCKER_STUB, "python3": CI_STUB, "uname": "#!/bin/sh\necho x86_64\n",
-             "git": '#!/bin/sh\necho "$@"\n'}
-    _, tidy = build(tmp_path, stubs, vendor="Supermicro", SDB_PR="123", BUILD_OK="1", SDB_DOCKER_OWNER="ci-box-1")
-    assert tidy["args"][-3:] == ["python3", "scripts/ci/clang_tidy.py", "build_dev"]
-    assert "-i" in tidy["args"] and "serenedb.owner=ci-box-1" in tidy["args"]
-    diff = (tmp_path / "workspace/out/logs/clang-tidy.log").read_text()
-    assert "-U0" in diff and "origin/main...HEAD -- server iresearch" in diff

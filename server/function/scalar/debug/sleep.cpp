@@ -9,9 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <algorithm>
+#include <absl/time/time.h>
 
-#include "iresearch/utils/system/thread.hpp"
+#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/function/scalar/debug/functions.hpp"
 #include "server/planner/expression/function.hpp"
@@ -34,12 +34,7 @@ static void SleepFunction(DataChunk& input, ExpressionState& state,
   auto& context = state.GetContext();
   GenericExecutor::ExecuteUnary<PrimitiveType<int64_t>, NullResultType>(
     input.data[0], result, [&context](PrimitiveType<int64_t> input) {
-      // Sleep for the specified number of
-      // milliseconds (clamp negative values to
-      // 0)
-      int64_t sleep_ms = input.val;
-      sleep_ms = std::max<int64_t>(sleep_ms, 0);
-      ThreadUtil::SleepMs(sleep_ms, context);
+      context.Sleep(absl::Milliseconds(input.val));
       return NullResultType();
     });
 }

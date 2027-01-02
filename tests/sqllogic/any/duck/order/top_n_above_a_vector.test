@@ -102,13 +102,13 @@ groups	most	total
 3000	8	11976
 
 query
-SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
+SELECT count(*) AS groups, count(DISTINCT -k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
 ----
 groups	keys	total
 2049	2049	6147
 
 query
-SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
+SELECT count(*) AS groups, count(DISTINCT -k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
 ----
 groups	keys	total
 100000	100000	300000
@@ -203,13 +203,13 @@ groups	most	total
 3000	8	11976
 
 query
-SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
+SELECT count(*) AS groups, count(DISTINCT -k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
 ----
 groups	keys	total
 2049	2049	6147
 
 query
-SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
+SELECT count(*) AS groups, count(DISTINCT -k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
 ----
 groups	keys	total
 100000	100000	300000
@@ -304,13 +304,13 @@ groups	most	total
 3000	8	11976
 
 query
-SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
+SELECT count(*) AS groups, count(DISTINCT -k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 2049) q;
 ----
 groups	keys	total
 2049	2049	6147
 
 query
-SELECT count(*) AS groups, count(DISTINCT k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
+SELECT count(*) AS groups, count(DISTINCT -k) AS keys, sum(size) AS total FROM (SELECT v // 3 AS k, count(*) AS size FROM numbers GROUP BY k LIMIT 100000) q;
 ----
 groups	keys	total
 100000	100000	300000

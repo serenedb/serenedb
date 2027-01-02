@@ -1,0 +1,619 @@
+statement ok
+CREATE TABLE uq_customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, region INTEGER);
+
+statement ok
+INSERT INTO uq_customers VALUES (1, 'ann', 1), (2, 'bob', 1), (3, 'cid', NULL), (4, 'ann', 2);
+
+statement ok
+CREATE TABLE uq_orders (
+  id INTEGER PRIMARY KEY,
+  customer INTEGER,
+  amount INTEGER,
+  code TEXT UNIQUE,
+  slot INTEGER NOT NULL UNIQUE,
+  later INTEGER UNIQUE DEFERRABLE INITIALLY IMMEDIATE
+);
+
+statement ok
+INSERT INTO uq_orders VALUES
+  (1, 1, 10, 'a', 101, 1), (2, 1, 10, 'b', 102, 2), (3, 2, 20, NULL, 103, 3), (4, 2, 30, NULL, 104, 4),
+  (5, 9, 10, 'c', 105, 5), (6, NULL, 20, NULL, 106, 6), (7, NULL, NULL, 'd', 107, 7);
+
+statement ok
+CREATE TABLE uq_pairs (a INTEGER, b INTEGER, c INTEGER, d INTEGER, PRIMARY KEY (a, b), UNIQUE (c, d));
+
+statement ok
+INSERT INTO uq_pairs VALUES (1, 1, 1, 1), (1, 2, 1, 2), (2, 1, NULL, 1), (2, 2, NULL, 1), (3, 1, NULL, NULL), (3, 2, NULL, NULL);
+
+# the key is among the columns
+query
+SELECT DISTINCT id, customer FROM uq_orders ORDER BY id
+----
+id	customer
+1	1
+2	1
+3	2
+4	2
+5	9
+6	NULL
+7	NULL
+
+query
+SELECT DISTINCT customer, slot FROM uq_orders ORDER BY slot
+----
+customer	slot
+1	101
+1	102
+2	103
+2	104
+9	105
+NULL	106
+NULL	107
+
+query
+SELECT DISTINCT b, a FROM uq_pairs ORDER BY a, b
+----
+b	a
+1	1
+2	1
+1	2
+2	2
+1	3
+2	3
+
+query
+SELECT count(*) FROM (SELECT DISTINCT p FROM uq_pairs p) q
+----
+count
+6
+
+# it isn't, or only a part of it is
+query
+SELECT DISTINCT customer, amount FROM uq_orders ORDER BY customer, amount
+----
+customer	amount
+1	10
+2	20
+2	30
+9	10
+NULL	20
+NULL	NULL
+
+query
+SELECT DISTINCT a FROM uq_pairs ORDER BY a
+----
+a
+1
+2
+3
+
+query
+SELECT DISTINCT b, c FROM uq_pairs ORDER BY b, c
+----
+b	c
+1	1
+1	NULL
+2	1
+2	NULL
+
+query
+SELECT DISTINCT id / 2 AS half, id > 3 AS large FROM uq_orders ORDER BY half, large
+----
+half	large
+0	f
+1	f
+2	t
+3	t
+
+# a UNIQUE column holds many NULLs
+query
+SELECT DISTINCT code FROM uq_orders ORDER BY code
+----
+code
+a
+b
+c
+d
+NULL
+
+query
+SELECT DISTINCT c, d FROM uq_pairs ORDER BY c, d
+----
+c	d
+1	1
+1	2
+NULL	1
+NULL	NULL
+
+query
+SELECT count(DISTINCT code) AS count, array_agg(DISTINCT code ORDER BY code) AS list, string_agg(DISTINCT code, ',' ORDER BY code) AS text FROM uq_orders
+----
+count	list	text
+4	{a,b,c,d,NULL}	a,b,c,d
+
+query
+SELECT count(DISTINCT c) AS c, sum(DISTINCT c) AS sum, count(DISTINCT d) AS d, count(DISTINCT (c, d)) AS pairs, count(DISTINCT (a, b)) AS keys FROM uq_pairs
+----
+c	sum	d	pairs	keys
+1	1	2	4	6
+
+query
+SELECT amount, count(DISTINCT code) AS codes, count(code) AS filled, count(*) AS rows FROM uq_orders GROUP BY amount ORDER BY amount
+----
+amount	codes	filled	rows
+10	3	3	3
+20	0	0	2
+30	0	0	1
+NULL	1	1	1
+
+query
+SELECT c, count(DISTINCT d) AS d, sum(DISTINCT d) AS sum FROM uq_pairs GROUP BY c ORDER BY c
+----
+c	d	sum
+1	2	3
+NULL	1	1
+
+# a deferrable constraint can be broken for a while
+statement ok
+BEGIN
+
+statement ok
+SET CONSTRAINTS ALL DEFERRED
+
+statement ok
+INSERT INTO uq_orders VALUES (8, 1, 10, 'x', 108, 1), (9, 1, 10, 'y', 109, 1)
+
+query
+SELECT DISTINCT later FROM uq_orders ORDER BY later
+----
+later
+1
+2
+3
+4
+5
+6
+7
+
+query
+SELECT count(DISTINCT later) AS later, sum(DISTINCT later) AS sum, count(DISTINCT id) AS ids FROM uq_orders
+----
+later	sum	ids
+7	28	9
+
+statement ok
+ROLLBACK
+
+# a join keeps the rows of one side apart when they match at most one row
+query
+SELECT DISTINCT o.id, c.name FROM uq_orders o JOIN uq_customers c ON c.id = o.customer ORDER BY o.id
+----
+id	name
+1	ann
+2	ann
+3	bob
+4	bob
+
+query
+SELECT DISTINCT o.id, c.name FROM uq_orders o LEFT JOIN uq_customers c ON c.id = o.customer ORDER BY o.id
+----
+id	name
+1	ann
+2	ann
+3	bob
+4	bob
+5	NULL
+6	NULL
+7	NULL
+
+query
+SELECT c.name, count(DISTINCT o.id) AS orders, count(DISTINCT c.id) AS customers, sum(DISTINCT o.amount) AS amounts FROM uq_orders o JOIN uq_customers c ON c.id = o.customer GROUP BY c.name ORDER BY c.name
+----
+name	orders	customers	amounts
+ann	2	1	10
+bob	2	1	50
+
+query
+SELECT DISTINCT c.id, c.name FROM uq_customers c JOIN uq_orders o ON c.id = o.customer ORDER BY c.id
+----
+id	name
+1	ann
+2	bob
+
+query
+SELECT count(DISTINCT c.id) AS customers, count(DISTINCT o.id) AS orders FROM uq_customers c LEFT JOIN uq_orders o ON c.id = o.customer
+----
+customers	orders
+4	4
+
+query
+SELECT DISTINCT c.id FROM uq_orders o LEFT JOIN uq_customers c ON c.id = o.customer ORDER BY c.id
+----
+id
+1
+2
+NULL
+
+query
+SELECT DISTINCT o.id FROM uq_orders o FULL JOIN uq_customers c ON c.id = o.customer ORDER BY o.id
+----
+id
+1
+2
+3
+4
+5
+6
+7
+NULL
+
+query
+SELECT DISTINCT o.id FROM uq_orders o JOIN uq_customers c ON c.id < o.customer ORDER BY o.id
+----
+id
+3
+4
+5
+
+query
+SELECT DISTINCT o.id FROM uq_orders o CROSS JOIN uq_customers c ORDER BY o.id
+----
+id
+1
+2
+3
+4
+5
+6
+7
+
+query
+SELECT DISTINCT o.id, m.top FROM uq_orders o CROSS JOIN (SELECT max(id) AS top FROM uq_customers) m ORDER BY o.id
+----
+id	top
+1	4
+2	4
+3	4
+4	4
+5	4
+6	4
+7	4
+
+query
+SELECT DISTINCT o.id FROM uq_orders o WHERE EXISTS (SELECT 1 FROM uq_pairs p WHERE p.a = o.customer) ORDER BY o.id
+----
+id
+1
+2
+3
+4
+
+query
+SELECT DISTINCT o.id FROM uq_orders o JOIN uq_pairs p ON p.a = o.customer AND p.b = 1 ORDER BY o.id
+----
+id
+1
+2
+3
+4
+
+query
+SELECT DISTINCT o.id FROM uq_orders o JOIN uq_pairs p ON p.a = o.customer ORDER BY o.id
+----
+id
+1
+2
+3
+4
+
+# grouped rows
+query
+SELECT DISTINCT customer, n FROM (SELECT customer, count(*) AS n FROM uq_orders GROUP BY customer) q ORDER BY customer
+----
+customer	n
+1	2
+2	2
+9	1
+NULL	2
+
+query
+SELECT DISTINCT n FROM (SELECT customer, count(*) AS n FROM uq_orders GROUP BY customer) q ORDER BY n
+----
+n
+1
+2
+
+query
+SELECT count(DISTINCT customer) AS customers, count(*) AS rows FROM (SELECT DISTINCT customer, amount FROM uq_orders) q
+----
+customers	rows
+3	6
+
+query
+WITH q AS (SELECT DISTINCT customer FROM uq_orders) SELECT DISTINCT customer FROM q UNION ALL SELECT DISTINCT customer FROM q ORDER BY customer
+----
+customer
+1
+1
+2
+2
+9
+9
+NULL
+NULL
+
+query
+SELECT DISTINCT id FROM (SELECT id FROM uq_orders UNION ALL SELECT id FROM uq_customers) q ORDER BY id
+----
+id
+1
+2
+3
+4
+5
+6
+7
+
+query
+SELECT id FROM uq_orders INTERSECT SELECT id FROM uq_customers ORDER BY id
+----
+id
+1
+2
+3
+4
+
+query
+SELECT id FROM uq_orders EXCEPT SELECT customer FROM uq_orders ORDER BY id
+----
+id
+3
+4
+5
+6
+7
+
+query
+SELECT customer FROM uq_orders EXCEPT SELECT id FROM uq_customers ORDER BY customer
+----
+customer
+9
+NULL
+
+query
+SELECT DISTINCT top FROM (SELECT max(id) AS top FROM uq_orders) q
+----
+top
+7
+
+# aggregates
+query
+SELECT customer, count(DISTINCT id) AS ids, count(DISTINCT amount) AS amounts, sum(DISTINCT id) AS sum, avg(DISTINCT id)::NUMERIC(10, 2) AS avg FROM uq_orders GROUP BY customer ORDER BY customer
+----
+customer	ids	amounts	sum	avg
+1	2	1	3	1.50
+2	2	2	7	3.50
+9	1	1	5	5.00
+NULL	2	1	13	6.50
+
+query
+SELECT count(DISTINCT id) FILTER (WHERE amount > 10) AS large, count(DISTINCT id) AS all, array_agg(DISTINCT id ORDER BY id DESC) AS list FROM uq_orders
+----
+large	all	list
+3	7	{7,6,5,4,3,2,1}
+
+query
+SELECT count(DISTINCT id::BIGINT) AS big, count(DISTINCT id::TEXT) AS text, count(DISTINCT id::BOOLEAN) AS bool, count(DISTINCT id / 2) AS half, count(DISTINCT -id) AS minus FROM uq_orders
+----
+big	text	bool	half	minus
+7	7	1	4	7
+
+query
+SELECT customer, amount, count(DISTINCT id) AS ids, count(DISTINCT slot) AS slots, count(DISTINCT code) AS codes, count(*) AS rows FROM uq_orders GROUP BY CUBE (customer, amount) ORDER BY customer, amount, rows, ids, codes
+----
+customer	amount	ids	slots	codes	rows
+1	10	2	2	2	2
+1	NULL	2	2	2	2
+2	20	1	1	0	1
+2	30	1	1	0	1
+2	NULL	2	2	0	2
+9	10	1	1	1	1
+9	NULL	1	1	1	1
+NULL	10	3	3	3	3
+NULL	20	1	1	0	1
+NULL	20	2	2	0	2
+NULL	30	1	1	0	1
+NULL	NULL	1	1	1	1
+NULL	NULL	1	1	1	1
+NULL	NULL	2	2	1	2
+NULL	NULL	7	7	4	7
+
+query
+SELECT a, b, count(DISTINCT b) AS b_values, count(DISTINCT (a, b)) AS keys FROM uq_pairs GROUP BY GROUPING SETS ((a), (b), ()) ORDER BY a, b, keys
+----
+a	b	b_values	keys
+1	NULL	2	2
+2	NULL	2	2
+3	NULL	2	2
+NULL	1	1	3
+NULL	2	1	3
+NULL	NULL	2	6
+
+query
+SELECT count(DISTINCT id) AS ids, sum(DISTINCT id) AS sum FROM uq_orders WHERE id > 100
+----
+ids	sum
+0	NULL
+
+query
+SELECT c.id, (SELECT count(DISTINCT o.id) FROM uq_orders o WHERE o.customer = c.id) AS orders, (SELECT count(DISTINCT o.amount) FROM uq_orders o WHERE o.customer = c.id) AS amounts FROM uq_customers c ORDER BY c.id
+----
+id	orders	amounts
+1	2	1
+2	2	2
+3	0	0
+4	0	0
+
+# a group of one row returns its values
+query
+SELECT id, max(amount) AS amount, min(code) AS code FROM uq_orders GROUP BY id ORDER BY id
+----
+id	amount	code
+1	10	a
+2	10	b
+3	20	NULL
+4	30	NULL
+5	10	c
+6	20	NULL
+7	NULL	d
+
+query
+SELECT id, max(amount) FILTER (WHERE amount > 10) AS amount FROM uq_orders GROUP BY id ORDER BY id
+----
+id	amount
+1	NULL
+2	NULL
+3	20
+4	30
+5	NULL
+6	20
+7	NULL
+
+query
+SELECT id, max(amount) AS amount, count(*) AS rows, count(code) AS codes FROM uq_orders GROUP BY id ORDER BY id
+----
+id	amount	rows	codes
+1	10	1	1
+2	10	1	1
+3	20	1	0
+4	30	1	0
+5	10	1	1
+6	20	1	0
+7	NULL	1	1
+
+query
+SELECT id FROM uq_orders GROUP BY id HAVING max(amount) > 10 ORDER BY id
+----
+id
+3
+4
+6
+
+query
+SELECT customer, max(n) AS n FROM (SELECT customer, count(*) AS n FROM uq_orders GROUP BY customer) q GROUP BY customer ORDER BY customer
+----
+customer	n
+1	2
+2	2
+9	1
+NULL	2
+
+query
+SELECT DISTINCT ON (id) id, customer, code FROM uq_orders ORDER BY id, code
+----
+id	customer	code
+1	1	a
+2	1	b
+3	2	NULL
+4	2	NULL
+5	9	c
+6	NULL	NULL
+7	NULL	d
+
+query
+SELECT DISTINCT ON (customer) customer, id FROM uq_orders ORDER BY customer, id DESC
+----
+customer	id
+1	2
+2	4
+9	5
+NULL	7
+
+query
+SELECT DISTINCT ON (slot) id FROM uq_orders ORDER BY slot LIMIT 2 OFFSET 1
+----
+id
+2
+3
+
+# what a row computes is computed once per row
+statement ok
+CREATE SEQUENCE uq_calls
+
+query
+SELECT count(*) AS rows FROM (SELECT DISTINCT id, nextval('uq_calls') AS call FROM uq_orders) q WHERE call > 0
+----
+rows
+7
+
+query
+SELECT nextval('uq_calls') AS next
+----
+next
+8
+
+query
+SELECT count(*) AS rows FROM (SELECT DISTINCT amount, nextval('uq_calls') > 0 AS positive FROM uq_orders) q WHERE positive
+----
+rows
+4
+
+query
+SELECT nextval('uq_calls') AS next
+----
+next
+16
+
+query
+SELECT count(DISTINCT id + nextval('uq_calls') * 0) AS ids FROM uq_orders
+----
+ids
+7
+
+query
+SELECT nextval('uq_calls') AS next
+----
+next
+24
+
+# keys to sort by
+query
+SELECT o.id, c.name FROM uq_orders o JOIN uq_customers c ON c.id = o.customer ORDER BY o.id DESC, c.name, o.code
+----
+id	name
+4	bob
+3	bob
+2	ann
+1	ann
+
+query
+SELECT c.id, o.id AS order_id FROM uq_orders o JOIN uq_customers c ON c.id = o.customer ORDER BY c.id, o.id DESC
+----
+id	order_id
+1	2
+1	1
+2	4
+2	3
+
+query
+SELECT a, b, c, row_number() OVER (PARTITION BY a, b ORDER BY c) AS only, row_number() OVER (PARTITION BY a ORDER BY b DESC, c, d) AS number, rank() OVER (PARTITION BY a ORDER BY c NULLS FIRST, d) AS rank FROM uq_pairs ORDER BY a, b
+----
+a	b	c	only	number	rank
+1	1	1	1	2	1
+1	2	1	1	1	2
+2	1	NULL	1	2	1
+2	2	NULL	1	1	1
+3	1	NULL	1	2	1
+3	2	NULL	1	1	1
+
+query
+SELECT id, sum(amount) OVER (PARTITION BY customer, id, code ORDER BY slot) AS own, count(*) OVER (PARTITION BY customer, amount) AS same FROM uq_orders ORDER BY id
+----
+id	own	same
+1	10	2
+2	10	2
+3	20	1
+4	30	1
+5	10	1
+6	20	1
+7	NULL	1

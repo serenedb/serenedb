@@ -74,7 +74,7 @@ A struct can hold structs, and a nested struct can be `NULL`:
 
 ### Retrieving from Structs
 
-Read a field with a dot, with brackets or with a [struct function](../functions/struct.md) such as `struct_extract`.
+Read a field with a dot, with brackets or with a [struct function](../functions/struct.md) such as `struct_extract`. A query on a table or a Parquet file reads only the fields it uses, not the whole struct.
 
 After a dot, write the key. Here the subquery returns a struct column `a`, and `a.x` reads its key `x`:
 

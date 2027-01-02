@@ -50,6 +50,7 @@ DeferredCheck Split(const irs::Filter& source, irs::field_id column,
   return {
     .source = &source,
     .column = column,
+    .type = type,
     .check = std::make_shared<const duckdb::ExpressionFilter>(std::move(expr))};
 }
 
@@ -93,6 +94,7 @@ void AddDeferredChecks(ScanGlobalState& state,
     auto& cf = state.col_filters.emplace_back();
     cf.field = check.column;
     cf.filter = check.check.get();
+    cf.type = check.type;
     cf.row_gather = true;
   }
   auto& filters = state.col_filters;

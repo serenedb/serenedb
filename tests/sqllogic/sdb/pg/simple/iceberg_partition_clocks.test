@@ -42,13 +42,14 @@ COPY (
                           list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}}
 );
 
-foreach name,unit,source queue,hour,2 year,year,1 month,month,1 day,day,1 hour,hour,1
+foreach name,unit,source,spec queue,hour,2,0 year,year,1,0 month,month,1,0 day,day,1,0 hour,hour,1,0 missing,hour,2,322
 
 statement ok
 COPY (
   SELECT encode(json_merge_patch(getvariable('draft'), to_json({
     'last-partition-id': 1000,
-    'partition-specs': [{'spec-id': 0, 'fields': [
+    'default-spec-id': ${spec},
+    'partition-specs': [{'spec-id': ${spec}, 'fields': [
       {'field-id': 1000, 'source-id': ${source}, 'name': 'queue_time', 'transform': '${unit}'}
     ]}],
     'snapshots': [json_merge_patch(getvariable('opening'), '{"manifest-list":"${__TEST_DIR__}/list.avro"}')]
@@ -70,6 +71,12 @@ WHERE queued >= TIMESTAMP '1970-01-01 00:02:00';
 ----
 hero
 Chinchopa
+
+statement error
+SELECT * FROM iceberg_partition_stats('${__TEST_DIR__}/missing.metadata.json');
+----
+<REGEX>:.*Manifest .*/queue.avro references 'partition_spec_id' 0 which doesn't exist.*
+
 
 statement error
 SELECT hero FROM iceberg_scan('${__TEST_DIR__}/year.metadata.json') WHERE slot = 1;

@@ -633,8 +633,9 @@ idx_t GroupedAggregateHashTable::AddDictionaryGroups(
   auto* const dict_addresses = dictionary_addresses.Data();
   ClusteredAggr counted;
   const bool counts_entries =
-    offsets.IsSet() && clustered_state.TryBuildCounts(
-                         counted, std::span{offsets.data(), count}, dict_size);
+    !aggregates.empty() && offsets.IsSet() &&
+    clustered_state.TryBuildCounts(counted, std::span{offsets.data(), count},
+                                   dict_size);
   idx_t addressed = 0;
   const auto set_addresses = [&] {
     addressed = SetDictionaryAddresses(

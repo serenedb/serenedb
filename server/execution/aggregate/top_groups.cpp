@@ -208,10 +208,17 @@ bool TopGroups::PassesEnough(size_t look) const {
 }
 
 bool TopGroups::LooksOn(size_t look) const {
+  static constexpr size_t kSurelySome = 4;
   const auto& seen = _sampler->Seen(look);
-  return seen.read_rows == 0 ||
-         (seen.read_rows < _most_read_per_look &&
-          seen.rows < _sampler->RowsPerLook() && PassesEnough(look));
+  if (seen.read_rows >= _most_read_per_look ||
+      seen.rows >= _sampler->RowsPerLook()) {
+    return false;
+  }
+  if (seen.read_rows < STANDARD_VECTOR_SIZE) {
+    return seen.passed_rows != 0 ||
+           LeastRows(_threads) * seen.read_rows < kSurelySome * _rows;
+  }
+  return PassesEnough(look);
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {

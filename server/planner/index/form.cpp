@@ -477,15 +477,16 @@ class FormBuilder final {
   }
 
   void SetDictionary(const Added& added, const catalog::Object& dictionary) {
-    RequireTokenizable(added.label, added.type,
-                       pg::OptionsOf(_context, dictionary));
     std::shared_ptr<irs::analysis::TokenizerPool> pool;
     try {
       pool = pg::PoolOf(_context, dictionary, TokenizedType(added.type));
     } catch (const std::exception& e) {
+      RequireTokenizable(added.label, added.type,
+                         pg::OptionsOf(_context, dictionary));
       irs::pg::ThrowWithContext(absl::StrCat("Column '", added.label, "'"), e);
     }
     const auto& bound = pool->Config();
+    RequireTokenizable(added.label, added.type, bound);
     const auto traits = irs::analysis::TraitsOf(bound);
     auto& field = added.field;
     field.tokenizer = std::make_shared<irs::analysis::BoundTokenizerOptions>(

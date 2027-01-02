@@ -20,8 +20,8 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
-#include <vector>
 
 #include "iresearch/analysis/dict/stopword_set.hpp"
 #include "iresearch/analysis/process_tokens.hpp"
@@ -38,7 +38,7 @@ class StopwordsTokenizer final : public TypedTokenizer<StopwordsTokenizer>,
  public:
   struct Options {
     using Owner = StopwordsTokenizer;
-    std::vector<std::string> mask;
+    std::shared_ptr<const StopwordSet> stopwords;
     std::string stopwords_path;
   };
 

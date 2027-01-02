@@ -780,8 +780,8 @@ void AddFilterTokens(std::vector<Spec>& out) {
              Child(Cfg{TextTokenizer::Options{.convert = irs::Case::Lower}}));
            opts.children.push_back(Child(Cfg{FilterTokensTokenizer::Options{
              .min_length = 2, .predicate = "input NOT IN ('the', 'quick')"}}));
-           opts.children.push_back(
-             Child(Cfg{StopwordsTokenizer::Options{.mask = {"brown"}}}));
+           opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"brown"})}}));
            return Cfg{std::move(opts)};
          },
        .dict = Merge({WordDict(), BreakDict()}),
@@ -815,28 +815,31 @@ void AddCollation(std::vector<Spec>& out) {
 }
 
 void AddStopwords(std::vector<Spec>& out) {
-  Add(out, {.name = "stopwords[words]",
-            .config =
-              [] {
-                return Cfg{StopwordsTokenizer::Options{
-                  .mask = {"the", "a", "an", "of", "and"}}};
-              },
-            .dict = StopwordDict(),
-            .native = WordValues()});
-  Add(out, {.name = "stopwords[hex]",
-            .config =
-              [] {
-                return Cfg{StopwordsTokenizer::Options{
-                  .mask = {"616263", "646566", "6D6e6F"}}};
-              },
-            .dict = StopwordDict()});
+  Add(out,
+      {.name = "stopwords[words]",
+       .config =
+         [] {
+           return Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"the", "a", "an", "of", "and"})}};
+         },
+       .dict = StopwordDict(),
+       .native = WordValues()});
+  Add(out,
+      {.name = "stopwords[hex]",
+       .config =
+         [] {
+           return Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"616263", "646566", "6D6e6F"})}};
+         },
+       .dict = StopwordDict()});
   Add(out, {.name = "stopwords[empty]",
             .config = [] { return Cfg{StopwordsTokenizer::Options{}}; }});
   Add(out, {.name = "stopwords[file]",
             .config =
               [] {
                 return Cfg{StopwordsTokenizer::Options{
-                  .mask = {"of"}, .stopwords_path = StopwordsFile()}};
+                  .stopwords = tests::Stopwords({"of"}),
+                  .stopwords_path = StopwordsFile()}};
               },
             .dict = StopwordDict(),
             .native = WordValues()});
@@ -1258,27 +1261,28 @@ void AddShingle(std::vector<Spec>& out) {
 }
 
 void AddPipeline(std::vector<Spec>& out) {
-  Add(out, {.name = "pipeline[segmentation,stopwords]",
-            .config =
-              [] {
-                PipelineConfig::Options opts;
-                opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
-                opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
-                  .mask = {"the", "a", "an", "of", "and"}}}));
-                return Cfg{std::move(opts)};
-              },
-            .dict = Merge({WordDict(), StopwordDict()}),
-            .native = WordValues(),
-            .model = Model::Chain,
-            .model_children =
-              [] {
-                std::vector<Ptr> subs;
-                subs.push_back(MakeChild(Cfg{TextTokenizer::Options{}}));
-                subs.push_back(MakeChild(Cfg{StopwordsTokenizer::Options{
-                  .mask = {"the", "a", "an", "of", "and"}}}));
-                return subs;
-              },
-            .cost = 2});
+  Add(out,
+      {.name = "pipeline[segmentation,stopwords]",
+       .config =
+         [] {
+           PipelineConfig::Options opts;
+           opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
+           opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"the", "a", "an", "of", "and"})}}));
+           return Cfg{std::move(opts)};
+         },
+       .dict = Merge({WordDict(), StopwordDict()}),
+       .native = WordValues(),
+       .model = Model::Chain,
+       .model_children =
+         [] {
+           std::vector<Ptr> subs;
+           subs.push_back(MakeChild(Cfg{TextTokenizer::Options{}}));
+           subs.push_back(MakeChild(Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"the", "a", "an", "of", "and"})}}));
+           return subs;
+         },
+       .cost = 2});
   Add(out, {.name = "pipeline[delimiter,norm]",
             .config =
               [] {
@@ -1349,8 +1353,8 @@ void AddPipeline(std::vector<Spec>& out) {
            opts.children.push_back(Child(Cfg{TextTokenizer::Options{}}));
            opts.children.push_back(Child(Cfg{SolrSynonymsTokenizer::Options{
              .synonyms_text = std::string{kSolrSynonyms}}}));
-           opts.children.push_back(
-             Child(Cfg{StopwordsTokenizer::Options{.mask = {"the", "a"}}}));
+           opts.children.push_back(Child(Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"the", "a"})}}));
            return Cfg{std::move(opts)};
          },
        .dict = Merge({WordDict(), StopwordDict()}),
@@ -1362,8 +1366,8 @@ void AddPipeline(std::vector<Spec>& out) {
            subs.push_back(MakeChild(Cfg{TextTokenizer::Options{}}));
            subs.push_back(MakeChild(Cfg{SolrSynonymsTokenizer::Options{
              .synonyms_text = std::string{kSolrSynonyms}}}));
-           subs.push_back(
-             MakeChild(Cfg{StopwordsTokenizer::Options{.mask = {"the", "a"}}}));
+           subs.push_back(MakeChild(Cfg{StopwordsTokenizer::Options{
+             .stopwords = tests::Stopwords({"the", "a"})}}));
            return subs;
          },
        .cost = 4});

@@ -16,6 +16,81 @@ statement ok
 INSERT INTO crs_i SELECT n, n % 80, n % 13, 'v' || n % 7 FROM generate_series(1, 4000) g(n);
 
 
+statement ok
+CREATE TABLE crs_offers(id INT, region INT, amount FLOAT8, previous INT);
+
+
+statement ok
+INSERT INTO crs_offers VALUES (1, 1, 100, NULL), (2, 1, 80, 1), (3, 2, 90, NULL), (4, NULL, 40, NULL), (5, 3, NULL, NULL), (6, 1, 100, NULL);
+
+
+query
+SELECT o.id,
+  EXISTS (SELECT 1 FROM generate_series(1, 3) g(n) WHERE g.n = o.region AND 2 = o.region) AS in_series,
+  EXISTS (SELECT 1 FROM (SELECT 3 AS region) d WHERE d.region = o.region AND o.region = 3) AS is_default,
+  EXISTS (SELECT 1 FROM crs_offers b WHERE b.region = o.region AND 1 = o.region AND b.amount < (SELECT p.amount FROM crs_offers p WHERE p.id = b.previous)) AS reduced
+FROM crs_offers o ORDER BY o.id;
+----
+id	in_series	is_default	reduced
+1	f	f	t
+2	f	f	t
+3	t	f	f
+4	f	f	f
+5	f	t	f
+6	f	f	t
+
+
+query
+SELECT o.id,
+  (SELECT count(*) FROM (SELECT b.id FROM crs_offers b WHERE b.amount = o.amount GROUP BY GROUPING SETS ((b.id), ())) g) AS with_total,
+  (SELECT count(*) FROM (SELECT b.id FROM crs_offers b WHERE b.amount = o.amount) m CROSS JOIN crs_offers other) AS pairs,
+  (SELECT concat('offer ', b.id) FROM crs_offers b WHERE b.region = o.region ORDER BY b.id LIMIT 1) AS first_offer
+FROM crs_offers o ORDER BY o.id;
+----
+id	with_total	pairs	first_offer
+1	3	12	offer 1
+2	2	6	offer 1
+3	2	6	offer 3
+4	2	6	NULL
+5	1	0	offer 5
+6	3	12	offer 1
+
+
+query
+SELECT o.id,
+  (SELECT min(v) FROM (VALUES ((SELECT min(amount) FROM crs_offers WHERE region = 4)), (o.amount)) t(v)) AS of_two_rows,
+  (SELECT min(v) FROM (VALUES ((SELECT min(amount) FROM crs_offers WHERE region = 2), o.amount)) t(v, cap) WHERE v <= cap) AS eligible,
+  (SELECT min(v) FROM (VALUES ((SELECT min(amount) FROM crs_offers WHERE region = 4)), (900 / o.amount)) t(v)) AS units
+FROM crs_offers o ORDER BY o.id;
+----
+id	of_two_rows	eligible	units
+1	100	90	9
+2	80	NULL	11.25
+3	90	90	10
+4	40	NULL	22.5
+5	NULL	NULL	NULL
+6	100	90	9
+
+
+query
+SELECT o.id,
+  (WITH r AS MATERIALIZED (SELECT region, max(amount) AS high, min(amount) AS low FROM crs_offers WHERE region <= o.region GROUP BY region)
+   SELECT max(h.high - l.low) FROM (SELECT high FROM r ORDER BY high DESC NULLS LAST LIMIT 1) h CROSS JOIN (SELECT low FROM r ORDER BY low LIMIT 1) l) AS spread,
+  (WITH r AS MATERIALIZED (SELECT region, max(amount) AS high, min(amount) AS low FROM crs_offers WHERE region <= o.region GROUP BY region)
+   SELECT sum(h.high - l.low) FROM r h CROSS JOIN (SELECT low FROM r ORDER BY low LIMIT 1) l) AS above_lowest,
+  (WITH r AS MATERIALIZED (SELECT region, max(amount) AS high, min(amount) AS low FROM crs_offers WHERE region <= o.region GROUP BY region)
+   SELECT sum(h.high - l.v) FROM r h CROSS JOIN (SELECT low AS v FROM r UNION ALL SELECT high FROM r) l) AS above_all
+FROM crs_offers o ORDER BY o.id;
+----
+id	spread	above_lowest	above_all
+1	20	20	20
+2	20	20	20
+3	20	30	40
+4	NULL	NULL	NULL
+5	20	30	40
+6	20	20	20
+
+
 # A condition on the outer row alone, below an aggregate, for chosen outer rows.
 
 query

@@ -53,7 +53,7 @@ std::unique_ptr<AlterSubscriptionInfo> Alter(Action action) {
 }  // namespace
 
 std::unique_ptr<CreateInfo>
-PEGTransformerFactory::TransformCreateSubscriptionStmt(
+PEGTransformerFactory::TransformCreateSubscriptionInfo(
   PEGTransformer& transformer, const Identifier& name, std::string connection,
   const std::vector<Identifier>& publications,
   const std::optional<ParsedOptions>& options) {
@@ -65,63 +65,37 @@ PEGTransformerFactory::TransformCreateSubscriptionStmt(
   return info;
 }
 
-std::unique_ptr<AlterInfo>
-PEGTransformerFactory::TransformAlterSubscriptionStmt(
-  PEGTransformer& transformer, const QualifiedName& name,
-  std::unique_ptr<AlterInfo> action) {
-  downCast<AlterSubscriptionInfo>(*action).target =
-    TargetOf(ObjectType::Subscription, false, name);
-  return action;
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionEnable(
-  PEGTransformer& transformer) {
-  return Alter(Action::Enable);
-}
-
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionDisable(
-  PEGTransformer& transformer) {
-  return Alter(Action::Disable);
-}
-
-std::unique_ptr<AlterInfo>
-PEGTransformerFactory::TransformSubscriptionConnection(
-  PEGTransformer& transformer, std::string connection) {
-  auto info = Alter(Action::SetConnection);
-  info->connection = std::move(connection);
-  return info;
-}
-
-std::unique_ptr<AlterInfo>
+std::unique_ptr<AlterSubscriptionInfo>
 PEGTransformerFactory::TransformSubscriptionPublication(
-  PEGTransformer& transformer, std::string_view change,
+  PEGTransformer& transformer, const AlterSubscriptionInfo::Action& action,
   const std::vector<Identifier>& publications,
   const std::optional<ParsedOptions>& options) {
-  auto info = Alter(change == "set"   ? Action::SetPublication
-                    : change == "add" ? Action::AddPublication
-                                      : Action::DropPublication);
+  auto info = Alter(action);
   info->publications = IdentifiersToStrings(publications);
   info->options = OptionsOf(options);
   return info;
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionRefresh(
+std::unique_ptr<AlterSubscriptionInfo>
+PEGTransformerFactory::TransformSubscriptionRefresh(
   PEGTransformer& transformer, const std::optional<ParsedOptions>& options) {
   auto info = Alter(Action::RefreshPublication);
   info->options = OptionsOf(options);
   return info;
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionSkip(
-  PEGTransformer& transformer, OptionClause option) {
+std::unique_ptr<AlterSubscriptionInfo>
+PEGTransformerFactory::TransformSubscriptionSkip(PEGTransformer& transformer,
+                                                 OptionClause option) {
   auto info = Alter(Action::Skip);
   info->options =
     OptionsOf(TransformOptionList(transformer, {{std::move(option)}}));
   return info;
 }
 
-std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionOptions(
-  PEGTransformer& transformer, ParsedOptions options) {
+std::unique_ptr<AlterSubscriptionInfo>
+PEGTransformerFactory::TransformSubscriptionOptions(PEGTransformer& transformer,
+                                                    ParsedOptions options) {
   auto info = Alter(Action::SetOptions);
   info->options = OptionsOf(std::move(options));
   return info;

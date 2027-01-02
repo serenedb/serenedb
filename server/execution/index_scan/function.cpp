@@ -876,7 +876,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;
   func.finds_top_n = &IResearchFindsTopN;
   func.consume_top_n = &IResearchConsumeTopN;
-  func.supports_pushdown_extract = &IResearchSupportsPushdownExtract;
+  func.field_reads = &IResearchFieldReads;
   func.supports_pushdown_filter = &IResearchSupportsPushdownFilter;
   func.statistics_extended = &IResearchScanStatistics;
   func.serialize = ScanSerialize;

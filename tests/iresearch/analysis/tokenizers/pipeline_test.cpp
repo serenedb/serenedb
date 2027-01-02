@@ -447,7 +447,7 @@ TEST(pipeline_token_stream_test, stopword_after_synonyms_keeps_positions) {
   pipeline_options.emplace_back(irs::analysis::SolrSynonymsTokenizer::Make(
     {.synonyms_text = "a, alpha\n"}, tests::MakeCtx()));
   irs::analysis::StopwordsTokenizer::Options stop;
-  stop.mask = {"a"};
+  stop.stopwords = tests::Stopwords({"a"});
   pipeline_options.emplace_back(
     irs::analysis::StopwordsTokenizer::Make(std::move(stop), tests::MakeCtx()));
   irs::analysis::PipelineTokenizer pipe(std::move(pipeline_options));
@@ -685,8 +685,8 @@ irs::analysis::Tokenizer::ptr MakeStopwords(
   for (const auto w : words) {
     mask.emplace_back(w);
   }
-  return irs::analysis::StopwordsTokenizer::Make({.mask = std::move(mask)},
-                                                 tests::MakeCtx());
+  return irs::analysis::StopwordsTokenizer::Make(
+    {.stopwords = tests::Stopwords(mask)}, tests::MakeCtx());
 }
 
 std::vector<irs::analysis::Tokenizer::ptr> MakeDropFilterChildren(

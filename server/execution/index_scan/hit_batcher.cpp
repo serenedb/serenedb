@@ -134,9 +134,10 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     // A projected column that is also a `.col` filter column materializes as
     // part of its filter step (decode once into this slot, then Slice) --
     // record the slot on the filter and don't scan it again below.
-    if (!p.IsExtract() &&
-        _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
-                                  p.output_slot, p.output)) {
+    if (p.IsExtract()
+          ? _filters.AttachField(p)
+          : _filters.AttachOutputSlot(static_cast<irs::field_id>(p.column_id),
+                                      p.output_slot, p.output)) {
       if (!_rg_col) {
         _rg_col = r;
       }
@@ -145,13 +146,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     auto& c = _columns.emplace_back();
     c.slot = p.output_slot;
     c.projection = i;
-    c.extract = p.IsExtract();
+    c.extract = p.NeedsBinding(*r);
     if (c.extract) {
       c.reader = r;
       c.out_type = p.type;
       c.list_like = IsListLike(c.out_type);
       c.extract_binding = std::make_unique<ExtractBinding>(
-        *r, *_ctx, p.extract_path, p.type, *context, _filters.Variants());
+        *r, *_ctx, p.extract_path, p.type, *context, _filters.Shared());
       if (!_rg_col) {
         _rg_col = r;
       }
@@ -371,7 +372,7 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
       _scratch.resize(_projections.size());
     }
   }
-  _filters.Variants().NextWindow();
+  _filters.Shared().NextWindow();
   for (auto& c : _columns) {
     auto& scratch = c.is_pk ? _pk_out : _scratch[c.projection][_scratch_idx];
     auto& out =
@@ -473,7 +474,7 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
   if (_ready == Pending::Dense) {
     const auto [anchor, span] = BuildSel(0, _batch);
     PrefetchColumns(anchor, span);
-    _filters.Variants().NextWindow();
+    _filters.Shared().NextWindow();
     for (auto& c : _columns) {
       auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
       MaterializeColumn(c, anchor, span, _batch, 0, out, 0, /*dense=*/true);

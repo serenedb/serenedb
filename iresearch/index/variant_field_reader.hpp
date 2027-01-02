@@ -28,26 +28,38 @@
 
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
+#include "iresearch/index/column_tree.hpp"
 #include "iresearch/index/selected_rows.hpp"
-#include "iresearch/index/shared_variants.hpp"
+#include "iresearch/index/shared_columns.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/storage_index.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs {
 
+bool HasTypedFields(const ColumnReader& column);
+
+struct FieldBounds {
+  BlockWindow window;
+  std::unique_ptr<duckdb::BaseStatistics> stats;
+};
+
 class VariantFieldReader {
  public:
   VariantFieldReader(const ColumnReader& column, ReadContext& ctx,
                      std::span<const std::string_view> keys,
+                     duckdb::StorageIndex field, SharedPart part,
                      const duckdb::LogicalType& type,
-                     duckdb::ClientContext& context, SharedVariants& shared);
+                     duckdb::ClientContext& context, SharedColumns& shared);
 
   void Read(const SelectedRows& rows, duckdb::Vector& out, duckdb::idx_t at,
             bool entire);
   void Rewind();
+  FieldBounds BoundsAt(uint64_t row) const;
 
  private:
   struct RowGroup {
@@ -57,6 +69,7 @@ class VariantFieldReader {
     const ColumnReader* shredded = nullptr;
   };
 
+  const RowGroup& RowGroupOf(uint64_t row) const;
   void Open(const RowGroup& group);
   void ReadRowGroup(const SelectedRows& rows, duckdb::Vector& out,
                     duckdb::idx_t at, bool entire);
@@ -72,14 +85,15 @@ class VariantFieldReader {
   ReadContext& _ctx;
   const duckdb::LogicalType _type;
   duckdb::ClientContext& _context;
-  SharedVariants& _shared;
+  SharedColumns& _shared;
   std::vector<duckdb::VariantPathComponent> _path;
+  const duckdb::StorageIndex _field;
   std::vector<RowGroup> _row_groups;
 
   const RowGroup* _open = nullptr;
-  const ColumnReader* _values = nullptr;
-  ColumnReader::ScanState _state;
+  std::optional<ColumnTree> _values;
   size_t _typed_keys = 0;
+  const SharedPart _part;
   bool _has_leftovers = false;
 
   duckdb::SelectionVector _piece;

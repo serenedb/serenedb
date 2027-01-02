@@ -6,8 +6,8 @@ import os, pty, signal, sys
 signal.alarm(20 * int(os.environ.get("SDB_SLOWDOWN", "1")))
 steps = [
     (b"Tinker> ", b".docs --li\t"),
-    (b"--li", b"X\x15.docs --missing reference/limi\t"),
-    (b"--missing reference/limi", b"Z\x15.docs --list -- reference/limi\t"),
+    (b"\x07", b"X\x15.docs --missing reference/limi\t"),
+    (b"\x07", b"Z\x15.docs --list -- reference/limi\t"),
     (b"limits.md", b"\x15.docs --kind function -- row_numbe\t"),
     (b"row_number", b"\x15.quit\r"),
 ]

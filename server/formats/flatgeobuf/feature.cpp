@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -34,6 +35,7 @@
 #include <utility>
 
 #include "iresearch/types/date.hpp"
+#include "iresearch/types/text/timestamp.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -89,14 +91,35 @@ bool ShapeDecoder::Decode(std::span<const std::byte> feature, string_t& out) {
     return false;
   }
   _writer.Clear();
+  _unread = feature.size();
   Shape(geometry, _type);
   out = _writer.Finish();
   return true;
 }
 
+void ShapeDecoder::CheckTable() {
+  duckdb::StackDepth::Check();
+  Spend(sizeof(uint32_t));
+}
+
+void ShapeDecoder::Spend(size_t bytes) {
+  if (bytes > _unread) {
+    ThrowInvalid("parts of a shape lie on top of each other");
+  }
+  _unread -= bytes;
+}
+
+duckdb::FlatBufferVector ShapeDecoder::VectorOf(const FlatBufferTable& table,
+                                                GeometryField field,
+                                                size_t width) {
+  const auto vector = table.Vector(Id(field), width);
+  Spend(vector.Size() * width);
+  return vector;
+}
+
 geo::Vertices ShapeDecoder::VerticesOf(const FlatBufferTable& table) {
   constexpr uint32_t kWidth = sizeof(double);
-  const auto places = table.Vector(Id(GeometryField::Xy), kWidth);
+  const auto places = VectorOf(table, GeometryField::Xy, kWidth);
   if (places.Size() % 2 != 0) {
     ThrowInvalid("a shape has an x without a y");
   }
@@ -117,7 +140,7 @@ geo::Vertices ShapeDecoder::VerticesOf(const FlatBufferTable& table) {
     if (!geo::HasAxis(_axes, axis)) {
       continue;
     }
-    const auto values = table.Vector(Id(field), kWidth);
+    const auto values = VectorOf(table, field, kWidth);
     auto* out = _columns.Axis(axis);
     if (values.Size() == 0) {
       std::fill_n(out, count, std::numeric_limits<double>::quiet_NaN());
@@ -133,7 +156,7 @@ geo::Vertices ShapeDecoder::VerticesOf(const FlatBufferTable& table) {
 
 void ShapeDecoder::Lines(const FlatBufferTable& table, GeometryType type) {
   const auto vertices = VerticesOf(table);
-  const auto ends = table.Vector(Id(GeometryField::Ends), sizeof(uint32_t));
+  const auto ends = VectorOf(table, GeometryField::Ends, sizeof(uint32_t));
   if (ends.Size() == 0) {
     _writer.Begin({type, _axes}, vertices.size() != 0);
     if (vertices.size() != 0) {
@@ -156,7 +179,7 @@ void ShapeDecoder::Lines(const FlatBufferTable& table, GeometryType type) {
 }
 
 void ShapeDecoder::Shape(const FlatBufferTable& table, ShapeType type) {
-  duckdb::StackDepth::Check();
+  CheckTable();
   if (type == ShapeType::Unknown) {
     type =
       static_cast<ShapeType>(table.Scalar<uint8_t>(Id(GeometryField::Type), 0));
@@ -184,7 +207,7 @@ void ShapeDecoder::Shape(const FlatBufferTable& table, ShapeType type) {
     _writer.End();
     return;
   }
-  const auto parts = table.Vector(Id(GeometryField::Parts), sizeof(uint32_t));
+  const auto parts = VectorOf(table, GeometryField::Parts, sizeof(uint32_t));
   if (shape.type == MULTIPOLYGON && parts.Size() == 0 &&
       table.Has(Id(GeometryField::Xy))) {
     _writer.Begin(shape, 1);
@@ -195,6 +218,7 @@ void ShapeDecoder::Shape(const FlatBufferTable& table, ShapeType type) {
   _writer.Begin(shape, static_cast<uint32_t>(parts.Size()));
   for (idx_t part = 0; part != parts.Size(); ++part) {
     if (shape.type == MULTIPOLYGON) {
+      CheckTable();
       Lines(parts.Table(part), POLYGON);
     } else {
       Shape(parts.Table(part), ShapeType::Unknown);
@@ -389,48 +413,7 @@ void PropertyReader::Decode(Vector& out, uint32_t column,
   }
 }
 
-bool HasColumnType(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::VARCHAR:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return true;
-    default:
-      return false;
-  }
-}
-
-LogicalType WrittenAs(const LogicalType& type) {
-  if (HasColumnType(type)) {
-    return type;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL:
-      return LogicalType::DOUBLE;
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return LogicalType::TIMESTAMP;
-    default:
-      return LogicalType::VARCHAR;
-  }
-}
-
-ColumnType ColumnTypeOf(const LogicalType& type) {
-  SDB_ASSERT(HasColumnType(type));
+std::optional<ColumnType> ColumnTypeOf(const LogicalType& type) {
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
       return ColumnType::Bool;
@@ -454,6 +437,8 @@ ColumnType ColumnTypeOf(const LogicalType& type) {
       return ColumnType::Float;
     case LogicalTypeId::DOUBLE:
       return ColumnType::Double;
+    case LogicalTypeId::VARCHAR:
+      return type.IsJSONType() ? ColumnType::Json : ColumnType::String;
     case LogicalTypeId::BLOB:
       return ColumnType::Binary;
     case LogicalTypeId::DATE:
@@ -461,7 +446,23 @@ ColumnType ColumnTypeOf(const LogicalType& type) {
     case LogicalTypeId::TIMESTAMP_TZ:
       return ColumnType::DateTime;
     default:
-      return type.IsJSONType() ? ColumnType::Json : ColumnType::String;
+      return std::nullopt;
+  }
+}
+
+LogicalType WrittenAs(const LogicalType& type) {
+  if (ColumnTypeOf(type)) {
+    return type;
+  }
+  switch (type.id()) {
+    case LogicalTypeId::DECIMAL:
+      return LogicalType::DOUBLE;
+    case LogicalTypeId::TIMESTAMP_SEC:
+    case LogicalTypeId::TIMESTAMP_MS:
+    case LogicalTypeId::TIMESTAMP_NS:
+      return LogicalType::TIMESTAMP;
+    default:
+      return LogicalType::VARCHAR;
   }
 }
 
@@ -610,6 +611,8 @@ size_t FeatureEncoder::Shape(const geo::GeometryTree::Node& node, Bytes& out,
       std::memcpy(to, place.data(), sizeof(place));
       to += sizeof(place);
       Extend(_box, {.low = place, .high = place});
+      _sums[0] += place[0];
+      _sums[1] += place[1];
     }
   }
   for (const auto& [axis, field, place] :
@@ -699,7 +702,8 @@ void FeatureEncoder::Properties(idx_t row, Bytes& out) {
         const auto date =
           duckdb::UnifiedVectorFormat::GetData<duckdb::date_t>(format)[at];
         if (date.IsFinite()) {
-          text(duckdb::Date::ToString(date));
+          char written[duckdb::kIsoTimestampMax];
+          text({written, duckdb::WriteIsoDate(date, written)});
         }
         break;
       }
@@ -708,12 +712,12 @@ void FeatureEncoder::Properties(idx_t row, Bytes& out) {
         const auto instant =
           duckdb::UnifiedVectorFormat::GetData<duckdb::timestamp_t>(format)[at];
         if (instant.IsFinite()) {
-          auto written = duckdb::Timestamp::ToString(instant);
-          absl::c_replace(written, ' ', 'T');
+          char written[duckdb::kIsoTimestampMax + 1];
+          auto* end = duckdb::WriteIsoTimestamp(instant, written);
           if (type.id() == LogicalTypeId::TIMESTAMP_TZ) {
-            written.push_back('Z');
+            *end++ = 'Z';
           }
-          text(written);
+          text({written, end});
         }
         break;
       }
@@ -745,6 +749,7 @@ Node FeatureEncoder::Encode(const geo::GeometryRow* shape, idx_t row,
   entry(1, kFixed - kTable);
   absl::little_endian::Store32(out.data() + start + kTable, kTable - kVtable);
   _box = Summary::Nowhere();
+  _sums = {};
   ++summary.count;
   if (shape) {
     _tree.Read(*shape);
@@ -754,6 +759,12 @@ Node FeatureEncoder::Encode(const geo::GeometryRow* shape, idx_t row,
     entry(2 + Id(FeatureField::Geometry), kGeometry);
     Point(out, start + kTable + kGeometry, Shape(root, out, start));
     Extend(summary.box, _box);
+    for (size_t axis = 0; axis != _sums.size(); ++axis) {
+      if (std::isnan(_sums[axis])) {
+        _box.low[axis] = -std::numeric_limits<double>::infinity();
+        _box.high[axis] = std::numeric_limits<double>::infinity();
+      }
+    }
   }
   const auto properties = StartVector(out, start, 0, kOffsetBytes);
   const auto first = out.size();

@@ -632,6 +632,8 @@ class TableFunctionMultiFileWrapper {
                                  FORMAT::BLOCK_CODECS);
   }
 
+  static void ListReadOptions(CopyOptionsInput& input);
+
   static std::unique_ptr<FunctionData> MultiFileBindCopyRules(
     ClientContext& context, CopyFromFunctionBindInput& input,
     std::vector<Identifier>& expected_names,

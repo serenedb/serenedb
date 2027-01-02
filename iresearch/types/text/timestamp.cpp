@@ -20,6 +20,7 @@
 
 #include "iresearch/types/text/timestamp.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <utility>
 
@@ -116,6 +117,43 @@ char* WriteRareDate(date_t date, char* out) {
   Date::Convert(date, year, month, day);
   out += DateToStringCast::WriteFields(EraYear(year), month, day, out);
   return WriteEra(year, out);
+}
+
+char* WriteIsoDate(date_t date, char* out) {
+  if (date.days >= CIVIL_FOUR_DIGIT_MIN_DAYS &&
+      date.days <= CIVIL_FOUR_DIGIT_MAX_DAYS) {
+    return out + FormatCivilDate(out, date.days);
+  }
+  int32_t year;
+  int32_t month;
+  int32_t day;
+  Date::Convert(date, year, month, day);
+  if (year < 0) {
+    *out++ = '-';
+    year = -year;
+  }
+  constexpr idx_t kYearDigits = 4;
+  constexpr idx_t kMonthAndDay = 6;
+  const auto digits = std::max<idx_t>(
+    kYearDigits,
+    NumericHelper::UnsignedLength<uint32_t>(static_cast<uint32_t>(year)));
+  DateToStringCast::Format(out, year, month, day, digits, /*add_bc=*/false);
+  return out + digits + kMonthAndDay;
+}
+
+char* WriteIsoTimestamp(timestamp_t timestamp, char* out) {
+  constexpr size_t kDateSize = 10;
+  if (const auto size =
+        FormatCivilInstant<CIVIL_MICROS_PER_DAY>(out, timestamp.value)) {
+    out[kDateSize] = 'T';
+    return out + size;
+  }
+  date_t date;
+  dtime_t time;
+  Timestamp::Convert(timestamp, date, time);
+  out = WriteIsoDate(date, out);
+  *out++ = 'T';
+  return out + TimeToStringCast::Write(time, out);
 }
 
 char* WritePostgresTimestamp(timestamp_t timestamp, char* out) {

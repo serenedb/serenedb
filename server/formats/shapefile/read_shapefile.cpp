@@ -21,7 +21,6 @@
 #include "server/formats/shapefile/read_shapefile.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -30,6 +29,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,7 +46,6 @@
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/find.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/coordinate_system_reader.hpp"
@@ -54,14 +54,14 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
-#include "iresearch/vector/struct.hpp"
 #include "server/execution/progress_data.hpp"
 #include "server/formats/copy/option_mode.hpp"
-#include "server/formats/multi_file/reader.hpp"
-#include "server/formats/pushed_filters.hpp"
+#include "server/formats/file_metadata.hpp"
+#include "server/formats/row_reader.hpp"
 #include "server/formats/shapefile/converter.hpp"
 #include "server/formats/shapefile/files.hpp"
 #include "server/function/types/geometric.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace duckdb {
 namespace {
@@ -148,6 +148,21 @@ LogicalType TypeOf(const shp::Field& field, AttributeEncoding encoding) {
   std::unreachable();
 }
 
+std::string FieldName(const shp::Field& field, AttributeEncoding encoding) {
+  const auto& name = field.name;
+  if (encoding != AttributeEncoding::Latin1 &&
+      irs::utf8_utils::IsValid(name.data(), name.size())) {
+    return name;
+  }
+  std::string text;
+  text.resize_and_overwrite(
+    simdutf::utf8_length_from_latin1(name.data(), name.size()),
+    [&](char* data, size_t) {
+      return simdutf::convert_latin1_to_utf8(name.data(), name.size(), data);
+    });
+  return text;
+}
+
 struct Shapefile {
   Shapefile(FileSystem& fs, const OpenFileInfo& file)
     : shapes{fs, file}, attributes{fs, file.path} {}
@@ -172,44 +187,38 @@ std::unique_ptr<FunctionData> BindShapefile(ClientContext& context,
   data->encoding =
     EncodingOf(fs, file.path, irs::FindIn(input.named_parameters, "encoding"));
 
-  irs::containers::FlatHashSet<std::string> taken;
-  const auto add = [&](std::string_view wanted_name, LogicalType type) {
-    std::string name{wanted_name};
-    for (idx_t count = 1; !taken.insert(name).second; ++count) {
-      name = absl::StrCat(wanted_name, "_", count);
-    }
-    names.emplace_back(name);
-    types.push_back(std::move(type));
-  };
   for (const auto& field : data->file->attributes.Fields()) {
-    add(field.name, TypeOf(field, data->encoding));
+    names.emplace_back(FieldName(field, data->encoding));
+    types.push_back(TypeOf(field, data->encoding));
   }
-  add("geom", GeometryOf(fs, file.path));
+  names.emplace_back("geom");
+  types.push_back(GeometryOf(fs, file.path));
+  QueryResult::DeduplicateColumns(names, nullptr, "_");
   return data;
 }
 
-enum class ColumnKind : uint8_t {
-  Attribute,
-  Shape,
-  RowNumber,
-};
-
-struct OutputColumn {
-  ColumnKind kind;
-  uint32_t field;
-};
-
-struct ShapefileScan final : GlobalTableFunctionState {
+struct ShapefileScan final : RowScan {
   static constexpr uint32_t kRangeRows = 10 * STANDARD_VECTOR_SIZE;
 
+  ShapefileScan(const ShapefileData& data, const TableFunctionInitInput& input)
+    : RowScan{data.file->shapes.Path(), input},
+      file{data.file},
+      encoding{data.encoding},
+      count{file->shapes.Count()} {}
+
   idx_t MaxThreads() const final { return count / kRangeRows + 1; }
+  double Progress() const final { return Percent(next.load(), count); }
+  std::unique_ptr<LocalTableFunctionState> NewReader(
+    ClientContext& context) final;
+
+  column_t ShapeColumn() const { return file->attributes.Fields().size(); }
+  bool ReadsShapes() const {
+    return absl::c_linear_search(Columns(), ShapeColumn());
+  }
 
   std::shared_ptr<const Shapefile> file;
   AttributeEncoding encoding;
-  std::vector<OutputColumn> columns;
-  optional_ptr<const TableFilterSet> filters;
-  uint32_t count = 0;
-  bool reads_shapes = false;
+  uint32_t count;
   std::atomic<uint32_t> next{0};
 };
 
@@ -222,53 +231,62 @@ struct ShapefileScan final : GlobalTableFunctionState {
       "Pass encoding => 'blob' to read the string attributes as bytes."));
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidDate(std::string_view field,
-                                                 std::string_view value,
-                                                 int code) {
-  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG("invalid date \"", value,
-                                          "\" in field \"", field, "\""));
+[[noreturn]] IRS_NO_INLINE void ThrowInvalid(std::string_view what,
+                                             const shp::Field& field,
+                                             std::string_view value, int code) {
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG("invalid ", what, " \"", value,
+                                          "\" in field \"", field.name, "\""));
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(std::string_view field,
+[[noreturn]] IRS_NO_INLINE void ThrowOutOfRange(const shp::Field& field,
                                                 std::string_view value) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("value \"", value, "\" in field \"", field,
-                          "\" is out of range for type bigint"));
+                  ERR_MSG("number \"", value, "\" in field \"", field.name,
+                          "\" is out of range"));
 }
-
-constexpr fast_float::parse_options kIntegerSyntax{
-  fast_float::chars_format::allow_leading_plus};
-constexpr fast_float::parse_options kDoubleSyntax{
-  fast_float::chars_format::general |
-  fast_float::chars_format::allow_leading_plus};
 
 template<typename T>
-T NumberOf(std::string_view value, const fast_float::parse_options& syntax) {
-  T number{};
-  const auto parsed = fast_float::from_chars_advanced(
-    value.data(), value.data() + value.size(), number, syntax);
-  return parsed.ec == std::errc{} ? number : T{};
-}
-
-int64_t BigintOf(const shp::Field& field, std::string_view value) {
-  int64_t number = 0;
+std::errc ReadNumber(std::string_view value, T& number) {
+  constexpr auto kPlus = fast_float::chars_format::allow_leading_plus;
+  constexpr fast_float::parse_options kSyntax{
+    std::is_integral_v<T> ? kPlus : fast_float::chars_format::general | kPlus};
   const auto* end = value.data() + value.size();
   const auto parsed =
-    fast_float::from_chars_advanced(value.data(), end, number, kIntegerSyntax);
-  if (parsed.ptr == end ||
-      (*parsed.ptr != '.' && *parsed.ptr != 'e' && *parsed.ptr != 'E')) {
-    return parsed.ec == std::errc{} ? number : 0;
+    fast_float::from_chars_advanced(value.data(), end, number, kSyntax);
+  return parsed.ptr == end ? parsed.ec : std::errc::invalid_argument;
+}
+
+template<typename T>
+T NumberOf(const shp::Field& field, std::string_view value) {
+  T number{};
+  auto failed = ReadNumber(value, number);
+  if constexpr (std::is_integral_v<T>) {
+    if (failed == std::errc::invalid_argument) {
+      constexpr auto kLimit =
+        -static_cast<double>(std::numeric_limits<T>::min());
+      double real = 0;
+      failed = ReadNumber(value, real);
+      if (failed == std::errc{} && real != std::trunc(real)) {
+        failed = std::errc::invalid_argument;
+      } else if (real >= -kLimit && real < kLimit) {
+        number = static_cast<T>(real);
+      } else if (failed == std::errc{}) {
+        failed = std::errc::result_out_of_range;
+      }
+    }
   }
-  const auto real = NumberOf<double>(value, kDoubleSyntax);
-  if (!(real >= -0x1p63 && real < 0x1p63)) {
-    ThrowOutOfRange(field.name, value);
+  if (failed == std::errc::result_out_of_range) {
+    ThrowOutOfRange(field, value);
   }
-  return static_cast<int64_t>(real);
+  if (failed != std::errc{}) {
+    ThrowInvalid("number", field, value, ERRCODE_INVALID_TEXT_REPRESENTATION);
+  }
+  return number;
 }
 
 date_t DateOf(const shp::Field& field, std::string_view value) {
   if (value.size() != 8 || !absl::c_all_of(value, absl::ascii_isdigit)) {
-    ThrowInvalidDate(field.name, value, ERRCODE_INVALID_DATETIME_FORMAT);
+    ThrowInvalid("date", field, value, ERRCODE_INVALID_DATETIME_FORMAT);
   }
   const auto digits = [&](size_t from, size_t count) {
     int32_t number = 0;
@@ -281,7 +299,7 @@ date_t DateOf(const shp::Field& field, std::string_view value) {
   const auto month = digits(4, 2);
   const auto day = digits(6, 2);
   if (!Date::IsValid(year, month, day)) {
-    ThrowInvalidDate(field.name, value, ERRCODE_DATETIME_FIELD_OVERFLOW);
+    ThrowInvalid("date", field, value, ERRCODE_DATETIME_FIELD_OVERFLOW);
   }
   return Date::FromDate(year, month, day);
 }
@@ -308,130 +326,99 @@ string_t TextOf(const shp::Field& field, std::string_view value,
   std::unreachable();
 }
 
-class ShapefileReader final : public LocalTableFunctionState {
+class ShapefileReader final : public RowReader {
  public:
-  ShapefileReader(ClientContext& context, ShapefileScan& scan) : _scan{scan} {
-    _filters.Initialize(context, scan.filters);
-  }
+  ShapefileReader(ClientContext& context, ShapefileScan& scan)
+    : RowReader{context, scan},
+      _scan{scan},
+      _reads_shapes{scan.ReadsShapes()} {}
 
-  bool Claim() {
+  bool Claim() final {
     _row = _scan.next.fetch_add(ShapefileScan::kRangeRows,
                                 std::memory_order_relaxed);
-    _end = std::min<uint64_t>(uint64_t{_row} + ShapefileScan::kRangeRows,
-                              _scan.count);
+    _end = std::min<uint64_t>(_row + ShapefileScan::kRangeRows, _scan.count);
     return _row < _end;
   }
 
-  idx_t Scan(TableFunctionInput& input, DataChunk& output) {
-    _filters.UseOrder(input.filter_order);
-    while (_row < _end) {
-      output.Reset();
-      const auto first = static_cast<uint32_t>(_row);
-      Load(first, static_cast<uint32_t>(
-                    std::min<uint64_t>(_end - _row, STANDARD_VECTOR_SIZE)));
-      _row += _count;
-      if (const auto kept = Write(output)) {
-        output.SetChildCardinality(kept);
-        return kept;
-      }
-    }
-    output.SetChildCardinality(0);
-    return 0;
-  }
-
-  idx_t Lookup(TableFunctionInput& input, DataChunk& output) {
-    _filters.UseOrder(input.filter_order);
-    idx_t found = 0;
-    for (idx_t at = 0; at != input.pk_lookups.size(); ++at) {
-      const auto row = input.pk_lookups[at];
-      if (row < 0 || row >= _scan.count) {
-        continue;
-      }
-      Load(static_cast<uint32_t>(row), 1);
-      if (_rows.empty()) {
-        continue;
-      }
-      for (idx_t column = 0; column != output.ColumnCount(); ++column) {
-        Decode(output.data[column], column, nullptr, found, 1);
-      }
-      input.pk_survivors[found++] = at;
-    }
-    if (_filters.Empty() || found == 0) {
-      output.SetChildCardinality(found);
-      return found;
-    }
-    output.SetChildCardinality(found);
-    const auto kept = _filters.Scan(output, found);
-    if (kept != found) {
-      _filters.SliceRest(output, kept);
-      _filters.Remap(input.pk_survivors, kept);
-      output.SetChildCardinality(kept);
-    }
-    return kept;
-  }
-
  private:
+  idx_t LoadNext() final {
+    _rows.clear();
+    while (_rows.empty() && _row < _end) {
+      Load(static_cast<uint32_t>(_row),
+           static_cast<uint32_t>(
+             std::min<uint64_t>(_end - _row, STANDARD_VECTOR_SIZE)));
+      _row += _count;
+    }
+    return _rows.size();
+  }
+
+  size_t LoadRows(std::span<const int64_t> ascending,
+                  std::vector<uint32_t>& existing) final {
+    constexpr int64_t kNearRows = 64;
+    if (ascending[0] < 0 || ascending[0] >= _scan.count) {
+      return 1;
+    }
+    const auto first = ascending[0];
+    const auto end =
+      std::min<int64_t>(first + STANDARD_VECTOR_SIZE, _scan.count);
+    size_t size = 1;
+    while (size != ascending.size() && ascending[size] < end &&
+           ascending[size] - ascending[size - 1] <= kNearRows) {
+      ++size;
+    }
+    Load(static_cast<uint32_t>(first),
+         static_cast<uint32_t>(ascending[size - 1] - first + 1));
+    _rows.clear();
+    size_t taken = 0;
+    for (; taken != size && ascending[taken] < first + _count; ++taken) {
+      const auto row = static_cast<uint32_t>(ascending[taken] - first);
+      if (!IsDeleted(row)) {
+        _rows.push_back(row);
+        existing.push_back(static_cast<uint32_t>(taken));
+      }
+    }
+    return taken;
+  }
+
   void Load(uint32_t first, uint32_t count) {
     constexpr uint64_t kMostBytes = 64 << 20;
     _first = first;
     const auto& file = *_scan.file;
-    if (_scan.reads_shapes) {
+    if (_reads_shapes) {
       file.shapes.Locate(first, count, kMostBytes, _shapes);
       count = static_cast<uint32_t>(_shapes.records.size());
     }
     _count = count;
     _known = file.attributes.Read(first, count, _attributes);
-    _rows.clear();
     for (uint32_t row = 0; row != count; ++row) {
-      if (row >= _known || !file.attributes.IsDeleted(_attributes, row)) {
+      if (!IsDeleted(row)) {
         _rows.push_back(row);
       }
     }
   }
 
-  idx_t Write(DataChunk& output) {
-    const auto columns = output.ColumnCount();
-    if (_filters.Empty()) {
-      for (idx_t column = 0; column != columns; ++column) {
-        Decode(output.data[column], column, nullptr, 0, _rows.size());
-      }
-      return _rows.size();
-    }
-    const auto kept = _filters.Scan(
-      output, _rows.size(),
-      [&](idx_t column, const SelectionVector* rows, idx_t count) {
-        Decode(output.data[column], column, rows, 0, count);
-      });
-    const auto* rows = kept == _rows.size() ? nullptr : &_filters.Rows();
-    for (idx_t column = 0; kept != 0 && column != columns; ++column) {
-      if (!_filters.Filters(column)) {
-        Decode(output.data[column], column, rows, 0, kept);
-      }
-    }
-    return kept;
+  bool IsDeleted(uint32_t row) const {
+    return row < _known && _scan.file->attributes.IsDeleted(_attributes, row);
   }
 
-  void Decode(Vector& out, idx_t column, const SelectionVector* rows,
-              idx_t offset, idx_t count) {
-    _wanted.clear();
-    for (idx_t at = 0; at != count; ++at) {
-      _wanted.push_back(_rows[rows ? rows->get_index(at) : at]);
+  void Decode(Vector& out, column_t column, std::span<const uint32_t> rows,
+              idx_t offset) final {
+    _wanted = rows;
+    if (_rows.size() != _count) {
+      _mapped.resize(rows.size());
+      absl::c_transform(rows, _mapped.begin(),
+                        [&](uint32_t row) { return _rows[row]; });
+      _wanted = _mapped;
     }
-    const auto [kind, field] = _scan.columns[column];
-    switch (kind) {
-      case ColumnKind::Attribute:
-        DecodeAttribute(out, _scan.file->attributes.Fields()[field], offset);
-        break;
-      case ColumnKind::Shape:
-        DecodeShapes(out, offset);
-        break;
-      case ColumnKind::RowNumber: {
-        auto* numbers = FlatVector::GetDataMutable<int64_t>(out);
-        for (idx_t at = 0; at != count; ++at) {
-          numbers[offset + at] = int64_t{_first} + _wanted[at];
-        }
-        break;
+    if (column == RowScan::kRowNumber) {
+      auto* numbers = FlatVector::GetDataMutable<int64_t>(out);
+      for (size_t at = 0; at != _wanted.size(); ++at) {
+        numbers[offset + at] = int64_t{_first} + _wanted[at];
       }
+    } else if (column == _scan.ShapeColumn()) {
+      DecodeShapes(out, offset);
+    } else {
+      DecodeAttribute(out, _scan.file->attributes.Fields()[column], offset);
     }
   }
 
@@ -468,27 +455,21 @@ class ShapefileReader final : public LocalTableFunctionState {
   }
 
   void DecodeAttribute(Vector& out, const shp::Field& field, idx_t offset) {
-    const auto never = [](std::string_view) { return false; };
-    const auto has_no_number = [](std::string_view value) {
-      return value[0] == '*';
+    const auto number = [&]<typename T> {
+      Fill<T>(
+        out, field, offset,
+        [](std::string_view value) { return value[0] == '*'; },
+        [&](std::string_view value) { return NumberOf<T>(field, value); });
     };
     switch (out.GetType().id()) {
       case LogicalTypeId::INTEGER:
-        Fill<int32_t>(out, field, offset, has_no_number,
-                      [](std::string_view value) {
-                        return NumberOf<int32_t>(value, kIntegerSyntax);
-                      });
+        number.template operator()<int32_t>();
         break;
       case LogicalTypeId::BIGINT:
-        Fill<int64_t>(
-          out, field, offset, has_no_number,
-          [&](std::string_view value) { return BigintOf(field, value); });
+        number.template operator()<int64_t>();
         break;
       case LogicalTypeId::DOUBLE:
-        Fill<double>(out, field, offset, has_no_number,
-                     [](std::string_view value) {
-                       return NumberOf<double>(value, kDoubleSyntax);
-                     });
+        number.template operator()<double>();
         break;
       case LogicalTypeId::DATE:
         Fill<date_t>(
@@ -506,80 +487,38 @@ class ShapefileReader final : public LocalTableFunctionState {
           });
         break;
       default:
-        Fill<string_t>(out, field, offset, never, [&](std::string_view value) {
-          return TextOf(field, value, _scan.encoding, out);
-        });
+        Fill<string_t>(
+          out, field, offset, [](std::string_view) { return false; },
+          [&](std::string_view value) {
+            return TextOf(field, value, _scan.encoding, out);
+          });
         break;
     }
   }
 
   ShapefileScan& _scan;
-  PushedFilters _filters;
+  bool _reads_shapes;
   uint64_t _row = 0;
   uint64_t _end = 0;
   uint32_t _first = 0;
   uint32_t _count = 0;
   uint32_t _known = 0;
   std::vector<uint32_t> _rows;
-  std::vector<uint32_t> _wanted;
+  std::vector<uint32_t> _mapped;
+  std::span<const uint32_t> _wanted;
   shp::ShapeBuffer _shapes;
   irs::ScratchVector<std::byte> _attributes;
 };
 
+std::unique_ptr<LocalTableFunctionState> ShapefileScan::NewReader(
+  ClientContext& context) {
+  return std::make_unique<ShapefileReader>(context, *this);
+}
+
 std::unique_ptr<GlobalTableFunctionState> StartShapefile(
-  ClientContext& context, TableFunctionInitInput& input) {
-  const auto& data = downCast<ShapefileData>(*input.bind_data);
-  const auto& file_input = TableFunctionFileInitInput::Get(input);
-  auto scan = std::make_unique<ShapefileScan>();
-  scan->file = data.file;
-  scan->encoding = data.encoding;
-  scan->count = data.file->shapes.Count();
-  scan->filters = input.filters.get();
-  const auto fields = data.file->attributes.Fields().size();
-  for (const auto id : input.column_ids) {
-    if (file_input.VirtualColumn(id) ==
-        MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-      scan->columns.push_back({ColumnKind::RowNumber, 0});
-    } else if (id == fields) {
-      scan->columns.push_back({ColumnKind::Shape, 0});
-      scan->reads_shapes = true;
-    } else {
-      scan->columns.push_back(
-        {ColumnKind::Attribute, static_cast<uint32_t>(id)});
-    }
-  }
-  return scan;
-}
-
-std::unique_ptr<LocalTableFunctionState> StartReader(
-  ExecutionContext& context, TableFunctionInitInput&,
-  GlobalTableFunctionState* global) {
-  return std::make_unique<ShapefileReader>(context.client,
-                                           downCast<ShapefileScan>(*global));
-}
-
-bool ClaimRange(ClientContext&, TableFunctionInput& input) {
-  return downCast<ShapefileReader>(*input.local_state).Claim();
-}
-
-void ScanShapefile(ClientContext&, TableFunctionInput& input,
-                   DataChunk& output) {
-  downCast<ShapefileReader>(*input.local_state).Scan(input, output);
-}
-
-void LookUpShapes(ClientContext&, TableFunctionInput& input,
-                  DataChunk& output) {
-  downCast<ShapefileReader>(*input.local_state).Lookup(input, output);
-}
-
-bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
-  return true;
-}
-
-double ProgressOf(ClientContext&, const FunctionData*,
-                  const GlobalTableFunctionState* state) {
-  const auto& scan = downCast<ShapefileScan>(*state);
-  return Percent(scan.next.load(), scan.count);
+  ClientContext&, TableFunctionInitInput& input) {
+  return std::make_unique<ShapefileScan>(
+    downCast<ShapefileData>(*input.bind_data), input);
 }
 
 std::unique_ptr<NodeStatistics> CountShapes(ClientContext&,
@@ -589,17 +528,9 @@ std::unique_ptr<NodeStatistics> CountShapes(ClientContext&,
 }
 
 void ListCopyOptions(ClientContext&, CopyOptionsInput& input) {
-  auto& options = input.options;
-  options["encoding"] =
+  input.options["encoding"] =
     CopyOption(LogicalType::VARCHAR, CopyOptionMode::READ_ONLY);
-  options["filename"] = CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
-  options["hive_types"] =
-    CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
-  for (const auto* name :
-       {"hive_partitioning", "union_by_name", "hive_types_autocast",
-        "file_row_number", "allow_empty"}) {
-    options[name] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
-  }
+  TableFunctionMultiFileWrapper::ListReadOptions(input);
 }
 
 std::string_view NameOf(shp::ShapeType type) {
@@ -635,111 +566,36 @@ std::string_view NameOf(shp::ShapeType type) {
   std::unreachable();
 }
 
-struct MetadataData final : TableFunctionData {
-  std::vector<OpenFileInfo> files;
-};
-
-struct MetadataState final : GlobalTableFunctionState {
-  idx_t next = 0;
-};
-
-std::unique_ptr<FunctionData> BindMetadata(ClientContext& context,
-                                           TableFunctionBindInput& input,
-                                           std::vector<LogicalType>& types,
-                                           std::vector<Identifier>& names) {
-  auto data = std::make_unique<MetadataData>();
-  const auto files =
-    MultiFileReader::Create(input.table_function)
-      ->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
-  for (const auto& file : files->Files()) {
-    if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
-      data->files.push_back(file);
-    }
-  }
-  const std::pair<const char*, LogicalType> columns[] = {
-    {"file_name", LogicalType::VARCHAR},  {"shape_type", LogicalType::VARCHAR},
-    {"shape_count", LogicalType::BIGINT}, {"bounds", irs::pg::BOX2D()},
-    {"srid", LogicalType::INTEGER},
+std::vector<Value> DescribeFile(FileSystem& fs, const OpenFileInfo& file) {
+  const shp::ShpFile shapes{fs, file};
+  const auto system = SystemOf(fs, file.path);
+  const auto& min = shapes.Min();
+  const auto& max = shapes.Max();
+  return {
+    Value{file.path},
+    Value{NameOf(shapes.Type())},
+    Value::BIGINT(shapes.Count()),
+    shapes.Count() == 0
+      ? Value{}
+      : Value::STRUCT(irs::pg::BOX2D(), {min[0], min[1], max[0], max[1]}),
+    system ? Value::INTEGER(static_cast<int32_t>(system->GetSrid())) : Value{},
   };
-  for (const auto& [name, type] : columns) {
-    names.emplace_back(name);
-    types.push_back(type);
-  }
-  return data;
-}
-
-std::unique_ptr<GlobalTableFunctionState> StartMetadata(
-  ClientContext&, TableFunctionInitInput&) {
-  return std::make_unique<MetadataState>();
-}
-
-void ReadMetadata(ClientContext& context, TableFunctionInput& input,
-                  DataChunk& output) {
-  const auto& data = downCast<MetadataData>(*input.bind_data);
-  auto& state = downCast<MetadataState>(*input.global_state);
-  auto& fs = FileSystem::GetFileSystem(context);
-  const auto count =
-    std::min<idx_t>(STANDARD_VECTOR_SIZE, data.files.size() - state.next);
-  auto& bounds = StructVector::GetEntries(output.data[3]);
-  for (idx_t row = 0; row != count; ++row) {
-    const auto& file = data.files[state.next + row];
-    const shp::ShpFile shapes{fs, file};
-    FlatVector::GetDataMutable<string_t>(output.data[0])[row] =
-      StringVector::AddString(output.data[0], file.path);
-    FlatVector::GetDataMutable<string_t>(output.data[1])[row] =
-      StringVector::AddString(output.data[1], NameOf(shapes.Type()));
-    FlatVector::GetDataMutable<int64_t>(output.data[2])[row] = shapes.Count();
-    if (shapes.Count() == 0) {
-      FlatVector::SetNull(output.data[3], row, true);
-    }
-    for (size_t axis = 0; axis != 2; ++axis) {
-      FlatVector::GetDataMutable<double>(bounds[axis])[row] =
-        shapes.Min()[axis];
-      FlatVector::GetDataMutable<double>(bounds[axis + 2])[row] =
-        shapes.Max()[axis];
-    }
-    if (const auto system = SystemOf(fs, file.path)) {
-      FlatVector::GetDataMutable<int32_t>(output.data[4])[row] =
-        static_cast<int32_t>(system->GetSrid());
-    } else {
-      FlatVector::SetNull(output.data[4], row, true);
-    }
-  }
-  state.next += count;
-  output.SetChildCardinality(count);
 }
 
 }  // namespace
 
 TableFunction ReadShapefile::GetSingleFileFunction() {
-  TableFunction function{
-    "read_single_shapefile",
-    FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
-    ScanShapefile,
-    BindShapefile,
-    StartShapefile,
-    StartReader};
+  auto function =
+    RowReaderFunction("read_single_shapefile", BindShapefile, StartShapefile);
   function.GetSignature().WithTypedKwargs("options", [](TypedKwargs& options) {
     options.Add("encoding", LogicalType::VARCHAR);
   });
-  function.table_scan_progress = ProgressOf;
   function.cardinality = CountShapes;
-  function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
-  function.projection_pushdown = true;
-  function.filter_pushdown = true;
-  function.filter_prune = true;
-  function.pushdown_expression = TakesFilter;
   return function;
 }
 
 TableFunctionMultiFileSettings ReadShapefile::GetMultiFileSettings() {
-  TableFunctionMultiFileSettings settings;
-  settings.reader_type = "Shapefile";
-  settings.claim_batch = ClaimRange;
-  settings.lookup = LookUpShapes;
-  settings.row_storage = true;
-  settings.row_id_names = {"file_index", "file_row_number"};
-  return settings;
+  return RowReaderSettings("Shapefile");
 }
 
 TableFunctionSet ReadShapefile::GetFunctionSet() {
@@ -759,11 +615,15 @@ CopyFunction ReadShapefile::GetCopyFunction() {
 }
 
 TableFunctionSet ShapefileMetadata::GetFunctionSet() {
-  TableFunction function{
+  return FileMetadataFunction(
     "shapefile_metadata",
-    FunctionSignature().AddPositionalOnly("files", LogicalType::VARCHAR),
-    ReadMetadata, BindMetadata, StartMetadata};
-  return MultiFileReader::CreateFunctionSet(std::move(function));
+    std::make_shared<FileDescription>(
+      child_list_t<LogicalType>{{"file_name", LogicalType::VARCHAR},
+                                {"shape_type", LogicalType::VARCHAR},
+                                {"shape_count", LogicalType::BIGINT},
+                                {"bounds", irs::pg::BOX2D()},
+                                {"srid", LogicalType::INTEGER}},
+      DescribeFile, ".shp"));
 }
 
 }  // namespace duckdb

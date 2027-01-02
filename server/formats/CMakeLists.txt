@@ -34,6 +34,7 @@ target_sources(
         csv/copy.cpp
         encoding/decode.cpp
         encoding/names.cpp
+        file_metadata.cpp
         file_readers.cpp
         json/copy.cpp
         json/direct.cpp
@@ -91,6 +92,7 @@ sdb_unity_sources(
     encoding/encode.cpp
     field_ids.cpp
     pushed_filters.cpp
+    row_reader.cpp
     raw_predicates.cpp
     rows/input.cpp
     rows/lexer.cpp

@@ -61,7 +61,7 @@ When the `.cpg` file names another encoding than those two, text attributes are 
 | :---------- | :-------- |
 | Point, MultiPoint | `POINT`, `MULTIPOINT` |
 | PolyLine | `LINESTRING`, or `MULTILINESTRING` when it has several parts |
-| Polygon | `POLYGON`, or `MULTIPOLYGON` when it has several outer rings. A ring that runs clockwise is an outer ring, and the others are holes of the ring around them |
+| Polygon | `POLYGON`, or `MULTIPOLYGON` when it has several outer rings. A ring that runs clockwise is an outer ring, and the others are holes of the ring around them. Rings that no clockwise ring surrounds are outer rings or holes by how they lie in each other |
 | Null | `NULL` |
 | MultiPatch | Not supported: the query fails |
 
@@ -77,7 +77,9 @@ Shapes with Z or M coordinates keep them. An M value below `-1e38` stands for a 
 | `D` (date) | `DATE` |
 | `L` (logical) | `BOOLEAN` |
 
-Spaces around a value don't count, and an empty value, a number of asterisks and the date `00000000` are `NULL`. A record that is marked as deleted is left out.
+Spaces around a value don't count, and an empty value, a number of asterisks and the date `00000000` are `NULL`. A number may have an exponent, as in `1e5`. Any other value that doesn't fit its type, such as `12.5` in a field without decimals, fails a query that reads the field. A record that is marked as deleted is left out.
+
+The names of the fields have the same encoding as the text.
 
 ### Coordinate System
 

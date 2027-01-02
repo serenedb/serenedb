@@ -33,6 +33,10 @@ namespace duckdb {
 
 constexpr idx_t TIMESTAMP_TZ_TEXT_MAX = 64;
 
+inline constexpr size_t kIsoTimestampMax = TimestampToStringCast::MAX_LENGTH;
+char* WriteIsoDate(date_t date, char* out);
+char* WriteIsoTimestamp(timestamp_t timestamp, char* out);
+
 char* WriteRareDate(date_t date, char* out);
 
 inline char* WritePostgresDate(date_t date, char* out) {

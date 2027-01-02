@@ -7,6 +7,36 @@ statement ok
 CREATE FUNCTION gpd_column(encoding TEXT, more TEXT DEFAULT '') RETURNS TEXT LANGUAGE sql RETURN '{"version": "1.1.0", "primary_column": "g", "columns": {"g": {"encoding": "' || encoding || '", "geometry_types": []' || more || '}}}';
 
 
+# Files of a version that doesn't exist yet are refused.
+foreach version 3.0.0 4.0.0 10.1.0 next
+
+statement ok
+COPY (SELECT ST_AsBinary('POINT(1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/gpd_version_${version}.parquet' (FORMAT parquet, KV_METADATA {geo: replace(gpd_column('WKB'), '1.1.0', '${version}')});
+
+
+statement error Geoparquet version .* is not supported
+SELECT g FROM '${__TEST_DIR__}/gpd_version_${version}.parquet';
+
+
+endloop
+
+
+foreach version 1.0.0 1.1.0 2.0.0
+
+statement ok
+COPY (SELECT ST_AsBinary('POINT(1 2)'::GEOMETRY) AS g) TO '${__TEST_DIR__}/gpd_version_${version}.parquet' (FORMAT parquet, KV_METADATA {geo: replace(gpd_column('WKB'), '1.1.0', '${version}')});
+
+
+query
+SELECT ST_AsText(g) AS g FROM '${__TEST_DIR__}/gpd_version_${version}.parquet';
+----
+g
+POINT(1 2)
+
+
+endloop
+
+
 # The type of the column isn't the one of the encoding.
 statement ok
 COPY (SELECT {'x': 1::double, 'y': 2::double} AS g) TO '${__TEST_DIR__}/gpd_no_list.parquet' (FORMAT parquet, KV_METADATA {geo: gpd_column('linestring')});

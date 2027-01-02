@@ -20,7 +20,10 @@
 
 #include "server/formats/osm/read_osm.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -37,24 +40,22 @@
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/string.hpp"
-#include "server/formats/multi_file/reader.hpp"
 #include "server/formats/osm/block.hpp"
 #include "server/formats/osm/file.hpp"
-#include "server/formats/pushed_filters.hpp"
+#include "server/formats/row_reader.hpp"
 #include "server/formats/rows/input.hpp"
 
 namespace duckdb {
 namespace {
 
-using irs::osm::Blob;
 using irs::osm::Blobs;
 using irs::osm::Block;
 using irs::osm::DenseNodes;
 using irs::osm::Element;
 using irs::osm::File;
-using irs::osm::Group;
-using irs::osm::Info;
+using irs::osm::InfoField;
 using irs::osm::Kind;
+using irs::osm::PackedBlob;
 
 constexpr int kRowBits = 24;
 constexpr uint32_t kMostRows = 1U << kRowBits;
@@ -73,7 +74,6 @@ enum class Column : uint8_t {
   Timestamp,
   Uid,
   User,
-  RowNumber,
 };
 
 struct OsmData final : TableFunctionData {
@@ -84,17 +84,17 @@ std::unique_ptr<FunctionData> BindOsm(ClientContext& context,
                                       TableFunctionBindInput& input,
                                       std::vector<LogicalType>& types,
                                       std::vector<Identifier>& names) {
-  constexpr std::string_view kKinds[] = {"node", "way", "relation",
-                                         "changeset"};
+  constexpr std::string_view kKinds[] = {"node", "way", "relation"};
+  const auto kind = LogicalType::ENUM(kKinds);
   const std::pair<const char*, LogicalType> columns[] = {
-    {"kind", LogicalType::ENUM(kKinds)},
+    {"kind", kind},
     {"id", LogicalType::BIGINT},
     {"tags", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
     {"refs", LogicalType::LIST(LogicalType::BIGINT)},
     {"lat", LogicalType::DOUBLE},
     {"lon", LogicalType::DOUBLE},
     {"ref_roles", LogicalType::LIST(LogicalType::VARCHAR)},
-    {"ref_types", LogicalType::LIST(LogicalType::ENUM(std::span{kKinds}.first(3)))},
+    {"ref_types", LogicalType::LIST(kind)},
     {"version", LogicalType::INTEGER},
     {"changeset", LogicalType::BIGINT},
     {"timestamp", LogicalType::TIMESTAMP_TZ},
@@ -111,78 +111,32 @@ std::unique_ptr<FunctionData> BindOsm(ClientContext& context,
   return data;
 }
 
-struct OsmScan final : GlobalTableFunctionState {
-  OsmScan(std::shared_ptr<const File> file, idx_t threads)
-    : blobs{std::move(file)}, threads{threads} {}
+struct OsmScan final : RowScan {
+  OsmScan(std::shared_ptr<const File> file, const TableFunctionInitInput& input,
+          idx_t threads)
+    : RowScan{file->Path(), input}, blobs{std::move(file)}, threads{threads} {}
 
   idx_t MaxThreads() const final { return threads; }
+  double Progress() const final { return blobs.Progress(); }
+  std::unique_ptr<LocalTableFunctionState> NewReader(
+    ClientContext& context) final;
 
   Blobs blobs;
   idx_t threads;
-  std::vector<Column> columns;
-  optional_ptr<const TableFilterSet> filters;
 };
 
-class OsmReader final : public LocalTableFunctionState {
+class OsmReader final : public RowReader {
  public:
-  OsmReader(ClientContext& context, OsmScan& scan) : _scan{scan} {
-    _filters.Initialize(context, scan.filters);
-  }
+  OsmReader(ClientContext& context, OsmScan& scan)
+    : RowReader{context, scan}, _scan{scan} {}
 
-  bool Claim() {
+  bool Claim() final {
     const auto blob = _scan.blobs.Claim();
     if (!blob) {
       return false;
     }
     Load(*blob);
     return true;
-  }
-
-  idx_t Scan(TableFunctionInput& input, DataChunk& output) {
-    _filters.UseOrder(input.filter_order);
-    for (; _open != _groups.size(); ++_open) {
-      auto& group = _groups[_open];
-      while (_next != group.count) {
-        output.Reset();
-        _first = _next;
-        _count = std::min<uint32_t>(group.count - _next, STANDARD_VECTOR_SIZE);
-        _next += _count;
-        _parsed.assign(group.dense ? 0 : _count, std::nullopt);
-        if (const auto kept = Write(output)) {
-          output.SetChildCardinality(kept);
-          return kept;
-        }
-      }
-      _next = 0;
-    }
-    output.SetChildCardinality(0);
-    return 0;
-  }
-
-  idx_t Lookup(TableFunctionInput& input, DataChunk& output) {
-    _filters.UseOrder(input.filter_order);
-    idx_t found = 0;
-    for (idx_t at = 0; at != input.pk_lookups.size(); ++at) {
-      const auto row = input.pk_lookups[at];
-      if (row < 0 || !Find(static_cast<uint64_t>(row))) {
-        continue;
-      }
-      for (idx_t column = 0; column != output.ColumnCount(); ++column) {
-        Decode(output.data[column], column, nullptr, found, 1);
-      }
-      input.pk_survivors[found++] = at;
-    }
-    output.SetChildCardinality(found);
-    if (_filters.Empty() || found == 0) {
-      return found;
-    }
-    const auto kept = _filters.Scan(output, found);
-    if (kept != found) {
-      _filters.SliceRest(output, kept);
-      _filters.Remap(input.pk_survivors, kept);
-      output.SetChildCardinality(kept);
-    }
-    return kept;
   }
 
  private:
@@ -194,10 +148,10 @@ class OsmReader final : public LocalTableFunctionState {
     std::span<const std::string_view> elements;
   };
 
-  void Load(const Blob& blob) {
+  void Load(const PackedBlob& blob) {
     const auto& file = _scan.blobs.Source();
     _groups.clear();
-    _block.emplace(file.Read(blob, _decompressor), file.Path());
+    _block.emplace(file.Unpack(blob, _decompressor), file.Path());
     _offset = blob.offset;
     uint32_t rows = 0;
     for (const auto& group : _block->Groups()) {
@@ -224,48 +178,62 @@ class OsmReader final : public LocalTableFunctionState {
     _next = 0;
   }
 
-  bool Find(uint64_t row) {
+  idx_t LoadNext() final {
+    while (_open != _groups.size() && _next == _groups[_open].count) {
+      ++_open;
+      _next = 0;
+    }
+    if (_open == _groups.size()) {
+      return 0;
+    }
+    const auto count =
+      std::min<uint32_t>(_groups[_open].count - _next, STANDARD_VECTOR_SIZE);
+    Take(_next, count);
+    _next += count;
+    return count;
+  }
+
+  size_t LoadRows(std::span<const int64_t> ascending,
+                  std::vector<uint32_t>& existing) final {
+    const auto row = static_cast<uint64_t>(ascending[0]);
     const auto offset = row >> kRowBits;
     if (!_block || offset != _offset) {
-      const auto blob = _scan.blobs.Source().At(offset);
-      if (!blob || !blob->is_data) {
-        return false;
+      const auto blob = _scan.blobs.Source().ReadAt(offset);
+      if (!blob) {
+        return 1;
       }
       Load(*blob);
     }
-    const auto index = static_cast<uint32_t>(row & (kMostRows - 1));
-    for (_open = 0; _open != _groups.size(); ++_open) {
-      const auto& group = _groups[_open];
-      if (index < group.first_row + group.count) {
-        _first = index - group.first_row;
-        _count = 1;
-        _parsed.assign(1, std::nullopt);
-        return true;
-      }
+    const auto start = row - (row & (kMostRows - 1));
+    const auto index_of = [&](size_t at) {
+      return static_cast<uint64_t>(ascending[at]) - start;
+    };
+    const auto found = absl::c_find_if(_groups, [&](const OpenGroup& group) {
+      return index_of(0) < group.first_row + group.count;
+    });
+    if (found == _groups.end()) {
+      return 1;
     }
-    return false;
+    _open = static_cast<size_t>(found - _groups.begin());
+    const auto first = index_of(0);
+    const auto end = std::min<uint64_t>(found->first_row + found->count,
+                                        first + STANDARD_VECTOR_SIZE);
+    size_t size = 1;
+    while (size != ascending.size() && index_of(size) < end &&
+           index_of(size) == first + size) {
+      ++size;
+    }
+    Take(static_cast<uint32_t>(first - found->first_row),
+         static_cast<uint32_t>(size));
+    for (uint32_t at = 0; at != size; ++at) {
+      existing.push_back(at);
+    }
+    return size;
   }
 
-  idx_t Write(DataChunk& output) {
-    const auto columns = output.ColumnCount();
-    if (_filters.Empty()) {
-      for (idx_t column = 0; column != columns; ++column) {
-        Decode(output.data[column], column, nullptr, 0, _count);
-      }
-      return _count;
-    }
-    const auto kept = _filters.Scan(
-      output, _count,
-      [&](idx_t column, const SelectionVector* rows, idx_t count) {
-        Decode(output.data[column], column, rows, 0, count);
-      });
-    const auto* rows = kept == _count ? nullptr : &_filters.Rows();
-    for (idx_t column = 0; kept != 0 && column != columns; ++column) {
-      if (!_filters.Filters(column)) {
-        Decode(output.data[column], column, rows, 0, kept);
-      }
-    }
-    return kept;
+  void Take(uint32_t first, uint32_t count) {
+    _first = first;
+    _parsed.assign(_groups[_open].dense ? 0 : count, std::nullopt);
   }
 
   const Element& Parsed(uint32_t row) {
@@ -277,127 +245,127 @@ class OsmReader final : public LocalTableFunctionState {
     return *element;
   }
 
-  const Info& InfoOf(uint32_t row) {
-    auto& dense = _groups[_open].dense;
-    return dense ? dense->Infos()[_first + row] : Parsed(row).info;
-  }
-
-  void Decode(Vector& out, idx_t column, const SelectionVector* selected,
-              idx_t offset, idx_t count) {
+  void Decode(Vector& out, column_t column, std::span<const uint32_t> rows,
+              idx_t offset) final {
     auto& group = _groups[_open];
     const auto fill = [&]<typename T>(auto&& value_of) {
       auto* values = FlatVector::GetDataMutable<T>(out);
-      for (idx_t at = 0; at != count; ++at) {
-        const auto row =
-          static_cast<uint32_t>(selected ? selected->get_index(at) : at);
-        if (const std::optional<T> value = value_of(row)) {
+      for (size_t at = 0; at != rows.size(); ++at) {
+        if (const std::optional<T> value = value_of(rows[at])) {
           values[offset + at] = *value;
         } else {
           FlatVector::SetNull(out, offset + at, true);
         }
       }
     };
-    switch (_scan.columns[column]) {
+    const auto numbers = [&]<typename T>(std::span<const int64_t> dense,
+                                         auto&& of_parsed, auto&& convert) {
+      fill.template operator()<T>([&](uint32_t row) -> std::optional<T> {
+        const auto number = [&]() -> std::optional<int64_t> {
+          if (!group.dense) {
+            return of_parsed(Parsed(row));
+          }
+          return _first + row < dense.size()
+                   ? std::optional{dense[_first + row]}
+                   : std::nullopt;
+        }();
+        return number ? std::optional<T>{convert(*number)} : std::nullopt;
+      });
+    };
+    const auto info = [&]<typename T>(InfoField field, auto&& convert) {
+      numbers.template operator()<T>(
+        group.dense ? group.dense->Infos(field) : std::span<const int64_t>{},
+        [&](const Element& element) {
+          return element.info[std::to_underlying(field)];
+        },
+        convert);
+    };
+    const auto each = [&](auto&& write) {
+      for (size_t at = 0; at != rows.size(); ++at) {
+        write(offset + at, rows[at]);
+      }
+    };
+    if (column == RowScan::kRowNumber) {
+      fill.template operator()<int64_t>([&](uint32_t row) {
+        return static_cast<int64_t>(_offset << kRowBits |
+                                    (group.first_row + _first + row));
+      });
+      return;
+    }
+    switch (static_cast<Column>(column)) {
       case Column::Kind:
         fill.template operator()<uint8_t>(
           [&](uint32_t) { return std::to_underlying(group.kind); });
         break;
       case Column::Id:
-        fill.template operator()<int64_t>([&](uint32_t row) {
-          return group.dense ? group.dense->Ids()[_first + row]
-                             : Parsed(row).id;
-        });
+        numbers.template operator()<int64_t>(
+          group.dense ? group.dense->Ids() : std::span<const int64_t>{},
+          [](const Element& element) { return std::optional{element.id}; },
+          std::identity{});
         break;
       case Column::Latitude:
-        fill.template operator()<double>(
-          [&](uint32_t row) -> std::optional<double> {
-            if (group.kind != Kind::Node) {
-              return std::nullopt;
-            }
-            return _block->Latitude(group.dense
-                                      ? group.dense->Latitudes()[_first + row]
-                                      : *Parsed(row).latitude);
-          });
+        numbers.template operator()<double>(
+          group.dense ? group.dense->Latitudes() : std::span<const int64_t>{},
+          [](const Element& element) { return element.latitude; },
+          [&](int64_t value) { return _block->Latitude(value); });
         break;
       case Column::Longitude:
-        fill.template operator()<double>(
-          [&](uint32_t row) -> std::optional<double> {
-            if (group.kind != Kind::Node) {
-              return std::nullopt;
-            }
-            return _block->Longitude(group.dense
-                                       ? group.dense->Longitudes()[_first + row]
-                                       : *Parsed(row).longitude);
-          });
+        numbers.template operator()<double>(
+          group.dense ? group.dense->Longitudes() : std::span<const int64_t>{},
+          [](const Element& element) { return element.longitude; },
+          [&](int64_t value) { return _block->Longitude(value); });
         break;
       case Column::Tags:
-        for (idx_t at = 0; at != count; ++at) {
-          WriteTags(
-            out, offset + at,
-            static_cast<uint32_t>(selected ? selected->get_index(at) : at));
-        }
+        each([&](idx_t at, uint32_t row) { WriteTags(out, at, row); });
         HoldBlock(MapVector::GetKeys(out));
         HoldBlock(MapVector::GetValues(out));
         break;
       case Column::Refs:
-        for (idx_t at = 0; at != count; ++at) {
-          WriteRefs(
-            out, offset + at,
-            static_cast<uint32_t>(selected ? selected->get_index(at) : at));
-        }
+        each([&](idx_t at, uint32_t row) { WriteRefs(out, at, row); });
         break;
       case Column::Roles:
-        for (idx_t at = 0; at != count; ++at) {
-          WriteRoles(
-            out, offset + at,
-            static_cast<uint32_t>(selected ? selected->get_index(at) : at));
-        }
+        each([&](idx_t at, uint32_t row) { WriteRoles(out, at, row); });
         HoldBlock(ListVector::GetChildMutable(out));
         break;
       case Column::Types:
-        for (idx_t at = 0; at != count; ++at) {
-          WriteTypes(
-            out, offset + at,
-            static_cast<uint32_t>(selected ? selected->get_index(at) : at));
-        }
+        each([&](idx_t at, uint32_t row) { WriteTypes(out, at, row); });
         break;
       case Column::Version:
-        fill.template operator()<int32_t>(
-          [&](uint32_t row) { return InfoOf(row).version; });
+        info.template operator()<int32_t>(
+          InfoField::Version,
+          [](int64_t value) { return static_cast<int32_t>(value); });
         break;
       case Column::Changeset:
-        fill.template operator()<int64_t>(
-          [&](uint32_t row) { return InfoOf(row).changeset; });
+        info.template operator()<int64_t>(InfoField::Changeset,
+                                          std::identity{});
         break;
       case Column::Timestamp:
-        fill.template operator()<timestamp_tz_t>(
-          [&](uint32_t row) -> std::optional<timestamp_tz_t> {
-            const auto timestamp = InfoOf(row).timestamp;
-            if (!timestamp) {
-              return std::nullopt;
-            }
-            return timestamp_tz_t{_block->Microseconds(*timestamp)};
+        info.template operator()<timestamp_tz_t>(
+          InfoField::Timestamp, [&](int64_t value) {
+            return timestamp_tz_t{_block->Microseconds(value)};
           });
         break;
       case Column::Uid:
-        fill.template operator()<int32_t>(
-          [&](uint32_t row) { return InfoOf(row).uid; });
-        break;
-      case Column::User:
-        fill.template operator()<string_t>(
-          [&](uint32_t row) -> std::optional<string_t> {
-            const auto user = InfoOf(row).user;
-            const auto name = user ? _block->Text(*user) : std::string_view{};
-            return name.empty() ? std::nullopt : std::optional{string_t{name}};
-          });
-        HoldBlock(out);
-        break;
-      case Column::RowNumber:
-        fill.template operator()<int64_t>([&](uint32_t row) {
-          return static_cast<int64_t>(_offset << kRowBits |
-                                      (group.first_row + _first + row));
+        info.template operator()<int32_t>(InfoField::Uid, [](int64_t value) {
+          return static_cast<int32_t>(value);
         });
         break;
+      case Column::User:
+        info.template operator()<string_t>(InfoField::User, [&](int64_t value) {
+          return string_t{_block->Text(static_cast<uint32_t>(value))};
+        });
+        NullEmpty(out, offset, rows.size());
+        HoldBlock(out);
+        break;
+    }
+  }
+
+  static void NullEmpty(Vector& texts, idx_t offset, idx_t count) {
+    const auto* values = FlatVector::GetData<string_t>(texts);
+    for (auto at = offset; at != offset + count; ++at) {
+      if (FlatVector::Validity(texts).RowIsValid(at) && values[at].Empty()) {
+        FlatVector::SetNull(texts, at, true);
+      }
     }
   }
 
@@ -514,7 +482,6 @@ class OsmReader final : public LocalTableFunctionState {
   }
 
   OsmScan& _scan;
-  PushedFilters _filters;
   BlockDecompressor _decompressor;
   std::optional<Block> _block;
   uint64_t _offset = 0;
@@ -522,55 +489,21 @@ class OsmReader final : public LocalTableFunctionState {
   size_t _open = 0;
   uint32_t _next = 0;
   uint32_t _first = 0;
-  uint32_t _count = 0;
   std::vector<std::optional<Element>> _parsed;
 };
+
+std::unique_ptr<LocalTableFunctionState> OsmScan::NewReader(
+  ClientContext& context) {
+  return std::make_unique<OsmReader>(context, *this);
+}
 
 std::unique_ptr<GlobalTableFunctionState> StartOsm(
   ClientContext& context, TableFunctionInitInput& input) {
   constexpr uint64_t kBlobBytes = 32 << 10;
-  const auto& data = downCast<OsmData>(*input.bind_data);
-  const auto& file_input = TableFunctionFileInitInput::Get(input);
+  const auto& file = downCast<OsmData>(*input.bind_data).file;
   const auto threads = std::min<idx_t>(TaskScheduler::QueryThreads(context),
-                                       data.file->Size() / kBlobBytes + 1);
-  auto scan = std::make_unique<OsmScan>(data.file, threads);
-  scan->filters = input.filters.get();
-  for (const auto id : input.column_ids) {
-    const bool is_number = file_input.VirtualColumn(id) ==
-                           MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER;
-    scan->columns.push_back(is_number ? Column::RowNumber
-                                      : static_cast<Column>(id));
-  }
-  return scan;
-}
-
-std::unique_ptr<LocalTableFunctionState> StartReader(
-  ExecutionContext& context, TableFunctionInitInput&,
-  GlobalTableFunctionState* global) {
-  return std::make_unique<OsmReader>(context.client,
-                                     downCast<OsmScan>(*global));
-}
-
-bool ClaimBlob(ClientContext&, TableFunctionInput& input) {
-  return downCast<OsmReader>(*input.local_state).Claim();
-}
-
-void ScanOsm(ClientContext&, TableFunctionInput& input, DataChunk& output) {
-  downCast<OsmReader>(*input.local_state).Scan(input, output);
-}
-
-void LookUpElements(ClientContext&, TableFunctionInput& input,
-                    DataChunk& output) {
-  downCast<OsmReader>(*input.local_state).Lookup(input, output);
-}
-
-bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
-  return true;
-}
-
-double ProgressOf(ClientContext&, const FunctionData*,
-                  const GlobalTableFunctionState* state) {
-  return downCast<OsmScan>(*state).blobs.Progress();
+                                       file->Size() / kBlobBytes + 1);
+  return std::make_unique<OsmScan>(file, input, threads);
 }
 
 std::unique_ptr<NodeStatistics> EstimateElements(ClientContext&,
@@ -582,31 +515,13 @@ std::unique_ptr<NodeStatistics> EstimateElements(ClientContext&,
 }  // namespace
 
 TableFunction ReadOsm::GetSingleFileFunction() {
-  TableFunction function{
-    "read_single_osm_file",
-    FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
-    ScanOsm,
-    BindOsm,
-    StartOsm,
-    StartReader};
-  function.table_scan_progress = ProgressOf;
+  auto function = RowReaderFunction("read_single_osm_file", BindOsm, StartOsm);
   function.cardinality = EstimateElements;
-  function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
-  function.projection_pushdown = true;
-  function.filter_pushdown = true;
-  function.filter_prune = true;
-  function.pushdown_expression = TakesFilter;
   return function;
 }
 
 TableFunctionMultiFileSettings ReadOsm::GetMultiFileSettings() {
-  TableFunctionMultiFileSettings settings;
-  settings.reader_type = "OSM";
-  settings.claim_batch = ClaimBlob;
-  settings.lookup = LookUpElements;
-  settings.row_storage = true;
-  settings.row_id_names = {"file_index", "file_row_number"};
-  return settings;
+  return RowReaderSettings("OSM");
 }
 
 TableFunctionSet ReadOsm::GetFunctionSet() {

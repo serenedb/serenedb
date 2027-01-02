@@ -56,7 +56,7 @@ struct WriteData final : TableFunctionData {
 
 std::optional<LogicalType> WrittenType(ClientContext&, const LogicalType& type,
                                        CopyToType copy_to_type) {
-  if (GeoType::IsGeo(type) || fgb::HasColumnType(type)) {
+  if (GeoType::IsGeo(type) || fgb::ColumnTypeOf(type)) {
     return std::nullopt;
   }
   return copy_to_type == CopyToType::EXPORT_DATABASE
@@ -89,14 +89,14 @@ std::unique_ptr<FunctionData> BindWriter(
     }
     data->properties.push_back(at);
     data->header.columns.push_back({.name = names[at].GetIdentifierName(),
-                                    .type = fgb::ColumnTypeOf(types[at])});
+                                    .type = *fgb::ColumnTypeOf(types[at])});
   }
   if (geometries != 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("a FlatGeobuf file has one geometry column, not ", geometries));
   }
-  fgb::SetSystem(types[data->geometry], data->header);
+  fgb::SetSystem(context, types[data->geometry], data->header);
   return data;
 }
 
@@ -198,7 +198,7 @@ std::unique_ptr<GlobalFunctionData> StartWriter(ClientContext& context,
                                                 const std::string& path) {
   auto state = std::make_unique<WriterState>();
   state->file = std::make_unique<CopyFileWriter>(
-    context, path, FileCompressionType::AUTO_DETECT, std::string{});
+    context, path, FileCompressionType::UNCOMPRESSED, std::string{});
   return state;
 }
 
@@ -284,14 +284,7 @@ void ListCopyOptions(ClientContext&, CopyOptionsInput& input) {
     CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
   options["name"] =
     CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
-  options["filename"] = CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
-  options["hive_types"] =
-    CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
-  for (const auto* name :
-       {"hive_partitioning", "union_by_name", "hive_types_autocast",
-        "file_row_number", "allow_empty"}) {
-    options[name] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
-  }
+  TableFunctionMultiFileWrapper::ListReadOptions(input);
 }
 
 }  // namespace

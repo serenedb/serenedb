@@ -79,12 +79,12 @@ std::unique_ptr<FunctionData> BindFlatGeobuf(
     const auto& type = fields[at].second;
     if (columns.kinds[at] == PropertyKind::Geometry) {
       data->geometry = at;
-      fgb::SetSystem(type, data->header);
+      fgb::SetSystem(input.GetClientContext(), type, data->header);
       continue;
     }
     data->fields.push_back(at);
     data->header.columns.push_back(
-      {.name = columns.names[at], .type = fgb::ColumnTypeOf(type)});
+      {.name = columns.names[at], .type = *fgb::ColumnTypeOf(type)});
   }
   data->names = std::move(columns.names);
   return data;

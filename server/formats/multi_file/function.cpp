@@ -37,6 +37,7 @@
 #include "server/catalog/role_capability.hpp"
 #include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
+#include "server/formats/copy/option_mode.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
@@ -2685,6 +2686,19 @@ TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
   return MultiFileFunction::MultiFileBindCopyInterface(
     context, read_input, expected_names, expected_types,
     Wrap(std::move(single_file_function), std::move(settings)));
+}
+
+void TableFunctionMultiFileWrapper::ListReadOptions(CopyOptionsInput& input) {
+  for (const auto* name : {"filename", "hive_types"}) {
+    input.options[name] =
+      CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
+  }
+  for (const auto* name :
+       {"hive_partitioning", "union_by_name", "hive_types_autocast",
+        "file_row_number", "allow_empty"}) {
+    input.options[name] =
+      CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
+  }
 }
 
 std::unique_ptr<FunctionData>

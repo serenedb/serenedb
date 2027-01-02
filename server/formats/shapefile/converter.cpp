@@ -20,12 +20,12 @@
 
 #include "server/formats/shapefile/converter.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <cmath>
-#include <limits>
+#include <cstring>
+#include <span>
 
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::shapefile {
 
@@ -44,25 +44,30 @@ VertexType ShapeConverter::AxesOf(const Shape& shape) noexcept {
   return has_m ? VertexType::XYM : VertexType::XY;
 }
 
-void ShapeConverter::AddPoints(const Shape& shape, uint32_t first,
-                               uint32_t count) {
-  if (!shape.heights && !shape.measures) {
-    const auto* points =
-      reinterpret_cast<duckdb::const_data_ptr_t>(shape.points) +
-      first * 2 * sizeof(double);
-    _writer.Part({{points, points + sizeof(double), nullptr, nullptr},
-                  2 * sizeof(double),
-                  count});
+void ShapeConverter::AddPoints(const Shape& shape, VertexType axes,
+                               uint32_t first, uint32_t count) {
+  const auto at = [&](const std::byte* values, size_t width) {
+    return reinterpret_cast<duckdb::const_data_ptr_t>(values) + first * width;
+  };
+  const auto* places = at(shape.points, 2 * sizeof(double));
+  const geo::Vertices flat{{places, places + sizeof(double), nullptr, nullptr},
+                           2 * sizeof(double),
+                           count};
+  if (axes == VertexType::XY) {
+    _writer.Part(flat);
     return;
   }
-  _columns.Resize(count);
-  constexpr auto kNaN = std::numeric_limits<double>::quiet_NaN();
-  for (uint32_t at = 0; at != count; ++at) {
-    const auto point = first + at;
-    _columns.Axis(0)[at] = PointX(shape, point);
-    _columns.Axis(1)[at] = PointY(shape, point);
-    _columns.Axis(2)[at] = shape.heights ? PointZ(shape, point) : kNaN;
-    _columns.Axis(3)[at] = shape.measures ? PointM(shape, point) : kNaN;
+  _columns.Clear();
+  _columns.Add(flat);
+  if (duckdb::HasZ(axes)) {
+    std::memcpy(_columns.Axis(2), at(shape.heights, sizeof(double)),
+                count * sizeof(double));
+  }
+  if (duckdb::HasM(axes)) {
+    auto* const measures = _columns.Axis(3);
+    for (uint32_t point = 0; point != count; ++point) {
+      measures[point] = PointM(shape, first + point);
+    }
   }
   _writer.Part(_columns.View());
 }
@@ -76,7 +81,7 @@ void ShapeConverter::AddLines(const Shape& shape, VertexType axes) {
     if (!is_multi) {
       _writer.Begin({LINESTRING, axes}, 1);
     }
-    AddPoints(shape, line.first, line.size);
+    AddPoints(shape, axes, line.first, line.size);
     if (!is_multi) {
       _writer.End();
     }
@@ -128,32 +133,76 @@ bool ShapeConverter::Holds(const Ring& outer,
   return true;
 }
 
-void ShapeConverter::PlaceHoles() {
-  const auto count = static_cast<uint32_t>(_rings.size());
-  auto before = kNone;
-  for (uint32_t at = 0; at != count; ++at) {
-    auto& hole = _rings[at];
-    if (hole.shell == at) {
-      before = at;
-      continue;
+template<typename IsCandidate>
+void ShapeConverter::PlantTree(IsCandidate&& is_candidate) {
+  _tree.Clear();
+  for (uint32_t at = 0; at != _rings.size(); ++at) {
+    if (is_candidate(_rings[at], at)) {
+      _tree.Add(at, _rings[at].box);
     }
-    if (before != kNone && Holds(_rings[before], hole)) {
-      hole.shell = before;
-      continue;
-    }
-    for (uint32_t shell = 0; shell != count; ++shell) {
-      const auto& ring = _rings[shell];
-      const bool is_nearer =
-        hole.shell == kNone ||
-        std::abs(ring.area) < std::abs(_rings[hole.shell].area);
-      if (ring.shell == shell && is_nearer && Holds(ring, hole)) {
-        hole.shell = shell;
+  }
+  _tree.Finish();
+}
+
+template<typename IsCandidate>
+uint32_t ShapeConverter::SmallestAround(const Ring& ring,
+                                        IsCandidate&& is_candidate) {
+  auto smallest = kNone;
+  _tree.ForEachLeaf(
+    _open, [&](const geo::Box& box) { return box.Covers(ring.box); },
+    [&](const geo::EdgeTree::Leaf& leaf) {
+      if (is_candidate(leaf.run) &&
+          (smallest == kNone || IsLarger(smallest, leaf.run)) &&
+          Holds(_rings[leaf.run], ring)) {
+        smallest = leaf.run;
       }
-    }
-    if (hole.shell == kNone) {
-      hole.shell = at;
+    });
+  return smallest;
+}
+
+bool ShapeConverter::IsLarger(uint32_t ring, uint32_t other) const noexcept {
+  const auto area = std::abs(_rings[ring].area);
+  const auto other_area = std::abs(_rings[other].area);
+  return area > other_area || (area == other_area && ring < other);
+}
+
+void ShapeConverter::PlaceHoles() {
+  bool has_tree = false;
+  auto before = kNone;
+  _order.clear();
+  for (uint32_t at = 0; at != _rings.size(); ++at) {
+    auto& ring = _rings[at];
+    if (ring.shell == at) {
       before = at;
+      continue;
     }
+    if (before != kNone && Holds(_rings[before], ring)) {
+      ring.shell = before;
+      continue;
+    }
+    if (!has_tree) {
+      PlantTree(
+        [](const Ring& other, uint32_t index) { return other.shell == index; });
+      has_tree = true;
+    }
+    ring.shell = SmallestAround(ring, [](uint32_t) { return true; });
+    if (ring.shell == kNone) {
+      _order.push_back(at);
+    }
+  }
+  if (_order.empty()) {
+    return;
+  }
+  PlantTree([](const Ring& other, uint32_t) { return other.shell == kNone; });
+  ordering::UnstableSort(std::span{_order}, [&](uint32_t ring, uint32_t other) {
+    return IsLarger(ring, other);
+  });
+  for (const auto at : _order) {
+    const auto around = SmallestAround(_rings[at], [&](uint32_t other) {
+      return other != at && IsLarger(other, at);
+    });
+    const bool is_hole = around != kNone && _rings[around].shell == around;
+    _rings[at].shell = is_hole ? around : at;
   }
 }
 
@@ -164,39 +213,46 @@ void ShapeConverter::AddAreas(const Shape& shape, VertexType axes) {
     _xs[at] = PointX(shape, at);
     _ys[at] = PointY(shape, at);
   }
-  _order.resize(_rings.size());
   for (uint32_t at = 0; at != _rings.size(); ++at) {
-    _order[at] = at;
     Measure(_rings[at]);
     if (_rings[at].area < 0) {
       _rings[at].shell = at;
     }
   }
   PlaceHoles();
-  absl::c_sort(_order, [&](uint32_t left, uint32_t right) {
-    const auto shell = _rings[left].shell;
-    if (shell != _rings[right].shell) {
-      return shell < _rings[right].shell;
-    }
-    return left != right && (left == shell || (right != shell && left < right));
-  });
   uint32_t shells = 0;
+  _ends.assign(_rings.size() + 1, 0);
   for (uint32_t at = 0; at != _rings.size(); ++at) {
-    shells += _rings[at].shell == at;
+    const auto shell = _rings[at].shell;
+    shells += shell == at;
+    ++_ends[shell + 1];
+  }
+  for (uint32_t at = 0; at != _rings.size(); ++at) {
+    _ends[at + 1] += _ends[at];
+  }
+  _order.resize(_rings.size());
+  for (uint32_t at = 0; at != _rings.size(); ++at) {
+    if (_rings[at].shell == at) {
+      _order[_ends[at]++] = at;
+    }
+  }
+  for (uint32_t at = 0; at != _rings.size(); ++at) {
+    if (const auto shell = _rings[at].shell; shell != at) {
+      _order[_ends[shell]++] = at;
+    }
   }
   if (shells != 1) {
     _writer.Begin({MULTIPOLYGON, axes}, shells);
   }
-  for (size_t at = 0; at != _order.size();) {
-    const auto shell = _order[at];
-    auto end = at + 1;
-    while (end != _order.size() && _rings[_order[end]].shell == shell) {
-      ++end;
+  for (uint32_t shell = 0, at = 0; shell != _rings.size(); ++shell) {
+    const auto end = _ends[shell];
+    if (at == end) {
+      continue;
     }
-    _writer.Begin({POLYGON, axes}, static_cast<uint32_t>(end - at));
+    _writer.Begin({POLYGON, axes}, end - at);
     for (; at != end; ++at) {
       const auto& ring = _rings[_order[at]];
-      AddPoints(shape, ring.first, ring.size);
+      AddPoints(shape, axes, ring.first, ring.size);
     }
     _writer.End();
   }
@@ -236,7 +292,7 @@ duckdb::string_t ShapeConverter::Convert(const Shape& shape) {
       break;
     default:
       _writer.Begin({type, axes}, shape.point_count);
-      AddPoints(shape, 0, shape.point_count);
+      AddPoints(shape, axes, 0, shape.point_count);
       _writer.End();
       break;
   }

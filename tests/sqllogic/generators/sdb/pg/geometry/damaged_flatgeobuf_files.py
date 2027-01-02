@@ -59,9 +59,12 @@ def flat_buffer(root):
             packed = struct.pack(f"<{len(value[1])}{value[0][1]}", *value[1])
             return vector(len(value[1]), packed, struct.calcsize(value[0]))
         at = vector(len(value), bytes(4 * len(value)), 4)
+        written = {}
         for index, entry in enumerate(value):
             place = at + 4 + 4 * index
-            struct.pack_into("<I", out, place, table(entry) - place)
+            if id(entry) not in written:
+                written[id(entry)] = table(entry)
+            struct.pack_into("<I", out, place, written[id(entry)] - place)
         return at
 
     struct.pack_into("<I", out, 0, table(root))
@@ -231,9 +234,9 @@ for name, build in [("tree", with_tree), ("plain", without_tree)]:
 HEAD = with_tree(ROWS)[:-len(tree(*places(ROWS)) + b"".join(ROWS))]
 for data, error in [
     (HEAD + tree(0, 10 ** 6, 0, 0, 0) + b"".join(ROWS), "its index has the wrong place of feature 1"),
-    (HEAD + tree(*[len(b"".join(ROWS)) - 2] * 5) + b"".join(ROWS), "its last feature is cut off"),
+    (HEAD + tree(*[len(b"".join(ROWS)) - 2] * 5) + b"".join(ROWS), "its index has the wrong place of feature 1"),
     (HEAD + tree(*places(ROWS)) + ROWS[0] + struct.pack("<I", 10 ** 6) + b"".join(ROWS)[len(ROWS[0]) + 4:],
-     "a feature ends after the file"),
+     "feature 1 ends after its place"),
 ]:
     rewrite("tree", data)
     t.error(fetch("tree", "2"), error)
@@ -244,6 +247,10 @@ for ends, error in [([bytes(size) for size in (1, 2, 3)], "its last feature is c
     t.error(fetch("plain", "2"), error)
 t.statement("DROP VIEW tree_rows, plain_rows CASCADE")
 
+part = shape(1, 2, kind=POINT)
+for _ in range(4):
+    part = {6: ("<B", COLLECTION), 7: [part] * 60}
+far = shape(*range(2000), kind=LINE)
 t.section("Damaged files.")
 for name, data, error in [
     ("empty", b"", "it is only 0 bytes long"),
@@ -263,7 +270,7 @@ for name, data, error in [
     ("place_after_the_file", INDEXED + tree(0, 10 ** 6) + b"".join(TWO), "its index has the wrong place of feature 0"),
     ("places_too_near", INDEXED + tree(0, 2) + b"".join(TWO), "its index has the wrong place of feature 0"),
     ("indexed_long_feature", INDEXED + tree(0, len(TWO[0])) + struct.pack("<I", 10 ** 6) + TWO[0][4:] + TWO[1],
-     "feature 0 ends after the file"),
+     "feature 0 ends after its place"),
     ("no_feature", MAGIC + header(POINT) + sized(b""), "the buffer is too small for its root offset"),
     ("odd", MAGIC + header(LINE) + feature(shape(1, 2, 3)), "a shape has an x without a y"),
     ("heights_missing", MAGIC + header(LINE, has_z=True) + feature(shape(1, 2, 3, 4, z=[5])),
@@ -271,6 +278,11 @@ for name, data, error in [
     ("long_ring", MAGIC + header(POLYGON) + feature(shape(0, 0, 4, 0, 4, 4, 0, 0, ends=[5])), "a part ends at 5 of 4 places"),
     ("rings_backwards", MAGIC + header(POLYGON) + feature(shape(0, 0, 4, 0, 4, 4, 0, 0, ends=[4, 2])),
      "a part ends at 2 of 4 places"),
+    ("shared_parts", MAGIC + header(0) + feature(part), "parts of a shape lie on top of each other"),
+    ("shared_lines", MAGIC + header(0) + feature({6: ("<B", COLLECTION), 7: [far, far]}),
+     "parts of a shape lie on top of each other"),
+    ("shared_polygons", MAGIC + header(MULTIPOLYGON) + feature({7: [far, far]}),
+     "parts of a shape lie on top of each other"),
     ("curve", MAGIC + header(8) + ONE, "FlatGeobuf's geometry type 8 is not supported"),
     ("no_type", MAGIC + header(0) + ONE, "FlatGeobuf's geometry type 0 is not supported"),
     ("other_column", MAGIC + header(POINT, INT) + feature(shape(1, 2), value(1, "Int", 5)),

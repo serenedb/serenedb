@@ -2,7 +2,7 @@
 
 The formats of others, for reading files and for COPY. Our own format is in `iresearch/formats`.
 
-A format only does what is different about it. Everything else exists once, for all of them. The files outside the directories are what several formats share: filters pushed into a reader (`pushed_filters`, `raw_predicates`), field ids, and reading bytes (`byte_cursor`, `arena_span`, `protobuf`).
+A format only does what is different about it. Everything else exists once, for all of them. The files outside the directories are what several formats share: filters pushed into a reader (`pushed_filters`, `raw_predicates`), a reader that gives the rows of one file (`row_reader`) and a function that describes files (`file_metadata`), field ids, and reading bytes (`byte_cursor`, `arena_span`, `protobuf`).
 
 | Directory | What is in it |
 |---|---|

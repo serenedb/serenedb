@@ -40,6 +40,12 @@ uint32_t LoadSize(const std::byte* bytes) noexcept {
   return absl::little_endian::Load32(bytes);
 }
 
+void AddFeature(uint64_t row, uint64_t begin, uint64_t end,
+                FeatureBlock& block) {
+  block.features.push_back(
+    {.row = row, .offset = begin + kPrefix, .size = end - begin - kPrefix});
+}
+
 }  // namespace
 
 template<typename... Parts>
@@ -88,64 +94,116 @@ void File::Read(uint64_t offset, uint64_t size, std::byte* out) const {
   _file->Read(out, size, offset);
 }
 
-uint32_t File::SizeAt(uint64_t offset) const {
-  std::array<std::byte, kPrefix> bytes;
-  if (_size - offset < bytes.size()) {
-    Fail("its last feature is cut off");
-  }
-  Read(offset, bytes.size(), bytes.data());
-  const auto size = LoadSize(bytes.data());
-  if (size > _size - offset - kPrefix) {
-    Fail("a feature ends after the file");
-  }
-  return size;
-}
-
 void File::ReadNodes(uint64_t first, uint64_t count,
                      ScratchVector<std::byte>& out) const {
   out.resize(count * TreeLayout::kNodeBytes);
   Read(_tree_start + first * TreeLayout::kNodeBytes, out.size(), out.data());
 }
 
-uint64_t File::ReadRows(uint64_t first, uint64_t count,
-                        FeatureBlock& block) const {
-  const bool to_the_end = first + count == _header.count;
-  const auto leaves = _tree.LevelsFromLeaves()[0].first;
-  ScratchVector<std::byte> nodes;
-  ReadNodes(leaves + first, count + !to_the_end, nodes);
+uint64_t File::CountRows() {
+  if (HasTree()) {
+    return _header.count;
+  }
+  absl::MutexLock guard{_lock};
+  if (_offsets.empty()) {
+    FindOffsets();
+  }
+  return _offsets.size();
+}
+
+void File::FindPlaces(uint64_t first, uint64_t count,
+                      std::vector<uint64_t>& places) {
   const auto data_size = _size - _start;
-  const auto offset_of = [&](uint64_t at) {
-    return at == count && to_the_end
-             ? data_size
-             : absl::little_endian::Load64(
-                 nodes.data() + at * TreeLayout::kNodeBytes + kLeafOffset);
-  };
-  const auto begin = offset_of(0);
-  uint64_t taken = 0;
-  auto end = begin;
-  block.Clear();
-  while (taken != count) {
-    const auto next = offset_of(taken + 1);
-    if (next < end + kPrefix || next > data_size) {
-      Fail("its index has the wrong place of feature ", first + taken);
+  const auto known = std::min(count + 1, CountRows() - first);
+  places.resize(count + 1);
+  places.back() = data_size;
+  if (HasTree()) {
+    ScratchVector<std::byte> nodes;
+    ReadNodes(_tree.LevelsFromLeaves()[0].first + first, known, nodes);
+    for (uint64_t at = 0; at != known; ++at) {
+      places[at] = absl::little_endian::Load64(
+        nodes.data() + at * TreeLayout::kNodeBytes + kLeafOffset);
     }
-    if (taken != 0 && next - begin > kBlockBytes) {
-      break;
-    }
-    block.features.push_back(
-      {.row = first + taken, .offset = end - begin + kPrefix, .size = 0});
-    end = next;
-    ++taken;
+  } else {
+    absl::MutexLock guard{_lock};
+    std::copy_n(_offsets.begin() + static_cast<ptrdiff_t>(first), known,
+                places.begin());
   }
-  block.bytes.resize(end - begin);
-  Read(_start + begin, end - begin, block.bytes.data());
-  for (auto& feature : block.features) {
+  for (uint64_t at = 0; at != count; ++at) {
+    if (places[at + 1] < places[at] + kPrefix || places[at + 1] > data_size) {
+      Fail("its index has the wrong place of feature ", first + at);
+    }
+  }
+}
+
+void File::ReadPlaces(uint64_t begin, uint64_t end, size_t known,
+                      FeatureBlock& block) const {
+  const auto had = block.bytes.size();
+  block.bytes.resize(had + (end - begin));
+  Read(_start + begin, end - begin, block.bytes.data() + had);
+  for (auto& feature : std::span{block.features}.subspan(known)) {
+    const auto room = feature.size;
+    feature.offset += had - begin;
     feature.size = LoadSize(block.bytes.data() + feature.offset - kPrefix);
-    if (feature.size > block.bytes.size() - feature.offset) {
-      Fail("feature ", feature.row, " ends after the file");
+    if (feature.size > room) {
+      Fail("feature ", feature.row, " ends after its place");
     }
   }
+}
+
+uint64_t File::ReadRows(uint64_t first, uint64_t count, FeatureBlock& block) {
+  std::vector<uint64_t> places;
+  FindPlaces(first, count, places);
+  block.Clear();
+  uint64_t taken = 0;
+  do {
+    AddFeature(first + taken, places[taken], places[taken + 1], block);
+    ++taken;
+  } while (taken != count && places[taken + 1] - places[0] <= kBlockBytes);
+  ReadPlaces(places[0], places[taken], 0, block);
   return taken;
+}
+
+size_t File::ReadRows(std::span<const int64_t> ascending, FeatureBlock& block,
+                      std::vector<uint32_t>& existing) {
+  constexpr uint64_t kNearRows = 1 << 8;
+  constexpr uint64_t kNearBytes = 1 << 16;
+  const auto total = CountRows();
+  const auto exists = [&](size_t at) {
+    return at != ascending.size() && ascending[at] >= 0 &&
+           static_cast<uint64_t>(ascending[at]) < total;
+  };
+  const auto row = [&](size_t at) {
+    return static_cast<uint64_t>(ascending[at]);
+  };
+  std::vector<uint64_t> places;
+  block.Clear();
+  size_t at = 0;
+  while (at != ascending.size() && block.bytes.size() < kBlockBytes) {
+    if (!exists(at)) {
+      ++at;
+      continue;
+    }
+    const auto first = row(at);
+    auto last = at;
+    while (exists(last + 1) && row(last + 1) - row(last) <= kNearRows) {
+      ++last;
+    }
+    FindPlaces(first, row(last) - first + 1, places);
+    while (at <= last && block.bytes.size() < kBlockBytes) {
+      const auto known = block.features.size();
+      const auto begin = places[row(at) - first];
+      auto end = begin;
+      for (; at <= last && places[row(at) - first] <= end + kNearBytes; ++at) {
+        const auto place = row(at) - first;
+        AddFeature(row(at), places[place], places[place + 1], block);
+        existing.push_back(static_cast<uint32_t>(at));
+        end = places[place + 1];
+      }
+      ReadPlaces(begin, end, known, block);
+    }
+  }
+  return at;
 }
 
 bool File::ReadNext(FeatureBlock& block) {
@@ -212,36 +270,6 @@ void File::FindOffsets() {
     _offsets.push_back(at - _start);
     at += kPrefix + size;
   }
-}
-
-bool File::ReadRow(uint64_t row, FeatureBlock& block) {
-  const auto offset = [&] -> std::optional<uint64_t> {
-    if (HasTree()) {
-      if (row >= _header.count) {
-        return std::nullopt;
-      }
-      ScratchVector<std::byte> node;
-      ReadNodes(_tree.LevelsFromLeaves()[0].first + row, 1, node);
-      return absl::little_endian::Load64(node.data() + kLeafOffset);
-    }
-    absl::MutexLock guard{_lock};
-    if (_offsets.empty()) {
-      FindOffsets();
-    }
-    return row < _offsets.size() ? std::optional{_offsets[row]} : std::nullopt;
-  }();
-  if (!offset) {
-    return false;
-  }
-  if (*offset > _size - _start) {
-    Fail("its index has the wrong place of feature ", row);
-  }
-  const auto size = SizeAt(_start + *offset);
-  const auto begin = block.bytes.size();
-  block.bytes.resize(begin + size);
-  Read(_start + *offset + kPrefix, size, block.bytes.data() + begin);
-  block.features.push_back({.row = row, .offset = begin, .size = size});
-  return true;
 }
 
 }  // namespace irs::flatgeobuf

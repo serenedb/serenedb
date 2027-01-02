@@ -20,6 +20,8 @@
 
 #include "server/formats/osm/block.hpp"
 
+#include <utility>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -34,24 +36,11 @@ Info ParseInfo(std::string_view message) {
   Info info;
   ProtobufReader reader{message};
   while (reader.Next()) {
-    switch (reader.Tag()) {
-      case 1:
-        info.version = reader.ReadInt32();
-        break;
-      case 2:
-        info.timestamp = reader.ReadInt64();
-        break;
-      case 3:
-        info.changeset = reader.ReadInt64();
-        break;
-      case 4:
-        info.uid = reader.ReadInt32();
-        break;
-      case 5:
-        info.user = reader.ReadUint32();
-        break;
-      default:
-        reader.Skip();
+    const auto field = reader.Tag() - 1;
+    if (field < kInfoFields) {
+      info[field] = reader.ReadInt64();
+    } else {
+      reader.Skip();
     }
   }
   return info;
@@ -134,47 +123,41 @@ std::span<const TagRange> DenseNodes::TagRanges() {
   return _ranges;
 }
 
-std::span<const Info> DenseNodes::Infos() {
-  if (!_infos.empty() || _count == 0) {
-    return _infos;
-  }
-  _infos.resize(_count);
-  const auto fill = [&](const auto& packed, bool are_deltas,
-                        auto Info::* field) {
-    uint64_t value = 0;
-    uint32_t at = 0;
-    for (const auto each : packed) {
-      if (at == _count) {
-        return;
+std::span<const int64_t> DenseNodes::Infos(InfoField field) {
+  if (!_info.empty()) {
+    ProtobufReader reader{std::exchange(_info, {})};
+    while (reader.Next()) {
+      const auto at = reader.Tag() - 1;
+      if (at < kInfoFields) {
+        _infos[at].packed = reader.ReadView();
+      } else {
+        reader.Skip();
       }
-      value = (are_deltas ? value : 0) + static_cast<uint64_t>(each);
-      using Field = std::remove_cvref_t<decltype(*(_infos[at].*field))>;
-      _infos[at++].*field = static_cast<Field>(value);
+    }
+  }
+  auto& [packed, values] = _infos[std::to_underlying(field)];
+  if (packed.empty()) {
+    return values;
+  }
+  values.reserve(_count);
+  const auto* const end = packed.data() + packed.size();
+  const auto fill = [&](const auto& numbers, bool are_deltas) {
+    uint64_t value = 0;
+    for (const auto number : numbers) {
+      if (values.size() == _count) {
+        break;
+      }
+      value = (are_deltas ? value : 0) + static_cast<uint64_t>(number);
+      values.push_back(static_cast<int64_t>(value));
     }
   };
-  ProtobufReader reader{_info};
-  while (reader.Next()) {
-    switch (reader.Tag()) {
-      case 1:
-        fill(reader.ReadPackedInt32(), false, &Info::version);
-        break;
-      case 2:
-        fill(reader.ReadPackedSint64(), true, &Info::timestamp);
-        break;
-      case 3:
-        fill(reader.ReadPackedSint64(), true, &Info::changeset);
-        break;
-      case 4:
-        fill(reader.ReadPackedSint64(), true, &Info::uid);
-        break;
-      case 5:
-        fill(reader.ReadPackedSint64(), true, &Info::user);
-        break;
-      default:
-        reader.Skip();
-    }
+  if (field == InfoField::Version) {
+    fill(ProtobufReader::PackedInt32{packed.data(), end}, false);
+  } else {
+    fill(ProtobufReader::PackedSint64{packed.data(), end}, true);
   }
-  return _infos;
+  packed = {};
+  return values;
 }
 
 Block::Block(std::shared_ptr<duckdb::AllocatedData> bytes,
@@ -197,19 +180,9 @@ Block::Block(std::shared_ptr<duckdb::AllocatedData> bytes,
                         _bytes->GetSize()};
   while (reader.Next()) {
     switch (reader.Tag()) {
-      case 1: {
-        auto strings = reader.ReadMessage();
-        while (strings.Next(1)) {
-          const auto text = strings.ReadView();
-          if (!utf8_utils::IsValid(text.data(), text.size())) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
-                            ERR_MSG("OSM file \"", _path,
-                                    "\" has a string that is not valid UTF-8"));
-          }
-          _strings.push_back(text);
-        }
+      case 1:
+        _string_table = reader.ReadView();
         break;
-      }
       case 2: {
         auto group = reader.ReadMessage();
         while (group.Next()) {
@@ -312,7 +285,23 @@ Element Block::Parse(Kind kind, std::string_view message) const {
   return element;
 }
 
-std::string_view Block::Text(uint32_t index) const {
+void Block::CollectStrings() {
+  ProtobufReader strings{std::exchange(_string_table, {})};
+  while (strings.Next(1)) {
+    const auto text = strings.ReadView();
+    if (!utf8_utils::IsValid(text.data(), text.size())) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                      ERR_MSG("OSM file \"", _path,
+                              "\" has a string that is not valid UTF-8"));
+    }
+    _strings.push_back(text);
+  }
+}
+
+std::string_view Block::Text(uint32_t index) {
+  if (!_string_table.empty()) {
+    CollectStrings();
+  }
   if (index >= _strings.size()) {
     ThrowCorrupt(_path, "a block uses string ", index, " of a table of ",
                  _strings.size());

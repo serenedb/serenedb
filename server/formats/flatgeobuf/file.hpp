@@ -39,7 +39,7 @@ namespace irs::flatgeobuf {
 struct FeatureBytes {
   uint64_t row;
   uint64_t offset;
-  uint32_t size;
+  uint64_t size;
 };
 
 struct FeatureBlock {
@@ -61,6 +61,7 @@ class File {
  public:
   File(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file);
 
+  const std::string& Path() const noexcept { return _path; }
   const Header& GetHeader() const noexcept { return _header; }
   const TreeLayout& Tree() const noexcept { return _tree; }
   bool HasTree() const noexcept { return _tree.Count() != 0; }
@@ -68,20 +69,24 @@ class File {
   void ReadNodes(uint64_t first, uint64_t count,
                  ScratchVector<std::byte>& out) const;
 
-  uint64_t ReadRows(uint64_t first, uint64_t count, FeatureBlock& block) const;
+  uint64_t ReadRows(uint64_t first, uint64_t count, FeatureBlock& block);
+  size_t ReadRows(std::span<const int64_t> ascending, FeatureBlock& block,
+                  std::vector<uint32_t>& existing);
 
   bool ReadNext(FeatureBlock& block);
   double Progress() const;
-
-  bool ReadRow(uint64_t row, FeatureBlock& block);
 
  private:
   template<typename... Parts>
   [[noreturn]] void Fail(const Parts&... parts) const;
 
   void Read(uint64_t offset, uint64_t size, std::byte* out) const;
-  uint32_t SizeAt(uint64_t offset) const;
+  uint64_t CountRows();
   void FindOffsets() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
+  void FindPlaces(uint64_t first, uint64_t count,
+                  std::vector<uint64_t>& places);
+  void ReadPlaces(uint64_t begin, uint64_t end, size_t known,
+                  FeatureBlock& block) const;
 
   std::string _path;
   std::unique_ptr<duckdb::FileHandle> _file;

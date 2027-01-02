@@ -23,6 +23,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <string>
@@ -50,19 +51,29 @@ struct Blob {
   bool is_data;
 };
 
+struct PackedBlob {
+  uint64_t offset;
+  std::string_view bytes;
+  std::shared_ptr<const duckdb::AllocatedData> memory;
+};
+
 class File {
  public:
   File(duckdb::ClientContext& context, const duckdb::OpenFileInfo& file);
 
   const std::string& Path() const noexcept { return _path; }
   uint64_t Size() const noexcept { return _size; }
-
-  std::optional<Blob> At(uint64_t offset) const;
-
   uint64_t FirstBlob() const noexcept { return _first; }
 
-  std::shared_ptr<duckdb::AllocatedData> Read(
-    const Blob& blob, duckdb::BlockDecompressor& decompressor) const;
+  std::shared_ptr<duckdb::AllocatedData> Read(uint64_t offset,
+                                              size_t size) const;
+
+  Blob At(uint64_t offset, std::string_view known) const;
+  PackedBlob Read(const Blob& blob, std::string_view known) const;
+  std::optional<PackedBlob> ReadAt(uint64_t offset) const;
+
+  std::shared_ptr<duckdb::AllocatedData> Unpack(
+    const PackedBlob& blob, duckdb::BlockDecompressor& decompressor) const;
 
  private:
   std::string _path;
@@ -79,13 +90,23 @@ class Blobs {
 
   const File& Source() const noexcept { return *_file; }
 
-  std::optional<Blob> Claim();
+  std::optional<PackedBlob> Claim();
   double Progress() const;
 
  private:
+  uint64_t WindowStart(uint64_t window) const noexcept;
+  void Load(uint64_t window);
+  void FindBlobs(uint64_t window, uint64_t start,
+                 const std::shared_ptr<const duckdb::AllocatedData>& memory,
+                 std::optional<Blob>& cut);
+
   std::shared_ptr<const File> _file;
   mutable absl::Mutex _lock;
+  std::deque<PackedBlob> _ready ABSL_GUARDED_BY(_lock);
   uint64_t _next ABSL_GUARDED_BY(_lock);
+  uint64_t _claimed ABSL_GUARDED_BY(_lock) = 0;
+  uint64_t _searched ABSL_GUARDED_BY(_lock) = 0;
+  bool _failed ABSL_GUARDED_BY(_lock) = false;
 };
 
 }  // namespace irs::osm

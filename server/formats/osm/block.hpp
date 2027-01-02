@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -36,16 +37,19 @@ enum class Kind : uint8_t {
   Node,
   Way,
   Relation,
-  Changeset,
 };
 
-struct Info {
-  std::optional<int32_t> version;
-  std::optional<int64_t> timestamp;
-  std::optional<int64_t> changeset;
-  std::optional<int32_t> uid;
-  std::optional<uint32_t> user;
+enum class InfoField : uint8_t {
+  Version,
+  Timestamp,
+  Changeset,
+  Uid,
+  User,
 };
+
+inline constexpr size_t kInfoFields = 5;
+
+using Info = std::array<std::optional<int64_t>, kInfoFields>;
 
 struct Element {
   int64_t id = 0;
@@ -81,9 +85,14 @@ class DenseNodes {
   std::span<const uint32_t> Tags() const noexcept { return _tags; }
   std::span<const TagRange> TagRanges();
 
-  std::span<const Info> Infos();
+  std::span<const int64_t> Infos(InfoField field);
 
  private:
+  struct InfoValues {
+    std::string_view packed;
+    std::vector<int64_t> values;
+  };
+
   std::span<const int64_t> Deltas(
     std::vector<int64_t>& values,
     const duckdb::ProtobufReader::PackedSint64& packed, const char* what);
@@ -100,7 +109,7 @@ class DenseNodes {
   std::vector<int64_t> _longitudes;
   std::vector<uint32_t> _tags;
   std::vector<TagRange> _ranges;
-  std::vector<Info> _infos;
+  std::array<InfoValues, kInfoFields> _infos;
 };
 
 struct Group {
@@ -126,7 +135,7 @@ class Block {
 
   Element Parse(Kind kind, std::string_view message) const;
 
-  std::string_view Text(uint32_t index) const;
+  std::string_view Text(uint32_t index);
   double Degrees(int64_t offset, int64_t value) const noexcept;
   double Latitude(int64_t value) const noexcept {
     return Degrees(_latitude_offset, value);
@@ -139,8 +148,11 @@ class Block {
   }
 
  private:
+  void CollectStrings();
+
   std::shared_ptr<duckdb::AllocatedData> _bytes;
   std::string_view _path;
+  std::string_view _string_table;
   std::vector<std::string_view> _strings;
   std::vector<std::string_view> _elements;
   std::vector<Group> _groups;

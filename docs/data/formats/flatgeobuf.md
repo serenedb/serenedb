@@ -77,6 +77,8 @@ The virtual column `file_row_number` is the position of the feature in its file,
 
 Types that the format doesn't have are converted: `NUMERIC` to Double, `DATE` and timestamps to DateTime, and any other type to its text. The infinite dates and timestamps are left out. All shapes of a file have the same axes: [`ST_Force2D`, `ST_Force3D`](../../reference/sql/functions/geometry.md) and their siblings make them so. The points of a `MULTIPOINT` that are empty are left out.
 
+The file gets the SRID of the shapes, or the definition of their coordinate system when it is written in WKT 2. Any other definition is left out, with a warning. A FlatGeobuf file is never compressed, whatever its name.
+
 The function [`ST_AsFlatGeobuf`](../../reference/sql/functions/geometry.md) returns the bytes of a file instead of writing one:
 
 <SqlLogicTest id="data/formats/flatgeobuf/function" />

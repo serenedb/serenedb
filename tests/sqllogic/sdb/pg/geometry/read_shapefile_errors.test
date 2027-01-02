@@ -174,7 +174,7 @@ db error: ERROR: invalid date "20241301" in field "d"
 statement error
 SELECT big FROM read_shapefile('${__TEST_DIR__}/shp_big.shp')
 ----
-db error: ERROR: value "9e30" in field "big" is out of range for type bigint
+db error: ERROR: number "9e30" in field "big" is out of range
 
 
 system ok

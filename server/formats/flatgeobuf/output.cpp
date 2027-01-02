@@ -28,13 +28,19 @@
 
 namespace irs::flatgeobuf {
 
-void SetSystem(const duckdb::LogicalType& type, Header& header) {
-  using duckdb::CoordinateReferenceSystem;
-  header.srid = duckdb::GeoType::GetSrid(type);
-  if (const auto* crs = duckdb::GeoType::GetCRS(type);
-      crs &&
-      crs->GetType() == duckdb::CoordinateReferenceSystemType::WKT2_2019) {
+void SetSystem(duckdb::ClientContext& context, const duckdb::LogicalType& type,
+               Header& header) {
+  const auto* crs = duckdb::GeoType::GetCRS(type);
+  if (!crs) {
+    return;
+  }
+  header.srid = crs->GetSrid();
+  if (crs->GetType() == duckdb::CoordinateReferenceSystemType::WKT2_2019) {
     header.wkt = crs->GetDefinition();
+  } else if (header.srid == 0) {
+    context.WarnUser(
+      "the coordinate system is left out of the file: FlatGeobuf takes an SRID "
+      "or a definition in WKT 2");
   }
 }
 
@@ -66,7 +72,8 @@ void WriteStart(Header header, const Output& output, bool with_index,
   }
   header.type = summary.Type();
   header.count = summary.count;
-  if (summary.box.low[0] <= summary.box.high[0]) {
+  if (summary.box.low[0] <= summary.box.high[0] &&
+      summary.box.low[1] <= summary.box.high[1]) {
     header.bounds = {summary.box.low[0], summary.box.low[1],
                      summary.box.high[0], summary.box.high[1]};
   }

@@ -26,6 +26,7 @@
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -53,19 +54,28 @@ class ShapeConverter {
 
   static duckdb::VertexType AxesOf(const Shape& shape) noexcept;
 
-  void AddPoints(const Shape& shape, uint32_t first, uint32_t count);
+  void AddPoints(const Shape& shape, duckdb::VertexType axes, uint32_t first,
+                 uint32_t count);
   void AddLines(const Shape& shape, duckdb::VertexType axes);
   void AddAreas(const Shape& shape, duckdb::VertexType axes);
 
   void FindRings(const Shape& shape);
   void Measure(Ring& ring) const noexcept;
   bool Holds(const Ring& outer, const Ring& inner) const noexcept;
+  template<typename IsCandidate>
+  void PlantTree(IsCandidate&& is_candidate);
+  template<typename IsCandidate>
+  uint32_t SmallestAround(const Ring& ring, IsCandidate&& is_candidate);
+  bool IsLarger(uint32_t ring, uint32_t other) const noexcept;
   void PlaceHoles();
 
   geo::ShapeWriter& _writer;
   geo::Columns _columns;
   std::vector<Ring> _rings;
   std::vector<uint32_t> _order;
+  std::vector<uint32_t> _ends;
+  geo::EdgeTree _tree;
+  std::vector<geo::EdgeTree::Node> _open;
   ScratchVector<double> _xs;
   ScratchVector<double> _ys;
 };

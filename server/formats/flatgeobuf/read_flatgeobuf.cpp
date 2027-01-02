@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -34,20 +33,17 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
-#include "iresearch/vector/struct.hpp"
 #include "server/execution/progress_data.hpp"
-#include "server/formats/copy/option_mode.hpp"
+#include "server/formats/file_metadata.hpp"
 #include "server/formats/flatgeobuf/feature.hpp"
 #include "server/formats/flatgeobuf/file.hpp"
-#include "server/formats/multi_file/reader.hpp"
-#include "server/formats/pushed_filters.hpp"
+#include "server/formats/row_reader.hpp"
 #include "server/function/types/geometric.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace duckdb {
 namespace {
@@ -67,50 +63,40 @@ std::unique_ptr<FunctionData> BindFlatGeobuf(ClientContext& context,
     FileSystem::GetFileSystem(context),
     TableFunctionFileBindInput::GetFile(context, input));
   const auto& header = data->file->GetHeader();
-  irs::containers::FlatHashSet<std::string> taken;
-  const auto add = [&](std::string_view wanted, LogicalType type) {
-    std::string name{wanted};
-    for (idx_t count = 1; !taken.insert(name).second; ++count) {
-      name = absl::StrCat(wanted, "_", count);
-    }
-    names.emplace_back(name);
-    types.push_back(std::move(type));
-  };
   for (const auto& column : header.columns) {
-    add(column.name, fgb::TypeOf(column));
+    names.emplace_back(column.name);
+    types.push_back(fgb::TypeOf(column));
   }
-  add("geom", fgb::GeometryOf(header));
+  names.emplace_back("geom");
+  types.push_back(fgb::GeometryOf(header));
+  QueryResult::DeduplicateColumns(names, nullptr, "_");
   return data;
 }
-
-enum class ColumnKind : uint8_t {
-  Property,
-  Shape,
-  RowNumber,
-};
-
-struct OutputColumn {
-  ColumnKind kind;
-  uint32_t field;
-};
 
 struct RowRange {
   uint64_t first;
   uint64_t count;
 };
 
-struct FlatGeobufScan final : GlobalTableFunctionState {
+struct FlatGeobufScan final : RowScan {
   static constexpr uint64_t kClaimRows = 10 * STANDARD_VECTOR_SIZE;
+
+  using RowScan::RowScan;
 
   idx_t MaxThreads() const final {
     return file->HasTree() ? count / kClaimRows + 1
                            : GlobalTableFunctionState::MAX_THREADS;
   }
+  double Progress() const final {
+    return file->HasTree() ? Percent(next.load(), count) : file->Progress();
+  }
+  std::unique_ptr<LocalTableFunctionState> NewReader(
+    ClientContext& context) final;
+
+  column_t ShapeColumn() const { return file->GetHeader().columns.size(); }
 
   std::shared_ptr<fgb::File> file;
-  std::vector<OutputColumn> columns;
   std::vector<uint32_t> properties;
-  optional_ptr<const TableFilterSet> filters;
   std::vector<RowRange> ranges;
   std::vector<uint64_t> starts;
   uint64_t count = 0;
@@ -122,11 +108,11 @@ class TreeSearch {
   TreeSearch(ClientContext& context, const FlatGeobufScan& scan,
              const LogicalType& type)
     : _file{*scan.file}, _stats{GeometryStats::CreateUnknown(type)} {
-    if (!scan.filters) {
+    if (!scan.Filters()) {
       return;
     }
-    for (auto& entry : *scan.filters) {
-      if (scan.columns[entry.GetIndex().GetIndex()].kind == ColumnKind::Shape) {
+    for (auto& entry : *scan.Filters()) {
+      if (scan.Columns()[entry.GetIndex().GetIndex()] == scan.ShapeColumn()) {
         _filters.push_back({.filter = &entry.Filter(),
                             .state = ExpressionFilterState::Initialize(
                               context, entry.Filter())});
@@ -185,10 +171,15 @@ class TreeSearch {
 
   bool MayPass(const fgb::Node& node) {
     auto& extent = GeometryStats::GetExtent(_stats);
-    extent.x_min = node.low[0];
-    extent.y_min = node.low[1];
-    extent.x_max = node.high[0];
-    extent.y_max = node.high[1];
+    extent = GeometryExtent::Unknown();
+    if (node.low[0] <= node.high[0]) {
+      extent.x_min = node.low[0];
+      extent.x_max = node.high[0];
+    }
+    if (node.low[1] <= node.high[1]) {
+      extent.y_min = node.low[1];
+      extent.y_max = node.high[1];
+    }
     return absl::c_none_of(_filters, [&](const Filter& each) {
       const auto result =
         ExpressionFilter::GetExpressionFilter(*each.filter, "FlatGeobuf")
@@ -204,14 +195,14 @@ class TreeSearch {
   irs::ScratchVector<std::byte> _nodes;
 };
 
-class FlatGeobufReader final : public LocalTableFunctionState {
+class FlatGeobufReader final : public RowReader {
  public:
   FlatGeobufReader(ClientContext& context, FlatGeobufScan& scan)
-    : _scan{scan}, _properties{scan.file->GetHeader(), scan.properties} {
-    _filters.Initialize(context, scan.filters);
-  }
+    : RowReader{context, scan},
+      _scan{scan},
+      _properties{scan.file->GetHeader(), scan.properties} {}
 
-  bool Claim() {
+  bool Claim() final {
     if (!_scan.file->HasTree()) {
       _at = 0;
       return _scan.file->ReadNext(_block);
@@ -222,61 +213,57 @@ class FlatGeobufReader final : public LocalTableFunctionState {
     return _row < _end;
   }
 
-  idx_t Scan(TableFunctionInput& input, DataChunk& output) {
-    _filters.UseOrder(input.filter_order);
-    while (_at < _block.features.size() || LoadClaimed()) {
-      output.Reset();
-      _first = _at;
-      _count =
-        std::min<size_t>(_block.features.size() - _at, STANDARD_VECTOR_SIZE);
-      _at += _count;
-      _properties.Load(_block, _first, _count);
-      if (const auto kept = Write(output)) {
-        output.SetChildCardinality(kept);
-        return kept;
-      }
-    }
-    output.SetChildCardinality(0);
-    return 0;
-  }
-
-  idx_t Lookup(TableFunctionInput& input, DataChunk& output) {
-    _filters.UseOrder(input.filter_order);
-    _block.Clear();
-    _first = 0;
-    _at = 0;
-    idx_t found = 0;
-    for (idx_t at = 0; at != input.pk_lookups.size(); ++at) {
-      const auto row = input.pk_lookups[at];
-      if (row >= 0 && _scan.file->ReadRow(static_cast<uint64_t>(row), _block)) {
-        input.pk_survivors[found++] = at;
-      }
-    }
-    _count = found;
-    _properties.Load(_block, 0, found);
-    for (idx_t column = 0; found != 0 && column != output.ColumnCount();
-         ++column) {
-      Decode(output.data[column], column, nullptr, found);
-    }
-    _block.Clear();
-    output.SetChildCardinality(found);
-    if (_filters.Empty() || found == 0) {
-      return found;
-    }
-    const auto kept = _filters.Scan(output, found);
-    if (kept != found) {
-      _filters.SliceRest(output, kept);
-      _filters.Remap(input.pk_survivors, kept);
-      output.SetChildCardinality(kept);
-    }
-    return kept;
-  }
-
  private:
-  bool LoadClaimed() {
-    if (_row >= _end) {
-      return false;
+  idx_t LoadNext() final {
+    if (_at == _block.features.size()) {
+      if (_row >= _end) {
+        return 0;
+      }
+      LoadClaimed();
     }
+    const auto count =
+      std::min<size_t>(_block.features.size() - _at, STANDARD_VECTOR_SIZE);
+    Load(_at, count);
+    _at += count;
+    return count;
+  }
+
+  size_t LoadRows(std::span<const int64_t> ascending,
+                  std::vector<uint32_t>& existing) final {
+    const auto taken = _scan.file->ReadRows(ascending, _block, existing);
+    _at = _block.features.size();
+    Load(0, _at);
+    return taken;
+  }
+
+  void Decode(Vector& out, column_t column, std::span<const uint32_t> rows,
+              idx_t offset) final {
+    if (column == RowScan::kRowNumber) {
+      auto* numbers = FlatVector::GetDataMutable<int64_t>(out);
+      for (size_t at = 0; at != rows.size(); ++at) {
+        numbers[offset + at] =
+          static_cast<int64_t>(_block.features[_first + rows[at]].row);
+      }
+    } else if (column != _scan.ShapeColumn()) {
+      _properties.Decode(out, static_cast<uint32_t>(column), rows, offset);
+    } else {
+      fgb::ShapeDecoder decoder{_scan.file->GetHeader(),
+                                StringVector::GetStringHeap(out)};
+      auto* shapes = FlatVector::GetDataMutable<string_t>(out);
+      for (size_t at = 0; at != rows.size(); ++at) {
+        if (!decoder.Decode(_block[_first + rows[at]], shapes[offset + at])) {
+          FlatVector::SetNull(out, offset + at, true);
+        }
+      }
+    }
+  }
+
+  void Load(size_t first, size_t count) {
+    _first = first;
+    _properties.Load(_block, first, count);
+  }
+
+  void LoadClaimed() {
     const auto range = static_cast<size_t>(
       std::upper_bound(_scan.starts.begin(), _scan.starts.end(), _row) -
       _scan.starts.begin() - 1);
@@ -285,99 +272,35 @@ class FlatGeobufReader final : public LocalTableFunctionState {
     _row += _scan.file->ReadRows(
       first + skipped, std::min(count - skipped, _end - _row), _block);
     _at = 0;
-    return true;
-  }
-
-  idx_t Write(DataChunk& output) {
-    const auto columns = output.ColumnCount();
-    if (_filters.Empty()) {
-      for (idx_t column = 0; column != columns; ++column) {
-        Decode(output.data[column], column, nullptr, _count);
-      }
-      return _count;
-    }
-    const auto kept = _filters.Scan(
-      output, _count,
-      [&](idx_t column, const SelectionVector* rows, idx_t count) {
-        Decode(output.data[column], column, rows, count);
-      });
-    const auto* rows = kept == _count ? nullptr : &_filters.Rows();
-    for (idx_t column = 0; kept != 0 && column != columns; ++column) {
-      if (!_filters.Filters(column)) {
-        Decode(output.data[column], column, rows, kept);
-      }
-    }
-    return kept;
-  }
-
-  void Decode(Vector& out, idx_t column, const SelectionVector* rows,
-              idx_t count) {
-    _wanted.clear();
-    for (idx_t at = 0; at != count; ++at) {
-      _wanted.push_back(static_cast<uint32_t>(rows ? rows->get_index(at) : at));
-    }
-    const auto [kind, field] = _scan.columns[column];
-    switch (kind) {
-      case ColumnKind::Property:
-        _properties.Decode(out, field, _wanted, 0);
-        break;
-      case ColumnKind::Shape: {
-        fgb::ShapeDecoder decoder{_scan.file->GetHeader(),
-                                  StringVector::GetStringHeap(out)};
-        auto* shapes = FlatVector::GetDataMutable<string_t>(out);
-        for (idx_t at = 0; at != count; ++at) {
-          if (!decoder.Decode(_block[_first + _wanted[at]], shapes[at])) {
-            FlatVector::SetNull(out, at, true);
-          }
-        }
-        break;
-      }
-      case ColumnKind::RowNumber: {
-        auto* numbers = FlatVector::GetDataMutable<int64_t>(out);
-        for (idx_t at = 0; at != count; ++at) {
-          numbers[at] =
-            static_cast<int64_t>(_block.features[_first + _wanted[at]].row);
-        }
-        break;
-      }
-    }
   }
 
   FlatGeobufScan& _scan;
-  PushedFilters _filters;
   fgb::PropertyReader _properties;
   fgb::FeatureBlock _block;
-  std::vector<uint32_t> _wanted;
   uint64_t _row = 0;
   uint64_t _end = 0;
   size_t _at = 0;
   size_t _first = 0;
-  size_t _count = 0;
 };
+
+std::unique_ptr<LocalTableFunctionState> FlatGeobufScan::NewReader(
+  ClientContext& context) {
+  return std::make_unique<FlatGeobufReader>(context, *this);
+}
 
 std::unique_ptr<GlobalTableFunctionState> StartFlatGeobuf(
   ClientContext& context, TableFunctionInitInput& input) {
-  const auto& data = downCast<FlatGeobufData>(*input.bind_data);
-  const auto& file_input = TableFunctionFileInitInput::Get(input);
-  auto scan = std::make_unique<FlatGeobufScan>();
-  scan->file = data.file;
-  scan->filters = input.filters.get();
-  const auto& header = data.file->GetHeader();
-  for (const auto id : input.column_ids) {
-    if (file_input.VirtualColumn(id) ==
-        MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-      scan->columns.push_back({ColumnKind::RowNumber, 0});
-    } else if (id == header.columns.size()) {
-      scan->columns.push_back({ColumnKind::Shape, 0});
-    } else {
-      const auto field = static_cast<uint32_t>(id);
-      scan->columns.push_back({ColumnKind::Property, field});
-      scan->properties.push_back(field);
+  const auto& file = downCast<FlatGeobufData>(*input.bind_data).file;
+  auto scan = std::make_unique<FlatGeobufScan>(file->Path(), input);
+  scan->file = file;
+  for (const auto column : scan->Columns()) {
+    if (column < scan->ShapeColumn()) {
+      scan->properties.push_back(static_cast<uint32_t>(column));
     }
   }
-  if (data.file->HasTree()) {
+  if (file->HasTree()) {
     scan->ranges =
-      TreeSearch{context, *scan, fgb::GeometryOf(header)}.FindRows();
+      TreeSearch{context, *scan, fgb::GeometryOf(file->GetHeader())}.FindRows();
     for (const auto& range : scan->ranges) {
       scan->starts.push_back(scan->count);
       scan->count += range.count;
@@ -386,81 +309,10 @@ std::unique_ptr<GlobalTableFunctionState> StartFlatGeobuf(
   return scan;
 }
 
-std::unique_ptr<LocalTableFunctionState> StartReader(
-  ExecutionContext& context, TableFunctionInitInput&,
-  GlobalTableFunctionState* global) {
-  return std::make_unique<FlatGeobufReader>(context.client,
-                                            downCast<FlatGeobufScan>(*global));
-}
-
-bool ClaimRows(ClientContext&, TableFunctionInput& input) {
-  return downCast<FlatGeobufReader>(*input.local_state).Claim();
-}
-
-void ScanFlatGeobuf(ClientContext&, TableFunctionInput& input,
-                    DataChunk& output) {
-  downCast<FlatGeobufReader>(*input.local_state).Scan(input, output);
-}
-
-void LookUpFeatures(ClientContext&, TableFunctionInput& input,
-                    DataChunk& output) {
-  downCast<FlatGeobufReader>(*input.local_state).Lookup(input, output);
-}
-
-bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
-  return true;
-}
-
-double ProgressOf(ClientContext&, const FunctionData*,
-                  const GlobalTableFunctionState* state) {
-  const auto& scan = downCast<FlatGeobufScan>(*state);
-  return scan.file->HasTree() ? Percent(scan.next.load(), scan.count)
-                              : scan.file->Progress();
-}
-
 std::unique_ptr<NodeStatistics> CountFeatures(ClientContext&,
                                               const FunctionData* data) {
   const auto count = downCast<FlatGeobufData>(*data).file->GetHeader().count;
   return count == 0 ? nullptr : std::make_unique<NodeStatistics>(count, count);
-}
-
-struct MetadataData final : TableFunctionData {
-  std::vector<OpenFileInfo> files;
-};
-
-struct MetadataState final : GlobalTableFunctionState {
-  idx_t next = 0;
-};
-
-std::unique_ptr<FunctionData> BindMetadata(ClientContext& context,
-                                           TableFunctionBindInput& input,
-                                           std::vector<LogicalType>& types,
-                                           std::vector<Identifier>& names) {
-  auto data = std::make_unique<MetadataData>();
-  const auto files = MultiFileReader::Create(input.table_function)
-                       ->CreateFileList(context, input.inputs[0]);
-  for (const auto& file : files->Files()) {
-    data->files.push_back(file);
-  }
-  const std::pair<const char*, LogicalType> columns[] = {
-    {"file_name", LogicalType::VARCHAR},
-    {"name", LogicalType::VARCHAR},
-    {"geometry_type", LogicalType::VARCHAR},
-    {"feature_count", LogicalType::BIGINT},
-    {"bounds", irs::pg::BOX2D()},
-    {"srid", LogicalType::INTEGER},
-    {"has_index", LogicalType::BOOLEAN},
-  };
-  for (const auto& [name, type] : columns) {
-    names.emplace_back(name);
-    types.push_back(type);
-  }
-  return data;
-}
-
-std::unique_ptr<GlobalTableFunctionState> StartMetadata(
-  ClientContext&, TableFunctionInitInput&) {
-  return std::make_unique<MetadataState>();
 }
 
 std::string ShapeName(const fgb::Header& header) {
@@ -473,79 +325,41 @@ std::string ShapeName(const fgb::Header& header) {
   return absl::StrCat(type, axes);
 }
 
-void ReadMetadata(ClientContext& context, TableFunctionInput& input,
-                  DataChunk& output) {
-  const auto& data = downCast<MetadataData>(*input.bind_data);
-  auto& state = downCast<MetadataState>(*input.global_state);
-  auto& fs = FileSystem::GetFileSystem(context);
-  const auto count =
-    std::min<idx_t>(STANDARD_VECTOR_SIZE, data.files.size() - state.next);
-  auto& bounds = StructVector::GetEntries(output.data[4]);
-  const auto text = [&](idx_t column, idx_t row, std::string_view value) {
-    FlatVector::GetDataMutable<string_t>(output.data[column])[row] =
-      StringVector::AddString(output.data[column], value);
-  };
-  for (idx_t row = 0; row != count; ++row) {
-    const auto& path = data.files[state.next + row].path;
-    const fgb::File file{fs, path};
-    const auto& header = file.GetHeader();
-    text(0, row, path);
-    text(1, row, header.name);
-    text(2, row, ShapeName(header));
-    if (header.count == 0) {
-      FlatVector::SetNull(output.data[3], row, true);
-    } else {
-      FlatVector::GetDataMutable<int64_t>(output.data[3])[row] =
-        static_cast<int64_t>(header.count);
-    }
+std::vector<Value> DescribeFile(FileSystem& fs, const OpenFileInfo& info) {
+  const fgb::File file{fs, info};
+  const auto& header = file.GetHeader();
+  const auto bounds = [&] {
+    std::vector<Value> corners;
     if (header.bounds) {
-      for (size_t at = 0; at != header.bounds->size(); ++at) {
-        FlatVector::GetDataMutable<double>(bounds[at])[row] =
-          (*header.bounds)[at];
-      }
-    } else {
-      FlatVector::SetNull(output.data[4], row, true);
+      corners.append_range(*header.bounds);
     }
-    if (header.srid == 0) {
-      FlatVector::SetNull(output.data[5], row, true);
-    } else {
-      FlatVector::GetDataMutable<int32_t>(output.data[5])[row] =
-        static_cast<int32_t>(header.srid);
-    }
-    FlatVector::GetDataMutable<bool>(output.data[6])[row] = file.HasTree();
-  }
-  state.next += count;
-  output.SetChildCardinality(count);
+    return header.bounds ? Value::STRUCT(irs::pg::BOX2D(), std::move(corners))
+                         : Value{};
+  }();
+  return {
+    Value{info.path},
+    Value{header.name},
+    Value{ShapeName(header)},
+    header.count == 0 ? Value{}
+                      : Value::BIGINT(static_cast<int64_t>(header.count)),
+    bounds,
+    header.srid == 0 ? Value{}
+                     : Value::INTEGER(static_cast<int32_t>(header.srid)),
+    Value::BOOLEAN(file.HasTree()),
+  };
 }
 
 }  // namespace
 
 TableFunction ReadFlatGeobuf::GetSingleFileFunction() {
-  TableFunction function{
-    "read_single_flatgeobuf",
-    FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR),
-    ScanFlatGeobuf,
-    BindFlatGeobuf,
-    StartFlatGeobuf,
-    StartReader};
-  function.table_scan_progress = ProgressOf;
+  auto function = RowReaderFunction("read_single_flatgeobuf", BindFlatGeobuf,
+                                    StartFlatGeobuf);
   function.cardinality = CountFeatures;
-  function.get_virtual_columns = MultiFileReader::FileRowNumberColumns;
-  function.projection_pushdown = true;
-  function.filter_pushdown = true;
-  function.filter_prune = true;
-  function.pushdown_expression = TakesFilter;
   return function;
 }
 
 TableFunctionMultiFileSettings ReadFlatGeobuf::GetMultiFileSettings() {
-  TableFunctionMultiFileSettings settings;
-  settings.reader_type = "FlatGeobuf";
-  settings.claim_batch = ClaimRows;
-  settings.lookup = LookUpFeatures;
-  settings.row_storage = true;
-  settings.row_id_names = {"file_index", "file_row_number"};
-  return settings;
+  return RowReaderSettings("FlatGeobuf");
 }
 
 TableFunctionSet ReadFlatGeobuf::GetFunctionSet() {
@@ -565,11 +379,17 @@ CopyFunction ReadFlatGeobuf::GetCopyFunction() {
 }
 
 TableFunctionSet FlatGeobufMetadata::GetFunctionSet() {
-  TableFunction function{
+  return FileMetadataFunction(
     "flatgeobuf_metadata",
-    FunctionSignature().AddPositionalOnly("files", LogicalType::VARCHAR),
-    ReadMetadata, BindMetadata, StartMetadata};
-  return MultiFileReader::CreateFunctionSet(std::move(function));
+    std::make_shared<FileDescription>(
+      child_list_t<LogicalType>{{"file_name", LogicalType::VARCHAR},
+                                {"name", LogicalType::VARCHAR},
+                                {"geometry_type", LogicalType::VARCHAR},
+                                {"feature_count", LogicalType::BIGINT},
+                                {"bounds", irs::pg::BOX2D()},
+                                {"srid", LogicalType::INTEGER},
+                                {"has_index", LogicalType::BOOLEAN}},
+      DescribeFile));
 }
 
 }  // namespace duckdb

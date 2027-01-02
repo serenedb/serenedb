@@ -25,12 +25,14 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/runtime/client_context.hpp"
 #include "server/formats/flatgeobuf/feature.hpp"
 #include "server/formats/flatgeobuf/layout.hpp"
 
 namespace irs::flatgeobuf {
 
-void SetSystem(const duckdb::LogicalType& type, Header& header);
+void SetSystem(duckdb::ClientContext& context, const duckdb::LogicalType& type,
+               Header& header);
 
 uint16_t CountColumns(size_t columns);
 

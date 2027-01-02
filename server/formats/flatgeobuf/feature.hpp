@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -46,9 +48,14 @@ class ShapeDecoder {
   void Shape(const duckdb::FlatBufferTable& table, ShapeType type);
   void Lines(const duckdb::FlatBufferTable& table, duckdb::GeometryType type);
   geo::Vertices VerticesOf(const duckdb::FlatBufferTable& table);
+  duckdb::FlatBufferVector VectorOf(const duckdb::FlatBufferTable& table,
+                                    GeometryField field, size_t width);
+  void CheckTable();
+  void Spend(size_t bytes);
 
   geo::ShapeWriter _writer;
   geo::Columns _columns;
+  size_t _unread = 0;
   ShapeType _type;
   duckdb::VertexType _axes;
 };
@@ -73,9 +80,7 @@ class PropertyReader {
   uint32_t _wanted = 0;
 };
 
-ColumnType ColumnTypeOf(const duckdb::LogicalType& type);
-
-bool HasColumnType(const duckdb::LogicalType& type);
+std::optional<ColumnType> ColumnTypeOf(const duckdb::LogicalType& type);
 
 duckdb::LogicalType WrittenAs(const duckdb::LogicalType& type);
 
@@ -113,6 +118,7 @@ class FeatureEncoder {
   geo::GeometryTree _tree;
   std::vector<Column> _columns;
   Node _box;
+  std::array<double, 2> _sums;
 };
 
 }  // namespace irs::flatgeobuf

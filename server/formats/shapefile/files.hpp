@@ -127,6 +127,7 @@ class ShpFile {
  public:
   ShpFile(duckdb::FileSystem& fs, const duckdb::OpenFileInfo& file);
 
+  const std::string& Path() const noexcept { return _path; }
   ShapeType Type() const noexcept { return _type; }
   uint32_t Count() const noexcept { return _count; }
   const std::array<double, 4>& Min() const noexcept { return _min; }

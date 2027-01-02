@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 
 #include <utility>
 #include <vector>
@@ -164,8 +165,12 @@ std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(
   if (!version) {
     ThrowInvalid("metadata does not have a version");
   }
-  if (version->GetString().starts_with('3')) {
-    ThrowInvalid("version ", version->GetString(), " is not supported");
+  constexpr int kLastVersion = 2;
+  const auto number = version->GetString();
+  int major = 0;
+  if (!absl::SimpleAtoi(number.substr(0, number.find('.')), &major) ||
+      major > kLastVersion) {
+    ThrowInvalid("version ", number, " is not supported");
   }
   const auto* columns = Member(*root, "columns");
   if (!columns || columns->type != JSONValueType::OBJECT) {

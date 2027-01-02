@@ -58,7 +58,8 @@ def dbf(fields, rows):
     out = struct.pack("<4sIHH20x", b"\x03\x7d\x01\x01", len(rows), 32 + 32 * len(fields) + 1,
                       record_size)
     for name, kind, width, decimals in fields:
-        out += struct.pack("<11sc4x2B14x", name.encode(), kind.encode(), width, decimals)
+        name = name if isinstance(name, bytes) else name.encode()
+        out += struct.pack("<11sc4x2B14x", name, kind.encode(), width, decimals)
     out += b"\x0d"
     for row in rows:
         deleted = row is not None and row[0] == DELETED
@@ -113,13 +114,13 @@ write_shapefile(
     [N, ("name", "C", 10, 0), ("id", "N", 4, 0), ("big", "N", 18, 0), ("val", "N", 12, 3),
      ("f", "F", 8, 2), ("d", "D", 8, 0), ("l", "L", 1, 0)],
     [[b"1", b"alpha", b"1", b"123456789012345678", b"2.500", b"+1.25", b"20240229", b"T"],
-     [b"2", b"", b"****", b"", b"", b"x", b"00000000", b"?"],
+     [b"2", b"", b"****", b"", b"", b"", b"00000000", b"?"],
      [b"3", b"  caf\xe9", b"-3", b"1.5e3", b"-0.125", b"*", b"", b"y"]],
     bounds=(1, -4, 3.5, 2))
 t.expect(read("pts", "n, name, id, big, val, f, d, l, ST_AsText(geom) AS geom"),
          ["n", "name", "id", "big", "val", "f", "d", "l", "geom"],
          [[1, "alpha", 1, 123456789012345678, 2.5, 1.25, "2024-02-29", "t", "POINT(1 2)"],
-          [2, "NULL", "NULL", "NULL", "NULL", 0, "NULL", "NULL", "NULL"],
+          [2, "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL", "NULL"],
           [3, "café", -3, 1500, -0.125, "NULL", "NULL", "t", "POINT(3.5 -4)"]])
 t.expect("SELECT typeof(n) AS n, typeof(name) AS name, typeof(id) AS id, typeof(big) AS big, "
          "typeof(val) AS val, typeof(f) AS f, typeof(d) AS d, typeof(l) AS l "
@@ -127,6 +128,29 @@ t.expect("SELECT typeof(n) AS n, typeof(name) AS name, typeof(id) AS id, typeof(
          ["n", "name", "id", "big", "val", "f", "d", "l"],
          [["INTEGER", "VARCHAR", "INTEGER", "BIGINT", "DOUBLE", "DOUBLE", "DATE", "BOOLEAN"]])
 t.expect("SELECT count(*) AS c FROM '${__TEST_DIR__}/pts.shp'", ["c"], [[3]])
+
+t.section("A number may have a sign, an exponent and zeros after the point, whatever the width of its field.")
+NUMBERS = [N, ("small", "N", 9, 0), ("big", "N", 18, 0), ("real", "N", 19, 3)]
+write_shapefile("numbers", POINT, [point(0, 0)] * 4, NUMBERS,
+                [[b"1", b"1e5", b"1e5", b"1e5"], [b"2", b"2.000", b"-2.000", b"2.5"],
+                 [b"3", b"+7", b"1.5e3", b"1e-3"], [b"4", b"999999999", b"999999999999999999", b"-.5"]])
+t.expect(read("numbers", "n, small, big, real"), ["n", "small", "big", "real"],
+         [[1, 100000, 100000, 100000], [2, 2, -2, 2.5], [3, 7, 1500, 0.001], [4, 999999999, 999999999999999999, -0.5]])
+
+t.section("Anything else in a field of numbers is an error, in a query that reads the field.")
+for name, field, text, error in (
+    ("letters", "small", "abc", 'invalid number "abc" in field "small"'),
+    ("two", "small", "1 2", 'invalid number "1 2" in field "small"'),
+    ("fraction", "small", "1.7", 'invalid number "1.7" in field "small"'),
+    ("large", "small", "3e9", 'number "3e9" in field "small" is out of range'),
+    ("long", "big", "9e30", 'number "9e30" in field "big" is out of range'),
+    ("infinite", "real", "1.7e400", 'number "1.7e400" in field "real" is out of range'),
+    ("no_real", "real", "x", 'invalid number "x" in field "real"'),
+):
+    write_shapefile(f"number_{name}", POINT, [point(0, 0)], NUMBERS,
+                    [[b"1", *(text.encode() if field == other else b"" for other in ("small", "big", "real"))]])
+    t.expect(read(f"number_{name}", "n"), ["n"], [[1]])
+    t.error(read(f"number_{name}", f"n, {field}"), error)
 
 t.section("Lines of one part and of several.")
 write_shapefile("lines", POLYLINE,
@@ -179,6 +203,32 @@ t.expect(read("holes", "n, ST_AsText(geom) AS geom"), ["n", "geom"],
           [2, f"MULTIPOLYGON(({square_wkt},{hole_wkt}),({far_wkt},{far_hole_wkt}))"],
           [3, f"MULTIPOLYGON(({square_wkt},{hole_wkt}),({island_wkt}))"],
           [4, f"MULTIPOLYGON(({far_wkt}),({square_wkt},(2 0,4 2,2 4,0 2,2 0)))"]])
+
+t.section("When no ring runs clockwise, what lies in what tells polygons from holes. Hundreds of holes after all "
+          "the polygons find theirs.")
+
+
+def box(x, y, size, clockwise):
+    ring = [(x, y), (x, y + size), (x + size, y + size), (x + size, y), (x, y)]
+    return ring if clockwise else ring[::-1]
+
+
+def wkt(ring):
+    return "(" + ",".join(f"{x:g} {y:g}" for x, y in ring) + ")"
+
+
+nested = [box(4, 4, 2, False), box(20, 0, 3, False), box(0, 0, 10, False), box(2, 2, 6, False), box(21, 1, 1, False)]
+cells = [(4 * (at % 20), 4 * (at // 20)) for at in range(200)]
+write_shapefile("nested", POLYGON,
+                [with_parts(POLYGON, nested),
+                 with_parts(POLYGON, [box(x, y, 3, True) for x, y in cells] +
+                            [box(x + 1, y + 1, 1, False) for x, y in reversed(cells)])],
+                [N], [[b"1"], [b"2"]])
+t.expect(read("nested", "n, ST_AsText(geom) AS geom") .replace("ORDER", "WHERE n = 1 ORDER"), ["n", "geom"],
+         [[1, f"MULTIPOLYGON(({wkt(nested[0])}),({wkt(nested[1])},{wkt(nested[4])}),({wkt(nested[2])},{wkt(nested[3])}))"]])
+t.expect(read("nested", "ST_NumGeometries(geom) AS parts, ST_Area(geom) AS area, ST_IsValid(geom) AS valid, "
+                        "ST_NRings(geom) AS rings").replace("ORDER", "WHERE n = 2 ORDER"),
+         ["parts", "area", "valid", "rings"], [[200, 1600, "t", 400]])
 
 t.section("Shapes with heights and measures. A measure below -1e38 stands for none.")
 write_shapefile("pointz", POINTZ,
@@ -336,6 +386,16 @@ t.expect(read("codepage", "n, name", ", encoding => 'utf-8'"), ["n", "name"], [[
 t.expect(read("pts", "n, name", ", encoding => 'blob'") + " LIMIT 1", ["n", "name"],
          [[1, r"\\x616c706861"]])
 
+t.section("The names of the fields have the encoding of the text, or are read as ISO-8859-1 when they don't.")
+write_shapefile("umlaut", POINT, [point(0, 0)], [(b"Gr\xf6\xdfe", "N", 2, 0)], [[b"7"]])
+umlaut = "read_shapefile('${__TEST_DIR__}/umlaut.shp'"
+t.expect(f'SELECT "Größe" FROM {umlaut})', ["Größe"], [[7]])
+t.expect(f'SELECT "Größe" FROM {umlaut}, encoding => \'blob\')', ["Größe"], [[7]])
+t.expect(f'SELECT "Größe" FROM {umlaut}, encoding => \'utf-8\')', ["Größe"], [[7]])
+write_shapefile("umlaut8", POINT, [point(0, 0)], [("Größe", "N", 2, 0)], [[b"7"]])
+write("umlaut8.cpg", b"UTF-8")
+t.expect('SELECT "Größe" FROM read_shapefile(\'${__TEST_DIR__}/umlaut8.shp\')', ["Größe"], [[7]])
+
 t.section("Field names that repeat, also the geometry's, get a suffix.")
 write_shapefile("dups", POINT, [point(5, 6)], [("x", "N", 2, 0), ("x", "N", 2, 0), ("geom", "N", 2, 0)],
                 [[b"1", b"2", b"3"]])
@@ -361,6 +421,8 @@ t.expect("SELECT regexp_replace(file_name, '.*/', '') AS file, shape_type, shape
           ["pointm.shp", "POINT M", 1, "BOX(0 0,0 0)", "NULL"],
           ["polys.shp", "POLYGON", 5, "BOX(0 0,0 0)", "NULL"],
           ["pts.shp", "POINT", 3, "BOX(1 -4,3.5 2)", "NULL"]])
+
+t.error("SELECT * FROM shapefile_metadata('${__TEST_DIR__}/nothing*.shp')", "No files found that match the pattern")
 
 KINDS = [(13, "LINESTRING ZM"), (15, "POLYGON ZM"), (18, "MULTIPOINT ZM"), (21, "POINT M"), (23, "LINESTRING M"),
          (25, "POLYGON M"), (28, "MULTIPOINT M")]

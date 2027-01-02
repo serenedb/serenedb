@@ -229,7 +229,7 @@ for name, data, error in [
     ("no_data", blob(HEADER, b"") + blob(DATA, b"", codec=0), "a blob has no data"),
     ("lzma", osm(codec=4), "is compressed with LZMA, which is not supported"),
     ("bzip2", osm(codec=5), "is compressed with bzip2, which is not supported"),
-    ("text", osm(node(ID, COORDINATES), strings=(b"", b"\xff")), "has a string that is not valid UTF-8"),
+    ("text", osm(node(ID, COORDINATES, tags([1], [1])), strings=(b"", b"\xff")), "has a string that is not valid UTF-8"),
     ("no_id", osm(node(COORDINATES)), "an element has no id"),
     ("no_way_id", osm(way(TAG)), "an element has no id"),
     ("no_coordinates", osm(node(ID)), "a node has no coordinates"),
@@ -252,6 +252,41 @@ for name, data, error in [
 ]:
     write(name, data)
     t.error(read(name), error)
+
+t.section("Several threads read a large file in parts and find the same elements, also in blobs larger than a part.")
+STARTS = [1, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000]
+PADDING = [700_000, 1_900_000, 10, 5_000_000, 300, 2_000_000, 800_000, 2_100_000, 64]
+NODES = 300
+
+
+def padded_block(first, padding):
+    """A block of nodes and a field that nobody knows, whose bytes the shell adds."""
+    ids = [first] + [1] * (NODES - 1)
+    content = message(2, message(2, deltas(1, ids) + deltas(8, [10 ** 7] + [0] * (NODES - 1)) +
+                                 deltas(9, [10 ** 7] * NODES)))
+    block = content + varint(100 << 3 | 2) + varint(padding)
+    data = varint(1 << 3 | 2) + varint(len(block) + padding) + block
+    header = message(1, DATA) + number(3, len(data) + padding)
+    return struct.pack(">i", len(header)) + header + data
+
+
+write("large", blob(HEADER, b"", is_raw=True))
+for first, padding in zip(STARTS, PADDING):
+    octal = "".join(f"\\{byte:03o}" for byte in padded_block(first, padding))
+    t.statement(f"(printf '{octal}' && head -c {padding} /dev/zero) >> $__TEST_DIR__/large.osm.pbf", kind="system ok")
+total = NODES * len(STARTS)
+ids = sum(NODES * first + NODES * (NODES - 1) // 2 for first in STARTS)
+for threads in (1, 8):
+    t.statement(f"SET threads = {threads}")
+    t.expect("SELECT count(*) AS c, sum(id) AS ids, count(DISTINCT file_row_number) AS rows, max(lon) AS lon, "
+             "min(lat) AS lat, count(version) AS versions FROM read_osm('${__TEST_DIR__}/large.osm.pbf')",
+             ["c", "ids", "rows", "lon", "lat", "versions"], [[total, ids, total, NODES, 1, 0]])
+t.statement("RESET threads")
+t.statement("CREATE VIEW large_rows AS SELECT * FROM read_osm('${__TEST_DIR__}/large.osm.pbf')")
+t.statement("CREATE INDEX large_idx ON large_rows USING inverted(id)")
+t.expect("SELECT id, lon FROM large_idx WHERE id IN (1, 300, 3000, 3001, 3299, 8299, 8300) ORDER BY id", ["id", "lon"],
+         [[1, 1], [300, 300], [3000, 1], [3001, 2], [3299, 300], [8299, 300]])
+t.statement("DROP VIEW large_rows CASCADE")
 
 COUNT = 2 ** 24 + 1
 ids = varint(1 << 3 | 2) + varint(COUNT)

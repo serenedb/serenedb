@@ -1,0 +1,28 @@
+control substitution on
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from os import environ
+from pathlib import Path
+from socket import AF_UNIX, socket
+with socket(AF_UNIX) as lobby:
+    lobby.settimeout(20 * float(environ["SDB_SLOWDOWN"]))
+    lobby.bind(".s.PGSQL.5432")
+    lobby.listen()
+    Path("ready").touch()
+    with lobby.accept()[0] as player:
+        player.settimeout(20 * float(environ["SDB_SLOWDOWN"]))
+        if player.recv(1):
+            raise RuntimeError("unexpected startup message")
+PY
+
+system ok retry 40 backoff 250ms
+test -e '$__TEST_DIR__/ready'
+
+statement error
+ATTACH 'postgres:host=${__TEST_DIR__} port=5432 requirepeer=morphling_at_the_secret_shop' AS radiant;
+----
+db error: ERROR: could not connect to server "radiant": connection to server on socket "<slt:ignore>/.s.PGSQL.5432" failed: requirepeer specifies "morphling_at_the_secret_shop", but actual peer user name is "<slt:ignore>"
+
+
+wait

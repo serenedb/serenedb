@@ -1,0 +1,62 @@
+control substitution on
+
+foreach mode '' 'verify_statement_explain_sql_strict'
+
+statement ok
+SET sdb_faults = ${mode};
+
+query
+WITH RECURSIVE totals(k, amount) USING KEY (k, avg(amount) EXPORT_STATE) AS (
+    VALUES (1, 3), (1, 5), (1, NULL::INTEGER)
+    UNION ALL SELECT k + 1, amount + 2 FROM totals WHERE k < 2
+)
+SELECT k, typeof(amount) AS kind, finalize(amount)::INTEGER AS average
+FROM totals ORDER BY k;
+----
+k	kind	average
+1	AGGREGATE_STATE	4
+2	AGGREGATE_STATE	6
+
+query
+WITH RECURSIVE totals(k, amount) USING KEY (k, avg(amount) EXPORT_STATE AS amount) AS (
+    VALUES (1, 3), (1, 5)
+    UNION ALL SELECT k + 1, amount + 2 FROM totals WHERE k < 2 AND amount > 3
+)
+SELECT finalize(combine_aggr(amount))::INTEGER AS average FROM totals;
+----
+average
+5
+
+query
+WITH RECURSIVE totals(k, amount, price) USING KEY (k, sum(amount) EXPORT_STATE, max(price)) AS (
+    VALUES (1, 3, 5), (1, 5, 4)
+    UNION SELECT k + 1, finalize(amount)::INTEGER + 1, price + 1 FROM totals WHERE k < 2
+)
+SELECT k, finalize(amount) AS total, price FROM totals ORDER BY k;
+----
+k	total	price
+1	8	5
+2	9	6
+
+query
+WITH RECURSIVE orders(k, amount, item, shop) USING KEY (k, avg(amount) EXPORT_STATE, first(item) EXPORT_STATE) AS (
+    SELECT 1, 4, 'pear', 'west' UNION ALL SELECT 1, 8, 'apple', 'east'
+)
+SELECT k, finalize(amount)::INTEGER AS average, finalize(item) AS first_item, shop FROM orders;
+----
+k	average	first_item	shop
+1	6	pear	east
+
+statement error
+WITH RECURSIVE totals(k, amount) USING KEY (k, mode(amount) EXPORT_STATE) AS (
+    SELECT 1, 4 UNION ALL SELECT k + 1, amount FROM totals WHERE k < 2
+)
+SELECT k, amount FROM totals ORDER BY k;
+----
+db error: ERROR: Aggregate function "mode" does not have a state type callback defined - cannot export state
+
+
+statement ok
+RESET sdb_faults;
+
+endloop

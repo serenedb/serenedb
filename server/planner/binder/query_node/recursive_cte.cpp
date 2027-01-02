@@ -26,6 +26,7 @@
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
+#include "server/function/scalar/generic/common.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression_map.hpp"
@@ -294,6 +295,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       auto aggregate = function_binder.BindAggregateFunction(
         best_function, std::move(bound_children), nullptr,
         AggregateType::NON_DISTINCT);
+      if (func_expr.ExportState()) {
+        aggregate = ExportAggregateFunction::Bind(std::move(aggregate));
+      }
 
       const auto [payload, is_new] =
         payload_references.try_emplace(aggregate_idx, std::move(aggregate));
@@ -458,8 +462,13 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         std::make_unique<BoundColumnRefExpression>(
           LogicalType::INTEGER,
           ColumnBinding(setop_index, ProjectionIndex(internal_types.size()))));
-      downCast<BoundAggregateExpression>(*payload).GetOrderBysMutable() =
-        std::move(order_bys);
+      auto& aggregate = downCast<BoundAggregateExpression>(*payload);
+      aggregate.GetOrderBysMutable() = std::move(order_bys);
+      if (aggregate.StateExportMode() ==
+          AggregateStateExportMode::STATE_EXPORT) {
+        payload = ExportAggregateFunction::Bind(
+          downCast<BoundAggregateExpression>(std::move(payload)));
+      }
     }
 
     auto group_index = GenerateTableIndex();
@@ -512,6 +521,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           result.types[column_idx],
           ColumnBinding(aggregate_index, collated_group_entry->second)));
       } else {
+        result.types[column_idx] =
+          aggregate->expressions[payload_idx]->GetReturnType();
         projections.push_back(std::make_unique<BoundColumnRefExpression>(
           result.types[column_idx],
           ColumnBinding(aggregate_index, ProjectionIndex(payload_idx++))));

@@ -398,7 +398,8 @@ BoundExpressionSQLExportState::ExportAggregateCall(
   if (call.HasError()) {
     return call;
   }
-  if (!expression.GetReturnType().EqualsIncludingCollation(
+  if (expression.StateExportMode() == AggregateStateExportMode::NONE &&
+      !expression.GetReturnType().EqualsIncludingCollation(
         expression.Function().GetLogicalReturnType())) {
     return BoundAggregateSQLExportResult::Failure(
       {BoundExpressionSQLExportState::UnsupportedFeature(

@@ -620,6 +620,7 @@ LockedOwner LockOwner(std::string_view what, const std::string& directory) {
   fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                       duckdb::FileFlags::FILE_FLAGS_FILE_CREATE)
     ->Close();
+  fs.SyncDirectory(directory);
   auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);
   if (!lock.ok()) {
     THROW_SQL_ERROR(
@@ -636,13 +637,11 @@ LockedOwner LockOwner(std::string_view what, const std::string& directory) {
 }
 
 void WriteOwner(LockedOwner& owner, std::string content) {
-  auto& fs = StorageFileSystem();
-  const auto file =
-    fs.OpenFile(owner.path, duckdb::FileFlags::FILE_FLAGS_WRITE |
-                              duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+  const auto file = StorageFileSystem().OpenFile(
+    owner.path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                  duckdb::FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
   file->Write(duckdb::QueryContext{}, content.data(), content.size(), 0);
   file->Sync();
-  fs.SyncDirectory(fs.JoinPath(owner.path, ".."));
   owner.content = std::move(content);
 }
 

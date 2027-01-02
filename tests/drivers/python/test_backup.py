@@ -733,7 +733,9 @@ def test_a_restore_into_an_empty_wal_directory_resumes_after_a_crash(
         restored.start()
         with _connect(restored) as conn:
             assert conn.execute("SELECT count(*) FROM kept").fetchone() == (1,)
-        assert len((wal / "OWNER").read_bytes()) == 32
+        use, server, _ = (wal / "OWNER").read_text().split(" ")
+        assert use == "wal"
+        assert (copy / "OWNER").read_text() == f"server {server}"
     finally:
         source.stop()
         for started in (crashed, restored):

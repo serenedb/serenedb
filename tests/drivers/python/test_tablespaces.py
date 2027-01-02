@@ -325,10 +325,38 @@ def test_a_tablespace_location_is_never_the_wal_or_temporary_directory(
         server.stop()
 
     wal = _refused(datadir, f"--wal_directory={location}")
-    assert "names a server and no WAL directory" in wal, wal
+    assert f"'{location}' is a tablespace location of the server" in wal, wal
+    assert "give --wal_directory a directory of its own" in wal, wal
     temp = _refused(datadir, f"--temp_directory={location}")
-    assert (f"the tablespace location '{location}' is also the temporary "
-            "directory of this server" in temp), temp
+    assert f"'{location}' is a tablespace location of the server" in temp, temp
+    assert "give --temp_directory a directory of its own" in temp, temp
+
+
+def test_a_server_and_a_tablespace_never_share_a_directory(
+        tmp_path: Path) -> None:
+    location = tmp_path / "location"
+    (tmp_path / "link").symlink_to(tmp_path / "other")
+    server = _Server(tmp_path / "data")
+    other = _Server(tmp_path / "other")
+    try:
+        assert server.wait_ready(), server.output()
+        assert other.wait_ready(), other.output()
+        with server.connect() as conn:
+            for name, whose in (("data", "this"), ("other", "another"),
+                                ("link", "another")):
+                with pytest.raises(
+                        psycopg.errors.ObjectInUse,
+                        match=f"{name}\" is the directory of {whose} server"):
+                    conn.execute(
+                        f"CREATE TABLESPACE x LOCATION '{tmp_path / name}'")
+        _create_tablespace(server, str(location))
+    finally:
+        server.stop()
+        other.stop()
+
+    refused = _refused(location)
+    assert f"'{location}' is a tablespace location of the server" in refused, refused
+    assert "refusing to start a server in it" in refused, refused
 
 
 def _files(conn: psycopg.Connection, names: list[str]) -> int:

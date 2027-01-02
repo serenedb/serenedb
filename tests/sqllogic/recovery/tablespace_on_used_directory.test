@@ -1,0 +1,107 @@
+control substitution on
+
+# A restart keeps the files of every table, also when a link lets two places
+# share one directory. A server's directory is no place for a tablespace.
+
+system ok
+mkdir -p $__TEST_DIR__/tud_first $__TEST_DIR__/tud_second $__TEST_DIR__/tud_server && ln -s ${SDB_DATADIR} $__TEST_DIR__/tud_link && ln -s $__TEST_DIR__/tud_first/segments $__TEST_DIR__/tud_second/segments && ln -s ${SDB_DATADIR}/segments $__TEST_DIR__/tud_server/segments
+
+
+foreach location ${SDB_DATADIR} ${__TEST_DIR__}/tud_link
+
+
+statement error
+CREATE TABLESPACE tud_refused LOCATION '${location}';
+----
+db error: ERROR: tablespace location "<slt:ignore>" is the directory of this server
+DETAIL: Its OWNER file names the server <slt:ignore>.
+HINT: Use another location.
+
+
+endloop
+
+
+foreach place first second server
+
+
+statement ok
+CREATE TABLESPACE tud_${place} LOCATION '${__TEST_DIR__}/tud_${place}';
+
+
+statement ok
+CREATE TABLE tud_in_${place} (id INT, body TEXT) WITH (compaction_interval = 0) TABLESPACE tud_${place};
+
+
+endloop
+
+
+statement ok
+CREATE TABLE tud_in_default (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+foreach place first second server default
+
+
+statement ok
+INSERT INTO tud_in_${place} SELECT i, 'row ' || i FROM range(1, 101) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tud_in_${place};
+
+
+endloop
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT (SELECT sum(id) FROM tud_in_first) AS first,
+       (SELECT sum(id) FROM tud_in_second) AS second,
+       (SELECT sum(id) FROM tud_in_server) AS server,
+       (SELECT sum(id) FROM tud_in_default) AS default_place;
+----
+first	second	server	default_place
+5050	5050	5050	5050
+
+
+foreach place second server
+
+
+connection after_crash
+statement ok
+DROP TABLE tud_in_${place};
+
+
+connection after_crash
+statement ok
+DROP TABLESPACE tud_${place};
+
+
+endloop
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_clean
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT (SELECT sum(id) FROM tud_in_first) AS first,
+       (SELECT sum(id) FROM tud_in_default) AS default_place;
+----
+first	default_place
+5050	5050

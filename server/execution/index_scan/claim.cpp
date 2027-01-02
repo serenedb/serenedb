@@ -745,23 +745,23 @@ static std::vector<uint32_t> LiveUnits(ScanGlobalState& g,
 static void ChooseFirstRead(ScanGlobalState& g, duckdb::ClientContext& context,
                             size_t threads, size_t windows) {
   static constexpr uint32_t kMostChecked = 512;
-  static constexpr size_t kUnitsPerLook = 8;
+  static constexpr size_t kUnitsPerLook = 32;
   static constexpr size_t kFewestLooks = 4;
   static constexpr size_t kMostLooks = 16;
   const auto step = g.units.Size() / kMostChecked + 1;
   auto units = LiveUnits(g, context, step);
   const auto live = std::min<size_t>(units.size() * step, g.units.Size());
-  if (units.size() < kFewestLooks || live < kUnitsPerLook) {
+  if (units.size() < kFewestLooks) {
     return;
   }
   auto& top = *g.top_groups;
   const size_t rows = g.view.version->LiveDocs() * live / g.units.Size();
   const size_t least = top.LeastRows(threads);
   const bool expects_few = top.MostRowsExpected() < least;
-  if (rows < least || (expects_few && live < kFewestLooks * kUnitsPerLook)) {
+  if (rows < least || (expects_few && live < kUnitsPerLook)) {
     return;
   }
-  const auto looks = std::clamp(live / (4 * kUnitsPerLook), kFewestLooks,
+  const auto looks = std::clamp(live / kUnitsPerLook, kFewestLooks,
                                 std::min(kMostLooks, units.size()));
   for (size_t i = 0; i < looks; ++i) {
     std::swap(units[i],

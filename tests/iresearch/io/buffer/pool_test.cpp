@@ -170,7 +170,7 @@ TEST(SharedBudgetTest, OverdrawPassesTheLimitUntilFreed) {
 }
 
 TEST(SharedBudgetTest, SmallChargesAndFreesArePublishedInBatches) {
-  SharedBudget budget;
+  SharedBudget budget{128 * kMiB};
   constexpr auto kBatch = duckdb::SharedCounter::kBatch;
   ASSERT_FALSE(budget.TryCharge(kBatch - 1, 0));
   EXPECT_EQ(0, budget.Estimate());
@@ -217,6 +217,24 @@ TEST(SharedBudgetTest, DeferredChargesStayBelowTwoMiBAcrossAllSlots) {
   child.Free(root.Used());
   EXPECT_EQ(0, root.Used());
   EXPECT_EQ(0, child.Used());
+}
+
+TEST(SharedBudgetTest, ABatchGrowsWithTheLimitUpToAMiB) {
+  constexpr uint64_t kBlock = 256 * kKiB;
+  constexpr auto kSlots = duckdb::SharedCounter::kSlots;
+  const auto is_published = [](uint64_t limit, uint64_t bytes) {
+    SharedBudget budget{limit};
+    EXPECT_FALSE(budget.TryCharge(bytes, 0));
+    const auto estimate = budget.Estimate();
+    EXPECT_EQ(bytes, budget.Used());
+    budget.Free(bytes, 0);
+    EXPECT_EQ(0, budget.Used());
+    return estimate == bytes;
+  };
+  EXPECT_TRUE(is_published(kSlots * kSlots * kBlock, kBlock));
+  EXPECT_FALSE(is_published(2 * kSlots * kSlots * kBlock, kBlock));
+  EXPECT_FALSE(is_published(SharedBudget::kUnlimited, kMiB - 1));
+  EXPECT_TRUE(is_published(SharedBudget::kUnlimited, kMiB));
 }
 
 TEST(SharedBudgetTest, DeferredChargesRespectOverdrawAndLimitChanges) {

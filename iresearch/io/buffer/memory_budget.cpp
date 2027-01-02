@@ -35,12 +35,12 @@ idx_t SharedCounter::SlotIndex() noexcept {
   return TaskScheduler::GetEstimatedCPUId() % kSlots;
 }
 
-void SharedCounter::Add(int64_t delta, idx_t slot) noexcept {
-  if (delta > -kBatch && delta < kBatch) {
+void SharedCounter::Add(int64_t delta, idx_t slot, int64_t batch) noexcept {
+  if (delta > -batch && delta < batch) {
     auto& cached = slots[slot].delta;
     const auto next =
       cached.fetch_add(delta, std::memory_order_relaxed) + delta;
-    if (next > -kBatch && next < kBatch) {
+    if (next > -batch && next < batch) {
       return;
     }
     delta = cached.exchange(0, std::memory_order_relaxed);
@@ -81,16 +81,24 @@ std::string SharedBudget::Usage() const {
                       _parent ? " by this session" : "");
 }
 
+int64_t SharedBudget::Batch() const noexcept {
+  static constexpr idx_t kMostBatch = idx_t(1) << 20;
+  return static_cast<int64_t>(
+    std::clamp<idx_t>(Limit() / (SharedCounter::kSlots * SharedCounter::kSlots),
+                      SharedCounter::kBatch, kMostBatch));
+}
+
 idx_t SharedBudget::Take(idx_t bytes, idx_t slot) noexcept {
-  if (bytes && bytes < SharedCounter::kBatch) {
+  const auto batch = Batch();
+  if (bytes && bytes < static_cast<idx_t>(batch)) {
     SDB_PARK_ONCE_ON_FAILURE("budget_before_small_charge");
     const auto delta = static_cast<int64_t>(bytes);
-    _reserved.Add(delta, slot);
+    _reserved.Add(delta, slot, batch);
     const auto maximum = Limit();
-    if (maximum >= SharedCounter::kBatch && Estimate() < maximum) {
+    if (maximum >= static_cast<idx_t>(batch) && Estimate() < maximum) {
       return 0;
     }
-    _reserved.Add(-delta, slot);
+    _reserved.Add(-delta, slot, batch);
   }
 
   auto current = _reserved.total.load(std::memory_order_relaxed);
@@ -138,14 +146,14 @@ SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
 void SharedBudget::Overdraw(idx_t bytes) noexcept {
   const auto slot = SharedCounter::SlotIndex();
   for (auto* budget = this; budget; budget = budget->_parent) {
-    budget->_reserved.Add(static_cast<int64_t>(bytes), slot);
+    budget->_reserved.Add(static_cast<int64_t>(bytes), slot, budget->Batch());
   }
 }
 
 void SharedBudget::Release(idx_t bytes, idx_t slot,
                            const SharedBudget* stop) noexcept {
   for (auto* budget = this; budget != stop; budget = budget->_parent) {
-    budget->_reserved.Add(-static_cast<int64_t>(bytes), slot);
+    budget->_reserved.Add(-static_cast<int64_t>(bytes), slot, budget->Batch());
   }
 }
 

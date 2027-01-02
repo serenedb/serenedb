@@ -125,7 +125,7 @@ TEST(ParseExpressionTest, OnlyASessionLeavesDivisionToTheSetting) {
     for (const auto i : {1, 4}) {
       EXPECT_EQ(FunctionName(*expressions[i]), division);
       EXPECT_EQ(
-        downCast<FunctionExpression>(*expressions[i]).IsDivisionBySetting(),
+        downCast<FunctionExpression>(*expressions[i]).DividesBySetting(),
         by_setting);
     }
   };

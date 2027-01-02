@@ -269,9 +269,7 @@ std::string SourceOf(Binder& binder, const ParsedExpression& lambda) {
   auto recorder = binder.GetRecorder();
   ParsedExpressionIterator::VisitExpressionMutable<FunctionExpression>(
     *tree, [&](FunctionExpression& call) {
-      if (call.IsDivisionBySetting()) {
-        SpellCall(call, binder.FindFunctions(call));
-      }
+      call.DecideDivision(binder.DividesIntegers());
       if (const auto* builtin = recorder ? FindBuiltinCall(call) : nullptr) {
         recorder->Found(call.node, *builtin);
       }

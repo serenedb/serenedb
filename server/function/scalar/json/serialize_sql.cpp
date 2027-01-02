@@ -19,12 +19,10 @@
 #include "iresearch/utils/json/deserializer.hpp"
 #include "iresearch/utils/json/serializer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/catalog/definition/tree.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/optimizer/optimizer.hpp"
-#include "server/parser/expression/function.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/tableref/subquery.hpp"
 #include "server/planner/expression/function.hpp"
@@ -97,7 +95,7 @@ void SerializeStatements(DataChunk& args, ExpressionState& state,
   const ParserOptions parsing{
     .division = Settings::Get<IntegerDivisionSetting>(state.GetContext())
                   ? Division::Whole
-                  : Division::BySetting,
+                  : Division::Exact,
     .context = state.GetContext(),
   };
   UnaryExecutor::Execute<string_t, string_t>(
@@ -237,23 +235,7 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
         ERR_MSG("Error parsing json: no select node found in json"));
     }
     JsonDeserializer deserializer(&stmt_json, JsonDocumentSource::INPUT);
-    auto& statement =
-      result.emplace_back(SelectStatement::Deserialize(deserializer));
-    sdb::catalog::VisitTree(
-      *statement->node,
-      {
-        .expression =
-          [](ParsedExpression& node) {
-            if (node.GetExpressionClass() == ExpressionClass::FUNCTION) {
-              auto& call = downCast<FunctionExpression>(node);
-              if (call.IsDivisionBySetting()) {
-                call.reference.builtin = sdb::catalog::Kind::ScalarFunction;
-              }
-            }
-          },
-        .relation = [](std::unique_ptr<TableRef>&) {},
-        .query = [](QueryNode&) {},
-      });
+    result.push_back(SelectStatement::Deserialize(deserializer));
   }
 
   return result;

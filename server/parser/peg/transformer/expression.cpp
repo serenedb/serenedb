@@ -1227,18 +1227,12 @@ static std::unique_ptr<ParsedExpression> TransformOperatorFunction(
   return result;
 }
 
-static void SettleDivision(const PEGTransformer& transformer,
-                           ParsedExpression& division) {
+static void TakeDivision(const PEGTransformer& transformer,
+                         ParsedExpression& division) {
   auto& call = downCast<FunctionExpression>(division);
-  switch (transformer.options.division) {
-    case Division::Exact:
-      call.reference.builtin = sdb::catalog::Kind::ScalarFunction;
-      break;
-    case Division::Whole:
-      call.SetFunctionName(Identifier{"//"});
-      break;
-    case Division::BySetting:
-      break;
+  call.DividesBySettingMutable() = true;
+  if (transformer.options.division != Division::BySetting) {
+    call.DecideDivision(transformer.options.division == Division::Whole);
   }
 }
 
@@ -1257,7 +1251,7 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(
   }
   auto result = TransformOperatorFunction(operator_name, children);
   if (op == "/") {
-    SettleDivision(transformer, *result);
+    TakeDivision(transformer, *result);
   }
   if (result->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
     transformer.AddDepth(1);
@@ -1452,7 +1446,7 @@ PEGTransformerFactory::TransformMultiplicativeExpression(
     expr = InfixCall(factor_expr.op, std::move(expr),
                      std::move(factor_expr.expression));
     if (factor_expr.op == "/") {
-      SettleDivision(transformer, *expr);
+      TakeDivision(transformer, *expr);
     }
   }
   return expr;

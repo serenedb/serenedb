@@ -640,9 +640,6 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
         TakeQualifier(function, std::move(column));
       }
       if (answer.reference) {
-        if (function.IsOperator() && answer.builtin) {
-          function.SetFunctionName(Identifier{answer.builtin->header.name});
-        }
         TakeReference(function, answer);
       } else if (!function.reference && !answer.in_tree &&
                  !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {

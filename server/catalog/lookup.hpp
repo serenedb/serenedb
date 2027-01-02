@@ -139,6 +139,9 @@ class Lookup final {
   ConnectionContext& Context() const noexcept { return _context; }
   const CatalogView& View() const noexcept { return _view; }
   const NameScope& Scope() const noexcept { return _scope; }
+  void DivideIntegers(bool divides) noexcept {
+    _scope.integer_division = divides;
+  }
   const Acting& ActsAs() const noexcept { return _acting; }
 
   std::optional<Relation> FindRelation(const Asked& asked) const;

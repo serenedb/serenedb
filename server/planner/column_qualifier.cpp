@@ -919,8 +919,7 @@ void SpellCall(FunctionExpression& call, const FoundFunctions& found) {
                                                 : found.routines.front();
   const auto& name = function->header.name;
   if (call.FunctionName() != name &&
-      (call.IsOperator() ||
-       absl::EqualsIgnoreCase(call.FunctionName(), name))) {
+      absl::EqualsIgnoreCase(call.FunctionName(), name)) {
     call.GetQualifiedNameMutable().name = Identifier{name};
   }
 }
@@ -929,6 +928,7 @@ FoundFunctions ColumnQualifier::QualifyFunction(
   FunctionExpression& function,
   const std::vector<identifier_set_t>& lambda_params) {
   SDB_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
+  function.DecideDivision(_binder.DividesIntegers());
   auto found = FindCall(_binder, function);
   if (found.takes_qualifier) {
     auto column = QualifierOf(_binder, function);

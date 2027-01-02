@@ -90,6 +90,7 @@ using sdb::catalog::Kind;
 using sdb::catalog::LocalRelation;
 using sdb::catalog::Object;
 using sdb::catalog::TreeReader;
+using sdb::catalog::TreeVisitor;
 using sdb::catalog::TypeDefinition;
 using sdb::catalog::ViewDefinition;
 using sdb::catalog::VisitTree;
@@ -304,7 +305,11 @@ class Creation final {
   template<typename Tree>
   void Number(Tree& tree) {
     recorder.Number(tree);
-    const auto note = [&](const ParsedExpression& node) {
+    const auto note = [&](ParsedExpression& node) {
+      if (node.GetExpressionClass() == ExpressionClass::FUNCTION) {
+        downCast<FunctionExpression>(node).DecideDivision(
+          caller.DividesIntegers());
+      }
       if (node.GetExpressionClass() != ExpressionClass::CONSTANT ||
           !node.GetQueryLocation().IsValid()) {
         return;
@@ -312,11 +317,11 @@ class Creation final {
       const auto& literal = downCast<ConstantExpression>(node).GetLiteral();
       if (literal.kind == LiteralKind::STRING) {
         _texts.try_emplace(node.GetQueryLocation().Start(), literal.text,
-                           node.node);
+                           uint32_t{node.node});
       }
     };
-    VisitTree(std::as_const(tree), TreeReader{note, [](const TableRef&) {},
-                                              [](const QueryNode&) {}});
+    VisitTree(tree, TreeVisitor{note, [](std::unique_ptr<TableRef>&) {},
+                                [](QueryNode&) {}});
   }
 
   template<typename Tree>

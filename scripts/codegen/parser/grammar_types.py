@@ -108,7 +108,6 @@ def load_grammar_types(types_file):
             "packrat_memoized_rules",
             "collapsible_rules",
             "shared_transforms",
-            "nodes",
         ):
             continue
         if not isinstance(value, dict):

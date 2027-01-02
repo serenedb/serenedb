@@ -8,9 +8,8 @@ Statement <-
 	PragmaStatement /
 	CallStatement /
 	InsertStatement /
-	DropOwnedStatement /
-	DropStatement /
-	ReassignOwnedStatement /
+	AlterOwnedInfo /
+	DropInfo /
 	GrantStatement /
 	RevokeStatement /
 	CopyStatement /
@@ -24,7 +23,7 @@ Statement <-
 	DeleteStatement /
 	AttachStatement /
 	UseStatement /
-	DetachStatement /
+	DetachInfo /
 	CheckpointStatement /
 	VacuumStatement /
 	ReindexStatement /
@@ -44,7 +43,6 @@ Statement <-
 	MergeIntoStatement /
 	ListenStatement /
 	NotifyStatement /
-	UnlistenStatement /
 	VariableAssignment /
 	ExpressionStatement
 

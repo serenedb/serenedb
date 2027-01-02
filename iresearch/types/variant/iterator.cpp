@@ -245,4 +245,13 @@ VariantNode VariantNode::GetField(const string_t& key) const {
            : Missing();
 }
 
+//===--------------------------------------------------------------------===//
+// VariantObjectIterator
+//===--------------------------------------------------------------------===//
+string_t VariantObjectIterator::TypedKey(idx_t position) const {
+  //! A shredded (typed) field - struct fields preserve the (logical) index of
+  //! the parent
+  return string_t(typed_fields[position].first.GetIdentifierName());
+}
+
 }  // namespace duckdb

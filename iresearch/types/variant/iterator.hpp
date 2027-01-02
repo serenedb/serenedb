@@ -349,7 +349,7 @@ class VariantObjectIterator {
   }
   string_t Key(idx_t position) const {
     return position < typed_fields.size()
-             ? string_t(typed_fields[position].first.GetIdentifierName())
+             ? TypedKey(position)
              : unshredded_fields.Key(position - typed_fields.size());
   }
   VariantNode Value(idx_t position) const {
@@ -398,6 +398,9 @@ class VariantObjectIterator {
   Iterator end() const {  // NOLINT: match stl API
     return Iterator(*this, size());
   }
+
+ private:
+  string_t TypedKey(idx_t position) const;
 
  private:
   //! UNSHREDDED: all fields; SHREDDED: the leftover (overlay) ones

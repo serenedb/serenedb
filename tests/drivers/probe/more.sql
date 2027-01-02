@@ -1,0 +1,3 @@
+SELECT UserID, COUNT(*) FROM hits GROUP BY UserID LIMIT 10;
+SELECT WatchID, UserID FROM hits ORDER BY WatchID LIMIT 10;
+SELECT ClientIP, COUNT(*), SUM(ResolutionWidth) FROM hits GROUP BY ClientIP LIMIT 100;

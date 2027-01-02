@@ -304,11 +304,13 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     }
     const auto* column = segment.Column(spec.field);
     SDB_ASSERT(column, "classification resolves filters on absent columns");
+    const auto& path = spec.extract_path ? *spec.extract_path : _whole;
     const auto* reader = FilteredColumn(*column, spec);
     std::unique_ptr<ExtractBinding> extract;
-    if (!reader) {
-      extract = std::make_unique<ExtractBinding>(
-        *column, ctx, *spec.extract_path, *spec.type, context, _variants);
+    if (!reader || path.shared != SharedPart::None ||
+        column->Type().id() == duckdb::LogicalTypeId::VARIANT) {
+      extract = std::make_unique<ExtractBinding>(*column, ctx, path, *spec.type,
+                                                 context, _shared);
       reader = column;
     }
     const auto& type = *spec.type;
@@ -364,6 +366,18 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
       return true;
     }
     c.projected = output;
+  }
+  return false;
+}
+
+bool ColFilterChain::AttachField(const ColumnstoreProjection& projection) {
+  for (auto& c : _cols) {
+    if (c.extract_path && c.field == projection.column_id &&
+        c.extract_path->SamePlace(projection.extract_path) &&
+        *c.type == projection.type) {
+      c.output_slots.push_back(projection.output_slot);
+      return true;
+    }
   }
   return false;
 }
@@ -619,7 +633,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
-  _variants.NextWindow();
+  _shared.NextWindow();
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -970,7 +984,7 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 }
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
-  _variants.Rewind(ctx);
+  _shared.Rewind(ctx);
   for (auto& f : _cols) {
     if (f.extract) {
       f.extract->Rewind();
@@ -1022,7 +1036,16 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
     }
     auto& first = output.data[f.output_slots.front()];
     if (f.nested) {
-      if (survivors != 0 && survivors != f.gathered_count) {
+      if (f.deferred) {
+        f.extract->Read(
+          {.anchor = anchor,
+           .sel = survivors == span
+                    ? *duckdb::FlatVector::IncrementalSelectionVector()
+                    : sel,
+           .count = survivors,
+           .span = span},
+          first, 0, /*entire=*/true);
+      } else if (survivors != 0 && survivors != f.gathered_count) {
         first.Slice(PositionsIn(f.gathered, sel, survivors), survivors);
       }
     } else if (f.deferred) {

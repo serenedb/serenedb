@@ -27,7 +27,6 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/function/serialization.hpp"
-#include "server/planner/expression/columnref.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/relation/plan.hpp"
 #include "server/planner/result_modifier.hpp"
@@ -248,25 +247,6 @@ FieldReads LogicalGet::GetFieldReads(const ColumnIndex& column) const {
            ? function.field_reads(*bind_data,
                                   LogicalIndex(column.GetPrimaryIndex()))
            : FieldReads::NEVER;
-}
-
-std::vector<std::unique_ptr<Expression>> LogicalGet::GetFilterExpressions()
-  const {
-  std::vector<std::unique_ptr<Expression>> filters;
-  for (const auto& entry : table_filters) {
-    const auto index = entry.GetIndex();
-    auto column = std::make_unique<BoundColumnRefExpression>(
-      GetColumnType(column_ids[index]), ColumnBinding(table_index, index));
-    auto filter = ExpressionFilter::GetExpressionFilter(
-                    entry.Filter(), "LogicalGet::GetFilterExpressions")
-                    .ToExpression(*column);
-    if (filter->IsScalar()) {
-      filters.push_back(std::move(column));
-    } else {
-      filters.push_back(std::move(filter));
-    }
-  }
-  return filters;
 }
 
 void LogicalGet::ResolveTypes() {

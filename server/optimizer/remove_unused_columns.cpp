@@ -1793,7 +1793,17 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         {.column = std::move(above.mapped()), .reader = Reader::ABOVE});
     }
   }
-  auto filters = get.GetFilterExpressions();
+  std::vector<std::unique_ptr<Expression>> filters;
+  for (const auto& entry : get.table_filters) {
+    auto column = refer_to(entry.GetIndex());
+    auto filter = ExpressionFilter::GetExpressionFilter(
+                    entry.Filter(), "RemoveUnusedColumns::VisitGet")
+                    .ToExpression(*column);
+    if (filter->IsScalar()) {
+      filter = std::move(column);
+    }
+    filters.push_back(std::move(filter));
+  }
   LogicalFilter::SplitPredicates(filters);
   for (auto& filter : filters) {
     add_uses(filter, Reader::FILTER);
@@ -1834,23 +1844,14 @@ void RemoveUnusedColumns::RemoveColumnsFromLogicalGet(
         [](const Use& use) { return use.column.struct_extracts.empty(); })
         ? FieldReads::NEVER
         : get.GetFieldReads(column_id);
+    const bool reads_fields =
+      field_reads == FieldReads::ALWAYS ||
+      (field_reads == FieldReads::UNLESS_WHOLE_IS_READ &&
+       absl::c_none_of(column_uses, reads_whole));
     const bool is_output_whole = !column_uses.empty() &&
                                  column_uses.front().reader == Reader::ABOVE &&
                                  reads_whole(column_uses.front());
-    const bool reads_fields = [&] {
-      switch (field_reads) {
-        case FieldReads::NEVER:
-          return false;
-        case FieldReads::UNLESS_WHOLE_IS_READ:
-          return absl::c_none_of(column_uses, reads_whole);
-        case FieldReads::UNLESS_WHOLE_IS_RETURNED:
-          return !is_output_whole;
-        case FieldReads::ALWAYS:
-          return true;
-      }
-      std::unreachable();
-    }();
-    if (is_output_whole && field_reads == FieldReads::ALWAYS &&
+    if (reads_fields && is_output_whole &&
         !column_uses.front().column.struct_extracts.empty()) {
       auto fields = TakeFields(column_uses.front().column);
       column_uses.push_back(

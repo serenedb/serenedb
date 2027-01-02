@@ -278,7 +278,6 @@ using table_function_supports_pushdown_filter_t = TableFilterPushdown (*)(
 enum class FieldReads : uint8_t {
   NEVER,
   UNLESS_WHOLE_IS_READ,
-  UNLESS_WHOLE_IS_RETURNED,
   ALWAYS,
 };
 using table_function_field_reads_t =

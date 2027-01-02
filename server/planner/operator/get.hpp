@@ -134,8 +134,6 @@ class LogicalGet : public LogicalOperator {
   //! contents of any columns in the table
   column_t GetAnyColumn() const;
   FieldReads GetFieldReads(const ColumnIndex& column) const;
-  //! The filters in the scan as expressions over its columns
-  std::vector<std::unique_ptr<Expression>> GetFilterExpressions() const;
 
   const LogicalType& GetColumnType(const ColumnIndex& column_index) const;
   const Identifier& GetColumnName(const ColumnIndex& column_index) const;

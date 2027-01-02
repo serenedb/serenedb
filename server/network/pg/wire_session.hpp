@@ -203,6 +203,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
     Close,
   };
   yaclib::Task<StartupOutcome> NegotiateStartup(StartupRequest& startup);
+  void Cancel(uint32_t pid, std::string_view secret);
   yaclib::Task<irs::pg::Frame> NextFrame(irs::pg::FrameKind kind,
                                          uint32_t max_len);
   void DrainNotices();
@@ -362,6 +363,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   bool _require_tls = false;
   ProxyMode _proxy = ProxyMode::Off;
   uint32_t _max_message = kDefaultMaxMessageBytes;
+  uint32_t _protocol_minor = 0;
   std::atomic<uint32_t>* _active = nullptr;
   std::chrono::milliseconds _auth_timeout{0};
   std::span<const hba::Subnet> _proxy_from;

@@ -369,7 +369,7 @@ GSS_REQUEST = struct.pack("!II", 8, 80877104)
         ([_startup_packet(196608, "user", "postgres", "replication", "database")],
          "0A000", "replication connections are not supported by SereneDB"),
         ([_startup_packet(2 << 16, "user", "postgres")],
-         "0A000", "unsupported frontend protocol 2.0: server supports 3.0"),
+         "0A000", "unsupported frontend protocol 2.0: server supports 3.0 to 3.2"),
         ([_startup_packet(196608, "user", "postgres", end=b"")],
          "08P01", "invalid startup packet layout: expected terminator as last byte"),
         ([_startup_packet(196608, "user", "postgres", end=b"\0\0")],
@@ -516,6 +516,75 @@ def test_startup_options_bad_value_is_fatal():
 def test_startup_parameter_bad_value_is_fatal():
     m = _startup_collect({"statement_timeout": "nan"})
     assert [(e.get("S"), e.get("C")) for e in errors(m)] == [("FATAL", "22023")]
+
+
+def _versioned_session(protocol: int, *options: str):
+    """A session with this protocol version: its socket, its pid and cancel key,
+    and the NegotiateProtocolVersion messages."""
+    kw = conn_kwargs()
+    sock = socket.create_connection((kw["host"], kw["port"]), timeout=30)
+    sock.sendall(_startup_packet(protocol, "user", kw["user"],
+                                 "database", kw["dbname"], *options))
+    messages = _until_ready(sock)
+    assert not errors(messages), errors(messages)
+    (key,) = [body for t, body in messages if t == "K"]
+    return sock, *struct.unpack("!I", key[:4]), key[4:], [
+        body for t, body in messages if t == "v"]
+
+
+def _until_ready(sock):
+    received = sock.makefile("rb")
+    messages = []
+    while not messages or messages[-1][0] not in "ZE":
+        kind, size = struct.unpack("!cI", received.read(5))
+        messages.append((kind.decode(), received.read(size - 4)))
+    return messages
+
+
+def _request_cancel(pid: int, key: bytes):
+    kw = conn_kwargs()
+    with socket.create_connection((kw["host"], kw["port"]), timeout=30) as sock:
+        sock.sendall(struct.pack("!III", 12 + len(key), 80877102, pid) + key)
+        assert sock.recv(1) == b"", "a cancel request gets no answer"
+
+
+@pytest.mark.parametrize("protocol, options, key_size, negotiated", [
+    (196608, (), 4, []),
+    (196609, (), 4, []),
+    (196610, (), 32, []),
+    (196608 + 9999, (), 32, [struct.pack("!ii", 196610, 0)]),
+    (196610, ("_pq_.x", "1"), 32, [struct.pack("!ii", 196610, 1) + _cstr("_pq_.x")]),
+])
+def test_cancel_keys_are_long_from_protocol_3_2_on(protocol, options, key_size,
+                                                   negotiated):
+    sock, pid, key, versions = _versioned_session(protocol, *options)
+    with sock:
+        assert len(key) == key_size
+        assert versions == negotiated
+        sock.sendall(_frame("Q", _cstr("select pg_backend_pid()")))
+        assert int(first_field(_until_ready(sock))) == pid
+
+
+@pytest.mark.parametrize("protocol", [196608, 196610])
+def test_only_the_whole_key_cancels(conn, protocol):
+    sock, pid, key, _ = _versioned_session(protocol)
+    with sock:
+        sock.sendall(_frame("Q", _cstr("select pg_sleep(60)")))
+        running = f"select 1 from pg_stat_activity where pid = {pid} and state = 'active'"
+        deadline = time.monotonic() + 30
+        while not rows(conn.run(running)):
+            assert time.monotonic() < deadline, "the query never started"
+            time.sleep(0.05)
+        wrong = bytes([key[0] ^ 1]) + key[1:]
+        for other in (b"", key[:3], key[:4] if len(key) > 4 else key + bytes(28),
+                      key + b"\0", wrong, bytes(300)):
+            _request_cancel(pid, other)
+        _request_cancel(pid ^ 1, key)
+        time.sleep(0.2)
+        assert rows(conn.run(running)), "a wrong key stopped the query"
+        _request_cancel(pid, key)
+        (canceled,) = errors(_until_ready(sock))
+        assert canceled["C"] == "57014"
 
 
 def test_startup_unrecognized_protocol_option_is_negotiated():

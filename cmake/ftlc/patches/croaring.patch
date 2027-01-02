@@ -1,0 +1,13 @@
+--- a/third_party/croaring/include/roaring/containers/containers.h
++++ b/third_party/croaring/include/roaring/containers/containers.h
+@@ -155,8 +155,8 @@
+  * End of shared container code
+  */
+
+-static const char *container_names[] = {"bitset", "array", "run", "shared"};
+-static const char *shared_container_names[] = {
++static const char *const container_names[] = {"bitset", "array", "run", "shared"};
++static const char *const shared_container_names[] = {
+     "bitset (shared)", "array (shared)", "run (shared)"};
+
+ // no matter what the initial container was, convert it to a bitset

@@ -1159,10 +1159,8 @@ IRS_FORCE_INLINE void Locate(const Decoder& decoder, const uint8_t* in,
         Literals<kBlock>(left, escaped, [&](size_t at) IRS_FORCE_INLINE {
           run.escapes[escapes++] = static_cast<uint16_t>(begin + at);
         });
-      const auto is_literal = __builtin_convertvector(
-        __builtin_bit_cast(simd::Bools<kBlock>,
-                           static_cast<simd::MaskBits<kBlock>>(literals)),
-        Signed);
+      const auto is_literal = simd::LanesFromMask<Signed>(
+        static_cast<simd::MaskBits<kBlock>>(literals));
       lengths = (lengths & (is_literal - int8_t{1})) | is_literal;
     }
     const auto own = __builtin_bit_cast(Bytes, lengths);

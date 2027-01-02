@@ -157,9 +157,10 @@ class PostingsStream : public PostingsCursor {
   }
 
   ABSL_CACHELINE_ALIGNED uint32_t _enc_buf[block_io::kEncWords];
-  [[no_unique_address]] ABSL_CACHELINE_ALIGNED utils::Need<
+  [[no_unique_address]] utils::Need<
     IteratorTraits::Frequency(),
-    SlackBuf<uint32_t, doc_limits::kBlockSize, block_codec::kOutSlack>> _freqs;
+    SlackBuf<uint32_t, doc_limits::kBlockSize, block_codec::kOutSlack>> _freqs
+    ABSL_CACHELINE_ALIGNED;
   DocsBuf _docs;
   const duckdb::InputFile* _doc_in;
   const duckdb::InputFile* _pos_in;

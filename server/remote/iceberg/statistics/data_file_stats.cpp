@@ -15,7 +15,7 @@
 
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/dml/row_checks.hpp"
@@ -55,7 +55,7 @@ void IcebergDataFileStats::Populate(
   //! Variant columns emit stats for shredded containers and leaves --
   //! accumulate them per variant column and serialize bounds once all entries
   //! are seen.
-  irs::containers::FlatHashMap<int32_t, IcebergVariantBounds> variant_bounds;
+  irs::containers::NodeHashMap<int32_t, IcebergVariantBounds> variant_bounds;
   auto default_metrics = GetDefaultMetricsConfig(table_metadata);
 
   for (const auto& stats : column_statistics) {

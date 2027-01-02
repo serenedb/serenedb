@@ -29,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -499,7 +500,8 @@ struct DefinitionAxis : irs::Axis<D::kKind...> {
       }
       return index;
     }();
-    return std::forward<F>(f).template operator()<D...[kIndex]>();
+    return std::forward<F>(f)
+      .template operator()<std::tuple_element_t<kIndex, std::tuple<D...>>>();
   }
 };
 

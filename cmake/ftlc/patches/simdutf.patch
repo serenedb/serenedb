@@ -1,0 +1,29 @@
+--- a/third_party/simdutf/include/simdutf/implementation.h
++++ b/third_party/simdutf/include/simdutf/implementation.h
+@@ -88,7 +88,7 @@
+ concept is_byte_like = byte_like<std::remove_cvref_t<T>>;
+
+ template <typename T>
+-concept is_pointer = std::is_pointer_v<T>;
++concept is_raw_pointer = std::is_pointer_v<T>;
+
+ /**
+  * matches anything that behaves like std::span and points to character-like
+@@ -98,7 +98,7 @@
+ template <typename T>
+ concept input_span_of_byte_like = requires(const T &t) {
+   { t.size() } noexcept -> std::convertible_to<std::size_t>;
+-  { t.data() } noexcept -> is_pointer;
++  { t.data() } noexcept -> is_raw_pointer;
+   { *t.data() } noexcept -> is_byte_like;
+ };
+
+@@ -111,7 +111,7 @@
+ template <typename T>
+ concept output_span_of_byte_like = requires(T &t) {
+   { t.size() } noexcept -> std::convertible_to<std::size_t>;
+-  { t.data() } noexcept -> is_pointer;
++  { t.data() } noexcept -> is_raw_pointer;
+   { *t.data() } noexcept -> is_byte_like;
+   { *t.data() } noexcept -> is_mutable;
+ };

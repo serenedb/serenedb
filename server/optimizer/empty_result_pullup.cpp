@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <functional>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/any_join.hpp"
@@ -131,7 +133,8 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(
       auto& aggregate = downCast<LogicalAggregate>(*op);
       if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT &&
           !aggregate.groups.empty() &&
-          absl::c_none_of(aggregate.grouping_sets, &GroupingSet::empty)) {
+          absl::c_none_of(aggregate.grouping_sets,
+                          std::mem_fn(&GroupingSet::empty))) {
         op = std::make_unique<LogicalEmptyResult>(std::move(op));
       }
       return op;

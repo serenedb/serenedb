@@ -797,7 +797,8 @@ def run_vm(tmp_path, job_comes=True, runner_starts=True, pull="images", **env):
         (stubs / name).chmod(0o755)
     (home / "bin" / "installdependencies.sh").write_text(f'#!/bin/bash\necho installdependencies >>"{log}"\n')
     (home / "bin" / "Runner.Listener").write_text("#!/bin/bash\n" + ("" if runner_starts else "exit 1\n"))
-    (home / "run.sh").write_text(f'#!/bin/bash\necho "run.sh $*" >>"{log}"\n' + (f'touch "{tmp_path}/ran"\n' if job_comes else "exec /bin/sleep 2\n"))
+    job = 'touch "$RAN"' if job_comes else 'exec >/dev/null 2>&1\nwhile (( PPID > 1 )) && kill -0 "$PPID"; do /bin/sleep 0.05; done'
+    (home / "run.sh").write_text(f'#!/bin/bash\necho "run.sh $*" >>"{log}"\n{job}\n')
     for script in (home / "bin" / "installdependencies.sh", home / "bin" / "Runner.Listener", home / "run.sh"):
         script.chmod(0o755)
     (tmp_path / "config").write_text(json.dumps({"jit": "secret-jit", "setup": f"echo setup >>{log}", "pull": pull, "runner": {"url": "https://x/r", "sha256": "abc"}}))

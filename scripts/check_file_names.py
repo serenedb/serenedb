@@ -13,7 +13,7 @@ DISALLOWED = {
     ".ipp": "use .hpp",
     ".tpp": "use .hpp",
 }
-C_SOURCES = "tests/drivers/c/"
+C_SOURCES = ("tests/drivers/c/", "cmake/ftlc/")
 
 
 def check_extension(source):

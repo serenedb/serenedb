@@ -28,6 +28,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -280,7 +281,8 @@ class RowMerge {
   size_t PassedPages(const SpilledRun& run, size_t input,
                      const Edge& edge) const;
   bool FreesFinishedRows() const {
-    return HasRuns() || absl::c_any_of(_pieces, &SortedPiece::IsInBlocks);
+    return HasRuns() ||
+           absl::c_any_of(_pieces, std::mem_fn(&SortedPiece::IsInBlocks));
   }
   void FinishPart(size_t part, std::shared_ptr<const Edge> until);
   Unneeded TakeUnneeded(Finished& finished, const Edge* edge)

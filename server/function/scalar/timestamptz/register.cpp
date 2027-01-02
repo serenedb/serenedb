@@ -55,8 +55,8 @@ static const collation::Collator& GetTaggedCollator(const std::string& tag) {
   // "und-u-ks-level1-kc-true": compare at the primary level, but keep case
   // differences
   if (tag == "und-u-ks-level1-kc-true") {
-    static const collation::Collator collator(
-      {.strength = collation::CollationStrength::PRIMARY, .case_level = true});
+    static const collation::Collator collator(collation::CollationSettings{
+      .strength = collation::CollationStrength::PRIMARY, .case_level = true});
     return collator;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),

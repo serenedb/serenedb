@@ -31,7 +31,9 @@ void RegisterSpatial(BuiltinFunctions& loader) {
   RegisterSpatialAggregateFunctions(loader);
   RegisterSpatialTableFunctions(loader);
 
+#ifndef __FTLC__
   RegisterBoostModule(loader);
+#endif
   RegisterGeodesicModule(loader);
   RegisterOSMModule(loader);
   RegisterShapefileModule(loader);

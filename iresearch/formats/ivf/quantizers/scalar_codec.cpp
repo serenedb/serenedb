@@ -138,10 +138,8 @@ IRS_FORCE_INLINE F LoadCodes(const uint8_t* code, size_t i) noexcept {
   } else if constexpr (IsNibble(Q)) {
     return __builtin_convertvector(UnpackNibbles<kN>(code + i / 2), F);
   } else if constexpr (Q == FP16) {
-    return __builtin_convertvector(
-      std::bit_cast<simd::Vec<_Float16, kN>>(
-        simd::Load<simd::Vec<uint16_t, kN>>(code + 2 * i)),
-      F);
+    return simd::FromHalfFloats<kN>(
+      simd::Load<simd::Vec<uint16_t, kN>>(code + 2 * i));
   } else {
     const auto bits =
       __builtin_convertvector(simd::Load<simd::Vec<uint16_t, kN>>(code + 2 * i),

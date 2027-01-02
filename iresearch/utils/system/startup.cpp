@@ -36,7 +36,8 @@
 #include <nss.h>
 #endif
 
-#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+#if !defined(__FTLC__) && defined(__linux__) && \
+  (defined(__x86_64__) || defined(__aarch64__))
 
 namespace irs {
 namespace {

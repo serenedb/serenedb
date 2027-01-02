@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <functional>
+
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -337,7 +339,8 @@ RowsOfCopy ClassifyCopy(LogicalOperator& op,
       auto& aggregate = downCast<LogicalAggregate>(op);
       if (no_input) {
         return aggregate.groups.empty() ||
-                   absl::c_any_of(aggregate.grouping_sets, &GroupingSet::empty)
+                   absl::c_any_of(aggregate.grouping_sets,
+                                  std::mem_fn(&GroupingSet::empty))
                  ? RowsOfCopy::Same
                  : RowsOfCopy::None;
       }

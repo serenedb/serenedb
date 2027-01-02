@@ -1,4 +1,8 @@
 function(sdb_unity_sources target name)
+    if(NOT SDB_UNITY)
+        target_sources(${target} PRIVATE ${ARGN})
+        return()
+    endif()
     set(unity ${CMAKE_CURRENT_BINARY_DIR}/ub_${name}.cpp)
     set(content "")
     foreach(source IN LISTS ARGN)

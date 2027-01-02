@@ -1,0 +1,24 @@
+--- a/third_party/yaclib/include/yaclib/algo/detail/wait_event.hpp
++++ b/third_party/yaclib/include/yaclib/algo/detail/wait_event.hpp
+@@ -68,7 +68,8 @@
+ template <typename Event, template <typename...> typename Counter, template <typename...> typename... Callbacks>
+ struct MultiEvent : Counter<Event, SetDeleter>, Callbacks<MultiEvent<Event, Counter, Callbacks...>>... {
+   static constexpr bool kShared = false;
+-  using Counter<Event, SetDeleter>::Counter;
++  using CounterBase = Counter<Event, SetDeleter>;
++  using CounterBase::CounterBase;
+ };
+
+ }  // namespace yaclib::detail
+--- a/third_party/yaclib/include/yaclib/util/helper.hpp
++++ b/third_party/yaclib/include/yaclib/util/helper.hpp
+@@ -12,7 +12,8 @@
+ template <template <typename...> typename Counter, typename ObjectT>
+ class Helper final : public Counter<ObjectT, DefaultDeleter> {
+  public:
+-  using Counter<ObjectT, DefaultDeleter>::Counter;
++  using CounterBase = Counter<ObjectT, DefaultDeleter>;
++  using CounterBase::CounterBase;
+
+   void IncRef() noexcept final {
+     this->Add(1);

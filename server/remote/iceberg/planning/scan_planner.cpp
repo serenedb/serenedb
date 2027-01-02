@@ -391,14 +391,15 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
 bool IcebergScanPlanner::MatchesDeleteFilters(
   const IcebergDeletePlanningContext& delete_context,
   IcebergDeleteFileReference delete_file) const {
-  if (delete_file.manifest_idx >= delete_manifests.size()) {
+  const auto manifests = delete_context.delete_manifests;
+  if (delete_file.manifest_idx >= manifests.size()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Delete manifest index ", delete_file.manifest_idx,
-              " is out of bounds for ", delete_manifests.size(), " manifests"));
+              " is out of bounds for ", manifests.size(), " manifests"));
   }
-  auto& delete_manifest = delete_manifests[delete_file.manifest_idx].entry;
-  auto& entries = delete_manifest.GetManifestEntries();
+  const auto& entries =
+    manifests[delete_file.manifest_idx].entry.GetManifestEntries();
   if (delete_file.entry_idx >= entries.size()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INTERNAL_ERROR),

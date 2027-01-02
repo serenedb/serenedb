@@ -369,15 +369,12 @@ LeastKeys KeysWanted(const ScanGlobalState& g) {
                                     : LeastKeys{};
 }
 
-void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
-  auto& known = g.known_keys;
-  const absl::MutexLock lock{&known.lock};
-  known.least.Add(found);
-  const auto* last = known.least.NearWorst();
+void TellBound(ScanGlobalState& g, LeastKeys& least) {
+  const auto* last = least.NearWorst();
   if (!last) {
     return;
   }
-  known.last.SetIf(*last, std::less<>{});
+  g.known_keys.last.SetIf(*last, std::less<>{});
   const auto& filter = g.order_dynamic_filter;
   if (!filter || filter->type != g.order_type ||
       !duckdb::RowGroupOrderKeys::HoldValuesOf(g.order_type)) {
@@ -390,6 +387,26 @@ void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
       ? Keys::ValueBehind(*last, g.order_type, order.order_type,
                           order.null_order)
       : Keys::ValueOf(*last, g.order_type, order.order_type, order.null_order));
+}
+
+void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
+  auto& known = g.known_keys;
+  const absl::MutexLock lock{&known.lock};
+  known.least.Add(found);
+  TellBound(g, known.least);
+}
+
+LeastKeys KeysOfSegments(const ScanGlobalState& g) {
+  auto least = g.known_keys.wanted;
+  for (const auto seg : g.segment_order) {
+    if (!HoldsItsKeys(g, seg, OrderColumn(g, seg))) {
+      continue;
+    }
+    if (const auto key = SegmentKey(g, seg); !IsNullKey(g, key)) {
+      least.Add(key);
+    }
+  }
+  return least;
 }
 
 std::shared_ptr<duckdb::DynamicFilterData> FindOrderDynamicFilter(
@@ -494,6 +511,8 @@ void OrderUnits(ScanGlobalState& g,
   if (g.known_keys.wanted.K() != 0) {
     const absl::MutexLock lock{&g.known_keys.lock};
     g.known_keys.least = g.known_keys.wanted;
+    auto of_segments = KeysOfSegments(g);
+    TellBound(g, of_segments);
   }
   g.ordered = true;
   g.units.Order(std::move(keys));

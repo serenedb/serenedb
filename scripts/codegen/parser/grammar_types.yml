@@ -1442,8 +1442,6 @@ Bool:
     - WithDataOnly: true
     - WithNoData: false
     - ChainClause
-    - CommitAction
-    - PreserveOrDelete
     - Generated
     - GeneratedAlways: true
     - GeneratedByDefault
@@ -1475,8 +1473,6 @@ Bool:
     - SchemaOrData
     - CopySchema: true
     - CopyData: false
-    - PreserveRows: true
-    - DeleteRows
     - DistinctOrAll
     - DistinctKeyword: true
     - AllKeyword: false
@@ -1620,6 +1616,15 @@ EnumNeighbor:
     - EnumNeighbor
     - EnumBefore
     - EnumAfter
+
+OnCommit:
+  type: "OnCommit"
+  rules:
+    - CommitAction
+    - CommitEffect
+    - PreserveRows: OnCommit::PreserveRows
+    - DeleteRows: OnCommit::DeleteRows
+    - DropAtCommit: OnCommit::Drop
 
 TriggerTiming:
   type: "TriggerTiming"

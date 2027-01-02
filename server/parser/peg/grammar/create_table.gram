@@ -29,7 +29,7 @@ TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
 CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
 
-CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? TablespaceClause? 'AS' Statement WithData?
+CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? CommitAction? TablespaceClause? 'AS' Statement WithData?
 PartitionSortedOptions <- PartitionOptSortedOptions / SortedOptPartitionOptions
 PartitionOptSortedOptions <- PartitionOptions SortedOptions?
 SortedOptPartitionOptions <- SortedOptions PartitionOptions?
@@ -135,7 +135,8 @@ GeneratedColumnType <- VirtualGeneratedColumn / StoredGeneratedColumn
 VirtualGeneratedColumn <- 'VIRTUAL'
 StoredGeneratedColumn <- 'STORED'
 
-CommitAction <- 'ON' 'COMMIT' PreserveOrDelete 'ROWS'
-PreserveOrDelete <- PreserveRows / DeleteRows
-PreserveRows <- 'PRESERVE'
-DeleteRows <- 'DELETE'
+CommitAction <- 'ON' 'COMMIT' CommitEffect
+CommitEffect <- PreserveRows / DeleteRows / DropAtCommit
+PreserveRows <- 'PRESERVE' 'ROWS'
+DeleteRows <- 'DELETE' 'ROWS'
+DropAtCommit <- 'DROP'

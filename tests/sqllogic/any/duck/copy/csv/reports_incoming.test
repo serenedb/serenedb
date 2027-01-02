@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+CREATE TABLE penalties(hero TEXT, reports INT, excuse TEXT);
+
+statement count 1
+COPY (SELECT encode(E'Low priority queue\nPudge,7,pord weather\nRiki,afk\nChinchopa,1\n'))
+TO '${__TEST_DIR__}/queue.csv' (FORMAT blob);
+
+statement error
+COPY penalties FROM '${__TEST_DIR__}/queue.csv' (FORMAT csv, SKIP [1, 2]);
+----
+<REGEX>:^(?:db error: ERROR: "skip" expects a single argument as an integer value|Invalid Input Error: Copy option "skip" expected an argument of type BIGINT - the argument "\[1, 2\]" of type INTEGER\[\] could not be cast as this type).*
+
+
+statement error
+COPY penalties FROM '${__TEST_DIR__}/queue.csv' (FORMAT csv, IGNORE_ERRORS [true, false]);
+----
+<REGEX>:^(?:db error: ERROR: "ignore_errors" expects a single argument as a boolean value \(e\.g\. TRUE or 1\)|Invalid Input Error: Copy option "ignore_errors" expected an argument of type BOOLEAN - the argument "\[true, false\]" of type BOOLEAN\[\] could not be cast as this type).*
+
+
+statement error
+COPY penalties FROM '${__TEST_DIR__}/queue.csv' (FORMAT csv, IGNORE_ERRORS 0.5);
+----
+<REGEX>:^(?:db error: ERROR: "ignore_errors" expects a boolean value \(e\.g\. TRUE or 1\)|Invalid Input Error: Copy option "ignore_errors" expected an argument of type BOOLEAN - the argument "0\.5" of type DECIMAL\(2,1\) could not be cast as this type).*
+
+
+onlyif serenedb
+statement count 2
+COPY penalties FROM '${__TEST_DIR__}/queue.csv'
+(FORMAT csv, SKIP [1], IGNORE_ERRORS [true], NULL_PADDING []);
+
+onlyif duckdb
+statement count 2
+COPY penalties FROM '${__TEST_DIR__}/queue.csv'
+(FORMAT csv, SKIP 1, IGNORE_ERRORS true, NULL_PADDING true);
+
+query
+SELECT hero, reports, excuse FROM penalties ORDER BY reports DESC;
+----
+hero	reports	excuse
+Pudge	7	pord weather
+Chinchopa	1	NULL
+
+statement ok
+DROP TABLE penalties;

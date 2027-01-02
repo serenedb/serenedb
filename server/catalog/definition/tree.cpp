@@ -42,8 +42,14 @@
 #include "server/parser/statement/select.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/parser/tableref/at_clause.hpp"
-#include "server/parser/tableref/list.hpp"
+#include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/expression_list.hpp"
+#include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
+#include "server/parser/tableref/pivot.hpp"
+#include "server/parser/tableref/show.hpp"
+#include "server/parser/tableref/subquery.hpp"
+#include "server/parser/tableref/table_function.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -99,16 +105,17 @@ class Walk {
     for (auto& entry : node.cte_map.map) {
       auto& cte = *entry.second;
       Query(cte.query_node);
-      Expressions(cte.payload_aggregates);
     }
     Children(node);
     for (auto& modifier : node.modifiers) {
-      Modifier(*modifier);
+      Children(*modifier);
     }
     _visitor.query(node);
   }
 
  private:
+  static constexpr bool kScoped = true;
+
   void Expression(Owned<duckdb::ParsedExpression>& node) {
     if (node) {
       Expression(*node);
@@ -125,15 +132,15 @@ class Walk {
     }
   }
 
-  void Orders(Seen<std::vector<duckdb::OrderByNode>>& orders) {
-    for (auto& order : orders) {
-      Expression(order.expression);
-    }
-  }
-
   void Query(Owned<duckdb::QueryNode>& node) {
     if (node) {
       Query(*node);
+    }
+  }
+
+  void Queries(Seen<std::vector<std::unique_ptr<duckdb::QueryNode>>>& nodes) {
+    for (auto& node : nodes) {
+      Query(node);
     }
   }
 
@@ -146,13 +153,6 @@ class Walk {
   void Relations(Seen<std::vector<std::unique_ptr<duckdb::TableRef>>>& nodes) {
     for (auto& node : nodes) {
       Relation(node);
-    }
-  }
-
-  void Set(Owned<duckdb::UpdateSetInfo>& set) {
-    if (set) {
-      Expressions(set->expressions);
-      Expression(set->condition);
     }
   }
 
@@ -169,176 +169,19 @@ class Walk {
     }
   }
 
-  void Children(Seen<duckdb::TableRef>& node) {
-    switch (node.type) {
-      using enum duckdb::TableReferenceType;
-      case BASE_TABLE:
-        if (auto& at =
-              irs::utils::downCast<duckdb::BaseTableRef>(node).at_clause) {
-          Expression(at->GetExpression());
-        }
-        return;
-      case JOIN: {
-        auto& join = irs::utils::downCast<duckdb::JoinRef>(node);
-        Relation(join.left);
-        Relation(join.right);
-        Expression(join.condition);
-        Expression(join.ranking_expression);
-        return;
-      }
-      case SUBQUERY:
-        Query(irs::utils::downCast<duckdb::SubqueryRef>(node).subquery);
-        return;
-      case TABLE_FUNCTION:
-        Expression(
-          irs::utils::downCast<duckdb::TableFunctionRef>(node).function);
-        return;
-      case EXPRESSION_LIST:
-        for (auto& row :
-             irs::utils::downCast<duckdb::ExpressionListRef>(node).values) {
-          Expressions(row);
-        }
-        return;
-      case PIVOT: {
-        auto& pivot = irs::utils::downCast<duckdb::PivotRef>(node);
-        Relation(pivot.source);
-        Expressions(pivot.aggregates);
-        for (auto& column : pivot.pivots) {
-          Expressions(column.pivot_expressions);
-          for (auto& entry : column.entries) {
-            Expression(entry.expr);
-          }
-          Query(column.subquery);
-        }
-        return;
-      }
-      case SHOW_REF:
-        Query(irs::utils::downCast<duckdb::ShowRef>(node).query);
-        return;
-      case MATCH_RECOGNIZE: {
-        auto& match = irs::utils::downCast<duckdb::MatchRecognizeRef>(node);
-        Relation(match.input);
-        Expressions(match.config->partition_expressions);
-        Orders(match.config->order_by_expressions);
-        Expressions(match.config->measures_expression_list);
-        Expressions(match.config->defines_expression_list);
-        Expression(match.config->pattern);
-        return;
-      }
-      case FILE:
-      case EMPTY_FROM:
-      case COLUMN_DATA:
-      case INVALID:
-      case CTE:
-      case BOUND_TABLE_REF:
-        return;
-    }
-    SDB_ASSERT(false);
+  static void Unknown(const duckdb::QueryNode& node) {
+    SDB_ASSERT(node.type == duckdb::QueryNodeType::BOUND_SUBQUERY_NODE);
   }
 
-  void Children(Seen<duckdb::QueryNode>& node) {
-    switch (node.type) {
-      using enum duckdb::QueryNodeType;
-      case SELECT_NODE: {
-        auto& select = irs::utils::downCast<duckdb::SelectNode>(node);
-        Relation(select.from_table);
-        Expressions(select.select_list);
-        Expression(select.where_clause);
-        Expressions(select.groups.group_expressions);
-        Expression(select.having);
-        Expression(select.qualify);
-        return;
-      }
-      case SET_OPERATION_NODE:
-        for (auto& child :
-             irs::utils::downCast<duckdb::SetOperationNode>(node).children) {
-          Query(child);
-        }
-        return;
-      case RECURSIVE_CTE_NODE: {
-        auto& recursive = irs::utils::downCast<duckdb::RecursiveCTENode>(node);
-        Query(recursive.left);
-        Query(recursive.right);
-        Expressions(recursive.key_targets);
-        return;
-      }
-      case UPDATE_QUERY_NODE: {
-        auto& update = irs::utils::downCast<duckdb::UpdateQueryNode>(node);
-        Relation(update.table);
-        Relation(update.from_table);
-        Set(update.set_info);
-        Expressions(update.returning_list);
-        return;
-      }
-      case DELETE_QUERY_NODE: {
-        auto& deletion = irs::utils::downCast<duckdb::DeleteQueryNode>(node);
-        Relation(deletion.table);
-        Relations(deletion.using_clauses);
-        Expression(deletion.condition);
-        Expressions(deletion.returning_list);
-        return;
-      }
-      case INSERT_QUERY_NODE: {
-        auto& insert = irs::utils::downCast<duckdb::InsertQueryNode>(node);
-        Query(insert.select_statement);
-        if (insert.on_conflict_info) {
-          Expressions(insert.on_conflict_info->target);
-          Expression(insert.on_conflict_info->condition);
-          Set(insert.on_conflict_info->set_info);
-        }
-        Expressions(insert.returning_list);
-        return;
-      }
-      case MERGE_QUERY_NODE: {
-        auto& merge = irs::utils::downCast<duckdb::MergeQueryNode>(node);
-        Relation(merge.target);
-        Relation(merge.source);
-        Expression(merge.join_condition);
-        for (auto& [_, actions] : merge.actions) {
-          for (auto& action : actions) {
-            Expression(action->condition);
-            Set(action->update_info);
-            Expressions(action->expressions);
-          }
-        }
-        Expressions(merge.returning_list);
-        return;
-      }
-      case COPY_QUERY_NODE: {
-        auto& copy = *irs::utils::downCast<duckdb::CopyQueryNode>(node).info;
-        Query(copy.select_statement);
-        Expression(copy.file_path_expression);
-        Expression(copy.where_clause);
-        for (auto& [_, option] : copy.parsed_options) {
-          Expression(option);
-        }
-        return;
-      }
-      case BOUND_SUBQUERY_NODE:
-        return;
-    }
-    SDB_ASSERT(false);
+  static void Unknown(const duckdb::TableRef& node) {
+    SDB_ASSERT(node.type == duckdb::TableReferenceType::INVALID ||
+               node.type == duckdb::TableReferenceType::CTE ||
+               node.type == duckdb::TableReferenceType::BOUND_TABLE_REF);
   }
 
-  void Modifier(Seen<duckdb::ResultModifier>& modifier) {
-    switch (modifier.type) {
-      using enum duckdb::ResultModifierType;
-      case LIMIT_MODIFIER: {
-        auto& limit = irs::utils::downCast<duckdb::LimitModifier>(modifier);
-        Expression(limit.limit);
-        Expression(limit.offset);
-        return;
-      }
-      case ORDER_MODIFIER:
-        Orders(irs::utils::downCast<duckdb::OrderModifier>(modifier).orders);
-        return;
-      case DISTINCT_MODIFIER:
-        Expressions(irs::utils::downCast<duckdb::DistinctModifier>(modifier)
-                      .distinct_on_targets);
-        return;
-    }
-    SDB_ASSERT(false);
-  }
+  static void Unknown(const duckdb::ResultModifier&) { SDB_ASSERT(false); }
+
+#include "server/serialization/children.gen.inc"
 
   const Visitor& _visitor;
 };

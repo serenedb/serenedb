@@ -1,0 +1,99 @@
+statement ok
+CREATE TABLE "Pudge hooks" ("order" INTEGER, note VARCHAR);
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_reparse';
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY, DEFERRABLE;
+
+query
+SELECT current_setting('transaction_isolation') AS isolation,
+       current_setting('transaction_read_only') AS read_only,
+       current_setting('transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+repeatable read	on	on
+
+statement ok
+COMMIT AND CHAIN;
+
+query
+SELECT current_setting('transaction_isolation') AS isolation,
+       current_setting('transaction_read_only') AS read_only,
+       current_setting('transaction_deferrable') AS deferrable;
+----
+isolation	read_only	deferrable
+repeatable read	on	on
+
+statement ok
+ROLLBACK;
+
+statement ok
+SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY, DEFERRABLE;
+
+statement ok
+BEGIN;
+
+statement ok
+SET TRANSACTION READ WRITE, NOT DEFERRABLE;
+
+statement ok
+PREPARE "throw hook" (INTEGER, VARCHAR) AS INSERT INTO "Pudge hooks" VALUES ($1, $2);
+
+statement ok
+EXECUTE "throw hook" (10, 'missed Roshan');
+
+statement ok
+ROLLBACK AND CHAIN;
+
+statement ok
+EXECUTE "throw hook" (12 + 3, 'Chinchopa''s back!');
+
+statement ok
+COMMIT;
+
+statement ok
+SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE, NOT DEFERRABLE;
+
+statement ok
+PREPARE "hook log" AS SELECT * FROM "Pudge hooks" ORDER BY "order";
+
+query rowsort
+EXECUTE "hook log";
+----
+order	note
+15	Chinchopa's back!
+
+statement ok
+ANALYZE "Pudge hooks" ("order", note);
+
+statement ok
+VACUUM ANALYZE "Pudge hooks" ("order");
+
+statement ok
+VACUUM (flush_table) "Pudge hooks";
+
+statement ok
+ATTACH ':memory:' AS "Radiant base";
+
+statement ok
+CREATE TABLE "Radiant base".public.kept AS SELECT * FROM "Pudge hooks";
+
+statement ok
+ATTACH IF NOT EXISTS ':memory:' AS "Radiant base";
+
+query
+SELECT "order", note FROM "Radiant base".public.kept ORDER BY "order";
+----
+order	note
+15	Chinchopa's back!
+
+statement ok
+DETACH "Radiant base";
+
+statement ok
+DETACH DATABASE IF EXISTS "Radiant base";
+
+statement ok
+RESET GLOBAL sdb_faults;

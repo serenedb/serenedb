@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/read_csv.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -79,10 +81,8 @@ std::unique_ptr<LogicalOperator> Binder::CastLogicalOperatorToTypes(
       }
       select_list.push_back(std::move(result));
     }
-    auto projection = std::make_unique<LogicalProjection>(
-      GenerateTableIndex(), std::move(select_list));
-    projection->children.push_back(std::move(op));
-    return std::move(projection);
+    return std::make_unique<LogicalProjection>(
+      GenerateTableIndex(), std::move(select_list), std::move(op));
   }
 }
 
@@ -102,8 +102,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
       logical_type = LogicalOperatorType::LOGICAL_INTERSECT;
       break;
     default:
-      throw InternalException(
-        "Unsupported logical operator type for set-operation");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported logical operator type for set-operation"));
   }
   // Generate the logical plan for the children of the set operation
 

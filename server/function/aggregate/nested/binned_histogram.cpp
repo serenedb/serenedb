@@ -14,16 +14,20 @@
 #include <algorithm>
 #include <cmath>
 #include <concepts>
+#include <optional>
+#include <type_traits>
 
 #include "iresearch/types/cast/rules.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/function/aggregate/histogram_helpers.hpp"
+#include "server/function/aggregate/list_aggregate.hpp"
 #include "server/function/aggregate/nested/functions.hpp"
 #include "server/function/aggregate/sql_value_map.hpp"
+#include "server/function/aggregate/value_access.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -51,7 +55,7 @@ struct HistogramBinState {
 
   bool IsSet() { return bin_boundaries; }
 
-  template<typename OP>
+  template<typename VALUE>
   void InitializeBins(Vector& bin_vector, idx_t pos,
                       AggregateInputData& aggr_input) {
     bin_boundaries = new std::vector<T>();
@@ -59,33 +63,36 @@ struct HistogramBinState {
     auto bin_counts = bin_vector.Values<list_entry_t>();
     auto bin_entry = bin_counts[pos];
     if (!bin_entry.IsValid()) {
-      throw BinderException("Histogram bin list cannot be NULL");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("Histogram bin list cannot be NULL"));
     }
     auto bin_list = bin_entry.GetValue();
 
     auto& bin_child = ListVector::GetChildMutable(bin_vector);
     UnifiedVectorFormat bin_child_data;
-    auto extra_state = OP::CreateExtraState();
-    OP::PrepareData(bin_child, extra_state, bin_child_data);
+    auto extra_state = VALUE::CreateExtraState();
+    VALUE::PrepareData(bin_child, extra_state, bin_child_data);
 
     bin_boundaries->reserve(bin_list.length);
     for (idx_t i = 0; i < bin_list.length; i++) {
       auto bin_child_idx = bin_child_data.sel->get_index(bin_list.offset + i);
       if (!bin_child_data.validity.RowIsValid(bin_child_idx)) {
-        throw BinderException("Histogram bin entry cannot be NULL");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("Histogram bin entry cannot be NULL"));
       }
-      bin_boundaries->push_back(OP::template ExtractValue<T>(
-        bin_child_data, bin_list.offset + i, aggr_input));
+      const auto boundary = VALUE::Create(bin_child_data, bin_child_idx);
+      if constexpr (std::is_same_v<T, string_t>) {
+        bin_boundaries->push_back(aggr_input.allocator.CopyString(boundary));
+      } else {
+        bin_boundaries->push_back(boundary);
+      }
     }
     // sort the bin boundaries
     absl::c_sort(*bin_boundaries, SQLValueLessThan<T>());
     // ensure there are no duplicate bin boundaries
-    for (idx_t i = 1; i < bin_boundaries->size(); i++) {
-      if (Equals::Operation((*bin_boundaries)[i - 1], (*bin_boundaries)[i])) {
-        bin_boundaries->erase(bin_boundaries->begin() + i);
-        i--;
-      }
-    }
+    const auto duplicates =
+      std::ranges::unique(*bin_boundaries, SQLValueEquality<T>());
+    bin_boundaries->erase(duplicates.begin(), duplicates.end());
 
     counts->resize(bin_boundaries->size() + 1);
   }
@@ -116,16 +123,16 @@ struct HistogramBinFunction {
       // both source and target have bin boundaries
       if (!absl::c_equal(*target.bin_boundaries, *source.bin_boundaries,
                          SQLValueEquality<typename STATE::TYPE>())) {
-        throw NotImplementedException(
-          "Histogram - cannot combine histograms with different bin "
-          "boundaries. "
-          "Bin boundaries must be the same for all histograms within the same "
-          "group");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Histogram - cannot combine histograms with different bin "
+                  "boundaries. Bin boundaries must be the same for all "
+                  "histograms within the same group"));
       }
       if (target.counts->size() != source.counts->size()) {
-        throw InternalException(
-          "Histogram combine - bin boundaries are the same but counts are "
-          "different");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Histogram combine - bin boundaries are the "
+                                "same but counts are different"));
       }
       D_ASSERT(target.counts->size() == source.counts->size());
       for (idx_t bin_idx = 0; bin_idx < target.counts->size(); bin_idx++) {
@@ -170,16 +177,18 @@ struct HistogramExact {
   }
 };
 
-template<typename OP, typename T, typename HIST>
+template<typename VALUE, typename HIST>
 void HistogramBinUpdateFunction(Vector inputs[], AggregateInputData& aggr_input,
                                 idx_t input_count, Vector& state_vector,
                                 idx_t count) {
+  using T = VALUE::TYPE;
+
   auto& input = inputs[0];
   auto& bin_vector = inputs[1];
 
-  auto extra_state = OP::CreateExtraState();
+  auto extra_state = VALUE::CreateExtraState();
   UnifiedVectorFormat input_data;
-  OP::PrepareData(input, extra_state, input_data);
+  VALUE::PrepareData(input, extra_state, input_data);
 
   auto states = state_vector.Values<HistogramBinState<T>*>();
   auto data = UnifiedVectorFormat::GetData<T>(input_data);
@@ -190,7 +199,7 @@ void HistogramBinUpdateFunction(Vector inputs[], AggregateInputData& aggr_input,
     }
     auto& state = *states[i].GetValue();
     if (!state.IsSet()) {
-      state.template InitializeBins<OP>(bin_vector, i, aggr_input);
+      state.template InitializeBins<VALUE>(bin_vector, i, aggr_input);
     }
     auto bin_entry = HIST::template GetBin<T>(data[idx], *state.bin_boundaries);
     ++(*state.counts)[bin_entry];
@@ -268,15 +277,15 @@ Value OtherBucketValue(const LogicalType& type) {
       auto& child_types = StructType::GetChildTypes(type);
       child_list_t<Value> child_list;
       for (auto& child_type : child_types) {
-        child_list.push_back(
-          std::make_pair(child_type.first, Value(child_type.second)));
+        child_list.emplace_back(child_type.first, Value(child_type.second));
       }
       return Value::STRUCT(std::move(child_list));
     }
     case LogicalTypeId::LIST:
       return Value::LIST(ListType::GetChildType(type), std::vector<Value>());
     default:
-      throw InternalException("Unsupported type for other bucket");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for other bucket"));
   }
 }
 
@@ -305,70 +314,51 @@ void IsHistogramOtherBinFunction(DataChunk& args, ExpressionState& state,
   }
 }
 
-template<typename OP, typename T>
+template<typename VALUE>
 void HistogramBinFinalizeFunction(Vector& state_vector,
                                   AggregateFinalizeInputData&, Vector& result,
                                   idx_t count, idx_t offset) {
-  auto states = state_vector.Values<HistogramBinState<T>*>();
+  using T = VALUE::TYPE;
 
-  auto& mask = FlatVector::ValidityMutable(result);
-  auto old_len = ListVector::GetListSize(result);
-  idx_t new_entries = 0;
-  bool supports_other_bucket =
+  const bool supports_other_bucket =
     SupportsOtherBucket(MapType::KeyType(result.GetType()));
-  // figure out how much space we need
-  for (idx_t i = 0; i < count; i++) {
-    auto& state = *states[i].GetValue();
-    if (!state.bin_boundaries) {
-      continue;
-    }
-    new_entries += state.bin_boundaries->size();
-    if (state.counts->back() > 0 && supports_other_bucket) {
-      // overflow bucket has entries
-      new_entries++;
-    }
-  }
-  // reserve space in the list vector
-  ListVector::Reserve(result, old_len + new_entries);
-  auto& keys = MapVector::GetKeys(result);
-  auto& values = MapVector::GetValues(result);
-  auto list_entries = FlatVector::GetDataMutable<list_entry_t>(result);
-  auto count_entries = FlatVector::GetDataMutable<uint64_t>(values);
-
-  idx_t current_offset = old_len;
-  for (idx_t i = 0; i < count; i++) {
-    const auto rid = i + offset;
-    auto& state = *states[i].GetValue();
-    if (!state.bin_boundaries) {
-      mask.SetInvalid(rid);
-      continue;
-    }
-
-    auto& list_entry = list_entries[rid];
-    list_entry.offset = current_offset;
-    for (idx_t bin_idx = 0; bin_idx < state.bin_boundaries->size(); bin_idx++) {
-      OP::template HistogramFinalize<T>((*state.bin_boundaries)[bin_idx], keys,
-                                        current_offset);
-      count_entries[current_offset] = (*state.counts)[bin_idx];
-      current_offset++;
-    }
-    if (state.counts->back() > 0 && supports_other_bucket) {
-      // add overflow bucket ("others")
-      // set bin boundary to NULL for overflow bucket
-      keys.SetValue(current_offset, OtherBucketValue(keys.GetType()));
-      count_entries[current_offset] = state.counts->back();
-      current_offset++;
-    }
-    list_entry.length = current_offset - list_entry.offset;
-  }
-  D_ASSERT(current_offset == old_len + new_entries);
-  ListVector::SetListSize(result, current_offset);
-  result.Verify();
+  const auto has_others = [&](const HistogramBinState<T>& state) {
+    return state.counts->back() > 0 && supports_other_bucket;
+  };
+  FinalizeLists<HistogramBinState<T>>(
+    state_vector, result, count, offset,
+    [&](const HistogramBinState<T>& state) -> std::optional<idx_t> {
+      if (!state.bin_boundaries) {
+        return {};
+      }
+      return state.bin_boundaries->size() + has_others(state);
+    },
+    [&] {
+      return [&has_others, &keys = MapVector::GetKeys(result),
+              counts = FlatVector::GetDataMutable<uint64_t>(
+                MapVector::GetValues(result))](
+               const HistogramBinState<T>& state, idx_t row) {
+        for (idx_t bin_idx = 0; bin_idx < state.bin_boundaries->size();
+             bin_idx++) {
+          VALUE::Assign(keys, row, (*state.bin_boundaries)[bin_idx]);
+          counts[row] = (*state.counts)[bin_idx];
+          row++;
+        }
+        if (has_others(state)) {
+          // add overflow bucket ("others")
+          // set bin boundary to NULL for overflow bucket
+          keys.SetValue(row, OtherBucketValue(keys.GetType()));
+          counts[row] = state.counts->back();
+          row++;
+        }
+        return row;
+      };
+    });
 }
 
-template<typename OP, typename T, typename HIST>
+template<typename VALUE, typename HIST>
 AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
-  using STATE_TYPE = HistogramBinState<T>;
+  using STATE_TYPE = HistogramBinState<typename VALUE::TYPE>;
 
   const char* function_name = HIST::EXACT ? "histogram_exact" : "histogram";
 
@@ -376,48 +366,25 @@ AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
   AggregateFunction function(
     function_name, {}, struct_type, AggregateFunction::StateSize<STATE_TYPE>,
     AggregateFunction::StateInitialize<STATE_TYPE, HistogramBinFunction>,
-    HistogramBinUpdateFunction<OP, T, HIST>,
+    HistogramBinUpdateFunction<VALUE, HIST>,
     AggregateFunction::StateCombine<STATE_TYPE, HistogramBinFunction>,
-    HistogramBinFinalizeFunction<OP, T>, nullptr, nullptr,
+    HistogramBinFinalizeFunction<VALUE>, nullptr, nullptr,
     AggregateFunction::StateDestroy<STATE_TYPE, HistogramBinFunction>);
   function.GetSignature()
     .AddParameter("arg", type)
     .AddParameter("bins", LogicalType::LIST(type));
+  function.SetFallible();
   return function;
 }
 
 template<typename HIST>
 AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
-  switch (type.InternalType()) {
-    case PhysicalType::BOOL:
-      return GetHistogramBinFunction<HistogramFunctor, bool, HIST>(type);
-    case PhysicalType::UINT8:
-      return GetHistogramBinFunction<HistogramFunctor, uint8_t, HIST>(type);
-    case PhysicalType::UINT16:
-      return GetHistogramBinFunction<HistogramFunctor, uint16_t, HIST>(type);
-    case PhysicalType::UINT32:
-      return GetHistogramBinFunction<HistogramFunctor, uint32_t, HIST>(type);
-    case PhysicalType::UINT64:
-      return GetHistogramBinFunction<HistogramFunctor, uint64_t, HIST>(type);
-    case PhysicalType::INT8:
-      return GetHistogramBinFunction<HistogramFunctor, int8_t, HIST>(type);
-    case PhysicalType::INT16:
-      return GetHistogramBinFunction<HistogramFunctor, int16_t, HIST>(type);
-    case PhysicalType::INT32:
-      return GetHistogramBinFunction<HistogramFunctor, int32_t, HIST>(type);
-    case PhysicalType::INT64:
-      return GetHistogramBinFunction<HistogramFunctor, int64_t, HIST>(type);
-    case PhysicalType::FLOAT:
-      return GetHistogramBinFunction<HistogramFunctor, float, HIST>(type);
-    case PhysicalType::DOUBLE:
-      return GetHistogramBinFunction<HistogramFunctor, double, HIST>(type);
-    case PhysicalType::VARCHAR:
-      return GetHistogramBinFunction<HistogramStringFunctor, string_t, HIST>(
-        type);
-    default:
-      return GetHistogramBinFunction<HistogramGenericFunctor, string_t, HIST>(
-        type);
-  }
+  return irs::ResolveOr<IntegerTypes::With<bool, float, double, string_t>>(
+    type.InternalType(),
+    [&]<typename T> {
+      return GetHistogramBinFunction<PlainValue<T>, HIST>(type);
+    },
+    [&] { return GetHistogramBinFunction<SortKeyValue, HIST>(type); });
 }
 
 LogicalType CommonBinType(ClientContext& context, const LogicalType& value,
@@ -439,11 +406,7 @@ std::unique_ptr<FunctionData> HistogramBinBindFunction(
   BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-  for (auto& arg : arguments) {
-    if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
-    }
-  }
+  input.RequireKnownTypes();
 
   function.ReplaceImplementation(GetHistogramBinFunction<HIST>(
     CommonBinType(input.GetClientContext(), arguments[0]->GetReturnType(),

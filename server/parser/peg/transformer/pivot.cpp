@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <ranges>
+
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/columnref.hpp"
@@ -44,7 +46,7 @@ std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("Cannot pivot on ", constant ? "constant value" : "subquery",
                   " \"", expression->ToString(), "\""),
-          CURSOR_POS(expression->GetQueryLocation().CursorPosition()));
+          CURSOR_POS(expression->GetQueryLocation()));
       }
     }
   }
@@ -71,7 +73,7 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
   PEGTransformer& transformer, std::unique_ptr<TableRef> source,
   std::optional<std::vector<PivotColumn>> pivots,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> aggregates,
-  std::optional<std::vector<std::string>> groups) {
+  std::optional<std::vector<Identifier>> groups) {
   if (!pivots) {
     if (!aggregates && !groups) {
       THROW_SQL_ERROR(
@@ -83,19 +85,16 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
     if (groups) {
       GroupingSet set;
       for (auto& group : *groups) {
-        Identifier name{std::move(group)};
         set.insert(ProjectionIndex(select->groups.group_expressions.size()));
         select->select_list.push_back(
-          std::make_unique<ColumnRefExpression>(name));
+          std::make_unique<ColumnRefExpression>(group));
         select->groups.group_expressions.push_back(
-          std::make_unique<ColumnRefExpression>(std::move(name)));
+          std::make_unique<ColumnRefExpression>(std::move(group)));
       }
       select->groups.grouping_sets.push_back(std::move(set));
     }
     if (aggregates) {
-      for (auto& aggregate : *aggregates) {
-        select->select_list.push_back(std::move(aggregate));
-      }
+      select->select_list.append_range(std::views::as_rvalue(*aggregates));
     }
     return std::make_unique<SelectStatement>(std::move(select));
   }
@@ -117,37 +116,9 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
   }
   pivot->source = std::move(source);
   if (groups) {
-    pivot->groups = StringsToIdentifiers(*groups);
+    pivot->groups = std::move(*groups);
   }
   return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(pivot)));
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderSingle(
-  PEGTransformer& transformer, const Identifier& name) {
-  return {name.GetIdentifierName()};
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderList(
-  PEGTransformer& transformer, const std::vector<Identifier>& names) {
-  return IdentifiersToStrings(names);
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformParenthesizedNameList(
-  PEGTransformer& transformer, const std::vector<Identifier>& names) {
-  return IdentifiersToStrings(names);
-}
-
-std::vector<std::string> PEGTransformerFactory::TransformBareNameList(
-  PEGTransformer& transformer, const std::vector<Identifier>& names) {
-  return IdentifiersToStrings(names);
-}
-
-bool PEGTransformerFactory::TransformIncludeNulls(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformExcludeNulls(PEGTransformer& transformer) {
-  return false;
 }
 
 std::unique_ptr<SelectStatement>
@@ -162,8 +133,8 @@ PEGTransformerFactory::TransformUnpivotStatement(
     column = std::move(names->column);
     unpivot->unpivot_names = std::move(names->unpivot_names);
   } else {
-    column.unpivot_names.push_back("name");
-    unpivot->unpivot_names.push_back("value");
+    column.unpivot_names.emplace_back("name");
+    unpivot->unpivot_names.emplace_back("value");
   }
   for (auto& target : targets) {
     PivotColumnEntry entry;
@@ -178,8 +149,8 @@ PEGTransformerFactory::TransformUnpivotStatement(
 
 UnpivotNameValues PEGTransformerFactory::TransformIntoNameValues(
   PEGTransformer& transformer, const Identifier& name,
-  const std::vector<std::string>& values) {
-  UnpivotNameValues result{.unpivot_names = StringsToIdentifiers(values)};
+  std::vector<Identifier> values) {
+  UnpivotNameValues result{.unpivot_names = std::move(values)};
   result.column.unpivot_names.push_back(name);
   return result;
 }

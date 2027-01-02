@@ -12,11 +12,13 @@
 #pragma once
 
 #include <absl/container/inlined_vector.h>
+#include <absl/hash/hash.h>
 
 #include <cstdint>
 #include <memory>
 #include <vector>
 
+#include "iresearch/types/limits.hpp"
 #include "server/parser/base_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/tree_delete.hpp"
@@ -79,7 +81,14 @@ class ParsedExpression : public BaseExpression {
 
   bool Equals(const BaseExpression& other) const override;
   virtual bool Equals(const ParsedExpression& other) const;
+  template<typename H>
+  friend H AbslHashValue(H state, const ParsedExpression& expr) {
+    expr.HashTo(absl::HashState::Create(&state));
+    return state;
+  }
+  virtual absl::HashState HashTo(absl::HashState state) const;
   hash_t Hash() const;
+  idx_t CountNodes(idx_t limit = NumericLimits<idx_t>::Maximum()) const;
 
   //! Create a copy of this expression
   virtual std::unique_ptr<ParsedExpression> Copy() const = 0;
@@ -99,11 +108,6 @@ class ParsedExpression : public BaseExpression {
   //! query_location) from other into this
   void CopyBase(const ParsedExpression& other);
 
-  static bool Equals(const std::unique_ptr<ParsedExpression>& left,
-                     const std::unique_ptr<ParsedExpression>& right);
-  static bool ListEquals(
-    const std::vector<std::unique_ptr<ParsedExpression>>& left,
-    const std::vector<std::unique_ptr<ParsedExpression>>& right);
   static bool NamedListEquals(
     const std::vector<std::unique_ptr<ParsedExpression>>& left,
     const std::vector<std::unique_ptr<ParsedExpression>>& right);
@@ -114,9 +118,6 @@ class ParsedExpression : public BaseExpression {
   uint16_t parts_behind = 0;
   uint32_t node : kNodeBits = 0;
   uint32_t scope : kScopeBits = 0;
-
- protected:
-  hash_t NodeHash() const override;
 };
 
 }  // namespace duckdb

@@ -13,10 +13,16 @@
 
 #include <array>
 #include <span>
+#include <type_traits>
 
+#include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/abs.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -126,9 +132,9 @@ struct MadAccessor<dtime_tz_t, interval_t, dtime_t> {
 // first k + 1 elements of the union. The largest element in that combined
 // partition is the element at rank k.
 template<typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP>
-static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k,
-                           bool next, PAIR_OP&& pair, LEFT_OP&& left,
-                           RESULT_TYPE* dest, int64_t& hint) {
+void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next,
+                    PAIR_OP&& pair, LEFT_OP&& left, RESULT_TYPE* dest,
+                    int64_t& hint) {
   D_ASSERT(k + 1 == left_count);
   D_ASSERT(next == (left_count == right_count));
 
@@ -219,7 +225,7 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k,
   }
 }
 
-template<typename MEDIAN_TYPE>
+template<typename MEDIAN_TYPE, typename RESULT_TYPE>
 struct MedianAbsoluteDeviationOperation : QuantileOperation {
   static constexpr idx_t kMaxScannedDeviations = 32;
   static constexpr idx_t kDeviationSelects = 8;
@@ -232,7 +238,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
       finalize_data.ReturnNull();
       return;
     }
-    using INPUT_TYPE = typename STATE::InputType;
+    using INPUT_TYPE = STATE::InputType;
     using MAD = MadAccessor<INPUT_TYPE, T, MEDIAN_TYPE>;
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =
@@ -244,42 +250,51 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
         middle, finalize_data.result);
     };
     std::array<T, 2> middle;
+    MEDIAN_TYPE med;
     if (QuantileLongList<INPUT_TYPE>::IsLong(state.linked_list)) {
       const QuantileLongList<INPUT_TYPE> values(bind_data.context,
                                                 state.linked_list);
       const std::span interps(&interp, 1);
-      const auto med = median(values.Select(interps, false).data());
+      med = median(values.Select(interps, false).data());
       absl::c_copy(values.Select(interps, false, MAD(med)), middle.begin());
     } else {
       auto* values = FlattenedQuantileValues<INPUT_TYPE>::Flatten(
                        finalize_data, state.linked_list)
                        .Data();
-      const auto med = median(SelectInPlace(values, 0, count, interp, false));
+      med = median(SelectInPlace(values, 0, count, interp, false));
       const MAD mad(med);
       SelectInPlace(values, 0, count, interp, false, mad);
       middle = {mad(values[interp.FRN]), mad(values[interp.CRN])};
     }
     target = interp.template Extract<T, T>(middle.data(), finalize_data.result);
+    CheckDeviation(med, target);
   }
 
-  template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE>
+  template<typename T>
+  static void CheckDeviation(const MEDIAN_TYPE& median, const T& deviation) {
+    if constexpr (std::is_same_v<MEDIAN_TYPE, timestamp_t>) {
+      if (!median.IsFinite() && Interval::GetMicro(deviation) != 0) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+          ERR_MSG(
+            "Cannot compute the deviation of finite values from infinity"));
+      }
+    }
+  }
+
+  template<typename STATE>
   static void Window(AggregateInputData& aggr_input_data,
                      const WindowPartitionInput& partition,
                      const_data_ptr_t g_state, data_ptr_t l_state,
                      const SubFrames* subframes_per_row, idx_t count,
                      Vector& result, idx_t row_idx) {
-    using MAD = MadAccessor<INPUT_TYPE, RESULT_TYPE, MEDIAN_TYPE>;
+    using MAD =
+      MadAccessor<typename STATE::InputType, RESULT_TYPE, MEDIAN_TYPE>;
 
-    auto& state = *reinterpret_cast<STATE*>(l_state);
-    auto gstate = reinterpret_cast<const STATE*>(g_state);
-
-    auto& data = state.GetOrCreateWindowCursor(partition);
-    const auto& fmask = partition.filter_mask;
-
-    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
-    auto& rmask = FlatVector::ValidityMutable(result);
-
-    QuantileIncluded<INPUT_TYPE> included(fmask, data);
+    D_ASSERT(!partition.all_valid.empty());
+    // Paged chunks do not track this but it is really necessary for performance
+    const bool all_included =
+      partition.filter_mask.CannotHaveNull() && partition.all_valid[0];
 
     D_ASSERT(aggr_input_data.bind_data);
     auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
@@ -287,209 +302,144 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto& quantile = bind_data.quantiles[0];
 
-    auto& window_state = state.GetOrCreateWindowState();
-    D_ASSERT(gstate && gstate->window_tree);
-    const auto tree = gstate->window_tree->ForBatch(
-      aggr_input_data, partition, subframes_per_row, count, kDeviationSelects,
-      window_state.prevs);
+    auto rdata = FlatVector::GetDataMutable<RESULT_TYPE>(result);
     std::vector<RESULT_TYPE> deviations;
-    MEDIAN_TYPE med;
     int64_t hint = 0;
-    typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
 
-    for (idx_t ridx = 0; ridx < count; ++ridx) {
-      const auto& frames = subframes_per_row[ridx];
-      if (!tree) {
-        window_state.UpdateFrames(partition, data, included, frames);
-      }
-      const auto n =
-        tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
-      if (!n) {
-        rmask.Set(ridx, false);
-        continue;
-      }
+    ForEachQuantileFrame<STATE>(
+      aggr_input_data, partition, g_state, l_state, subframes_per_row, count,
+      kDeviationSelects, result, [&](const idx_t ridx, const auto& frame) {
+        const auto n = frame.count;
+        const auto med =
+          frame.template Percentile<MEDIAN_TYPE, false>(quantile, result);
 
-      med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(
-                     data, ranges, frames.size(), n, result, quantile)
-                 : window_state.template WindowScalar<MEDIAN_TYPE, false>(
-                     n, result, quantile, bind_data.desc);
+        const QuantileInterpolator<false> interp(quantile, n);
+        const MAD mad(med);
 
-      QuantileInterpolator<false> interp(quantile, n);
-      MAD mad(med);
+        if ((frame.tree && n <= kMaxScannedDeviations) ||
+            !Value::IsFinite(med)) {
+          deviations.clear();
+          deviations.reserve(n);
 
-      if ((tree && n <= kMaxScannedDeviations) || !Value::IsFinite(med)) {
-        deviations.clear();
-        deviations.reserve(n);
-
-        if (included.AllValid()) {
-          for (const auto& frame : frames) {
-            for (auto i = frame.start; i < frame.end; ++i) {
-              deviations.push_back(mad(data[i]));
+          if (all_included) {
+            for (const auto& bounds : frame.bounds) {
+              for (auto i = bounds.start; i < bounds.end; ++i) {
+                deviations.push_back(mad(frame.data[i]));
+              }
             }
-          }
-        } else {
-          for (const auto& frame : frames) {
-            for (auto i = frame.start; i < frame.end; ++i) {
-              if (included(i)) {
-                deviations.push_back(mad(data[i]));
+          } else {
+            for (const auto& bounds : frame.bounds) {
+              for (auto i = bounds.start; i < bounds.end; ++i) {
+                if (frame.included(i)) {
+                  deviations.push_back(mad(frame.data[i]));
+                }
               }
             }
           }
+
+          D_ASSERT(deviations.size() == n);
+          rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
+            SelectInPlace(deviations.data(), 0, n, interp, false), result);
+          CheckDeviation(med, rdata[ridx]);
+        } else {
+          // The median lies between the two halves of the sorted frame values.
+          // Absolute deviations decrease as values in the lower half approach
+          // the median and increase as values in the upper half move away from
+          // the median. Reading the lower half in reverse therefore produces
+          // two non-decreasing deviation ranges without materializing or
+          // sorting those ranges.
+          const auto left_count = (n + 1) / 2;
+          const auto right_count = n - left_count;
+          const auto k = interp.FRN;
+          auto pair = [&](idx_t i) {
+            const auto values =
+              frame.Select(std::array{left_count - i - 1, left_count + k - i});
+            return std::array{mad(values[0]), mad(values[1])};
+          };
+          auto left = [&](idx_t i) {
+            return mad(frame.Select(std::array{left_count - i - 1})[0]);
+          };
+
+          std::array<RESULT_TYPE, 2> dest;
+          SelectUnionNth<RESULT_TYPE>(left_count, right_count, k,
+                                      interp.CRN != interp.FRN, pair, left,
+                                      dest.data(), hint);
+          rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
+            dest.data(), result);
         }
-
-        D_ASSERT(deviations.size() == n);
-        rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
-          SelectInPlace(deviations.data(), 0, n, interp, false), result);
-      } else {
-        // The median lies between the two halves of the sorted frame values.
-        // Absolute deviations decrease as values in the lower half approach the
-        // median and increase as values in the upper half move away from the
-        // median. Reading the lower half in reverse therefore produces two
-        // non-decreasing deviation ranges without materializing or sorting
-        // those ranges.
-        const auto select = [&](auto ranks) {
-          if (tree) {
-            return tree->SelectValues(data, ranges, frames.size(), ranks);
-          }
-          std::array<INPUT_TYPE, std::tuple_size_v<decltype(ranks)>> values;
-          for (idx_t r = 0; r < values.size(); ++r) {
-            values[r] = window_state.values.Select(ranks[r]);
-          }
-          return values;
-        };
-        const auto left_count = (n + 1) / 2;
-        const auto right_count = n - left_count;
-        const auto k = interp.FRN;
-        auto pair = [&](idx_t i) {
-          const auto values =
-            select(std::array{left_count - i - 1, left_count + k - i});
-          return std::array{mad(values[0]), mad(values[1])};
-        };
-        auto left = [&](idx_t i) {
-          return mad(select(std::array{left_count - i - 1})[0]);
-        };
-
-        std::array<RESULT_TYPE, 2> dest;
-        SelectUnionNth<RESULT_TYPE>(left_count, right_count, k,
-                                    interp.CRN != interp.FRN, pair, left,
-                                    dest.data(), hint);
-        rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(
-          dest.data(), result);
-      }
-    }
+      });
   }
 };
 
-std::unique_ptr<FunctionData> BindMAD(BindAggregateFunctionInput& input) {
-  return std::make_unique<QuantileBindData>(input.GetClientContext(),
-                                            Value::DECIMAL(int16_t(5), 2, 1));
-}
-
-template<typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>
-AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(
-  const LogicalType& input_type, const LogicalType& target_type) {
-  using STATE = QuantileState<INPUT_TYPE>;
-  using OP = MedianAbsoluteDeviationOperation<MEDIAN_TYPE>;
-  auto fun =
-    QuantileBufferingAggregate<STATE, TARGET_TYPE, OP>(input_type, target_type);
-  fun.SetBindCallback(BindMAD);
-  fun.SetStructStateExport(QuantileStateLayout<STATE>);
-  fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  fun.SetIsHolistic(true);
-  fun.SetWindowBatchCallback(
-    OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
-  fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-  return fun;
-}
-
-AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
-  const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::FLOAT:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<float, float,
-                                                              float>(type,
-                                                                     type);
-    case LogicalTypeId::DOUBLE:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<double, double,
-                                                              double>(type,
-                                                                      type);
-    case LogicalTypeId::DECIMAL:
-      switch (type.InternalType()) {
-        case PhysicalType::INT16:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int16_t, int16_t, int16_t>(type, type);
-        case PhysicalType::INT32:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int32_t, int32_t, int32_t>(type, type);
-        case PhysicalType::INT64:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            int64_t, int64_t, int64_t>(type, type);
-        case PhysicalType::INT128:
-          return GetTypedMedianAbsoluteDeviationAggregateFunction<
-            hugeint_t, hugeint_t, hugeint_t>(type, type);
-        default:
-          throw NotImplementedException(
-            "Unimplemented Median Absolute Deviation DECIMAL aggregate");
-      }
-
-    case LogicalTypeId::DATE:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<
-        date_t, timestamp_t, interval_t>(type, LogicalType::INTERVAL);
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<
-        timestamp_t, timestamp_t, interval_t>(type, LogicalType::INTERVAL);
-    case LogicalTypeId::TIME:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<dtime_t, dtime_t,
-                                                              interval_t>(
-        type, LogicalType::INTERVAL);
-    case LogicalTypeId::TIME_TZ:
-      return GetTypedMedianAbsoluteDeviationAggregateFunction<
-        dtime_tz_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
-
-    default:
-      throw NotImplementedException(
-        "Unimplemented Median Absolute Deviation aggregate");
+struct MadFunction {
+  static AggregateFunction Get(const LogicalType& type) {
+    auto fun = GetImplementation(type);
+    fun.SetName("mad");
+    fun.SetBindCallback(Bind);
+    fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+    fun.SetIsHolistic(true);
+    fun.SetFallible();
+    return fun;
   }
-}
 
-AggregateFunction GetMedianAbsoluteDeviationAggregateFunction(
-  const LogicalType& type) {
-  auto result = GetMedianAbsoluteDeviationAggregateFunctionInternal(type);
-  result.SetFallible();
-  return result;
-}
+  static AggregateFunction GetImplementation(const LogicalType& type) {
+    if (type.id() == LogicalTypeId::DECIMAL && !type.HasParameters()) {
+      return QuantileStub(type, type, FunctionParameterKind::STANDARD);
+    }
+    switch (type.id()) {
+      case LogicalTypeId::FLOAT:
+      case LogicalTypeId::DOUBLE:
+      case LogicalTypeId::DECIMAL:
+        return irs::Resolve<DecimalTypes::With<float, double>>(
+          type.InternalType(),
+          [&]<typename T> { return Make<T, T, T>(type, type); });
+      case LogicalTypeId::DATE:
+        return Make<date_t, timestamp_t, interval_t>(type,
+                                                     LogicalType::INTERVAL);
+      case LogicalTypeId::TIMESTAMP:
+      case LogicalTypeId::TIMESTAMP_TZ:
+        return Make<timestamp_t, timestamp_t, interval_t>(
+          type, LogicalType::INTERVAL);
+      case LogicalTypeId::TIME:
+        return Make<dtime_t, dtime_t, interval_t>(type, LogicalType::INTERVAL);
+      case LogicalTypeId::TIME_TZ:
+        return Make<dtime_tz_t, dtime_t, interval_t>(type,
+                                                     LogicalType::INTERVAL);
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
+    }
+  }
 
-std::unique_ptr<FunctionData> BindMedianAbsoluteDeviationDecimal(
-  BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto impl =
-    GetMedianAbsoluteDeviationAggregateFunction(arguments[0]->GetReturnType());
-  function.ReplaceImplementation(impl);
-  function.SetName("mad");
-  function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
-  function.SetIsHolistic(true);
-  return BindMAD(input);
-}
+  template<typename INPUT_TYPE, typename MEDIAN_TYPE, typename TARGET_TYPE>
+  static AggregateFunction Make(const LogicalType& input_type,
+                                const LogicalType& target_type) {
+    return QuantileBufferingAggregate<
+      QuantileState<INPUT_TYPE>, TARGET_TYPE,
+      MedianAbsoluteDeviationOperation<MEDIAN_TYPE, TARGET_TYPE>>(input_type,
+                                                                  target_type);
+  }
+
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto& function = input.GetBoundFunction();
+    if (function.GetArguments()[0].id() == LogicalTypeId::DECIMAL) {
+      function.ReplaceImplementation(
+        Get(input.GetArguments()[0]->GetReturnType()));
+    }
+    return QuantileBindData::BindMedian(input);
+  }
+};
 
 }  // namespace
 
 AggregateFunctionSet MadFun::GetFunctions() {
   AggregateFunctionSet mad("mad");
-  AggregateFunction decimal_mad({}, LogicalTypeId::DECIMAL, nullptr, nullptr,
-                                nullptr, nullptr, nullptr,
-                                FunctionNullHandling::DEFAULT_NULL_HANDLING,
-                                nullptr, BindMedianAbsoluteDeviationDecimal);
-  decimal_mad.GetSignature().AddParameter("x", LogicalTypeId::DECIMAL);
-  mad.AddFunction(decimal_mad);
-
-  const std::vector<LogicalType> MAD_TYPES = {
-    LogicalType::FLOAT,     LogicalType::DOUBLE, LogicalType::DATE,
-    LogicalType::TIMESTAMP, LogicalType::TIME,   LogicalType::TIMESTAMP_TZ,
-    LogicalType::TIME_TZ};
-  for (const auto& type : MAD_TYPES) {
-    mad.AddFunction(GetMedianAbsoluteDeviationAggregateFunction(type));
+  for (const LogicalTypeId type :
+       {LogicalTypeId::DECIMAL, LogicalTypeId::FLOAT, LogicalTypeId::DOUBLE,
+        LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP, LogicalTypeId::TIME,
+        LogicalTypeId::TIMESTAMP_TZ, LogicalTypeId::TIME_TZ}) {
+    mad.AddFunction(MadFunction::Get(type));
   }
   return mad;
 }

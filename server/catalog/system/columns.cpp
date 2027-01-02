@@ -23,12 +23,15 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <optional>
+#include <string>
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/definition/references.hpp"
+#include "server/catalog/types/logical.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
@@ -54,6 +57,29 @@ int16_t PositionOf(const Columns& columns, Oid column) {
   return column == 0 || it == columns.end()
            ? int16_t{0}
            : static_cast<int16_t>(it - columns.begin() + 1);
+}
+
+bool IsText(const duckdb::ParsedExpression& value) {
+  return value.GetExpressionClass() == duckdb::ExpressionClass::CONSTANT &&
+         irs::utils::downCast<duckdb::ConstantExpression>(value)
+             .GetLiteral()
+             .kind == duckdb::LiteralKind::STRING;
+}
+
+std::optional<std::string> TypedText(const catalog::Printer& printer,
+                                     const duckdb::ParsedExpression& value,
+                                     const duckdb::LogicalType& type) {
+  if (IsText(value)) {
+    return absl::StrCat(printer.Expression(value), "::", printer.SqlType(type));
+  }
+  if (value.GetExpressionClass() == duckdb::ExpressionClass::CAST) {
+    const auto& cast = irs::utils::downCast<duckdb::CastExpression>(value);
+    if (!cast.IsTryCast() && IsText(cast.Child())) {
+      return absl::StrCat(printer.Expression(cast.Child()),
+                          "::", printer.Expression(cast.TargetType()));
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace
@@ -98,7 +124,8 @@ int16_t Attnums::Of(const catalog::TableDefinition& table, Oid column) {
 }
 
 bool HasDefault(const catalog::Column& column) {
-  if (column.content != catalog::Column::Content::Default) {
+  if (column.content != catalog::Column::Content::Default ||
+      column.identity != catalog::Column::Identity::None) {
     return false;
   }
   const auto* expression = column.value.get();
@@ -116,53 +143,25 @@ bool HasDefault(const catalog::Column& column) {
 std::string DefaultText(const catalog::Printer& printer,
                         const catalog::Column& column) {
   const auto& value = *column.value;
-  auto text = printer.Expression(value);
-  if (column.IsGenerated()) {
-    return text;
+  if (!column.IsGenerated()) {
+    if (auto text = TypedText(printer, value, column.type)) {
+      return *std::move(text);
+    }
+    if (value.GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
+      const auto& call =
+        irs::utils::downCast<duckdb::FunctionExpression>(value);
+      const auto& arguments = call.GetArguments();
+      if (call.FunctionName() == std::string_view{"nextval"} &&
+          arguments.size() == 1) {
+        if (const auto sequence =
+              TypedText(printer, arguments.front().GetExpression(),
+                        irs::pg::REGCLASS())) {
+          return absl::StrCat("nextval(", *sequence, ")");
+        }
+      }
+    }
   }
-  if (value.GetExpressionClass() == duckdb::ExpressionClass::CONSTANT) {
-    return irs::utils::downCast<duckdb::ConstantExpression>(value)
-                 .GetLiteral()
-                 .kind == duckdb::LiteralKind::STRING
-             ? absl::StrCat(text, "::", printer.SqlType(column.type))
-             : text;
-  }
-  if (value.GetExpressionClass() != duckdb::ExpressionClass::FUNCTION) {
-    return text;
-  }
-  const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(value);
-  const auto& arguments = call.GetArguments();
-  if (call.FunctionName() != std::string_view{"nextval"} ||
-      arguments.size() != 1 ||
-      arguments.front().GetExpression().GetExpressionClass() !=
-        duckdb::ExpressionClass::CONSTANT) {
-    return text;
-  }
-  return absl::StrCat("nextval(",
-                      printer.Expression(arguments.front().GetExpression()),
-                      "::regclass)");
-}
-
-std::vector<IndexElement> IndexElements(const catalog::IndexDefinition& index) {
-  std::vector<IndexElement> elements;
-  elements.reserve(index.keys.size() + index.included.size());
-  for (const auto& key : index.keys) {
-    elements.emplace_back(key.column, key.expression.get());
-  }
-  for (const auto& column : index.included) {
-    elements.emplace_back(column.column, column.expression.get());
-  }
-  return elements;
-}
-
-std::vector<int16_t> IndexAttnums(const Object& index, const Object& relation) {
-  const auto& definition = index.As<catalog::IndexDefinition>();
-  std::vector<int16_t> attnums;
-  attnums.reserve(definition.keys.size() + definition.included.size());
-  for (const auto& element : IndexElements(definition)) {
-    attnums.push_back(AttnumOf(relation, element.column));
-  }
-  return attnums;
+  return printer.Expression(value);
 }
 
 std::vector<std::string> IndexAttributeNames(const catalog::CatalogView& view,

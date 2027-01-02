@@ -100,8 +100,15 @@ irs::ByPhraseOptions OpenPhrase(std::span<const Slot> slots) {
   return out;
 }
 
+irs::ByPhraseOptions CappedPhrase(std::span<const Slot> slots,
+                                  irs::PosAttr::value_t max_width) {
+  auto out = OpenPhrase(slots);
+  out.LimitWidth(max_width);
+  return out;
+}
+
 uint64_t ReferenceMatches(std::span<const std::string> docs,
-                          std::span<const Slot> slots) {
+                          std::span<const Slot> slots, uint32_t max_width = 0) {
   std::vector<tests::phrase_ref::Gap> gaps;
   for (const auto& slot : slots) {
     if (gaps.empty()) {
@@ -122,7 +129,8 @@ uint64_t ReferenceMatches(std::span<const std::string> docs,
       }
       ++pos;
     }
-    matched += tests::phrase_ref::Enumerate(positions, gaps).matched ? 1 : 0;
+    matched +=
+      tests::phrase_ref::Enumerate(positions, gaps, max_width).matched ? 1 : 0;
   }
   return matched;
 }
@@ -165,6 +173,66 @@ TEST(PhraseOpenGapIndexTest, matches_agree_with_the_reference) {
     const auto top = TopOf(index, *filter, scorer, false);
     EXPECT_EQ(ReferenceMatches(docs, slots), top.reached);
     EXPECT_FALSE(top.scores.empty());
+  }
+}
+
+TEST(PhraseOpenGapIndexTest, max_width_matches_agree_with_the_reference) {
+  const irs::BM25 scorer;
+  const auto docs = Corpus(2000);
+  const PositionalIndex index{docs, scorer};
+  struct Case {
+    std::vector<Slot> slots;
+    uint32_t max_width;
+  };
+  const Case cases[] = {
+    {{{"a", 0}, {"r", 1}}, 3},
+    {{{"r", 0}, {"a", 1}}, 2},
+    {{{"a", 0}, {"b", 1}, {"r", 1}}, 4},
+    {{{"a", 0}, {"c", 2}, {"r", 1}}, 6},
+    {{{"a", 0}, {"a", 1}, {"r", 0}}, 3},
+    {{{"a", 0}, {"b", 1}, {"c", 1}}, 4},
+    {{{"a", 0}, {"b", 1}, {"c", 1}, {"d", 30}}, 40},
+  };
+  uint64_t capped = 0;
+  uint64_t open = 0;
+  for (const auto& [slots, max_width] : cases) {
+    SCOPED_TRACE(max_width);
+    const auto filter = Lowered(CappedPhrase(slots, max_width));
+    const auto top = TopOf(index, *filter, scorer, false);
+    const auto expected = ReferenceMatches(docs, slots, max_width);
+    EXPECT_EQ(expected, top.reached);
+    EXPECT_EQ(expected != 0, !top.scores.empty());
+    capped += expected;
+    open += ReferenceMatches(docs, slots);
+  }
+  EXPECT_LT(0U, capped);
+  EXPECT_LT(capped, open);
+}
+
+TEST(PhraseOpenGapIndexTest, max_width_pruned_top_matches_full_top) {
+  const irs::BM25 scorer;
+  const PositionalIndex index{Corpus(20000), scorer};
+  struct Case {
+    std::vector<Slot> slots;
+    uint32_t max_width;
+  };
+  const Case cases[] = {
+    {{{"a", 0}, {"r", 1}}, 4},
+    {{{"a", 0}, {"b", 1}, {"r", 1}}, 6},
+    {{{"a", 0}, {"b", 1}}, 3},
+    {{{"a", 0}, {"b", 1}, {"c", 1}}, 5},
+  };
+  for (const auto& [slots, max_width] : cases) {
+    SCOPED_TRACE(max_width);
+    const auto filter = Lowered(CappedPhrase(slots, max_width));
+    const auto full = TopOf(index, *filter, scorer, false);
+    const auto pruned = TopOf(index, *filter, scorer, true);
+    ASSERT_EQ(tests::kTop, full.scores.size());
+    ASSERT_EQ(full.scores.size(), pruned.scores.size());
+    for (size_t i = 0; i != full.scores.size(); ++i) {
+      EXPECT_FLOAT_EQ(full.scores[i], pruned.scores[i]) << i;
+    }
+    EXPECT_LE(pruned.reached, full.reached);
   }
 }
 

@@ -1,0 +1,164 @@
+# EXISTS and NOT EXISTS with <, <=, >, >= and <> find the outer rows that a join finds.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE ewr_nulls AS SELECT i AS id, NULLIF(i % 4, 3) AS k, NULLIF(i % 6, 5) AS x FROM generate_series(0, 47) g(i);
+
+
+statement ok
+CREATE TABLE ewr_few (k INTEGER, x INTEGER);
+
+
+statement ok
+INSERT INTO ewr_few VALUES (0, 2), (0, 2), (0, NULL), (1, NULL), (2, 0), (2, 3), (NULL, 9), (NULL, NULL);
+
+
+statement ok
+CREATE TABLE ewr_none (k INTEGER, x INTEGER);
+
+
+statement ok
+CREATE TABLE ewr_rows AS SELECT i AS id, i % 3 AS k, i % 40 * 50 AS x FROM generate_series(0, 239) g(i);
+
+
+statement ok
+CREATE TABLE ewr_many AS SELECT i % 3 AS k, 300 + i % 3 * 400 + i * 7919 % 700 AS x FROM generate_series(0, 1799) g(i);
+
+
+foreach op < <= > >= <>
+
+foreach outer ewr_nulls ewr_rows
+
+foreach inner ewr_few ewr_none ewr_many
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE EXISTS (SELECT 1 FROM ${inner} s WHERE s.k = t.k AND t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(DISTINCT id ORDER BY id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON s.k = t.k AND t.x ${op} s.x) j) AS found, (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE NOT EXISTS (SELECT 1 FROM ${inner} s WHERE s.k = t.k AND t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY id) FROM (SELECT id FROM ${outer} EXCEPT SELECT t.id FROM ${outer} t JOIN ${inner} s ON s.k = t.k AND t.x ${op} s.x) e) AS others, (SELECT count(*) FROM (SELECT EXISTS (SELECT 1 FROM ${inner} s WHERE s.k = t.k AND t.x ${op} s.x) AS e FROM ${outer} t) v WHERE e) = (SELECT count(DISTINCT id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON s.k = t.k AND t.x ${op} s.x) j) AS as_value;
+----
+found	others	as_value
+t	t	t
+
+
+query
+SELECT (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE EXISTS (SELECT 1 FROM ${inner} s WHERE t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(DISTINCT id ORDER BY id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON t.x ${op} s.x) j) AS found, (SELECT array_agg(id ORDER BY id) FROM ${outer} t WHERE NOT EXISTS (SELECT 1 FROM ${inner} s WHERE t.x ${op} s.x)) IS NOT DISTINCT FROM (SELECT array_agg(id ORDER BY id) FROM (SELECT id FROM ${outer} EXCEPT SELECT t.id FROM ${outer} t JOIN ${inner} s ON t.x ${op} s.x) e) AS others, (SELECT count(*) FROM (SELECT EXISTS (SELECT 1 FROM ${inner} s WHERE t.x ${op} s.x) AS e FROM ${outer} t) v WHERE e) = (SELECT count(DISTINCT id) FROM (SELECT t.id FROM ${outer} t JOIN ${inner} s ON t.x ${op} s.x) j) AS as_value;
+----
+found	others	as_value
+t	t	t
+
+
+endloop
+
+endloop
+
+endloop
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT x) AS values FROM ewr_rows t WHERE EXISTS (SELECT 1 FROM ewr_many s WHERE s.k = t.k AND s.x > t.x);
+----
+rows	values
+168	36
+
+
+query
+SELECT count(DISTINCT x) AS latest FROM ewr_many t WHERE NOT EXISTS (SELECT 1 FROM ewr_many s WHERE s.k = t.k AND s.x > t.x);
+----
+latest
+3
+
+
+query
+SELECT count(*) AS n FROM ewr_rows t WHERE EXISTS (SELECT 1 FROM ewr_many s WHERE s.k = t.k AND s.x > t.x AND s.x < t.x + 60);
+----
+n
+90
+
+
+# Many rows per key and NULLs on both sides, as a condition, as a value and beside other conditions. The bounds of each key say what is right.
+
+statement ok
+CREATE TABLE ewr_outer AS SELECT i AS id, CASE WHEN i % 31 <> 30 THEN i % 23 END AS k, i % 2 AS half, CASE WHEN i % 19 <> 18 THEN i * 7919 % 11000 END AS x FROM generate_series(0, 1999) g(i);
+
+
+statement ok
+CREATE TABLE ewr_inner AS SELECT CASE WHEN i % 29 <> 28 THEN i % 21 END AS k, i % 2 AS half, CASE WHEN i % 17 <> 16 AND i % 21 <> 5 THEN 500 + i * 6007 % 10000 END AS x FROM generate_series(0, 19999) g(i);
+
+
+statement ok
+CREATE TABLE ewr_bounds AS SELECT k, min(x) AS lo, max(x) AS hi FROM ewr_inner GROUP BY k;
+
+
+statement ok
+CREATE VIEW ewr_right AS SELECT t.*, coalesce(t.x < hi, false) AS lt, coalesce(t.x <= hi, false) AS le, coalesce(t.x > lo, false) AS gt, coalesce(t.x >= lo, false) AS ge, coalesce(t.x <> lo OR t.x <> hi, false) AS ne FROM ewr_outer t LEFT JOIN ewr_bounds b ON b.k = t.k;
+
+
+query
+SELECT count(*) FILTER (WHERE lt IS DISTINCT FROM EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x < s.x)) AS lt,
+  count(*) FILTER (WHERE le IS DISTINCT FROM EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x <= s.x)) AS le,
+  count(*) FILTER (WHERE gt IS DISTINCT FROM EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND s.x < t.x)) AS gt,
+  count(*) FILTER (WHERE ge IS DISTINCT FROM EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND s.x <= t.x)) AS ge,
+  count(*) FILTER (WHERE ne IS DISTINCT FROM EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND s.x <> t.x)) AS ne,
+  count(*) FILTER (WHERE lt) AS lt_rows, count(*) FILTER (WHERE gt) AS gt_rows, count(*) FILTER (WHERE ne) AS ne_rows FROM ewr_right t;
+----
+lt	le	gt	ge	ne	lt_rows	gt_rows	ne_rows
+0	0	0	0	0	1522	1524	1595
+
+
+foreach not TRUE/**/AND NOT
+
+query
+SELECT (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x < s.x)) = sum(id) FILTER (WHERE ${not} lt) AS lt,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x <= s.x)) = sum(id) FILTER (WHERE ${not} le) AS le,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x > s.x)) = sum(id) FILTER (WHERE ${not} gt) AS gt,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x >= s.x)) = sum(id) FILTER (WHERE ${not} ge) AS ge,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x <> s.x)) = sum(id) FILTER (WHERE ${not} ne) AS ne FROM ewr_right;
+----
+lt	le	gt	ge	ne
+t	t	t	t	t
+
+
+query
+SELECT (SELECT sum(id) FROM ewr_outer t WHERE id < 100 OR ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x < s.x)) = sum(id) FILTER (WHERE id < 100 OR ${not} lt) AS beside_or,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x < s.x AND t.id > 700)) = sum(id) FILTER (WHERE ${not} (lt AND id > 700)) AS outer_condition,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND t.x * 2 < s.x + t.x)) = sum(id) FILTER (WHERE ${not} lt) AS computed,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE s.k = t.k AND s.half = t.half AND t.x < s.x)) = (SELECT sum(id) FROM ewr_outer t LEFT JOIN (SELECT k, half, max(x) AS hi FROM ewr_inner GROUP BY k, half) b ON b.k = t.k AND b.half = t.half WHERE ${not} coalesce(t.x < b.hi, false)) AS two_keys,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE t.x < s.x)) = sum(id) FILTER (WHERE ${not} coalesce(x < (SELECT max(x) FROM ewr_inner), false)) AS no_key,
+  (SELECT sum(id) FROM ewr_outer t WHERE ${not} EXISTS (SELECT 1 FROM ewr_inner s WHERE t.x <> s.x)) = sum(id) FILTER (WHERE ${not} x IS NOT NULL) AS no_key_ne FROM ewr_right;
+----
+beside_or	outer_condition	computed	two_keys	no_key	no_key_ne
+t	t	t	t	t	t
+
+
+endloop
+
+
+# A value that can't be computed is no error when no outer row asks for its key.
+
+statement ok
+CREATE TABLE ewr_texts AS SELECT i % 100 AS k, CASE WHEN i % 100 = 77 THEN 'none' ELSE (i % 50)::TEXT END AS t FROM generate_series(0, 4999) g(i);
+
+
+statement ok
+CREATE TABLE ewr_asks AS SELECT i % 50 AS k, i % 40 AS x FROM generate_series(0, 999) g(i);
+
+
+foreach not TRUE/**/AND NOT
+
+query
+SELECT (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s WHERE s.k = a.k AND s.x > a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} k > x) AS range_of_a_cast,
+  (SELECT count(*) FROM ewr_asks a WHERE ${not} EXISTS (SELECT 1 FROM (SELECT k, t::INTEGER AS x FROM ewr_texts) s CROSS JOIN ewr_none n WHERE s.k = a.k AND s.x > a.x)) = (SELECT count(*) FROM ewr_asks WHERE ${not} FALSE) AS beside_no_rows;
+----
+range_of_a_cast	beside_no_rows
+t	t
+
+
+endloop
+
+
+statement ok
+DROP VIEW ewr_right;
+
+
+statement ok
+DROP TABLE ewr_nulls, ewr_few, ewr_none, ewr_rows, ewr_many, ewr_outer, ewr_inner, ewr_bounds, ewr_texts, ewr_asks;

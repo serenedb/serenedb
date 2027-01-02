@@ -29,29 +29,30 @@
 namespace sdb::network::http::test {
 namespace {
 
+using irs::http::Method;
+
 template<Endpoint E>
 std::unique_ptr<HttpHandler> Handler() {
   return Make(E);
 }
 
 constexpr auto kRoutes = std::to_array<Route>({
-  {HttpMethod::Post, "/test/echo", Handler<Endpoint::Echo>},
-  {HttpMethod::Get, "/test/ping", Handler<Endpoint::Ping>},
-  {HttpMethod::Get, "/test/bytes", Handler<Endpoint::Bytes>},
-  {HttpMethod::Post, "/test/fuzz", Handler<Endpoint::Fuzz>},
-  {HttpMethod::Get, "/test/status", Handler<Endpoint::Status>},
-  {HttpMethod::Get, "/test/session_user", Handler<Endpoint::SessionUser>},
-  {HttpMethod::Get, "/test/system_user", Handler<Endpoint::SystemUser>},
-  {HttpMethod::Get, "/test/is_superuser", Handler<Endpoint::IsSuperuser>},
-  {HttpMethod::Post, "/test/copy", Handler<Endpoint::Copy>,
-   SessionScope::Request},
+  {Method::Post, "/test/echo", Handler<Endpoint::Echo>},
+  {Method::Get, "/test/ping", Handler<Endpoint::Ping>},
+  {Method::Get, "/test/bytes", Handler<Endpoint::Bytes>},
+  {Method::Post, "/test/fuzz", Handler<Endpoint::Fuzz>},
+  {Method::Get, "/test/status", Handler<Endpoint::Status>},
+  {Method::Get, "/test/session_user", Handler<Endpoint::SessionUser>},
+  {Method::Get, "/test/system_user", Handler<Endpoint::SystemUser>},
+  {Method::Get, "/test/is_superuser", Handler<Endpoint::IsSuperuser>},
+  {Method::Post, "/test/copy", Handler<Endpoint::Copy>, SessionScope::Request},
 });
 
 SDB_HTTP_API kTest{"test", kRoutes, kEsMaxBodyBytes};
 
 constexpr auto kOpenRoutes = std::to_array<Route>({
-  {HttpMethod::Get, "/test/ping", Handler<Endpoint::Ping>},
-  {HttpMethod::Get, "/test/session_user", Handler<Endpoint::SessionUser>},
+  {Method::Get, "/test/ping", Handler<Endpoint::Ping>},
+  {Method::Get, "/test/session_user", Handler<Endpoint::SessionUser>},
 });
 
 SDB_HTTP_API kOpen{"test-open", Api{.routes = kOpenRoutes, .login = false}};

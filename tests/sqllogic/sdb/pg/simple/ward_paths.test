@@ -1,0 +1,25 @@
+control substitution on
+
+statement ok
+CREATE DOMAIN ward_route AS MAP(INTEGER, VARCHAR);
+
+statement count 4
+COPY (
+    SELECT entry FROM (VALUES
+        (1, '{"tick":1,"spot":{"x":3,"y":22},"route":{"1":"Pudge","2":"Riki"}}'),
+        (2, '{"tick":2,"spot":"(0,1)","route":{"2":"Chinchopa"}}'),
+        (3, '{"tick":3,"spot":"(5,7)","route":{}}'),
+        (4, '{"tick":4,"spot":null,"route":null}')
+    ) calls(tick, entry) ORDER BY tick
+) TO '${__TEST_DIR__}/routes.ndjson' (FORMAT text);
+
+query
+SELECT tick, spot::TEXT AS ward, route[1] AS scout, route[2] AS backup, cardinality(route) AS players
+FROM read_ndjson('${__TEST_DIR__}/routes.ndjson', columns = {tick: 'INTEGER', spot: 'point', route: 'ward_route'})
+ORDER BY tick;
+----
+tick	ward	scout	backup	players
+1	(3,22)	Pudge	Riki	2
+2	(0,1)	NULL	Chinchopa	1
+3	(5,7)	NULL	NULL	0
+4	NULL	NULL	NULL	NULL

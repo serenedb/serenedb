@@ -25,10 +25,6 @@
 
 namespace duckdb {
 
-CTEJoinFilterCollector::CTEJoinFilterCollector(
-  const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets)
-  : join_targets(targets) {}
-
 std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
   LogicalOperator& op,
   const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets) {
@@ -38,14 +34,11 @@ std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
 }
 
 static bool CanPassCTEJoinFilter(LogicalOperator& op) {
-  bool safe = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      safe &= !(*expr)->IsVolatile() && !(*expr)->CanThrow() &&
-              !(*expr)->RequiresOrderedExecution() &&
-              !ExpressionBarrier::Contains(**expr);
-    });
-  return safe;
+  return LogicalOperatorVisitor::AllExpressions(op, [](const Expression& expr) {
+    return !expr.IsVolatile() && !expr.CanThrow() &&
+           !expr.RequiresOrderedExecution() &&
+           !ExpressionBarrier::Contains(expr);
+  });
 }
 
 static bool ContainsCTEJoinKeys(LogicalOperator& op,
@@ -55,21 +48,6 @@ static bool ContainsCTEJoinKeys(LogicalOperator& op,
     if (!absl::c_linear_search(bindings, key)) {
       return false;
     }
-  }
-  return true;
-}
-
-static bool MapCTEJoinProjection(LogicalProjection& projection,
-                                 std::vector<ColumnBinding>& keys) {
-  for (auto& key : keys) {
-    if (key.table_index != projection.table_index) {
-      return false;
-    }
-    auto& expr = projection.GetExpression(key);
-    if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-      return false;
-    }
-    key = downCast<BoundColumnRefExpression>(expr).Binding();
   }
   return true;
 }
@@ -85,7 +63,7 @@ static optional_ptr<LogicalCTERef> FindCTEJoinSource(
       return ref.is_recurring ? nullptr : &ref;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      if (!MapCTEJoinProjection(downCast<LogicalProjection>(op), keys)) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(keys)) {
         return nullptr;
       }
       break;
@@ -157,7 +135,7 @@ void CTEJoinFilterCollector::PushFilter(
                  comparisons);
       return;
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      if (!MapCTEJoinProjection(downCast<LogicalProjection>(op), target_keys)) {
+      if (!downCast<LogicalProjection>(op).RebindToInput(target_keys)) {
         return;
       }
       break;
@@ -171,7 +149,7 @@ void CTEJoinFilterCollector::PushFilter(
           return;
         }
         for (auto& grouping_set : aggregate.grouping_sets) {
-          if (!grouping_set.count(key.column_index)) {
+          if (!grouping_set.contains(key.column_index)) {
             return;
           }
         }
@@ -189,8 +167,8 @@ void CTEJoinFilterCollector::PushFilter(
         auto child_bindings = child->GetColumnBindings();
         auto child_keys = target_keys;
         for (auto& key : child_keys) {
-          auto position = absl::c_find(bindings, key) - bindings.begin();
-          key = child_bindings[position];
+          key =
+            child_bindings[ColumnBinding::IndexOf(bindings, key).GetIndex()];
         }
         PushFilter(*child, source, source_keys, std::move(child_keys),
                    comparisons);

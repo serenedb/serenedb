@@ -11,14 +11,11 @@
 
 #include "server/planner/operator/limit.hpp"
 
+#include <algorithm>
+
 #include "iresearch/types/operator/add.hpp"
 
 namespace duckdb {
-
-LogicalLimit::LogicalLimit(BoundLimitNode limit_val, BoundLimitNode offset_val)
-  : LogicalOperator(LogicalOperatorType::LOGICAL_LIMIT),
-    limit_val(std::move(limit_val)),
-    offset_val(std::move(offset_val)) {}
 
 optional_idx LogicalLimit::TotalRows() const {
   if (limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
@@ -34,17 +31,12 @@ optional_idx LogicalLimit::TotalRows() const {
   return total;
 }
 
-std::vector<ColumnBinding> LogicalLimit::GetColumnBindings() {
-  return GetDerivedColumnBindings();
-}
-
 idx_t LogicalLimit::EstimateCardinality(ClientContext& context) {
   auto child_cardinality = children[0]->EstimateCardinality(context);
   switch (limit_val.Type()) {
     case LimitNodeType::CONSTANT_VALUE:
-      if (limit_val.GetConstantValue() < child_cardinality) {
-        child_cardinality = limit_val.GetConstantValue();
-      }
+      child_cardinality =
+        std::min(child_cardinality, limit_val.GetConstantValue());
       break;
     case LimitNodeType::CONSTANT_PERCENTAGE:
       child_cardinality =
@@ -55,7 +47,5 @@ idx_t LogicalLimit::EstimateCardinality(ClientContext& context) {
   }
   return child_cardinality;
 }
-
-void LogicalLimit::ResolveTypes() { types = children[0]->types; }
 
 }  // namespace duckdb

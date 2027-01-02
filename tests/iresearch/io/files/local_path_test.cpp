@@ -38,20 +38,19 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/runtime/query_context.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
-using duckdb::ErrorData;
 using duckdb::FileExistence;
 using duckdb::FileFlags;
 using duckdb::FileHandle;
 using duckdb::FileSystem;
-using duckdb::IOException;
 using duckdb::QueryContext;
 using tests::CreateDummyFile;
 
@@ -134,6 +133,22 @@ TEST_F(LocalPathTest, Canonicalization) {
 }
 
 #ifndef _WIN32
+TEST_F(LocalPathTest, CanonicalizesAPathWhoseRootFolderIsMissing) {
+  struct Case {
+    std::string_view input;
+    std::string_view expected;
+  };
+  constexpr Case kCases[]{
+    {"/serenedb_missing/a", "/serenedb_missing/a"},
+    {"/serenedb_missing//a/./b/", "/serenedb_missing/a/b"},
+    {"/serenedb_missing/a/../b", "/serenedb_missing/b"},
+    {"/../../serenedb_missing", "/serenedb_missing"},
+  };
+  for (const auto& test : kCases) {
+    EXPECT_EQ(_fs->CanonicalizePath(std::string{test.input}), test.expected);
+  }
+}
+
 TEST_F(LocalPathTest, DistinguishesMissingFilesFromSymlinkLoops) {
   const auto dir = Directory("existence_checks");
   const auto file = _fs->JoinPath(dir, "file");
@@ -150,23 +165,16 @@ TEST_F(LocalPathTest, DistinguishesMissingFilesFromSymlinkLoops) {
 
   const auto loop = _fs->JoinPath(dir, "loop");
   std::filesystem::create_symlink("loop", loop);
-  ErrorData error;
+  irs::pg::SqlErrorData error;
   ASSERT_EQ(_fs->TryFileExists(loop, nullptr, &error), FileExistence::UNKNOWN);
-  EXPECT_TRUE(error.RawMessage().contains(loop)) << error.RawMessage();
-  // ErrorData rethrows a generic exception. The I/O type and ELOOP must
-  // survive so callers can distinguish this path from a missing file.
+  EXPECT_TRUE(error.errmsg.contains(loop)) << error.errmsg;
   const auto expect_loop = [&](auto probe) {
     try {
       probe();
       FAIL() << "symlink loop accepted";
-    } catch (const duckdb::Exception& ex) {
-      const ErrorData detail{ex};
-      EXPECT_EQ(detail.Type(), duckdb::ExceptionType::IO);
-      EXPECT_EQ(detail.RawMessage(), error.RawMessage());
-      const auto& info = detail.ExtraInfo();
-      const auto code = info.find("errno");
-      ASSERT_NE(code, info.end());
-      EXPECT_EQ(code->second, absl::StrCat(ELOOP));
+    } catch (const irs::SqlException& ex) {
+      EXPECT_EQ(ex.Message(), error.errmsg);
+      EXPECT_EQ(ex.Code(), irs::pg::ErrcodeForFileAccess(ELOOP));
     }
   };
   expect_loop([&] { _fs->FileExists(loop); });
@@ -174,6 +182,35 @@ TEST_F(LocalPathTest, DistinguishesMissingFilesFromSymlinkLoops) {
   expect_loop([&] { _fs->IsPipe(loop); });
   _fs->RemoveDirectory(dir);
   EXPECT_FALSE(_fs->DirectoryExists(dir));
+}
+
+TEST_F(LocalPathTest, CanonicalizesAPathAsTheSystemOpensIt) {
+  const auto root = _fs->CanonicalizePath(Directory("canonicalize_links"));
+  const std::filesystem::path allowed{root + "/allowed"};
+  std::filesystem::create_directories(allowed / "a\\b");
+  std::filesystem::create_directories(root + "/other/dir");
+  std::filesystem::create_directory_symlink(root + "/other/dir",
+                                            allowed / "link");
+  CreateDummyFile(root + "/other/file");
+  struct Case {
+    std::string_view input;
+    std::string_view expected;
+  };
+  constexpr Case kCases[]{
+    {"/allowed/link/file", "/other/dir/file"},
+    {"/allowed/link/../file", "/other/file"},
+    {"/allowed/link/../missing", "/other/missing"},
+    {"/allowed/link/../../missing", "/missing"},
+    {"/allowed/link/missing/../file", "/other/dir/file"},
+    {"/allowed/a\\b/../file", "/allowed/file"},
+    {"/allowed/a\\b/../../file", "/file"},
+    {"/allowed/missing/../file", "/allowed/file"},
+  };
+  for (const auto& test : kCases) {
+    EXPECT_EQ(_fs->CanonicalizePath(absl::StrCat(root, test.input)),
+              absl::StrCat(root, test.expected));
+  }
+  _fs->RemoveDirectory(root);
 }
 
 TEST_F(LocalPathTest, TryRemoveFileReportsWhetherItRemovedAFile) {
@@ -222,10 +259,10 @@ TEST_F(LocalPathTest, StrictListingReportsUnreadableEntries) {
   };
   ASSERT_TRUE(list(root, false, false));
   EXPECT_EQ(listed, std::vector<std::string>{"file"});
-  EXPECT_THROW(list(root, true, false), IOException);
-  EXPECT_THROW(list(root, true, true), IOException);
+  EXPECT_THROW(list(root, true, false), irs::IoError);
+  EXPECT_THROW(list(root, true, true), irs::IoError);
   EXPECT_FALSE(list(loop, false, false));
-  EXPECT_THROW(list(loop, true, false), IOException);
+  EXPECT_THROW(list(loop, true, false), irs::IoError);
   EXPECT_FALSE(list(_fs->JoinPath(root, "missing"), true, false));
   EXPECT_FALSE(list(_fs->JoinPath(file, "below_a_file"), true, false));
   _fs->RemoveFile(loop);
@@ -244,7 +281,7 @@ TEST_F(LocalPathTest, RemovesFilesAfterAnErrorBeforeReportingIt) {
   std::filesystem::create_symlink("loop", loop);
   EXPECT_THROW(
     _fs->RemoveFiles({first, _fs->JoinPath(loop, "below_a_loop"), last}),
-    IOException);
+    irs::IoError);
   EXPECT_FALSE(_fs->FileExists(first));
   EXPECT_FALSE(_fs->FileExists(last));
   _fs->RemoveDirectory(dir);
@@ -269,10 +306,9 @@ TEST_F(LocalPathTest, StrictRecursiveRemovalReportsPermissionDenied) {
     try {
       _fs->RemoveDirectoryExtended(dir, options);
       FAIL() << "removed a file in a read-only directory";
-    } catch (const IOException& error) {
-      const ErrorData detail{error};
-      EXPECT_TRUE(detail.RawMessage().contains(std::strerror(EACCES)))
-        << detail.RawMessage();
+    } catch (const irs::InsufficientPrivilege& error) {
+      EXPECT_TRUE(error.Message().contains(std::strerror(EACCES)))
+        << error.Message();
     }
     EXPECT_TRUE(_fs->FileExists(file));
   }

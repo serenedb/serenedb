@@ -22,6 +22,8 @@
 
 #include <memory>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/catalog/static_strings.hpp"
@@ -52,13 +54,41 @@ bool HasOffset(WindowBoundary boundary) {
 
 }  // namespace
 
-WindowExpression::WindowExpression()
-  : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW} {
+WindowFrameBound FrameBoundOf(WindowBoundary boundary,
+                              const BaseExpression* offset, bool is_start) {
+  switch (boundary) {
+    using enum WindowBoundary;
+    case UNBOUNDED_PRECEDING:
+      return {.words = "UNBOUNDED PRECEDING"};
+    case CURRENT_ROW_ROWS:
+      return {.words = "CURRENT ROW", .units = "ROWS"};
+    case CURRENT_ROW_RANGE:
+      return {.words = "CURRENT ROW", .units = "RANGE"};
+    case CURRENT_ROW_GROUPS:
+      return {.words = "CURRENT ROW", .units = "GROUPS"};
+    case EXPR_PRECEDING_ROWS:
+      return {offset->ToString(), " PRECEDING", "ROWS"};
+    case EXPR_PRECEDING_RANGE:
+      return {offset->ToString(), " PRECEDING", "RANGE"};
+    case EXPR_PRECEDING_GROUPS:
+      return {offset->ToString(), " PRECEDING", "GROUPS"};
+    case EXPR_FOLLOWING_ROWS:
+      return {offset->ToString(), " FOLLOWING", "ROWS"};
+    case EXPR_FOLLOWING_RANGE:
+      return {offset->ToString(), " FOLLOWING", "RANGE"};
+    case EXPR_FOLLOWING_GROUPS:
+      return {offset->ToString(), " FOLLOWING", "GROUPS"};
+    case UNBOUNDED_FOLLOWING:
+      if (!is_start) {
+        return {.words = "UNBOUNDED FOLLOWING"};
+      }
+      [[fallthrough]];
+    case INVALID:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized ", is_start ? "FROM" : "TO",
+                              " in WindowExpression"));
+  }
 }
-
-WindowExpression::WindowExpression(QualifiedName function_name)
-  : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW},
-    qualified_name{std::move(function_name)} {}
 
 std::unique_ptr<WindowExpression> WindowExpression::Builtin(
   Identifier name, sdb::catalog::Kind kind) {

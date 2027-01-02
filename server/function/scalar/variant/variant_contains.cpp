@@ -24,9 +24,9 @@ static bool IsObjectEqual(const VariantNode& haystack,
   // for every needle we need to find an occurrence in the haystack
   // elements in the haystack are not consumed, so multiple needles can be
   // satisfied by one haystack element
-  for (const auto& needle_child : needle.GetObjectChildren()) {
+  for (const auto needle_child : needle.GetObjectChildren()) {
     auto found = false;
-    for (const auto& haystack_child : haystack.GetObjectChildren()) {
+    for (const auto haystack_child : haystack.GetObjectChildren()) {
       if (needle_child.key != haystack_child.key) {
         continue;
       }
@@ -120,7 +120,7 @@ static bool RecursiveHaystackWalk(const VariantNode& haystack,
       }
       break;
     case VariantLogicalType::OBJECT:
-      for (const auto& child : haystack.GetObjectChildren()) {
+      for (const auto child : haystack.GetObjectChildren()) {
         if (RecursiveHaystackWalk(child.value, needle)) {
           return true;
         }
@@ -136,7 +136,6 @@ static bool RecursiveHaystackWalk(const VariantNode& haystack,
 static void VariantContainsFunction(DataChunk& input, ExpressionState& state,
                                     Vector& result) {
   D_ASSERT(input.ColumnCount() == 2);
-  (void)state;
 
   const auto count = input.size();
   const VectorIterator<VectorVariantType> haystacks(input.data[0]);

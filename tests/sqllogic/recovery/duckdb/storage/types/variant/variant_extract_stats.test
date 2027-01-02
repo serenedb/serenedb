@@ -12,7 +12,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
+SET GLOBAL sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 statement ok
 create table tbl(col VARIANT);
@@ -112,7 +112,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -131,7 +131,7 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
 
 statement ok
 insert into tbl select {'a': 'test', 'b': false}
@@ -144,7 +144,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -162,15 +162,13 @@ SET variant_minimum_shredding_size = 0;
 
 # as above
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
 
 # Field 'a' is fully shredded
-# serened's stats() of a VARIANT object's field has no bounds on its tables:
-# https://github.com/serenedb/serenedb/issues/3773
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max_string_length from (select stats(col.a) s from tbl limit 1);
 ----
-NULL	NULL
+"test"	4
 
 # Field 'b' is not shredded
 # serened's stats() returns a VARIANT, which it sends to the client as JSON
@@ -284,7 +282,7 @@ statement ok
 delete from tbl;
 
 statement ok
-SET sdb_faults = 'force_variant_shredding=STRUCT(a STRUCT(b VARCHAR, c VARCHAR))';
+SET GLOBAL sdb_faults = 'force_variant_shredding=STRUCT(a STRUCT(b VARCHAR, c VARCHAR))';
 
 statement ok
 insert into tbl select {'a': {'b': 'hello', 'c': 'world'}} from range(5)
@@ -297,7 +295,7 @@ statement ok
 checkpoint
 
 statement ok
-SET sdb_faults = 'shutdown_on_packet';
+SET GLOBAL sdb_faults = 'shutdown_on_packet';
 
 statement error connection closed
 SELECT 1;
@@ -310,28 +308,24 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # A depth-2 path through nested shredded OBJECTs propagates stats
-# serened's stats() of a VARIANT object's field has no bounds on its tables:
-# https://github.com/serenedb/serenedb/issues/3773
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col.a.b) s from tbl limit 1);
 ----
-NULL	NULL
+"hello"	"hello"
 
-# as above
 query
 select s.fully_shredded.stats.min, s.fully_shredded.stats.max from (select stats(col.a.c) s from tbl limit 1);
 ----
-NULL	NULL
+"world"	"world"
 
-# as above, and serened sends the VARIANT stats() returns to the client as JSON
+# serened's stats() returns a VARIANT, which it sends to the client as JSON
 query
 select stats(col.a.b).shredding_state from tbl limit 1;
 ----
-"INCONSISTENT"
+"SHREDDED"
 
 # The intermediate OBJECT is fully shredded too
-# as above
 query
 select stats(col.a).shredding_state from tbl limit 1;
 ----
-"INCONSISTENT"
+"SHREDDED"

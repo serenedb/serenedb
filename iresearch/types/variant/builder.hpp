@@ -16,18 +16,26 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/variant/iterator.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/owning_string_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/encoding_util.hpp"
@@ -54,44 +62,19 @@ namespace duckdb {
 constexpr uint32_t VARIANT_INVALID_KEY = std::numeric_limits<uint32_t>::max();
 
 inline void VariantBuilderAppendVarint(std::string& blob, uint32_t value) {
-  auto size = EncodingUtil::LEB128Size(value);
-  auto pos = blob.size();
-  blob.resize(pos + size);
-  EncodingUtil::EncodeUnsignedLEB128<uint32_t>(data_ptr_cast(blob.data()) + pos,
-                                               value);
+  data_t bytes[EncodingUtil::MaxLEB128Size<uint32_t>()];
+  const auto size = EncodingUtil::EncodeUnsignedLEB128(bytes, value);
+  blob.append(const_char_ptr_cast(bytes), size);
 }
 
 template<typename T>
 void VariantBuilderAppendFixed(std::string& blob, T value) {
-  auto pos = blob.size();
-  blob.resize(pos + sizeof(T));
-  Store<T>(value, data_ptr_cast(blob.data()) + pos);
+  blob.append(const_char_ptr_cast(&value), sizeof(T));
 }
 
 inline void VariantBuilderAppendBytes(std::string& blob, const_data_ptr_t data,
                                       idx_t size) {
   blob.append(const_char_ptr_cast(data), size);
-}
-
-inline uint32_t VariantBuilderGetOrCreateIndex(
-  OrderedOwningStringMap<uint32_t>& dictionary, const string_t& key) {
-  auto unsorted_idx = dictionary.size();
-  //! This will later be remapped to the sorted idx (see FinalizeVariantKeys in
-  //! 'to_variant.cpp')
-  return dictionary.emplace(std::make_pair(key, unsorted_idx)).first->second;
-}
-
-//! The physical storage type of a DECIMAL of the given width (matches
-//! VariantDecimalData::GetPhysicalType)
-inline PhysicalType VariantDecimalPhysicalType(uint32_t width) {
-  if (width > DecimalWidth<int64_t>::max) {
-    return PhysicalType::INT128;
-  } else if (width > DecimalWidth<int32_t>::max) {
-    return PhysicalType::INT64;
-  } else if (width > DecimalWidth<int16_t>::max) {
-    return PhysicalType::INT32;
-  }
-  return PhysicalType::INT16;
 }
 
 //! Accumulates the canonical representation of a single chunk while traversing
@@ -115,8 +98,6 @@ struct VariantBuilder {
   //! result's keys vector
   OrderedOwningStringMap<uint32_t>& dictionary;
 
-  static constexpr idx_t INIT_NESTING_DEPTH = 8;
-
   //! the offsets at which the current row's entries begin
   idx_t row_values = 0;
   idx_t row_children = 0;
@@ -139,9 +120,9 @@ struct VariantBuilder {
     return NumericCast<uint32_t>(key_slots.size() - row_keys);
   }
 
-  //! Start a primitive value of 'type_id'; its payload, if any, is appended to
-  //! 'blob' next
-  void BeginPrimitive(VariantLogicalType type_id) {
+  //! Start a value of 'type_id'; its payload, if any, is appended to 'blob'
+  //! next
+  void BeginValue(VariantLogicalType type_id) {
     type_ids.push_back(static_cast<uint8_t>(type_id));
     //! 'blob' may already exceed uint32_t mid-row; this offset is only read
     //! once the row is known to fit (checked in BuildVariant once the row is
@@ -150,28 +131,26 @@ struct VariantBuilder {
   }
 
   //! Emit a VARIANT_NULL value
-  void EmitNull() { BeginPrimitive(VariantLogicalType::VARIANT_NULL); }
+  void EmitNull() { BeginValue(VariantLogicalType::VARIANT_NULL); }
 
   //! Emit a boolean value
   void EmitBool(bool value) {
-    BeginPrimitive(value ? VariantLogicalType::BOOL_TRUE
-                         : VariantLogicalType::BOOL_FALSE);
+    BeginValue(value ? VariantLogicalType::BOOL_TRUE
+                     : VariantLogicalType::BOOL_FALSE);
   }
 
   //! Emit a fixed-width value of 'type_id', stored as 'T'
   template<typename T>
   void EmitFixed(VariantLogicalType type_id, T value) {
-    BeginPrimitive(type_id);
+    BeginValue(type_id);
     VariantBuilderAppendFixed(blob, value);
   }
 
   //! Emit a string-like value of 'type_id' (VARCHAR, BLOB, BIGNUM, BITSTRING or
   //! GEOMETRY)
   void EmitString(VariantLogicalType type_id, string_t value) {
-    BeginPrimitive(type_id);
-    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(value.GetSize()));
-    VariantBuilderAppendBytes(blob, const_data_ptr_cast(value.GetData()),
-                              value.GetSize());
+    BeginValue(type_id);
+    AppendString(value);
   }
 
   //! Emit an OBJECT value with 'n' children (assumed to be in lexicographic key
@@ -179,25 +158,9 @@ struct VariantBuilder {
   //! must emit exactly one value for child i.
   template<typename KEY_FN, typename EMIT_FN>
   void EmitObject(idx_t n, KEY_FN&& key_fn, EMIT_FN&& emit_fn) {
-    //! 'blob' may already exceed uint32_t mid-row; this offset is only read
-    //! once the row is known to fit (checked in BuildVariant once the row is
-    //! fully emitted), so a narrowing wrap here is harmless.
-    auto byte_offset = static_cast<uint32_t>(blob.size());
-    type_ids.push_back(static_cast<uint8_t>(VariantLogicalType::OBJECT));
-    byte_offsets.push_back(byte_offset);
-    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(n));
-    if (!n) {
-      return;
-    }
-    VariantBuilderAppendVarint(blob, LocalChild());
-    auto block = child_value_ids.size();
-    child_value_ids.resize(block + n);
-    child_key_ids.resize(block + n);
+    const auto block = BeginContainer(VariantLogicalType::OBJECT, n);
     for (idx_t i = 0; i < n; i++) {
-      child_value_ids[block + i] = LocalValue();
-      child_key_ids[block + i] = LocalKey();
-      key_slots.push_back(
-        VariantBuilderGetOrCreateIndex(dictionary, key_fn(i)));
+      AssignObjectChild(block, i, key_fn(i));
       emit_fn(i);
     }
   }
@@ -206,474 +169,170 @@ struct VariantBuilder {
   //! value for element i.
   template<typename EMIT_FN>
   void EmitArray(idx_t n, EMIT_FN&& emit_fn) {
-    //! 'blob' may already exceed uint32_t mid-row; this offset is only read
-    //! once the row is known to fit (checked in BuildVariant once the row is
-    //! fully emitted), so a narrowing wrap here is harmless.
-    auto byte_offset = static_cast<uint32_t>(blob.size());
-    type_ids.push_back(static_cast<uint8_t>(VariantLogicalType::ARRAY));
-    byte_offsets.push_back(byte_offset);
-    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(n));
-    if (!n) {
-      return;
-    }
-    VariantBuilderAppendVarint(blob, LocalChild());
-    auto block = child_value_ids.size();
-    child_value_ids.resize(block + n);
-    child_key_ids.resize(block + n);
+    const auto block = BeginContainer(VariantLogicalType::ARRAY, n);
     for (idx_t i = 0; i < n; i++) {
-      child_value_ids[block + i] = LocalValue();
-      child_key_ids[block + i] = VARIANT_INVALID_KEY;
+      AssignArrayChild(block, i);
       emit_fn(i);
     }
   }
 
-  //! Emit a plain (non-nested) Value as a primitive variant value
-  void EmitPrimitive(const Value& primitive, uint32_t byte_offset) {
-    auto type_id = primitive.type().id();
-    VariantLogicalType variant_type;
-    switch (type_id) {
-      case LogicalTypeId::BOOLEAN:
-        variant_type = primitive.GetValue<bool>()
-                         ? VariantLogicalType::BOOL_TRUE
-                         : VariantLogicalType::BOOL_FALSE;
-        break;
-      case LogicalTypeId::SQLNULL:
-        variant_type = VariantLogicalType::VARIANT_NULL;
-        break;
-      case LogicalTypeId::TINYINT:
-        variant_type = VariantLogicalType::INT8;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<int8_t>());
-        break;
-      case LogicalTypeId::SMALLINT:
-        variant_type = VariantLogicalType::INT16;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<int16_t>());
-        break;
-      case LogicalTypeId::INTEGER:
-        variant_type = VariantLogicalType::INT32;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<int32_t>());
-        break;
-      case LogicalTypeId::BIGINT:
-        variant_type = VariantLogicalType::INT64;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<int64_t>());
-        break;
-      case LogicalTypeId::HUGEINT:
-        variant_type = VariantLogicalType::INT128;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<hugeint_t>());
-        break;
-      case LogicalTypeId::UTINYINT:
-        variant_type = VariantLogicalType::UINT8;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<uint8_t>());
-        break;
-      case LogicalTypeId::USMALLINT:
-        variant_type = VariantLogicalType::UINT16;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<uint16_t>());
-        break;
-      case LogicalTypeId::UINTEGER:
-        variant_type = VariantLogicalType::UINT32;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<uint32_t>());
-        break;
-      case LogicalTypeId::UBIGINT:
-        variant_type = VariantLogicalType::UINT64;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<uint64_t>());
-        break;
-      case LogicalTypeId::UHUGEINT:
-        variant_type = VariantLogicalType::UINT128;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<uhugeint_t>());
-        break;
-      case LogicalTypeId::DOUBLE:
-        variant_type = VariantLogicalType::DOUBLE;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<double>());
-        break;
-      case LogicalTypeId::FLOAT:
-        variant_type = VariantLogicalType::FLOAT;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<float>());
-        break;
-      case LogicalTypeId::DATE:
-        variant_type = VariantLogicalType::DATE;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<date_t>());
-        break;
-      case LogicalTypeId::TIMESTAMP_TZ:
-        variant_type = VariantLogicalType::TIMESTAMP_MICROS_TZ;
-        VariantBuilderAppendFixed(blob,
-                                  primitive.GetValueUnsafe<timestamp_tz_t>());
-        break;
-      case LogicalTypeId::TIMESTAMP_TZ_NS:
-        variant_type = VariantLogicalType::TIMESTAMP_NANOS_TZ;
-        VariantBuilderAppendFixed(
-          blob, primitive.GetValueUnsafe<timestamp_tz_ns_t>());
-        break;
-      case LogicalTypeId::TIMESTAMP:
-        variant_type = VariantLogicalType::TIMESTAMP_MICROS;
-        VariantBuilderAppendFixed(blob,
-                                  primitive.GetValueUnsafe<timestamp_t>());
-        break;
-      case LogicalTypeId::TIMESTAMP_SEC:
-        variant_type = VariantLogicalType::TIMESTAMP_SEC;
-        VariantBuilderAppendFixed(blob,
-                                  primitive.GetValueUnsafe<timestamp_sec_t>());
-        break;
-      case LogicalTypeId::TIMESTAMP_MS:
-        variant_type = VariantLogicalType::TIMESTAMP_MILIS;
-        VariantBuilderAppendFixed(blob,
-                                  primitive.GetValueUnsafe<timestamp_ms_t>());
-        break;
-      case LogicalTypeId::TIME:
-        variant_type = VariantLogicalType::TIME_MICROS;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<dtime_t>());
-        break;
-      case LogicalTypeId::TIME_NS:
-        variant_type = VariantLogicalType::TIME_NANOS;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<dtime_ns_t>());
-        break;
-      case LogicalTypeId::TIME_TZ:
-        variant_type = VariantLogicalType::TIME_MICROS_TZ;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<dtime_tz_t>());
-        break;
-      case LogicalTypeId::TIMESTAMP_NS:
-        variant_type = VariantLogicalType::TIMESTAMP_NANOS;
-        VariantBuilderAppendFixed(blob,
-                                  primitive.GetValueUnsafe<timestamp_ns_t>());
-        break;
-      case LogicalTypeId::INTERVAL:
-        variant_type = VariantLogicalType::INTERVAL;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<interval_t>());
-        break;
-      case LogicalTypeId::UUID:
-        variant_type = VariantLogicalType::UUID;
-        VariantBuilderAppendFixed(blob, primitive.GetValueUnsafe<hugeint_t>());
-        break;
-      case LogicalTypeId::DECIMAL: {
-        variant_type = VariantLogicalType::DECIMAL;
-        auto& type = primitive.type();
-        uint8_t width;
-        uint8_t scale;
-        type.GetDecimalProperties(width, scale);
-        VariantBuilderAppendVarint(blob, width);
-        VariantBuilderAppendVarint(blob, scale);
-        switch (type.InternalType()) {
-          case PhysicalType::INT16:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<int16_t>());
-            break;
-          case PhysicalType::INT32:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<int32_t>());
-            break;
-          case PhysicalType::INT64:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<int64_t>());
-            break;
-          case PhysicalType::INT128:
-            VariantBuilderAppendFixed(blob,
-                                      primitive.GetValueUnsafe<hugeint_t>());
-            break;
-          default:
-            throw InternalException(
-              "Unexpected physical type for Decimal value: %s",
-              magic_enum::enum_name(type.InternalType()));
-        }
-        break;
-      }
-      case LogicalTypeId::BLOB:
-      case LogicalTypeId::BIGNUM:
-      case LogicalTypeId::BIT:
-      case LogicalTypeId::GEOMETRY:
-      case LogicalTypeId::VARCHAR: {
-        if (type_id == LogicalTypeId::BLOB) {
-          variant_type = VariantLogicalType::BLOB;
-        } else if (type_id == LogicalTypeId::BIGNUM) {
-          variant_type = VariantLogicalType::BIGNUM;
-        } else if (type_id == LogicalTypeId::BIT) {
-          variant_type = VariantLogicalType::BITSTRING;
-        } else if (type_id == LogicalTypeId::GEOMETRY) {
-          variant_type = VariantLogicalType::GEOMETRY;
-        } else {
-          variant_type = VariantLogicalType::VARCHAR;
-        }
-        auto string_data = primitive.GetValueUnsafe<string_t>();
-        VariantBuilderAppendVarint(
-          blob, NumericCast<uint32_t>(string_data.GetSize()));
-        VariantBuilderAppendBytes(blob,
-                                  const_data_ptr_cast(string_data.GetData()),
-                                  string_data.GetSize());
-        break;
-      }
-      default:
-        throw InternalException(
-          "Encountered unrecognized LogicalType in EmitPrimitive: %s",
-          primitive.type().ToString());
-    }
-    type_ids.push_back(static_cast<uint8_t>(variant_type));
-    byte_offsets.push_back(byte_offset);
-  }
-
   //! Emit a primitive value sourced from a VariantNode-like cursor. The
   //! fixed-width payload is fetched by value via 'it.GetData<T>()' (chosen by
-  //! 'type_id'); strings via 'it.GetString()'; decimals via
-  //! 'it.GetDecimalProperties()' followed by 'it.GetData<T>()' at the physical
-  //! type implied by the width.
+  //! 'type_id'); strings via 'it.GetString()'; decimals via 'it.GetDecimal()',
+  //! whose value is read at the physical type implied by the width.
   template<typename NODE>
   void EmitPrimitiveNode(const NODE& it, VariantLogicalType type_id) {
-    BeginPrimitive(type_id);
-    switch (type_id) {
-      case VariantLogicalType::VARIANT_NULL:
-      case VariantLogicalType::BOOL_TRUE:
-      case VariantLogicalType::BOOL_FALSE:
-        break;
-      case VariantLogicalType::INT8:
-        VariantBuilderAppendFixed(blob, it.template GetData<int8_t>());
-        break;
-      case VariantLogicalType::INT16:
-        VariantBuilderAppendFixed(blob, it.template GetData<int16_t>());
-        break;
-      case VariantLogicalType::INT32:
-        VariantBuilderAppendFixed(blob, it.template GetData<int32_t>());
-        break;
-      case VariantLogicalType::INT64:
-        VariantBuilderAppendFixed(blob, it.template GetData<int64_t>());
-        break;
-      case VariantLogicalType::INT128:
-        VariantBuilderAppendFixed(blob, it.template GetData<hugeint_t>());
-        break;
-      case VariantLogicalType::UINT8:
-        VariantBuilderAppendFixed(blob, it.template GetData<uint8_t>());
-        break;
-      case VariantLogicalType::UINT16:
-        VariantBuilderAppendFixed(blob, it.template GetData<uint16_t>());
-        break;
-      case VariantLogicalType::UINT32:
-        VariantBuilderAppendFixed(blob, it.template GetData<uint32_t>());
-        break;
-      case VariantLogicalType::UINT64:
-        VariantBuilderAppendFixed(blob, it.template GetData<uint64_t>());
-        break;
-      case VariantLogicalType::UINT128:
-        VariantBuilderAppendFixed(blob, it.template GetData<uhugeint_t>());
-        break;
-      case VariantLogicalType::FLOAT:
-        VariantBuilderAppendFixed(blob, it.template GetData<float>());
-        break;
-      case VariantLogicalType::DOUBLE:
-        VariantBuilderAppendFixed(blob, it.template GetData<double>());
-        break;
-      case VariantLogicalType::UUID:
-        VariantBuilderAppendFixed(blob, it.template GetData<hugeint_t>());
-        break;
-      case VariantLogicalType::DATE:
-        VariantBuilderAppendFixed(blob, it.template GetData<date_t>());
-        break;
-      case VariantLogicalType::TIME_MICROS:
-        VariantBuilderAppendFixed(blob, it.template GetData<dtime_t>());
-        break;
-      case VariantLogicalType::TIME_NANOS:
-        VariantBuilderAppendFixed(blob, it.template GetData<dtime_ns_t>());
-        break;
-      case VariantLogicalType::TIME_MICROS_TZ:
-        VariantBuilderAppendFixed(blob, it.template GetData<dtime_tz_t>());
-        break;
-      case VariantLogicalType::TIMESTAMP_SEC:
-        VariantBuilderAppendFixed(blob, it.template GetData<timestamp_sec_t>());
-        break;
-      case VariantLogicalType::TIMESTAMP_MILIS:
-        VariantBuilderAppendFixed(blob, it.template GetData<timestamp_ms_t>());
-        break;
-      case VariantLogicalType::TIMESTAMP_MICROS:
-        VariantBuilderAppendFixed(blob, it.template GetData<timestamp_t>());
-        break;
-      case VariantLogicalType::TIMESTAMP_NANOS:
-        VariantBuilderAppendFixed(blob, it.template GetData<timestamp_ns_t>());
-        break;
-      case VariantLogicalType::TIMESTAMP_MICROS_TZ:
-        VariantBuilderAppendFixed(blob, it.template GetData<timestamp_tz_t>());
-        break;
-      case VariantLogicalType::TIMESTAMP_NANOS_TZ:
-        VariantBuilderAppendFixed(blob,
-                                  it.template GetData<timestamp_tz_ns_t>());
-        break;
-      case VariantLogicalType::INTERVAL:
-        VariantBuilderAppendFixed(blob, it.template GetData<interval_t>());
-        break;
-      case VariantLogicalType::DECIMAL: {
-        auto properties = it.GetDecimalProperties();
-        VariantBuilderAppendVarint(blob, properties.width);
-        VariantBuilderAppendVarint(blob, properties.scale);
-        switch (VariantDecimalPhysicalType(properties.width)) {
-          case PhysicalType::INT16:
-            VariantBuilderAppendFixed(blob, it.template GetData<int16_t>());
-            break;
-          case PhysicalType::INT32:
-            VariantBuilderAppendFixed(blob, it.template GetData<int32_t>());
-            break;
-          case PhysicalType::INT64:
-            VariantBuilderAppendFixed(blob, it.template GetData<int64_t>());
-            break;
-          default:
-            VariantBuilderAppendFixed(blob, it.template GetData<hugeint_t>());
-            break;
-        }
-        break;
-      }
-      case VariantLogicalType::VARCHAR:
-      case VariantLogicalType::BLOB:
-      case VariantLogicalType::BIGNUM:
-      case VariantLogicalType::BITSTRING:
-      case VariantLogicalType::GEOMETRY: {
-        auto str = it.GetString();
-        VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(str.GetSize()));
-        VariantBuilderAppendBytes(blob, const_data_ptr_cast(str.GetData()),
-                                  str.GetSize());
-        break;
-      }
-      default:
-        throw InternalException(
-          "EmitPrimitiveNode: unhandled VariantLogicalType (%d)",
-          static_cast<int>(type_id));
-    }
+    BeginValue(type_id);
+    irs::ResolveOr<FixedVariantTypes>(
+      type_id,
+      [&]<typename T> IRS_FORCE_INLINE {
+        VariantBuilderAppendFixed(blob, it.template GetData<T>());
+      },
+      [&] IRS_FORCE_INLINE { AppendOther(it, type_id); });
   }
 
-  optional_idx BeginContainer(VariantLogicalType type_id, idx_t n) {
-    auto byte_offset = NumericCast<uint32_t>(blob.size());
-    type_ids.push_back(static_cast<uint8_t>(type_id));
-    byte_offsets.push_back(byte_offset);
+  idx_t BeginContainer(VariantLogicalType type_id, idx_t n) {
+    BeginValue(type_id);
     VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(n));
-    if (!n) {
-      return optional_idx();
+    const auto block = child_value_ids.size();
+    if (n) {
+      VariantBuilderAppendVarint(blob, LocalChild());
+      child_value_ids.resize(block + n);
+      child_key_ids.resize(block + n);
     }
-    VariantBuilderAppendVarint(blob, LocalChild());
-    auto block = child_value_ids.size();
-    child_value_ids.resize(block + n);
-    child_key_ids.resize(block + n);
-    return optional_idx(block);
+    return block;
   }
 
   void AssignObjectChild(idx_t block, idx_t i, string_t key) {
     child_value_ids[block + i] = LocalValue();
     child_key_ids[block + i] = LocalKey();
-    key_slots.push_back(VariantBuilderGetOrCreateIndex(dictionary, key));
+    key_slots.push_back(VariantUtils::GetOrCreateIndex(dictionary, key));
   }
 
   void AssignArrayChild(idx_t block, idx_t i) {
     child_value_ids[block + i] = LocalValue();
     child_key_ids[block + i] = VARIANT_INVALID_KEY;
   }
+
+ private:
+  template<typename NODE>
+  IRS_FORCE_INLINE void AppendOther(const NODE& it,
+                                    VariantLogicalType type_id) {
+    switch (type_id) {
+      case VariantLogicalType::VARIANT_NULL:
+      case VariantLogicalType::BOOL_TRUE:
+      case VariantLogicalType::BOOL_FALSE:
+        break;
+      case VariantLogicalType::DECIMAL: {
+        const auto decimal = it.GetDecimal();
+        VariantBuilderAppendVarint(blob, decimal.width);
+        VariantBuilderAppendVarint(blob, decimal.scale);
+        irs::Resolve<DecimalTypes>(
+          VariantDecimalData::PhysicalTypeOf(decimal.width),
+          [&]<typename T> IRS_FORCE_INLINE {
+            VariantBuilderAppendFixed(blob, decimal.template GetValue<T>());
+          });
+        break;
+      }
+      case VariantLogicalType::VARCHAR:
+      case VariantLogicalType::BLOB:
+      case VariantLogicalType::BIGNUM:
+      case VariantLogicalType::BITSTRING:
+      case VariantLogicalType::GEOMETRY:
+        AppendString(it.GetString());
+        break;
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("EmitPrimitiveNode: unhandled VariantLogicalType (",
+                  static_cast<int>(type_id), ")"));
+    }
+  }
+
+  void AppendString(string_t value) {
+    VariantBuilderAppendVarint(blob, NumericCast<uint32_t>(value.GetSize()));
+    VariantBuilderAppendBytes(blob, const_data_ptr_cast(value.GetData()),
+                              value.GetSize());
+  }
 };
 
 //===--------------------------------------------------------------------===//
 // Emit (source: a VariantNode-like cursor)
 //===--------------------------------------------------------------------===//
-//! Collect the (non-missing) object children of a node in lexicographic key
-//! order
+//! Traverses VariantNode-like cursors (any type exposing the node concept) into
+//! a builder.
 template<typename NODE>
-auto CollectObjectChildren(const NODE& it) {
-  auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
-  using EntryT = std::decay_t<decltype(*object.begin())>;
-  std::vector<EntryT> children;
-  for (auto& entry : object) {
-    children.push_back(entry);
-  }
-  return children;
-}
+class VariantEmitter {
+ public:
+  void Emit(const NODE& root, VariantBuilder& builder) {
+    Begin(root, builder);
+    while (!stack.empty()) {
+      auto& frame = stack.back();
+      if (frame.index == frame.count) {
+        stack.pop_back();
+        continue;
+      }
 
-//! Traverse a VariantNode-like cursor 'it' (any type exposing the node concept)
-//! into the builder.
-template<typename NODE>
-void EmitIterator(const NODE& root, VariantBuilder& builder) {
-  using EntryT = typename decltype(CollectObjectChildren(root))::value_type;
-  using ArrayIterT = decltype(std::declval<NODE>().GetArrayChildren());
+      const auto i = frame.index++;
+      if (const auto* object = std::get_if<ObjectT>(&frame.children)) {
+        const auto& [key, position] = frame.keys[i];
+        builder.AssignObjectChild(frame.block, i, key);
+        Begin(object->Value(position), builder);
+      } else {
+        builder.AssignArrayChild(frame.block, i);
+        Begin(std::get<ArrayT>(frame.children)[i], builder);
+      }
+    }
+  }
+
+ private:
+  using ObjectT = NODE::Object;
+  using ArrayT = NODE::Array;
 
   struct Frame {
-    bool is_object = false;
+    template<typename CHILDREN>
+    Frame(std::in_place_type_t<CHILDREN> type, const NODE& node)
+      : children(type, node) {}
+
+    std::variant<ObjectT, ArrayT> children;
+    const VariantObjectKey* keys;
+    idx_t count;
+    idx_t block;
     idx_t index = 0;
-    idx_t block = 0;
-    std::vector<EntryT> object_children;
-    std::optional<ArrayIterT> array_children;
   };
 
-  std::vector<Frame> stack;
-  stack.reserve(VariantBuilder::INIT_NESTING_DEPTH);
-
-  auto ProcessNode = [&](const NODE& node) {
+  void Begin(const NODE& node, VariantBuilder& builder) {
     if (node.IsNull() || node.IsMissing()) {
       builder.EmitNull();
       return;
     }
-    auto type_id = node.GetTypeId();
+    const auto type_id = node.GetTypeId();
     switch (type_id) {
       case VariantLogicalType::OBJECT: {
-        auto children = CollectObjectChildren(node);
-        auto n = children.size();
-        if (stack.size() >= stack.capacity()) {
-          stack.reserve(std::bit_ceil(stack.size() + 1));
-        }
-        auto block = builder.BeginContainer(VariantLogicalType::OBJECT, n);
-        if (block.IsValid()) {
-          Frame frame;
-          frame.is_object = true;
-          frame.block = block.GetIndex();
-          frame.object_children = std::move(children);
-          stack.push_back(std::move(frame));
-        }
+        const auto depth = stack.size();
+        auto& frame = stack.emplace_back(std::in_place_type<ObjectT>, node);
+        const auto keys =
+          key_sorter.Sort(std::get<ObjectT>(frame.children), depth);
+        frame.keys = keys.data();
+        frame.count = keys.size();
+        frame.block = builder.BeginContainer(type_id, frame.count);
         break;
       }
       case VariantLogicalType::ARRAY: {
-        auto array_iter = node.GetArrayChildren();
-        auto n = array_iter.size();
-        if (stack.size() >= stack.capacity()) {
-          stack.reserve(std::bit_ceil(stack.size() + 1));
-        }
-        auto block = builder.BeginContainer(VariantLogicalType::ARRAY, n);
-        if (block.IsValid()) {
-          Frame frame;
-          frame.is_object = false;
-          frame.block = block.GetIndex();
-          frame.array_children.emplace(std::move(array_iter));
-          stack.push_back(std::move(frame));
-        }
+        auto& frame = stack.emplace_back(std::in_place_type<ArrayT>, node);
+        frame.count = std::get<ArrayT>(frame.children).size();
+        frame.block = builder.BeginContainer(type_id, frame.count);
         break;
       }
       default:
         builder.EmitPrimitiveNode(node, type_id);
         break;
     }
-  };
-
-  ProcessNode(root);
-
-  while (!stack.empty()) {
-    auto& frame = stack.back();
-
-    idx_t count;
-    if (frame.is_object) {
-      count = frame.object_children.size();
-    } else {
-      if (!frame.array_children) {
-        throw InternalException("Variant array frame has no children");
-      }
-      count = frame.array_children->size();
-    }
-
-    if (frame.index >= count) {
-      stack.pop_back();
-      continue;
-    }
-
-    const bool is_object = frame.is_object;
-    const idx_t block = frame.block;
-    const idx_t i = frame.index++;
-
-    if (is_object) {
-      auto& entry = frame.object_children[i];
-      builder.AssignObjectChild(block, i, entry.key);
-      ProcessNode(entry.value);
-    } else {
-      if (!frame.array_children) {
-        throw InternalException("Variant array frame has no children");
-      }
-      builder.AssignArrayChild(block, i);
-      ProcessNode((*frame.array_children)[i]);
-    }
   }
-}
+
+  std::vector<Frame> stack;
+  VariantKeySorter key_sorter;
+};
 
 //===--------------------------------------------------------------------===//
 // Build driver
@@ -701,22 +360,20 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
     StringVector::GetStringAllocator(keys_entry));
   VariantBuilder builder(dictionary);
 
-  std::vector<list_entry_t> keys_entries(count);
-  std::vector<list_entry_t> children_entries(count);
-  std::vector<list_entry_t> values_entries(count);
+  auto* const keys_entries = FlatVector::GetDataMutable<list_entry_t>(keys);
+  auto* const children_entries =
+    FlatVector::GetDataMutable<list_entry_t>(children);
+  auto* const values_entries = FlatVector::GetDataMutable<list_entry_t>(values);
 
   for (idx_t row = 0; row < count; row++) {
     builder.BeginRow();
-    bool is_null = source.Emit(row, builder);
-    size_t temp = builder.blob.size();
-    if (temp > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Cannot convert value to VARIANT: encoded row size exceeds the maximum "
-        "supported %u bytes",
-        std::numeric_limits<uint32_t>::max());
+    const bool is_null = source.Emit(row, builder);
+    const auto blob_size = builder.blob.size();
+    if (blob_size > std::numeric_limits<uint32_t>::max()) {
+      VariantUtils::ThrowRowTooLarge();
     }
-    blob_writer.WriteValue(string_t(
-      builder.blob.data(), NumericCast<uint32_t>(builder.blob.size())));
+    blob_writer.WriteValue(
+      string_t(builder.blob.data(), static_cast<uint32_t>(blob_size)));
     if (is_null) {
       //! SPEC: If a Variant is missing in a context where a value is required,
       //! readers must return a Variant null
@@ -742,11 +399,6 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
   ListVector::SetListSize(values, total_values);
 
   VariantVectorData variant_data(result);
-  for (idx_t row = 0; row < count; row++) {
-    variant_data.keys_data[row] = keys_entries[row];
-    variant_data.children_data[row] = children_entries[row];
-    variant_data.values_data[row] = values_entries[row];
-  }
 
   //! values
   if (total_values) {

@@ -33,6 +33,7 @@
 #include "iresearch/search/probe/concept.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
@@ -150,40 +151,42 @@ class ProbedAndNot {
           removed, [&](uint32_t bit) IRS_FORCE_INLINE { on_removed(w, bit); });
       }
       return;
-    }
-    auto base = min;
-    if constexpr (requires(Leaf& probe) { probe.Test(min); }) {
-      for (size_t w = 0; w != words; ++w, base += detail::kWindowBits) {
-        auto live = mask[w];
-        ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
-          if (_probe.Test(base + bit)) {
-            UnsetBit(live, bit);
-            on_removed(w, bit);
+    } else {
+      auto base = min;
+      if constexpr (requires(Leaf& probe) { probe.Test(min); }) {
+        for (size_t w = 0; w != words; ++w, base += detail::kWindowBits) {
+          auto live = mask[w];
+          ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+            if (_probe.Test(base + bit)) {
+              UnsetBit(live, bit);
+              on_removed(w, bit);
+            }
+          });
+          mask[w] = live;
+        }
+        return;
+      } else {
+        auto next = _probe.Probe(min);
+        for (size_t w = 0; w != words && next < max;
+             ++w, base += detail::kWindowBits) {
+          if (next >= base + static_cast<doc_id_t>(detail::kWindowBits)) {
+            continue;
           }
-        });
-        mask[w] = live;
-      }
-      return;
-    }
-    auto next = _probe.Probe(min);
-    for (size_t w = 0; w != words && next < max;
-         ++w, base += detail::kWindowBits) {
-      if (next >= base + static_cast<doc_id_t>(detail::kWindowBits)) {
-        continue;
-      }
-      auto live = mask[w];
-      ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
-        const doc_id_t doc = base + bit;
-        if (doc < next) {
-          return;
+          auto live = mask[w];
+          ForEachSetBit(mask[w], [&](uint32_t bit) IRS_FORCE_INLINE {
+            const doc_id_t doc = base + bit;
+            if (doc < next) {
+              return;
+            }
+            next = _probe.Probe(doc);
+            if (next == doc) {
+              UnsetBit(live, bit);
+              on_removed(w, bit);
+            }
+          });
+          mask[w] = live;
         }
-        next = _probe.Probe(doc);
-        if (next == doc) {
-          UnsetBit(live, bit);
-          on_removed(w, bit);
-        }
-      });
-      mask[w] = live;
+      }
     }
   }
 

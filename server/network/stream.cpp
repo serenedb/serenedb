@@ -20,7 +20,6 @@
 
 #include "server/network/stream.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
@@ -47,6 +46,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "server/network/io/await.hpp"
 #include "server/network/io/thread_pool.hpp"
@@ -191,7 +191,7 @@ struct TlsGlue {
 
   static int OnNewSession(SSL* ssl, SSL_SESSION* session) {
     auto* stream = static_cast<Stream*>(SSL_get_ex_data(ssl, PeerIndex()));
-    if (stream == nullptr) {
+    if (!stream) {
       return 0;
     }
     if (auto* copy = SSL_SESSION_dup(session)) {
@@ -212,7 +212,7 @@ struct TlsGlue {
 namespace {
 
 int KeyPassword(char* buffer, int size, int, void* data) {
-  if (data == nullptr || size <= 0) {
+  if (!data || size <= 0) {
     return 0;
   }
   const auto& password = *static_cast<const std::string_view*>(data);
@@ -234,12 +234,6 @@ bool AppendFile(std::string& key, std::string_view path) {
   absl::StrAppend(&key, path, ":", info.st_ino, ":", info.st_size, ":",
                   modified.tv_sec, ".", modified.tv_nsec);
   return true;
-}
-
-std::string LastSslError() {
-  char reason[256];
-  ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
-  return reason;
 }
 
 SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
@@ -269,7 +263,7 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     return it->second;
   }
   SSL_CTX* context = SSL_CTX_new(TLS_client_method());
-  if (context == nullptr) {
+  if (!context) {
     error = "SSL: could not create a context";
     return nullptr;
   }
@@ -302,8 +296,8 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
           "SSL: error setting certificate verify locations: CAfile: ",
           options.ca_file));
       }
-    } else if (std::getenv(X509_get_default_cert_file_env()) != nullptr ||
-               std::getenv(X509_get_default_cert_dir_env()) != nullptr) {
+    } else if (std::getenv(X509_get_default_cert_file_env()) ||
+               std::getenv(X509_get_default_cert_dir_env())) {
       SSL_CTX_set_default_verify_paths(context);
     } else {
       const auto* bundle = std::find_if(
@@ -332,7 +326,7 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     if (SSL_CTX_use_certificate_chain_file(
           context, std::string{options.cert_file}.c_str()) != 1) {
       return fail(absl::StrCat("could not read certificate file \"",
-                               options.cert_file, "\": ", LastSslError()));
+                               options.cert_file, "\": ", LastOpenSslError()));
     }
     auto password = options.key_password;
     SSL_CTX_set_default_passwd_cb_userdata(context, &password);
@@ -342,11 +336,11 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     SSL_CTX_set_default_passwd_cb_userdata(context, nullptr);
     if (!loaded) {
       return fail(absl::StrCat("could not load private key file \"",
-                               options.key_file, "\": ", LastSslError()));
+                               options.key_file, "\": ", LastOpenSslError()));
     }
     if (SSL_CTX_check_private_key(context) != 1) {
       return fail(absl::StrCat("certificate does not match private key file \"",
-                               options.key_file, "\": ", LastSslError()));
+                               options.key_file, "\": ", LastOpenSslError()));
     }
   }
   contexts.emplace(key, context);
@@ -423,7 +417,7 @@ void Stream::LowWater(size_t bytes) noexcept {
 }
 
 std::string EndPointBinding(X509* certificate) {
-  if (certificate == nullptr) {
+  if (!certificate) {
     return {};
   }
   int hash = NID_undef;
@@ -433,7 +427,7 @@ std::string EndPointBinding(X509* certificate) {
     hash = NID_sha256;
   }
   const EVP_MD* digest = EVP_get_digestbynid(hash);
-  if (digest == nullptr) {
+  if (!digest) {
     digest = EVP_sha256();
   }
   unsigned char* der = nullptr;
@@ -461,7 +455,7 @@ Stream::Stream(IoExecutor& io) : _io{io}, _socket{io.Context()} {}
 Stream::~Stream() { Close(); }
 
 void Stream::Close() noexcept {
-  if (_ssl != nullptr) {
+  if (_ssl) {
     SSL_free(_ssl);
     _ssl = nullptr;
   }
@@ -524,53 +518,64 @@ asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
   return waited.ec;
 }
 
+bool Stream::Stopped() {
+  if (!_interrupted || _interrupt_grace == Clock::duration::zero()) {
+    return _interrupted;
+  }
+  _interrupted = false;
+  _deadline = std::min(_deadline, Clock::now() + _interrupt_grace);
+  return false;
+}
+
 template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   bytes = 0;
   {
     absl::MutexLock lock{&_wake_mutex};
-    if (_interrupted) {
+    if (Stopped()) {
       return asio_ns::error::interrupted;
     }
   }
-  Progressed();
-  const auto waited = AwaitIo(
-    _socket.get_executor(),
-    [&](auto&& handler) {
-      arm(std::forward<decltype(handler)>(handler));
+  while (true) {
+    Progressed();
+    const auto waited = AwaitIo(
+      _socket.get_executor(),
+      [&](auto&& handler) {
+        arm(std::forward<decltype(handler)>(handler));
+        absl::MutexLock lock{&_wake_mutex};
+        _blocked = true;
+        if (_interrupted) {
+          PostWakeCancel();
+        }
+      },
+      [this] { Cancel(); },
+      [this] {
+        if (_stall == Clock::duration::max()) {
+          return _deadline;
+        }
+        const Clock::time_point progress{
+          Clock::duration{_progress.load(std::memory_order_relaxed)}};
+        return std::min(_deadline, progress + _stall);
+      });
+    bytes = waited.bytes;
+    bool interrupted = false;
+    {
       absl::MutexLock lock{&_wake_mutex};
-      _blocked = true;
-      if (_interrupted) {
-        PostWakeCancel();
+      _blocked = false;
+      AwaitWakeCancels();
+      interrupted = _interrupted;
+      if (Stopped()) {
+        return asio_ns::error::interrupted;
       }
-    },
-    [this] { Cancel(); },
-    [this] {
-      if (_stall == Clock::duration::max()) {
-        return _deadline;
-      }
-      const Clock::time_point progress{
-        Clock::duration{_progress.load(std::memory_order_relaxed)}};
-      return std::min(_deadline, progress + _stall);
-    });
-  bytes = waited.bytes;
-  {
-    absl::MutexLock lock{&_wake_mutex};
-    _blocked = false;
-    AwaitWakeCancels();
-    if (_interrupted) {
-      return asio_ns::error::interrupted;
+    }
+    if (waited.timed_out) {
+      _timed_out = true;
+      return asio_ns::error::timed_out;
+    }
+    if (!interrupted || waited.ec != asio_ns::error::operation_aborted) {
+      return waited.ec;
     }
   }
-  if (waited.timed_out) {
-    _timed_out = true;
-    return asio_ns::error::timed_out;
-  }
-  return waited.ec;
-}
-
-asio_ns::error_code Stream::AwaitFill(std::span<char> into, size_t& read) {
-  return AwaitRead(into.first(std::min<size_t>(into.size(), 1)), read);
 }
 
 asio_ns::error_code Stream::AwaitRead(std::span<char> into, size_t& read) {
@@ -626,7 +631,7 @@ asio_ns::error_code Stream::Open(
   const asio_ns::generic::stream_protocol::endpoint* local) {
   asio_ns::error_code ec;
   _socket.open(endpoint.protocol(), ec);
-  if (!ec && local != nullptr) {
+  if (!ec && local) {
     _socket.bind(*local, ec);
   }
   if (!ec) {
@@ -670,7 +675,7 @@ bool Stream::ConnectUnix(std::string_view path) {
 
 bool Stream::StartSsl(SSL_CTX* context) {
   _ssl = SDB_FAILURE_ARMED("ssl_new_fails") ? nullptr : SSL_new(context);
-  if (_ssl == nullptr) {
+  if (!_ssl) {
     return Fail("SSL: could not create a connection");
   }
   BIO* bio = BIO_new(TlsGlue::Method());
@@ -687,7 +692,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
                       const TlsOptions& options) {
   std::string key;
   SSL_CTX* context = Tls::Get().Context(options, key, _error);
-  if (context == nullptr || !StartSsl(context)) {
+  if (!context || !StartSsl(context)) {
     return false;
   }
   _peer = absl::StrCat(key, "|", host, ":", port);
@@ -765,7 +770,7 @@ size_t Stream::TakeInput(char* out, size_t size) noexcept {
 }
 
 int Stream::ReadCipher(char* out, int size, BIO* bio) {
-  if (_tls_lock == nullptr && _read_armed.load(std::memory_order_acquire)) {
+  if (!_tls_lock && _read_armed.load(std::memory_order_acquire)) {
     BIO_set_retry_read(bio);
     return -1;
   }
@@ -859,9 +864,7 @@ Stream::Status Stream::RunTls(int result) {
     Fail(absl::StrCat("SSL certificate problem: ",
                       X509_verify_cert_error_string(verify)));
   } else {
-    char reason[256];
-    ERR_error_string_n(ERR_get_error(), reason, sizeof(reason));
-    Fail(absl::StrCat("SSL error: ", reason));
+    Fail(absl::StrCat("SSL error: ", LastOpenSslError()));
   }
   return Status::Failed;
 }
@@ -875,7 +878,7 @@ Stream::Status Stream::TryHandshake() {
 
 Stream::Status Stream::TryRead(std::span<char> into, size_t& read) {
   read = 0;
-  if (_ssl != nullptr) {
+  if (_ssl) {
     ERR_clear_error();
     _io_errno = 0;
     const int result = SSL_read_ex(_ssl, into.data(), into.size(), &read);
@@ -934,7 +937,7 @@ bool Stream::TlsBuffered() {
 
 Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
                             size_t& skip) {
-  if (_ssl != nullptr) {
+  if (_ssl) {
     if (!_output.empty() && !_write_armed.load(std::memory_order_acquire)) {
       const auto sent =
         ::send(_socket.native_handle(), _output.data() + _output_sent,
@@ -952,25 +955,26 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
         }
       }
     }
-    while (!rest.empty() && _output.empty()) {
-      const auto& piece = rest.front();
-      if (skip == piece.size()) {
-        rest = rest.subspan(1);
-        skip = 0;
-        continue;
+    char gathered[SSL3_RT_MAX_PLAIN_LENGTH];
+    Advance(rest, skip, 0);
+    size_t left = asio_ns::buffer_size(rest) - skip;
+    ERR_clear_error();
+    _io_errno = 0;
+    while (left != 0 && _output.empty()) {
+      size_t size = std::min(left, sizeof(gathered));
+      if (size == left && size > _last_record) {
+        size -= _last_record;
       }
-      ERR_clear_error();
-      _io_errno = 0;
+      left -= size;
+      auto record = rest.front() + skip;
+      if (record.size() < size) {
+        const asio_ns::mutable_buffer target{gathered, size};
+        const auto copied = asio_ns::buffer_copy(target, record);
+        asio_ns::buffer_copy(target + copied, rest.subspan(1));
+        record = target;
+      }
       size_t written = 0;
-      const size_t left = piece.size() - skip;
-      size_t bytes = std::min(left, kInputSize);
-      if (bytes == left && bytes > _last_record &&
-          absl::c_all_of(rest.subspan(1),
-                         [](const auto& next) { return next.size() == 0; })) {
-        bytes -= _last_record;
-      }
-      const int result = SSL_write_ex(
-        _ssl, static_cast<const char*>(piece.data()) + skip, bytes, &written);
+      const int result = SSL_write_ex(_ssl, record.data(), size, &written);
       if (result != 1) {
         const auto status = RunTls(result);
         if (status != Status::End) {
@@ -979,7 +983,7 @@ Stream::Status Stream::Send(std::span<const asio_ns::const_buffer>& rest,
         Fail("Send failure: connection closed");
         return Status::Failed;
       }
-      skip += written;
+      Advance(rest, skip, written);
     }
     return rest.empty() && _output.empty() ? Status::Done : Status::Again;
   }
@@ -1043,7 +1047,7 @@ Stream::Status Stream::ReadUntil(
   absl::FunctionRef<bool(std::span<const char>)> enough) {
   for (;;) {
     const auto status = TryRead(into, read);
-    if (_ssl != nullptr && !Settle()) {
+    if (_ssl && !Settle()) {
       return Status::Failed;
     }
     if (status != Status::Again) {
@@ -1145,11 +1149,10 @@ void Stream::PostWakeCancel() {
 }
 
 void Stream::AwaitWakeCancels() {
-  if (_wake_cancels != 0) {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    _wake_mutex.Await(absl::Condition(
-      +[](size_t* cancels) { return *cancels == 0; }, &_wake_cancels));
-  }
+  duckdb::TaskScheduler::Await(_wake_mutex,
+                               [this] ABSL_SHARED_LOCKS_REQUIRED(_wake_mutex) {
+                                 return _wake_cancels == 0;
+                               });
 }
 
 ptrdiff_t Stream::ReadSome(std::span<char> into) {
@@ -1158,7 +1161,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
     size_t read = 0;
     const auto rest = into.subspan(total);
     const auto status = TryRead(rest, read);
-    if (_ssl != nullptr && !Settle()) {
+    if (_ssl && !Settle()) {
       return total != 0 ? static_cast<ptrdiff_t>(total) : -1;
     }
     switch (status) {
@@ -1180,7 +1183,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
     }
     const auto ec = AwaitRead(rest, read);
     if (ec == asio_ns::error::eof) {
-      if (_ssl == nullptr) {
+      if (!_ssl) {
         return 0;
       }
       continue;
@@ -1199,7 +1202,7 @@ ptrdiff_t Stream::ReadSome(std::span<char> into) {
 bool Stream::ReadExactly(std::span<char> into) {
   static const auto page = static_cast<uintptr_t>(::sysconf(_SC_PAGESIZE));
   const bool warming =
-    _ssl == nullptr && _input_begin == _input_end && into.size() > kWarmBytes;
+    !_ssl && _input_begin == _input_end && into.size() > kWarmBytes;
   char* warmed = into.data();
   while (!into.empty()) {
     auto step = into;
@@ -1223,7 +1226,7 @@ bool Stream::ReadFull(std::span<char> into) {
   while (!into.empty()) {
     size_t read = 0;
     const auto status = TryRead(into, read);
-    if (_ssl != nullptr && !Settle()) {
+    if (_ssl && !Settle()) {
       return false;
     }
     switch (status) {
@@ -1310,7 +1313,7 @@ bool Stream::Alive() {
     return false;
   }
   char byte;
-  if (_ssl != nullptr) {
+  if (_ssl) {
     ERR_clear_error();
     _io_errno = 0;
     size_t read = 0;

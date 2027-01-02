@@ -20,14 +20,13 @@
 
 #pragma once
 
-#include <roaring/bitset_util.h>
-
 #include <algorithm>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/bitset/window.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
@@ -40,15 +39,7 @@ class InlineDocs {
   }
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    return Walk(
-      min, max,
-      [&](uint32_t offset) IRS_FORCE_INLINE {
-        SetBit(mask[offset / detail::kWindowBits],
-               offset % detail::kWindowBits);
-      },
-      [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
-        roaring::internal::bitset_set_range(mask, lo, hi);
-      });
+    return Apply<false>(min, max, mask);
   }
 
   template<ScoreMergeType M>
@@ -67,33 +58,25 @@ class InlineDocs {
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    return Walk(
-      min, max,
-      [&](uint32_t offset) IRS_FORCE_INLINE {
-        UnsetBit(mask[offset / detail::kWindowBits],
-                 offset % detail::kWindowBits);
-      },
-      [&](uint32_t lo, uint32_t hi) IRS_FORCE_INLINE {
-        roaring::internal::bitset_reset_range(mask, lo, hi);
-      });
+    return Apply<true>(min, max, mask);
   }
 
  private:
-  template<typename Bit, typename Range>
-  IRS_FORCE_INLINE doc_id_t Walk(doc_id_t min, doc_id_t max, Bit&& bit,
-                                 Range&& range) {
+  template<bool kAndNot>
+  IRS_FORCE_INLINE doc_id_t Apply(doc_id_t min, doc_id_t max,
+                                  uint64_t* IRS_RESTRICT mask) {
     if (_doc >= max) {
       return _doc;
     }
     const auto from = std::max(min, _doc);
     if (_span.pair) {
       for (auto doc = _span.Seek(from); doc < max; doc = _span.Seek(doc + 1)) {
-        bit(doc - min);
+        detail::ApplyBit<kAndNot>(mask, doc - min);
       }
     } else if (const auto hi = std::min(max, _span.last + 1); from + 1 == hi) {
-      bit(from - min);
+      detail::ApplyBit<kAndNot>(mask, from - min);
     } else if (from < hi) {
-      range(from - min, hi - min);
+      detail::ApplyRange<kAndNot>(mask, from - min, hi - min);
     }
     return _doc = _span.Seek(max);
   }

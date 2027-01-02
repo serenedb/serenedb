@@ -64,7 +64,7 @@ std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   }
   const sdb::connector::NotNullColumns not_null{table->constraints};
   for (const auto& key : sdb::connector::KeysOf(*get.relation)) {
-    if (key.deferred) {
+    if (key.deferrable) {
       continue;
     }
     column_binding_set_t bindings;
@@ -94,30 +94,13 @@ std::optional<ColumnBinding> GetColumnAtMostOne(const Expression& condition) {
   }
   auto& comparison = downCast<BoundFunctionExpression>(condition);
   auto& column = BoundComparisonExpression::Left(comparison);
-  auto& constant = BoundComparisonExpression::Right(comparison);
+  const auto* value = BoundConstantExpression::TryGetNotNull(
+    BoundComparisonExpression::Right(comparison), LogicalTypeId::BIGINT);
   if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
-      constant.GetReturnType() != LogicalType::BIGINT) {
-    return std::nullopt;
-  }
-  auto& value = downCast<BoundConstantExpression>(constant).GetValue();
-  if (value.IsNull() || value.GetValue<int64_t>() != 1) {
+      !value || value->GetValue<int64_t>() != 1) {
     return std::nullopt;
   }
   return downCast<BoundColumnRefExpression>(column).Binding();
-}
-
-bool TraceThroughProjection(const LogicalProjection& projection,
-                            ColumnBinding& column) {
-  if (column.table_index != projection.table_index) {
-    return false;
-  }
-  auto& expression = *projection.expressions[column.column_index];
-  if (expression.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-    return false;
-  }
-  column = downCast<BoundColumnRefExpression>(expression).Binding();
-  return true;
 }
 
 void CollectColumnsAtMostOne(const LogicalFilter& filter,
@@ -131,10 +114,7 @@ void CollectColumnsAtMostOne(const LogicalFilter& filter,
 
 bool GroupsAreCovered(const LogicalAggregate& aggregate,
                       const std::vector<ColumnBinding>& keys) {
-  if (!aggregate.grouping_functions.empty() ||
-      aggregate.grouping_sets.size() > 1 ||
-      (aggregate.grouping_sets.size() == 1 &&
-       aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
+  if (!aggregate.HasOneGrouping() || !aggregate.GroupsByAll()) {
     return false;
   }
   for (auto group : ProjectionIndex::GetIndexes(aggregate.groups.size())) {
@@ -188,20 +168,12 @@ std::vector<ColumnBinding> KeysOf(LogicalOperator& op,
 }
 
 std::optional<ColumnBinding> GetComparedColumn(const Expression& operand) {
-  std::reference_wrapper<const Expression> column = operand;
-  while (BoundCastExpression::IsCast(column)) {
-    auto& child = BoundCastExpression::Child(
-      downCast<BoundFunctionExpression>(column.get()));
-    if (!BoundCastExpression::CastIsInvertible(child.GetReturnType(),
-                                               column.get().GetReturnType())) {
-      return std::nullopt;
-    }
-    column = child;
-  }
-  if (column.get().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+  const auto& column = BoundCastExpression::BelowCasts(
+    operand, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return std::nullopt;
   }
-  return downCast<BoundColumnRefExpression>(column.get()).Binding();
+  return downCast<BoundColumnRefExpression>(column).Binding();
 }
 
 JoinType GetJoinType(const LogicalOperator& op) {
@@ -320,13 +292,13 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys,
       case LogicalOperatorType::LOGICAL_PROJECTION: {
         auto& projection = downCast<LogicalProjection>(node);
         const auto computed = std::erase_if(keys, [&](ColumnBinding& key) {
-          return !TraceThroughProjection(projection, key);
+          return !projection.RebindToInput(key);
         });
         if (computed > 0 && !trace_sources) {
           return false;
         }
         std::erase_if(at_most_one, [&](ColumnBinding& column) {
-          return !TraceThroughProjection(projection, column);
+          return !projection.RebindToInput(column);
         });
         break;
       }
@@ -402,7 +374,7 @@ bool KeysDetermine(LogicalOperator& op, const std::vector<ColumnBinding>& keys,
       auto& projection = downCast<LogicalProjection>(op);
       std::vector<ColumnBinding> inputs;
       for (auto key : keys) {
-        if (TraceThroughProjection(projection, key)) {
+        if (projection.RebindToInput(key)) {
           inputs.push_back(key);
         }
       }

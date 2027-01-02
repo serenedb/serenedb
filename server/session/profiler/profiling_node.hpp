@@ -40,7 +40,8 @@ struct OperatorMetrics {
     final_extra_info;
   idx_t final_extra_info_version;
 
-  profiler_metrics_t GetMetrics(const GatheredMetrics& info) const;
+  profiler_metrics_t GetMetrics(const GatheredMetrics& info,
+                                const ExplainParts& parts) const;
   void ResetMetrics() {
     time = 0;
     elements_returned = 0;
@@ -56,7 +57,7 @@ struct OperatorMetrics {
     final_extra_info_version = 0;
   }
   void AddExtraInfo(std::string key, ExplainValue value) {
-    extra_info.insert(std::make_pair(std::move(key), std::move(value)));
+    extra_info.insert({std::move(key), std::move(value)});
   }
   void SetExtraInfo(InsertionOrderPreservingMap<ExplainValue> info) {
     extra_info = std::move(info);
@@ -95,7 +96,6 @@ class OperatorProfiler {
   //! (tree).
   void Flush(const PhysicalOperator& phys_op);
   OperatorMetrics& GetOperatorMetrics(const PhysicalOperator& phys_op);
-  bool OperatorMetricsIsInitialized(const PhysicalOperator& phys_op);
   bool IsEnabled() const { return enabled; }
 
  public:
@@ -109,11 +109,10 @@ class OperatorProfiler {
   Profiler op;
   //! The stack of Physical Operators that are currently active
   optional_ptr<const PhysicalOperator> active_operator;
+  optional_ptr<OperatorMetrics> active_metrics;
   //! A mapping of physical operators to profiled operator information.
-  irs::containers::NodeHashMap<std::reference_wrapper<const PhysicalOperator>,
-                               OperatorMetrics,
-                               ReferenceHashFunction<const PhysicalOperator>,
-                               ReferenceEquality<const PhysicalOperator>>
+  irs::containers::NodeHashMap<AddressKey<const PhysicalOperator>,
+                               OperatorMetrics>
     operator_metrics;
 };
 

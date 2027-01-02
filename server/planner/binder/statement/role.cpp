@@ -82,8 +82,8 @@ std::string StoredPassword(Change& change, std::string_view role,
       sdb::network::IsMd5Verifier(password)) {
     return password;
   }
-  if (Settings::Get<"password_encryption", sdb::PasswordEncryption>(
-        change.Context()) == sdb::PasswordEncryption::Md5) {
+  if (Settings::Get<PasswordEncryptionSetting>(change.Context()) ==
+      sdb::PasswordEncryption::Md5) {
     return irs::pg::BuildMd5Verifier(role, password);
   }
   auto verifier = sdb::network::BuildScramVerifierString(password);
@@ -142,15 +142,6 @@ void CheckServersOf(const Change& change, Oid role) {
         sdb::catalog::CheckServer(*place, owner);
       }
     });
-}
-
-std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles) {
-  std::vector<Oid> oids;
-  oids.reserve(roles.size());
-  for (const auto& role : roles) {
-    oids.push_back(FindRole(binder, role)->header.oid);
-  }
-  return oids;
 }
 
 std::string CheckedName(ClientContext& context, const RoleAccess& role,
@@ -331,16 +322,12 @@ BoundStatement BindMembership(Binder& binder, MembershipInfo& info) {
   const auto use = info.group    ? RoleUse::Members
                    : info.revoke ? RoleUse::Revoke
                                  : RoleUse::Grant;
-  std::vector<Oid> roles;
-  roles.reserve(info.roles.size());
-  for (const auto& spec : info.roles) {
-    const auto& role = *FindRole(binder, spec);
+  auto roles = OidsOf(binder, info.roles, [&](const Object& role) {
     if (info.group) {
       CheckNotReserved(role, "Cannot alter reserved roles.");
     }
     CheckAdminOf(checked, role, use);
-    roles.push_back(role.header.oid);
-  }
+  });
   const auto granted_by = info.granted_by.empty()
                             ? Oid{0}
                             : FindRole(binder, info.granted_by)->header.oid;
@@ -378,10 +365,7 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
   const auto database = CurrentPlace(binder).header.oid;
   const auto& caller = view.Roles().In(binder.CheckAs(), database);
   const std::string_view action = info.new_owner ? "reassign" : "drop";
-  std::vector<Oid> roles;
-  roles.reserve(info.roles.size());
-  for (const auto& spec : info.roles) {
-    const auto& role = *FindRole(binder, spec);
+  auto roles = OidsOf(binder, info.roles, [&](const Object& role) {
     if (!Check(view, caller, role, AclMode::Usage)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
@@ -389,8 +373,7 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
         ERR_DETAIL("Only roles with privileges of role \"", role.header.name,
                    "\" may ", action, " objects owned by it."));
     }
-    roles.push_back(role.header.oid);
-  }
+  });
   Writes(binder, sdb::catalog::kBootstrapRole);
   if (!info.new_owner) {
     return BindChange(

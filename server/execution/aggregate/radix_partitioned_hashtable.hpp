@@ -19,13 +19,12 @@ namespace duckdb {
 class GlobalSinkState;
 class LocalSinkState;
 
-struct AggregatePartition;
-
 class RadixPartitionedHashTable final : public GroupingSetTable {
  public:
-  RadixPartitionedHashTable(GroupingSet& grouping_set,
-                            const GroupedAggregateData& op,
-                            TupleDataValidityType group_validity);
+  RadixPartitionedHashTable(GroupingSet& grouping_set_p,
+                            const GroupedAggregateData& op_p,
+                            TupleDataValidityType group_validity_p)
+    : GroupingSetTable(grouping_set_p, op_p, group_validity_p) {}
 
  public:
   void AddParams(InsertionOrderPreservingMap<std::string>& result) const;
@@ -56,11 +55,9 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
                 LocalSinkState& lstate, std::span<data_ptr_t> rows) const;
   SinkResultType Sink(ExecutionContext& context, DataChunk& chunk,
                       OperatorSinkInput& input,
-                      DataChunk& aggregate_input_chunk,
-                      const std::vector<idx_t>& filter) const;
+                      DataChunk& aggregate_input_chunk) const;
   SinkResultType SinkGroups(ExecutionContext& context, DataChunk& groups,
-                            OperatorSinkInput& input, DataChunk& payload,
-                            const std::vector<idx_t>& filter) const;
+                            OperatorSinkInput& input, DataChunk& payload) const;
   void Combine(ExecutionContext& context, GlobalSinkState& gstate,
                LocalSinkState& lstate) const;
   void Finalize(ClientContext& context, GlobalSinkState& gstate) const;

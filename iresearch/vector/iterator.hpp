@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/base/attributes.h>
+
 #include <compare>
 #include <tuple>
 #include <utility>
@@ -143,7 +145,9 @@ class VectorIterator {
     return Iterator(format, data, count);
   }
   idx_t size() const { return count; }
-  ValueEntry operator[](idx_t i) const { return ValueEntry(format, data, i); }
+  ValueEntry operator[](idx_t i) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return ValueEntry(format, data, i);
+  }
   //! Returns the value at the specified location without checking the NULL mask
   T GetValueUnsafe(idx_t i) const { return data[format.sel->get_index(i)]; }
   bool CanHaveNull() const { return format.validity.CanHaveNull(); }
@@ -165,11 +169,11 @@ class VectorIterator<VectorStructType<Args...>> {
                 "FlatStruct must have at least one child type");
 
   template<idx_t I>
-  using ChildTypeAt = typename std::tuple_element<I, std::tuple<Args...>>::type;
+  using ChildTypeAt = std::tuple_element_t<I, std::tuple<Args...>>;
   template<idx_t I>
   using ChildIteratorAt = VectorIterator<ChildTypeAt<I>>;
   template<idx_t I>
-  using ChildEntryAt = typename ChildIteratorAt<I>::ValueEntry;
+  using ChildEntryAt = ChildIteratorAt<I>::ValueEntry;
 
   using ChildIterators = std::tuple<VectorIterator<Args>...>;
 
@@ -267,7 +271,7 @@ class VectorIterator<VectorStructType<Args...>> {
     return Iterator(format, children, count);
   }
   idx_t size() const { return count; }
-  ValueEntry operator[](idx_t i) const {
+  ValueEntry operator[](idx_t i) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return ValueEntry(format, children, i);
   }
   bool CanHaveNull() const { return format.validity.CanHaveNull(); }
@@ -289,7 +293,7 @@ template<typename T>
 class VectorIterator<VectorListType<T>> {
  private:
   using ChildIteratorType = VectorIterator<T>;
-  using ChildEntryType = typename ChildIteratorType::ValueEntry;
+  using ChildEntryType = ChildIteratorType::ValueEntry;
 
  public:
   explicit VectorIterator(const Vector& vector)
@@ -425,7 +429,7 @@ class VectorIterator<VectorListType<T>> {
     return Iterator(format, list_data, child_iter, count);
   }
   idx_t size() const { return count; }
-  ValueEntry operator[](idx_t i) const {
+  ValueEntry operator[](idx_t i) const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return ValueEntry(format, list_data, child_iter, i);
   }
   bool CanHaveNull() const { return format.validity.CanHaveNull(); }

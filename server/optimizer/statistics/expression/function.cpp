@@ -11,8 +11,15 @@
 
 #include "server/planner/expression/function.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/arg_properties.hpp"
@@ -48,13 +55,14 @@ bool TryEvaluateAtConstants(ClientContext& context,
 // this optimization for those values. Floating-point bounds only lose
 // information for the sign of zero.
 bool CanInferConstantFromNumericBounds(const BaseStatistics& stats) {
-  return VisitPhysicalType(stats.GetType().InternalType(), [&]<typename T>() {
-    if constexpr (std::is_floating_point_v<T>) {
-      return NumericStats::GetMinUnsafe<T>(stats) != 0;
-    } else {
-      return !std::is_same_v<T, interval_t>;
-    }
-  });
+  return irs::Resolve<FixedWidthTypes>(
+    stats.GetType().InternalType(), [&]<typename T> {
+      if constexpr (std::is_floating_point_v<T>) {
+        return NumericStats::GetMinUnsafe<T>(stats) != 0;
+      } else {
+        return !std::is_same_v<T, interval_t>;
+      }
+    });
 }
 
 column_binding_set_t ReadColumns(const Expression& expr) {
@@ -112,7 +120,7 @@ bool TryInferConstantBounds(const BaseStatistics& stats, Value& constant) {
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
   ClientContext& context, const BoundFunctionExpression& func,
-  const std::vector<BaseStatistics>& child_stats) {
+  std::span<const BaseStatistics> child_stats) {
   if (func.Function().GetStability() != FunctionStability::CONSISTENT ||
       func.GetChildren().empty()) {
     return nullptr;
@@ -128,8 +136,8 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
     auto& child = *func.GetChildren()[idx];
     auto& stats = child_stats[idx];
     Value value;
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      value = downCast<BoundConstantExpression>(child).GetValue();
+    if (const auto* constant = BoundConstantExpression::TryGet(child)) {
+      value = *constant;
     } else if (!TryInferConstantBounds(stats, value)) {
       return nullptr;
     }
@@ -147,7 +155,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
 //! bracket the output range.
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
   ClientContext& context, const BoundFunctionExpression& func,
-  const std::vector<BaseStatistics>& child_stats) {
+  std::span<const BaseStatistics> child_stats) {
   if (!func.Function().HasArgProperties() || func.GetChildren().empty()) {
     return nullptr;
   }
@@ -172,13 +180,12 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
     auto& cs = child_stats[i];
     const auto props = func.Function().GetArgProperties(i);
 
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      auto& v = downCast<BoundConstantExpression>(child).GetValue();
-      if (v.IsNull()) {
+    if (const auto* value = BoundConstantExpression::TryGet(child)) {
+      if (value->IsNull()) {
         return nullptr;
       }
-      lo_args[i] = v;
-      hi_args[i] = v;
+      lo_args[i] = *value;
+      hi_args[i] = *value;
       continue;
     }
 
@@ -242,9 +249,11 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
     return nullptr;
   }
   if (out_hi < out_lo) {
-    throw InternalException(
-      "Monotonic arg annotation violated for %s: output min exceeds output max",
-      func.Function().GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Monotonic arg annotation violated for ",
+              SQLQuotedIdentifier::ToString(func.Function().GetName()),
+              ": output min exceeds output max"));
   }
 
   auto result = NumericStats::CreateEmpty(func.GetReturnType());
@@ -275,20 +284,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
     }
     return value_stats;
   }
-  std::vector<BaseStatistics> stats;
-  stats.reserve(func.GetChildrenMutable().size());
-  for (idx_t i = 0; i < func.GetChildrenMutable().size(); i++) {
-    auto stat = PropagateExpression(func.GetChildrenMutable()[i]);
-    if (!stat) {
-      stats.push_back(BaseStatistics::CreateUnknown(
-        func.GetChildrenMutable()[i]->GetReturnType()));
-    } else {
-      stats.push_back(stat->Copy());
-    }
-  }
   if (func.Function().GetName() == InvokeFun::Name) {
-    return PropagateInvoke(func, stats);
+    return PropagateInvoke(func);
   }
+  auto stats = PropagateArguments(func.GetChildrenMutable());
   auto constant_stats = PropagateConstantInputs(context, func, stats);
   if (constant_stats) {
     return constant_stats;
@@ -303,17 +302,12 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 }
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(
-  BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats) {
+  BoundFunctionExpression& invoke) {
   auto& children = invoke.GetChildrenMutable();
   auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
-  const auto parameter_count = lambda.ParameterCount();
-  std::vector<BaseStatistics> columns;
-  columns.reserve(children.size() - 1);
-  for (idx_t column = 0; column + 1 < children.size(); column++) {
-    columns.push_back(
-      stats[column < parameter_count ? parameter_count - column : column + 1]
-        .Copy());
-  }
+  auto columns = PropagateArguments(std::span{children}.subspan(1));
+  auto parameters = std::span{columns}.first(lambda.ParameterCount());
+  absl::c_reverse(parameters);
   auto body = lambda.LambdaExpr()->Copy();
   auto outer_columns = lambda_columns;
   lambda_columns = &columns;

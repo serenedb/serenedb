@@ -34,9 +34,9 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
@@ -56,11 +56,13 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/empty.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/planner/bind_helpers.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/window.hpp"
@@ -69,6 +71,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/planning_reads.hpp"
 #include "server/planner/relation/column.hpp"
 #include "server/planner/routine.hpp"
 #include "server/planner/table_binding.hpp"
@@ -86,7 +89,6 @@ struct CallArguments {
 
 namespace {
 
-using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::TableFunctionDefinition;
@@ -111,7 +113,7 @@ bool ReadsNoColumns(std::span<const FunctionArgument> arguments) {
 
 bool WaitsForValues(optional_ptr<BoundParameterMap> parameters,
                     std::span<const FunctionArgument> arguments) {
-  return parameters && parameters->GetParameterData().empty() &&
+  return parameters && parameters->arguments.empty() &&
          absl::c_any_of(arguments,
                         [](const FunctionArgument& argument) {
                           return argument.GetExpression().HasParameter();
@@ -143,16 +145,78 @@ CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
            : CallShape::Table;
 }
 
-bool SupportsCache(const LogicalOperator& plan) {
-  StackDepth::Check();
-  if (plan.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = downCast<LogicalGet>(plan);
-    if (get.bind_data && !get.bind_data->SupportStatementCache()) {
-      return false;
-    }
+bool IsSame(const Value& a, const Value& b) {
+  return a.type() == b.type() && a.HasSameData(b);
+}
+
+bool IsSameCall(const LogicalGet& get, TableFunctionBindInput& input,
+                const sdb::ConnectionContext::AccessScope& access) {
+  if (get.function.GetDefinition() != input.table_function.GetDefinition() ||
+      get.file_scan->role != access.role ||
+      get.file_scan->secrets != access.secrets) {
+    return false;
   }
-  return absl::c_all_of(
-    plan.children, [](const auto& child) { return SupportsCache(*child); });
+  BindTypeNames(input);
+  return absl::c_equal(get.parameters, input.inputs, IsSame) &&
+         absl::c_equal(get.named_parameters, input.named_parameters,
+                       [](const auto& a, const auto& b) {
+                         return a.first == b.first &&
+                                IsSame(a.second, b.second);
+                       });
+}
+
+std::unique_ptr<FunctionData> BindScan(
+  TableFunctionBindInput& input,
+  const sdb::ConnectionContext::AccessScope& access,
+  std::vector<LogicalType>& types, std::vector<Identifier>& names,
+  std::unique_ptr<FileScan>& file_scan) {
+  auto& binder = *input.binder;
+  auto& function = input.table_function;
+  if (binder.GetBindingMode() != BindingMode::PREPARE) {
+    return function.bind(binder.context, input, types, names);
+  }
+  auto& properties = binder.GetStatementProperties();
+  auto& scans = binder.Reads().scans;
+  const auto known = absl::c_find_if(scans, [&](const auto& scan) {
+    return IsSameCall(downCast<LogicalGet>(*scan), input, access);
+  });
+  if (known != scans.end()) {
+    const auto scan = std::move(*known);
+    scans.erase(known);
+    auto& get = downCast<LogicalGet>(*scan);
+    function = std::move(get.function);
+    file_scan = std::move(get.file_scan);
+    names = file_scan->names;
+    types.assign(get.returned_types.begin(),
+                 get.returned_types.begin() + names.size());
+    properties.AddFiles(file_scan->files);
+    if (auto* reads = binder.context.ReadsOfPlan()) {
+      reads->elsewhere = true;
+      reads->files = true;
+    }
+    return std::move(get.bind_data);
+  }
+  StatementProperties files;
+  const sdb::ConnectionContext::AccessScope own{
+    .role = access.role,
+    .secrets = access.secrets,
+    .properties = &files,
+  };
+  auto bind_data = [&] {
+    const sdb::ConnectionContext::AccessScopeGuard guard{binder.context, own};
+    return function.bind(binder.context, input, types, names);
+  }();
+  properties.AddFiles(files);
+  if (auto* reads = binder.context.ReadsOfPlan();
+      reads && own.looks_at_files.load(std::memory_order_relaxed)) {
+    reads->files = true;
+  }
+  if (own.uses_files.load(std::memory_order_relaxed)) {
+    files.storage_locations = std::move(own.storage_locations);
+    file_scan = std::make_unique<FileScan>(access.role, access.secrets, names,
+                                           std::move(files));
+  }
+  return bind_data;
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -357,9 +421,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   };
   if (function.bind_operator) {
     if (auto plan = function.bind_operator(context, input, index, own_names)) {
-      if (!SupportsCache(*plan)) {
-        SetAlwaysRequireRebind();
-      }
       plan->ResolveOperatorTypes();
       SDB_ASSERT(plan->types.size() == own_names.size());
       SDB_ASSERT(absl::c_all_of(plan->GetColumnBindings(),
@@ -406,7 +467,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("function ", function.GetName(), "() is for internal use only"),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (const auto* created = global_binder_state->created;
       GetRecorder() && ref.node != 0 &&
@@ -422,15 +483,14 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(option, " is not allowed in a stored definition"),
                       ERR_DETAIL("It creates tables in pg_temp."),
-                      CURSOR_POS(ref.query_location.CursorPosition()));
+                      CURSOR_POS(ref.query_location));
     }
   }
-  auto bind_data = function.bind(context, input, result.types, own_names);
+  std::unique_ptr<FileScan> file_scan;
+  auto bind_data =
+    BindScan(input, access_scope, result.types, own_names, file_scan);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
-  if (bind_data && !bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
-  }
 
   auto virtual_columns =
     function.get_virtual_columns
@@ -440,6 +500,10 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     function.get_row_id_columns
       ? function.get_row_id_columns(context, bind_data.get())
       : std::vector<column_t>{};
+  GetStatementProperties().parallel_unsafe |=
+    absl::c_any_of(result.types, [&](const LogicalType& type) {
+      return BoundCastExpression::IsParallelUnsafe(context, this, type);
+    });
   const bool is_value = RowIsValue(function, ref, result);
   auto shown =
     ColumnsOfCall(ref, node, own_names, result.types, {}, virtual_columns);
@@ -455,7 +519,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     ordinality = OrdinalityName(shown.names.bound, aliases);
     if (counts_itself || projects_ordinality) {
       ordinality_column = result.types.size();
-      result.types.push_back(LogicalType::BIGINT);
+      result.types.emplace_back(LogicalType::BIGINT);
       shown.Append(ordinality, LogicalType::BIGINT);
     }
   }
@@ -473,6 +537,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     own_index, std::move(function), std::move(bind_data),
     counts_itself ? result.types : own_types, std::move(names_in_plan),
     virtual_columns);
+  get->file_scan = std::move(file_scan);
   get->bind_info = ref.bind_info;
   get->scope = GetRunScope();
   get->parameters = std::move(parameters);
@@ -513,27 +578,22 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   const auto& name = count < aliases.size() ? aliases[count] : ordinality;
   row_number->SetAlias(name);
   window->expressions.push_back(std::move(row_number));
-  window->types.push_back(LogicalType::BIGINT);
+  window->types.emplace_back(LogicalType::BIGINT);
   window->children.push_back(std::move(get));
   if (projects_ordinality) {
     std::vector<std::unique_ptr<Expression>> columns;
     columns.reserve(result.types.size());
-    for (idx_t i = 0; i < own_types.size(); ++i) {
-      columns.push_back(std::make_unique<BoundColumnRefExpression>(
-        own_types[i], ColumnBinding{own_index, ProjectionIndex{i}}));
-    }
+    AppendColumnRefs(columns, own_index, own_types);
     columns.push_back(std::make_unique<BoundColumnRefExpression>(
       LogicalType::BIGINT, ColumnBinding{window_index, ProjectionIndex{0}}));
-    auto projection =
-      std::make_unique<LogicalProjection>(index, std::move(columns));
-    projection->children.push_back(std::move(window));
-    result.plan = std::move(projection);
+    result.plan = std::make_unique<LogicalProjection>(index, std::move(columns),
+                                                      std::move(window));
     return result;
   }
   bind_context.AddGenericBinding(window_index, alias, {name},
                                  {LogicalType::BIGINT});
   result.names.push_back(name);
-  result.types.push_back(LogicalType::BIGINT);
+  result.types.emplace_back(LogicalType::BIGINT);
   result.plan = std::move(window);
   return result;
 }
@@ -568,7 +628,7 @@ CallArguments Binder::BindArguments(const Object& function,
     result.input_types = result.input.types;
     if (waits_for_values) {
       if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
-        throw ParameterNotResolvedException{};
+        throw irs::ParameterNotResolved{};
       }
       parameters->rebind |= reads_no_columns;
     }
@@ -582,7 +642,7 @@ CallArguments Binder::BindArguments(const Object& function,
   }
   for (auto& argument : arguments) {
     auto& expression = argument.GetExpressionMutable();
-    const auto location = expression->GetQueryLocation().CursorPosition();
+    const auto location = expression->GetQueryLocation();
     auto name = argument.GetName();
     if (expression->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
       auto& comparison = downCast<ComparisonExpression>(*expression);
@@ -610,7 +670,7 @@ CallArguments Binder::BindArguments(const Object& function,
     TableFunctionBinder binder{*this, context, function.header.name};
     auto bound = binder.Bind(expression);
     if (bound->HasParameter()) {
-      throw ParameterNotResolvedException{};
+      throw irs::ParameterNotResolved{};
     }
     if (!bound->IsScalar()) {
       THROW_SQL_ERROR(
@@ -653,7 +713,7 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   FunctionBinder binder{*this};
   std::vector<Value> parameters;
   named_argument_map_t named_parameters;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
       ? binder.BindFunction(name, functions, arguments.input_types, error)
@@ -661,8 +721,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
                             arguments.named, parameters, named_parameters,
                             error);
   if (!chosen.IsValid()) {
-    error.AddQueryLocation(ref);
-    error.Throw();
+    SetLocation(*error, ref);
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& overload = functions.GetFunctionByOffset(chosen.GetIndex());
 

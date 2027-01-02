@@ -1,0 +1,29 @@
+query
+SELECT hero, decode(from_hex(payload), mode) AS message
+FROM (VALUES ('Pudge', '47672062726f', 'strict'),
+             ('Chinchopa', '686f6f6bff21', 'replace'),
+             ('Riki', '686f6f6bff21', 'ignore')) t(hero, payload, mode)
+ORDER BY hero;
+----
+hero	message
+Chinchopa	hook?!
+Pudge	Gg bro
+Riki	hook!
+
+statement error
+SELECT decode(from_hex('686f6f6bff21'), 'buyback');
+----
+db error: ERROR: decode error behavior specifier "buyback" not recognized
+
+
+query
+SELECT hero, regexp_split_to_array(comms, separator) AS team
+FROM (VALUES ('Pudge', 'hook   mid', ' +'),
+             ('Chinchopa', 'pord weather', NULL),
+             ('Riki', NULL, ',')) t(hero, comms, separator)
+ORDER BY hero;
+----
+hero	team
+Chinchopa	NULL
+Pudge	{hook,mid}
+Riki	NULL

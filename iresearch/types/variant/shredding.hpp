@@ -14,66 +14,47 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-struct VariantColumnStatsData {
+struct VariantShreddingState {
  public:
-  explicit VariantColumnStatsData(idx_t index) : index(index) {}
-
- public:
-  void SetType(VariantLogicalType type);
+  VariantShreddingState(const LogicalType& type, idx_t total_count,
+                        VariantTypes::Set supported = ~VariantTypes::Set{0});
 
  public:
-  //! The index in the 'columns' of the VariantShreddingStats
-  idx_t index;
-  //! Count of each variant type encountered
-  idx_t type_counts[static_cast<uint8_t>(VariantLogicalType::ENUM_SIZE)] = {0};
-  uint32_t decimal_width;
-  uint32_t decimal_scale;
-  bool decimal_consistent = false;
-
-  idx_t total_count = 0;
-  //! indices into the top-level 'columns' vector where the stats for the
-  //! field/element live
-  irs::containers::FlatHashMap<std::string, idx_t> field_stats;
-  idx_t element_stats = DConstants::INVALID_INDEX;
-};
-
-struct VariantShreddingStats {
- public:
-  VariantShreddingStats() { columns.emplace_back(0); }
+  IRS_FORCE_INLINE bool ValueIsShredded(PlainVariantNode value) const {
+    const auto type_id = value.GetTypeId();
+    return (variant_types & VariantTypes::SetOf(type_id)) &&
+           (type_id != VariantLogicalType::DECIMAL ||
+            DecimalIsShredded(value.GetDecimal()));
+  }
+  void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
 
  public:
-  VariantColumnStatsData& GetOrCreateElement(idx_t parent_index);
-  VariantColumnStatsData& GetOrCreateField(idx_t parent_index,
-                                           const std::string& name);
-
-  VariantColumnStatsData& GetColumnStats(idx_t index);
-  const VariantColumnStatsData& GetColumnStats(idx_t index) const;
-
- public:
-  void Update(const Vector& input, idx_t count);
-  //! If force_partial is set, every level keeps its 'untyped_value_index'
-  //! (overlay) column even when the sampled values are fully consistent -
-  //! allowing later inconsistent values to be partially shredded.
-  LogicalType GetShreddedType(bool force_partial = false) const;
+  //! The type the field is shredded on
+  const LogicalType& type;
+  //! The types of the values that are shredded on it
+  VariantTypes::Set variant_types;
+  irs::containers::FlatHashSet<std::string_view> shredded_fields;
+  //! row that is shredded
+  SelectionVector shredded_sel;
+  //! 'values_index' of the shredded value
+  SelectionVector values_index_sel;
+  //! result row of the shredded value
+  SelectionVector result_sel;
+  //! The amount of rows that are shredded on
+  idx_t count = 0;
 
  private:
-  bool GetShreddedTypeInternal(const VariantColumnStatsData& column,
-                               LogicalType& out_type,
-                               optional_idx parent_count = optional_idx(),
-                               bool force_partial = false) const;
-
- private:
-  //! Nested type analysis
-  std::vector<VariantColumnStatsData> columns;
+  bool DecimalIsShredded(VariantDecimalData decimal) const;
 };
 
 struct VariantShredding {
@@ -111,7 +92,13 @@ struct VariantShredding {
                         const SelectionVector& sel,
                         const SelectionVector& value_index_sel,
                         const SelectionVector& result_sel, idx_t count);
-  virtual void WriteMissingField(Vector& vector, idx_t index);
+  void WriteTypedOrNull(UnifiedVariantVectorData& variant, Vector& typed_value,
+                        const VariantShreddingState& state,
+                        optional_ptr<const SelectionVector> result_sel,
+                        idx_t count);
+  virtual void WriteMissingField(Vector& vector, idx_t index) {
+    FlatVector::GetDataMutable<uint32_t>(vector)[index] = 0;
+  }
 
  private:
   void WriteTypedObjectValues(UnifiedVariantVectorData& variant, Vector& result,
@@ -127,32 +114,6 @@ struct VariantShredding {
                                  const SelectionVector& value_index_sel,
                                  const SelectionVector& result_sel,
                                  idx_t count);
-};
-
-struct VariantShreddingState {
- public:
-  explicit VariantShreddingState(const LogicalType& type, idx_t total_count);
-  virtual ~VariantShreddingState() = default;
-
- public:
-  bool ValueIsShredded(UnifiedVariantVectorData& variant, idx_t row,
-                       uint32_t values_index);
-  void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
-  virtual const irs::containers::FlatHashSet<VariantLogicalType>&
-  GetVariantTypes() = 0;
-
- public:
-  //! The type the field is shredded on
-  const LogicalType& type;
-  irs::containers::FlatHashSet<std::string_view> shredded_fields;
-  //! row that is shredded
-  SelectionVector shredded_sel;
-  //! 'values_index' of the shredded value
-  SelectionVector values_index_sel;
-  //! result row of the shredded value
-  SelectionVector result_sel;
-  //! The amount of rows that are shredded on
-  idx_t count = 0;
 };
 
 }  // namespace duckdb

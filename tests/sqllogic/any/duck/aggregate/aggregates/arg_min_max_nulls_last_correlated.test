@@ -1,0 +1,47 @@
+# a row whose sort value is NULL counts for arg_min_nulls_last and arg_max_nulls_last, also when it comes from an aggregate over no rows
+statement ok
+CREATE TABLE amc_keys (k INT);
+
+statement ok
+INSERT INTO amc_keys VALUES (1), (2);
+
+statement ok
+CREATE TABLE amc_values (k INT, v INT, p DECIMAL(9,2), s VARCHAR);
+
+statement ok
+INSERT INTO amc_values VALUES (1, 10, 1.5, 'a');
+
+query
+SELECT k, (SELECT arg_min_nulls_last(1, s.m) FROM (SELECT max(v) AS m FROM amc_values t WHERE t.k = o.k) s) AS lowest,
+	(SELECT arg_max_nulls_last('x', s.m) FROM (SELECT max(t.s) AS m FROM amc_values t WHERE t.k = o.k) s) AS highest,
+	(SELECT arg_min_nulls_last(2.50, s.m) FROM (SELECT max(p) AS m FROM amc_values t WHERE t.k = o.k) s) AS price,
+	(SELECT arg_min_nulls_last(s.m, 1) FROM (SELECT max(v) AS m FROM amc_values t WHERE t.k = o.k) s) AS value,
+	(SELECT arg_min_nulls_last(v, v) FROM amc_values t WHERE t.k = o.k) AS nothing
+FROM amc_keys o ORDER BY k;
+----
+k	lowest	highest	price	value	nothing
+1	1	x	2.50	10	10
+2	1	x	2.50	NULL	NULL
+
+
+query
+SELECT o.k, l.a FROM amc_keys o LEFT JOIN LATERAL (SELECT arg_max_nulls_last(7, s.m) AS a FROM (SELECT min(v) AS m FROM amc_values t WHERE t.k = o.k) s) l ON true ORDER BY o.k;
+----
+k	a
+1	7
+2	7
+
+
+query
+SELECT k, (SELECT arg_min(1, s.m) FROM (SELECT max(v) AS m FROM amc_values t WHERE t.k = o.k) s) AS skips, (SELECT arg_min_null(1, s.m) FROM (SELECT max(v) AS m FROM amc_values t WHERE t.k = o.k) s) AS skips_too FROM amc_keys o ORDER BY k;
+----
+k	skips	skips_too
+1	1	1
+2	NULL	NULL
+
+
+statement ok
+DROP TABLE amc_keys;
+
+statement ok
+DROP TABLE amc_values;

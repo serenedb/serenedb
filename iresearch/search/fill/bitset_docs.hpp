@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "iresearch/search/bitset/storage.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs::fill {
@@ -37,26 +38,27 @@ class BitsetDocs {
     : _shared{std::move(set)} {}
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    if (_doc >= max) {
-      return _doc;
-    }
-    const auto& set = Set();
-    detail::OrWindow(set, min, max, mask);
-    return _doc = detail::NextBit(set, max);
+    return Apply<false>(min, max, mask);
   }
 
   doc_id_t FillAndNot(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
-    if (_doc >= max) {
-      return _doc;
-    }
-    const auto& set = Set();
-    detail::AndNotWindow(set, min, max, mask);
-    return _doc = detail::NextBit(set, max);
+    return Apply<true>(min, max, mask);
   }
 
   detail::BitsetStorage* Folded() noexcept { return _shared ? nullptr : &_own; }
 
  private:
+  template<bool kAndNot>
+  IRS_FORCE_INLINE doc_id_t Apply(doc_id_t min, doc_id_t max,
+                                  uint64_t* IRS_RESTRICT mask) {
+    if (_doc >= max) {
+      return _doc;
+    }
+    const auto& set = Set();
+    detail::ApplyWindow<kAndNot>(set, min, max, mask);
+    return _doc = detail::NextBit(set, max);
+  }
+
   const detail::BitsetStorage& Set() const noexcept {
     return _shared ? *_shared : _own;
   }

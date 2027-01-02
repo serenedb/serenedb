@@ -1,0 +1,91 @@
+# EXPLAIN takes every option of PostgreSQL.
+statement ok
+CREATE TABLE eop (a INT, b TEXT);
+
+
+statement ok
+INSERT INTO eop VALUES (1, 'x'), (2, 'y');
+
+
+statement ok
+EXPLAIN (COSTS) SELECT * FROM eop WHERE a > 1;
+
+
+statement ok
+EXPLAIN (COSTS OFF, VERBOSE, SETTINGS, BUFFERS, MEMORY, SUMMARY) SELECT * FROM eop WHERE a > 1;
+
+
+statement ok
+EXPLAIN (COSTS false, VERBOSE on, TIMING off, WAL 0, SERIALIZE NONE, GENERIC_PLAN) SELECT * FROM eop WHERE a > 1;
+
+
+statement ok
+EXPLAIN (COSTS OFF, COSTS ON, FORMAT JSON) SELECT * FROM eop WHERE a > 1;
+
+
+statement ok
+EXPLAIN (ANALYZE, BUFFERS, VERBOSE, COSTS OFF, TIMING OFF, SUMMARY OFF, WAL, SERIALIZE TEXT, SETTINGS) SELECT * FROM eop WHERE a > 1;
+
+
+statement ok
+EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) SELECT count(*) FROM eop;
+
+
+statement ok
+EXPLAIN (ANALYZE, TIMING, SERIALIZE BINARY, SUMMARY) INSERT INTO eop VALUES (3, 'z');
+
+
+# With ANALYZE off nothing runs.
+statement ok
+EXPLAIN (ANALYZE OFF, COSTS OFF) DELETE FROM eop;
+
+
+query
+SELECT count(*) AS rows FROM eop;
+----
+rows
+3
+
+
+statement error
+EXPLAIN (TIMING) SELECT 1;
+----
+db error: ERROR: EXPLAIN option TIMING requires ANALYZE
+
+
+statement error
+EXPLAIN (WAL, COSTS OFF) SELECT 1;
+----
+db error: ERROR: EXPLAIN option WAL requires ANALYZE
+
+
+statement error
+EXPLAIN (SERIALIZE) SELECT 1;
+----
+db error: ERROR: EXPLAIN option SERIALIZE requires ANALYZE
+
+
+statement error
+EXPLAIN (ANALYZE, SERIALIZE paper) SELECT 1;
+----
+db error: ERROR: unrecognized value for EXPLAIN option "serialize": "paper"
+
+
+statement error
+EXPLAIN (ANALYZE, GENERIC_PLAN) SELECT 1;
+----
+db error: ERROR: EXPLAIN options ANALYZE and GENERIC_PLAN cannot be used together
+
+
+statement error
+EXPLAIN (COSTS OFF, CHEAPER) SELECT 1;
+----
+db error: ERROR: unrecognized EXPLAIN option "cheaper"
+
+
+statement error (42601)
+EXPLAIN (COSTS maybe) SELECT 1;
+
+
+statement ok
+DROP TABLE eop;

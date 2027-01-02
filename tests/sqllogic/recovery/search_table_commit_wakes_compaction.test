@@ -29,17 +29,17 @@ units
 2
 
 statement ok
-SET sdb_faults = 'pause_search_commit_apply';
+SET GLOBAL sdb_faults = 'pause_search_commit_apply';
 
 connection writer
 statement async ok
 COMMIT;
 
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_commit_apply:parked';
+SET GLOBAL sdb_faults = '-pause_search_commit_apply:parked';
 
 statement ok
-SET sdb_faults = 'pause_search_commit_apply:release';
+SET GLOBAL sdb_faults = 'pause_search_commit_apply:release';
 
 connection writer
 wait
@@ -51,7 +51,7 @@ segments
 1
 
 statement ok
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 query
 SELECT count(*) AS docs, count(*) FILTER (WHERE body = 'w3') AS w3 FROM cwc;

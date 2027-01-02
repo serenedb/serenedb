@@ -11,14 +11,20 @@ middle of its body, the part numbers in `failing_parts` are refused with a 500, 
 `put_error` is set a single-request upload is refused with 403 and that error code. The next `throttle` requests are refused with 503 SlowDown, only
 completions of multipart uploads while `throttle_kind` is COMPLETE_UPLOAD, and `throttled` is set when one is; the next
 `drop[kind]` requests of a kind (PUT, COMPLETE_UPLOAD) take effect but get no response: the
-connection closes, and their keys are listed in `dropped`. `stall(kind, key)` holds the next
+connection closes, and their keys are listed in `dropped`. After `silence_after(kind, requests)`
+and that many requests of a kind, every request goes unanswered: the connection closes, and the
+request is listed in `unanswered`. A pair in `refused`, a kind (PUT, COMPLETE_UPLOAD, ABORT_UPLOAD,
+DELETE, DELETE_BATCH) and a part of a key, refuses such requests with 403. `hold(kind, seconds)`
+delays the answer to the next request that begins an upload (CREATE_UPLOAD), or the object of the next
+that writes one (PUT, COMPLETE_UPLOAD), and sets `held` meanwhile. `stall(kind, key)` holds the next
 request of a kind (PUT, PUT_PART, DELETE, POST) whose key contains `key` before it takes effect, sets
 `stalled`, and after `release` is set closes the connection without applying it: a test kills the
 server while the request is held. POST is any request with a body that is not S3's: that body is
 appended to `posts`, and the answer is the object at its path, or 400. `missing` replaces the body
 of the answer for an object that does not exist. While `session_tokens` is set, a request whose
 X-Amz-Security-Token is not one of them is refused with 400 ExpiredToken, as a store refuses a
-request signed with an expired session token.
+request signed with an expired session token. `signers` counts the requests by the access key ID
+that signed them, an unsigned one as "".
 
 A CRC32C checksum sent with an upload is checked as S3 checks it: the body of
 a PUT or a part up to 1 MiB against its own checksum, and a
@@ -50,6 +56,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import collections
+import contextlib
 import hashlib
 import json
 import threading
@@ -57,7 +65,7 @@ import time
 import urllib.parse
 import uuid
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape
 
@@ -169,6 +177,7 @@ class FakeS3(FakeStore):
         self.throttle_kind: str | None = None
         self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
+        self.signers: collections.Counter[str] = collections.Counter()
         self.put_error: str | None = None
         self.missing: bytes | None = None
         self.posts: list[bytes] = []
@@ -176,10 +185,17 @@ class FakeS3(FakeStore):
         self.stalling: tuple[str, str] | None = None
         self.stalled = threading.Event()
         self.release = threading.Event()
+        self.answers_stalled = False
         self.log: list[dict] | None = None
         self.trace: list[dict] | None = None
         self.keep_alive = True
         self.closing: tuple[str, int] | None = None
+        self.silencing: tuple[str, int] | None = None
+        self.silent = False
+        self.unanswered: list[str] = []
+        self.refused: set[tuple[str, str]] = set()
+        self.holding: tuple[str, float] | None = None
+        self.held = threading.Event()
 
     @property
     def endpoint(self) -> str:
@@ -189,9 +205,21 @@ class FakeS3(FakeStore):
         with self.lock:
             self.closing = (kind, requests)
 
+    def silence_after(self, kind: str, requests: int) -> None:
+        with self.lock:
+            self.silencing = (kind, requests)
+
+    def hold(self, kind: str, seconds: float) -> None:
+        with self.lock:
+            self.holding = (kind, seconds)
+
     def count(self, kind: str) -> None:
         super().count(kind)
         with self.lock:
+            if self.silencing is not None and self.silencing[0] == kind:
+                answers = self.silencing[1] - 1
+                self.silencing = (kind, answers) if answers else None
+                self.silent = not answers
             if self.closing is None or self.closing[0] != kind:
                 return
             left = self.closing[1] - 1
@@ -214,11 +242,12 @@ class FakeS3(FakeStore):
         with self.lock:
             del self.objects[(bucket, key)]
 
-    def stall(self, kind: str, key: str) -> None:
+    def stall(self, kind: str, key: str, answer: bool = False) -> None:
         self.stalled.clear()
         self.release.clear()
         with self.lock:
             self.stalling = (kind, key)
+            self.answers_stalled = answer
 
     def stats(self) -> dict:
         with self.lock:
@@ -238,6 +267,18 @@ class _Handler(Handler):
     def setup(self) -> None:
         super().setup()
         self.fake.count("CONNECTION")
+
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+        signature = self.headers.get("Authorization", "").partition("Credential=")[2]
+        with self.fake.lock:
+            if not self.fake.silent:
+                self.fake.signers[signature.partition("/")[0]] += 1
+                return True
+            self.fake.unanswered.append(f"{self.command} {self.path}")
+        self.close_connection = True
+        return False
 
     def _reply(self, status: int, body: bytes = b"",
                headers: dict[str, str] | None = None,
@@ -328,14 +369,37 @@ class _Handler(Handler):
         self.fake.throttled.set()
         return True
 
+    @contextlib.contextmanager
+    def _hold(self, kind: str) -> Iterator[None]:
+        with self.fake.lock:
+            seconds = 0.0
+            if self.fake.holding is not None and self.fake.holding[0] == kind:
+                seconds = self.fake.holding[1]
+                self.fake.holding = None
+        if seconds:
+            self.fake.held.set()
+            time.sleep(seconds)
+        yield
+        self.fake.held.clear()
+
+    def _refused(self, kind: str, key: str) -> bool:
+        with self.fake.lock:
+            if not any(kind == refused and part in key for refused, part in self.fake.refused):
+                return False
+        self._xml(403, "<Error><Code>AccessDenied</Code></Error>")
+        return True
+
     def _stalled(self, kind: str, key: str) -> bool:
         with self.fake.lock:
             stalling = self.fake.stalling
             if stalling is None or stalling[0] != kind or stalling[1] not in key:
                 return False
             self.fake.stalling = None
+            answer = self.fake.answers_stalled
         self.fake.stalled.set()
         self.fake.release.wait(120)
+        if answer:
+            return False
         self.close_connection = True
         return True
 
@@ -487,6 +551,8 @@ class _Handler(Handler):
             self._xml(403, f"<Error><Code>{escape(error)}</Code>"
                            "<Message>The upload failed.</Message></Error>")
             return
+        if self._refused("PUT", key):
+            return
         matches, _ = self._checksum(body)
         if not matches:
             self._bad_digest()
@@ -497,7 +563,9 @@ class _Handler(Handler):
         obj = _Object(body, {header.lower(): value for header, value in self.headers.items()
                              if header.lower().startswith("x-amz-meta-")},
                       self.fake.weak_etags)
-        if not self._store(bucket, key, obj):
+        with self._hold("PUT"):
+            stored = self._store(bucket, key, obj)
+        if not stored:
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
         if self._dropped("PUT", key):
@@ -577,6 +645,8 @@ class _Handler(Handler):
                            self.headers.get("x-amz-checksum-type", "").upper() == "FULL_OBJECT")
             with self.fake.lock:
                 self.fake.uploads[upload_id] = _Upload(full_object)
+            with self._hold("CREATE_UPLOAD"):
+                pass
             self._xml(200, f'<InitiateMultipartUploadResult xmlns="{NS}"><Bucket>{escape(bucket)}</Bucket>'
                            f"<Key>{escape(key)}</Key><UploadId>{upload_id}</UploadId>"
                            "</InitiateMultipartUploadResult>")
@@ -584,11 +654,15 @@ class _Handler(Handler):
         if "uploadId" in query:
             self.fake.count("COMPLETE_UPLOAD")
             self._wait()
+            if self._refused("COMPLETE_UPLOAD", key):
+                return
             self._complete(bucket, key, query["uploadId"][0], body)
             return
         if "delete" in query:
             self.fake.count("DELETE_BATCH")
             self._wait()
+            if self._refused("DELETE_BATCH", key):
+                return
             root = ET.fromstring(body)
             names = [element.text or "" for element in root.iter() if element.tag.endswith("Key")]
             with self.fake.lock:
@@ -641,7 +715,9 @@ class _Handler(Handler):
                 return
             self.fake.count("CHECKSUM")
         obj = _Object(data, weak=self.fake.weak_etags)
-        if not self._store(bucket, key, obj):
+        with self._hold("COMPLETE_UPLOAD"):
+            stored = self._store(bucket, key, obj)
+        if not stored:
             self._xml(412, "<Error><Code>PreconditionFailed</Code></Error>")
             return
         if self._dropped("COMPLETE_UPLOAD", key):
@@ -664,6 +740,8 @@ class _Handler(Handler):
         if "uploadId" in query:
             self.fake.count("ABORT_UPLOAD")
             self._wait()
+            if self._refused("ABORT_UPLOAD", key):
+                return
             with self.fake.lock:
                 self.fake.uploads.pop(query["uploadId"][0], None)
             self._reply(204)
@@ -672,6 +750,8 @@ class _Handler(Handler):
             return
         self.fake.count("DELETE")
         self._wait()
+        if self._refused("DELETE", key):
+            return
         with self.fake.lock:
             self.fake.objects.pop((bucket, key), None)
         self._reply(204)

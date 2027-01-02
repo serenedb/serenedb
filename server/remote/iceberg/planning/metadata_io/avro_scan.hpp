@@ -14,7 +14,6 @@
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -27,18 +26,16 @@
 
 namespace duckdb {
 
-class BaseManifestReader;
-
 class AvroScan {
  public:
-  AvroScan(const std::string& path, ClientContext& context,
+  AvroScan(std::string path, ClientContext& context,
            std::shared_ptr<IcebergAvroScanInfo> avro_scan_info);
 
  public:
   static std::unique_ptr<AvroScan> ScanManifestList(
     const IcebergSnapshotScanInfo& snapshot_info,
     const IcebergTableMetadata& metadata, ClientContext& context,
-    const std::string& path, std::vector<IcebergManifestListEntry>& result);
+    std::string path, std::vector<IcebergManifestListEntry>& result);
   static std::unique_ptr<AvroScan> ScanManifest(
     const IcebergSnapshotScanInfo& snapshot_info,
     std::vector<IcebergManifestListEntry>& manifest_files,
@@ -48,9 +45,7 @@ class AvroScan {
     std::vector<idx_t> manifest_indexes = {});
 
  public:
-  void InitializeChunk(DataChunk& chunk) const;
-  const std::vector<column_t>& GetColumnIds() const;
-  idx_t IcebergVersion() const;
+  void ReadAll() const;
 
  public:
   ClientContext& context;
@@ -58,6 +53,23 @@ class AvroScan {
   IcebergFileScan files;
   std::unique_ptr<GlobalTableFunctionState> global_state;
   std::vector<column_t> column_ids;
+};
+
+class AvroScanReader {
+ public:
+  explicit AvroScanReader(const AvroScan& scan) : _scan{scan} {}
+
+  bool Finished() const { return _finished; }
+  void Read();
+
+ private:
+  void Initialize();
+
+  const AvroScan& _scan;
+  DataChunk _chunk;
+  std::unique_ptr<LocalTableFunctionState> _local_state;
+  bool _initialized = false;
+  bool _finished = false;
 };
 
 }  // namespace duckdb

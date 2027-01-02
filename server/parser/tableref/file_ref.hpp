@@ -34,9 +34,11 @@ class FileRef final : public TableRef {
 
   explicit FileRef(std::string path) : TableRef{TYPE}, path{std::move(path)} {}
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return BaseToString(SQLString::ToString(path), column_name_alias);
+  }
   bool Equals(const TableRef& other) const final;
-  std::unique_ptr<TableRef> Copy() final;
+  std::unique_ptr<TableRef> Copy() const final;
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 

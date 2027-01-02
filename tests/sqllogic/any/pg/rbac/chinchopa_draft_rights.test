@@ -1,0 +1,72 @@
+statement error
+CREATE ROLE chinchopa_captain IN ROLE chinchopa_captain;
+----
+db error: ERROR: role "chinchopa_captain" is a member of role "chinchopa_captain"
+
+
+statement ok
+CREATE ROLE chinchopa_captain;
+
+
+statement ok
+CREATE ROLE chinchopa_sub IN ROLE chinchopa_captain;
+
+
+statement error
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE ON SCHEMAS TO chinchopa_captain;
+----
+db error: ERROR: cannot use IN SCHEMA clause when using GRANT/REVOKE ON SCHEMAS
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES GRANT USAGE ON SCHEMAS TO chinchopa_captain;
+
+
+statement ok
+CREATE SCHEMA draft_room;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES REVOKE USAGE ON SCHEMAS FROM chinchopa_captain;
+
+
+statement ok
+CREATE SCHEMA coach_room;
+
+
+query
+SELECT nspname, has_schema_privilege('chinchopa_sub', oid, 'USAGE') AS can_enter
+FROM pg_namespace WHERE nspname IN ('draft_room', 'coach_room') ORDER BY nspname;
+----
+nspname	can_enter
+coach_room	f
+draft_room	t
+
+
+query
+SELECT seat, acldefault(kind::"char", captain::OID) IS NULL AS missing
+FROM (VALUES (1, 'n', 'chinchopa_captain'::regrole::OID),
+             (2, 'n', NULL),
+             (3, NULL, 'chinchopa_sub'::regrole::OID)) t(seat, kind, captain)
+ORDER BY seat;
+----
+seat	missing
+1	f
+2	t
+3	t
+
+
+statement ok
+DROP SCHEMA draft_room;
+
+
+statement ok
+DROP SCHEMA coach_room;
+
+
+statement ok
+DROP ROLE chinchopa_sub;
+
+
+statement ok
+DROP ROLE chinchopa_captain;

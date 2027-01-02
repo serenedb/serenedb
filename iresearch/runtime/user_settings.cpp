@@ -52,10 +52,6 @@ GlobalUserSettings::GlobalUserSettings(
   }
 }
 
-bool GlobalUserSettings::IsSet(uint32_t index) const noexcept {
-  return &Get(index) != &_options[index].initial;
-}
-
 void GlobalUserSettings::Publish(uint32_t index, const StoredSetting& value) {
   _current[index].store(&value, std::memory_order_release);
   _version.fetch_add(1, std::memory_order_release);

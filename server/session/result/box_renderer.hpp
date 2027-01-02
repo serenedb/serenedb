@@ -18,17 +18,10 @@
 #include "iresearch/utils/system/printer.hpp"
 #include "server/session/result/box_renderer_context.hpp"
 #include "server/session/result/column_data_collection_render_interface.hpp"
+#include "server/session/result/table_layout.hpp"
 
 namespace duckdb {
 
-class ColumnDataCollection;
-class ColumnDataRowCollection;
-
-enum class ValueRenderAlignment {
-  LEFT,
-  MIDDLE,
-  RIGHT,
-};
 enum class RenderMode : uint8_t {
   ROWS,
   COLUMNS,
@@ -46,8 +39,8 @@ enum class ResultRenderType {
 
 class BaseResultRenderer {
  public:
-  BaseResultRenderer();
-  virtual ~BaseResultRenderer();
+  BaseResultRenderer() : invalid_type(LogicalTypeId::INVALID) {}
+  virtual ~BaseResultRenderer() = default;
 
   virtual void RenderLayout(std::string_view text) = 0;
   virtual void RenderColumnName(std::string_view text) = 0;
@@ -64,7 +57,9 @@ class BaseResultRenderer {
   BaseResultRenderer& operator<<(std::string_view val);
 
   void Render(ResultRenderType render_mode, std::string_view val);
-  void SetResultTypes(std::vector<LogicalType> new_column_types);
+  void SetResultTypes(std::vector<LogicalType> new_column_types) {
+    column_types = std::move(new_column_types);
+  }
   void SetValueColumn(optional_idx index);
   const LogicalType& GetValueType();
 
@@ -109,45 +104,23 @@ struct BoxRendererConfig {
   //! Hidden rows hint
   std::string hidden_rows_hint;
 
-#ifndef DUCKDB_ASCII_TREE_RENDERER
-  const char* LTCORNER = "\342\224\214";  // NOLINT: "┌";
-  const char* RTCORNER = "\342\224\220";  // NOLINT: "┐";
-  const char* LDCORNER = "\342\224\224";  // NOLINT: "└";
-  const char* RDCORNER = "\342\224\230";  // NOLINT: "┘";
+  static constexpr const char* LTCORNER = "┌";
+  static constexpr const char* RTCORNER = "┐";
+  static constexpr const char* LDCORNER = "└";
+  static constexpr const char* RDCORNER = "┘";
 
-  const char* MIDDLE = "\342\224\274";   // NOLINT: "┼";
-  const char* TMIDDLE = "\342\224\254";  // NOLINT: "┬";
-  const char* LMIDDLE = "\342\224\234";  // NOLINT: "├";
-  const char* RMIDDLE = "\342\224\244";  // NOLINT: "┤";
-  const char* DMIDDLE = "\342\224\264";  // NOLINT: "┴";
+  static constexpr const char* MIDDLE = "┼";
+  static constexpr const char* TMIDDLE = "┬";
+  static constexpr const char* LMIDDLE = "├";
+  static constexpr const char* RMIDDLE = "┤";
+  static constexpr const char* DMIDDLE = "┴";
 
-  const char* VERTICAL = "\342\224\202";    // NOLINT: "│";
-  const char* HORIZONTAL = "\342\224\200";  // NOLINT: "─";
+  static constexpr const char* VERTICAL = "│";
+  static constexpr const char* HORIZONTAL = "─";
 
-  const char* DOTDOTDOT = "\xE2\x80\xA6";  // NOLINT: "...";
-  const char* DOT = "\xC2\xB7";            // NOLINT: "·";
-  const idx_t DOTDOTDOT_LENGTH = 1;
-
-#else
-  // ASCII version
-  const char* LTCORNER = "<";
-  const char* RTCORNER = ">";
-  const char* LDCORNER = "<";
-  const char* RDCORNER = ">";
-
-  const char* MIDDLE = "+";
-  const char* TMIDDLE = "+";
-  const char* LMIDDLE = "+";
-  const char* RMIDDLE = "+";
-  const char* DMIDDLE = "+";
-
-  const char* VERTICAL = "|";
-  const char* HORIZONTAL = "-";
-
-  const char* DOTDOTDOT = "...";  // "...";
-  const char* DOT = ".";          // ".";
-  const idx_t DOTDOTDOT_LENGTH = 3;
-#endif
+  static constexpr const char* DOTDOTDOT = "\u2026";
+  static constexpr const char* DOT = "·";
+  static constexpr idx_t DOTDOTDOT_LENGTH = 1;
 };
 
 struct BoxRendererState {
@@ -159,7 +132,8 @@ struct BoxRendererState {
 
 class BoxRenderer {
  public:
-  explicit BoxRenderer(BoxRendererConfig config_p = BoxRendererConfig());
+  explicit BoxRenderer(BoxRendererConfig config_p = BoxRendererConfig())
+    : config(std::move(config_p)) {}
 
   std::unique_ptr<BoxRendererState> Prepare(
     BoxRendererContext& context, const std::vector<std::string>& names,
@@ -169,6 +143,8 @@ class BoxRenderer {
                                           char decimal_sep);
   static std::string TruncateValue(std::string_view value, idx_t column_width,
                                    idx_t& pos, idx_t& current_render_width);
+  static std::string ShortenValue(std::string_view value, idx_t column_width,
+                                  idx_t& render_width);
 
  private:
   //! The configuration used for rendering

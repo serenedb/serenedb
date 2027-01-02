@@ -23,7 +23,6 @@
 #include <absl/base/internal/endian.h>
 #include <absl/random/random.h>
 #include <absl/strings/escaping.h>
-#include <absl/strings/str_format.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
@@ -46,9 +45,8 @@ std::optional<UniqueId> UniqueId::FromBytes(std::string_view bytes) {
   if (bytes.size() != kBytes) {
     return std::nullopt;
   }
-  return UniqueId{absl::MakeUint128(
-    absl::big_endian::Load64(bytes.data()),
-    absl::big_endian::Load64(bytes.data() + sizeof(uint64_t)))};
+  return UniqueId{absl::big_endian::Load64(bytes.data()),
+                  absl::big_endian::Load64(bytes.data() + sizeof(uint64_t))};
 }
 
 std::optional<UniqueId> UniqueId::FromHex(std::string_view hex) {
@@ -61,12 +59,11 @@ std::optional<UniqueId> UniqueId::FromHex(std::string_view hex) {
 
 std::string UniqueId::Bytes() const {
   std::string bytes(kBytes, '\0');
-  absl::big_endian::Store64(bytes.data(), absl::Uint128High64(_value));
-  absl::big_endian::Store64(bytes.data() + sizeof(uint64_t),
-                            absl::Uint128Low64(_value));
+  absl::big_endian::Store64(bytes.data(), High());
+  absl::big_endian::Store64(bytes.data() + sizeof(uint64_t), Low());
   return bytes;
 }
 
-std::string UniqueId::Hex() const { return absl::StrFormat("%032x", _value); }
+std::string UniqueId::Hex() const { return absl::BytesToHexString(Bytes()); }
 
 }  // namespace sdb

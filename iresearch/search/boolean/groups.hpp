@@ -181,7 +181,7 @@ class ThresholdGroup {
   bool Exhausted() const noexcept { return _leaves.Live() < _min_match; }
 
   doc_id_t Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words) {
-    std::fill(_planes.begin(), _planes.end(), uint64_t{0});
+    absl::c_fill(_planes, uint64_t{0});
     if (Exhausted()) {
       return doc_limits::kEOF;
     }
@@ -216,7 +216,7 @@ class ThresholdGroup {
         ResetTouched(planes[w], scores + w * kWindowBits, constant);
       }
     }
-    std::fill(_planes.begin(), _planes.end(), uint64_t{0});
+    absl::c_fill(_planes, uint64_t{0});
     if (Exhausted()) {
       return doc_limits::kEOF;
     }

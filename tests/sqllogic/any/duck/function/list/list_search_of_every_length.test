@@ -1,0 +1,196 @@
+# list_contains, list_position and map lookups in short and long lists, constant ones and columns
+
+statement ok
+CREATE TABLE targets AS SELECT i AS id, CASE WHEN i % 13 <> 5 THEN (i * 7919 % 10007 % 400)::INTEGER - 100 END AS n, CASE WHEN i % 11 <> 3 THEN 'a longer text number ' || (i * 104729 % 10009 % 300) END AS t, CASE WHEN i % 7 <> 2 THEN 'k' || (i * 6607 % 9973 % 90) END AS s FROM range(6000) r(i);
+
+# constant lists of 0 to 1,000 elements of every type
+
+query
+SELECT count(*) FILTER (WHERE list_contains([]::INTEGER[], n)) AS none, count(list_contains([]::INTEGER[], n)) FILTER (WHERE n IS NOT NULL) AS answers, count(*) FILTER (WHERE list_contains([7], n)) AS one, count(*) FILTER (WHERE list_contains([1, 2, NULL, 4], n)) AS few, count(list_contains([1, 2, NULL, 4], n)) AS few_answers, count(*) FILTER (WHERE list_contains(NULL::INTEGER[], n)) AS nothing, count(list_contains(NULL::INTEGER[], n)) AS no_answers FROM targets;
+----
+none	answers	one	few	few_answers	nothing	no_answers
+0	5538	15	43	5538	0	0
+
+query
+SELECT count(*) FILTER (WHERE list_contains(range(0, 120, 5)::TINYINT[], n::TINYINT)) AS i1, count(*) FILTER (WHERE list_contains([5, -100, 3]::TINYINT[], n::TINYINT)) AS few FROM targets WHERE n BETWEEN -100 AND 100;
+----
+i1	few
+292	51
+
+query
+SELECT count(*) FILTER (WHERE list_contains(range(-90, 300, 3)::SMALLINT[], n::SMALLINT)) AS i2, count(*) FILTER (WHERE list_contains(range(-90, 300, 7)::INTEGER[], n)) AS i4, count(*) FILTER (WHERE list_contains(range(-90, 300, 11)::BIGINT[], n::BIGINT)) AS i8, count(*) FILTER (WHERE list_contains(range(-90, 300, 13)::HUGEINT[], n::HUGEINT)) AS i16, count(*) FILTER (WHERE list_contains(range(-90, 300, 5)::FLOAT[], n::FLOAT)) AS f4, count(*) FILTER (WHERE list_contains(range(-90, 300, 2)::DOUBLE[], n::DOUBLE)) AS f8, count(*) FILTER (WHERE list_contains(range(0, 300, 9)::DECIMAL(9, 2)[], n::DECIMAL(9, 2))) AS d4 FROM targets;
+----
+i2	i4	i8	i16	f4	f8	d4
+1795	773	474	415	1078	2687	470
+
+query
+SELECT sum(list_position(range(-90, 300, 3)::SMALLINT[], n::SMALLINT)) AS i2, sum(list_position(range(-90, 300, 7)::INTEGER[], n)) AS i4, sum(list_position(range(-90, 300, 1)::INTEGER[], n)) AS i4_long, sum(list_position(range(-90, 300, 11)::BIGINT[], n::BIGINT)) AS i8, sum(list_position(range(-90, 300, 13)::HUGEINT[], n::HUGEINT)) AS i16, sum(list_position(range(-90, 300, 2)::DOUBLE[], n::DOUBLE)) AS f8, count(list_position(range(-90, 300, 7)::INTEGER[], n)) AS found FROM targets;
+----
+i2	i4	i4_long	i8	i16	f8	found
+117464	22006	1051489	8805	6418	263185	773
+
+query
+SELECT count(*) FILTER (WHERE list_contains(['k1', 'k22', 'k3'], s)) AS few, count(*) FILTER (WHERE list_contains(list_transform(range(0, 90, 4), lambda x: 'k' || x), s)) AS more, sum(list_position(list_transform(range(0, 90, 2), lambda x: 'k' || x), s)) AS places, count(*) FILTER (WHERE list_contains(list_transform(range(0, 300, 7), lambda x: 'a longer text number ' || x), t)) AS longer, sum(list_position(list_transform(range(0, 300, 40), lambda x: 'a longer text number ' || x), t)) AS long_places FROM targets;
+----
+few	more	places	longer	long_places
+175	1312	59156	791	627
+
+# texts longer and shorter than every element, and a match at every place of a long list
+
+query
+SELECT count(list_position(list_transform(range(5, 40), lambda x: repeat('x', x::BIGINT)), repeat('x', id))) AS found, sum(list_position(list_transform(range(5, 40), lambda x: repeat('x', x::BIGINT)), repeat('x', id))) AS places, count(*) FILTER (WHERE list_contains(list_transform(range(5, 40), lambda x: repeat('x', x::BIGINT)), repeat('x', id) || 'y')) AS ends FROM targets WHERE id < 200;
+----
+found	places	ends
+35	630	0
+
+query
+SELECT count(*) FILTER (WHERE list_position(l, id) <> id + 1) AS wrong, count(*) FILTER (WHERE list_contains(l, id)) AS has, count(*) FILTER (WHERE list_contains(l, id + 700)) AS beyond, count(*) FILTER (WHERE l && [id, 5000]) AS overlap FROM (SELECT id, list_transform(range(700), lambda x: CASE WHEN x <> (id + 350) % 700 THEN x END) AS l FROM targets WHERE id < 700) q;
+----
+wrong	has	beyond	overlap
+0	700	0	700
+
+query
+SELECT count(*) FILTER (WHERE list_contains(l, to_hours(n * 24))) AS has, sum(list_position(l, to_hours(n * 24))) AS places, count(*) FILTER (WHERE list_contains([INTERVAL '1 day', INTERVAL '2 days', NULL], to_hours(n))) AS few FROM (SELECT n, list_transform(range(id % 60), lambda x: to_days(((x * 7 + id) % 400 - 100)::INTEGER)) AS l FROM targets) q;
+----
+has	places	few
+417	8635	28
+
+# repeated elements count from the first one, and list_position finds NULL
+
+query
+SELECT sum(list_position([5, 7, 7, NULL, 5, NULL, 9], n)) AS few, count(list_position([5, 7, 7, NULL, 5, NULL, 9], n)) AS found, sum(list_position([5, 7, 7, 5, 9], n)) AS no_null, sum(list_position(list_concat(range(100)::INTEGER[], [NULL], range(100)::INTEGER[]), n)) AS many, count(list_position(list_concat(range(100)::INTEGER[], [NULL], range(100)::INTEGER[]), n)) AS many_found, count(list_position([NULL, NULL]::INTEGER[], n)) AS only_nulls FROM targets;
+----
+few	found	no_null	many	many_found	only_nulls
+1991	506	115	115726	1843	462
+
+query
+SELECT n, list_position([5, 7, 7, NULL, 5, NULL, 9], n) AS place, list_contains([5, 7, 7, NULL, 5, NULL, 9], n) AS has FROM (VALUES (5), (7), (9), (1), (NULL)) v(n) ORDER BY n NULLS LAST;
+----
+n	place	has
+1	NULL	f
+5	1	t
+7	2	t
+9	7	t
+NULL	4	NULL
+
+query
+SELECT list_position(['1.0', 'nan', '0.0']::DOUBLE[], 'nan'::DOUBLE) AS nan, list_position([1.0, 0.0]::DOUBLE[], '-0.0'::DOUBLE) AS zero, list_contains([true, true], false) AS boolean, list_position([DATE '2026-01-01', DATE '2026-02-01'], DATE '2026-02-01') AS date, list_position([INTERVAL '30 days', INTERVAL '1 month'], INTERVAL '1 month') AS interval, list_position(['\xAA'::BLOB, '\x00'::BLOB], '\x00'::BLOB) AS blob;
+----
+nan	zero	boolean	date	interval	blob
+2	2	f	2	1	2
+
+# NULL without a type, as the element, the list, the needle and the key
+
+query
+SELECT list_position([NULL], NULL) AS null_in_nulls, list_position([1, NULL], NULL) AS null_in_list, list_position([1, 2], NULL) AS null_missing, list_contains([1, 2], NULL) AS contains, list_position([NULL], 1) AS one_in_nulls, list_contains([NULL], 'a') AS text_in_nulls, list_position(NULL, 1) AS no_list, list_position([], 1) AS nowhere, list_position([], NULL) AS null_nowhere;
+----
+null_in_nulls	null_in_list	null_missing	contains	one_in_nulls	text_in_nulls	no_list	nowhere	null_nowhere
+1	2	NULL	NULL	NULL	f	NULL	NULL	NULL
+
+query
+SELECT count(m[NULL]) AS subscript, count(map_extract_value(m, NULL)) AS value, sum(len(map_extract(m, NULL))) AS lists, count(*) FILTER (WHERE map_contains(m, NULL)) AS has, count(list_position(l, NULL)) AS places, count(*) FILTER (WHERE list_contains(l, NULL)) AS contains FROM (SELECT MAP {n: id} AS m, [n, id] AS l FROM targets WHERE n IS NOT NULL) q;
+----
+subscript	value	lists	has	places	contains
+0	0	0	0	0	0
+
+query
+SELECT list_position(l, NULL) AS place, count(*) AS rows FROM (SELECT [id, n, n] AS l FROM targets) q GROUP BY place ORDER BY place;
+----
+place	rows
+2	462
+NULL	5538
+
+# structs, lists and arrays
+
+query
+SELECT count(*) FILTER (WHERE list_contains([{'a': 1, 'b': 'k1'}, {'a': 2, 'b': NULL}, {'a': 0, 'b': 'k3'}], {'a': id % 3, 'b': s})) AS structs, count(*) FILTER (WHERE list_contains([[1, 2], [3], [], [n]], [id % 4])) AS lists, sum(list_position([[1, 2], [3], [], [0]], [id % 4])) AS places FROM targets;
+----
+structs	lists	places
+325	1511	9000
+
+query
+SELECT count(*) FILTER (WHERE list_contains(l, {'a': id % 5})) AS found, sum(list_position(l, {'a': 3})) AS places FROM (SELECT id, list_transform(range(id % 9), lambda x: {'a': x}) AS l FROM targets) q WHERE id % 17 = 4;
+----
+found	places
+235	784
+
+# lists from a column, in every length and behind a filter
+
+query
+SELECT count(*) FILTER (WHERE list_contains(l, n)) AS has, count(list_contains(l, n)) FILTER (WHERE len(l) > 0) AS answers, sum(list_position(l, n)) AS places, count(list_position(l, n)) AS found FROM (SELECT id, n, CASE WHEN id % 19 <> 1 THEN list_transform(range(id % 150), lambda x: CASE WHEN x % 10 <> 9 THEN (x * 7 + id) % 400 - 100 END)::INTEGER[] END AS l FROM targets) q;
+----
+has	answers	places	found
+885	5211	48626	1293
+
+query
+SELECT count(*) FILTER (WHERE list_contains(l, s)) AS has, sum(list_position(l, s)) AS places FROM (SELECT id, s, list_transform(range(id % 40), lambda x: 'k' || ((x * 7 + id) % 90)) AS l FROM targets) q WHERE id % 5 IN (1, 4);
+----
+has	places
+461	6340
+
+query
+SELECT id, list_position(l, n) AS place, list_contains(l, n) AS has, len(l) AS length FROM (SELECT id, n, list_transform(range(id % 7), lambda x: CASE WHEN x <> 2 THEN n + x - 1 END) AS l FROM targets) q WHERE id BETWEEN 100 AND 112 ORDER BY id;
+----
+id	place	has	length
+100	2	t	2
+101	2	t	3
+102	2	t	4
+103	2	t	5
+104	2	t	6
+105	NULL	f	0
+106	NULL	f	1
+107	2	t	2
+108	2	t	3
+109	1	NULL	4
+110	2	t	5
+111	2	t	6
+112	NULL	f	0
+
+# one element that differs, at every place of a list and right after its end
+
+statement ok
+CREATE TABLE needles AS SELECT size, place, list_transform(range(size), lambda x: (x = place)::INTEGER) AS l FROM range(301) s(size), range(301) p(place) WHERE place <= size AND (size < 40 OR size IN (63, 64, 65, 127, 128, 129, 255, 256, 257, 300)) ORDER BY size, place;
+
+query
+SELECT count(*) AS lists, count(*) FILTER (WHERE list_has_any(l::TINYINT[], [5, 1]::TINYINT[]) = (place < size)) AS i1, count(*) FILTER (WHERE list_has_any(l::SMALLINT[], [5, 1]::SMALLINT[]) = (place < size)) AS i2, count(*) FILTER (WHERE list_has_any(l, [5, 1]) = (place < size)) AS i4, count(*) FILTER (WHERE list_has_any(l::BIGINT[], [5, 1]::BIGINT[]) = (place < size)) AS i8, count(*) FILTER (WHERE list_has_any(l::HUGEINT[], [5, 1]::HUGEINT[]) = (place < size)) AS i16, count(*) FILTER (WHERE list_has_any(l::FLOAT[], [5, 1]::FLOAT[]) = (place < size)) AS f4, count(*) FILTER (WHERE list_has_any(l::DOUBLE[], [5, 1]::DOUBLE[]) = (place < size)) AS f8, count(*) FILTER (WHERE list_has_any(l::VARCHAR[], ['5', '1']) = (place < size)) AS texts FROM needles;
+----
+lists	i1	i2	i4	i8	i16	f4	f8	texts
+2474	2474	2474	2474	2474	2474	2474	2474	2474
+
+query
+SELECT count(*) AS lists, count(*) FILTER (WHERE list_has_all(l::TINYINT[], [1]::TINYINT[]) = (place < size)) AS i1, count(*) FILTER (WHERE list_has_all(l::SMALLINT[], [1]::SMALLINT[]) = (place < size)) AS i2, count(*) FILTER (WHERE list_has_all(l, [1, 0]) = (place < size AND size > 1)) AS i4, count(*) FILTER (WHERE list_has_all(l::BIGINT[], [1]::BIGINT[]) = (place < size)) AS i8, count(*) FILTER (WHERE list_has_all(l::HUGEINT[], [1]::HUGEINT[]) = (place < size)) AS i16, count(*) FILTER (WHERE list_has_all(l::FLOAT[], [1]::FLOAT[]) = (place < size)) AS f4, count(*) FILTER (WHERE list_has_all(l::DOUBLE[], [1]::DOUBLE[]) = (place < size)) AS f8, count(*) FILTER (WHERE list_has_all(l::VARCHAR[], ['1']) = (place < size)) AS texts FROM needles;
+----
+lists	i1	i2	i4	i8	i16	f4	f8	texts
+2474	2474	2474	2474	2474	2474	2474	2474	2474
+
+query
+SELECT count(*) FILTER (WHERE list_position(l::TINYINT[], 1::TINYINT) = place + 1) AS i1, count(*) FILTER (WHERE list_position(l::SMALLINT[], 1::SMALLINT) = place + 1) AS i2, count(*) FILTER (WHERE list_position(l, 1) = place + 1) AS i4, count(*) FILTER (WHERE list_position(l::BIGINT[], 1::BIGINT) = place + 1) AS i8, count(*) FILTER (WHERE list_position(l::HUGEINT[], 1::HUGEINT) = place + 1) AS i16, count(*) FILTER (WHERE list_position(l::FLOAT[], 1::FLOAT) = place + 1) AS f4, count(*) FILTER (WHERE list_position(l::DOUBLE[], 1::DOUBLE) = place + 1) AS f8, count(*) FILTER (WHERE list_position(l::VARCHAR[], '1') = place + 1) AS texts, count(*) FILTER (WHERE place < size) AS lists, count(list_position(l, 1)) AS found FROM needles;
+----
+i1	i2	i4	i8	i16	f4	f8	texts	lists	found
+2424	2424	2424	2424	2424	2424	2424	2424	2424	2424
+
+query
+SELECT count(*) FILTER (WHERE list_has_any(l, ['nan'::DOUBLE])) AS nan, count(*) FILTER (WHERE list_has_any(l, [-0.0::DOUBLE, 7])) AS zeros, count(*) FILTER (WHERE list_has_all(l, ['nan'::DOUBLE, 0])) AS nan_and_zero FROM (SELECT list_transform(range(id % 9), lambda x: CASE WHEN x = id % 5 THEN 'nan'::DOUBLE WHEN x > 0 THEN x * 0.5 ELSE 0 END) AS l FROM targets) q;
+----
+nan	zeros	nan_and_zero
+3999	4267	2933
+
+statement ok
+DROP TABLE needles;
+
+# maps
+
+query
+SELECT count(*) FILTER (WHERE map_contains(MAP {'k1': 1, 'k5': 5}, s)) AS few, sum(map_extract_value(MAP {'k1': 1, 'k5': 5, 'k70': 70}, s)) AS total, sum(map_extract_value(map_from_entries(list_transform(range(90), lambda x: {'k': 'k' || x, 'v': x})), s)) AS many, sum(len(map_extract(MAP {'k1': 1, 'k5': 5}, s))) AS lists FROM targets;
+----
+few	total	many	lists
+114	4258	228552	114
+
+query
+SELECT count(*) FILTER (WHERE map_contains(m, n)) AS has, sum(map_extract_value(m, n)) AS total, sum(m[n]) AS brackets FROM (SELECT id, n, map_from_entries(list_transform(range(id % 60), lambda x: {'k': (x * 7 + id % 100 - 50)::INTEGER, 'v': x})) AS m FROM targets) q WHERE id % 3 <> 1;
+----
+has	total	brackets
+255	4291	4291
+
+statement ok
+DROP TABLE targets;

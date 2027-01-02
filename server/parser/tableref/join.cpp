@@ -16,7 +16,6 @@
 
 #include <array>
 
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -53,9 +52,10 @@ void JoinRef::VerifyKind(const Deserializer& deserializer) const {
 }
 
 std::string JoinRef::ToString() const {
+  StackDepth::Check();
   const auto type_name = magic_enum::enum_name(type);
   const auto [join_prefix, join_type,
-              join_suffix] = [&]() -> std::array<std::string_view, 3> {
+              join_suffix] = [&] -> std::array<std::string_view, 3> {
     switch (ref_type) {
       case JoinRefType::REGULAR:
         if (JoinTypeUsesStandardSyntax(type)) {
@@ -98,54 +98,6 @@ std::string JoinRef::ToString() const {
     has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter())
               : std::string(),
     condition || has_using ? ")" : "", is_implicit ? "" : ")");
-}
-
-bool JoinRef::Equals(const TableRef& other_p) const {
-  if (!TableRef::Equals(other_p)) {
-    return false;
-  }
-  auto& other = downCast<JoinRef>(other_p);
-  if (using_columns.size() != other.using_columns.size()) {
-    return false;
-  }
-  for (idx_t i = 0; i < using_columns.size(); i++) {
-    if (using_columns[i] != other.using_columns[i]) {
-      return false;
-    }
-  }
-  if (nearest_count != other.nearest_count ||
-      nearest_order_type != other.nearest_order_type ||
-      nearest_approx != other.nearest_approx) {
-    return false;
-  }
-  return left->Equals(*other.left) && right->Equals(*other.right) &&
-         ParsedExpression::Equals(condition, other.condition) &&
-         ParsedExpression::Equals(ranking_expression,
-                                  other.ranking_expression) &&
-         type == other.type && ref_type == other.ref_type;
-}
-
-std::unique_ptr<TableRef> JoinRef::Copy() {
-  StackDepth::Check();
-  auto copy = std::make_unique<JoinRef>(ref_type);
-  copy->left = left->Copy();
-  copy->right = right->Copy();
-  if (condition) {
-    copy->condition = condition->Copy();
-  }
-  copy->type = type;
-  copy->ref_type = ref_type;
-  copy->using_columns = using_columns;
-  copy->is_implicit = is_implicit;
-  copy->left_per_outer_row = left_per_outer_row;
-  if (ranking_expression) {
-    copy->ranking_expression = ranking_expression->Copy();
-  }
-  copy->nearest_count = nearest_count;
-  copy->nearest_order_type = nearest_order_type;
-  copy->nearest_approx = nearest_approx;
-  CopyProperties(*copy);
-  return std::move(copy);
 }
 
 }  // namespace duckdb

@@ -71,7 +71,7 @@ class CopyToFiles : public duckdb::PhysicalCopyToFile {
 class WriteSink : public duckdb::PhysicalOperator {
  public:
   WriteSink(duckdb::PhysicalPlan& plan, std::vector<duckdb::LogicalType> types)
-    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::REMOTE_WRITE,
                        std::move(types), 1} {}
 
   bool IsSink() const final { return !children.empty(); }
@@ -103,7 +103,9 @@ class WriteSink : public duckdb::PhysicalOperator {
  private:
   virtual RemoteSink& Open(duckdb::ClientContext& context,
                            std::unique_ptr<RemoteSink>& own) const = 0;
-  virtual void Answer(duckdb::DataChunk& chunk, uint64_t done) const;
+  virtual void Answer(duckdb::DataChunk& chunk, uint64_t done) const {
+    chunk.data[0].Append(duckdb::Value::BIGINT(static_cast<int64_t>(done)));
+  }
 };
 
 void Pick(duckdb::DataChunk& from, const std::vector<duckdb::idx_t>& columns,

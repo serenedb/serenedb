@@ -1,0 +1,82 @@
+statement ok
+CREATE TEMP TABLE clock_readings(id INTEGER, ts TIMESTAMP_NS);
+
+
+statement ok
+INSERT INTO clock_readings VALUES
+    (1, '1969-12-31 23:59:59.999999999'),
+    (2, '1970-01-01 00:00:00.000000001'),
+    (3, '1970-01-01 00:12:00.000000001'),
+    (4, '1970-01-01 00:12:59.999999999'),
+    (5, '1970-01-01 12:12:00.000000001'),
+    (6, '1970-01-01 23:59:59.000000001'),
+    (7, '1970-01-02 00:12:00.900000000'),
+    (8, NULL);
+
+
+query
+SELECT strftime(ts, '%H:%M:%S') AS clock_label, count(*) AS n, sum(id) AS ids
+FROM clock_readings GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+clock_label	n	ids
+00:00:00	1	2
+00:12:00	2	10
+00:12:59	1	4
+12:12:00	1	5
+23:59:59	2	7
+NULL	1	8
+
+
+query
+SELECT strftime(ts, '%I:%M %p') AS clock_label, count(*) AS n, sum(id) AS ids
+FROM clock_readings GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+clock_label	n	ids
+11:59 PM	2	7
+12:00 AM	1	2
+12:12 AM	3	14
+12:12 PM	1	5
+NULL	1	8
+
+
+query
+SELECT strftime(ts, '%H:%S') AS clock_label, count(*) AS n, sum(id) AS ids
+FROM clock_readings GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+clock_label	n	ids
+00:00	3	12
+00:59	1	4
+12:00	1	5
+23:59	2	7
+NULL	1	8
+
+
+query
+SELECT strftime(ts, '%Y-%m-%d %H:%S') AS stamp_label, count(*) AS n
+FROM clock_readings GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+stamp_label	n
+1969-12-31 23:59	1
+1970-01-01 00:00	2
+1970-01-01 00:59	1
+1970-01-01 12:00	1
+1970-01-01 23:59	1
+1970-01-02 00:00	1
+NULL	1
+
+
+statement ok
+INSERT INTO clock_readings VALUES (9, 'infinity'), (10, '-infinity');
+
+
+query
+SELECT strftime(ts, '%Y-%m-%d') AS calendar_day, count(*) AS n
+FROM clock_readings GROUP BY 1 ORDER BY 1 NULLS LAST;
+----
+calendar_day	n
+-infinity	1
+1969-12-31	1
+1970-01-01	5
+1970-01-02	1
+infinity	1
+NULL	1

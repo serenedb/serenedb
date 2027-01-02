@@ -2149,7 +2149,7 @@ TEST_P(MergeWriterTestCase, MergeKeepsTheColumnCompressionLevel) {
           .compression_level = column_level};
       },
       tests::MakeNormColumnIdProvider(),
-      DEFAULT_ROW_GROUP_SIZE,
+      duckdb::DEFAULT_ROW_GROUP_SIZE,
       {}};
     field_options.codec_params = irs::ColCodecParams{.compression_level = 2};
     const auto merged_dir = MemoryDir();
@@ -2226,7 +2226,7 @@ TEST_P(MergeWriterTestCase, MergeTrainsTextDictionaryFromTheWholeColumn) {
                                   duckdb::CompressionType::COMPRESSION_LZ4};
     },
     tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     {}};
   const auto merged_dir = MemoryDir();
   const auto merged =
@@ -2305,7 +2305,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_sorted) {
   irs::FunctionFieldOptions field_options{
     [](irs::field_id) { return irs::ColumnOptions{}; },
     tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
+    duckdb::DEFAULT_ROW_GROUP_SIZE,
     {}};
   const std::vector<irs::SortKey> sort{
     {{.column = kDocStringId,

@@ -1,0 +1,63 @@
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET sdb_faults = 'verify_column_bindings';
+
+statement ok
+CREATE TABLE bounty(hero VARCHAR, gold VARIANT, ban INTERVAL);
+
+statement count 4
+INSERT INTO bounty VALUES
+    ('Pudge', 322::INTEGER::VARIANT, INTERVAL '30 days'),
+    ('Riki', 322::INTEGER::VARIANT, INTERVAL '1 month'),
+    ('Chinchopa', 322::BIGINT::VARIANT, INTERVAL '30 days'),
+    ('Lion', 322::BIGINT::VARIANT, INTERVAL '1 month');
+
+query
+SELECT b.hero, q.kind, q.months, q.days
+FROM bounty b, LATERAL (
+    WITH reports AS MATERIALIZED (
+        SELECT variant_typeof(b.gold) AS kind, month(b.ban) AS months, day(b.ban) AS days
+        UNION ALL
+        SELECT variant_typeof(b.gold), -1, -1
+    )
+    SELECT * FROM reports
+    EXCEPT ALL
+    SELECT * FROM reports WHERE days < 0
+) q ORDER BY b.hero;
+----
+hero	kind	months	days
+Chinchopa	INT64	0	30
+Lion	INT64	1	0
+Pudge	INT32	0	30
+Riki	INT32	1	0
+
+query
+SELECT b.hero, q.reason, q.reports
+FROM bounty b, LATERAL (
+    SELECT 'same type' AS reason, count(*) AS reports FROM bounty c
+    WHERE variant_typeof(c.gold) = variant_typeof(b.gold)
+    UNION ALL
+    SELECT 'same ban', count(*) FROM bounty c WHERE c.ban = b.ban
+    UNION ALL
+    SELECT 'exact', count(*) FROM bounty c
+    WHERE day(c.ban) = day(b.ban) AND variant_typeof(c.gold) = variant_typeof(b.gold)
+    ORDER BY reports, reason LIMIT 2
+) q ORDER BY b.hero, q.reason;
+----
+hero	reason	reports
+Chinchopa	exact	1
+Chinchopa	same type	2
+Lion	exact	1
+Lion	same type	2
+Pudge	exact	1
+Pudge	same type	2
+Riki	exact	1
+Riki	same type	2
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+RESET debug_verification;

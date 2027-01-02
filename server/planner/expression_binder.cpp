@@ -18,23 +18,45 @@
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/match_recognize.hpp"
-#include "server/parser/expression/list.hpp"
+#include "server/parser/expression/array_operator.hpp"
+#include "server/parser/expression/between.hpp"
+#include "server/parser/expression/case.hpp"
+#include "server/parser/expression/cast.hpp"
+#include "server/parser/expression/collate.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/comparison.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/lambdaref.hpp"
+#include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/parameter.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/expression/type.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/binder/resolved_cast.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/expression/list.hpp"
 
 namespace duckdb {
 
-ExpressionBinder::ExpressionBinder(Binder& binder, ClientContext& context)
-  : binder(binder), context(context) {}
+BindResult::BindResult(irs::pg::SqlErrorData error)
+  : error(std::make_unique<irs::pg::SqlErrorData>(std::move(error))) {}
 
-ExpressionBinder::~ExpressionBinder() = default;
+BindResult::BindResult(absl::FunctionRef<void(irs::pg::SqlErrorData&)> fill)
+  : BindResult(irs::pg::MakeSqlErrorData(fill)) {}
 
 bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression& col_ref) {
   if (col_ref.IsMacroArgument()) {
@@ -111,10 +133,11 @@ BindResult ExpressionBinder::BindExpression(
           function.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER) {
         // RUNNING and FINAL say how much of a match the call below them reads,
         // and only the MEASURES binder knows what a match is
-        return BindResult(
-          BinderException::Unsupported(function,
-                                       "RUNNING and FINAL are only meaningful "
-                                       "in the MEASURES of a MATCH_RECOGNIZE"));
+        return BIND_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("RUNNING and FINAL are only meaningful in the MEASURES of a "
+                  "MATCH_RECOGNIZE"),
+          CURSOR_POS(function));
       }
       return forgets_texts(
         [&] { return BindExpression(function, depth, expr); });
@@ -122,15 +145,15 @@ BindResult ExpressionBinder::BindExpression(
     case ExpressionClass::LAMBDA: {
       const std::vector<LogicalType> function_child_types;
       return BindExpression(downCast<LambdaExpression>(expr_ref), depth,
-                            function_child_types, nullptr, nullptr);
+                            function_child_types, nullptr);
     }
     case ExpressionClass::PATTERN:
       // a row pattern is matched by MATCH_RECOGNIZE rather than evaluated, so
       // it is not an expression anywhere an expression is expected
-      return BindResult(BinderException::Unsupported(
-        expr_ref,
-        "A row pattern is only meaningful in the PATTERN "
-        "clause of MATCH_RECOGNIZE"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("A row pattern is only meaningful in the "
+                                "PATTERN clause of MATCH_RECOGNIZE"),
+                        CURSOR_POS(expr_ref));
     case ExpressionClass::OPERATOR:
       return forgets_texts([&] {
         return BindExpression(downCast<OperatorExpression>(expr_ref), depth);
@@ -147,13 +170,14 @@ BindResult ExpressionBinder::BindExpression(
     case ExpressionClass::WINDOW:
       // a binder that does not handle windows itself reports that they are
       // unsupported here
-      return BindUnsupportedExpression(expr_ref, depth,
+      return BindUnsupportedExpression(expr_ref, depth, ERRCODE_WINDOWING_ERROR,
                                        UnsupportedWindowMessage());
     default:
-      return BindResult(NotImplementedException(
-        "Unimplemented expression class in ExpressionBinder::BindExpression: "
-        "%s",
-        magic_enum::enum_name(expr_ref.GetExpressionClass())));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented expression class in "
+                "ExpressionBinder::BindExpression: ",
+                magic_enum::enum_name(expr_ref.GetExpressionClass())));
   }
 }
 
@@ -171,7 +195,7 @@ BindResult ExpressionBinder::DispatchToScope(
 
 BindResult ExpressionBinder::BindInEnclosingScope(
   ColumnRefExpression& col_ref, idx_t depth,
-  std::unique_ptr<ParsedExpression>& expr_ptr, ErrorData local_error) {
+  std::unique_ptr<ParsedExpression>& expr_ptr, ColumnError local_error) {
   auto bind_error = std::move(local_error);
   // the index of a scope is a depth, so a scope pushed or popped while the
   // search is running would shift every index underneath it
@@ -184,7 +208,8 @@ BindResult ExpressionBinder::BindInEnclosingScope(
     if (!resolution.found) {
       // no scope reaches the name: report it against every scope that was
       // searched
-      CombineErrors(bind_error, std::move(resolution.error));
+      CombineErrors(col_ref.GetColumnName(), bind_error,
+                    std::move(resolution.error));
       break;
     }
     // bind the qualified form the scope produced, so that it is recognised by
@@ -203,21 +228,22 @@ BindResult ExpressionBinder::BindInEnclosingScope(
     // the scope reaches the name but cannot bind it, e.g. a column shadowing a
     // table alias, so the scopes outside it still get their turn
     expr_ptr = std::move(original);
-    CombineErrors(bind_error, std::move(result.error));
+    bind_error = {.error = std::move(result.error)};
     scopes = scopes.subspan(resolution.place + 1);
   }
-  bind_error.AddQueryLocation(col_ref);
-  return BindResult(std::move(bind_error));
+  SetLocation(*bind_error.error, col_ref);
+  return BindResult(std::move(bind_error.error));
 }
 
 std::unique_ptr<Expression> ExpressionBinder::BindChild(
-  std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error) {
+  std::unique_ptr<ParsedExpression>& expr, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   if (!expr) {
     return nullptr;
   }
   auto result = Bind(expr, depth);
   if (result.HasError()) {
-    if (!error.HasError()) {
+    if (!error) {
       error = std::move(result.error);
     }
     return nullptr;
@@ -226,16 +252,13 @@ std::unique_ptr<Expression> ExpressionBinder::BindChild(
 }
 
 void ExpressionBinder::ExtractCorrelatedExpressions(Binder& binder,
-                                                    Expression& expr) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
-    if (bound_colref.Depth() > 0) {
-      binder.AddCorrelatedColumn(CorrelatedColumnInfo(bound_colref));
-    }
-  }
-  ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-    ExtractCorrelatedExpressions(binder, child);
-  });
+                                                    const Expression& expr) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& colref) {
+      if (colref.Depth() > 0) {
+        binder.AddCorrelatedColumn(CorrelatedColumnInfo(colref));
+      }
+    });
 }
 
 std::unique_ptr<Expression> ExpressionBinder::Bind(
@@ -243,20 +266,25 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
   optional_ptr<LogicalType> result_type, bool root_expression) {
   // bind the main expression - a name that reaches out of this scope is
   // resolved where it occurs
-  auto bind_result = Bind(expr, 0, root_expression);
-  if (bind_result.HasError()) {
-    bind_result.error.Throw();
-  }
-  std::unique_ptr<Expression> result = std::move(bind_result.expression);
-  if (target_type.id() != LogicalTypeId::INVALID) {
-    // the binder has a specific target type: add a cast to that type
-    result = BoundCastExpression::AddCastToType(binder, std::move(result),
-                                                target_type);
-  } else {
-    if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
-        !KeepsUnknownType()) {
-      throw ParameterNotResolvedException();
+  std::unique_ptr<Expression> result;
+  try {
+    auto bind_result = Bind(expr, 0, root_expression);
+    if (bind_result.HasError()) {
+      irs::ThrowSqlError(std::move(*bind_result.error));
     }
+    result = std::move(bind_result.expression);
+  } catch (const irs::ParameterNotResolved&) {
+    if (!binder.TryAssumeResultType()) {
+      throw;
+    }
+    result = BoundParameterExpression::OfResult(Identifier{"unknown"},
+                                                LogicalTypeId::UNKNOWN);
+  }
+  if (target_type.id() != LogicalTypeId::INVALID) {
+    CastToResolvedType(binder, result, target_type);
+  } else if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
+             !binder.TryAssumeResultType()) {
+    throw irs::ParameterNotResolved{};
   }
   if (result_type) {
     *result_type = result->GetReturnType();
@@ -333,25 +361,22 @@ IRS_NO_INLINE BindResult ExpressionBinder::BindParameter(
 }
 
 BindResult ExpressionBinder::BindUnsupportedExpression(
-  ParsedExpression& expr, idx_t depth, const std::string& message) {
+  ParsedExpression& expr, idx_t depth, int errcode,
+  const std::string& message) {
   // we always prefer to throw an error if it occurs in a child expression
   // since that error might be more descriptive
   // bind all children
-  ErrorData result;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   ParsedExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<ParsedExpression>& child) {
       // the children are bound only to surface their errors - the expression
       // itself is unsupported
-      (void)BindChild(child, depth, result);
+      (void)BindChild(child, depth, error);
     });
-  if (result.HasError()) {
-    return BindResult(std::move(result));
+  if (error) {
+    return BindResult(std::move(error));
   }
-  return BindResult(BinderException::Unsupported(expr, message));
-}
-
-bool ExpressionBinder::IsUnnestFunction(const Identifier& function_name) {
-  return function_name == "unnest" || function_name == "unlist";
+  return BIND_ERROR(ERR_CODE(errcode), ERR_MSG(message), CURSOR_POS(expr));
 }
 
 bool ExpressionBinder::IsSelectListSetReturningFunction(

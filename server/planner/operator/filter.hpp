@@ -27,13 +27,19 @@ class LogicalFilter : public LogicalOperator {
 
  public:
   explicit LogicalFilter(std::unique_ptr<Expression> expression);
-  LogicalFilter();
+  LogicalFilter() : LogicalOperator(LogicalOperatorType::LOGICAL_FILTER) {}
+  LogicalFilter(std::unique_ptr<Expression> expression,
+                std::unique_ptr<LogicalOperator> child);
+  LogicalFilter(std::vector<std::unique_ptr<Expression>> predicates,
+                std::unique_ptr<LogicalOperator> child);
 
   std::vector<ProjectionIndex> projection_map;
   bool compares_lookup = false;
 
  public:
-  std::vector<ColumnBinding> GetColumnBindings() override;
+  std::vector<ColumnBinding> GetColumnBindings() override {
+    return GetDerivedColumnBindings();
+  }
 
   bool HasProjectionMap() const override { return !projection_map.empty(); }
 
@@ -48,10 +54,16 @@ class LogicalFilter : public LogicalOperator {
   static std::unique_ptr<LogicalOperator> SelectColumns(
     std::unique_ptr<LogicalOperator> op,
     const std::vector<ColumnBinding>& columns);
+  static void AddCondition(std::unique_ptr<LogicalOperator>& op,
+                           std::unique_ptr<Expression> condition);
 
  protected:
-  void ResolveTypes() override;
-  optional_ptr<LogicalOperator> GetBindingChild() override;
+  void ResolveTypes() override {
+    types = MapTypes(children[0]->types, projection_map);
+  }
+  optional_ptr<LogicalOperator> GetBindingChild() override {
+    return children[0].get();
+  }
   void DeriveColumnBindings(std::vector<ColumnBinding>& bindings) override;
 };
 

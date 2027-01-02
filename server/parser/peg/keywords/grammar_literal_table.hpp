@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 
 #include <array>
@@ -27,10 +28,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
-#include "iresearch/types/hash.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/hash/probe.hpp"
 #include "iresearch/utils/icu/segment/case.hpp"
 #include "server/parser/peg/literal_info.hpp"
 #include "server/parser/peg/parser.hpp"
@@ -53,8 +55,10 @@ class LiteralKey {
       size(static_cast<uint32_t>(text.size())) {}
 
   bool operator==(const LiteralKey& other) const = default;
-
-  hash_t Hash() const { return MurmurHash64(ends[0] ^ std::rotl(ends[1], 29)); }
+  template<typename H>
+  friend H AbslHashValue(H state, const LiteralKey& key) {
+    return H::combine(std::move(state), key.ends[0], key.ends[1]);
+  }
 
  private:
   std::array<uint64_t, 2> ends;
@@ -98,17 +102,16 @@ class GrammarLiteralTable {
 
   idx_t FindSlot(std::string_view text) const {
     const LiteralKey key(text);
-    const auto mask = literal_ids.size() - 1;
-    auto slot = key.Hash() & mask;
-    while (literal_ids[slot]) {
-      auto& literal = literals[literal_ids[slot] - 1];
-      if (literal.key == key && (text.size() <= SwarEnds::MAX_TEXT_SIZE ||
-                                 absl::EqualsIgnoreCase(literal.text, text))) {
-        break;
-      }
-      slot = (slot + 1) & mask;
-    }
-    return slot;
+    return irs::ProbeSlots(
+      literal_ids.size(), absl::HashOf(key), [&](size_t slot) {
+        if (!literal_ids[slot]) {
+          return true;
+        }
+        const auto& literal = literals[literal_ids[slot] - 1];
+        return literal.key == key &&
+               (text.size() <= SwarEnds::MAX_TEXT_SIZE ||
+                absl::EqualsIgnoreCase(literal.text, text));
+      });
   }
 
   void AddLiterals(const PEGExpression& expression);

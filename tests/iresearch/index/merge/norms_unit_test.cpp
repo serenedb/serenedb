@@ -184,7 +184,7 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
   std::shared_ptr<const irs::SegmentView> _deleted;
   irs::FunctionFieldOptions _field_options{PlainColumns,
                                            tests::MakeNormColumnIdProvider(),
-                                           DEFAULT_ROW_GROUP_SIZE,
+                                           duckdb::DEFAULT_ROW_GROUP_SIZE,
                                            {}};
   irs::MergeDocMap _doc_map;
   SegmentPtr _merged;
@@ -245,8 +245,8 @@ TEST_P(MergedNormsTest, PermutedNormsFollowTheirRows) {
 TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   constexpr size_t kDocs = irs::kMergeStepRows + 1000;
   auto dir = MemoryDir();
-  auto writer =
-    OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+  auto writer = OpenWriter(
+    dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns));
   WriteNormedDocs(*writer, std::vector<std::string>(kDocs, "alpha beta gamma"));
   std::vector<std::string> varied(kDocs, "alpha");
   for (size_t i = 0; i != kDocs; ++i) {
@@ -343,8 +343,8 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   constexpr size_t kDocs = 4096;
   constexpr int64_t kSlack = 64 << 10;
   auto dir = MemoryDir();
-  auto writer =
-    OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+  auto writer = OpenWriter(
+    dir, WriterOptions(duckdb::DEFAULT_ROW_GROUP_SIZE, PlainColumns));
   std::vector<std::string> varied(kDocs, "alpha");
   for (size_t i = 0; i != kDocs; ++i) {
     for (size_t w = 0; w != i % 7; ++w) {

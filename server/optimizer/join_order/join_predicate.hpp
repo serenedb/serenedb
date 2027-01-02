@@ -55,26 +55,40 @@ class JoinPredicate {
                 ColumnBinding right_equality_binding);
 
  public:
-  idx_t GetIndex() const;
-  FilterInfo& GetFilter() const;
-  JoinPredicateClass GetPredicateClass() const;
-  JoinType GetJoinType() const;
-  ExpressionType GetComparisonType() const;
+  idx_t GetIndex() const { return index; }
+  FilterInfo& GetFilter() const { return filter.get(); }
+  JoinPredicateClass GetPredicateClass() const { return predicate_class; }
+  JoinType GetJoinType() const { return filter.get().join_type; }
+  ExpressionType GetComparisonType() const { return comparison_type; }
   JoinRelationSet& GetLeftSet() const;
   JoinRelationSet& GetRightSet() const;
-  optional_ptr<JoinRelationSet> GetLeftSetOptional() const;
-  optional_ptr<JoinRelationSet> GetRightSetOptional() const;
-  const ColumnBinding& GetStatsBinding(bool left) const;
-  const ColumnBinding& GetEqualityBinding(bool left) const;
-  bool HasValidJoinEndpoints() const;
-  bool HasDisjointJoinEndpoints() const;
-  bool HasAnyValidStatsBinding() const;
+  optional_ptr<JoinRelationSet> GetLeftSetOptional() const {
+    return filter.get().left_set;
+  }
+  optional_ptr<JoinRelationSet> GetRightSetOptional() const {
+    return filter.get().right_set;
+  }
+  const ColumnBinding& GetStatsBinding(bool left) const {
+    return left ? filter.get().left_binding : filter.get().right_binding;
+  }
+  const ColumnBinding& GetEqualityBinding(bool left) const {
+    return left ? left_equality_binding : right_equality_binding;
+  }
+  bool HasValidJoinEndpoints() const {
+    return JoinOrderUtil::HasValidJoinEndpoints(filter.get());
+  }
+  bool HasDisjointJoinEndpoints() const {
+    return JoinOrderUtil::HasDisjointJoinEndpoints(filter.get());
+  }
+  bool HasAnyValidStatsBinding() const {
+    return JoinOrderUtil::HasAnyValidJoinBinding(filter.get());
+  }
   bool HasValidEqualityBindings() const;
   bool CanBuildEqualityClosure() const;
   bool CanBuildSelectivityDomain() const;
-  bool IsEquivalencePredicate() const;
+  bool IsEquivalencePredicate() const { return CanBuildEqualityClosure(); }
   void SetEqualityClassIndex(optional_idx equality_class_index);
-  optional_idx GetEqualityClassIndex() const;
+  optional_idx GetEqualityClassIndex() const { return equality_class_index; }
 
  private:
   idx_t index;
@@ -92,7 +106,12 @@ struct JoinEqualityPredicateEdge {
                             RelationIndex left_relation,
                             RelationIndex right_relation,
                             ColumnBinding left_binding,
-                            ColumnBinding right_binding);
+                            ColumnBinding right_binding)
+    : predicate(predicate),
+      left_relation(left_relation),
+      right_relation(right_relation),
+      left_binding(left_binding),
+      right_binding(right_binding) {}
 
  public:
   std::reference_wrapper<JoinPredicate> predicate;
@@ -131,19 +150,29 @@ class JoinPredicateModel {
                                   ColumnBinding second_binding);
 
   const std::vector<std::reference_wrapper<JoinPredicate>>& GetPredicates()
-    const;
+    const {
+    return all_predicates;
+  }
   const std::vector<std::reference_wrapper<JoinPredicate>>&
-  GetSelectivityPredicates() const;
+  GetSelectivityPredicates() const {
+    return selectivity_predicates;
+  }
   const std::vector<std::reference_wrapper<JoinPredicate>>& GetGraphPredicates()
-    const;
-  const std::vector<JoinEqualityClass>& GetEqualityClasses() const;
-  bool HasLeftJoinPredicates() const;
+    const {
+    return graph_predicates;
+  }
+  const std::vector<JoinEqualityClass>& GetEqualityClasses() const {
+    return equality_classes;
+  }
+  bool HasLeftJoinPredicates() const { return has_left_join_predicates; }
 
   bool HasDirectCompositeEquality(JoinRelationSet& pair) const;
 
  private:
   static bool ContainsClassIndex(const std::vector<idx_t>& class_indices,
-                                 idx_t equality_class_index);
+                                 idx_t equality_class_index) {
+    return absl::c_linear_search(class_indices, equality_class_index);
+  }
 
  private:
   std::vector<std::unique_ptr<JoinPredicate>> predicates;

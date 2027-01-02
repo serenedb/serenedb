@@ -14,22 +14,16 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
-
-FileNameSegment::FileNameSegment(std::string data)
-  : type(FileNameSegmentType::LITERAL), data(std::move(data)) {}
-
-FileNameSegment::FileNameSegment(FileNameSegmentType type) : type(type) {}
 
 FilenamePattern::FilenamePattern() {
   segments.emplace_back("data_");
   segments.emplace_back(FileNameSegmentType::OFFSET);
 }
-
-FilenamePattern::FilenamePattern(std::vector<FileNameSegment> segments_p)
-  : segments(std::move(segments_p)) {}
 
 void FilenamePattern::SetFilenamePattern(const std::string& pattern) {
   struct StringPattern {
@@ -108,7 +102,8 @@ std::string FilenamePattern::CreateFilename(FileSystem& fs,
           absl::StrAppend(out, offset);
           break;
         default:
-          throw InternalException("Unsupported type for Filename Pattern");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported type for Filename Pattern"));
       }
     });
   return fs.JoinPath(path, absl::StrCat(name, ".", extension));

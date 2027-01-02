@@ -22,11 +22,12 @@
 
 #include <memory>
 
-#include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_dict/block_filter.hpp"
 #include "iresearch/formats/term_dict/cursor.hpp"
 #include "iresearch/formats/term_dict/index_walk.hpp"
+#include "iresearch/formats/term_dict/iterator.hpp"
 #include "iresearch/index/segment/reader.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/string/string.hpp"
 
 namespace irs::term_dict {
@@ -81,7 +82,7 @@ bool MayAcceptState(const A& a, const typename A::State& state) {
 template<typename A>
 class ColdPlan final : public ColdBlocks {
  public:
-  using State = typename A::State;
+  using State = A::State;
 
   ColdPlan(const TermReaderImpl& field, BlockMasks<A>& masks, const A& a,
            const PrefixTrie* trie) noexcept
@@ -274,38 +275,34 @@ void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a) {
 }
 
 template<typename A>
-class AcceptorIterator : public SeekTermIterator {
+class AcceptorIterator
+  : public TermIteratorBase<AcceptorIterator<A>, A::kHasPayload> {
+  using Base = TermIteratorBase<AcceptorIterator, A::kHasPayload>;
+  using typename Base::Position;
+
+  using Base::_payload;
+  using Base::_position;
+  using Base::_term;
+  using Base::End;
+  using Base::StandAt;
+
  public:
-  using State = typename A::State;
+  using State = A::State;
 
   AcceptorIterator(const TermReaderImpl& field, const A& a)
-    : _a{&a},
+    : _by_literal{MatchesByLiteral(a)},
+      _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
-      _by_literal{MatchesByLiteral(a)},
       _cursor{field},
       _masks{field.Index(), a},
       _plan{field, _masks, a, _trie},
       _filter{MakeFilter(a)},
       _targets{a, field.KeyPrefix().size()} {
-    if constexpr (A::kHasPayload) {
-      _pay.value = {&_payload, sizeof(_payload)};
-    }
     if (!field.OneBlock()) {
       Readahead(_cursor, _plan, a);
     }
   }
-
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final {
-    if constexpr (A::kHasPayload) {
-      if (type == irs::Type<PayAttr>::id()) {
-        return &_pay;
-      }
-    }
-    return type == irs::Type<TermAttr>::id() ? &_term : nullptr;
-  }
-
-  bytes_view value() const noexcept final { return _term.value; }
 
   bool next() final {
     switch (_position) {
@@ -330,11 +327,7 @@ class AcceptorIterator : public SeekTermIterator {
       End();
       return SeekResult::End;
     }
-    return value() == target ? SeekResult::Found : SeekResult::NotFound;
-  }
-
-  bool seek(bytes_view target) final {
-    return seek_ge(target) == SeekResult::Found;
+    return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
   }
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
@@ -398,13 +391,6 @@ class AcceptorIterator : public SeekTermIterator {
     bool head;
     PrefixTrie::Run run;
   };
-
-  bool End() noexcept {
-    _position = Position::After;
-    _term.value = {};
-    _in_region = false;
-    return false;
-  }
 
   bool Start(bytes_view term) {
     const auto& field = _cursor.Field();
@@ -611,9 +597,7 @@ class AcceptorIterator : public SeekTermIterator {
       }
       if (Accepts(key.substr(_k), _targets.StateAt(depth))) {
         _cur = Cur::kSeen;
-        _position = Position::At;
-        _term.value = key.substr(_k);
-        return true;
+        return StandAt(key.substr(_k));
       }
       if (!Advance()) {
         return false;
@@ -1234,17 +1218,13 @@ class AcceptorIterator : public SeekTermIterator {
     return false;
   }
 
+  bool _by_literal;
   const A* _a;
   const PrefixTrie* _trie;
   size_t _k;
-  bool _by_literal;
-  Position _position = Position::Before;
-  TermAttr _term;
-  typename A::PayloadType _payload{};
   mutable Cursor _cursor;
   BlockMasks<A> _masks;
   ColdPlan<A> _plan;
-  PayAttr _pay;
   KeyFilter _filter;
   Targeter<A> _targets;
   containers::SmallVector<Frame, 32> _frames;

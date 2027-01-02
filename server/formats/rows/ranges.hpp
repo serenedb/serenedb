@@ -23,7 +23,6 @@
 #include <absl/synchronization/mutex.h>
 
 #include <functional>
-#include <optional>
 #include <span>
 
 #include "iresearch/parallel/interrupt.hpp"
@@ -180,24 +179,34 @@ class RowRanges {
   void Cut(idx_t end, std::shared_ptr<RowBytes> rest, idx_t read_to,
            CSVState origin, idx_t line_end);
   void Cut(idx_t end, std::vector<RowView> rest, idx_t read_to, CSVState origin,
-           idx_t line_end);
+           idx_t line_end) {
+    PassCut(end, nullptr, std::move(rest), read_to, origin, line_end);
+  }
   void CarryOn(std::shared_ptr<RowBytes> rest, idx_t read_to,
-               const RowSearch& search, bool idle);
+               const RowSearch& search, bool idle) {
+    PassCarry(std::move(rest), std::vector<RowView>(), read_to, search, idle);
+  }
   void CarryOn(std::vector<RowView> rest, idx_t read_to,
-               const RowSearch& search, bool idle);
+               const RowSearch& search, bool idle) {
+    PassCarry(nullptr, std::move(rest), read_to, search, idle);
+  }
   void FailIntake();
   bool Failed() const;
   bool Finish(idx_t range);
   bool AllFinished() const;
   void Publish(idx_t range, CSVState origin, const CsvRangeEntry& entry);
-  CsvRangeEntry Entry(idx_t range, CSVState origin) const;
-  void Computing(idx_t range, bool value);
+  CsvRangeEntry Entry(idx_t range, CSVState origin) const {
+    return chain.Entry(range, static_cast<uint8_t>(origin));
+  }
+  void Computing(idx_t range, bool value) { chain.Computing(range, value); }
   template<typename COMPUTE>
   void Speculate(idx_t range, COMPUTE&& compute) {
     chain.Speculate(range, compute);
   }
   CsvRangeStart StartState(idx_t range);
-  bool KnownStart(idx_t range, CsvRangeStart& start) const;
+  bool KnownStart(idx_t range, CsvRangeStart& start) const {
+    return chain.Known(range, start);
+  }
   idx_t Size() const { return size.load(std::memory_order_acquire); }
   idx_t RangeCount() const {
     return range_count.load(std::memory_order_acquire);
@@ -310,7 +319,7 @@ class RowWindow {
   static constexpr idx_t PIECE = 1 << 16;
   static constexpr idx_t STITCH_BYTES = 1 << 7;
 
-  explicit RowWindow(RowRanges& ranges);
+  explicit RowWindow(RowRanges& ranges_p) : ranges(ranges_p) {}
 
   void Start(idx_t from, bool release);
   void StartAhead(idx_t from);
@@ -344,8 +353,12 @@ class RowWindow {
  private:
   void Prepare(idx_t keep_from, idx_t need);
   RowSourceCursor& Cursor();
-  idx_t ReadSource(char* data, idx_t count, idx_t offset);
+  idx_t ReadSource(char* data, idx_t count, idx_t offset) {
+    return Cursor().Read(data, count, offset);
+  }
   void AppendParts(std::span<RowView> views);
+  template<typename Stops>
+  bool AnySpan(idx_t from, idx_t to, Stops&& stops) const;
   bool Pull(idx_t want);
   idx_t PartIndex(idx_t position) const;
   void Present(idx_t index, idx_t from);
@@ -371,17 +384,20 @@ enum class RowTurn : uint8_t {
 
 class RowIntake {
  public:
-  explicit RowIntake(RowWindow& window);
+  explicit RowIntake(RowWindow& window_p) : window(window_p) {}
   ~RowIntake();
   RowIntake(const RowIntake&) = delete;
   RowIntake& operator=(const RowIntake&) = delete;
 
+  void Reserve(idx_t range);
+  bool Park(TableFunctionInput& input);
+  RowTurn Take(idx_t want, optional_ptr<TableFunctionInput> input);
+  RowTurn TakeViews(idx_t want, std::vector<RowView>& views,
+                    optional_ptr<TableFunctionInput> input);
   bool Read(
-    idx_t range, idx_t want,
+    idx_t want,
     const std::function<void(const std::vector<RowView>&)>& read = nullptr);
-  bool ReadViews(idx_t range, idx_t want, std::vector<RowView>& views);
   RowTurn Claim(optional_ptr<TableFunctionInput> input);
-  RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
   void Cut(idx_t end, CSVState origin = CSVState::RECORD_SEPARATOR,
            idx_t line_end = DConstants::INVALID_INDEX);
   void CutViews(idx_t end, std::shared_ptr<RowBytes> rest);
@@ -395,7 +411,18 @@ class RowIntake {
   bool idle = false;
 
  private:
-  bool open = false;
+  enum class Stage : uint8_t {
+    IDLE,
+    RESERVED,
+    READ,
+  };
+
+  bool ClaimRead();
+  bool ReadViews(idx_t want, std::vector<RowView>& views);
+  RowTurn ClaimTurn(optional_ptr<TableFunctionInput> input);
+
+ private:
+  Stage stage = Stage::IDLE;
   RowWindow& window;
   idx_t range = 0;
   std::vector<RowView> read_views;
@@ -408,7 +435,7 @@ class RowLookup {
   explicit RowLookup(RowRanges& ranges);
 
   optional_idx Find(idx_t from, idx_t offset, idx_t want);
-  void Extend(idx_t want);
+  void Extend(idx_t want) { Read(window_end, want); }
   idx_t End() const { return window_offset + (window_end - window_begin); }
   bool Eof() const { return window_eof; }
   const char* At(idx_t position) const {
@@ -496,6 +523,7 @@ class RowRangeReader {
   const RowDialect& dialect;
   const idx_t columns;
   RowWindow window;
+  RowIntake taken;
   RowCursor cursor;
   RowFields fields;
   idx_t emitted_rows = 0;
@@ -535,7 +563,7 @@ class RowRangeReader {
   void Rebase();
   void OpenRowFits();
   void ReadPiece(idx_t piece);
-  bool Waits() const;
+  bool Waits() const { return lexer.Lookahead() == 0 && window.Waits(); }
   idx_t KeepFrom() const;
   bool CheckCountUtf8(idx_t end);
   bool Recover();
@@ -569,7 +597,6 @@ class RowRangeReader {
   bool cut_odd = false;
   bool cut_quote = false;
   idx_t cuts[2] = {DConstants::INVALID_INDEX, DConstants::INVALID_INDEX};
-  std::optional<RowIntake> taken;
 };
 
 }  // namespace duckdb

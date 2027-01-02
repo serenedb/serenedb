@@ -34,7 +34,9 @@ class RewriteCorrelatedExpressions : public LogicalOperatorVisitor {
  private:
   RewriteCorrelatedExpressions(
     column_binding_map_t<ColumnBinding> current_binding_map,
-    column_binding_map_t<ColumnBinding>& correlated_aliases);
+    column_binding_map_t<ColumnBinding>& correlated_aliases)
+    : current_binding_map(std::move(current_binding_map)),
+      correlated_aliases(correlated_aliases) {}
   void RegisterCorrelatedBinding(const ColumnBinding& source_binding,
                                  const ColumnBinding& target_binding);
   void VisitOperator(LogicalOperator& op) override;
@@ -56,7 +58,8 @@ class RewriteCorrelatedAggregates : public LogicalOperatorVisitor {
 
  private:
   explicit RewriteCorrelatedAggregates(
-    column_binding_map_t<CorrelatedAggregateReplacement>& replacement_map);
+    column_binding_map_t<CorrelatedAggregateReplacement>& replacement_map)
+    : replacement_map(replacement_map) {}
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr,
     std::unique_ptr<Expression>* expr_ptr) override;

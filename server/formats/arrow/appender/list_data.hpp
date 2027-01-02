@@ -11,104 +11,123 @@
 
 #pragma once
 
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
+#include "iresearch/vector/selection.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 
 namespace duckdb {
 
-template<typename BUFTYPE = int64_t>
+template<typename BUFTYPE, bool VIEW = false>
 struct ArrowListData {
  public:
   static void Initialize(ArrowAppendData& result, const LogicalType& type,
                          idx_t capacity) {
-    auto& child_type = ListType::GetChildType(type);
-    result.GetMainBuffer().reserve((capacity + 1) * sizeof(BUFTYPE));
-    auto child_buffer =
-      ArrowAppender::InitializeChild(child_type, capacity, result.options);
-    result.child_data.push_back(std::move(child_buffer));
+    result.GetMainBuffer().reserve((capacity + !VIEW) * sizeof(BUFTYPE));
+    if constexpr (VIEW) {
+      result.GetAuxBuffer().reserve(capacity * sizeof(BUFTYPE));
+    }
+    result.child_data.push_back(ArrowAppender::InitializeChild(
+      ListType::GetChildType(type), capacity, result.options));
   }
 
   static void Append(ArrowAppendData& append_data, const Vector& input,
-                     idx_t from, idx_t to, idx_t input_size) {
+                     idx_t from, idx_t to) {
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
-    idx_t size = to - from;
-    std::vector<sel_t> child_indices;
     append_data.AppendValidity(format, from, to);
-    AppendOffsets(append_data, format, from, to, child_indices);
+    const auto* lists = UnifiedVectorFormat::GetData<list_entry_t>(format);
+    const auto size = to - from;
+    const auto end = append_data.row_count + size;
+    auto& main_buffer = append_data.GetMainBuffer();
+    main_buffer.resize((end + !VIEW) * sizeof(BUFTYPE));
+    auto* offsets = main_buffer.GetData<BUFTYPE>() + append_data.row_count;
+    BUFTYPE* sizes = nullptr;
+    if constexpr (VIEW) {
+      auto& aux_buffer = append_data.GetAuxBuffer();
+      aux_buffer.resize(end * sizeof(BUFTYPE));
+      sizes = aux_buffer.GetData<BUFTYPE>() + append_data.row_count;
+    }
 
-    // append the child vector of the list
-    SelectionVector child_sel(child_indices.data(), child_indices.size());
+    auto& child_data = *append_data.child_data[0];
+    auto total = child_data.row_count;
+    idx_t first = 0;
+    idx_t next = 0;
+    bool in_order = true;
+    for (idx_t i = 0; i < size; i++) {
+      const auto row = format.sel->get_index(from + i);
+      const auto list =
+        format.validity.RowIsValid(row) ? lists[row] : list_entry_t(0, 0);
+      offsets[i] = static_cast<BUFTYPE>(total);
+      if constexpr (VIEW) {
+        sizes[i] = static_cast<BUFTYPE>(list.length);
+      }
+      if (list.length == 0) {
+        continue;
+      }
+      if (total == child_data.row_count) {
+        first = next = list.offset;
+      }
+      in_order &= list.offset == next;
+      next = list.offset + list.length;
+      total += list.length;
+    }
+    if constexpr (!VIEW) {
+      offsets[size] = static_cast<BUFTYPE>(total);
+    }
+    if (std::is_same_v<BUFTYPE, int32_t> &&
+        total > std::numeric_limits<int32_t>::max()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+        ERR_MSG("Arrow Appender: The maximum combined list offset for "
+                "regular list buffers is ",
+                std::numeric_limits<int32_t>::max(), " but the offset of ",
+                total, " exceeds this.",
+                input.GetType().id() == LogicalTypeId::MAP
+                  ? ""
+                  : "\n* SET arrow_large_buffer_size=true to use large list "
+                    "buffers"));
+    }
+
     auto& child = ListVector::GetChild(input);
-    auto child_size = child_indices.size();
-    Vector child_copy(child, child_sel, child_size);
-    append_data.child_data[0]->AppendChild(child_copy, 0, child_size,
-                                           child_size);
-    append_data.row_count += size;
+    if (in_order) {
+      child_data.append_vector(child_data, child, first, next);
+    } else {
+      using irs::simd::U32x8;
+      constexpr auto LANES = irs::simd::kLanes<U32x8>;
+      const auto elements = total - child_data.row_count;
+      SelectionVector rows(elements + LANES);
+      auto* target = rows.data();
+      for (idx_t i = 0; i < size; i++) {
+        const auto length =
+          static_cast<idx_t>(VIEW ? sizes[i] : offsets[i + 1] - offsets[i]);
+        const auto list = lists[format.sel->get_index(from + i)];
+        const auto numbers =
+          irs::simd::Iota<U32x8>() + static_cast<sel_t>(list.offset);
+        for (idx_t k = 0; k < length; k += LANES) {
+          irs::simd::Store(target + k, numbers + static_cast<sel_t>(k));
+        }
+        target += length;
+      }
+      child_data.append_vector(child_data, Vector(child, rows, elements), 0,
+                               elements);
+    }
+    append_data.row_count = end;
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,
                        ArrowArray* result) {
-    result->n_buffers = 2;
+    result->n_buffers = VIEW ? 3 : 2;
     result->buffers[1] = append_data.GetMainBuffer().data();
-
-    auto& child_type = ListType::GetChildType(type);
-    ArrowAppender::AddChildren(append_data, 1);
-    result->children = append_data.child_pointers.data();
-    result->n_children = 1;
-    append_data.child_arrays[0] = *ArrowAppender::FinalizeChild(
-      child_type, std::move(append_data.child_data[0]));
-  }
-
- public:
-  static void AppendOffsets(ArrowAppendData& append_data,
-                            UnifiedVectorFormat& format, idx_t from, idx_t to,
-                            std::vector<sel_t>& child_sel) {
-    // resize the offset buffer - the offset buffer holds the offsets into the
-    // child array
-    idx_t size = to - from;
-    auto& main_buffer = append_data.GetMainBuffer();
-
-    main_buffer.resize(main_buffer.size() + sizeof(BUFTYPE) * (size + 1));
-    auto data = UnifiedVectorFormat::GetData<list_entry_t>(format);
-    auto offset_data = main_buffer.GetData<BUFTYPE>();
-    if (append_data.row_count == 0) {
-      // first entry
-      offset_data[0] = 0;
+    if constexpr (VIEW) {
+      result->buffers[2] = append_data.GetAuxBuffer().data();
     }
-    // set up the offsets using the list entries
-    auto last_offset = offset_data[append_data.row_count];
-    for (idx_t i = from; i < to; i++) {
-      auto source_idx = format.sel->get_index(i);
-      auto offset_idx = append_data.row_count + i + 1 - from;
-
-      if (!format.validity.RowIsValid(source_idx)) {
-        offset_data[offset_idx] = last_offset;
-        continue;
-      }
-
-      // append the offset data
-      auto list_length = data[source_idx].length;
-      if (std::is_same<BUFTYPE, int32_t>::value == true &&
-          (uint64_t)last_offset + list_length >
-            std::numeric_limits<int32_t>::max()) {
-        throw InvalidInputException(
-          "Arrow Appender: The maximum combined list offset for regular list "
-          "buffers is "
-          "%u but the offset of %lu exceeds this.\n* SET "
-          "arrow_large_buffer_size=true to use large list "
-          "buffers",
-          std::numeric_limits<int32_t>::max(), last_offset);
-      }
-      last_offset += list_length;
-      offset_data[offset_idx] = last_offset;
-
-      for (idx_t k = 0; k < list_length; k++) {
-        child_sel.push_back(
-          UnsafeNumericCast<sel_t>(data[source_idx].offset + k));
-      }
-    }
+    append_data.FinalizeChildren(*result, [&](idx_t) -> const LogicalType& {
+      return ListType::GetChildType(type);
+    });
   }
 };
 

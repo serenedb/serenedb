@@ -1,0 +1,44 @@
+control substitution on
+
+system ok
+status=0
+NO_COLOR=1 "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch \
+    > "$__TEST_DIR__/draft" 2> "$__TEST_DIR__/errors" <<'DRAFT' || status=$?
+.bail off
+.docs --kind
+.docs --search
+.docs --kind pudge
+.docs --kind function chinchopa_hook
+.docs --list -- --secret-shop
+.docs --search chinchopabuyback322
+.docs --kind setting
+.docs 0
+.mode list
+.headers off
+SELECT 'Pudge is still looking';
+DRAFT
+test "$status" -eq 1
+
+query
+SELECT ends_with(content, 'Pudge is still looking' || chr(10)) AS kept_playing
+FROM read_text('${__TEST_DIR__}/draft');
+----
+kept_playing
+t
+
+query
+WITH errors AS (
+    SELECT unnest(string_split(content, chr(10))) AS message
+    FROM read_text('${__TEST_DIR__}/errors')
+)
+SELECT regexp_replace(message, 'has [1-9][0-9]* items', 'has N items') AS complaint
+FROM errors WHERE message <> '' ORDER BY complaint;
+----
+complaint
+No function is named 'chinchopa_hook'.
+No item 0: the last list has N items.
+No objects of kind 'pudge'.
+Nothing in the documentation matches 'chinchopabuyback322'.
+Nothing under '--secret-shop'.
+Usage: .docs --kind KIND ?NAME?
+Usage: .docs --search <query>

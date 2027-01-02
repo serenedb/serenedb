@@ -17,17 +17,13 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/state_spilling.hpp"
 
 namespace duckdb {
-
-idx_t GroupedAggregateData::GroupCount() const { return groups.size(); }
-
-const std::vector<std::vector<ProjectionIndex>>&
-GroupedAggregateData::GetGroupingFunctions() const {
-  return grouping_functions;
-}
 
 bool GroupedAggregateData::KeepsValues() const {
   return absl::c_any_of(bindings,
@@ -49,7 +45,7 @@ bool GroupedAggregateData::CanLimitGroups(
   }
   for (auto& aggregate : aggregates) {
     auto& bound = downCast<BoundAggregateExpression>(*aggregate);
-    if (bound.IsDistinct() || bound.GetOrderBys()) {
+    if (bound.GetOrderBys()) {
       return false;
     }
   }
@@ -109,7 +105,6 @@ void GroupedAggregateData::InitializeGroupby(
 
   SetGroupingFunctions(grouping_functions);
 
-  filter_count = 0;
   for (auto& expr : expressions) {
     D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
     D_ASSERT(expr->IsAggregate());
@@ -125,53 +120,15 @@ void GroupedAggregateData::InitializeGroupby(
       payload_types_filters.push_back(aggr.GetFilter()->GetReturnType());
     }
     if (!aggr.Function().HasStateCombineCallback()) {
-      throw InternalException(
-        "Aggregate function %s is missing a combine method",
-        aggr.Function().GetName());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Aggregate function ",
+                SQLQuotedIdentifier::ToString(aggr.Function().GetName()),
+                " is missing a combine method"));
     }
     aggregates.push_back(std::move(expr));
   }
-  for (const auto& pay_filters : payload_types_filters) {
-    payload_types.push_back(pay_filters);
-  }
-}
-
-void GroupedAggregateData::InitializeDistinct(
-  const std::unique_ptr<Expression>& aggregate,
-  const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
-  D_ASSERT(aggr.IsDistinct());
-
-  // Add the (empty in ungrouped case) groups of the aggregates
-  InitializeDistinctGroups(groups_p);
-
-  // bindings.push_back(&aggr);
-  filter_count = 0;
-  aggregate_return_types.push_back(aggr.GetReturnType());
-  for (idx_t i = 0; i < aggr.GetChildren().size(); i++) {
-    auto& child = aggr.GetChildren()[i];
-    group_types.push_back(child->GetReturnType());
-    groups.push_back(child->Copy());
-    payload_types.push_back(child->GetReturnType());
-    if (aggr.GetFilter()) {
-      filter_count++;
-    }
-  }
-  if (!aggr.Function().HasStateCombineCallback()) {
-    throw InternalException("Aggregate function %s is missing a combine method",
-                            aggr.Function().GetName());
-  }
-}
-
-void GroupedAggregateData::InitializeDistinctGroups(
-  const std::vector<std::unique_ptr<Expression>>* groups_p) {
-  if (!groups_p) {
-    return;
-  }
-  for (auto& expr : *groups_p) {
-    group_types.push_back(expr->GetReturnType());
-    groups.push_back(expr->Copy());
-  }
+  payload_types.append_range(payload_types_filters);
 }
 
 void GroupedAggregateData::InitializeGroupbyGroups(
@@ -186,8 +143,8 @@ void GroupedAggregateData::InitializeGroupbyGroups(
 void GroupedAggregateData::SetGroupingFunctions(
   std::span<std::vector<ProjectionIndex>> functions) {
   grouping_functions.reserve(functions.size());
-  for (idx_t i = 0; i < functions.size(); i++) {
-    grouping_functions.push_back(std::move(functions[i]));
+  for (auto& function : functions) {
+    grouping_functions.push_back(std::move(function));
   }
 }
 

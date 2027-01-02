@@ -1,0 +1,49 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE stamps AS SELECT i, DATE '1969-12-25' + (i * 11)::INTEGER AS d, TIMESTAMP '1969-12-25 23:59:58' + INTERVAL (i * 1919017) SECOND AS s FROM range(3000) r(i);
+
+foreach format %d/%m/%Y,%d/%m/%Y_%H:%M:%S %m-%d-%Y,%m-%d-%Y_%I:%M:%S_%p %Y%m%d,%Y%m%d%H%M%S %Y-%m-%d,%Y-%m-%dT%H:%M:%S.%f
+
+statement ok
+SET VARIABLE date_form = split_part('${format}', ',', 1);
+
+statement ok
+SET VARIABLE time_form = split_part('${format}', ',', 2);
+
+statement ok
+COPY (SELECT i, strftime(d, getvariable('date_form')) AS d, strftime(s, getvariable('time_form')) AS s FROM stamps) TO '${__TEST_DIR__}/date_forms.csv' (FORMAT csv, HEADER);
+
+query
+SELECT count(*), count(*) FILTER (a.d = b.d), count(*) FILTER (a.s = b.s) FROM read_csv('${__TEST_DIR__}/date_forms.csv', header=true, columns={'i': 'BIGINT', 'd': 'DATE', 's': 'TIMESTAMP'}, dateformat=getvariable('date_form'), timestampformat=getvariable('time_form')) a JOIN stamps b USING (i);
+----
+3000	3000	3000
+
+endloop
+
+statement ok
+COPY (SELECT i, CASE i % 9 WHEN 1 THEN NULL WHEN 2 THEN '1/2/2020' WHEN 3 THEN ' 01/02/2020' WHEN 4 THEN 'infinity' WHEN 5 THEN '01/02/20' ELSE strftime(d, '%d/%m/%Y') END AS d, CASE WHEN i % 700 < 300 THEN NULL WHEN i % 13 = 0 THEN '01/02/2020 3:04:05' ELSE strftime(s, '%d/%m/%Y %H:%M:%S') END AS s FROM stamps) TO '${__TEST_DIR__}/date_forms.csv' (FORMAT csv, HEADER, FORCE_QUOTE (d));
+
+query
+SELECT count(*), count(a.d), count(*) FILTER (a.d = b.d), count(*) FILTER (a.d = DATE '2020-02-01'), count(*) FILTER (a.d = DATE '0020-02-01'), count(*) FILTER (a.d = 'infinity'), count(a.s), count(*) FILTER (a.s = b.s), count(*) FILTER (a.s = TIMESTAMP '2020-02-01 03:04:05') FROM read_csv('${__TEST_DIR__}/date_forms.csv', header=true, columns={'i': 'BIGINT', 'd': 'DATE', 's': 'TIMESTAMP'}, dateformat='%d/%m/%Y', timestampformat='%d/%m/%Y %H:%M:%S', nullstr='') a JOIN stamps b USING (i);
+----
+3000	2666	1333	667	333	333	1600	1477	123
+
+statement ok
+COPY (SELECT i, CASE i % 500 WHEN 7 THEN '31/02/2020' WHEN 8 THEN '01-02-2020' ELSE strftime(d, '%d/%m/%Y') END AS d FROM stamps) TO '${__TEST_DIR__}/date_forms.csv' (FORMAT csv, HEADER);
+
+query
+SELECT count(*), count(*) FILTER (a.d = b.d) FROM read_csv('${__TEST_DIR__}/date_forms.csv', header=true, columns={'i': 'BIGINT', 'd': 'DATE'}, dateformat='%d/%m/%Y', ignore_errors=true) a JOIN stamps b USING (i);
+----
+2988	2988
+
+statement error
+SELECT * FROM read_csv('${__TEST_DIR__}/date_forms.csv', header=true, columns={'i': 'BIGINT', 'd': 'DATE'}, dateformat='%d/%m/%Y');
+----
+<REGEX>:(?s).*Line: 9.*31/02/2020.*
+
+
+statement ok
+DROP TABLE stamps;

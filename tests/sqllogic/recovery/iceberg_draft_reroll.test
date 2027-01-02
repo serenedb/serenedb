@@ -1,0 +1,97 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'Pudge'), (2, 'Chinchopa')) t(slot, hero))
+TO '${__TEST_DIR__}/draft' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'Rubick'), (2, 'Pudge')) t(slot, hero))
+TO '${__TEST_DIR__}/reroll' (FORMAT iceberg, "format-version" 2);
+
+statement ok
+SET VARIABLE draft = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/draft/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE reroll = (SELECT content::JSON FROM read_text('${__TEST_DIR__}/reroll/metadata/*.metadata.json'));
+
+statement ok
+SET VARIABLE original = (getvariable('draft') ->> 'current-snapshot-id')::BIGINT;
+
+statement ok
+COPY (
+    SELECT encode(json_object('/v1/namespaces/db/tables/events', json_object(
+        'config', json('{"scan-planning-mode":"client"}'),
+        'metadata', json_merge_patch(getvariable('reroll'), json_object(
+            'last-sequence-number', 2,
+            'snapshots', json_array(
+                json_merge_patch(getvariable('draft') -> 'snapshots' -> 0, '{"timestamp-ms":1000}'),
+                json_merge_patch(getvariable('reroll') -> 'snapshots' -> 0, json_object(
+                    'timestamp-ms', 3000, 'sequence-number', 2, 'parent-snapshot-id', getvariable('original'),
+                    'summary', json('{"operation":"overwrite"}')
+                ))
+            ),
+            'snapshot-log', json_array(
+                json_object('timestamp-ms', 1000, 'snapshot-id', getvariable('original')),
+                json_object('timestamp-ms', 2000, 'snapshot-id', 322),
+                json_object('timestamp-ms', 3000, 'snapshot-id', (getvariable('reroll') ->> 'current-snapshot-id')::BIGINT)
+            )
+        ))
+    ))::VARCHAR)
+) TO '${__TEST_DIR__}/replies.json' (FORMAT blob);
+
+system async ok
+PYTHONPATH=../drivers/python python3 fixtures/iceberg/replies.py '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/catalog.url'
+
+let url
+SELECT content FROM read_text('${__TEST_DIR__}/catalog.url');
+
+statement ok
+ATTACH '' AS radiant (TYPE ICEBERG, URI '${url}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+statement ok
+SET GLOBAL sdb_faults = 'verify_statement_explain_sql_strict';
+
+query
+SELECT slot, old_pick.hero AS drafted, new_pick.hero AS rerolled
+FROM radiant.db.events AT (VERSION => getvariable('original')) AS old_pick
+JOIN radiant.db.events AS new_pick USING (slot) ORDER BY slot;
+----
+slot	drafted	rerolled
+1	Pudge	Rubick
+2	Chinchopa	Pudge
+
+query
+SELECT slot, hero FROM radiant.db.events AT (TIMESTAMP => TIMESTAMP '1970-01-01 00:00:02.500')
+ORDER BY slot;
+----
+slot	hero
+1	Pudge
+2	Chinchopa
+
+query
+SELECT slot, hero FROM radiant.db.events AT (TIMESTAMP => TIMESTAMP '1970-01-01 00:00:03')
+ORDER BY slot;
+----
+slot	hero
+1	Rubick
+2	Pudge
+
+statement ok
+RESET GLOBAL sdb_faults;
+
+statement error
+SELECT * FROM radiant.db.events AT (VERSION => 322);
+----
+db error: ERROR: Could not find snapshot with id 322
+
+
+statement ok
+DETACH radiant;
+
+system ok
+rm '$__TEST_DIR__/catalog.url'
+
+wait

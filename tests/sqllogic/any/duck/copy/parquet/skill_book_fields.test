@@ -1,0 +1,40 @@
+control substitution on
+
+statement ok
+COPY (SELECT 'Pudge' AS player, [{spell: 'Hook', level: 2::SMALLINT}, {spell: 'Rot', level: 1::SMALLINT}] AS learned)
+TO '${__TEST_DIR__}/before.parquet' (FORMAT PARQUET, FIELD_IDS {
+    player: 1, learned: {__duckdb_field_id: 2, element: {__duckdb_field_id: 3, spell: 4, level: 5}}});
+
+statement ok
+COPY (SELECT [{cooldown: 12, rank: 4, name: 'Blink'}] AS skills, 'Chinchopa' AS hero)
+TO '${__TEST_DIR__}/after.parquet' (FORMAT PARQUET, FIELD_IDS {
+    skills: {__duckdb_field_id: 2, element: {__duckdb_field_id: 3, cooldown: 6, rank: 5, name: 4}}, hero: 1});
+
+statement ok
+CREATE VIEW loadouts AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/*.parquet', schema = MAP {
+    1: {name: 'hero', type: 'VARCHAR', default_value: NULL, children: NULL},
+    2: {name: 'skills', type: 'STRUCT(name VARCHAR, rank INTEGER, cooldown INTEGER)[]', default_value: NULL, children: MAP {
+        3: {name: 'element', type: 'STRUCT(name VARCHAR, rank INTEGER, cooldown INTEGER)', default_value: NULL, children: MAP {
+            4: {name: 'name', type: 'VARCHAR', default_value: NULL},
+            5: {name: 'rank', type: 'INTEGER', default_value: NULL},
+            6: {name: 'cooldown', type: 'INTEGER', default_value: 0}
+        }}
+    }}
+});
+
+query
+SELECT hero, ability.name AS spell, ability.rank AS rank, ability.cooldown AS cooldown
+FROM (SELECT hero, unnest(skills) AS ability FROM loadouts) s
+ORDER BY hero, spell;
+----
+hero	spell	rank	cooldown
+Chinchopa	Blink	4	12
+Pudge	Hook	2	0
+Pudge	Rot	1	0
+
+query
+SELECT hero, len(skills) AS learned FROM loadouts WHERE skills[1].cooldown = 0;
+----
+hero	learned
+Pudge	2

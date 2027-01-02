@@ -34,13 +34,15 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/json/builder.hpp"
-#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/parser.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/ai/chat.hpp"
@@ -239,7 +241,7 @@ struct TextBindData final : public AIFunctionData {
 std::vector<Criterion> ParseLabels(const duckdb::Value& value,
                                    const TextSpec& spec, bool allow_empty) {
   auto criteria = ParseCriteria(value, spec.name, spec.second);
-  irs::containers::FlatHashSet<std::string> seen;
+  duckdb::case_insensitive_set_view_t seen;
   for (auto& criterion : criteria) {
     absl::StripAsciiWhitespace(&criterion.label);
     if (criterion.label.empty()) {
@@ -247,7 +249,7 @@ std::vector<Criterion> ParseLabels(const duckdb::Value& value,
                       ERR_MSG(spec.name, ": \"", spec.second,
                               "\" must not contain NULL or empty labels"));
     }
-    if (!seen.insert(absl::AsciiStrToLower(criterion.label)).second) {
+    if (!seen.insert(criterion.label).second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(spec.name, ": \"", spec.second, "\" labels must be unique"));
@@ -448,10 +450,9 @@ bool Unwrap(utils::JsonParser& json, std::string_view text,
 
 const std::string* MatchLabel(const TextBindData& bind,
                               std::string_view reply) {
-  const auto it = absl::c_find_if(bind.labels, [&](const std::string& label) {
+  return irs::FindIf(bind.labels, [&](const std::string& label) {
     return absl::EqualsIgnoreCase(label, reply);
   });
-  return it == bind.labels.end() ? nullptr : &*it;
 }
 
 duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
@@ -463,7 +464,7 @@ duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {
     text = category;
   }
   const auto* label = MatchLabel(bind, absl::StripAsciiWhitespace(text));
-  if (label == nullptr) {
+  if (!label) {
     label = MatchLabel(bind, Unquote(text));
   }
   return label ? duckdb::Value{*label}
@@ -490,7 +491,7 @@ duckdb::Value ClassifyLabelsReply(const TextBindData& bind,
     if (item.get_string().get(category) == simdjson::SUCCESS) {
       label = MatchLabel(bind, absl::StripAsciiWhitespace(category));
     }
-    if (label == nullptr) {
+    if (!label) {
       std::ignore = item.raw_json().get(category);
       ThrowBadReply(name, "model returned a category outside the allowed set",
                     MinifyJson(category));
@@ -512,18 +513,14 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
       json.Document().get_object().get(object) != simdjson::SUCCESS) {
     ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
   }
-  sdb::utils::JsonBuilder builder;
-  builder.StartObject();
-  for (size_t i = 0; i != bind.keys.size(); ++i) {
-    if (i != 0) {
-      builder.Comma();
-    }
-    builder.AppendQuoted(bind.keys[i]);
-    builder.Colon();
+  duckdb::JSONStringWriter out{duckdb::JSONWriteFlags::ALLOW_INVALID_UNICODE};
+  out.StartObject();
+  for (const auto& key : bind.keys) {
+    out.Key(key);
     simdjson::ondemand::value element;
-    const auto error = object[bind.keys[i]].get(element);
+    const auto error = object[key].get(element);
     if (error == simdjson::NO_SUCH_FIELD) {
-      builder.Null();
+      out.Null();
       continue;
     }
     std::string_view raw;
@@ -531,10 +528,10 @@ duckdb::Value ExtractSchemaReply(const TextBindData& bind,
         element.raw_json().get(raw) != simdjson::SUCCESS) {
       ThrowBadReply(bind.spec->name, "model reply is not a JSON object", reply);
     }
-    builder.AppendRaw(MinifyJson(raw));
+    out.Raw(MinifyJson(raw));
   }
-  builder.EndObject();
-  return duckdb::Value{builder.View()}.WithType(duckdb::LogicalType::JSON());
+  out.EndObject();
+  return duckdb::Value{out.View()}.WithType(duckdb::LogicalType::JSON());
 }
 
 duckdb::Value ExtractReply(const TextBindData& bind, std::string_view text) {

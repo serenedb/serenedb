@@ -44,7 +44,8 @@ class RowNumberColumnReader : public ColumnReader {
 
  public:
   RowNumberColumnReader(const ParquetReader& reader,
-                        const ParquetColumnSchema& schema);
+                        const ParquetColumnSchema& schema)
+    : ColumnReader(reader, schema) {}
 
  public:
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
@@ -79,14 +80,17 @@ class RowGroupColumnReader : public ColumnReader {
 
  public:
   RowGroupColumnReader(const ParquetReader& reader,
-                       const ParquetColumnSchema& schema);
+                       const ParquetColumnSchema& schema)
+    : ColumnReader(reader, schema) {}
 
  public:
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
   void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
                       const ArenaSpan<ColumnChunk>& columns,
-                      ThriftFileTransport& transport_p) override;
+                      ThriftFileTransport& transport_p) override {
+    row_group_idx = row_group_idx_p;
+  }
 
   void Skip(idx_t num_values) override {}
   idx_t GroupRowsAvailable() override {

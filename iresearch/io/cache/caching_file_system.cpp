@@ -38,15 +38,6 @@ FileBufferHandleGroup OnePin(FilePin pin) {
 // CachingFileSystem
 //===----------------------------------------------------------------------===//
 
-CachingFileSystem::CachingFileSystem(FileSystem& file_system_p)
-  : file_system(file_system_p) {}
-
-CachingFileSystem::~CachingFileSystem() = default;
-
-CachingFileSystem CachingFileSystem::Get(ClientContext& context) {
-  return CachingFileSystem(FileSystem::GetFileSystem(context));
-}
-
 std::unique_ptr<CachingFileHandle> CachingFileSystem::OpenFile(
   const OpenFileInfo& path, const FileOpenFlags& flags,
   optional_ptr<FileOpener> opener) {
@@ -85,8 +76,7 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
     opener(opener_p),
     validate(ExternalFileCacheUtil::GetCacheValidationMode(
       path_p, context.Valid() ? context.GetClientContext()
-                              : FileOpener::TryGetClientContext(opener_p))),
-    position(0) {
+                              : FileOpener::TryGetClientContext(opener_p))) {
   // If caching is disabled, or if we must validate cache entries, we always
   // have to open the file
   bool known = CacheAllowed() && !Validate() &&
@@ -117,8 +107,6 @@ CachingFileHandle::CachingFileHandle(QueryContext context,
   }
 }
 
-CachingFileHandle::~CachingFileHandle() = default;
-
 bool CachingFileHandle::StripForceFullDownloadIfPresent() {
   auto& extended_info_p = path.extended_info;
   if (!extended_info_p) {
@@ -138,7 +126,7 @@ bool CachingFileHandle::StripForceFullDownloadIfPresent() {
   if (!new_extended_info->file_size.IsValid()) {
     new_extended_info->file_size = GetFileSize();
   }
-  path.extended_info = new_extended_info;
+  path.extended_info = std::move(new_extended_info);
   return force_full_download;
 }
 
@@ -302,42 +290,27 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes,
   return FileBufferHandleGroup(std::move(pins));
 }
 
-bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
+optional_idx CachingFileHandle::ReadAhead(const idx_t nr_bytes,
+                                          const idx_t location,
+                                          const idx_t needed) {
   auto file = GetInputFile();
   if (!file || file->IsUnbacked()) {
-    return false;
+    return {};
   }
+  const auto end = location + nr_bytes;
   const auto size = file->GetSize();
   if (location >= size || nr_bytes == 0) {
-    return true;
+    return end;
   }
   const auto count = std::min(nr_bytes, size - location);
   if (!file->HasSource()) {
     if (file->GetCache().IsHeld(*file, location, count)) {
-      return true;
+      return end;
     }
     file->SetSource(GetFileHandle());
   }
-  file->ReadAhead(location, count, 0);
-  return true;
-}
-
-std::string CachingFileHandle::GetPath() const { return path.path; }
-
-idx_t CachingFileHandle::GetFileSize() {
-  return info.validation.file_size.GetIndex();
-}
-
-timestamp_t CachingFileHandle::GetLastModifiedTime() {
-  return info.validation.last_modified;
-}
-
-std::string CachingFileHandle::GetVersionTag() {
-  return info.validation.version_tag;
-}
-
-const CacheValidationInfo& CachingFileHandle::GetValidationInfo() const {
-  return info.validation;
+  const auto asked = file->ReadAhead(location, count, needed);
+  return asked < location + count ? asked : end;
 }
 
 bool CachingFileHandle::Validate() const {
@@ -357,14 +330,6 @@ bool CachingFileHandle::Validate() const {
       return true;
   }
 }
-
-bool CachingFileHandle::CanSeek() { return info.can_seek; }
-
-bool CachingFileHandle::IsRemoteFile() const {
-  return FileSystem::IsRemoteFile(path.path);
-}
-
-bool CachingFileHandle::OnDiskFile() { return info.on_disk; }
 
 void ReadThroughputEstimator::AddSample(double seconds, idx_t bytes) {
   const double b = static_cast<double>(bytes);
@@ -423,8 +388,6 @@ void CachingFileHandle::RecordReadThroughput(double total_seconds,
   }
   throughput_estimator.AddSample(total_seconds, bytes);
 }
-
-idx_t CachingFileHandle::SeekPosition() { return position; }
 
 void CachingFileHandle::Seek(idx_t location) {
   position = location;

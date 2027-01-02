@@ -20,7 +20,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -41,11 +42,8 @@ namespace duckdb {
 class MemoryStream;
 class ParquetWriter;
 class ColumnWriterPageState;
-class PrimitiveColumnWriterState;
 struct ChildFieldIDs;
 struct ShreddingType;
-class ResizeableBuffer;
-class ParquetBloomFilter;
 class AllocatedData;
 class BoundReferenceExpression;
 class ClientContext;
@@ -55,7 +53,7 @@ struct ValidityMask;
 
 class ColumnWriterState {
  public:
-  virtual ~ColumnWriterState();
+  virtual ~ColumnWriterState() = default;
 
   irs::ScratchVector<uint16_t> definition_levels;
   std::vector<uint16_t> repetition_levels;
@@ -82,36 +80,38 @@ class ColumnWriter {
  public:
   ColumnWriter(ParquetWriter& writer, ParquetColumnSchema&& column_schema,
                std::vector<Identifier> schema_path);
-  virtual ~ColumnWriter();
+  virtual ~ColumnWriter() = default;
 
  public:
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
   ParquetColumnSchema& Schema() { return column_schema; }
-  inline idx_t SchemaIndex() const {
+  idx_t SchemaIndex() const {
     D_ASSERT(column_schema.schema_index.IsValid());
     return column_schema.schema_index.GetIndex();
   }
-  inline idx_t MaxDefine() const { return column_schema.max_define; }
+  idx_t MaxDefine() const { return column_schema.max_define; }
   idx_t MaxRepeat() const { return column_schema.max_repeat; }
   virtual bool HasTransform() {
     for (auto& child_writer : child_writers) {
       if (child_writer->HasTransform()) {
-        throw NotImplementedException(
-          "ColumnWriter of type '%s' requires a transform, but is not a root "
-          "column, this isn't supported currently",
-          child_writer->Type());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("ColumnWriter of type '", child_writer->Type().ToString(),
+                  "' requires a transform, but is not a root column, this "
+                  "isn't supported currently"));
       }
     }
     return false;
   }
   virtual LogicalType TransformedType() const {
-    throw NotImplementedException("Writer does not have a transformed type");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Writer does not have a transformed type"));
   }
   virtual std::unique_ptr<Expression> TransformExpression(
     std::unique_ptr<BoundReferenceExpression> expr) {
-    throw NotImplementedException(
-      "Writer does not have a transform expression");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Writer does not have a transform expression"));
   }
 
   virtual std::unique_ptr<ParquetAnalyzeSchemaState> AnalyzeSchemaInit() {
@@ -127,13 +127,14 @@ class ColumnWriter {
 
   virtual void AnalyzeSchema(ParquetAnalyzeSchemaState& state, Vector& input,
                              idx_t count) {
-    throw NotImplementedException(
-      "Writer doesn't require an AnalyzeSchema pass");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Writer doesn't require an AnalyzeSchema pass"));
   }
 
   virtual void AnalyzeSchemaFinalize(const ParquetAnalyzeSchemaState& state) {
-    throw NotImplementedException(
-      "Writer doesn't require an AnalyzeSchemaFinalize pass");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Writer doesn't require an AnalyzeSchemaFinalize pass"));
   }
 
   virtual bool TryExportPreparedShreddingType(ShreddingType& result) const;
@@ -158,12 +159,14 @@ class ColumnWriter {
 
   virtual void Analyze(ColumnWriterState& state, ColumnWriterState* parent,
                        Vector& vector, idx_t count) {
-    throw NotImplementedException("Writer does not need analysis");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Writer does not need analysis"));
   }
 
   //! Called after all data has been passed to Analyze
   virtual void FinalizeAnalyze(ColumnWriterState& state) {
-    throw NotImplementedException("Writer does not need analysis");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Writer does not need analysis"));
   }
 
   virtual void Prepare(ColumnWriterState& state, ColumnWriterState* parent,
@@ -187,6 +190,8 @@ class ColumnWriter {
                     data_ptr_t& compressed_data, AllocatedData& compressed_buf);
 
   void DecrementMaxDefineRecursive();
+  duckdb_parquet::SchemaElement& AddSchemaElement(
+    std::vector<duckdb_parquet::SchemaElement>& schemas);
 
  public:
   ParquetWriter& writer;

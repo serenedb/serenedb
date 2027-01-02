@@ -90,10 +90,8 @@ constinit struct sigaction gPreviousBus = {};
 uintptr_t ProgramCounter(const ucontext_t& context) {
 #if defined(__x86_64__)
   return static_cast<uintptr_t>(context.uc_mcontext.gregs[REG_RIP]);
-#elif defined(__aarch64__)
-  return static_cast<uintptr_t>(context.uc_mcontext.pc);
 #else
-  return 0;
+  return static_cast<uintptr_t>(context.uc_mcontext.pc);
 #endif
 }
 

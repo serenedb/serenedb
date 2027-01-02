@@ -96,7 +96,7 @@ bool TakeExclusionFold(const BitsetBuckets& buckets, bool fills,
                        const ExcludeCosts& exclusion,
                        const duckdb::InputFile* doc, doc_id_t docs_count,
                        uint64_t candidates) noexcept {
-  if (!fills && buckets.masked == nullptr && !buckets.NeedsSet() &&
+  if (!fills && !buckets.masked && !buckets.NeedsSet() &&
       !buckets.DenseLead(docs_count)) {
     return TakeTermsFold(buckets, doc, docs_count);
   }
@@ -157,12 +157,12 @@ std::optional<BitsetBuckets> PlanBooleanFold(const BooleanGroups& groups,
   if (groups.must.empty() && groups.must_filters.empty()) {
     if (groups.should.empty() || !groups.must_not.empty() ||
         !groups.must_not_filters.empty() ||
-        (!groups.should_filters.empty() && groups.should_fills == nullptr) ||
+        (!groups.should_filters.empty() && !groups.should_fills) ||
         !TakeBitset(groups.should, doc, docs_count, fold_postings)) {
       return std::nullopt;
     }
     auto buckets = DisjunctionBuckets(groups.should, nullptr);
-    if (groups.should_fills != nullptr) {
+    if (groups.should_fills) {
       buckets.fills = std::move(*groups.should_fills);
     }
     return buckets;

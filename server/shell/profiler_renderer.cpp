@@ -17,6 +17,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/system/whole_file.hpp"
 #include "server/execution/explain/tree_renderer/html.hpp"
 #include "server/execution/explain/tree_renderer/text.hpp"
 #include "server/execution/explain/tree_renderer/tree_renderer.hpp"
@@ -31,7 +32,7 @@ namespace {
 
 //! Maps the renderer-agnostic TreeRenderType categories onto the shell's
 //! highlight elements.
-static HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
+HighlightElementType ToHighlightElement(duckdb::TreeRenderType type) {
   switch (type) {
     case duckdb::TreeRenderType::NODE_NAME:
       return HighlightElementType::EXPLAIN_OPERATOR;
@@ -95,7 +96,7 @@ class CLIResultRenderer : public CLIHighlightRenderer {
     } else {
       // not a console - emit plain text so redirected output has no escape
       // codes
-      state.Print(output, text.data(), text.size());
+      state.Print(output, text);
     }
   }
 
@@ -171,7 +172,7 @@ class ShellExplainPrinter : public duckdb::TextTreeRenderer {
   void RenderProfiler(const duckdb::QueryProfiler& profiler,
                       duckdb::BaseTreeRenderer& ss) override {
     HighlightStringRenderer highlighted;
-    profiler.RenderQueryTree(highlighted);
+    profiler.RenderQueryTree(highlighted, parts);
     // remember whether the tree folded anything (so ".last" is only offered
     // when there is more to show) and its rendered width (so the shell can page
     // when it is too wide for the terminal)
@@ -237,14 +238,11 @@ static std::string WriteProfileAndOpen(ShellState& state,
   // stop tracking it: the rendered profile should persist for the browser to
   // load (and for the user to revisit)
   state.zTempFile.clear();
-  auto out = fopen(path.c_str(), "wb");
-  if (!out) {
+  if (!irs::WriteFile(path, html, 0644)) {
     state.Print(PrintOutput::STDERR,
                 absl::StrCat("Could not write profile to ", path, "\n"));
     return {};
   }
-  fwrite(html.c_str(), 1, html.size(), out);
-  fclose(out);
 
   const char* opener =
 #if defined(_WIN32)
@@ -303,6 +301,7 @@ class WebTreeRenderer : public duckdb::TreeRenderer {
   void RenderProfiler(const duckdb::QueryProfiler& profiler,
                       duckdb::BaseTreeRenderer& ss) override {
     ShellHTMLTreeRenderer html_renderer;
+    html_renderer.parts = parts;
     duckdb::StringTreeRenderer sink;
     html_renderer.RenderProfiler(profiler, sink);
     html = sink.str();

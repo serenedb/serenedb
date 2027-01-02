@@ -13,7 +13,7 @@ SET perfect_ht_threshold=0
 statement ok
 PRAGMA disable_optimizer
 
-# These BIGINTs invert MurmurHash64 to put three keys at each of buckets 2^19-1 and 2^20-1,
+# The hash() of these BIGINTs puts three keys at each of buckets 2^19-1 and 2^20-1,
 # with salt 0xabcd. 500,000 build rows allocate 2^20 buckets (8 MiB).
 statement ok
 CREATE TABLE boundary_keys(k BIGINT)

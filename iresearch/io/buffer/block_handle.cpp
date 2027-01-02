@@ -11,9 +11,9 @@
 
 #include "iresearch/io/buffer/block_handle.hpp"
 
-#include <absl/base/internal/endian.h>
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/escaping.h>
+#include <absl/strings/ascii.h>
 
 #include <tuple>
 
@@ -28,50 +28,22 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/unique_id.hpp"
 
 namespace duckdb {
 
 std::string BlockCopyName::ToString() const {
-  unsigned char bytes[16];
-  absl::big_endian::Store64(bytes, high);
-  absl::big_endian::Store64(bytes + 8, low);
-  std::string result;
-  result.resize_and_overwrite(2 * sizeof(bytes), [&](char* buf, size_t size) {
-    absl::BytesToHexStringInternal(bytes, buf, sizeof(bytes));
-    return size;
-  });
-  return result;
+  return sdb::UniqueId{high, low}.Hex();
 }
 
-bool BlockCopyName::TryParse(const std::string& text, BlockCopyName& result) {
-  if (text.size() != 32) {
+bool BlockCopyName::TryParse(std::string_view text, BlockCopyName& result) {
+  const auto parsed = sdb::UniqueId::FromHex(text);
+  if (!parsed || !*parsed || absl::c_any_of(text, absl::ascii_isupper)) {
     return false;
   }
-  BlockCopyName parsed;
-  for (idx_t i = 0; i < 32; i++) {
-    const auto c = text[i];
-    uint64_t digit;
-    if (c >= '0' && c <= '9') {
-      digit = uint64_t(c - '0');
-    } else if (c >= 'a' && c <= 'f') {
-      digit = uint64_t(c - 'a' + 10);
-    } else {
-      return false;
-    }
-    auto& half = i < 16 ? parsed.high : parsed.low;
-    half = (half << 4) | digit;
-  }
-  if (!parsed.IsSet()) {
-    return false;
-  }
-  result = parsed;
+  result = {parsed->High(), parsed->Low()};
   return true;
 }
-
-BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-                         MemoryTag tag_p, idx_t block_alloc_size_p)
-  : BlockMemory(buffer_manager, block_id_p, tag_p, block_alloc_size_p,
-                FileBufferType::BLOCK, DestroyBufferUpon::EVICTION) {}
 
 BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
                          MemoryTag tag_p, idx_t block_alloc_size_p,
@@ -121,8 +93,6 @@ class LoadKick final : public InterruptListener {
 };
 
 }  // namespace
-
-void BlockMemory::WaitForLoad() { std::ignore = WaitForLoad(nullptr); }
 
 bool BlockMemory::WaitForLoad(InterruptListeners* interrupts) {
   auto current = loading.load(std::memory_order_acquire);

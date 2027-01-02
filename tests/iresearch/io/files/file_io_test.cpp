@@ -44,9 +44,10 @@
 #include "iresearch/io/files/open_flags.hpp"
 #include "iresearch/io/files/page_residency.hpp"
 #include "iresearch/io/files/virtual_file_system.hpp"
+#include "iresearch/io/files/write_mode.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "tests/iresearch/io/files/file_system_test_utils.hpp"
@@ -60,10 +61,11 @@ using duckdb::CompressedFile;
 using duckdb::data_t;
 using duckdb::FileCompressionType;
 using duckdb::FileFlags;
+using duckdb::FileHandle;
 using duckdb::FileReadTarget;
 using duckdb::FileSystem;
+using duckdb::FileWriteMode;
 using duckdb::idx_t;
-using duckdb::IOException;
 using duckdb::LocalFileSystem;
 using duckdb::MappedFileAccess;
 using duckdb::PageResidency;
@@ -142,7 +144,7 @@ TEST_F(FileIOTest, MappingADirectoryFailsWithAndWithoutATail) {
     SCOPED_TRACE(tail);
     ASSERT_THROW(
       fs.MemoryMapFile(dir, FileFlags::FILE_FLAGS_READ, {.tail = tail}),
-      IOException);
+      irs::IoError);
   }
   fs.RemoveFile(entry);
   fs.RemoveDirectory(dir);
@@ -272,7 +274,7 @@ TEST_F(FileIOTest, LocalFilesReceiveDirectorySyncsAndWritebackHints) {
   }
   fs.SyncDirectory(directory);
   ASSERT_THROW(fs.SyncDirectory(fs.JoinPath(directory, "missing")),
-               IOException);
+               irs::UndefinedFile);
   VirtualFileSystem vfs;
   vfs.SyncDirectory(directory);
   fs.RemoveDirectory(directory);
@@ -448,6 +450,86 @@ TEST_F(FileIOTest, BufferedFileWriterChecksumsEachIntervalOfANewFile) {
   fs.RemoveFile(path);
 }
 
+TEST_F(FileIOTest, BufferedWritesThroughAHandleLeaveItToTheCaller) {
+  LocalFileSystem fs;
+  constexpr idx_t kBuffer = BufferedFileWriter::DIRECT_WRITE_SIZE;
+  const auto path = (test_dir() / "buffered_writer_handle.bin").string();
+  fs.TryRemoveFile(path);
+  irs::ScratchVector<data_t> data;
+  AppendPattern(data, 4 * kBuffer + 10);
+  auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                                    FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                    FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
+  {
+    BufferedFileWriter writer{*handle};
+    ASSERT_EQ(writer.handle.get(), handle.get());
+    writer.WriteData(data.data(), 10);
+    writer.WriteData(data.data() + 10, 3 * kBuffer);
+    writer.WriteData(data.data() + 10 + 3 * kBuffer, kBuffer);
+    ASSERT_EQ(writer.Position(), data.size());
+    writer.Flush();
+  }
+  ASSERT_EQ(handle->GetFileSize(), data.size());
+  {
+    BufferedFileWriter closed{*handle};
+    closed.Close();
+    ASSERT_FALSE(closed.handle);
+    BufferedFileWriter dropped{*handle};
+    dropped.WriteData(data.data() + 1, 10);
+  }
+  handle->Sync();
+  handle->Close();
+  ASSERT_EQ(ReadWholeFile(fs, path), data);
+  fs.RemoveFile(path);
+}
+
+class UploadingFiles final : public LocalFileSystem {
+ public:
+  using LocalFileSystem::Write;
+
+  explicit UploadingFiles(bool uploads) : _uploads{uploads} {}
+
+  FileWriteMode GetWriteMode(FileHandle&) final {
+    return _uploads ? FileWriteMode::CONCURRENT_SEQUENTIAL
+                    : FileWriteMode::POSITIONAL;
+  }
+  void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
+             idx_t location) final {
+    sizes.push_back(static_cast<idx_t>(nr_bytes));
+    LocalFileSystem::Write(handle, buffer, nr_bytes, location);
+  }
+
+  std::vector<idx_t> sizes;
+
+ private:
+  bool _uploads;
+};
+
+TEST_F(FileIOTest, LongWritesToABorrowedUploadGoThroughTheWindow) {
+  constexpr idx_t kBuffer = BufferedFileWriter::DIRECT_WRITE_SIZE;
+  const auto path = (test_dir() / "buffered_writer_upload.bin").string();
+  irs::ScratchVector<data_t> data;
+  AppendPattern(data, 3 * kBuffer + 5);
+  const auto borrowed = [&](bool uploads) {
+    UploadingFiles fs{uploads};
+    auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_WRITE |
+                                      FileFlags::FILE_FLAGS_FILE_CREATE_NEW);
+    BufferedFileWriter writer{*handle};
+    writer.WriteData(data.data(), data.size());
+    writer.Flush();
+    EXPECT_EQ(ReadWholeFile(fs, path), data);
+    return fs.sizes;
+  };
+  EXPECT_EQ(borrowed(false), (std::vector<idx_t>{data.size()}));
+  EXPECT_EQ(borrowed(true), (std::vector<idx_t>{kBuffer, kBuffer, kBuffer, 5}));
+  UploadingFiles fs{true};
+  BufferedFileWriter owner{fs, path, fs.OpenFileWriter(path)};
+  owner.WriteData(data.data(), data.size());
+  owner.Close();
+  EXPECT_EQ(fs.sizes, (std::vector<idx_t>{data.size()}));
+  fs.RemoveFile(path);
+}
+
 TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
   constexpr idx_t kSize = 4096;
   auto fs = FileSystem::CreateLocal();
@@ -509,7 +591,7 @@ TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
     const FileReadTarget targets[] = {
       {.data = refused.data(), .size = refused.size()},
     };
-    ASSERT_THROW(fs->ReadScattered(*write_only, targets, 0), IOException);
+    ASSERT_THROW(fs->ReadScattered(*write_only, targets, 0), irs::IoError);
   }
   fs->RemoveFile(path);
 }

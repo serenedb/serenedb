@@ -32,6 +32,7 @@
 #include "iresearch/index/docs_mask/base.hpp"
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/docs_mask/kernels.hpp"
+#include "iresearch/search/bitset/window.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -171,7 +172,7 @@ class ArrayChunk {
         }
         bits |= uint64_t{1} << (next % 64);
       }
-      docs_mask::Apply<kAndNot>(dst[word], bits);
+      detail::ApplyWord<kAndNot>(dst[word], bits);
     }
     _pos = i;
   }
@@ -267,7 +268,7 @@ class RunChunk {
     for (; pos < size && base + runs[pos].value < hi; ++pos) {
       const auto first = std::max(base + runs[pos].value, lo) - min;
       const auto last = std::min(base + End(runs[pos]), hi) - min;
-      ApplyRange<kAndNot>(dst, first, last);
+      detail::ApplyRange<kAndNot>(dst, first, last);
     }
     if (pos != 0 && base + End(runs[pos - 1]) > hi) {
       --pos;
@@ -345,6 +346,20 @@ class RunChunk {
 };
 
 class MixedChunk {
+  template<typename Self, typename Call>
+  IRS_FORCE_INLINE decltype(auto) Visit(this Self& self, Call&& call) noexcept {
+    switch (self._type) {
+      case BitsetChunk::kType:
+        return call(self._bitset);
+      case ArrayChunk::kType:
+        return call(self._array);
+      case RunChunk::kType:
+        return call(self._run);
+      default:
+        SDB_UNREACHABLE();
+    }
+  }
+
  public:
   MixedChunk() = default;
   IRS_FORCE_INLINE MixedChunk(const void* container, uint8_t type) noexcept
@@ -367,61 +382,31 @@ class MixedChunk {
   }
 
   IRS_FORCE_INLINE bool Next(uint32_t low, Range& out) noexcept {
-    switch (_type) {
-      case BitsetChunk::kType:
-        return _bitset.Next(low, out);
-      case ArrayChunk::kType:
-        return _array.Next(low, out);
-      case RunChunk::kType:
-        return _run.Next(low, out);
-      default:
-        SDB_UNREACHABLE();
-    }
+    return Visit([&](auto& chunk)
+                   IRS_FORCE_INLINE { return chunk.Next(low, out); });
   }
 
   template<bool kAndNot>
   IRS_FORCE_INLINE void Apply(uint32_t base, uint32_t lo, uint32_t hi,
                               uint32_t min, uint32_t max,
                               uint64_t* IRS_RESTRICT dst) noexcept {
-    switch (_type) {
-      case BitsetChunk::kType:
-        return _bitset.Apply<kAndNot>(base, lo, hi, min, max, dst);
-      case ArrayChunk::kType:
-        return _array.Apply<kAndNot>(base, lo, hi, min, max, dst);
-      case RunChunk::kType:
-        return _run.Apply<kAndNot>(base, lo, hi, min, max, dst);
-      default:
-        SDB_UNREACHABLE();
-    }
+    Visit([&](auto& chunk) IRS_FORCE_INLINE {
+      chunk.template Apply<kAndNot>(base, lo, hi, min, max, dst);
+    });
   }
 
   IRS_FORCE_INLINE uint32_t* FillLive(uint32_t base, uint32_t lo, uint32_t hi,
                                       uint32_t min,
                                       uint32_t* IRS_RESTRICT out) noexcept {
-    switch (_type) {
-      case BitsetChunk::kType:
-        return _bitset.FillLive(base, lo, hi, min, out);
-      case ArrayChunk::kType:
-        return _array.FillLive(base, lo, hi, min, out);
-      case RunChunk::kType:
-        return _run.FillLive(base, lo, hi, min, out);
-      default:
-        SDB_UNREACHABLE();
-    }
+    return Visit([&](auto& chunk) IRS_FORCE_INLINE {
+      return chunk.FillLive(base, lo, hi, min, out);
+    });
   }
 
   IRS_FORCE_INLINE uint64_t Count(uint32_t first,
                                   uint32_t last) const noexcept {
-    switch (_type) {
-      case BitsetChunk::kType:
-        return _bitset.Count(first, last);
-      case ArrayChunk::kType:
-        return _array.Count(first, last);
-      case RunChunk::kType:
-        return _run.Count(first, last);
-      default:
-        SDB_UNREACHABLE();
-    }
+    return Visit([&](const auto& chunk)
+                   IRS_FORCE_INLINE { return chunk.Count(first, last); });
   }
 
  private:
@@ -472,10 +457,10 @@ template<typename Chunk>
 class GappedLayout {
  public:
   explicit GappedLayout(const DocumentMask* mask) noexcept
-    : _containers{mask != nullptr ? mask->Containers() : nullptr},
-      _keys{mask != nullptr ? mask->Keys() : nullptr},
-      _types{mask != nullptr ? mask->Types() : nullptr},
-      _count{mask != nullptr ? mask->ContainerCount() : 0} {}
+    : _containers{mask ? mask->Containers() : nullptr},
+      _keys{mask ? mask->Keys() : nullptr},
+      _types{mask ? mask->Types() : nullptr},
+      _count{mask ? mask->ContainerCount() : 0} {}
 
   IRS_FORCE_INLINE uint32_t Count() const noexcept { return _count; }
   IRS_FORCE_INLINE uint32_t KeyAt(uint32_t i) const noexcept {
@@ -485,8 +470,7 @@ class GappedLayout {
     if constexpr (std::is_same_v<Chunk, MixedChunk>) {
       return MixedChunk{_containers[i], _types[i]};
     } else {
-      return Chunk{
-        static_cast<const typename Chunk::Container*>(_containers[i])};
+      return Chunk{static_cast<const Chunk::Container*>(_containers[i])};
     }
   }
   IRS_FORCE_INLINE uint32_t Find(uint32_t key, uint32_t from) const noexcept {
@@ -525,7 +509,7 @@ class SingleLayout {
     return static_cast<doc_id_t>(_key << kChunkShift);
   }
   IRS_FORCE_INLINE Chunk At(uint32_t) const noexcept {
-    return Chunk{static_cast<const typename Chunk::Container*>(_container)};
+    return Chunk{static_cast<const Chunk::Container*>(_container)};
   }
   IRS_FORCE_INLINE uint32_t LowerBound(uint32_t key) const noexcept {
     return static_cast<uint32_t>(key > _key);

@@ -24,7 +24,6 @@ class VectorStructBuffer : public VectorBuffer {
   VectorStructBuffer(std::vector<Vector> children, capacity_t capacity);
   VectorStructBuffer(VectorStructBuffer& other, const SelectionVector& sel,
                      count_t count);
-  ~VectorStructBuffer() override;
 
  public:
   ValidityMask& GetValidityMask() override { return validity; }
@@ -44,20 +43,22 @@ class VectorStructBuffer : public VectorBuffer {
   void ToUnifiedFormat(UnifiedVectorFormat& format) const override;
   std::shared_ptr<VectorBuffer> Flatten(const LogicalType& type) const override;
   Value GetValue(const LogicalType& type, idx_t index) const override;
-  void SetValue(const LogicalType& type, idx_t index,
-                const Value& val) override;
 
  protected:
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
                                               idx_t offset, idx_t end) override;
   std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType& type,
                                               const SelectionVector& sel,
-                                              idx_t count) override;
+                                              idx_t count) override {
+    return std::make_shared<VectorStructBuffer>(*this, sel, count_t(count));
+  }
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
                     idx_t source_offset, idx_t target_offset,
                     idx_t copy_count) override;
+  void SetValueInternal(const LogicalType& type, idx_t index,
+                        const Value& val) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;
@@ -74,7 +75,9 @@ class VectorStructBuffer : public VectorBuffer {
 };
 
 struct StructVector {
-  static const std::vector<Vector>& GetEntries(const Vector& vector);
+  static const std::vector<Vector>& GetEntries(const Vector& vector) {
+    return GetEntries((Vector&)vector);
+  }
   static std::vector<Vector>& GetEntries(Vector& vector);
 };
 

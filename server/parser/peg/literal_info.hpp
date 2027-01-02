@@ -22,7 +22,7 @@ class LiteralInfo {
  public:
   //! Zero denotes an unknown literal with no keyword flags, such as a
   //! non-keyword identifier.
-  LiteralInfo() : literal_id(0) {}
+  LiteralInfo() {}
   explicit LiteralInfo(
     uint16_t literal_id,
     keyword_categories_t category_flags = keyword_categories_t())
@@ -46,7 +46,7 @@ class LiteralInfo {
 
  private:
   uint16_t literal_id = 0;
-  keyword_categories_t category_flags = keyword_categories_t();
+  keyword_categories_t category_flags;
 };
 
 }  // namespace duckdb

@@ -1,0 +1,222 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE days AS
+SELECT i,
+       CASE WHEN i BETWEEN 2100 AND 2300 THEN make_date(1999, 1 + i % 12, 13 + i % 15) ELSE make_date(2001 + i % 11, 1 + i % 12, 1 + i * 7 % 12) END AS day,
+       make_date(2001 + i % 11, 1 + i % 12, 1 + i % 5) AS unclear
+FROM range(5000) r(i);
+
+foreach date_format '%m-%d-%Y' '%d-%m-%Y' '%Y-%m-%d' '%m-%d-%y' '%d-%m-%y' '%y-%m-%d'
+
+statement ok
+COPY (SELECT i, strftime(day, ${date_format}) AS day, [strftime(unclear, ${date_format})] AS unclear FROM days ORDER BY i) TO '${__TEST_DIR__}/days.json' (FORMAT json);
+
+query
+SELECT typeof(j.day), typeof(j.unclear), count(*), count(*) FILTER (j.day = t.day), count(*) FILTER (j.unclear[1] = t.unclear) FROM read_json('${__TEST_DIR__}/days.json') j JOIN days t USING (i) GROUP BY ALL;
+----
+DATE	DATE[]	5000	5000	5000
+
+statement ok
+COPY (SELECT i, strftime(day, ${date_format}) AS day FROM days WHERE i < 2048 ORDER BY i) TO '${__TEST_DIR__}/days_1.json' (FORMAT json);
+
+statement ok
+COPY (SELECT i, strftime(day, ${date_format}) AS day FROM days WHERE i >= 2048 ORDER BY i) TO '${__TEST_DIR__}/days_2.json' (FORMAT json);
+
+query
+SELECT count(*), count(*) FILTER (j.day = t.day) FROM read_json(['${__TEST_DIR__}/days_1.json', '${__TEST_DIR__}/days_2.json']) j JOIN days t USING (i);
+----
+5000	5000
+
+query
+SELECT count(*), count(*) FILTER (j.day = t.day) FROM read_json(['${__TEST_DIR__}/days_1.json', '${__TEST_DIR__}/days_2.json'], union_by_name = true) j JOIN days t USING (i);
+----
+5000	5000
+
+statement ok
+COPY (SELECT i, CASE i WHEN 4500 THEN 'none' ELSE strftime(day, ${date_format}) END AS day FROM days ORDER BY i) TO '${__TEST_DIR__}/days.json' (FORMAT json);
+
+query
+SELECT count(*), count(*) FILTER (j.day = t.day), count(*) FILTER (j.day IS NULL) FROM read_json('${__TEST_DIR__}/days.json', sample_size = 3000, ignore_errors = true) j JOIN days t USING (i);
+----
+5000	4999	1
+
+endloop
+
+foreach date_format '%d-%m-%Y' '%d-%m-%y' '%y-%m-%d' '%m-%d-%Y' '%m-%d-%y'
+
+statement ok
+COPY (SELECT i, strftime(day + INTERVAL (i) MINUTE, ${date_format} || CASE WHEN starts_with(${date_format}, '%m') THEN ' %I:%M:%S %p' ELSE ' %H:%M:%S' END) AS at FROM days ORDER BY i) TO '${__TEST_DIR__}/times.json' (FORMAT json);
+
+query
+SELECT typeof(j.at), count(*), count(*) FILTER (j.at = t.day + INTERVAL (i) MINUTE) FROM read_json('${__TEST_DIR__}/times.json') j JOIN days t USING (i) GROUP BY ALL;
+----
+TIMESTAMP	5000	5000
+
+endloop
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"us": "01-02-2024", "eu": "13-02-2024", "both": "03-04-2024"}'), (2, '{"us": "12-25-2024", "eu": "01-02-2024", "both": "05-06-2024"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/two_orders.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/two_orders.json');
+----
+2024-01-02	2024-02-13	2024-04-03
+2024-12-25	2024-02-01	2024-06-05
+
+statement ok
+COPY (SELECT '{"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": null, "properties": {"us": "12-25-2024", "eu": "25-12-2024"}}, {"type": "Feature", "geometry": null, "properties": {"us": "01-02-2024", "eu": "01-02-2024"}}]}') TO '${__TEST_DIR__}/two_orders.geojson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT us, eu FROM '${__TEST_DIR__}/two_orders.geojson';
+----
+2024-12-25	2024-12-25
+2024-01-02	2024-02-01
+
+statement ok
+CREATE TYPE date_order_day AS DATE;
+
+statement ok
+COPY (SELECT '{"d": "2024-12-25", "l": ["2024-01-02"]}') TO '${__TEST_DIR__}/named_type.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT pg_typeof(d), d, l FROM read_json('${__TEST_DIR__}/named_type.json', columns = {d: 'date_order_day', l: 'date_order_day[]'});
+----
+date_order_day	2024-12-25	{2024-01-02}
+
+statement ok
+DROP TYPE date_order_day;
+
+statement ok
+COPY (SELECT CASE WHEN i < 2048 THEN '{"us": "12-25-2024", "eu": "25-12-2024", "s": {"us": "12-31-2024 01:00:00 PM"}, "l": [{"eu": "31-12-2024"}]}' ELSE '{"us": "01-02-2024", "eu": "01-02-2024", "s": {"us": "01-02-2024 01:00:00 PM"}, "l": [{"eu": "01-02-2024"}]}' END FROM range(6000) r(i) ORDER BY i) TO '${__TEST_DIR__}/two_orders_later.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT us, eu, s.us, l[1].eu, count(*) FROM read_json('${__TEST_DIR__}/two_orders_later.json') GROUP BY ALL ORDER BY ALL;
+----
+2024-01-02	2024-02-01	2024-01-02 13:00:00	2024-02-01	3952
+2024-12-25	2024-12-25	2024-12-31 13:00:00	2024-12-31	2048
+
+query
+SELECT us, l[1].eu, count(*) FROM read_json(['${__TEST_DIR__}/two_orders_later.json', '${__TEST_DIR__}/two_orders_later.json']) GROUP BY ALL ORDER BY ALL;
+----
+2024-01-02	2024-02-01	7904
+2024-12-25	2024-12-31	4096
+
+query
+SELECT us, l[1].eu, count(*) FROM read_json(['${__TEST_DIR__}/two_orders_later.json', '${__TEST_DIR__}/two_orders_later.json'], union_by_name = true) GROUP BY ALL ORDER BY ALL;
+----
+2024-01-02	2024-02-01	7904
+2024-12-25	2024-12-31	4096
+
+statement ok
+COPY (SELECT CASE WHEN i < 2048 THEN '{"m": {"a": "12-25-2024", "b' || i || '": "12-26-2024"}, "eu": "25-12-2024", "de": "26-12-2024"}' ELSE '{"m": {"a": "01-02-2024", "b' || i || '": "01-03-2024"}, "eu": "01-02-2024", "de": "01-02-2024"}' END FROM range(6000) r(i) ORDER BY i) TO '${__TEST_DIR__}/map_orders.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT typeof(m), m['a'], eu, count(*) FROM read_json('${__TEST_DIR__}/map_orders.json') GROUP BY ALL ORDER BY ALL;
+----
+MAP(VARCHAR, DATE)	2024-01-02	2024-02-01	3952
+MAP(VARCHAR, DATE)	2024-12-25	2024-12-25	2048
+
+statement ok
+COPY (SELECT CASE WHEN i < 2048 THEN '"12-25-2024"' ELSE '"01-02-2024"' END FROM range(6000) r(i) ORDER BY i) TO '${__TEST_DIR__}/values_order.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT json, count(*) FROM read_json('${__TEST_DIR__}/values_order.json') GROUP BY ALL ORDER BY ALL;
+----
+2024-01-02	3952
+2024-12-25	2048
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"d": "01-02-2024"}'), (2, '{"d": "12-25-2024"}'), (3, '{"d": "25-12-2024"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/both_orders.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT typeof(d), d FROM read_json('${__TEST_DIR__}/both_orders.json', sample_size = 1);
+----
+DATE	2024-02-01
+DATE	2024-12-25
+DATE	2024-12-25
+
+query
+SELECT typeof(d), d FROM read_json('${__TEST_DIR__}/both_orders.json');
+----
+VARCHAR	01-02-2024
+VARCHAR	12-25-2024
+VARCHAR	25-12-2024
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"d": "09-11-04"}'), (2, '{"d": "15-11-1997"}'), (3, '{"d": "15-11-97"}'), (4, '{"d": "2024-01-02"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/two_years.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/two_years.json', sample_size = 1);
+----
+2009-11-04
+1997-11-15
+1997-11-15
+2024-01-02
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"d": "12-24-97"}'), (2, '{"d": "12-25-2024"}'), (3, '{"d": "01-02-97"}'), (4, '{"d": "01-02-2024"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/us_years.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+foreach sample 1 2 4
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/us_years.json', sample_size = ${sample});
+----
+1997-12-24
+2024-12-25
+1997-01-02
+2024-01-02
+
+endloop
+
+# A date is the same whichever rows are read with it
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"x": 0, "d": "03-04-2024", "t": "03-04-2024 10:00:00"}'), (2, '{"x": 1, "d": "12-25-2024", "t": "25-12-2024 10:00:00"}'), (3, '{"x": 2, "d": "01-02-2024", "t": "01-02-2024 10:00:00"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/unclear.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT * FROM read_json('${__TEST_DIR__}/unclear.json', sample_size = 1);
+----
+0	2024-04-03	2024-04-03 10:00:00
+1	2024-12-25	2024-12-25 10:00:00
+2	2024-02-01	2024-02-01 10:00:00
+
+foreach x 0 1 2
+
+query
+SELECT count(*) FROM read_json('${__TEST_DIR__}/unclear.json', sample_size = 1) one JOIN read_json('${__TEST_DIR__}/unclear.json', sample_size = 1) every USING (x, d, t) WHERE one.x = ${x};
+----
+1
+
+endloop
+
+statement ok
+COPY (SELECT '{"i": ' || i || ', "d": "' || CASE WHEN i = 21000 THEN '01-13-2024' ELSE '01-02-2024' END || '"}' FROM range(22528) r(i) ORDER BY i) TO '${__TEST_DIR__}/shown_later.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+query
+SELECT d, count(*) FROM read_json('${__TEST_DIR__}/shown_later.json') GROUP BY d ORDER BY d;
+----
+2024-01-13	1
+2024-02-01	22527
+
+statement ok
+COPY (SELECT line FROM (VALUES (1, '{"d": "2024-01-02"}'), (2, '{"d": "none"}')) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/no_date.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/no_date.json', sample_size = 1);
+----
+<REGEX>:(?s).*in line 2: Could not parse string "none" according to format specifier "%Y-%m-%d".*
+
+
+statement ok
+COPY (SELECT CASE WHEN i < 5000 THEN '{"d": "2024-01-02"}' ELSE '{"d": "none"}' END FROM range(9000) r(i) ORDER BY i) TO '${__TEST_DIR__}/no_date_later.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+
+statement error
+SELECT * FROM read_json('${__TEST_DIR__}/no_date_later.json', sample_size = 1);
+----
+<REGEX>:(?s).*Could not parse string "none" according to format specifier "%Y-%m-%d".*
+
+
+statement ok
+DROP TABLE days;

@@ -1,0 +1,114 @@
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE w AS SELECT i, i * 7919 % 10007 AS x FROM range(20000) AS r(i);
+
+statement ok
+SET memory_limit = '50MB';
+
+query
+SELECT sum(len(v)) AS total FROM (SELECT list(x ORDER BY x) OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+5087360
+
+
+query
+SELECT sum(length(v)) AS total FROM (SELECT string_agg(x::text, ',' ORDER BY x) OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+24856184
+
+
+query
+SELECT sum(v) AS total FROM (SELECT reservoir_quantile(x, 0.5 ORDER BY x) OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+99667747
+
+
+query
+SELECT sum(v) AS total FROM (SELECT approx_quantile(x, 0.5 ORDER BY x) OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+100072951
+
+
+query
+SELECT sum(len(v)) AS total FROM (SELECT list(DISTINCT x) OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+5087360
+
+
+query
+SELECT sum(length(v)) AS total FROM (SELECT string_agg(DISTINCT x::text, ',') OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+24856184
+
+
+query
+SELECT sum(v) AS total FROM (SELECT reservoir_quantile(DISTINCT x, 0.5) OVER (ORDER BY i ROWS BETWEEN 255 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+99667747
+
+
+query
+SELECT sum(v) AS total FROM (SELECT approx_quantile(DISTINCT x, 0.5) OVER (ORDER BY i ROWS BETWEEN 30 PRECEDING AND CURRENT ROW) AS v FROM w) AS q;
+----
+total
+100063660
+
+
+query
+SELECT sum(len(v)) AS total FROM (SELECT list(DISTINCT x) OVER (PARTITION BY i // 100 ORDER BY i) AS v FROM w) AS q;
+----
+total
+1010000
+
+
+query
+SELECT sum(length(v)) AS total FROM (SELECT string_agg(DISTINCT lpad((p * 521 + j)::text, 20, '0'), '|') OVER (PARTITION BY p ORDER BY j ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS v FROM range(257) AS parts(p), range(521) AS rows(j)) AS q;
+----
+total
+11081069
+
+
+query
+SELECT count(v) AS rows, sum(length(v)) AS total FROM (SELECT mode(CASE WHEN i % 2 = 0 THEN 'a' ELSE repeat('b', 500) END) OVER (ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS v FROM range(300000) AS r(i)) AS q;
+----
+rows	total
+300000	75149501
+
+
+statement ok
+RESET memory_limit;
+
+statement ok
+SET memory_limit = '100MB';
+
+query
+SELECT sum(v) AS total, count(v) AS rows FROM (SELECT reservoir_quantile(DISTINCT i, 0.5) OVER (ORDER BY i ROWS BETWEEN 1023 PRECEDING AND CURRENT ROW) AS v FROM range(4000) AS t(i)) AS q;
+----
+total	rows
+6212144	4000
+
+
+query
+SELECT sum(v) AS total, count(v) AS rows FROM (SELECT reservoir_quantile(i, 0.5 ORDER BY i DESC) OVER (ORDER BY i ROWS BETWEEN 1023 PRECEDING AND CURRENT ROW) AS v FROM range(12000) AS t(i)) AS q;
+----
+total	rows
+66112144	12000
+
+
+statement ok
+RESET memory_limit;
+
+statement ok
+RESET threads;
+
+statement ok
+DROP TABLE w;

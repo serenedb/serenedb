@@ -91,21 +91,36 @@ std::vector<const Object*> ObjectsOf(
   return objects;
 }
 
-bool IsMadeLater(const Object& object, Oid used) {
+bool IsIdentityOf(const SequenceDefinition& sequence, const Object& table) {
+  if (table.header.oid != sequence.table) {
+    return false;
+  }
+  const auto* column = ColumnOf(table.As<TableDefinition>(), sequence.column);
+  return column && column->identity != Column::Identity::None;
+}
+
+bool IsMadeLater(const Object& object, const Object& used) {
   if (const auto* sequence = object.If<SequenceDefinition>()) {
-    return used == sequence->table;
+    return used.header.oid == sequence->table && !IsIdentityOf(*sequence, used);
   }
   const auto* table = object.If<TableDefinition>();
-  return table &&
-         absl::c_any_of(table->constraints, [&](const Constraint& constraint) {
-           return constraint.type == Constraint::Type::Foreign &&
-                  constraint.referenced_table == used;
-         });
+  if (!table) {
+    return false;
+  }
+  if (const auto* sequence = used.If<SequenceDefinition>()) {
+    return IsIdentityOf(*sequence, object);
+  }
+  return absl::c_any_of(table->constraints, [&](const Constraint& constraint) {
+    return constraint.type == Constraint::Type::Foreign &&
+           constraint.referenced_table == used.header.oid;
+  });
 }
 
 bool IsText(const FunctionDefinition& function) {
   return std::holds_alternative<std::string>(function.body);
 }
+
+}  // namespace
 
 std::vector<const Object*> InOrderOfUse(const CatalogView& view,
                                         std::vector<const Object*> objects) {
@@ -151,13 +166,15 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
         continue;
       }
       const auto& used = view.Holding(top.uses[top.next++].referenced);
-      if (used && !IsMadeLater(*top.object, used->header.oid)) {
+      if (used && !IsMadeLater(*top.object, *used)) {
         visit(used->header.oid);
       }
     }
   }
   return ordered;
 }
+
+namespace {
 
 std::vector<const Object*> NeededBy(const CatalogView& view,
                                     std::span<const Object* const> objects) {
@@ -179,8 +196,8 @@ std::vector<const Object*> NeededBy(const CatalogView& view,
   for (const auto* object : objects) {
     add(*object);
   }
-  for (size_t i = 0; i < needed.size(); ++i) {
-    add(*needed[i]);
+  for (const auto& need : needed) {
+    add(*need);
   }
   absl::c_sort(needed, [](const Object* a, const Object* b) {
     return std::tie(a->header.kind, a->header.name) <

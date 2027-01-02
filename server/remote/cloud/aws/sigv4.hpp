@@ -68,6 +68,17 @@ struct Signature {
   std::string_view Datetime() const noexcept {
     return {datetime.data(), datetime.size()};
   }
+
+  template<typename Add>
+  void AddHeaders(const Credentials& credentials, std::string_view payload_hash,
+                  Add&& add) const {
+    add("x-amz-date", Datetime());
+    add("x-amz-content-sha256", payload_hash);
+    if (!credentials.session_token.empty()) {
+      add("x-amz-security-token", std::string_view{credentials.session_token});
+    }
+    add("Authorization", std::string_view{authorization});
+  }
 };
 
 class SigningKeys {
@@ -88,8 +99,5 @@ Signature Sign(const Credentials& credentials, const SignInput& input,
 
 std::array<char, 2 * Sha256::kDigestSize> PayloadHash(
   std::span<const std::span<const char>> body);
-
-void AppendUriEncoded(std::string& out, std::string_view value,
-                      bool encode_slash);
 
 }  // namespace irs::aws

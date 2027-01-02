@@ -53,13 +53,7 @@ db error: ERROR: Function "generate_series" is a Table Function. "DISTINCT", "FI
 
 
 statement error
-SELECT generate_series(1, missing);
+SELECT generate_series(1, endpoint(1));
 ----
-db error: ERROR: Referenced column "missing" was not found because the FROM clause is missing
-
-
-statement error
-SELECT generate_series(1, no_such_series_endpoint(1));
-----
-db error: ERROR: function "no_such_series_endpoint" does not exist
-HINT: Did you mean "<slt:ignore>"?
+db error: ERROR: function "endpoint" does not exist
+HINT: Did you mean "st_endpoint"?

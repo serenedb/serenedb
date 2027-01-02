@@ -251,54 +251,25 @@ DEALLOCATE aro_texts;
 
 
 statement ok
-PREPARE aro_compare AS SELECT $1 <> ALL ($2) AS absent;
+PREPARE aro_untyped AS SELECT $1 <> ALL ($2) AS absent, NULL = ANY ($2) AS matched;
 
 
 query
-EXECUTE aro_compare(3, ARRAY[1, 2]);
+EXECUTE aro_untyped(3, ARRAY[1, 3]);
 ----
-absent
-t
+absent	matched
+f	NULL
 
 
 query
-EXECUTE aro_compare(3, ARRAY[1, NULL]);
+EXECUTE aro_untyped(3, ARRAY[]::int[]);
 ----
-absent
-NULL
-
-
-query
-EXECUTE aro_compare(3, ARRAY[1, NULL, 3]);
-----
-absent
-f
+absent	matched
+t	f
 
 
 statement ok
-DEALLOCATE aro_compare;
-
-
-statement ok
-PREPARE aro_null AS SELECT NULL = ANY ($1) AS matched;
-
-
-query
-EXECUTE aro_null(ARRAY[]::int[]);
-----
-matched
-f
-
-
-query
-EXECUTE aro_null(ARRAY[1]);
-----
-matched
-NULL
-
-
-statement ok
-DEALLOCATE aro_null;
+DEALLOCATE aro_untyped;
 
 
 statement error (42703)

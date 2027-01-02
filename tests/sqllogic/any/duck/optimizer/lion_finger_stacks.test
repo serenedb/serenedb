@@ -1,0 +1,13 @@
+statement ok
+SET SESSION integer_division = false;
+
+query
+SELECT kills, kills / 2 AS split, base / 1::real AS normal, bonus / 1::double AS eternal,
+       typeof(base / 1::real) AS base_type, typeof(bonus / 1::double) AS bonus_type
+FROM (VALUES (1, 600::real, 40.5::double), (3, 725.5, 121.5), (5, NULL, 202.5)) AS finger(kills, base, bonus)
+ORDER BY kills;
+----
+kills	split	normal	eternal	base_type	bonus_type
+1	0.5	600	40.5	FLOAT	DOUBLE
+3	1.5	725.5	121.5	FLOAT	DOUBLE
+5	2.5	NULL	202.5	FLOAT	DOUBLE

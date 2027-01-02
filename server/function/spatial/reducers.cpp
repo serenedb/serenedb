@@ -26,6 +26,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -455,7 +456,7 @@ ScalarFunction MakeReducer(ReducerParameters parameters,
                          GeoTypes::PropagateCRS);
 }
 
-GeoParameter Digits(const char* name) {
+GeoParameter Digits(std::string_view name) {
   return {name, LogicalType::INTEGER, Value{LogicalType::INTEGER}};
 }
 

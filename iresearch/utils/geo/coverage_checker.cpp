@@ -23,27 +23,14 @@ namespace irs::geo {
 namespace {
 
 struct Segment {
-  static double PartOf(const Segment& on, const Point& point) noexcept {
-    const auto dx = on.to.x - on.from.x;
-    const auto dy = on.to.y - on.from.y;
-    return ((point.x - on.from.x) * dx + (point.y - on.from.y) * dy) /
-           (dx * dx + dy * dy);
-  }
-
   std::optional<Segment> Projected(const Segment& onto) const noexcept {
-    const auto first = PartOf(onto, from);
-    const auto last = PartOf(onto, to);
-    if ((first >= 1 && last >= 1) || (first <= 0 && last <= 0)) {
+    const EdgeFoot first{from, onto.from, onto.to};
+    const EdgeFoot last{to, onto.from, onto.to};
+    if (std::min(first.Place(), last.Place()) >= 1 ||
+        std::max(first.Place(), last.Place()) <= 0) {
       return std::nullopt;
     }
-    const auto at = [&](double part) {
-      return part <= 0 ? onto.from
-             : part >= 1
-               ? onto.to
-               : Point{onto.from.x + part * (onto.to.x - onto.from.x),
-                       onto.from.y + part * (onto.to.y - onto.from.y)};
-    };
-    return Segment{at(first), at(last)};
+    return Segment{first.At(), last.At()};
   }
 
   Point from;

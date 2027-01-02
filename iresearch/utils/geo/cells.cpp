@@ -299,7 +299,7 @@ class PlaneRegion final : public CellRegion {
       const auto limit = certain * certain;
       const auto [squared, from, to] = _edges.Find(*_shape, center, limit);
       if (squared < limit) {
-        const auto foot = FootOn(center, from, to);
+        const auto foot = EdgeFoot{center, from, to}.At();
         if (LongestGap({foot, foot}, box) <= certain) {
           return CellPlace::Inside;
         }
@@ -1108,9 +1108,10 @@ bool MayHaveCentroidAside(const GeometryRow& row, const Box& box) {
 }
 
 void Merge(std::vector<FoundCells>& found, uint64_t least_inside) {
-  absl::c_sort(found, [](const FoundCells& l, const FoundCells& r) {
-    return l.numbers.first < r.numbers.first;
-  });
+  ordering::UnstableSort(std::span{found},
+                         [](const FoundCells& l, const FoundCells& r) {
+                           return l.numbers.first < r.numbers.first;
+                         });
   const auto join = [&] {
     size_t kept = 0;
     for (const auto& next : found) {
@@ -1420,17 +1421,19 @@ uint64_t CellCover::WorkLeft() const noexcept {
 }
 
 std::vector<CellCover> CellCover::Divide(size_t parts) && {
-  absl::c_sort(_found, [](const FoundCells& l, const FoundCells& r) {
-    return l.numbers.first < r.numbers.first;
-  });
+  ordering::UnstableSort(std::span{_found},
+                         [](const FoundCells& l, const FoundCells& r) {
+                           return l.numbers.first < r.numbers.first;
+                         });
   const auto again =
     std::ranges::unique(_found, [](const FoundCells& l, const FoundCells& r) {
       return l.numbers == r.numbers;
     });
   _found.erase(again.begin(), again.end());
   const bool goes_on_splitting = MayImprove();
-  absl::c_sort(
-    _unsure, [](const Unsure& l, const Unsure& r) { return l.cell < r.cell; });
+  ordering::UnstableSort(
+    std::span{_unsure},
+    [](const Unsure& l, const Unsure& r) { return l.cell < r.cell; });
   const auto work_of = [&](const Unsure& unsure) {
     return goes_on_splitting ? 1 + unsure.rows / _effort.rows_to_split : 1;
   };

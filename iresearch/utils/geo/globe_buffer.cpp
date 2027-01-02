@@ -25,8 +25,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <utility>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"

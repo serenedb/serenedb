@@ -24,12 +24,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/expansion.hpp"
 #include "iresearch/utils/geo/hilbert_order.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/precise.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -168,9 +172,11 @@ void Triangulation::Build(std::span<const Point> points) {
   _half_of.assign(points.size(), kNone);
   Order();
   if (!FindFirst()) {
-    absl::c_sort(_order, [&](uint32_t left, uint32_t right) {
-      return points[left] < points[right];
-    });
+    ordering::UnstableSort(
+      std::span{_order}, [&](uint32_t left, uint32_t right) {
+        return points[left] != points[right] ? points[left] < points[right]
+                                             : left < right;
+      });
     _order.erase(std::unique(_order.begin(), _order.end(),
                              [&](uint32_t left, uint32_t right) {
                                return points[left] == points[right];
@@ -485,7 +491,7 @@ bool Triangulation::Fix(uint32_t from, uint32_t to, int32_t areas_on_left) {
 }
 
 void Triangulation::FixRing(uint32_t first, uint32_t size,
-                            int32_t areas_on_left, const char* function) {
+                            int32_t areas_on_left, std::string_view function) {
   for (uint32_t edge = 0; edge != size; ++edge) {
     const auto from = first + edge;
     const auto to = first + (edge + 1 == size ? 0 : edge + 1);

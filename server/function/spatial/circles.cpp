@@ -25,6 +25,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -278,16 +279,15 @@ void ClearanceLines(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-void CheckFraction(const char* function, double fraction, double least) {
+void CheckFraction(std::string_view function, double fraction, double least) {
   if (!(fraction > 0 && fraction <= 1)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, " takes a fraction above 0 and up to 1"));
   }
   if (fraction < least) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(function, " takes no fraction below ", least, ", not even ",
-              fraction));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function, " takes no fraction below ", least,
+                            ", not even ", fraction));
   }
 }
 
@@ -389,7 +389,7 @@ void Medians(DataChunk& args, ExpressionState&, Vector& result) {
 
 using ParameterList = std::vector<GeoParameter>;
 
-GeoParameter Shape(const char* name = "geom") {
+GeoParameter Shape(std::string_view name = "geom") {
   return {name, LogicalType::GEOMETRY()};
 }
 

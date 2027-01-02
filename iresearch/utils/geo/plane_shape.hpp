@@ -25,6 +25,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/parallel/parallel_for.hpp"
@@ -36,15 +37,16 @@
 
 namespace irs::geo {
 
-[[noreturn]] void ThrowUnusable(double number, const char* function);
+[[noreturn]] void ThrowUnusable(double number, std::string_view function);
 
-inline void CheckNumber(double number, const char* function) {
+inline void CheckNumber(double number, std::string_view function) {
   if (!(std::abs(number) <= kLargestCoordinate)) {
     ThrowUnusable(number, function);
   }
 }
 
-[[noreturn]] void ThrowCrossesItself(const char* function, const Point& near);
+[[noreturn]] void ThrowCrossesItself(std::string_view function,
+                                     const Point& near);
 
 enum class Heights : uint8_t {
   Drop,
@@ -59,10 +61,10 @@ enum class UnknownCorners : uint8_t {
 class PlaneShape {
  public:
   PlaneShape() = default;
-  explicit PlaneShape(
-    Heights heights,
-    UnknownCorners unknown = UnknownCorners::Split) noexcept
-    : _keeps_z{heights == Heights::Keep}, _spans_unknown{unknown == UnknownCorners::Span} {}
+  explicit PlaneShape(Heights heights,
+                      UnknownCorners unknown = UnknownCorners::Split) noexcept
+    : _keeps_z{heights == Heights::Keep},
+      _spans_unknown{unknown == UnknownCorners::Span} {}
   explicit PlaneShape(const GeometryRow& row) { Read(row); }
 
   void Read(const GeometryRow& row);
@@ -104,7 +106,7 @@ class PlaneShape {
   double Area() const;
   double AreaOf(std::span<const Run> runs) const noexcept;
 
-  void CheckCoordinates(const char* function) const;
+  void CheckCoordinates(std::string_view function) const;
 
   const EdgeTree& Tree() const;
   bool HasTree() const noexcept { return _has_tree; }

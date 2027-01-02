@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/value.hpp"
@@ -58,7 +59,7 @@ struct Cell {
 };
 
 struct SquareGrid {
-  static constexpr const char* kName = "ST_SquareGrid";
+  static constexpr std::string_view kName = "ST_SquareGrid";
 
   std::array<Point, 5> Ring(const Point& origin, Cell cell) const noexcept {
     const auto left = origin.x + size * cell.column;
@@ -82,7 +83,7 @@ struct SquareGrid {
 };
 
 struct HexagonGrid {
-  static constexpr const char* kName = "ST_HexagonGrid";
+  static constexpr std::string_view kName = "ST_HexagonGrid";
   static constexpr double kHalfHeight = std::numbers::sqrt3 / 2;
 
   static double ShiftOf(int64_t column) noexcept {

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <compare>
 #include <cstdint>
@@ -48,28 +49,12 @@ struct Point {
 
   double x;
   double y;
+
+  static constexpr std::array<double Point::*, 2> kAxes{&Point::x, &Point::y};
 };
 
 inline constexpr double kMostSquared = kLargestCoordinate * kLargestCoordinate;
 inline constexpr double kLeastSquared = 1 / kMostSquared;
-
-inline double PartAlong(const Point& from, const Point& to,
-                        const Point& point) noexcept {
-  auto dx = to.x - from.x;
-  auto dy = to.y - from.y;
-  auto length = dx * dx + dy * dy;
-  if (!(length > kLeastSquared && length < kMostSquared)) [[unlikely]] {
-    const auto most = std::max(std::abs(dx), std::abs(dy));
-    if (!(most > 0)) {
-      return 0;
-    }
-    dx /= most;
-    dy /= most;
-    length = (dx * dx + dy * dy) * most;
-  }
-  const auto along = (point.x - from.x) * dx + (point.y - from.y) * dy;
-  return std::clamp(along / length, 0.0, 1.0);
-}
 
 inline double SquareWithin(double distance) noexcept {
   constexpr auto kMost = std::numeric_limits<double>::max();
@@ -100,22 +85,58 @@ inline double GapBetween(const Point& left, const Point& right) noexcept {
            : std::hypot(left.x - right.x, left.y - right.y);
 }
 
-inline double GapToEdge(const Point& point, const Point& from,
-                        const Point& to) noexcept {
-  const auto part = PartAlong(from, to, point);
-  if (part <= 0 || part >= 1) {
-    return GapBetween(point, part <= 0 ? from : to);
+class EdgeFoot {
+ public:
+  IRS_FORCE_INLINE EdgeFoot(const Point& point, const Point& from,
+                            const Point& to) noexcept
+    : _point{point}, _from{from}, _to{to} {
+    _dx = to.x - from.x;
+    _dy = to.y - from.y;
+    _length = _dx * _dx + _dy * _dy;
+    double size = 1;
+    if (!(_length > kLeastSquared && _length < kMostSquared)) [[unlikely]] {
+      size = std::max(std::abs(_dx), std::abs(_dy));
+      if (!(size > 0)) {
+        return;
+      }
+      _dx /= size;
+      _dy /= size;
+      _length = _dx * _dx + _dy * _dy;
+    }
+    _place =
+      ((point.x - from.x) * _dx + (point.y - from.y) * _dy) / (_length * size);
   }
-  const auto dx = to.x - from.x;
-  const auto dy = to.y - from.y;
-  const auto length = dx * dx + dy * dy;
-  if (!(length > kLeastSquared && length < kMostSquared)) [[unlikely]] {
-    return GapBetween(point, {from.x + part * dx, from.y + part * dy});
+
+  double Place() const noexcept { return _place; }
+  double Part() const noexcept { return std::clamp(_place, 0.0, 1.0); }
+  bool IsInside() const noexcept { return _place > 0 && _place < 1; }
+
+  Point At() const noexcept {
+    return IsInside() ? Point{_from.x + _place * (_to.x - _from.x),
+                              _from.y + _place * (_to.y - _from.y)}
+                      : End();
   }
-  const auto across =
-    ((from.y - point.y) * dx - (from.x - point.x) * dy) / length;
-  return std::abs(across) * std::sqrt(length);
-}
+
+  double Gap() const noexcept {
+    if (!IsInside()) {
+      return GapBetween(_point, End());
+    }
+    const auto size = std::sqrt(_length);
+    return std::abs((_from.y - _point.y) * (_dx / size) -
+                    (_from.x - _point.x) * (_dy / size));
+  }
+
+ private:
+  const Point& End() const noexcept { return _place >= 1 ? _to : _from; }
+
+  Point _point;
+  Point _from;
+  Point _to;
+  double _dx;
+  double _dy;
+  double _length;
+  double _place = 0;
+};
 
 inline double SquaredGap(const Point& point, const Point& from,
                          const Point& to) noexcept {
@@ -133,80 +154,115 @@ inline double SquaredGap(const Point& point, const Point& from,
   return across * across / length;
 }
 
-struct Box {
-  friend bool operator==(const Box&, const Box&) noexcept = default;
+template<typename P, typename F>
+IRS_FORCE_INLINE constexpr P EachAxis(F&& of_axis) noexcept {
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return P{of_axis(P::kAxes[I])...};
+  }(std::make_index_sequence<P::kAxes.size()>{});
+}
 
-  static constexpr Box Nothing() noexcept {
-    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-    return {{kInfinity, kInfinity}, {-kInfinity, -kInfinity}};
+template<typename P, typename F>
+IRS_FORCE_INLINE constexpr double SumOfAxes(F&& of_axis) noexcept {
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return (of_axis(P::kAxes[I]) + ...);
+  }(std::make_index_sequence<P::kAxes.size()>{});
+}
+
+template<typename P, typename F>
+IRS_FORCE_INLINE constexpr bool AllAxes(F&& of_axis) noexcept {
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return (of_axis(P::kAxes[I]) && ...);
+  }(std::make_index_sequence<P::kAxes.size()>{});
+}
+
+template<typename P>
+struct AxisBox {
+  friend bool operator==(const AxisBox&, const AxisBox&) noexcept = default;
+
+  static constexpr AxisBox Nothing() noexcept {
+    using Limits = std::numeric_limits<double>;
+    return {EachAxis<P>([](auto) { return Limits::infinity(); }),
+            EachAxis<P>([](auto) { return -Limits::infinity(); })};
   }
 
-  static constexpr Box Of(const Point& left, const Point& right) noexcept {
-    return {{std::min(left.x, right.x), std::min(left.y, right.y)},
-            {std::max(left.x, right.x), std::max(left.y, right.y)}};
+  static constexpr AxisBox Of(const P& left, const P& right) noexcept {
+    return {
+      EachAxis<P>([&](auto axis) { return std::min(left.*axis, right.*axis); }),
+      EachAxis<P>(
+        [&](auto axis) { return std::max(left.*axis, right.*axis); })};
   }
 
   constexpr bool IsEmpty() const noexcept { return low.x > high.x; }
 
   bool IsFinite() const noexcept {
-    return std::isfinite(low.x) && std::isfinite(low.y) &&
-           std::isfinite(high.x) && std::isfinite(high.y);
+    return AllAxes<P>([&](auto axis) {
+      return std::isfinite(low.*axis) && std::isfinite(high.*axis);
+    });
   }
 
   constexpr double Magnitude() const noexcept {
-    return std::max(
-      {std::abs(low.x), std::abs(low.y), std::abs(high.x), std::abs(high.y)});
+    double most = 0;
+    for (const auto axis : P::kAxes) {
+      most = std::max({most, std::abs(low.*axis), std::abs(high.*axis)});
+    }
+    return most;
   }
 
-  constexpr void Add(const Point& point) noexcept {
-    low = {std::min(low.x, point.x), std::min(low.y, point.y)};
-    high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+  constexpr void Add(const P& point) noexcept { Add(AxisBox{point, point}); }
+
+  constexpr void Add(const AxisBox& box) noexcept {
+    low = EachAxis<P>(
+      [&](auto axis) { return std::min(low.*axis, box.low.*axis); });
+    high = EachAxis<P>(
+      [&](auto axis) { return std::max(high.*axis, box.high.*axis); });
   }
 
-  constexpr void Add(const Box& box) noexcept {
-    low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y)};
-    high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y)};
+  constexpr bool Covers(const P& point) const noexcept {
+    return Covers(AxisBox{point, point});
   }
 
-  constexpr bool Covers(const Point& point) const noexcept {
-    return point.x >= low.x && point.x <= high.x && point.y >= low.y &&
-           point.y <= high.y;
+  constexpr bool Covers(const AxisBox& box) const noexcept {
+    return AllAxes<P>([&](auto axis) {
+      return box.low.*axis >= low.*axis && box.high.*axis <= high.*axis;
+    });
   }
 
-  constexpr bool Covers(const Box& box) const noexcept {
-    return box.low.x >= low.x && box.high.x <= high.x && box.low.y >= low.y &&
-           box.high.y <= high.y;
+  constexpr bool Meets(const AxisBox& box) const noexcept {
+    return AllAxes<P>([&](auto axis) {
+      return low.*axis <= box.high.*axis && box.low.*axis <= high.*axis;
+    });
   }
 
-  constexpr bool Meets(const Box& box) const noexcept {
-    return low.x <= box.high.x && box.low.x <= high.x && low.y <= box.high.y &&
-           box.low.y <= high.y;
-  }
-
-  constexpr Box Grown(double margin) const noexcept {
-    return {{low.x - margin, low.y - margin},
-            {high.x + margin, high.y + margin}};
+  constexpr AxisBox Grown(double margin) const noexcept {
+    return {EachAxis<P>([&](auto axis) { return low.*axis - margin; }),
+            EachAxis<P>([&](auto axis) { return high.*axis + margin; })};
   }
 
   constexpr double Reach() const noexcept {
-    return high.x - low.x + high.y - low.y;
+    return SumOfAxes<P>([&](auto axis) { return high.*axis - low.*axis; });
   }
 
-  constexpr double SquaredDistance(const Box& box) const noexcept {
-    const auto dx = std::max({0.0, box.low.x - high.x, low.x - box.high.x});
-    const auto dy = std::max({0.0, box.low.y - high.y, low.y - box.high.y});
-    return dx * dx + dy * dy;
+  constexpr double SquaredDistance(const AxisBox& box) const noexcept {
+    return SumOfAxes<P>([&](auto axis) {
+      const auto apart =
+        std::max({0.0, box.low.*axis - high.*axis, low.*axis - box.high.*axis});
+      return apart * apart;
+    });
   }
 
-  constexpr double SquaredReach(const Box& box) const noexcept {
-    const auto dx = std::max(high.x - box.low.x, box.high.x - low.x);
-    const auto dy = std::max(high.y - box.low.y, box.high.y - low.y);
-    return dx * dx + dy * dy;
+  constexpr double SquaredReach(const AxisBox& box) const noexcept {
+    return SumOfAxes<P>([&](auto axis) {
+      const auto reach =
+        std::max(high.*axis - box.low.*axis, box.high.*axis - low.*axis);
+      return reach * reach;
+    });
   }
 
-  Point low;
-  Point high;
+  P low;
+  P high;
 };
+
+using Box = AxisBox<Point>;
 
 inline constexpr double kSideError =
   (3 + 8 * std::numeric_limits<double>::epsilon()) *

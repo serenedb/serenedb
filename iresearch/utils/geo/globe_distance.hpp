@@ -24,7 +24,9 @@
 #include <s2/s1chord_angle.h>
 #include <s2/s2latlng_rect.h>
 
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <span>

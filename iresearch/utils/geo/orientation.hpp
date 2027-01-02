@@ -12,6 +12,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "iresearch/utils/geo/plane.hpp"
 
 namespace irs::geo {

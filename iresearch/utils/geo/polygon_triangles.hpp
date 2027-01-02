@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/geo/plane.hpp"
@@ -35,7 +36,7 @@ namespace irs::geo {
 
 class PolygonTriangles {
  public:
-  explicit PolygonTriangles(const char* function) noexcept
+  explicit PolygonTriangles(std::string_view function) noexcept
     : _function{function} {}
 
   template<typename OnTriangle>
@@ -58,7 +59,7 @@ class PolygonTriangles {
  private:
   void Triangulate(const PlaneShape& shape, std::span<const Run> polygon);
 
-  const char* _function;
+  std::string_view _function;
   Sites _sites;
   Triangulation _mesh;
   std::vector<int32_t> _depths;
@@ -66,7 +67,7 @@ class PolygonTriangles {
 
 class Scatter {
  public:
-  explicit Scatter(const char* function) noexcept : _triangles{function} {}
+  explicit Scatter(std::string_view function) noexcept : _triangles{function} {}
 
   bool Read(const PlaneShape& areas);
   Point Next(duckdb::RandomEngine& random) const;

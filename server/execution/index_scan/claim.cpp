@@ -916,7 +916,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
   const bool checks_few_segments =
     g.ChecksLater() && g.segment_order.size() <= threads;
-  if ((EmitsUnits(g.shape) || g.shape == ScanShape::Count) && g.splittable &&
+  if (EmitsUnits(g.shape) && g.splittable &&
       (row_groups < 2 * threads || checks_few_segments) && threads > 1 &&
       !ordered && !one_reader_in_order && !bind.partitions_to_scan &&
       !g.scorer_obj && !g.nearest) {
@@ -958,7 +958,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   };
   const bool by_place =
-    version.insertion_order && (g.in_order || g.NumbersRows());
+    version.insertion_order &&
+    (g.NumbersRows() || (g.in_order && g.shape != ScanShape::Count));
   uint64_t parallel = 0;
   uint64_t rgs = 0;
   uint64_t whole = 0;

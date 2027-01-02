@@ -71,9 +71,9 @@ struct Sighting {
 
   IRS_FORCE_INLINE Found From(const Turn& origin) const noexcept {
     const auto toward = origin.cos * cos - origin.sin * y;
-    return {Arctangent(x, toward),
-            {origin.sin * cos + origin.cos * y,
-             std::sqrt(x * x + toward * toward)}};
+    return {
+      Arctangent(x, toward),
+      {origin.sin * cos + origin.cos * y, std::sqrt(x * x + toward * toward)}};
   }
 
   double cos;
@@ -110,7 +110,7 @@ class GaussSphere {
     return Sighting::Of(origin, _power * turn, {tan * cos, cos});
   }
 
-  IRS_FORCE_INLINE Place Back(const Sighting::Found& found) const noexcept {
+  IRS_FORCE_INLINE Point Back(const Sighting::Found& found) const noexcept {
     return {found.turn / _power,
             _figure.LatitudeOfConformal(HyperbolicSine(
               (HyperbolicArcsine(found.Tangent()) - _constant) / _power))};

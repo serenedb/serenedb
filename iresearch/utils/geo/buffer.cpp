@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <tuple>
 #include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -41,7 +42,7 @@ bool IsEroded(std::span<const Point> ring, double distance) noexcept {
     const auto around = bc + ca + ab;
     const Point center{(bc * a.x + ca * b.x + ab * c.x) / around,
                        (bc * a.y + ca * b.y + ab * c.y) / around};
-    return GapToEdge(center, a, b) < distance;
+    return EdgeFoot{center, a, b}.Gap() < distance;
   }
   auto box = Box::Nothing();
   for (const auto& point : ring) {
@@ -106,7 +107,8 @@ bool IsConvexArea(const LineSet& lines, const Line& ring) noexcept {
 }
 
 bool IsConvexRing(std::span<const Point> ring) noexcept {
-  return IsConvex(static_cast<uint32_t>(ring.size()) - 1, SignedRingArea(VerticesOf(ring)) < 0,
+  return IsConvex(static_cast<uint32_t>(ring.size()) - 1,
+                  SignedRingArea(VerticesOf(ring)) < 0,
                   [&](uint32_t at) { return ring[at]; });
 }
 
@@ -207,8 +209,8 @@ void Buffer::AddOpenLine() {
   const auto reach = kReach * _distance;
   const auto is_near = [&](size_t at) {
     return _style.join != LineJoin::Round ||
-           GapToEdge(line.front(), line[at], line[at + 1]) <= reach ||
-           GapToEdge(line.back(), line[at], line[at + 1]) <= reach;
+           EdgeFoot{line.front(), line[at], line[at + 1]}.Gap() <= reach ||
+           EdgeFoot{line.back(), line[at], line[at + 1]}.Gap() <= reach;
   };
   const auto last = line.size() - 1;
   for (size_t first = 0; first != last;) {

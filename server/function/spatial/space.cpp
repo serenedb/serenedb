@@ -96,7 +96,7 @@ double HeightAt(const PlaneShape& shape, const Point& at) {
       if (gap < least) {
         least = gap;
         height = std::lerp(shape.ZAt(vertex), shape.ZAt(next),
-                           irs::geo::PartAlong(from, to, at));
+                           irs::geo::EdgeFoot{at, from, to}.Part());
       }
     }
   }
@@ -121,8 +121,8 @@ struct SpaceState final : FunctionLocalState {
     }
     const auto& own = left.Flat(left_row);
     const auto& other = right.Flat(right_row);
-    const auto found = farthest ? distance.Farthest(own, other)
-                                : distance.Between(own, other);
+    const auto found =
+      farthest ? distance.Farthest(own, other) : distance.Between(own, other);
     if (found.IsNothing()) {
       return std::nullopt;
     }

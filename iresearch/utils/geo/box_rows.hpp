@@ -23,7 +23,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <optional>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
@@ -47,9 +49,19 @@ struct Range {
 
   void Add(const double* values, duckdb::idx_t count) noexcept {
     const auto bounds = codecs::numeric::FloatBoundsOf<double>(values, count);
-    min = std::min(min, bounds.lo);
-    max = std::max(max, bounds.hi);
-    nan |= bounds.nan;
+    Add(Range{bounds.lo, bounds.hi, bounds.nan});
+  }
+
+  void Add(const Vertices& vertices, size_t axis) noexcept {
+    if (vertices.Stride() == sizeof(double)) {
+      Add(vertices.Column(axis), vertices.size());
+      return;
+    }
+    auto found = *this;
+    for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
+      found.Add(vertices.At(axis, at));
+    }
+    *this = found;
   }
 
   void Add(const Range& other) noexcept {
@@ -78,10 +90,10 @@ struct RangesSink {
   void Part(const Vertices& vertices) noexcept {
     const auto count = vertices.size();
     size += count;
-    if (!points && vertices.Stride() == sizeof(double)) {
+    if (!points) {
       for (size_t axis = 0; axis != Axes; ++axis) {
         if (vertices.Has(axis)) {
-          ranges[axis].Add(vertices.Column(axis), count);
+          ranges[axis].Add(vertices, axis);
         }
       }
       empty &= count == 0;
@@ -89,7 +101,7 @@ struct RangesSink {
     }
     auto found = ranges;
     for (duckdb::idx_t at = 0; at != count; ++at) {
-      if (points && vertices.IsEmpty(at)) {
+      if (vertices.IsEmpty(at)) {
         continue;
       }
       for (size_t axis = 0; axis != Axes; ++axis) {
@@ -128,9 +140,9 @@ class Argument<RangesSink<Axes>> {
       }
       return;
     }
-    using enum duckdb::GeometryType;
     const auto only = _rows.OnlyShape();
-    if (only && only->type != POINT && only->type != MULTIPOINT) {
+    if (only && only->type != duckdb::GeometryType::POINT &&
+        only->type != duckdb::GeometryType::MULTIPOINT) {
       _vertices = _rows.AllVertices(vector.size(), &_ends);
       _vertex = only->vertex;
     }

@@ -20,7 +20,9 @@
 #include <limits>
 #include <numbers>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/geo/elementary.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 
 namespace irs::geo {
 
@@ -36,11 +38,6 @@ inline double DegreesPerUnit(double radians) noexcept {
 inline constexpr double kHalfPi = std::numbers::pi / 2;
 inline constexpr double kQuarterPi = std::numbers::pi / 4;
 inline constexpr double kNoPlace = std::numeric_limits<double>::quiet_NaN();
-
-struct Place {
-  double x;
-  double y;
-};
 
 IRS_FORCE_INLINE inline double Limited(double value, double most) noexcept {
   return std::max(std::min(value, most), -most);
@@ -117,7 +114,7 @@ class LatitudeSeries {
     return 2 * angle.sin * angle.cos * sum;
   }
 
-  IRS_FORCE_INLINE Place At(double sin, double cos, double sinh,
+  IRS_FORCE_INLINE Point At(double sin, double cos, double sinh,
                             double cosh) const noexcept {
     const Turn twice{2 * sin * cos, (cos - sin) * (cos + sin)};
     const auto sinh2 = 2 * sinh * cosh;
@@ -258,8 +255,8 @@ double Newton(double guess, double enough, Step&& step) noexcept {
 }
 
 template<typename Projection>
-Place InvertByNewton(const Projection& projection, double x, double y,
-                     Place guess) noexcept {
+Point InvertByNewton(const Projection& projection, double x, double y,
+                     Point guess) noexcept {
   constexpr int kMostSteps = 25;
   constexpr double kEnough = 1e-14;
   constexpr double kShift = 1e-6;
@@ -278,8 +275,8 @@ Place InvertByNewton(const Projection& projection, double x, double y,
     const auto y_miss = reached.y - y;
     const auto miss = std::max(std::abs(x_miss), std::abs(y_miss));
     if (!(miss > kEnough) || (miss < kSettled && miss >= missed)) {
-      return miss <= kSettled ? Place{turn, latitude}
-                              : Place{kNoPlace, kNoPlace};
+      return miss <= kSettled ? Point{turn, latitude}
+                              : Point{kNoPlace, kNoPlace};
     }
     missed = miss;
     if (at == 0 || miss > kSettled) {
@@ -302,10 +299,10 @@ Place InvertByNewton(const Projection& projection, double x, double y,
     turn = Limited(
       turn - Limited(x_miss * turn_by_x + y_miss * turn_by_y, kMostChange),
       std::numbers::pi);
-    latitude =
-      Limited(latitude - Limited(x_miss * latitude_by_x + y_miss * latitude_by_y,
-                                 kMostChange),
-              kHalfPi);
+    latitude = Limited(
+      latitude -
+        Limited(x_miss * latitude_by_x + y_miss * latitude_by_y, kMostChange),
+      kHalfPi);
   }
   return {kNoPlace, kNoPlace};
 }

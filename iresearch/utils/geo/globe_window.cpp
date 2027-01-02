@@ -27,6 +27,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <utility>
 
 #include "iresearch/utils/containers/find.hpp"
 

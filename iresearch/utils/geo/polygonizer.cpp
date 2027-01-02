@@ -14,9 +14,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <tuple>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -57,20 +59,23 @@ void Polygonizer::AddFace(const RingBuilder::Polygon& polygon,
 }
 
 void Polygonizer::AddFaces(PlaneResult& result) {
-  std::vector<const RingBuilder::Polygon*> polygons;
+  struct Placed {
+    std::array<double, 4> place;
+    const RingBuilder::Polygon* polygon;
+  };
+  std::vector<Placed> polygons;
   for (const auto& polygon : _faces.Polygons()) {
     if (IsValid(polygon.shell)) {
-      polygons.push_back(&polygon);
+      const auto& [low, high] = _faces.BoxOf(polygon.shell);
+      polygons.push_back({{low.x, low.y, high.y, high.x}, &polygon});
     }
   }
-  absl::c_stable_sort(polygons, [&](const auto* left, const auto* right) {
-    const auto key = [&](const RingBuilder::Polygon* polygon) {
-      const auto& [low, high] = _faces.BoxOf(polygon->shell);
-      return std::tuple{low.x, low.y, high.y, high.x};
-    };
-    return key(left) < key(right);
-  });
-  for (const auto* polygon : polygons) {
+  ordering::UnstableSort(
+    std::span{polygons}, [](const Placed& left, const Placed& right) {
+      return left.place != right.place ? left.place < right.place
+                                       : left.polygon < right.polygon;
+    });
+  for (const auto& [place, polygon] : polygons) {
     AddFace(*polygon, result);
   }
 }

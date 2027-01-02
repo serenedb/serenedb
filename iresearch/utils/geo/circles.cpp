@@ -229,7 +229,7 @@ void Circles::TryInside(const Point& center) {
   const auto known = std::max(_farthest, 0.0);
   const auto edge = _edges.Find(*_obstacles, center, kInfinity, known * known);
   if (const auto gap = std::sqrt(edge.squared); gap > _farthest) {
-    Keep(center, FootOn(center, edge.from, edge.to), gap);
+    Keep(center, EdgeFoot{center, edge.from, edge.to}.At(), gap);
   }
 }
 
@@ -242,12 +242,12 @@ void Circles::Push(const Point& center, double half) {
     if (beside.squared >= reach * reach) {
       return;
     }
-    TryInside(FootOn(center, beside.from, beside.to));
+    TryInside(EdgeFoot{center, beside.from, beside.to}.At());
   }
   const auto edge = _edges.Find(*_obstacles, center);
   const auto gap = std::sqrt(edge.squared);
   if (!is_outside && gap > _farthest) {
-    Keep(center, FootOn(center, edge.from, edge.to), gap);
+    Keep(center, EdgeFoot{center, edge.from, edge.to}.At(), gap);
   }
   const auto most = is_outside && is_own ? reach - gap : reach + gap;
   if (most <= _farthest || most <= 0 || half < _finest) {
@@ -289,7 +289,7 @@ void Circles::CollectBounds(double step, double margin) {
   };
   for_each_edge(*_obstacles, _farthest + kReach * step,
                 [&](uint32_t, const Point& from, const Point& to) {
-                  const auto part = PartAlong(from, to, center);
+                  const auto part = EdgeFoot{center, from, to}.Part();
                   const auto dx = to.x - from.x;
                   const auto dy = to.y - from.y;
                   const auto across =
@@ -529,7 +529,7 @@ std::optional<Clearance> ClearanceOf(const PlaneShape& shape) {
       const auto foot = point == found.from ? found.to
                         : point == found.to
                           ? found.from
-                          : FootOn(point, found.from, found.to);
+                          : EdgeFoot{point, found.from, found.to}.At();
       clearance = {std::sqrt(least), point, foot};
     }
   }

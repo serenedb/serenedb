@@ -16,8 +16,8 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/corner_queue.hpp"
+#include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 

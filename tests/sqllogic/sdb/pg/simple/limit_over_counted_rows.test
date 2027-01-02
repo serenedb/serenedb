@@ -1,0 +1,50 @@
+control substitution on
+
+# No column leaves these scans, only the number of their rows, and the LIMIT above asks for the order of insertion.
+
+statement ok
+CREATE TABLE counted_rows (id INT, price INT) WITH (row_group_size = 2048);
+
+statement ok
+INSERT INTO counted_rows SELECT i, hash(i) % 1000 FROM range(300000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) counted_rows;
+
+statement ok
+SET preserve_insertion_order = true;
+
+foreach threads 2 4 16
+
+statement ok
+SET threads = ${threads};
+
+loop i 0 15
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT id FROM counted_rows WHERE price < 900 LIMIT 9000) few) AS most,
+  (SELECT count(*) FROM (SELECT id FROM counted_rows WHERE price = 7 LIMIT 9000) few) AS one_price,
+  (SELECT count(*) FROM (SELECT id FROM counted_rows WHERE price < 300 LIMIT 9000 OFFSET 89000) few) AS behind_others;
+----
+most	one_price	behind_others
+9000	285	1570
+
+endloop
+
+statement ok
+CREATE TABLE written_rows AS SELECT 42 AS n FROM counted_rows WHERE price < 500;
+
+query
+SELECT count(*), sum(n) FROM written_rows;
+----
+count	sum
+150611	6325662
+
+statement ok
+DROP TABLE written_rows;
+
+endloop
+
+statement ok
+DROP TABLE counted_rows;

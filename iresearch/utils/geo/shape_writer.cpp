@@ -22,6 +22,8 @@
 
 #include <absl/base/internal/endian.h>
 
+#include <array>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 
@@ -58,8 +60,7 @@ void ShapeWriter::Count(uint32_t count) {
   absl::little_endian::Store32(Reserve(sizeof(uint32_t)), count);
 }
 
-void ShapeWriter::Coordinates(const Vertices& vertices, idx_t first,
-                              idx_t count) {
+void ShapeWriter::Coordinates(const Vertices& vertices, bool has_headers) {
   std::array<size_t, kAxes> axes{};
   size_t width = 0;
   for (size_t axis = 0; axis != kAxes; ++axis) {
@@ -67,14 +68,25 @@ void ShapeWriter::Coordinates(const Vertices& vertices, idx_t first,
       axes[width++] = axis;
     }
   }
-  auto* to = Reserve(count * width * sizeof(double));
+  constexpr size_t kHeader = sizeof(uint8_t) + sizeof(uint32_t);
+  const auto before = has_headers ? kHeader : 0;
+  const auto stride = before + width * sizeof(double);
+  const auto count = vertices.size();
+  auto* to = Reserve(count * stride);
   const bool points = _shape.type == GeometryType::POINT ||
                       _shape.type == GeometryType::MULTIPOINT;
+  const auto code =
+    duckdb::WKBTypeCode::Encode(GeometryType::POINT, _shape.vertex);
+  for (idx_t vertex = 0; has_headers && vertex != count; ++vertex) {
+    auto* const header = to + vertex * stride;
+    *header = 1;
+    absl::little_endian::Store32(header + 1, code);
+  }
   for (size_t at = 0; at != width; ++at) {
     const auto axis = axes[at];
-    auto* out = to + at * sizeof(double);
+    auto* out = to + before + at * sizeof(double);
     const bool has = vertices.Has(axis);
-    for (auto vertex = first; vertex != first + count; ++vertex) {
+    for (idx_t vertex = 0; vertex != count; ++vertex) {
       const auto value = [&] {
         if (has) {
           return vertices.At(axis, vertex);
@@ -84,7 +96,7 @@ void ShapeWriter::Coordinates(const Vertices& vertices, idx_t first,
                  : _missing[axis];
       }();
       std::memcpy(out, &value, sizeof(double));
-      out += width * sizeof(double);
+      out += stride;
     }
   }
 }
@@ -108,20 +120,17 @@ void ShapeWriter::Part(const Vertices& vertices) {
   using enum GeometryType;
   switch (_shape.type) {
     case POINT:
-      Coordinates(vertices, 0, 1);
+      Coordinates(vertices, /*has_headers=*/false);
       break;
     case MULTIPOINT:
-      for (idx_t vertex = 0; vertex != vertices.size(); ++vertex) {
-        Header({POINT, _shape.vertex});
-        Coordinates(vertices, vertex, 1);
-      }
+      Coordinates(vertices, /*has_headers=*/true);
       break;
     case MULTILINESTRING:
       Header({LINESTRING, _shape.vertex});
       [[fallthrough]];
     case LINESTRING:
       Count(static_cast<uint32_t>(vertices.size()));
-      Coordinates(vertices, 0, vertices.size());
+      Coordinates(vertices, /*has_headers=*/false);
       break;
     default:
       if (vertices.size() == 0) {
@@ -129,7 +138,7 @@ void ShapeWriter::Part(const Vertices& vertices) {
         break;
       }
       Count(static_cast<uint32_t>(vertices.size()));
-      Coordinates(vertices, 0, vertices.size());
+      Coordinates(vertices, /*has_headers=*/false);
   }
 }
 

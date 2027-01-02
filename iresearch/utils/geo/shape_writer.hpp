@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -71,8 +73,7 @@ class ShapeWriter {
   void Header(duckdb::GeometryShape shape);
   void Count(uint32_t count);
   void DropRing() noexcept;
-  void Coordinates(const Vertices& vertices, duckdb::idx_t first,
-                   duckdb::idx_t count);
+  void Coordinates(const Vertices& vertices, bool has_headers);
 
   duckdb::StringHeap& _heap;
   ScratchVector<char> _bytes;

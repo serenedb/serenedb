@@ -105,23 +105,22 @@ class Validity {
 template<>
 constexpr magic_enum::customize::customize_t
 magic_enum::customize::enum_name<irs::geo::Flaw>(irs::geo::Flaw flaw) noexcept {
-  using enum irs::geo::Flaw;
   switch (flaw) {
-    case NotFinite:
+    case irs::geo::Flaw::NotFinite:
       return "Invalid Coordinate";
-    case TooFewPoints:
+    case irs::geo::Flaw::TooFewPoints:
       return "Too few points in geometry component";
-    case SelfIntersection:
+    case irs::geo::Flaw::SelfIntersection:
       return "Self-intersection";
-    case RingSelfIntersection:
+    case irs::geo::Flaw::RingSelfIntersection:
       return "Ring Self-intersection";
-    case HoleOutsideShell:
+    case irs::geo::Flaw::HoleOutsideShell:
       return "Hole lies outside shell";
-    case NestedHoles:
+    case irs::geo::Flaw::NestedHoles:
       return "Holes are nested";
-    case NestedShells:
+    case irs::geo::Flaw::NestedShells:
       return "Nested shells";
-    case DisconnectedInterior:
+    case irs::geo::Flaw::DisconnectedInterior:
       return "Interior is disconnected";
   }
   return default_tag;

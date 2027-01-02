@@ -25,6 +25,8 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/parallel/parallel_for.hpp"
@@ -84,11 +86,9 @@ class EdgeOverlay {
 
   using Views = std::array<View, 2>;
 
-  enum Flag : uint8_t {
-    kInArea = 1,
-    kInLine = 2,
-    kVisited = 4,
-  };
+  static constexpr uint8_t kInArea = 1;
+  static constexpr uint8_t kInLine = 2;
+  static constexpr uint8_t kVisited = 4;
 
   static bool IsInResult(OverlayKind kind, Where left, Where right) noexcept;
 
@@ -181,7 +181,7 @@ class ShapeLayers {
   bool IsCollection() const noexcept { return _is_collection; }
   bool IsEmpty() const noexcept;
   bool HasZ() const noexcept;
-  void CheckCoordinates(const char* function) const;
+  void CheckCoordinates(std::string_view function) const;
 
  private:
   std::array<PlaneShape, 3> _layers;
@@ -197,7 +197,7 @@ struct OverlaySide {
 
 class Overlay {
  public:
-  explicit Overlay(const char* function) : _function{function} {}
+  explicit Overlay(std::string_view function) : _function{function} {}
 
   struct Outcome {
     const PlaneResult& result;
@@ -229,6 +229,7 @@ class Overlay {
   struct PointAt {
     Point at;
     double z;
+    uint32_t vertex;
   };
 
   [[noreturn]] void ThrowCrossing(
@@ -254,7 +255,7 @@ class Overlay {
   static duckdb::string_t Finish(const PlaneResult& result, uint8_t dimension,
                                  PartOrder order, ShapeWriter& writer);
 
-  const char* _function;
+  std::string_view _function;
   const GlobeWindow* _window = nullptr;
   EdgeOverlay _edges;
   Dissolver _dissolver;
@@ -264,7 +265,7 @@ class Overlay {
   PlaneShape _lines{Heights::Keep};
   PlaneShape _place{Heights::Keep};
   std::array<PlaneShape, 2> _snapped{PlaneShape{Heights::Keep},
-                                 PlaneShape{Heights::Keep}};
+                                     PlaneShape{Heights::Keep}};
   PlaneResult _result;
   PlaneResult _snapped_parts;
   std::array<std::vector<PointAt>, 2> _points;

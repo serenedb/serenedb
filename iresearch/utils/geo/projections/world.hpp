@@ -39,12 +39,12 @@ class Sinusoidal {
   explicit Sinusoidal(const ProjectionSpec& spec) noexcept
     : _figure{spec.flattening}, _arc{spec.flattening} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn at{latitude};
     return {turn * _figure.ParallelRadius(at), _arc.To(latitude, at)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = _arc.Latitude(y);
     return {TurnAt(x, _figure.ParallelRadius(Turn{latitude})), latitude};
   }
@@ -74,7 +74,7 @@ class EqualEarth {
     : _figure{spec.flattening},
       _scale{std::sqrt(_figure.PolarAuthalic() / 2)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto sin =
       _figure.Authalic(std::sin(latitude)) / _figure.PolarAuthalic();
     const auto angle = Arcsine(kRoot * sin);
@@ -82,7 +82,7 @@ class EqualEarth {
             _scale * Height(angle)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     constexpr auto kMost = Height(std::numbers::pi / 3);
     constexpr double kBeyond = 1 + 1e-12;
     const auto goal = y / _scale;
@@ -137,7 +137,7 @@ class MollweideShape {
     return {std::copysign(half.cos, latitude), half.sin};
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto at = Half(_p, latitude);
     return {_x * turn * at.cos, _y * at.sin};
   }
@@ -146,7 +146,7 @@ class MollweideShape {
     return _x * std::cos(ArcsineWithin(y / _y));
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto angle = ArcsineWithin(y / _y);
     return {TurnAt(x, _x * std::cos(angle)),
             ArcsineWithin((2 * angle + std::sin(2 * angle)) / _p)};
@@ -174,9 +174,13 @@ struct Wagner5 : MollweideShape {
 };
 
 struct Wagner7 {
+  static constexpr double kWide = 2.66723;
+  static constexpr double kHigh = 1.24104;
+  static constexpr double kPole = 0.90630778703664996;
+
   explicit Wagner7(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto sin = kPole * std::sin(latitude);
     const auto cos = std::sqrt(1 - sin * sin);
     const Turn across{turn / 3};
@@ -184,7 +188,7 @@ struct Wagner7 {
     return {kWide * cos * across.sin * spread, kHigh * sin * spread};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto east = x / kWide;
     const auto north = y / kHigh;
     const auto spread2 = 1 - (east * east + north * north) / 4;
@@ -194,11 +198,6 @@ struct Wagner7 {
     const auto turn = 3 * std::atan2(spread * east, 2 * spread2 - 1);
     return {TurnAt(turn * cos, cos), ArcsineWithin(sin)};
   }
-
- private:
-  static constexpr double kWide = 2.66723;
-  static constexpr double kHigh = 1.24104;
-  static constexpr double kPole = 0.90630778703664996;
 };
 
 struct Eckert1 {
@@ -206,11 +205,12 @@ struct Eckert1 {
 
   static constexpr double kScale = 0.92131773192356127802;
 
-  Place Forward(double turn, double latitude) const noexcept {
-    return {kScale * turn * (1 - std::abs(latitude) / std::numbers::pi), kScale * latitude};
+  Point Forward(double turn, double latitude) const noexcept {
+    return {kScale * turn * (1 - std::abs(latitude) / std::numbers::pi),
+            kScale * latitude};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = y / kScale;
     return {TurnAt(x, kScale * (1 - std::abs(latitude) / std::numbers::pi)),
             latitude};
@@ -223,12 +223,12 @@ struct Eckert2 {
   static constexpr double kWide = 0.46065886596178063902;
   static constexpr double kHigh = 1.44720250911653531871;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto root = std::sqrt(4 - 3 * std::sin(std::abs(latitude)));
     return {kWide * turn * root, std::copysign(kHigh * (2 - root), latitude)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto root = 2 - std::abs(y) / kHigh;
     if (root < 1 - kEdge) {
       return {kNoPlace, kNoPlace};
@@ -245,15 +245,15 @@ struct Eckert3 {
   static constexpr double kHigh = 0.84447640063154240298;
 
   static double Width(double latitude) noexcept {
-    return kWide *
-           (1 + std::sqrt(std::max(1 - Square(latitude * 2 / std::numbers::pi), 0.0)));
+    return kWide * (1 + std::sqrt(std::max(
+                          1 - Square(latitude * 2 / std::numbers::pi), 0.0)));
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {turn * Width(latitude), kHigh * latitude};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = y / kHigh;
     return {TurnAt(x, Width(latitude)), latitude};
   }
@@ -289,12 +289,12 @@ struct Eckert4 {
     return {std::copysign(short_of_pole.cos, latitude), short_of_pole.sin};
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto at = AngleAt(latitude);
     return {kWide * turn * (1 + at.cos), kHigh * at.sin};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto angle = ArcsineWithin(y / kHigh);
     const Turn at{angle};
     return {TurnAt(x, kWide * (1 + at.cos)),
@@ -307,11 +307,11 @@ struct Eckert5 {
 
   static constexpr double kWide = 0.44101277172455148219;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {kWide * (1 + std::cos(latitude)) * turn, 2 * kWide * latitude};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = y / (2 * kWide);
     return {TurnAt(x, kWide * (1 + std::cos(latitude))), latitude};
   }
@@ -323,7 +323,7 @@ struct Eckert6 {
   static constexpr double kSum = 1 + kHalfPi;
   static constexpr double kScale = 0.44101277172455148219;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto goal = kSum * std::sin(latitude);
     const auto angle = Newton(latitude, 1e-12, [&](double at) {
       const Turn now{at};
@@ -332,7 +332,7 @@ struct Eckert6 {
     return {kScale * turn * (1 + std::cos(angle)), 2 * kScale * angle};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto angle = y / (2 * kScale);
     return {TurnAt(x, kScale * (1 + std::cos(angle))),
             ArcsineWithin((angle + std::sin(angle)) / kSum)};
@@ -344,11 +344,11 @@ class Winkel1 {
   explicit Winkel1(const ProjectionSpec& spec) noexcept
     : _cos{std::cos(spec.true_scale.value_or(0) * kRadian)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {turn * (_cos + std::cos(latitude)) / 2, latitude};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return {TurnAt(x, (_cos + std::cos(y)) / 2), y};
   }
 
@@ -361,13 +361,13 @@ class Winkel2 {
   explicit Winkel2(const ProjectionSpec& spec) noexcept
     : _cos{std::cos(spec.first_parallel * kRadian)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto at = MollweideShape::Half(std::numbers::pi, latitude);
     return {turn * (at.cos + _cos) / 2,
             kQuarterPi * (at.sin + latitude * 2 / std::numbers::pi)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return InvertByNewton(*this, x, y, {x, y});
   }
 
@@ -378,7 +378,7 @@ class Winkel2 {
 struct Aitoff {
   explicit Aitoff(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn half{turn / 2};
     const Turn at{latitude};
     const auto sin = std::hypot(at.cos * half.sin, at.sin);
@@ -386,7 +386,7 @@ struct Aitoff {
     return {2 * at.cos * half.sin * spread, at.sin * spread};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto half = x / 2;
     const auto angle = std::hypot(half, y);
     constexpr double kMost = kHalfPi + 1e-7;
@@ -406,12 +406,12 @@ class WinkelTripel {
   explicit WinkelTripel(const ProjectionSpec& spec) noexcept
     : _aitoff{spec}, _cos{std::cos(spec.first_parallel * kRadian)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto [x, y] = _aitoff.Forward(turn, latitude);
     return {(x + turn * _cos) / 2, (y + latitude) / 2};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return InvertByNewton(*this, x, y, {x, y});
   }
 
@@ -423,14 +423,14 @@ class WinkelTripel {
 struct Hammer {
   explicit Hammer(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn half{turn / 2};
     const Turn at{latitude};
     const auto spread = std::sqrt(2 / (1 + at.cos * half.cos));
     return {2 * spread * at.cos * half.sin, spread * at.sin};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto spread2 = 1 - x * x / 16 - y * y / 4;
     const auto spread = std::sqrt(spread2);
     const auto sin = spread * y;
@@ -505,7 +505,7 @@ struct Robinson {
     {1.0f, 0.00328947f, -0.000319159f, -4.2106e-06f},
   }};
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto degrees = std::abs(latitude) / kRadian;
     const auto node =
       std::min(static_cast<size_t>(degrees / 5 + 1e-14), kNodes);
@@ -514,7 +514,7 @@ struct Robinson {
             std::copysign(kHeights[node].At(rest) * kHigh, latitude)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto up = std::abs(y) / kHigh;
     constexpr double kBeyond = 1.000001;
     if (!(up <= kBeyond)) {
@@ -557,12 +557,12 @@ struct NaturalEarth {
             l2 * (0.015085 + l4 * (-0.044475 + 0.028874 * l2 - 0.005916 * l4)));
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto l2 = latitude * latitude;
     return {turn * Width(l2), Height(latitude, l2)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = Newton(y, 1e-11, [&](double at) {
       const auto l2 = at * at;
       const auto l4 = l2 * l2;
@@ -591,12 +591,12 @@ struct NaturalEarth2 {
            (1.01183 + l4 * l4 * (-0.02625 + 0.01926 * l2 - 0.00396 * l4));
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto l2 = latitude * latitude;
     return {turn * Width(l2), Height(latitude, l2)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = Newton(y, 1e-11, [&](double at) {
       const auto l2 = at * at;
       const auto l4 = l2 * l2;
@@ -617,12 +617,12 @@ struct Times {
     return 0.74482 - 0.34588 * Square(std::sin(kQuarterPi * tan));
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto tan = std::tan(latitude / 2);
     return {turn * Width(tan), kHigh * tan};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto tan = y / kHigh;
     return {TurnAt(x, Width(tan)), 2 * std::atan(tan)};
   }
@@ -633,16 +633,18 @@ struct VanDerGrinten {
 
   static constexpr double kTiny = 1e-10;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto sin = std::min(std::abs(latitude / kHalfPi), 1.0);
     if (std::abs(latitude) <= kTiny) {
       return {turn, 0};
     }
     if (std::abs(turn) <= kTiny || 1 - sin < kTiny) {
-      return {0, std::copysign(std::numbers::pi * std::tan(std::asin(sin) / 2), latitude)};
+      return {0, std::copysign(std::numbers::pi * std::tan(std::asin(sin) / 2),
+                               latitude)};
     }
     const auto cos = std::sqrt((1 - sin) * (1 + sin));
-    const auto a = std::abs(std::numbers::pi / turn - turn / std::numbers::pi) / 2;
+    const auto a =
+      std::abs(std::numbers::pi / turn - turn / std::numbers::pi) / 2;
     const auto a2 = a * a;
     const auto g = cos * (1 + cos) / (sin * (1 + cos - sin));
     const auto p = g * (2 / sin - 1);
@@ -654,16 +656,20 @@ struct VanDerGrinten {
     const auto y =
       (a2 * (2 * g - 1) + g * g) /
       (p * (a2 + g) + a * std::sqrt((a2 + 1) * more + a2 * Square(g - 1)));
-    return {std::copysign(std::numbers::pi * x, turn), std::copysign(std::numbers::pi * y, latitude)};
+    return {std::copysign(std::numbers::pi * x, turn),
+            std::copysign(std::numbers::pi * y, latitude)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto x2 = x * x;
     const auto up = std::abs(y);
     if (up < kTiny) {
-      const auto t = x2 * x2 + 2 * std::numbers::pi * std::numbers::pi * (x2 + std::numbers::pi * std::numbers::pi / 2);
+      const auto t = x2 * x2 + 2 * std::numbers::pi * std::numbers::pi *
+                                 (x2 + std::numbers::pi * std::numbers::pi / 2);
       return {
-        std::abs(x) <= kTiny ? 0 : (x2 - std::numbers::pi * std::numbers::pi + std::sqrt(t)) / (2 * x),
+        std::abs(x) <= kTiny
+          ? 0
+          : (x2 - std::numbers::pi * std::numbers::pi + std::sqrt(t)) / (2 * x),
         0};
     }
     const auto y2 = y * y;
@@ -674,9 +680,14 @@ struct VanDerGrinten {
       return {kNoPlace, kNoPlace};
     }
     const auto r2 = r * r;
-    const auto c1 = -std::numbers::pi * up * (r + std::numbers::pi * std::numbers::pi);
-    const auto c3 = r2 + 2 * std::numbers::pi * (up * r + std::numbers::pi * (y2 + std::numbers::pi * (up + kHalfPi)));
-    const auto c2 = (c1 + std::numbers::pi * std::numbers::pi * (r - 3 * y2)) / c3;
+    const auto c1 =
+      -std::numbers::pi * up * (r + std::numbers::pi * std::numbers::pi);
+    const auto c3 =
+      r2 +
+      2 * std::numbers::pi *
+        (up * r + std::numbers::pi * (y2 + std::numbers::pi * (up + kHalfPi)));
+    const auto c2 =
+      (c1 + std::numbers::pi * std::numbers::pi * (r - 3 * y2)) / c3;
     const auto c0 = std::numbers::pi * up;
     const auto a = c1 / c3 - c2 * c2 / 3;
     const auto m = 2 * std::sqrt(-a / 3);
@@ -690,13 +701,12 @@ struct VanDerGrinten {
       angle = 2 * std::numbers::pi - angle;
     }
     const auto latitude =
-      std::numbers::pi * (m * std::cos(angle / 3 + 4 * std::numbers::pi / 3) - c2 / 3);
-    const auto t =
-      r2 + 2 * kMost * (x2 - y2 + kMost / 2);
-    const auto turn =
-      std::abs(x) <= kTiny
-        ? 0
-        : (r - kMost + std::sqrt(std::max(t, 0.0))) / (2 * x);
+      std::numbers::pi *
+      (m * std::cos(angle / 3 + 4 * std::numbers::pi / 3) - c2 / 3);
+    const auto t = r2 + 2 * kMost * (x2 - y2 + kMost / 2);
+    const auto turn = std::abs(x) <= kTiny
+                        ? 0
+                        : (r - kMost + std::sqrt(std::max(t, 0.0))) / (2 * x);
     const auto width = std::sqrt(std::max(kMost - y2, 0.0)) / std::numbers::pi;
     return {TurnAt(turn * width, width), std::copysign(latitude, y)};
   }
@@ -709,12 +719,12 @@ class Loximuthal {
       _cos{std::cos(_latitude)},
       _tan{std::tan(kQuarterPi + _latitude / 2)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto y = latitude - _latitude;
     return {turn * Width(latitude, y), y};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = y + _latitude;
     return {TurnAt(x, Width(latitude, y)), latitude};
   }
@@ -742,12 +752,12 @@ struct CrasterParabolic {
   static constexpr double kWide = 0.97720502380583984317;
   static constexpr double kHigh = 3.06998012383946546542;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {kWide * turn * (2 * std::cos(2 * latitude / 3) - 1),
             kHigh * std::sin(latitude / 3)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto latitude = 3 * std::asin(y / kHigh);
     return {TurnAt(x, kWide * (2 * std::cos(2 * latitude / 3) - 1)), latitude};
   }
@@ -756,12 +766,12 @@ struct CrasterParabolic {
 struct QuarticAuthalic {
   explicit QuarticAuthalic(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {turn * std::cos(latitude) / std::cos(latitude / 2),
             2 * std::sin(latitude / 2)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto half = std::asin(y / 2);
     return {TurnAt(x, std::cos(2 * half) / std::cos(half)), 2 * half};
   }
@@ -774,7 +784,7 @@ struct FlatPolarQuartic {
   static constexpr double kWide = 0.31245971410378249250;
   static constexpr double kHigh = 1.87475828462269495505;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto goal = kSum * std::sin(latitude);
     const auto angle = Newton(latitude, 1e-12, [&](double at) {
       return (std::sin(at / 2) + std::sin(at) - goal) /
@@ -784,7 +794,7 @@ struct FlatPolarQuartic {
             kHigh * std::sin(angle / 2)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto sin = y / kHigh;
     if (sin * sin > 0.5 + kEdge) {
       return {kNoPlace, kNoPlace};
@@ -818,7 +828,7 @@ class GoodeLobes {
       _south{south},
       _lift{kSeam - _mollweide.Forward(0, kSeam).y} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto lobes = LobesAt(latitude);
     const auto& lobe = lobes[LobeAt(lobes, turn)];
     const auto apart = turn - lobe.centre;
@@ -829,7 +839,7 @@ class GoodeLobes {
     return {lobe.centre + x, y + LiftAt(latitude)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto lobes = LobesAt(y);
     const auto at = LobeAt(lobes, x);
     const auto& lobe = lobes[at];
@@ -844,11 +854,11 @@ class GoodeLobes {
       return std::abs(latitude) >= shared.from - kEdge ? shared.by : 0;
     };
     const auto west = at == 0 ? -std::numbers::pi : lobes[at - 1].east;
-    return {lobe.centre +
-              TurnBetween(x - lobe.centre, width,
-                          west - beyond(lobe.to_west) - lobe.centre,
-                          lobe.east + beyond(lobe.to_east) - lobe.centre),
-            latitude};
+    return {
+      lobe.centre + TurnBetween(x - lobe.centre, width,
+                                west - beyond(lobe.to_west) - lobe.centre,
+                                lobe.east + beyond(lobe.to_east) - lobe.centre),
+      latitude};
   }
 
  private:
@@ -935,7 +945,7 @@ class EllipticSquare {
     return angle * (y * sum - before + kFirst / 2);
   }
 
-  static Place Of(double a, double b, double left) noexcept {
+  static Point Of(double a, double b, double left) noexcept {
     const auto product = a * b;
     const auto root = std::sqrt(left + product * product);
     const auto m = std::atan2(
@@ -966,7 +976,7 @@ class EllipticSquare {
             .rest = across.cos * up.cos};
   }
 
-  static Place Turned(const Place& place) noexcept {
+  static Point Turned(const Point& place) noexcept {
     return {(place.x - place.y) / std::numbers::sqrt2,
             (place.x + place.y) / std::numbers::sqrt2};
   }
@@ -975,7 +985,7 @@ class EllipticSquare {
 struct AdamsSquare {
   explicit AdamsSquare(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto sin = std::tan(latitude / 2);
     const auto cos2 = std::max(1 - sin * sin, 0.0);
     const auto along = std::cos(turn / 2);
@@ -983,10 +993,9 @@ struct AdamsSquare {
       std::sqrt(cos2) * std::sin(turn / 2), sin, cos2 * along * along));
   }
 
-  Place Inverse(double x, double y) const noexcept {
-    const auto [sum, difference, rest] =
-      EllipticSquare::Back((x + y) / std::numbers::sqrt2,
-                           (y - x) / std::numbers::sqrt2);
+  Point Inverse(double x, double y) const noexcept {
+    const auto [sum, difference, rest] = EllipticSquare::Back(
+      (x + y) / std::numbers::sqrt2, (y - x) / std::numbers::sqrt2);
     return {2 * std::atan2((sum - difference) / 2, rest),
             2 * std::atan((sum + difference) / 2)};
   }
@@ -1005,12 +1014,13 @@ class Spilhaus {
     const auto sin = -cos * azimuth.cos;
     _pole = {sin, std::sqrt(1 - sin * sin)};
     const bool is_plain = tan == 0 && azimuth.sin == 0;
-    _start = is_plain ? std::numbers::pi : std::atan2(azimuth.sin / azimuth.cos, -tan * cos);
+    _start = is_plain ? std::numbers::pi
+                      : std::atan2(azimuth.sin / azimuth.cos, -tan * cos);
     _turned = is_plain ? 0 : std::numbers::pi + std::atan2(-azimuth.sin, -tan);
     _scale = spec.scale * _figure.ParallelRadius(latitude) / cos;
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto tan = _figure.ConformalTangent(Turn{latitude});
     const auto cos = 1 / std::sqrt(1 + tan * tan);
     const auto sin = tan * cos;
@@ -1025,7 +1035,7 @@ class Spilhaus {
             -(y * _rotation.cos - x * _rotation.sin) * _scale};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto [along, up] =
       _square.Inverse(-(x * _rotation.cos - y * _rotation.sin) / _scale,
                       -(x * _rotation.sin + y * _rotation.cos) / _scale);
@@ -1055,7 +1065,7 @@ class PeirceQuincuncial {
                              bool is_square) noexcept
     : _scale{spec.scale}, _is_square{is_square} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn across{turn};
     const auto cos = std::cos(latitude) / std::numbers::sqrt2;
     const auto sin = std::sin(latitude);
@@ -1063,21 +1073,21 @@ class PeirceQuincuncial {
       EllipticSquare::Of(cos * (across.sin + across.cos),
                          cos * (across.sin - across.cos), sin * sin);
     const auto quarter = turn / std::numbers::pi;
-    const auto [x, y] = latitude >= 0          ? north
-                        : quarter < -0.75      ? Folded(north, 0, 1)
-                        : quarter < -0.25      ? Folded(north, -1, 0)
-                        : quarter < 0.25       ? Folded(north, 0, -1)
-                        : quarter < 0.75       ? Folded(north, 1, 0)
-                                               : Folded(north, 0, 1);
-    const Place place{_scale * x, _scale * y};
+    const auto [x, y] = latitude >= 0     ? north
+                        : quarter < -0.75 ? Folded(north, 0, 1)
+                        : quarter < -0.25 ? Folded(north, -1, 0)
+                        : quarter < 0.25  ? Folded(north, 0, -1)
+                        : quarter < 0.75  ? Folded(north, 1, 0)
+                                          : Folded(north, 0, 1);
+    const Point place{_scale * x, _scale * y};
     return _is_square ? EllipticSquare::Turned(place) : place;
   }
 
-  Place Inverse(double x, double y) const noexcept {
-    const auto diamond = _is_square ? Place{(x + y) / std::numbers::sqrt2,
+  Point Inverse(double x, double y) const noexcept {
+    const auto diamond = _is_square ? Point{(x + y) / std::numbers::sqrt2,
                                             (y - x) / std::numbers::sqrt2}
-                                    : Place{x, y};
-    const Place place{diamond.x / _scale, diamond.y / _scale};
+                                    : Point{x, y};
+    const Point place{diamond.x / _scale, diamond.y / _scale};
     const auto side = [](double at) {
       return std::abs(at) > EllipticSquare::kHalfSide ? std::copysign(1, at)
                                                       : 0;
@@ -1095,14 +1105,14 @@ class PeirceQuincuncial {
       return {kNoPlace, kNoPlace};
     }
     const auto [sum, difference, rest] = EllipticSquare::Back(north.x, north.y);
-    const auto latitude = std::atan2(
-      rest, std::hypot(sum, difference) / std::numbers::sqrt2);
+    const auto latitude =
+      std::atan2(rest, std::hypot(sum, difference) / std::numbers::sqrt2);
     return {std::atan2(sum, -difference),
             across != 0 || up != 0 ? -latitude : latitude};
   }
 
  private:
-  static Place Folded(const Place& place, double across, double up) noexcept {
+  static Point Folded(const Point& place, double across, double up) noexcept {
     constexpr double kSide = 2 * EllipticSquare::kHalfSide;
     return {across == 0 ? place.x : across * kSide - place.x,
             up == 0 ? place.y : up * kSide - place.y};

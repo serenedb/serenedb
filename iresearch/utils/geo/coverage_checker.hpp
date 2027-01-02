@@ -29,10 +29,8 @@ class CoverageChecker {
   void AddInvalid(uint32_t row, LineSet& lines) const;
 
  private:
-  enum Flag : uint8_t {
-    kMatched = 1,
-    kInvalid = 2,
-  };
+  static constexpr uint8_t kMatched = 1;
+  static constexpr uint8_t kInvalid = 2;
 
   bool IsInvalid(uint32_t vertex) const noexcept {
     return (_flags[vertex] & kInvalid) != 0;

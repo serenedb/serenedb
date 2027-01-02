@@ -40,6 +40,7 @@
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/geo/statistics.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -784,6 +785,41 @@ TEST(GeometryShreddingTests, AnAxisWithANanIsUnknown) {
     EXPECT_EQ(extent.y_max, 2);
     EXPECT_EQ(z ? extent.z_min : extent.m_min, -kInfinity);
     EXPECT_EQ(z ? extent.z_max : extent.m_max, kInfinity);
+  }
+}
+
+TEST(GeometryShreddingTests, AHeightWithANanIsUnknownOnTheGlobe) {
+  constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+  struct Row {
+    std::string_view text;
+    double z_min;
+    double z_max;
+    double m_min;
+    double m_max;
+  };
+  for (const auto& row : {
+         Row{"LINESTRING ZM (1 2 3 4, 2 2 5 0, 3 2 4 2)", 3, 5, 0, 4},
+         Row{"LINESTRING ZM (1 2 3 4, 2 2 nan 0, 3 2 4 2)", -kInfinity,
+             kInfinity, 0, 4},
+         Row{"LINESTRING ZM (1 2 3 nan, 2 2 5 0, 3 2 4 2)", 3, 5, -kInfinity,
+             kInfinity},
+         Row{"POINT ZM (1 2 nan 4)", -kInfinity, kInfinity, 4, 4},
+         Row{"MULTIPOINT ZM (EMPTY, 1 2 3 4)", 3, 3, 4, 4},
+         Row{"MULTIPOINT ZM (1 2 3 nan, EMPTY, 1 2 3 4)", 3, 3, -kInfinity,
+             kInfinity},
+         Row{"MULTILINESTRING ZM ((1 2 nan 4, 2 2 5 0), (1 2 3 4, 2 2 5 0))",
+             -kInfinity, kInfinity, 0, 4},
+       }) {
+    SCOPED_TRACE(row.text);
+    auto extent = duckdb::GeometryExtent::Empty();
+    bool empty = false;
+    const auto wkb = Wkb(row.text);
+    ASSERT_NE(irs::geo::ExtendOnSphere(duckdb::string_t{wkb}, extent, empty),
+              0);
+    EXPECT_EQ(extent.z_min, row.z_min);
+    EXPECT_EQ(extent.z_max, row.z_max);
+    EXPECT_EQ(extent.m_min, row.m_min);
+    EXPECT_EQ(extent.m_max, row.m_max);
   }
 }
 

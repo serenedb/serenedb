@@ -282,7 +282,8 @@ void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
 
 double Unrounded(double meters) noexcept { return meters; }
 
-std::optional<double> MetersBetween(GlobeState& own, irs::geo::GlobeMeter& meter,
+std::optional<double> MetersBetween(GlobeState& own,
+                                    irs::geo::GlobeMeter& meter,
                                     const GeometryRow& left_row,
                                     const GeometryRow& right_row,
                                     bool use_spheroid) {
@@ -347,9 +348,9 @@ void MeasureOnBodies(DataChunk& args, ExpressionState& state, Vector& result,
                      bool use_spheroid, const GlobeOf& globe_of) {
   if (const auto body = ArgumentsOf(args).subspan(2, 1);
       irs::geo::AreConstant(body) && !ConstantVector::IsNull(body[0])) {
-    MeasureOnGlobe<Unrounded>(
-      args, state, result, globe_of(*ConstantVector::GetData<Body>(body[0])),
-      use_spheroid);
+    MeasureOnGlobe<Unrounded>(args, state, result,
+                              globe_of(*ConstantVector::GetData<Body>(body[0])),
+                              use_spheroid);
     return;
   }
   auto& own = BeginChunk<GlobeState>(args, state);
@@ -563,9 +564,9 @@ ScalarFunctionSet StDistanceFun::GetFunctions() {
 ScalarFunctionSet GeoDistanceFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(DistanceOnPlane());
-  set.AddFunction(NeverFailing(OfGlobe(
-    LogicalType::DOUBLE,
-    DistancesOnOwnGlobe</*UseSpheroid=*/false, Unrounded>)));
+  set.AddFunction(NeverFailing(
+    OfGlobe(LogicalType::DOUBLE,
+            DistancesOnOwnGlobe</*UseSpheroid=*/false, Unrounded>)));
   return AsOperator(std::move(set));
 }
 
@@ -614,10 +615,9 @@ ScalarFunction StLongestlineFun::GetFunction() {
 
 ScalarFunctionSet StDistancesphereFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(
-    NeverFailing(OfGlobe(
-      LogicalType::DOUBLE,
-      DistancesOnOwnGlobe</*UseSpheroid=*/false, Globe::Rounded>)));
+  set.AddFunction(NeverFailing(
+    OfGlobe(LogicalType::DOUBLE,
+            DistancesOnOwnGlobe</*UseSpheroid=*/false, Globe::Rounded>)));
   set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistancesOnSphereOf,
                           {{"radius", LogicalType::DOUBLE}}));
   return set;
@@ -625,9 +625,8 @@ ScalarFunctionSet StDistancesphereFun::GetFunctions() {
 
 ScalarFunctionSet StDistancespheroidFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(
-    OfGlobe(LogicalType::DOUBLE,
-            DistancesOnOwnGlobe</*UseSpheroid=*/true, Unrounded>));
+  set.AddFunction(OfGlobe(
+    LogicalType::DOUBLE, DistancesOnOwnGlobe</*UseSpheroid=*/true, Unrounded>));
   set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistancesOnSpheroidOf,
                           {{"spheroid", LogicalType::VARCHAR}}));
   return set;

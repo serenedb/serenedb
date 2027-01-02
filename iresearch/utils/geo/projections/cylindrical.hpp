@@ -36,13 +36,13 @@ class Mercator {
                ? _figure.ParallelRadius(Turn{*spec.true_scale * kRadian})
                : spec.scale} {}
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return {
       _scale * turn,
       _scale * HyperbolicArcsine(_figure.ConformalTangent(Turn{latitude}))};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     return {x / _scale,
             _figure.LatitudeOfConformal(HyperbolicSine(y / _scale))};
   }
@@ -66,7 +66,7 @@ class TransverseMercator {
     _origin = Forward(0, spec.latitude * kRadian).y;
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     const auto tan = _figure.ConformalTangent(Turn{latitude});
     const Turn across{turn};
     const auto per = 1 / std::sqrt(tan * tan + across.cos * across.cos);
@@ -80,7 +80,7 @@ class TransverseMercator {
             scale * (Arctangent(tan, across.cos) + change.x) - _origin};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     constexpr double kMostAlong = std::numbers::pi + 1e-9;
     const auto along = (y + _origin) / _scale;
     const auto east = x / _scale;
@@ -120,7 +120,7 @@ class ZonedMercator {
       _width{spec.zone_width * kRadian},
       _step{1000000 / spec.radius} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto around = turn < 0 ? turn + 2 * std::numbers::pi : turn;
     const auto zone = std::floor(around / _width + kEdge) + 1;
     const auto [x, y] =
@@ -128,7 +128,7 @@ class ZonedMercator {
     return {x + zone * _step, y};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto zone = std::floor(x / _step + 0.5);
     const bool is_zone =
       zone >= 1 && (zone - 1) * _width < 2 * std::numbers::pi - kEdge;
@@ -219,7 +219,7 @@ class ObliqueMercator {
     _south_pole = _along * std::log(std::tan(kQuarterPi + skew / 2));
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     constexpr double kPole = 1e-10;
     double u;
     double v;
@@ -245,7 +245,7 @@ class ObliqueMercator {
             u * _rotation.cos - v * _rotation.sin};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     constexpr double kPole = 1e-10;
     const auto v = x * _rotation.cos - y * _rotation.sin;
     const auto u = y * _rotation.cos + x * _rotation.sin + _offset;
@@ -264,12 +264,12 @@ class ObliqueMercator {
     }
     const auto shrinking =
       std::pow(_e / std::sqrt((1 + up) / (1 - up)), 1 / _b);
-    return {std::remainder(
-              _shift - std::atan2(s * _skew.cos - across.sin * _skew.sin,
-                                  across.cos) /
-                         _b,
-              2 * std::numbers::pi),
-            _figure.LatitudeOfShrinking(shrinking)};
+    return {
+      std::remainder(
+        _shift -
+          std::atan2(s * _skew.cos - across.sin * _skew.sin, across.cos) / _b,
+        2 * std::numbers::pi),
+      _figure.LatitudeOfShrinking(shrinking)};
   }
 
  private:
@@ -295,14 +295,13 @@ class SwissMercator {
   explicit SwissMercator(const ProjectionSpec& spec) noexcept
     : _sphere{spec}, _scale{spec.scale * _sphere.Radius()} {}
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     const auto [toward, x, y] = _sphere.See(_sphere.Origin(), turn, latitude);
     return {_scale * Arctangent(x, toward),
-            _scale *
-              HyperbolicArcsine(y / std::sqrt(x * x + toward * toward))};
+            _scale * HyperbolicArcsine(y / std::sqrt(x * x + toward * toward))};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto tan = HyperbolicSine(y / _scale);
     const auto cos = 1 / std::sqrt(1 + tan * tan);
     const Turn across{TurnAt(x / _scale, 1)};
@@ -334,7 +333,7 @@ class LabordeMercator {
     _cb = std::sin(twice) * part;
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto sphere = Sphere(latitude);
     const Turn at{sphere};
     const auto cos2 = at.cos * at.cos;
@@ -354,7 +353,7 @@ class LabordeMercator {
     return {x + _ca * v1 + _cb * v2, y + _ca * v2 - _cb * v1};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return InvertByNewton(*this, x, y,
                           {x / (_scale * std::cos(_latitude)), _latitude + y});
   }
@@ -386,11 +385,11 @@ class CylindricalEqualArea {
                ? _figure.ParallelRadius(Turn{*spec.true_scale * kRadian})
                : spec.scale} {}
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return {_scale * turn, _figure.AuthalicAt(latitude) / (2 * _scale)};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto sin = 2 * _scale * y / _figure.PolarAuthalic();
     constexpr double kMost = 1 + 1e-10;
     const auto authalic = std::abs(sin) <= kMost ? Arcsine(sin) : kNoPlace;
@@ -412,11 +411,11 @@ class Equirectangular {
         Turn{spec.true_scale.value_or(0) * kRadian})},
       _origin{_arc.To(spec.latitude * kRadian)} {}
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return {_scale * turn, _arc.To(latitude) - _origin};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     return {x / _scale, _arc.Latitude(y + _origin)};
   }
 
@@ -434,7 +433,7 @@ class Cassini {
       _origin{_arc.To(spec.latitude * kRadian)},
       _is_hyperbolic{spec.is_variant} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     if (_figure.IsSphere()) {
       return {std::asin(std::cos(latitude) * std::sin(turn)),
               std::atan2(std::tan(latitude), std::cos(turn)) - _origin};
@@ -457,7 +456,7 @@ class Cassini {
     return {x, y};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     if (_figure.IsSphere()) {
       const Turn along{y + _origin};
       return {std::atan2(std::tan(x), along.cos),
@@ -491,11 +490,11 @@ struct Gall {
 
   static constexpr double kHeight = 1 + std::numbers::sqrt2 / 2;
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {turn / std::numbers::sqrt2, kHeight * std::tan(latitude / 2)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return {x * std::numbers::sqrt2, 2 * std::atan(y / kHeight)};
   }
 };
@@ -505,11 +504,11 @@ struct Miller {
 
   explicit Miller(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     return {turn, 1.25 * std::log(std::tan(kQuarterPi + 0.4 * latitude))};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return {x, 2.5 * (std::atan(std::exp(0.8 * y)) - kQuarterPi)};
   }
 };
@@ -519,12 +518,12 @@ struct CompactMiller {
 
   explicit CompactMiller(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto l2 = latitude * latitude;
     return {turn, latitude * (0.9902 + l2 * (0.1604 - 0.03054 * l2))};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return {x, Newton(y, 1e-11, [&](double at) {
               const auto l2 = at * at;
               return (at * (0.9902 + l2 * (0.1604 - 0.03054 * l2)) - y) /
@@ -538,14 +537,14 @@ struct Patterson {
 
   explicit Patterson(const ProjectionSpec&) noexcept {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto l2 = latitude * latitude;
     return {turn,
             latitude *
               (1.0148 + l2 * l2 * (0.23185 + l2 * (-0.14499 + 0.02406 * l2)))};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     return {x, Newton(y, 1e-11, [&](double at) {
               const auto l2 = at * at;
               const auto l4 = l2 * l2;

@@ -33,6 +33,7 @@
 
 #include "iresearch/utils/geo/box_tree.hpp"
 #include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/sort/parallel_radix_sort.hpp"
 
 namespace irs::geo {
@@ -69,36 +70,27 @@ void ForEachPart(std::span<T> places, Parallel parallel, OnPart&& on_part) {
 
 class PlaneCurve {
  public:
-  PlaneCurve(std::span<const BoxPlace<2>> places, Parallel parallel) {
-    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-    struct Bounds {
-      void Add(const Bounds& other) noexcept {
-        for (size_t axis = 0; axis != 2; ++axis) {
-          low[axis] = std::min(low[axis], other.low[axis]);
-          high[axis] = std::max(high[axis], other.high[axis]);
-        }
-      }
+  static constexpr bool kFitsPlaces = true;
 
-      Center<2> low{kInfinity, kInfinity};
-      Center<2> high{-kInfinity, -kInfinity};
-    };
-    std::vector<Bounds> parts(TasksFor(places.size()));
+  PlaneCurve(std::span<const BoxPlace<2>> places, Parallel parallel) {
+    std::vector<Box> parts(TasksFor(places.size()), Box::Nothing());
     ForEachPart(places, parallel, [&](size_t task, auto part) {
-      Bounds bounds;
+      auto bounds = Box::Nothing();
       for (const auto& place : part) {
         if (const auto center = CenterOf(*place.box)) {
-          bounds.Add({*center, *center});
+          bounds.Add(Point{(*center)[0], (*center)[1]});
         }
       }
       parts[task] = bounds;
     });
-    Bounds all;
+    auto all = Box::Nothing();
     for (const auto& part : parts) {
       all.Add(part);
     }
-    _low = all.low;
     for (size_t axis = 0; axis != 2; ++axis) {
-      _scale[axis] = HilbertScale<uint32_t>(all.low[axis], all.high[axis]);
+      const auto of_axis = Point::kAxes[axis];
+      _low[axis] = all.low.*of_axis;
+      _scale[axis] = HilbertScale<uint32_t>(_low[axis], all.high.*of_axis);
     }
   }
 
@@ -121,6 +113,8 @@ class PlaneCurve {
 
 class GlobeCurve {
  public:
+  static constexpr bool kFitsPlaces = false;
+
   GlobeCurve(std::span<const BoxPlace<3>>, Parallel) {}
 
   static uint64_t CodeOf(const FloatBox<3>& box) noexcept {
@@ -146,6 +140,9 @@ void Order(std::span<BoxPlace<Axes>> places, Parallel parallel) {
   ordering::ParallelRadixSort(
     places, ordering::OneWord{[](const Place& place) { return place.code; }},
     parallel);
+  if constexpr (!Curve::kFitsPlaces) {
+    return;
+  }
   constexpr size_t kFew = BoxTree<Axes>::kFanout;
   auto rest = places;
   for (size_t at = 0; at + kFew < rest.size();) {

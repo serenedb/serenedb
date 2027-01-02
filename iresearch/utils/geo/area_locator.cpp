@@ -31,6 +31,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/float_box.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -324,9 +325,9 @@ void Stripes::SetGaps(Stripe& stripe, std::span<const Piece> pieces,
   for (const auto& piece : pieces) {
     spans.push_back(piece.span);
   }
-  absl::c_sort(spans, [](const Span& left, const Span& right) {
-    return left.low < right.low;
-  });
+  ordering::UnstableSort(
+    std::span{spans},
+    [](const Span& left, const Span& right) { return left.low < right.low; });
   auto& [widest, second] = stripe.gaps;
   stripe.edges = {};
   for (const auto& span : spans) {

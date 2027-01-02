@@ -36,15 +36,14 @@ inline constexpr size_t kMostLists = 3;
 inline constexpr size_t kAxes = 4;
 
 constexpr uint8_t ListsOf(duckdb::GeometryType type) noexcept {
-  using enum duckdb::GeometryType;
   switch (type) {
-    case LINESTRING:
-    case MULTIPOINT:
+    case duckdb::GeometryType::LINESTRING:
+    case duckdb::GeometryType::MULTIPOINT:
       return 1;
-    case POLYGON:
-    case MULTILINESTRING:
+    case duckdb::GeometryType::POLYGON:
+    case duckdb::GeometryType::MULTILINESTRING:
       return 2;
-    case MULTIPOLYGON:
+    case duckdb::GeometryType::MULTIPOLYGON:
       return 3;
     default:
       return 0;
@@ -52,14 +51,15 @@ constexpr uint8_t ListsOf(duckdb::GeometryType type) noexcept {
 }
 
 constexpr duckdb::GeometryType PartOf(duckdb::GeometryType type) noexcept {
-  using enum duckdb::GeometryType;
   switch (type) {
-    case MULTIPOINT:
-      return POINT;
-    case MULTILINESTRING:
-      return LINESTRING;
+    case duckdb::GeometryType::MULTIPOINT:
+      return duckdb::GeometryType::POINT;
+    case duckdb::GeometryType::MULTILINESTRING:
+      return duckdb::GeometryType::LINESTRING;
     default:
-      return type == MULTIPOLYGON ? POLYGON : INVALID;
+      return type == duckdb::GeometryType::MULTIPOLYGON
+               ? duckdb::GeometryType::POLYGON
+               : duckdb::GeometryType::INVALID;
   }
 }
 

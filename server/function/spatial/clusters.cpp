@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -46,7 +47,7 @@ using irs::geo::GeometryRow;
 using irs::geo::GeometryRows;
 using irs::geo::ShapeWriter;
 
-double RequireDistance(double distance, const char* function) {
+double RequireDistance(double distance, std::string_view function) {
   if (!(distance >= 0)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -117,7 +118,7 @@ class NearPartition {
   }
 
  private:
-  static constexpr const char* kName =
+  static constexpr std::string_view kName =
     By == Nearness::Density ? "ST_ClusterDBSCAN" : "ST_ClusterWithinWin";
 
   ClientContext& _context;

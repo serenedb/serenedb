@@ -22,7 +22,9 @@
 
 #include <absl/container/inlined_vector.h>
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <string_view>
 
@@ -116,21 +118,21 @@ class WktSink {
     : _text{text}, _decimals{decimals}, _form{form} {}
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts) {
-    using enum duckdb::GeometryType;
     _text.Reserve(kTagSize);
     auto* at = _text.At();
     bool named = true;
     if (!_levels.empty()) {
       auto& parent = _levels.back();
       at = Separate(at, parent.first);
-      named = parent.type == GEOMETRYCOLLECTION;
+      named = parent.type == duckdb::GeometryType::GEOMETRYCOLLECTION;
     }
     const bool spaced = named && _form == WktForm::Standard &&
                         shape.vertex != duckdb::VertexType::XY;
     if (named) {
       at = Tag(at, shape);
     }
-    const bool lists = shape.type != POINT && shape.type != LINESTRING;
+    const bool lists = shape.type != duckdb::GeometryType::POINT &&
+                       shape.type != duckdb::GeometryType::LINESTRING;
     const bool open = lists && parts != 0;
     if (open) {
       at = Put(at, spaced ? " (" : "(");
@@ -143,22 +145,21 @@ class WktSink {
   }
 
   void Part(const Vertices& vertices) {
-    using enum duckdb::GeometryType;
     auto& level = _levels.back();
     const auto count = vertices.size();
     _text.Reserve(duckdb::NumberText::SLACK * (count * kAxes + 1));
     auto* at = _text.At();
     switch (level.type) {
-      case POINT:
+      case duckdb::GeometryType::POINT:
         *at = ' ';
         at = vertices.IsEmpty(0) ? Put(at, " EMPTY")
                                  : One(at + level.spaced, vertices, 0);
         break;
-      case LINESTRING:
+      case duckdb::GeometryType::LINESTRING:
         *at = ' ';
         at = count == 0 ? Put(at, " EMPTY") : All(at + level.spaced, vertices);
         break;
-      case MULTIPOINT:
+      case duckdb::GeometryType::MULTIPOINT:
         for (duckdb::idx_t vertex = 0; vertex != count; ++vertex) {
           at = Separate(at, level.first);
           if (vertices.IsEmpty(vertex)) {
@@ -198,17 +199,16 @@ class WktSink {
   };
 
   char* Tag(char* at, duckdb::GeometryShape shape) const noexcept {
-    using enum duckdb::VertexType;
     at = Put(at, NameOf(shape.type));
     if (_form == WktForm::Extended) {
-      return shape.vertex == XYM ? Put(at, "M") : at;
+      return shape.vertex == duckdb::VertexType::XYM ? Put(at, "M") : at;
     }
     switch (shape.vertex) {
-      case XYZ:
+      case duckdb::VertexType::XYZ:
         return Put(at, " Z");
-      case XYM:
+      case duckdb::VertexType::XYM:
         return Put(at, " M");
-      case XYZM:
+      case duckdb::VertexType::XYZM:
         return Put(at, " ZM");
       default:
         return at;

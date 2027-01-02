@@ -23,11 +23,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -36,18 +38,6 @@ struct EdgeGap {
   Point from{};
   Point to{};
 };
-
-inline Point FootOn(const Point& point, const Point& from,
-                    const Point& to) noexcept {
-  const auto part = PartAlong(from, to, point);
-  if (part <= 0) {
-    return from;
-  }
-  if (part >= 1) {
-    return to;
-  }
-  return {from.x + part * (to.x - from.x), from.y + part * (to.y - from.y)};
-}
 
 class NearestEdge {
  public:
@@ -77,10 +67,10 @@ class NearestEdge {
             _open.push_back({gap, child});
           }
         });
-        std::sort(_open.begin() + static_cast<ptrdiff_t>(first), _open.end(),
-                  [](const Step& left, const Step& right) {
-                    return left.bound > right.bound;
-                  });
+        ordering::UnstableSort(std::span{_open}.subspan(first),
+                               [](const Step& left, const Step& right) {
+                                 return left.bound > right.bound;
+                               });
         continue;
       }
       const auto& leaf = tree.LeafOf(node);

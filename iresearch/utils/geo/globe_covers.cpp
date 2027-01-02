@@ -25,7 +25,11 @@
 #include <s2/s2edge_crossings.h>
 #include <s2/s2edge_distances.h>
 
+#include <cstdint>
+#include <span>
 #include <vector>
+
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -68,7 +72,7 @@ class Cover {
         }
       }
     }
-    absl::c_sort(_stops);
+    ordering::UnstableSort(std::span{_stops});
     for (size_t at = 1; at != _stops.size(); ++at) {
       const auto middle = (_stops[at - 1] + _stops[at]) / 2;
       if (_stops[at] != _stops[at - 1] &&

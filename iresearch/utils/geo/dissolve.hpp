@@ -127,7 +127,7 @@ class Dissolver {
   PlaneResult _part;
   PlaneResult _united;
   std::array<PlaneShape, 2> _levels{PlaneShape{Heights::Keep},
-                                 PlaneShape{Heights::Keep}};
+                                    PlaneShape{Heights::Keep}};
   std::optional<Point> _first_conflict;
   LineSet _lines;
   LineSet _pieces;

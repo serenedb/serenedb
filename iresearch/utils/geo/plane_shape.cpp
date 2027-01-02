@@ -28,6 +28,7 @@
 #include <cstring>
 #include <limits>
 #include <span>
+#include <string_view>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -412,7 +413,7 @@ double PlaneShape::Area() const {
   return *_area;
 }
 
-void PlaneShape::CheckCoordinates(const char* function) const {
+void PlaneShape::CheckCoordinates(std::string_view function) const {
   if (_has_nan) {
     ThrowUnusable(std::numeric_limits<double>::quiet_NaN(), function);
   }
@@ -421,7 +422,7 @@ void PlaneShape::CheckCoordinates(const char* function) const {
   }
 }
 
-void ThrowUnusable(double number, const char* function) {
+void ThrowUnusable(double number, std::string_view function) {
   if (!std::isfinite(number)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -432,7 +433,7 @@ void ThrowUnusable(double number, const char* function) {
                           kLargestCoordinate, ", not ", number));
 }
 
-void ThrowCrossesItself(const char* function, const Point& near) {
+void ThrowCrossesItself(std::string_view function, const Point& near) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG(function, ": the boundary of a shape crosses itself near ",

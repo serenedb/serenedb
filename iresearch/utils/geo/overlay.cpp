@@ -15,7 +15,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
+#include <algorithm>
 #include <cmath>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -830,7 +834,7 @@ bool ShapeLayers::HasZ() const noexcept {
                         [](const PlaneShape& layer) { return layer.HasZ(); });
 }
 
-void ShapeLayers::CheckCoordinates(const char* function) const {
+void ShapeLayers::CheckCoordinates(std::string_view function) const {
   for (const auto& layer : _layers) {
     layer.CheckCoordinates(function);
   }
@@ -890,12 +894,14 @@ void Overlay::CollectPoints(const PlaneShape& shape, double grid_size,
   points.reserve(shape.VertexCount());
   for (uint32_t at = 0; at != shape.VertexCount(); ++at) {
     const auto point = shape.At(at);
-    points.push_back(
-      {grid_size > 0 ? Grid{grid_size}.Round(point) : point, shape.ZAt(at)});
+    points.push_back({grid_size > 0 ? Grid{grid_size}.Round(point) : point,
+                      shape.ZAt(at), at});
   }
-  absl::c_stable_sort(points, [](const PointAt& left, const PointAt& right) {
-    return left.at < right.at;
-  });
+  ordering::UnstableSort(
+    std::span{points}, [](const PointAt& left, const PointAt& right) {
+      return left.at != right.at ? left.at < right.at
+                                 : left.vertex < right.vertex;
+    });
   points.erase(std::unique(points.begin(), points.end(),
                            [](const PointAt& left, const PointAt& right) {
                              return left.at == right.at;

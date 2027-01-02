@@ -51,23 +51,10 @@ struct Foot {
 };
 
 Foot FootOf(const Point& point, const Point& from, const Point& to) noexcept {
-  const auto dx = to.x - from.x;
-  const auto dy = to.y - from.y;
-  const auto px = point.x - from.x;
-  const auto py = point.y - from.y;
-  const auto along = px * dx + py * dy;
-  const auto length = dx * dx + dy * dy;
-  if (!(along > 0 && along < length)) {
-    const auto& end = along >= length ? to : from;
-    return {std::sqrt(SquaredGap(point, end)), end};
-  }
-  if (Side(from, to, point) == 0) {
-    return {0, point};
-  }
-  const auto across = px * dy - py * dx;
-  const auto part = along / length;
-  return {std::sqrt(across * across / length),
-          {from.x + part * dx, from.y + part * dy}};
+  const EdgeFoot foot{point, from, to};
+  return foot.IsInside() && Side(from, to, point) == 0
+           ? Foot{0, point}
+           : Foot{std::sqrt(SquaredGap(point, from, to)), foot.At()};
 }
 
 struct Candidate {
@@ -172,20 +159,15 @@ bool FindInside(const PlaneShape& areas, const PlaneShape& other,
   if (!areas.HasAreas() || !areas.Bounds().Meets(other.Bounds())) {
     return false;
   }
-  for (const auto& run : other.Runs()) {
-    if (run.role == Role::Hole) {
-      continue;
-    }
-    const auto count = run.role == Role::Point ? run.size : 1;
-    for (uint32_t at = 0; at != count; ++at) {
-      const auto point = other.At(run.first + at);
-      if (areas.Locate(point) != Location::Exterior) {
-        nearest = {.distance = 0, .left = point, .right = point};
-        return true;
-      }
-    }
+  const auto inside = FindCorner(other, [&](const Point& corner) {
+    return areas.Locate(corner) != Location::Exterior;
+  });
+  if (!inside) {
+    return false;
   }
-  return false;
+  const auto point = other.At(*inside);
+  nearest = {.distance = 0, .left = point, .right = point};
+  return true;
 }
 
 double SquaredLimit(double farthest) noexcept {
@@ -548,8 +530,8 @@ std::optional<double> DistanceToPoint::Found() noexcept {
     return 0;
   }
   constexpr double kUnsure = 1e-14;
-  const auto size = Box::Of(_from, _to).Magnitude() + std::abs(_point.x) +
-                    std::abs(_point.y);
+  const auto size =
+    Box::Of(_from, _to).Magnitude() + std::abs(_point.x) + std::abs(_point.y);
   const auto unsure = kUnsure * size;
   if (_limit < unsure * unsure || size < kLeastCoordinate) {
     return std::nullopt;

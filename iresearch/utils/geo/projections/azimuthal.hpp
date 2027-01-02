@@ -15,8 +15,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/geo/projection_spec.hpp"
 #include "iresearch/utils/geo/projections/latitudes.hpp"
 #include "iresearch/utils/geo/projections/oblique.hpp"
@@ -31,7 +33,7 @@ class PolarLambertAzimuthal {
       _side{SideOfPole(spec.latitude)},
       _scale{std::sqrt(2 * _figure.PolarAuthalic())} {}
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     const auto from_pole = kHalfPi - _side * latitude;
     const auto authalic = _figure.AuthalicLatitude(latitude);
     const auto scale =
@@ -41,11 +43,11 @@ class PolarLambertAzimuthal {
     return {radius * across.sin, -_side * radius * across.cos};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto half = std::sqrt(x * x + y * y) / _scale;
-    return {Arctangent(x, -_side * y),
-            _figure.LatitudeOfAuthalic(
-              _side * (kHalfPi - 2 * ArcsineWithin(half)))};
+    return {
+      Arctangent(x, -_side * y),
+      _figure.LatitudeOfAuthalic(_side * (kHalfPi - 2 * ArcsineWithin(half)))};
   }
 
  private:
@@ -68,7 +70,7 @@ class LambertAzimuthal {
     _stretch = _figure.ParallelRadius(at) / (_scale * _origin.cos);
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     const auto [cos, x, y] =
       Sighting::Of(_origin, turn, Turn{_figure.AuthalicLatitude(latitude)});
     const auto around = 1 + cos > kCentre ? 1 + cos : kNoPlace;
@@ -76,7 +78,7 @@ class LambertAzimuthal {
     return {_stretch * spread * x, spread / _stretch * y};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto east = x / (_scale * _stretch);
     const auto north = y * _stretch / _scale;
     const auto squared = east * east + north * north;
@@ -108,16 +110,15 @@ class PolarStereographic {
     }
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     const auto up = _side * latitude;
     const auto scale = up > kCentre - kHalfPi ? _scale : kNoPlace;
-    const auto radius =
-      up >= kHalfPi ? 0 : scale * _figure.Shrinking(Turn{up});
+    const auto radius = up >= kHalfPi ? 0 : scale * _figure.Shrinking(Turn{up});
     const Turn across{turn};
     return {radius * across.sin, -_side * radius * across.cos};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto radius = std::sqrt(x * x + y * y);
     return {Arctangent(x, -_side * y),
             _side * _figure.LatitudeOfShrinking(radius / _scale)};
@@ -130,7 +131,7 @@ class PolarStereographic {
 };
 
 struct StereographicPlane {
-  IRS_FORCE_INLINE Place Of(const Sighting& seen) const noexcept {
+  IRS_FORCE_INLINE Point Of(const Sighting& seen) const noexcept {
     const auto around = 1 + seen.cos > kCentre ? 1 + seen.cos : kNoPlace;
     const auto spread = scale / around;
     return {spread * seen.x, spread * seen.y};
@@ -158,11 +159,11 @@ class Stereographic {
     _plane = {2 * spec.scale * _figure.ParallelRadius(at) / _origin.cos};
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return _plane.Of(Sighting::Of(_origin, turn, Conformal(Turn{latitude})));
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto found = _plane.Back(x, y).From(_origin);
     return {found.turn, _figure.LatitudeOfConformal(found.Tangent())};
   }
@@ -184,11 +185,11 @@ class ObliqueStereographic {
   explicit ObliqueStereographic(const ProjectionSpec& spec) noexcept
     : _sphere{spec}, _plane{2 * spec.scale * _sphere.Radius()} {}
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return _plane.Of(_sphere.See(_sphere.Origin(), turn, latitude));
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     return _sphere.Back(_plane.Back(x, y).From(_sphere.Origin()));
   }
 
@@ -206,7 +207,7 @@ class AzimuthalEquidistant {
       _origin{_spheroid.At(0, spec.latitude)},
       _farthest{_arc.To(kHalfPi) * 2 + kCentre} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const bool is_opposite =
       std::abs(latitude + _origin.latitude * kRadian) < kCentre &&
       (_side != 0 || std::numbers::pi - std::abs(turn) < kCentre);
@@ -223,7 +224,7 @@ class AzimuthalEquidistant {
     return {way.length * way.start.sin, way.length * way.start.cos};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto radius = std::hypot(x, y);
     if (!(radius <= _farthest)) {
       return {kNoPlace, kNoPlace};
@@ -256,13 +257,13 @@ class Guam {
       _latitude{spec.latitude * kRadian},
       _origin{_arc.To(_latitude)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn at{latitude};
     const auto x = turn * _figure.ParallelRadius(at);
     return {x, _arc.To(latitude, at) - _origin + turn * x * at.sin / 2};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     auto latitude = _latitude;
     constexpr int kSteps = 6;
     for (int step = 0; step != kSteps; ++step) {
@@ -291,7 +292,7 @@ class Orthographic {
       _normal{_figure.NormalRadius(_origin.sin)},
       _squared_polar{1 - _figure.SquaredEccentricity()} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn up{latitude};
     const auto [cos, x, y] = Sighting::Of(_origin, turn, up);
     if (cos < -kCentre) {
@@ -299,14 +300,14 @@ class Orthographic {
     }
     const auto normal = _figure.NormalRadius(up.sin);
     const auto east = normal * x;
-    const auto north = normal * y + _figure.SquaredEccentricity() *
-                                      (_normal * _origin.sin - normal * up.sin) *
-                                      _origin.cos;
+    const auto north =
+      normal * y + _figure.SquaredEccentricity() *
+                     (_normal * _origin.sin - normal * up.sin) * _origin.cos;
     return {_scale * (_rotation.cos * east - _rotation.sin * north),
             _scale * (_rotation.sin * east + _rotation.cos * north)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto east = (_rotation.cos * x + _rotation.sin * y) / _scale;
     const auto north = (_rotation.cos * y - _rotation.sin * x) / _scale;
     const auto sin_by_polar = _origin.sin / _squared_polar;
@@ -324,10 +325,10 @@ class Orthographic {
     }
     const auto up = (std::sqrt(std::max(root, 0.0)) - half) / square;
     const auto toward = front + up * _origin.cos;
-    return {Arctangent(east, toward),
-            Arctangent(high + up * _origin.sin,
-                       _squared_polar *
-                         std::sqrt(toward * toward + east * east))};
+    return {
+      Arctangent(east, toward),
+      Arctangent(high + up * _origin.sin,
+                 _squared_polar * std::sqrt(toward * toward + east * east))};
   }
 
  private:
@@ -346,11 +347,11 @@ class Gnomonic {
       _spheroid{1, spec.flattening},
       _centre{_spheroid.At(0, spec.latitude)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     if (_spheroid.Flattening() == 0) {
       const auto [cos, x, y] = Sighting::Of(_origin, turn, Turn{latitude});
-      return cos <= kCentre ? Place{kNoPlace, kNoPlace}
-                            : Place{x / cos, y / cos};
+      return cos <= kCentre ? Point{kNoPlace, kNoPlace}
+                            : Point{x / cos, y / cos};
     }
     const auto way = _spheroid.Connect(
       _centre, _spheroid.At(turn / kRadian, latitude / kRadian), false);
@@ -363,7 +364,7 @@ class Gnomonic {
     return {radius * way.start.sin, radius * way.start.cos};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto radius = std::hypot(x, y);
     if (_spheroid.Flattening() == 0) {
       const auto per = 1 / std::hypot(1, radius);
@@ -400,7 +401,7 @@ class Perspective {
       _azimuth{spec.azimuth.value_or(0) * kRadian},
       _tilt{spec.tilt * kRadian} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     auto [cos, x, y] = Sighting::Of(_origin, turn, Turn{latitude});
     if (cos < 1 / _distance) {
       return {kNoPlace, kNoPlace};
@@ -416,7 +417,7 @@ class Perspective {
     };
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto spread = _height / (_height - y * _tilt.sin);
     const auto across = x * spread;
     const auto up = y * _tilt.cos * spread;
@@ -451,7 +452,7 @@ class Geostationary {
       _distance{1 + _height},
       _sweeps_x{spec.is_variant} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn at{std::atan(_squared_polar * std::tan(latitude))};
     const Turn across{turn};
     const auto radius = _polar / std::hypot(_polar * at.cos, at.sin);
@@ -462,13 +463,13 @@ class Geostationary {
       return {kNoPlace, kNoPlace};
     }
     const auto away = _distance - x;
-    return _sweeps_x ? Place{_height * std::atan(y / std::hypot(z, away)),
+    return _sweeps_x ? Point{_height * std::atan(y / std::hypot(z, away)),
                              _height * std::atan(z / away)}
-                     : Place{_height * std::atan(y / away),
+                     : Point{_height * std::atan(y / away),
                              _height * std::atan(z / std::hypot(y, away))};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     auto across = std::tan(x / _height);
     auto up = std::tan(y / _height);
     if (_sweeps_x) {
@@ -522,7 +523,7 @@ class TwoPointEquidistant {
       kHalfPi - std::atan2(azimuth.sin * _first.sin, azimuth.cos) - _half;
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn at{latitude};
     const Turn to_first{turn + _half};
     const Turn to_second{turn - _half};
@@ -543,7 +544,7 @@ class TwoPointEquidistant {
     return {difference / (2 * _apart), is_below ? -height : height};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto half = _apart / 2;
     const auto to_first = std::hypot(y, x + half);
     const auto to_second = std::hypot(y, x - half);
@@ -563,13 +564,12 @@ class TwoPointEquidistant {
     const auto up = std::copysign(Arccosine(cos), y);
     const Turn at{up};
     const Turn along{-std::atan2(difference, sum) - _start};
-    return {
-      std::remainder(
-        std::atan2(at.cos * along.sin,
-                   _pole.sin * at.cos * along.cos - _pole.cos * at.sin) +
-          _turned,
-        2 * std::numbers::pi),
-      Arcsine(_pole.sin * at.sin + _pole.cos * at.cos * along.cos)};
+    return {std::remainder(
+              std::atan2(at.cos * along.sin,
+                         _pole.sin * at.cos * along.cos - _pole.cos * at.sin) +
+                _turned,
+              2 * std::numbers::pi),
+            Arcsine(_pole.sin * at.sin + _pole.cos * at.cos * along.cos)};
   }
 
  private:
@@ -596,7 +596,7 @@ class ColombiaUrban {
     _bend = std::tan(_latitude) / (2 * _radius * normal);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto parallel = turn * _figure.ParallelRadius(Turn{latitude});
     const auto middle = std::sin((latitude + _latitude) / 2);
     const auto growth = 1 + _height / _figure.MeridianRadius(middle);
@@ -605,7 +605,7 @@ class ColombiaUrban {
       growth * _radius * (latitude - _latitude + _bend * parallel * parallel)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto grown = 1 + _height;
     const auto parallel = x / grown;
     const auto latitude =
@@ -629,7 +629,7 @@ class NewZealandGrid {
   explicit NewZealandGrid(const ProjectionSpec& spec) noexcept
     : _latitude{spec.latitude * kRadian} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     constexpr double kIsometric[] = {
       .6399175073, -.1358797613, .063294409, -.02526853, .0117879,
       -.0055161,   .0026906,     -.001333,   .00067,     -.00034};
@@ -642,18 +642,18 @@ class NewZealandGrid {
     return {value.y, value.x};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     constexpr double kLatitudes[] = {1.5627014243, .5185406398, -.03333098,
                                      -.1052906,    -.0368594,   .007317,
                                      .01220,       .00394,      -.0013};
-    Place z{y, x};
+    Point z{y, x};
     constexpr int kMostSteps = 20;
     constexpr double kEnough = 1e-14;
     for (int step = 0; step != kMostSteps; ++step) {
       const auto [value, slope] = Polynomial(z);
-      const Place miss{value.x - y, value.y - x};
+      const Point miss{value.x - y, value.y - x};
       const auto size = slope.x * slope.x + slope.y * slope.y;
-      const Place change{(miss.x * slope.x + miss.y * slope.y) / size,
+      const Point change{(miss.x * slope.x + miss.y * slope.y) / size,
                          (miss.y * slope.x - miss.x * slope.y) / size};
       z = {z.x - change.x, z.y - change.y};
       if (!(std::abs(change.x) + std::abs(change.y) > kEnough)) {
@@ -671,20 +671,20 @@ class NewZealandGrid {
   static constexpr double kUnit = 100000 * kRadian / 3600;
 
   struct Value {
-    Place value;
-    Place slope;
+    Point value;
+    Point slope;
   };
 
-  static Value Polynomial(const Place& z) noexcept {
-    constexpr Place kTerms[] = {
+  static Value Polynomial(const Point& z) noexcept {
+    constexpr Point kTerms[] = {
       {.7557853228, 0},          {.249204646, .003371507},
       {-.001541739, .041058560}, {-.10162907, .01727609},
       {-.26623489, -.36249218},  {-.6870983, -1.1651967}};
-    const auto times = [&](const Place& a) {
-      return Place{a.x * z.x - a.y * z.y, a.x * z.y + a.y * z.x};
+    const auto times = [&](const Point& a) {
+      return Point{a.x * z.x - a.y * z.y, a.x * z.y + a.y * z.x};
     };
-    Place value{0, 0};
-    Place slope{0, 0};
+    Point value{0, 0};
+    Point slope{0, 0};
     for (size_t at = std::size(kTerms); at-- != 0;) {
       const auto grown = times(slope);
       slope = {grown.x + value.x, grown.y + value.y};

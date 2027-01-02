@@ -72,8 +72,8 @@ struct Longitudes {
 
   constexpr double SharedWidth(const Longitudes& other) const noexcept {
     const auto shared = [&](double start) {
-      return std::max(0.0, std::min(Width(), start + other.Width()) -
-                             std::max(0.0, start));
+      return std::max(
+        0.0, std::min(Width(), start + other.Width()) - std::max(0.0, start));
     };
     const auto start = Eastward(west, other.west);
     return shared(start) + shared(start - kFullCircle);

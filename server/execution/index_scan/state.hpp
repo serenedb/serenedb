@@ -98,7 +98,8 @@ enum class ScanShape : uint8_t {
 };
 
 constexpr bool EmitsUnits(ScanShape shape) noexcept {
-  return shape == ScanShape::ColScan || shape == ScanShape::Stream;
+  return shape == ScanShape::ColScan || shape == ScanShape::Stream ||
+         shape == ScanShape::Count;
 }
 
 struct UnitRows {

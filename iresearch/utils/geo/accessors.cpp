@@ -21,6 +21,7 @@
 #include "iresearch/utils/geo/accessors.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <optional>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -53,9 +54,8 @@ struct PointSink {
   bool is_point = false;
 };
 
-bool ReferencesAxis(const duckdb::Vector& vector, size_t axis, idx_t count,
+bool ReferencesAxis(const GeometryRows& rows, size_t axis, idx_t count,
                     duckdb::Vector& result) {
-  const GeometryRows rows{vector};
   const auto* values = rows.PointAxis(axis);
   if (!values || codecs::numeric::FloatBoundsOf<double>(
                    duckdb::FlatVector::GetData<double>(*values), count)
@@ -67,10 +67,10 @@ bool ReferencesAxis(const duckdb::Vector& vector, size_t axis, idx_t count,
 }
 
 template<typename OnRun>
-bool EvaluateRuns(const duckdb::Vector& vector, size_t axis, idx_t count,
+bool EvaluateRuns(const GeometryRows& rows, size_t axis, idx_t count,
                   duckdb::Vector& result, OnRun&& on_run) {
   ScratchVector<uint32_t> ends;
-  const auto columns = GeometryRows{vector}.AllVertices(count, &ends);
+  const auto columns = rows.AllVertices(count, &ends);
   if (!columns || !columns->axes[axis]) {
     return false;
   }
@@ -95,15 +95,8 @@ struct AxisSink {
   void Begin(duckdb::GeometryShape, uint32_t) noexcept {}
 
   void Part(const Vertices& vertices) noexcept {
-    if (!vertices.Has(axis)) {
-      return;
-    }
-    if (vertices.Stride() == sizeof(double)) {
-      range.Add(vertices.Column(axis), vertices.size());
-      return;
-    }
-    for (idx_t at = 0; at != vertices.size(); ++at) {
-      range.Add(vertices.At(axis, at));
+    if (vertices.Has(axis)) {
+      range.Add(vertices, axis);
     }
   }
 
@@ -136,7 +129,7 @@ struct CountSink {
 
 void OrdinatesOfPoints(const duckdb::Vector& vector, size_t axis, idx_t count,
                        duckdb::Vector& result, std::string_view function) {
-  if (ReferencesAxis(vector, axis, count, result)) {
+  if (ReferencesAxis(GeometryRows{vector}, axis, count, result)) {
     return;
   }
   Evaluate<double, GeometryRow>(
@@ -153,7 +146,7 @@ void OrdinatesOfPoints(const duckdb::Vector& vector, size_t axis, idx_t count,
 
 void OrdinatesOrNull(const duckdb::Vector& vector, size_t axis, idx_t count,
                      duckdb::Vector& result) {
-  if (ReferencesAxis(vector, axis, count, result)) {
+  if (ReferencesAxis(GeometryRows{vector}, axis, count, result)) {
     return;
   }
   Evaluate<double, GeometryRow>(
@@ -166,10 +159,11 @@ void OrdinatesOrNull(const duckdb::Vector& vector, size_t axis, idx_t count,
 
 void BoundsOfRows(const duckdb::Vector& vector, size_t axis, bool max,
                   idx_t count, duckdb::Vector& result) {
-  if (ReferencesAxis(vector, axis, count, result)) {
+  const GeometryRows rows{vector};
+  if (ReferencesAxis(rows, axis, count, result)) {
     return;
   }
-  if (EvaluateRuns(vector, axis, count, result,
+  if (EvaluateRuns(rows, axis, count, result,
                    [&](const double* values, uint32_t size) {
                      Range range;
                      for (uint32_t at = 0; at != size; ++at) {

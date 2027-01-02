@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 
 namespace irs::geo {
@@ -258,10 +259,9 @@ bool HoldsCentroidOnGlobe(const Box& box, const GeometryRow& area,
   if (!sink.only_areas || !(std::abs(balance.total) > 0)) {
     return false;
   }
-  constexpr double kRadians = std::numbers::pi / 180;
   const auto size = box.high.x - box.low.x + box.high.y - box.low.y;
   const auto latitude = std::max(std::abs(box.low.y), std::abs(box.high.y));
-  const auto bent = size * kRadians * (1 + std::tan(latitude * kRadians)) *
+  const auto bent = size * kRadian * (1 + std::tan(latitude * kRadian)) *
                     (2 + static_cast<double>(edges) / 8);
   const auto corners = 3 * balance.total;
   return bent * size * parts / std::abs(balance.total) <= slack &&
@@ -285,8 +285,7 @@ std::optional<Point> CentroidOnPlane(const PlaneShape& shape) {
                                                  : POLYGON;
       centroid.Begin({type, duckdb::VertexType::XY}, 1);
     }
-    centroid.Part(
-      {shape.Xs() + run.first, shape.Ys() + run.first, run.size});
+    centroid.Part({shape.Xs() + run.first, shape.Ys() + run.first, run.size});
   }
   return centroid.Result();
 }

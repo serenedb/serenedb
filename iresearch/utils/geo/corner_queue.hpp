@@ -106,7 +106,11 @@ class CornerQueue {
 
 struct Triangle {
   Triangle(const Point& from, const Point& at, const Point& to) noexcept
-    : from{from}, at{at}, to{to}, box{Box::Of(from, to)}, turn{Side(from, at, to)} {
+    : from{from},
+      at{at},
+      to{to},
+      box{Box::Of(from, to)},
+      turn{Side(from, at, to)} {
     box.Add(at);
   }
 
@@ -117,9 +121,9 @@ struct Triangle {
   }
 
   bool MayHold(const Box& other) const noexcept {
-    return box.Meets(other) &&
-           (turn == 0 || !(IsBeside(other, from, at) || IsBeside(other, at, to) ||
-                           IsBeside(other, to, from)));
+    return box.Meets(other) && (turn == 0 || !(IsBeside(other, from, at) ||
+                                               IsBeside(other, at, to) ||
+                                               IsBeside(other, to, from)));
   }
 
   bool Holds(const Point& point) const noexcept {
@@ -152,7 +156,6 @@ struct Triangle {
   Box box;
   int turn;
 
- private:
   bool IsBeside(const Box& other, const Point& start,
                 const Point& end) const noexcept {
     const auto dx = turn * (end.x - start.x);

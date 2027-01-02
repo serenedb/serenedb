@@ -234,9 +234,9 @@ CoordinateSystem CoordinateSystem::Horizontal() const noexcept {
 
 bool CoordinateSystem::IsNorthFirst() const noexcept {
   const auto flat = Horizontal();
-  const auto axes = tables::AxesOf(
-    flat._kind == Kind::Projected ? tables::kProjecteds[flat._row].axes
-                                         : tables::kGeodetics[flat._row].axes);
+  const auto axes = tables::AxesOf(flat._kind == Kind::Projected
+                                     ? tables::kProjecteds[flat._row].axes
+                                     : tables::kGeodetics[flat._row].axes);
   return IsNorthThenEast(axes);
 }
 

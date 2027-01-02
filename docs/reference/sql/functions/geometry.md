@@ -725,7 +725,7 @@ Returns the largest distance between a point of one geometry and a point of the 
 
 #### `ST_HausdorffDistance(geom1, geom2[, densifyfrac])` {#st_hausdorffdistance-function}
 
-Returns the largest distance from a vertex of one of two geometries to the other geometry, a measure of how alike they are. `ST_FrechetDistance` walks along both geometries, vertex by vertex, and returns how far apart the two walkers are at most. For both, `densifyfrac` also measures at points between the vertices: with 0.25, at every quarter of an edge. See the `ST_MaxDistance` example.
+Returns the largest distance from a vertex of one of two geometries to the other geometry, a measure of how alike they are. `ST_FrechetDistance` walks along both geometries, vertex by vertex, and returns how far apart the two walkers are at most. For both, `densifyfrac` also measures at points between the vertices: with 0.25, at every quarter of an edge. It is at least 0.000001 for `ST_HausdorffDistance` and 0.001 for `ST_FrechetDistance`. See the `ST_MaxDistance` example.
 
 #### `ST_Azimuth(origin, target)` {#st_azimuth-function}
 
@@ -1566,13 +1566,17 @@ The systems can be given in these ways:
 | `ST_Transform(geom, to_proj)` | The SRID of the geometry | The text `to_proj`. The result has no SRID |
 | `ST_Transform(geom, from_proj, to_srid)`, `ST_Transform(geom, from_proj, to_proj)` | The text `from_proj` | As above |
 
-A text is an identifier such as `EPSG:25833`, a name such as `WGS 84 / UTM zone 33N`, a PROJ string, WKT 1, WKT 2 or PROJJSON. It can also come from a column, so that each row has its own system:
+A text is an identifier such as `EPSG:25833`, a name such as `WGS 84 / UTM zone 33N`, a PROJ string, WKT 1, WKT 2 or PROJJSON. A definition counts as it is written, also when it carries the identifier of a system that differs from it. The text can also come from a column, so that each row has its own system:
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_transform_rows" />
 
 Only the vertices are converted, so a long segment ends up straight in the new system: [`ST_Segmentize`](#st_segmentize-function) adds vertices before. Z is kept as it is, except to and from geocentric systems, and between three-dimensional systems with different datums. A geometry without an SRID, a system that isn't known, a place that a system can't show, such as the far side of the globe on an orthographic map, and a position beyond the edge of a map are an error.
 
-Between two datums, `ST_Transform` uses the transformation of the EPSG registry that is most accurate at each place, without grid files. Where the most accurate one needs a grid file, as from DHDN to ETRS89 in Germany, the result can be off by up to a few meters. The movement of continents between the epochs of two global systems isn't taken into account.
+A cylindrical map, such as the Web Mercator map of `EPSG:3857`, has no edge in the east and the west: a position further out is the place that the next copy of the map shows there. In the other direction a longitude beyond 180 degrees starts again at -180. With `+over` in a PROJ string, longitudes count on in both directions.
+
+A geocentric system, such as `EPSG:4978`, has the coordinates X, Y and Z. A geometry without Z gets only the first two of them, so add a height before, with [`ST_Force3D`](#st_force3d-function).
+
+Between two datums, `ST_Transform` uses the transformation of the EPSG registry that is most accurate at each place, also for the datums of ESRI's systems, and without grid files. Where the most accurate one needs a grid file, as from DHDN to ETRS89 in Germany, the result can be off by up to a few meters. The movement of continents between the epochs of two global systems isn't taken into account.
 
 #### `ST_SRID(geom)` {#st_srid-function}
 

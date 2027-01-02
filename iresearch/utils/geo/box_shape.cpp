@@ -21,6 +21,7 @@
 #include "iresearch/utils/geo/box_shape.hpp"
 
 #include <bit>
+#include <cstdint>
 #include <limits>
 #include <span>
 

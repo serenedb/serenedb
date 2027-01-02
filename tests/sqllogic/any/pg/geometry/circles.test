@@ -228,7 +228,7 @@ skipif postgres
 statement error
 SELECT ST_GeometricMedian('MULTIPOINT M (0 0 -1, 1 1 1)'::geometry);
 ----
-db error: ERROR: ST_GeometricMedian takes no negative weights, not -1
+db error: ERROR: ST_GeometricMedian takes weights from 0 on, not -1
 
 
 

@@ -25,10 +25,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/projections/azimuthal.hpp"
@@ -326,8 +328,7 @@ class Flat final : public Projection {
       const auto size = is_on_globe ? radius : kNoPlace;
       const auto degrees = xs[at] - centre;
       const auto turn = counts_on ? degrees : Wrapped(degrees);
-      const auto [x, y] =
-        formula.Forward(turn * kRadian, latitude * kRadian);
+      const auto [x, y] = formula.Forward(turn * kRadian, latitude * kRadian);
       xs[at] = x * size + easting;
       ys[at] = y * size + northing;
     }
@@ -370,7 +371,58 @@ class Flat final : public Projection {
   bool _counts_on;
 };
 
-using Formulas = TypeAxis<TypeEntry<Kind::Mercator, Mercator>, TypeEntry<Kind::TransverseMercator, TransverseMercator>, TypeEntry<Kind::ZonedMercator, ZonedMercator>, TypeEntry<Kind::ObliqueMercator, ObliqueMercator>, TypeEntry<Kind::SwissMercator, SwissMercator>, TypeEntry<Kind::LabordeMercator, LabordeMercator>, TypeEntry<Kind::CylindricalEqualArea, CylindricalEqualArea>, TypeEntry<Kind::Equirectangular, Equirectangular>, TypeEntry<Kind::Cassini, Cassini>, TypeEntry<Kind::Gall, Gall>, TypeEntry<Kind::Miller, Miller>, TypeEntry<Kind::CompactMiller, CompactMiller>, TypeEntry<Kind::Patterson, Patterson>, TypeEntry<Kind::LambertConic, LambertConic>, TypeEntry<Kind::AlbersConic, AlbersConic>, TypeEntry<Kind::EquidistantConic, EquidistantConic>, TypeEntry<Kind::LambertNearConformal, LambertNearConformal>, TypeEntry<Kind::Polyconic, Polyconic>, TypeEntry<Kind::Bonne, Bonne>, TypeEntry<Kind::Krovak, KrovakCone<false>>, TypeEntry<Kind::LambertAzimuthal, LambertAzimuthal>, TypeEntry<Kind::Stereographic, Stereographic>, TypeEntry<Kind::ObliqueStereographic, ObliqueStereographic>, TypeEntry<Kind::AzimuthalEquidistant, AzimuthalEquidistant>, TypeEntry<Kind::Guam, Guam>, TypeEntry<Kind::Orthographic, Orthographic>, TypeEntry<Kind::Gnomonic, Gnomonic>, TypeEntry<Kind::Perspective, Perspective>, TypeEntry<Kind::Geostationary, Geostationary>, TypeEntry<Kind::TwoPointEquidistant, TwoPointEquidistant>, TypeEntry<Kind::ColombiaUrban, ColombiaUrban>, TypeEntry<Kind::NewZealandGrid, NewZealandGrid>, TypeEntry<Kind::Sinusoidal, Sinusoidal>, TypeEntry<Kind::EqualEarth, EqualEarth>, TypeEntry<Kind::Mollweide, Mollweide>, TypeEntry<Kind::Wagner4, Wagner4>, TypeEntry<Kind::Wagner5, Wagner5>, TypeEntry<Kind::Wagner7, Wagner7>, TypeEntry<Kind::Eckert1, Eckert1>, TypeEntry<Kind::Eckert2, Eckert2>, TypeEntry<Kind::Eckert3, Eckert3>, TypeEntry<Kind::Eckert4, Eckert4>, TypeEntry<Kind::Eckert5, Eckert5>, TypeEntry<Kind::Eckert6, Eckert6>, TypeEntry<Kind::Winkel1, Winkel1>, TypeEntry<Kind::Winkel2, Winkel2>, TypeEntry<Kind::WinkelTripel, WinkelTripel>, TypeEntry<Kind::Aitoff, Aitoff>, TypeEntry<Kind::Hammer, Hammer>, TypeEntry<Kind::Robinson, Robinson>, TypeEntry<Kind::NaturalEarth, NaturalEarth>, TypeEntry<Kind::NaturalEarth2, NaturalEarth2>, TypeEntry<Kind::Times, Times>, TypeEntry<Kind::VanDerGrinten, VanDerGrinten>, TypeEntry<Kind::Loximuthal, Loximuthal>, TypeEntry<Kind::CrasterParabolic, CrasterParabolic>, TypeEntry<Kind::QuarticAuthalic, QuarticAuthalic>, TypeEntry<Kind::FlatPolarQuartic, FlatPolarQuartic>, TypeEntry<Kind::Goode, Goode>, TypeEntry<Kind::GoodeOcean, GoodeOcean>, TypeEntry<Kind::AdamsSquare, AdamsSquare>, TypeEntry<Kind::Spilhaus, Spilhaus>, TypeEntry<Kind::PeirceSquare, PeirceSquare>, TypeEntry<Kind::PeirceDiamond, PeirceDiamond>>;
+using Formulas = TypeAxis<
+  TypeEntry<Kind::Mercator, Mercator>,
+  TypeEntry<Kind::TransverseMercator, TransverseMercator>,
+  TypeEntry<Kind::ZonedMercator, ZonedMercator>,
+  TypeEntry<Kind::ObliqueMercator, ObliqueMercator>,
+  TypeEntry<Kind::SwissMercator, SwissMercator>,
+  TypeEntry<Kind::LabordeMercator, LabordeMercator>,
+  TypeEntry<Kind::CylindricalEqualArea, CylindricalEqualArea>,
+  TypeEntry<Kind::Equirectangular, Equirectangular>,
+  TypeEntry<Kind::Cassini, Cassini>, TypeEntry<Kind::Gall, Gall>,
+  TypeEntry<Kind::Miller, Miller>,
+  TypeEntry<Kind::CompactMiller, CompactMiller>,
+  TypeEntry<Kind::Patterson, Patterson>,
+  TypeEntry<Kind::LambertConic, LambertConic>,
+  TypeEntry<Kind::AlbersConic, AlbersConic>,
+  TypeEntry<Kind::EquidistantConic, EquidistantConic>,
+  TypeEntry<Kind::LambertNearConformal, LambertNearConformal>,
+  TypeEntry<Kind::Polyconic, Polyconic>, TypeEntry<Kind::Bonne, Bonne>,
+  TypeEntry<Kind::Krovak, KrovakCone<false>>,
+  TypeEntry<Kind::LambertAzimuthal, LambertAzimuthal>,
+  TypeEntry<Kind::Stereographic, Stereographic>,
+  TypeEntry<Kind::ObliqueStereographic, ObliqueStereographic>,
+  TypeEntry<Kind::AzimuthalEquidistant, AzimuthalEquidistant>,
+  TypeEntry<Kind::Guam, Guam>, TypeEntry<Kind::Orthographic, Orthographic>,
+  TypeEntry<Kind::Gnomonic, Gnomonic>,
+  TypeEntry<Kind::Perspective, Perspective>,
+  TypeEntry<Kind::Geostationary, Geostationary>,
+  TypeEntry<Kind::TwoPointEquidistant, TwoPointEquidistant>,
+  TypeEntry<Kind::ColombiaUrban, ColombiaUrban>,
+  TypeEntry<Kind::NewZealandGrid, NewZealandGrid>,
+  TypeEntry<Kind::Sinusoidal, Sinusoidal>,
+  TypeEntry<Kind::EqualEarth, EqualEarth>,
+  TypeEntry<Kind::Mollweide, Mollweide>, TypeEntry<Kind::Wagner4, Wagner4>,
+  TypeEntry<Kind::Wagner5, Wagner5>, TypeEntry<Kind::Wagner7, Wagner7>,
+  TypeEntry<Kind::Eckert1, Eckert1>, TypeEntry<Kind::Eckert2, Eckert2>,
+  TypeEntry<Kind::Eckert3, Eckert3>, TypeEntry<Kind::Eckert4, Eckert4>,
+  TypeEntry<Kind::Eckert5, Eckert5>, TypeEntry<Kind::Eckert6, Eckert6>,
+  TypeEntry<Kind::Winkel1, Winkel1>, TypeEntry<Kind::Winkel2, Winkel2>,
+  TypeEntry<Kind::WinkelTripel, WinkelTripel>, TypeEntry<Kind::Aitoff, Aitoff>,
+  TypeEntry<Kind::Hammer, Hammer>, TypeEntry<Kind::Robinson, Robinson>,
+  TypeEntry<Kind::NaturalEarth, NaturalEarth>,
+  TypeEntry<Kind::NaturalEarth2, NaturalEarth2>, TypeEntry<Kind::Times, Times>,
+  TypeEntry<Kind::VanDerGrinten, VanDerGrinten>,
+  TypeEntry<Kind::Loximuthal, Loximuthal>,
+  TypeEntry<Kind::CrasterParabolic, CrasterParabolic>,
+  TypeEntry<Kind::QuarticAuthalic, QuarticAuthalic>,
+  TypeEntry<Kind::FlatPolarQuartic, FlatPolarQuartic>,
+  TypeEntry<Kind::Goode, Goode>, TypeEntry<Kind::GoodeOcean, GoodeOcean>,
+  TypeEntry<Kind::AdamsSquare, AdamsSquare>,
+  TypeEntry<Kind::Spilhaus, Spilhaus>,
+  TypeEntry<Kind::PeirceSquare, PeirceSquare>,
+  TypeEntry<Kind::PeirceDiamond, PeirceDiamond>>;
 
 template<typename Formula>
 std::shared_ptr<const Projection> MakeFlat(const ProjectionSpec& spec) {
@@ -527,10 +579,10 @@ void Reprojection::Side::Move(Corners& corners, size_t begin, size_t count,
     auto* const xs = corners.xs;
     auto* const ys = corners.ys;
     for (size_t at = begin; at != begin + count; ++at) {
-      const auto position = FromEarth(
-        by.Move<IsBackwards>(
-          ToEarth({xs[at], ys[at], corners.heights[at]}, from)),
-        to);
+      const auto position =
+        FromEarth(by.Move<IsBackwards>(
+                    ToEarth({xs[at], ys[at], corners.heights[at]}, from)),
+                  to);
       xs[at] = position.longitude;
       ys[at] = position.latitude;
       corners.heights[at] =

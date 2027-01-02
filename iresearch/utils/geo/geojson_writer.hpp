@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -48,14 +49,13 @@ class GeoJsonSink {
     : _text{text}, _members{members}, _decimals{decimals} {}
 
   void Begin(duckdb::GeometryShape shape, uint32_t) {
-    using enum duckdb::GeometryType;
     _text.Reserve(kTagSize + _members.size());
     auto* at = _text.At();
     bool named = true;
     if (!_levels.empty()) {
       auto& parent = _levels.back();
       at = Separate(at, parent.first);
-      named = parent.type == GEOMETRYCOLLECTION;
+      named = parent.type == duckdb::GeometryType::GEOMETRYCOLLECTION;
     }
     if (named) {
       at = Put(at, R"({"type":")");
@@ -63,10 +63,12 @@ class GeoJsonSink {
       at = Put(at, R"(",)");
       at = Put(at, _members);
       _members = {};
-      at = Put(at, shape.type == GEOMETRYCOLLECTION ? R"("geometries":)"
-                                                    : R"("coordinates":)");
+      at = Put(at, shape.type == duckdb::GeometryType::GEOMETRYCOLLECTION
+                     ? R"("geometries":)"
+                     : R"("coordinates":)");
     }
-    const bool list = shape.type != POINT && shape.type != LINESTRING;
+    const bool list = shape.type != duckdb::GeometryType::POINT &&
+                      shape.type != duckdb::GeometryType::LINESTRING;
     *at = '[';
     _text.MoveTo(at + list);
     _levels.push_back(
@@ -74,19 +76,18 @@ class GeoJsonSink {
   }
 
   void Part(const Vertices& vertices) {
-    using enum duckdb::GeometryType;
     auto& level = _levels.back();
     const auto count = vertices.size();
     _text.Reserve(duckdb::NumberText::SLACK * (count * kAxes + 1));
     auto* at = _text.At();
     switch (level.type) {
-      case POINT:
+      case duckdb::GeometryType::POINT:
         at = vertices.IsEmpty(0) ? Put(at, "[]") : Position(at, vertices, 0);
         break;
-      case LINESTRING:
+      case duckdb::GeometryType::LINESTRING:
         at = Positions(at, vertices);
         break;
-      case MULTIPOINT:
+      case duckdb::GeometryType::MULTIPOINT:
         at = Members(at, vertices);
         break;
       default:

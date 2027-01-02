@@ -60,7 +60,8 @@ using irs::geo::PlaneShape;
 using irs::geo::ShapeWriter;
 
 struct Style {
-  Style(std::string_view options, const char* function, bool has_ends = true)
+  Style(std::string_view options, std::string_view function,
+        bool has_ends = true)
     : function{function}, has_ends{has_ends} {
     for (const auto option :
          absl::StrSplit(options, absl::ByAnyChar(" \t\n"), absl::SkipEmpty())) {
@@ -159,12 +160,12 @@ struct Style {
                     ERR_HINT("There are ", known, "."));
   }
 
-  const char* function;
+  std::string_view function;
   bool has_ends;
   BufferStyle buffer;
 };
 
-void CheckDistance(double distance, const char* function) {
+void CheckDistance(double distance, std::string_view function) {
   if (!std::isfinite(distance)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, " takes a finite distance"));
@@ -256,7 +257,7 @@ class Buffers {
     return _writer.Finish();
   }
 
-  static constexpr const char* kName = "ST_Buffer";
+  static constexpr std::string_view kName = "ST_Buffer";
 
  private:
   ShapeWriter _writer;
@@ -341,10 +342,10 @@ class LineSink {
 };
 
 void OffsetCurve(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr const char* kName = "ST_OffsetCurve";
+  constexpr std::string_view kName = "ST_OffsetCurve";
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::OffsetLine offset;
-  auto style_of = OncePerValue<string_t>([](const string_t& options) {
+  auto style_of = OncePerValue<string_t>([&](const string_t& options) {
     return Style{options.AsView(), kName, /*has_ends=*/false};
   });
   PlaneResult curves;

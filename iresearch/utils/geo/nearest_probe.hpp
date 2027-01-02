@@ -37,6 +37,7 @@
 #include "iresearch/utils/geo/nearest_walk.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/shape_join.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo::join {
 
@@ -96,9 +97,10 @@ class NearestProbe final : public ShapeJoin::Probe,
          .code = HilbertCode(HilbertCell(box.low[0]), HilbertCell(box.low[1])),
          .entries = _wanted});
     }
-    absl::c_sort(_round, [](const Asked& left, const Asked& right) {
-      return left.code < right.code;
-    });
+    ordering::UnstableSort(std::span{_round},
+                           [](const Asked& left, const Asked& right) {
+                             return left.code < right.code;
+                           });
     _at = 0;
     _last = {};
     return probed;

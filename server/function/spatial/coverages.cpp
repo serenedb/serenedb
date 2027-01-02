@@ -98,7 +98,7 @@ class CoveragePartition {
 
 class InvalidEdges {
  public:
-  static constexpr const char* kName = "ST_CoverageInvalidEdges";
+  static constexpr std::string_view kName = "ST_CoverageInvalidEdges";
 
   bool Start(const DataChunk& chunk, idx_t row) {
     const auto gap = ArgumentAt<double>(chunk, 1, row);
@@ -126,7 +126,7 @@ class InvalidEdges {
 
 class SimplifiedCoverage {
  public:
-  static constexpr const char* kName = "ST_CoverageSimplify";
+  static constexpr std::string_view kName = "ST_CoverageSimplify";
 
   bool Start(const DataChunk& chunk, idx_t row) {
     const auto tolerance = ArgumentAt<double>(chunk, 1, row);
@@ -184,7 +184,7 @@ OverlapMerge MergeOf(std::string_view name) {
 
 class CleanCoverage {
  public:
-  static constexpr const char* kName = "ST_CoverageClean";
+  static constexpr std::string_view kName = "ST_CoverageClean";
 
   bool Start(const DataChunk& chunk, idx_t row) {
     const auto max_gap = ArgumentAt<double>(chunk, 1, row);
@@ -227,7 +227,7 @@ class CleanCoverage {
 
 void UniteCoverages(const Vector& lists, idx_t count, Vector& result,
                     const FunctionData*) {
-  static constexpr const char* kName = "ST_CoverageUnion";
+  static constexpr std::string_view kName = "ST_CoverageUnion";
   const GeometryRows rows{ListVector::GetChild(lists)};
   const auto entries = lists.Values<list_entry_t>();
   irs::geo::ResultColumn<string_t> out{result};

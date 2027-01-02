@@ -29,6 +29,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {
+
 void AddLinesOf(const PlaneShape& shape, uint8_t input, LineSet& lines) {
   for (uint32_t at = 0; at != shape.Runs().size(); ++at) {
     const auto& run = shape.Runs()[at];

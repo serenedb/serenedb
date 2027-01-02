@@ -33,6 +33,8 @@
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/precise.hpp"
+#include "iresearch/utils/geo/projections/latitudes.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -130,14 +132,25 @@ struct Space : Plane {
     if (!line.Has(2)) {
       return Plane::LengthOf(line);
     }
-    double length = 0;
-    for (idx_t at = 1; at < line.size(); ++at) {
-      const auto dx = line.X(at) - line.X(at - 1);
-      const auto dy = line.Y(at) - line.Y(at - 1);
-      const auto dz = line.At(2, at) - line.At(2, at - 1);
-      length += std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (line.size() < 2) {
+      return 0;
     }
-    return length;
+    const auto edges = line.size() - 1;
+    const auto sum = [&](auto x, auto y, auto z) IRS_FORCE_INLINE {
+      return SumOf(edges, [&](idx_t at) {
+        const auto dx = x(at + 1) - x(at);
+        const auto dy = y(at + 1) - y(at);
+        const auto dz = z(at + 1) - z(at);
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+      });
+    };
+    return WithXY(line, [&](auto x, auto y) IRS_FORCE_INLINE {
+      if (line.Stride() == sizeof(double)) {
+        const auto* const zs = line.Column(2);
+        return sum(x, y, [&](idx_t at) { return zs[at]; });
+      }
+      return sum(x, y, [&](idx_t at) { return line.At(2, at); });
+    });
   }
 };
 
@@ -146,7 +159,9 @@ class Surface {
   explicit Surface(double whole) noexcept : _whole{whole} {}
 
   void Add(double area, double from, double to, double eastward) noexcept {
-    AddExactly(area);
+    const auto sum = Precise::Sum(_sum, area);
+    _sum = sum.high;
+    _error += sum.low;
     if (eastward > 0) {
       _crossed ^= (from < 0 && to >= 0) || (from > 0 && to == 0);
     } else if (eastward < 0) {
@@ -160,13 +175,6 @@ class Surface {
   }
 
  private:
-  void AddExactly(double term) noexcept {
-    const auto sum = _sum + term;
-    const auto added = sum - _sum;
-    _error += (_sum - (sum - added)) + (term - added);
-    _sum = sum;
-  }
-
   double _whole;
   double _sum = 0;
   double _error = 0;
@@ -247,28 +255,18 @@ class AuthalicSphere {
   using Place = Turn;
 
   explicit AuthalicSphere(const Spheroid& spheroid) noexcept
-    : _squared_radius{spheroid.Surface() / (4 * std::numbers::pi)} {
-    const auto f = spheroid.Flattening();
-    const auto e2 = f * (2 - f);
-    const auto e4 = e2 * e2;
-    const auto e6 = e4 * e2;
-    _twice = -(e2 / 3 + e4 * 31 / 180 + e6 * 59 / 560);
-    _four_times = e4 * 17 / 360 + e6 * 61 / 1260;
-    _six_times = -(e6 * 383 / 45360);
-  }
+    : _squared_radius{spheroid.Surface() / (4 * std::numbers::pi)},
+      _to_authalic{LatitudeSeries::Way::GeographicToAuthalic,
+                   spheroid.Flattening()} {}
 
   IRS_FORCE_INLINE Place At(double latitude) const noexcept {
-    const auto [sin, cos] = Turn::OfDegrees(latitude);
-    const auto sin2 = 2 * sin * cos;
-    const auto cos2 = cos * cos - sin * sin;
-    const auto sin4 = 2 * sin2 * cos2;
-    const auto sin6 = sin2 * (3 - 4 * sin2 * sin2);
-    const auto shift = _twice * sin2 + _four_times * sin4 + _six_times * sin6;
+    const auto at = Turn::OfDegrees(latitude);
+    const auto shift = _to_authalic.At(at);
     const auto squared = shift * shift;
     const auto sin_shift = shift * (1 - squared / 6 * (1 - squared / 20));
     const auto cos_shift = 1 - squared / 2 * (1 - squared / 12);
-    return {sin * cos_shift + cos * sin_shift,
-            cos * cos_shift - sin * sin_shift};
+    return {at.sin * cos_shift + at.cos * sin_shift,
+            at.cos * cos_shift - at.sin * sin_shift};
   }
 
   IRS_FORCE_INLINE double Under(const Place& from, const Place& to,
@@ -278,9 +276,7 @@ class AuthalicSphere {
 
  private:
   double _squared_radius;
-  double _twice;
-  double _four_times;
-  double _six_times;
+  LatitudeSeries _to_authalic;
 };
 
 template<typename Ground>
@@ -377,9 +373,11 @@ class MeasureSink {
 
   void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
     using enum duckdb::GeometryType;
-    _counts = _measure == Measure::Length
-                ? shape.type == LINESTRING || shape.type == MULTILINESTRING
-                : shape.type == POLYGON;
+    const bool is_line =
+      shape.type == LINESTRING || shape.type == MULTILINESTRING;
+    _counts = _measure == Measure::Length    ? is_line
+              : _measure == Measure::Outline ? is_line || shape.type == POLYGON
+                                             : shape.type == POLYGON;
     _shell = true;
   }
 
@@ -582,8 +580,7 @@ double LengthOnSpheroid(const GeometryRow& row, const Spheroid& spheroid,
                         bool with_heights) {
   const SpheroidSurface ground{spheroid};
   const OnGlobe on_spheroid{spheroid, ground, spheroid.Surface(), with_heights};
-  return MeasureRow(Measure::Length, on_spheroid, row) +
-         MeasureRow(Measure::Perimeter, on_spheroid, row);
+  return MeasureRow(Measure::Outline, on_spheroid, row);
 }
 
 }  // namespace irs::geo

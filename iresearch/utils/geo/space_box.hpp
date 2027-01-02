@@ -20,9 +20,10 @@
 
 #pragma once
 
-#include <algorithm>
+#include <array>
 #include <cmath>
-#include <limits>
+
+#include "iresearch/utils/geo/plane.hpp"
 
 namespace irs::geo {
 
@@ -48,65 +49,17 @@ struct SpacePoint {
   }
   double Length() const noexcept { return std::sqrt(Dot(*this)); }
 
+  friend bool operator==(const SpacePoint&,
+                         const SpacePoint&) noexcept = default;
+
   double x;
   double y;
   double z;
+
+  static constexpr std::array<double SpacePoint::*, 3> kAxes{
+    &SpacePoint::x, &SpacePoint::y, &SpacePoint::z};
 };
 
-struct SpaceBox {
-  static constexpr SpaceBox Nothing() noexcept {
-    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-    return {{kInfinity, kInfinity, kInfinity},
-            {-kInfinity, -kInfinity, -kInfinity}};
-  }
-
-  void Add(const SpacePoint& point) noexcept {
-    low = {std::min(low.x, point.x), std::min(low.y, point.y),
-           std::min(low.z, point.z)};
-    high = {std::max(high.x, point.x), std::max(high.y, point.y),
-            std::max(high.z, point.z)};
-  }
-
-  void Add(const SpaceBox& box) noexcept {
-    low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y),
-           std::min(low.z, box.low.z)};
-    high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y),
-            std::max(high.z, box.high.z)};
-  }
-
-  SpaceBox Grown(double margin) const noexcept {
-    const SpacePoint wide{margin, margin, margin};
-    return {low - wide, high + wide};
-  }
-
-  double Reach() const noexcept {
-    return high.x - low.x + high.y - low.y + high.z - low.z;
-  }
-
-  double SquaredDistance(const SpaceBox& other) const noexcept {
-    const auto gap = [](double low, double high, double other_low,
-                        double other_high) {
-      const auto apart = std::max({low - other_high, other_low - high, 0.0});
-      return apart * apart;
-    };
-    return gap(low.x, high.x, other.low.x, other.high.x) +
-           gap(low.y, high.y, other.low.y, other.high.y) +
-           gap(low.z, high.z, other.low.z, other.high.z);
-  }
-
-  double SquaredReach(const SpaceBox& other) const noexcept {
-    const auto reach = [](double low, double high, double other_low,
-                          double other_high) {
-      const auto most = std::max(high - other_low, other_high - low);
-      return most * most;
-    };
-    return reach(low.x, high.x, other.low.x, other.high.x) +
-           reach(low.y, high.y, other.low.y, other.high.y) +
-           reach(low.z, high.z, other.low.z, other.high.z);
-  }
-
-  SpacePoint low;
-  SpacePoint high;
-};
+using SpaceBox = AxisBox<SpacePoint>;
 
 }  // namespace irs::geo

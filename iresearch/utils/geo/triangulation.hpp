@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/geo/plane.hpp"
@@ -41,7 +42,7 @@ class Triangulation {
 
   bool Fix(uint32_t from, uint32_t to, int32_t areas_on_left);
   void FixRing(uint32_t first, uint32_t size, int32_t areas_on_left,
-               const char* function);
+               std::string_view function);
 
   bool IsFlat() const noexcept { return _corners.empty(); }
 

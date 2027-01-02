@@ -203,8 +203,8 @@ double NearestByHand(const irs::geo::Globe& globe, const GlobeShape& left,
           measure(edges.DegreesAt(at));
           if (run.role != irs::geo::Role::Point &&
               at + 1 != run.first + run.size) {
-            measure(irs::geo::DegreesOf(S2::Project(
-              corners.At(corner), edges.At(at), edges.At(at + 1))));
+            measure(irs::geo::DegreesOf(
+              S2::Project(corners.At(corner), edges.At(at), edges.At(at + 1))));
           }
         }
       }
@@ -226,11 +226,11 @@ TEST(GlobeDistanceTests, NearestPlacesAreThoseOnTheSpheroid) {
         for (int i = 0; i != 40; ++i) {
           const Point middle{Uniform(random, -180, 180),
                              Uniform(random, -80, 80)};
-          auto other = irs::geo::DegreesOf(S2::GetPointOnLine(
-            irs::geo::PointAt(middle),
-            irs::geo::PointAt(
-              {Uniform(random, -180, 180), Uniform(random, -90, 90)}),
-            S1Angle::Degrees(apart)));
+          auto other = irs::geo::DegreesOf(
+            S2::GetPointOnLine(irs::geo::PointAt(middle),
+                               irs::geo::PointAt({Uniform(random, -180, 180),
+                                                  Uniform(random, -90, 90)}),
+                               S1Angle::Degrees(apart)));
           other.y = std::clamp(other.y, -84.0, 84.0);
           const auto size = std::min(apart / 3, 5.0);
           const auto shape = [&](const Point& own) {
@@ -252,15 +252,14 @@ TEST(GlobeDistanceTests, NearestPlacesAreThoseOnTheSpheroid) {
           ASSERT_NEAR(nearest->meters, expected, 1e-8 + 1e-12 * expected)
             << flattening << " " << shapes.Text(0) << " " << shapes.Text(1);
           const auto on_sphere = distances.Between(globe, left, right, false);
-          elsewhere +=
-            globe.Distance(on_sphere->left, on_sphere->right, true) >
-            expected + 1e-3;
+          elsewhere += globe.Distance(on_sphere->left, on_sphere->right, true) >
+                       expected + 1e-3;
           for (const auto& [distance, is_within] :
                {std::pair{expected * (1 - 1e-9) - 1e-7, false},
                 std::pair{expected * (1 + 1e-9) + 1e-7, true}}) {
-            ASSERT_EQ(distances.Within(globe, left, right,
-                                       {globe, distance, true}),
-                      is_within)
+            ASSERT_EQ(
+              distances.Within(globe, left, right, {globe, distance, true}),
+              is_within)
               << flattening << " " << absl::StrFormat("%.17g", distance) << " "
               << shapes.Text(0) << " " << shapes.Text(1);
           }
@@ -279,10 +278,10 @@ TEST(GlobeDistanceTests, TheEstimateOnASpheroidIsCloseEnough) {
     const irs::geo::SpheroidGap gaps{flattening};
     for (int i = 0; i != 20'000; ++i) {
       const auto place = [&] {
-        return irs::geo::DegreesOf(
-          S2Point{Uniform(random, -1, 1), Uniform(random, -1, 1),
-                  Uniform(random, -1, 1)}
-            .Normalize());
+        return irs::geo::DegreesOf(S2Point{Uniform(random, -1, 1),
+                                           Uniform(random, -1, 1),
+                                           Uniform(random, -1, 1)}
+                                     .Normalize());
       };
       const auto from = place();
       const auto apart = std::exp(Uniform(random, std::log(1e-8), 1.14));
@@ -291,8 +290,8 @@ TEST(GlobeDistanceTests, TheEstimateOnASpheroidIsCloseEnough) {
                            S1Angle::Radians(apart)));
       const auto left = irs::geo::PointAt(from);
       const auto right = irs::geo::PointAt(to);
-      const auto length = spheroid.Distance(spheroid.At(from.x, from.y),
-                                            spheroid.At(to.x, to.y));
+      const auto length =
+        spheroid.Distance(spheroid.At(from.x, from.y), spheroid.At(to.x, to.y));
       const auto chord = 2 * std::sin(length / 2);
       const auto own = (left - right).Norm2();
       const auto [gap, doubt] =

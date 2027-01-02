@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -90,10 +91,11 @@ void AreaGroups::OrderAlongCurve(const double* xs, const double* ys,
       ++end;
     }
     if (end - first > 1) {
-      absl::c_sort(std::span{_places}.subspan(first, end - first),
-                   [&](const BoxPlace<2>& left, const BoxPlace<2>& right) {
-                     return ComesBefore(xs, ys, item_of(left), item_of(right));
-                   });
+      ordering::UnstableSort(
+        std::span{_places}.subspan(first, end - first),
+        [&](const BoxPlace<2>& left, const BoxPlace<2>& right) {
+          return ComesBefore(xs, ys, item_of(left), item_of(right));
+        });
     }
     first = end;
   }
@@ -202,11 +204,14 @@ bool AreaGroups::AnyEdgeOf(uint32_t item, const Box& box,
 bool AreaGroups::AreNear(const Point& from, const Point& to,
                          const Point& other_from,
                          const Point& other_to) const noexcept {
+  const auto is_near = [&](const Point& point, const Point& start,
+                           const Point& end) {
+    return EdgeFoot{point, start, end}.Gap() <= _margin;
+  };
   return EdgesMeet(from, to, other_from, other_to) ||
-         GapToEdge(from, other_from, other_to) <= _margin ||
-         GapToEdge(to, other_from, other_to) <= _margin ||
-         GapToEdge(other_from, from, to) <= _margin ||
-         GapToEdge(other_to, from, to) <= _margin;
+         is_near(from, other_from, other_to) ||
+         is_near(to, other_from, other_to) || is_near(other_from, from, to) ||
+         is_near(other_to, from, to);
 }
 
 bool AreaGroups::Meet(uint32_t one, uint32_t other, Open& open) const {

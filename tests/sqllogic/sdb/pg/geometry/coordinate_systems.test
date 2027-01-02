@@ -432,7 +432,7 @@ statement error a conformal cone can't touch the globe at a pole
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=lcc +lat_1=90');
 
 
-statement error a radius of 6.378137e\+06 and a flattening of 1.2 make no ellipsoid
+statement error a radius of 6378137 and a flattening of 1.2 make no ellipsoid
 SELECT ST_Transform('SRID=4326;POINT(12 45)'::geometry, '+proj=merc +f=1.2');
 
 
@@ -460,5 +460,9 @@ srid	proj4text
 
 # The datums of ESRI's systems are moved as EPSG's of the same name. PostGIS leaves the coordinates as they are.
 query
-SELECT srid, round(ST_Distance(ST_Transform(place, 4326)::GEOGRAPHY, place_there::GEOGRAPHY)::NUMERIC) AS moved_by, ST_AsText(ST_Transform(place, 4326), 5) = ST_AsText(ST_Transform(ST_SetSRID(place, epsg), 4326), 5) AS as_by_epsg FROM (SELECT srid, epsg, ST_SetSRID(ST_Point(x, y), srid) AS place, ST_SetSRID(ST_Point(x, y), 4326) AS place_there FROM (VALUES (37259, 4735, 162.9, 5.3), (37235, 4626, 55.5, -21.1), (104104, 4611, 114.1, 22.3)) v(srid, epsg, x, y)) s ORDER BY srid;
+SELECT esri, round(ST_DistanceSpheroid(place, ST_Transform(place, esri, 'EPSG:4326'))::NUMERIC) AS moved_by, ST_AsText(ST_Transform(place, esri, 'EPSG:4326'), 5) = ST_AsText(ST_Transform(place, epsg, 'EPSG:4326'), 5) AS as_by_epsg FROM (VALUES ('ESRI:37259', 'EPSG:4735', ST_Point(162.9, 5.3)), ('ESRI:37235', 'EPSG:4626', ST_Point(55.5, -21.1)), ('ESRI:104104', 'EPSG:4611', ST_Point(114.1, 22.3))) v(esri, epsg, place) ORDER BY esri;
 ----
+esri	moved_by	as_by_epsg
+ESRI:104104	304	t
+ESRI:37235	1509	t
+ESRI:37259	2199	t

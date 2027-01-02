@@ -60,8 +60,8 @@ std::array<uint32_t, kDirections> FarthestInEachDirection(
       const auto found =
         Outwards(simd::Load<Lanes>(xs + at), simd::Load<Lanes>(ys + at));
       for (size_t direction = 0; direction != kDirections; ++direction) {
-        own[direction] = found[direction] > own[direction] ? found[direction]
-                                                           : own[direction];
+        own[direction] =
+          found[direction] > own[direction] ? found[direction] : own[direction];
       }
     }
     bool has_farther = at != end;
@@ -108,8 +108,7 @@ struct Octagon {
         .from = from,
         .dx = dx,
         .dy = dy,
-        .slack =
-          kRounding * (std::abs(dx) * height + std::abs(dy) * width)};
+        .slack = kRounding * (std::abs(dx) * height + std::abs(dy) * width)};
       from = to;
     }
   }
@@ -186,9 +185,8 @@ std::span<const HullVertex> ConvexHull::Compute(const PlaneShape& shape) {
   _hull.clear();
   const auto count = _candidates.size();
   const auto add = [&](const Candidate& candidate, size_t least) {
-    while (_hull.size() > least &&
-           Side(_hull[_hull.size() - 2].at, _hull.back().at, candidate.at) >=
-             0) {
+    while (_hull.size() > least && Side(_hull[_hull.size() - 2].at,
+                                        _hull.back().at, candidate.at) >= 0) {
       _hull.pop_back();
     }
     _hull.push_back({candidate.at, shape.ZAt(candidate.vertex)});

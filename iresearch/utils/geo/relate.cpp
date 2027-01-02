@@ -23,6 +23,7 @@
 
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 
@@ -952,10 +953,11 @@ class Evaluation {
     for (uint32_t at = 0; at != sections.size(); ++at) {
       order.push_back({sections[at].node, at});
     }
-    ordering::UnstableSort(std::span{order}, [](const Relate::SectionAt& left,
-                                                const Relate::SectionAt& right) {
-      return left.node < right.node;
-    });
+    ordering::UnstableSort(
+      std::span{order},
+      [](const Relate::SectionAt& left, const Relate::SectionAt& right) {
+        return left.node < right.node;
+      });
     auto& node = _scratch.node;
     for (size_t at = 0; at != order.size() && !_verdict.IsKnown();) {
       std::array<bool, 2> has{};

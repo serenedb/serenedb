@@ -30,6 +30,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numbers>
 
@@ -113,9 +114,8 @@ class LeastOnSpheroid {
       _widest = _gap.WidestOf(most);
       if (kept.size() >= _most_kept) {
         constexpr size_t kFew = 32;
-        std::erase_if(kept, [&](const GlobePair& other) {
-          return other.least > _limit;
-        });
+        std::erase_if(
+          kept, [&](const GlobePair& other) { return other.least > _limit; });
         _most_kept = std::max(kFew, 2 * kept.size());
       }
     }
@@ -223,8 +223,8 @@ class Closest {
     for (uint32_t edge = 0; edge + 1 < ends; ++edge) {
       lengths[edge] = (end[edge + 1] - end[edge]).Norm2();
     }
-    const auto last = corner_leaf.first + corner_leaf.edges +
-                      (corner_leaf.connected ? 1 : 0);
+    const auto last =
+      corner_leaf.first + corner_leaf.edges + (corner_leaf.connected ? 1 : 0);
     for (auto corner = corner_leaf.first; corner != last; ++corner) {
       const auto& point = corners.At(corner);
       GlobePair pair{.corner = corner, .corner_is_left = corner_is_left};
@@ -302,24 +302,14 @@ std::optional<Point> FindInside(const GlobeShape& areas,
   if (!areas.HasAreas()) {
     return std::nullopt;
   }
-  for (const auto& run : other.Runs()) {
-    if (run.role == Role::Hole) {
-      continue;
-    }
-    const auto count = run.role == Role::Point ? run.size : 1;
-    for (auto at = run.first; at != run.first + count; ++at) {
-      if (areas.Contains(other.At(at))) {
-        return other.DegreesAt(at);
-      }
-    }
-  }
-  return std::nullopt;
+  const auto inside = FindCorner(
+    other, [&](const S2Point& corner) { return areas.Contains(corner); });
+  return inside ? std::optional{other.DegreesAt(*inside)} : std::nullopt;
 }
 
 }  // namespace
 
-SpheroidGap::SpheroidGap(double flattening) noexcept
-  : _flattening{flattening} {
+SpheroidGap::SpheroidGap(double flattening) noexcept : _flattening{flattening} {
   constexpr double kOfSeries = 2e-6;
   constexpr double kRounding = 1e-9;
   const auto second = Square(flattening);
@@ -333,8 +323,8 @@ SpheroidGap::SpheroidGap(double flattening) noexcept
 SpheroidGap::Slopes SpheroidGap::SlopesAt(double gap) const noexcept {
   constexpr double kLeast = 1e-20;
   constexpr std::array kAngleBySine = {
-    1.570795579,  -0.999903565, 0.78329788,  -0.648626993,
-    0.509054596,  -0.323932017, 0.135951283, -0.026637151,
+    1.570795579, -0.999903565, 0.78329788,  -0.648626993,
+    0.509054596, -0.323932017, 0.135951283, -0.026637151,
   };
   const auto up = gap / 4;
   const auto cos = std::sqrt(std::max(1 - up, kLeast));
@@ -354,8 +344,8 @@ double SpheroidGap::Bound(const SpaceBox& left,
   }
   const auto apart =
     std::max(left.high.z - right.low.z, right.high.z - left.low.z);
-  const auto both = std::max(
-    {left.low.z + right.low.z, -(left.high.z + right.high.z), 0.0});
+  const auto both =
+    std::max({left.low.z + right.low.z, -(left.high.z + right.high.z), 0.0});
   const auto [across, along] = SlopesAt(gap);
   return std::max(gap + gap * _excess - gap * _doubt -
                     (across * apart * apart - along * both * both),
@@ -475,8 +465,8 @@ double GlobeDistance::GapBetween(const GlobeShape& left,
   if (FindInside(left, right) || FindInside(right, left)) {
     return 0;
   }
-  Closest closest{left, right,
-                  LeastOnSphere{std::nextafter(limit, kInfinity)}, _near};
+  Closest closest{left, right, LeastOnSphere{std::nextafter(limit, kInfinity)},
+                  _near};
   VisitLeafPairs(left, right, _pairs, closest);
   if (closest.Crossing()) {
     return 0;

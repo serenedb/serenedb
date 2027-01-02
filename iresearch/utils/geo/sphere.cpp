@@ -249,18 +249,29 @@ void SphereBox::Add(Longitudes longitudes, double south,
   _extent.Merge(part, GeometryModel::SPHERE);
 }
 
-void SphereBox::AddHeights(const Vertices& vertices, idx_t vertex) noexcept {
-  auto part = GeometryExtent::Empty();
-  if (vertices.Has(2)) {
-    part.z_min = part.z_max = vertices.At(2, vertex);
-  }
-  if (vertices.Has(3)) {
-    part.m_min = part.m_max = vertices.At(3, vertex);
-  }
-  _extent.Merge(part, GeometryModel::SPHERE);
+void SphereBox::AddHeights(const Vertices& vertices) noexcept {
+  const auto add = [&](size_t axis, double& min, double& max) {
+    if (!vertices.Has(axis)) {
+      return;
+    }
+    auto least = min;
+    auto most = max;
+    bool is_known = true;
+    for (idx_t vertex = 0; vertex != vertices.size(); ++vertex) {
+      const auto value = vertices.At(axis, vertex);
+      least = std::min(least, value);
+      most = std::max(most, value);
+      is_known &= !std::isnan(value) || vertices.IsEmpty(vertex);
+    }
+    min = is_known ? least : GeometryExtent::UNKNOWN_MIN;
+    max = is_known ? most : GeometryExtent::UNKNOWN_MAX;
+  };
+  add(2, _extent.z_min, _extent.z_max);
+  add(3, _extent.m_min, _extent.m_max);
 }
 
 void SphereBox::AddPoints(const Vertices& vertices) noexcept {
+  AddHeights(vertices);
   for (idx_t i = 0; i != vertices.size(); ++i) {
     if (vertices.IsEmpty(i)) {
       _empty = true;
@@ -270,7 +281,6 @@ void SphereBox::AddPoints(const Vertices& vertices) noexcept {
     const auto y = vertices.Y(i);
     SDB_ASSERT(IsOnGlobe(x, y));
     Add({x, x}, y, y);
-    AddHeights(vertices, i);
     ++_vertices;
   }
 }
@@ -278,9 +288,7 @@ void SphereBox::AddPoints(const Vertices& vertices) noexcept {
 void SphereBox::AddLine(const Vertices& vertices) noexcept {
   const auto count = vertices.size();
   _vertices += static_cast<uint32_t>(count);
-  for (idx_t i = 0; (vertices.Has(2) || vertices.Has(3)) && i != count; ++i) {
-    AddHeights(vertices, i);
-  }
+  AddHeights(vertices);
 
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();
   Longitudes longitudes{kInfinity, -kInfinity};
@@ -422,7 +430,7 @@ std::optional<uint32_t> SridOf(std::string_view input) {
   if (input.empty()) {
     return std::nullopt;
   }
-  if (input[0] <= 1) {
+  if (static_cast<uint8_t>(input[0]) <= 1) {
     return SridOfBinary(input);
   }
   if (input[0] == '{') {

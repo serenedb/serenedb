@@ -22,7 +22,9 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 #include <tuple>
+#include <type_traits>
 
 #include "iresearch/utils/geo/hilbert_order.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
@@ -106,8 +108,8 @@ class Closest {
         const auto a = PlaceAt(_left, i);
         const auto b = PlaceAt(_left, i + 1);
         for (auto j = right.first; j != right.first + right.edges; ++j) {
-          if (const auto feet = FeetWithin(a, b, PlaceAt(_right, j),
-                                           PlaceAt(_right, j + 1))) {
+          if (const auto feet =
+                FeetWithin(a, b, PlaceAt(_right, j), PlaceAt(_right, j + 1))) {
             Use(*feet, /*swapped=*/false);
           }
         }
@@ -122,8 +124,7 @@ class Closest {
       edges.Tree().ForEachLeaf(
         open,
         [&](const SpaceBox& box) {
-          return !IsDone() &&
-                 face.box.SquaredDistance(box) < _nearest.squared;
+          return !IsDone() && face.box.SquaredDistance(box) < _nearest.squared;
         },
         [&](const Leaf& leaf) { Cross(faces, face, edges, leaf, swapped); });
     }
@@ -153,11 +154,10 @@ class Closest {
     const auto next = edge_leaf.connected ? 1U : 0U;
     for (auto at = vertex_leaf.first; at != EndOf(vertex_leaf); ++at) {
       const auto point = PlaceAt(vertices, at);
-      for (auto edge = edge_leaf.first; edge != edge_leaf.first + edge_leaf.edges;
-           ++edge) {
-        Use(
-          FootOn(point, PlaceAt(edges, edge), PlaceAt(edges, edge + next)),
-          swapped);
+      for (auto edge = edge_leaf.first;
+           edge != edge_leaf.first + edge_leaf.edges; ++edge) {
+        Use(FootOn(point, PlaceAt(edges, edge), PlaceAt(edges, edge + next)),
+            swapped);
       }
     }
   }

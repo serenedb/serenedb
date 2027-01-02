@@ -31,10 +31,14 @@ bool IsOnCurve(const Point& from, const Point& to, const Point& curve_from,
                const Point& curve_to, double most_gap) noexcept {
   const bool is_longer =
     SquaredGap(from, to) >= SquaredGap(curve_from, curve_to);
-  return is_longer ? GapToEdge(curve_from, from, to) <= most_gap &&
-                       GapToEdge(curve_to, from, to) <= most_gap
-                   : GapToEdge(from, curve_from, curve_to) <= most_gap &&
-                       GapToEdge(to, curve_from, curve_to) <= most_gap;
+  const auto is_near = [&](const Point& point, const Point& start,
+                           const Point& end) {
+    return EdgeFoot{point, start, end}.Gap() <= most_gap;
+  };
+  return is_longer
+           ? is_near(curve_from, from, to) && is_near(curve_to, from, to)
+           : is_near(from, curve_from, curve_to) &&
+               is_near(to, curve_from, curve_to);
 }
 
 }  // namespace
@@ -70,7 +74,7 @@ void OffsetLine::AddSections(std::span<const Point> ring,
             continue;
           }
           const auto place =
-            static_cast<double>(at) + PartAlong(from, to, ring[edge]);
+            static_cast<double>(at) + EdgeFoot{ring[edge], from, to}.Part();
           _places[edge] = place;
           if (!nearest || place < own_least) {
             nearest = edge;

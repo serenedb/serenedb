@@ -200,9 +200,9 @@ struct ProjectionSpec {
 };
 
 inline bool IsConic(const ProjectionSpec& spec) noexcept {
-  using enum ProjectionSpec::Kind;
-  return spec.kind == LambertConic || spec.kind == AlbersConic ||
-         spec.kind == EquidistantConic;
+  return spec.kind == ProjectionSpec::Kind::LambertConic ||
+         spec.kind == ProjectionSpec::Kind::AlbersConic ||
+         spec.kind == ProjectionSpec::Kind::EquidistantConic;
 }
 
 }  // namespace irs::geo

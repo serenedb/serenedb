@@ -26,6 +26,7 @@
 #include <cmath>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -85,8 +86,10 @@ struct OnPlane {
 
   static Nearest Project(const Values& from, const Values& to,
                          const Values& point) noexcept {
-    const auto part = irs::geo::PartAlong({from[0], from[1]}, {to[0], to[1]},
-                                          {point[0], point[1]});
+    const auto part = irs::geo::EdgeFoot{
+      {point[0], point[1]},
+      {from[0], from[1]},
+      {to[0], to[1]}}.Part();
     return {part, Distance(Mixed(from, to, part), point)};
   }
 };
@@ -159,7 +162,7 @@ class Track {
   Track(const Space& space, std::vector<double>& ends) noexcept
     : _space{space}, _ends{ends} {}
 
-  void Follow(const Vertices& line, const char* function) {
+  void Follow(const Vertices& line, std::string_view function) {
     _line = line;
     _ends.clear();
     double length = 0;
@@ -219,7 +222,7 @@ class Track {
   Vertices _line{{}, 0, 0};
 };
 
-double RequireFraction(double fraction, const char* function) {
+double RequireFraction(double fraction, std::string_view function) {
   if (!(fraction >= 0 && fraction <= 1)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, ": a fraction is between 0 and 1"));
@@ -228,7 +231,8 @@ double RequireFraction(double fraction, const char* function) {
 }
 
 struct LineReader {
-  std::optional<Vertices> Read(const GeometryRow& row, const char* function) {
+  std::optional<Vertices> Read(const GeometryRow& row,
+                               std::string_view function) {
     if (row.Shape().type != LINESTRING) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG(function, " takes only lines"));
@@ -249,7 +253,7 @@ class PointInterpolator {
 
   template<typename Space>
   string_t Write(const Space& space, const GeometryRow& row, double fraction,
-                 bool repeat, const char* function) {
+                 bool repeat, std::string_view function) {
     RequireFraction(fraction, function);
     const auto vertex = row.Shape().vertex;
     const auto line = _reader.Read(row, function);
@@ -283,7 +287,8 @@ class PointInterpolator {
 };
 
 template<typename Space>
-void InterpolatePointIn(DataChunk& args, Vector& result, const char* function) {
+void InterpolatePointIn(DataChunk& args, Vector& result,
+                        std::string_view function) {
   PointInterpolator interpolator{result};
   Evaluate<string_t, GeometryRow, double>(
     ArgumentsOf(args), args.size(), result,
@@ -356,7 +361,7 @@ struct Located {
 };
 
 std::optional<Values> RequirePoint(const GeometryRow& row,
-                                   const char* function) {
+                                   std::string_view function) {
   if (!row.IsPoint()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, ": the second argument must be a point"));
@@ -369,7 +374,7 @@ template<typename Space>
 std::optional<double> LocatePoint(LineReader& reader, const Space& space,
                                   const GeometryRow& row,
                                   const GeometryRow& point) {
-  constexpr const char* kName = "ST_LineLocatePoint";
+  constexpr std::string_view kName = "ST_LineLocatePoint";
   const auto line = reader.Read(row, kName);
   const auto at = RequirePoint(point, kName);
   if (!line || !at) {
@@ -407,7 +412,7 @@ void GlobeLocatePoint(DataChunk& args, ExpressionState& state, Vector& result) {
 
 template<typename Space>
 void SubstringIn(const Space& space, DataChunk& args, Vector& result) {
-  constexpr const char* kName = "ST_LineSubstring";
+  constexpr std::string_view kName = "ST_LineSubstring";
   GeometryTree tree;
   Columns columns;
   std::vector<double> ends;
@@ -513,7 +518,8 @@ void OffsetPoint(Values& at, const Values& from, const Values& to,
   at[1] += (to[0] - from[0]) / length * offset;
 }
 
-void RequireAxis(const GeometryRow& row, size_t axis, const char* function) {
+void RequireAxis(const GeometryRow& row, size_t axis,
+                 std::string_view function) {
   if (!irs::geo::HasAxis(row.Shape().vertex, axis)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -529,7 +535,7 @@ class MeasureLocator {
     : _writer{StringVector::GetStringHeap(result)} {}
 
   string_t Locate(const GeometryRow& row, double measure, double offset,
-                  const char* function) {
+                  std::string_view function) {
     RequireAxis(row, kM, function);
     _tree.Read(row);
     _points.Clear();
@@ -601,7 +607,7 @@ class RangeCutter {
     : _writer{StringVector::GetStringHeap(result)} {}
 
   string_t Cut(const GeometryRow& row, size_t axis, double from, double to,
-               double offset, const char* function) {
+               double offset, std::string_view function) {
     RequireAxis(row, axis, function);
     _tree.Read(row);
     _axis = axis;
@@ -698,7 +704,7 @@ class RangeCutter {
     CloseLine();
   }
 
-  void CutArea(std::span<const Vertices> rings, const char* function) {
+  void CutArea(std::span<const Vertices> rings, std::string_view function) {
     if (_offset != 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG(function, " can't offset an area"));
@@ -795,7 +801,7 @@ class RangeCutter {
 };
 
 void LocateBetween(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr const char* kName = "ST_LocateBetween";
+  constexpr std::string_view kName = "ST_LocateBetween";
   MeasureLocator locator{result};
   RangeCutter cutter{result};
   Evaluate<string_t, GeometryRow, double, double, double>(
@@ -817,7 +823,7 @@ void LocateBetweenElevations(DataChunk& args, ExpressionState&,
 }
 
 void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr const char* kName = "ST_InterpolatePoint";
+  constexpr std::string_view kName = "ST_InterpolatePoint";
   GeometryTree tree;
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -845,7 +851,7 @@ void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void AddMeasure(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr const char* kName = "ST_AddMeasure";
+  constexpr std::string_view kName = "ST_AddMeasure";
   GeometryTree tree;
   Columns columns;
   std::vector<double> ends;
@@ -906,7 +912,9 @@ ScalarFunction OfGlobe(const More& more, const LogicalType& result,
   return MakeGeoFunction(parameters, result, execute, GlobeData::Bind);
 }
 
-GeoParameter OfDouble(const char* name) { return {name, LogicalType::DOUBLE}; }
+GeoParameter OfDouble(std::string_view name) {
+  return {name, LogicalType::DOUBLE};
+}
 
 GeoParameter Offset() {
   return {"leftrightoffset", LogicalType::DOUBLE, Value::DOUBLE(0)};

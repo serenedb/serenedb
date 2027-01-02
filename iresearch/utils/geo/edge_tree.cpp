@@ -39,9 +39,8 @@ void EdgeTree::Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
 }
 
 void EdgeTree::Finish() {
-  FinishBy([](std::span<const Box> boxes) {
-    return OrderAlongHilbertCurve(boxes);
-  });
+  FinishBy(
+    [](std::span<const Box> boxes) { return OrderAlongHilbertCurve(boxes); });
 }
 
 void EdgePairs::Fill(const double* __restrict xs, const double* __restrict ys,

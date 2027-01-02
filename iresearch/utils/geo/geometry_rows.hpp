@@ -117,20 +117,19 @@ class BlobStream {
     const auto [type, vertex] = _reader.ReadHeader();
     const duckdb::GeometryShape shape{type, vertex};
     const auto width = duckdb::GetDimensions(vertex) * sizeof(double);
-    using enum duckdb::GeometryType;
     switch (type) {
-      case POINT:
+      case duckdb::GeometryType::POINT:
         _sink->Begin(shape, 1);
         Part(vertex, 1, width);
         break;
-      case LINESTRING:
+      case duckdb::GeometryType::LINESTRING:
         _sink->Begin(shape, 1);
         Line(vertex, width);
         break;
-      case POLYGON:
+      case duckdb::GeometryType::POLYGON:
         Lines(shape, width, /*headers=*/false);
         break;
-      case MULTIPOINT: {
+      case duckdb::GeometryType::MULTIPOINT: {
         constexpr auto kHeader = sizeof(uint8_t) + sizeof(uint32_t);
         const auto points = _reader.Read<uint32_t>();
         _sink->Begin(shape, points);
@@ -140,7 +139,7 @@ class BlobStream {
         }
         break;
       }
-      case MULTILINESTRING:
+      case duckdb::GeometryType::MULTILINESTRING:
         Lines(shape, width, /*headers=*/true);
         break;
       default:
@@ -298,9 +297,9 @@ class GeometryRows {
     }
 
     std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {
-      using enum duckdb::GeometryType;
       const auto type = ShapeAt(row).type;
-      if (type == POINT || type == MULTIPOINT) {
+      if (type == duckdb::GeometryType::POINT ||
+          type == duckdb::GeometryType::MULTIPOINT) {
         return std::nullopt;
       }
       const auto parts = arrays.lists[0][arrays.rows.sel->get_index(row)];
@@ -338,23 +337,22 @@ class GeometryRows {
         return;
       }
       const auto parts = lists[0][at];
-      using enum duckdb::GeometryType;
       switch (shape.type) {
-        case LINESTRING:
+        case duckdb::GeometryType::LINESTRING:
           sink.Begin(shape, 1);
           Part(shape.vertex, parts, sink);
           break;
-        case MULTIPOINT:
+        case duckdb::GeometryType::MULTIPOINT:
           sink.Begin(shape, static_cast<uint32_t>(parts.length));
           if (parts.length != 0) {
             Part(shape.vertex, parts, sink);
           }
           break;
-        case MULTIPOLYGON:
+        case duckdb::GeometryType::MULTIPOLYGON:
           sink.Begin(shape, static_cast<uint32_t>(parts.length));
           for (duckdb::idx_t part = 0; part != parts.length; ++part) {
-            Lines({POLYGON, shape.vertex}, lists[1][parts.offset + part],
-                  lists[2], sink);
+            Lines({duckdb::GeometryType::POLYGON, shape.vertex},
+                  lists[1][parts.offset + part], lists[2], sink);
             sink.End();
           }
           break;

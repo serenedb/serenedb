@@ -29,6 +29,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -414,8 +415,7 @@ void CenterClusters::Seed(uint32_t count, Parallel parallel) {
   _centers.Set(0, _places.At(first));
   absl::c_fill(_upper, kInfinity);
   while (true) {
-    const auto next =
-      TakeNearer(_centers.At(_centers.Size() - 1), parallel);
+    const auto next = TakeNearer(_centers.At(_centers.Size() - 1), parallel);
     if (_centers.Size() == count || _upper[next] == 0) {
       return;
     }
@@ -555,8 +555,7 @@ void CenterClusters::MeasureHalfGaps(Parallel parallel) {
           }
           const auto others = std::bit_cast<Numbers<Number>>(squared);
           for (size_t lane = 0; lane != others.size(); ++lane) {
-            least =
-              at + lane == own ? least : std::min(least, others[lane]);
+            least = at + lane == own ? least : std::min(least, others[lane]);
           }
         });
         _half_gaps[own] = std::sqrt(least) / 2;
@@ -635,8 +634,7 @@ std::span<const int32_t> CenterClusters::Cluster(duckdb::ClientContext& context,
   const auto parallel = Interruptible(context);
   Seed(static_cast<uint32_t>(std::min<size_t>(count, members)), parallel);
   Settle(parallel);
-  while (max_radius > 0 && _centers.Size() < members &&
-         SplitWide(max_radius)) {
+  while (max_radius > 0 && _centers.Size() < members && SplitWide(max_radius)) {
     Settle(parallel);
   }
   std::vector<int32_t> number_of(_centers.Size(), kNoCluster);

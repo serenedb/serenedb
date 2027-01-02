@@ -95,10 +95,6 @@ struct Turn {
 
   double Degrees() const noexcept;
 
-  double sin;
-  double cos;
-
- private:
   IRS_FORCE_INLINE static Turn Beyond(const detail::Nearest& quarters,
                                       double rest) noexcept {
     constexpr std::array kSine = {
@@ -126,6 +122,9 @@ struct Turn {
     return std::bit_cast<double>(std::bit_cast<uint64_t>(value) ^
                                  ((quarters & 2) << 62));
   }
+
+  double sin;
+  double cos;
 };
 
 IRS_FORCE_INLINE inline double Arctangent(double y, double x) noexcept {

@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -204,7 +205,7 @@ void LineFromMultiPoint(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-const Vertices& RequireRing(const GeometryTree& tree, const char* what) {
+const Vertices& RequireRing(const GeometryTree& tree, std::string_view what) {
   const auto& root = tree.Root();
   if (root.Type() != LINESTRING) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

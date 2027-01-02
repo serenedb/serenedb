@@ -85,8 +85,8 @@ class DistanceSimplifier {
     }
     _line.Clear();
     _line.Add(vertices);
-    const auto far = _far.Keep(_line.Axis(0), _line.Axis(1), count, tolerance,
-                               least);
+    const auto far =
+      _far.Keep(_line.Axis(0), _line.Axis(1), count, tolerance, least);
     const auto first = kept.size();
     for (uint32_t at = 0; at != count; ++at) {
       if (far[at] != 0) {

@@ -1059,8 +1059,8 @@ TEST(CellsTest, WhatLiesInsideMatches) {
       check(on_plane,
             *CellSearch::OnPlane(wanted, Extent::Farthest, distance + 2), 0,
             [&](const GeometryRow& row) {
-              return irs::geo::PlaneDistance{}.Farthest(
-                       irs::geo::PlaneShape{row}, own)
+              return irs::geo::PlaneDistance{}
+                       .Farthest(irs::geo::PlaneShape{row}, own)
                        .distance <= distance + 2;
             });
       const double metres = std::max(distance * 1.1e5, 1e-5);

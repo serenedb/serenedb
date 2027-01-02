@@ -164,9 +164,8 @@ void PointsAt(std::span<const Point> degrees, S2Point* points) {
     for (size_t at = 0; at != count; ++at) {
       const auto longitude = Turn::OfDegrees(own[at].x);
       const auto latitude = Turn::OfDegrees(own[at].y);
-      points[at] =
-        S2Point{latitude.cos * longitude.cos, latitude.cos * longitude.sin,
-                latitude.sin};
+      points[at] = S2Point{latitude.cos * longitude.cos,
+                           latitude.cos * longitude.sin, latitude.sin};
     }
     degrees = degrees.subspan(count);
     points += count;

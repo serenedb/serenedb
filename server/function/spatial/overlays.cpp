@@ -23,6 +23,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -51,7 +52,7 @@ using irs::geo::OverlayKind;
 using irs::geo::ShapeLayers;
 using irs::geo::ShapeWriter;
 
-constexpr const char* NameOf(OverlayKind kind) {
+constexpr std::string_view NameOf(OverlayKind kind) {
   switch (kind) {
     case OverlayKind::Intersection:
       return "ST_Intersection";
@@ -190,7 +191,7 @@ class Wrapper {
   }
 
  private:
-  static constexpr const char* kName = "ST_WrapX";
+  static constexpr std::string_view kName = "ST_WrapX";
 
   void MoveParts(const irs::geo::Box& stays, double by) {
     const std::array ring{

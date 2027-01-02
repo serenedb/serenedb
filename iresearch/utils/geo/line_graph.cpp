@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/geo/orientation.hpp"
@@ -525,19 +526,22 @@ bool RingBuilder::Assemble(const LineGraph& graph,
   if (!PlaceHoles(are_faces)) {
     return false;
   }
-  absl::c_stable_sort(_placed, [](const Hole& left, const Hole& right) {
-    return left.shell < right.shell;
-  });
-  size_t next = 0;
-  for (uint32_t at = 0; at != _shells.size(); ++at) {
-    const auto first = static_cast<uint32_t>(_holes.size());
-    for (; next != _placed.size() && _placed[next].shell == at; ++next) {
-      _holes.push_back(_placed[next].ring);
-    }
-    _polygons.push_back(
-      {.shell = _shells[at],
-       .first_hole = first,
-       .holes = static_cast<uint32_t>(_holes.size()) - first});
+  _polygons.reserve(_shells.size());
+  for (const auto shell : _shells) {
+    _polygons.push_back({.shell = shell, .first_hole = 0, .holes = 0});
+  }
+  for (const auto& hole : _placed) {
+    ++_polygons[hole.shell].holes;
+  }
+  uint32_t holes = 0;
+  for (auto& polygon : _polygons) {
+    polygon.first_hole = holes;
+    holes += std::exchange(polygon.holes, 0);
+  }
+  _holes.resize(holes);
+  for (const auto& hole : _placed) {
+    auto& polygon = _polygons[hole.shell];
+    _holes[polygon.first_hole + polygon.holes++] = hole.ring;
   }
   return true;
 }

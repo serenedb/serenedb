@@ -18,7 +18,12 @@
 #include <absl/strings/str_replace.h>
 
 #include <cmath>
+#include <cstdint>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/utils/geo/coordinate_system.hpp"
 #include "iresearch/utils/geo/coordinate_system_tables.hpp"
@@ -289,7 +294,8 @@ class Wkt1Writer {
     const auto* known = ProjectionMethod::Find(method.code);
     const auto axes = tables::AxesOf(row.axes);
     const auto unit = Unit::Of(axes[0].unit);
-    const auto geodetic_unit = Unit::Of(tables::AxesOf(parts.Geodetic().axes)[0].unit);
+    const auto geodetic_unit =
+      Unit::Of(tables::AxesOf(parts.Geodetic().axes)[0].unit);
     const auto angle_unit = Unit::Of(conversion.angle_unit);
     const auto length_unit = Unit::Of(conversion.length_unit);
     constexpr uint16_t kMercator = 9804;

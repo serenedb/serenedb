@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/geo/outline.hpp"
@@ -33,7 +34,8 @@ namespace irs::geo {
 
 class ConcaveHull {
  public:
-  explicit ConcaveHull(const char* function) noexcept : _function{function} {}
+  explicit ConcaveHull(std::string_view function) noexcept
+    : _function{function} {}
 
   bool AroundPoints(const PlaneShape& shape, double ratio, bool allows_holes,
                     PlaneResult& result);
@@ -43,16 +45,17 @@ class ConcaveHull {
 
  private:
   struct Candidate {
-    bool operator<(const Candidate& other) const noexcept {
-      return size != other.size   ? size < other.size
-             : area != other.area ? area < other.area
-                                  : triangle > other.triangle;
-    }
-
     double size;
     double area;
     uint32_t triangle;
   };
+
+  static bool IsSmaller(const Candidate& left,
+                        const Candidate& right) noexcept {
+    return left.size != right.size   ? left.size < right.size
+           : left.area != right.area ? left.area < right.area
+                                     : left.triangle > right.triangle;
+  }
 
   struct Lengths {
     void Add(double length) noexcept;
@@ -90,7 +93,7 @@ class ConcaveHull {
   static constexpr int32_t kShell = 1;
   static constexpr int32_t kHole = 1 << 16;
 
-  const char* _function;
+  std::string_view _function;
   Sites _sites;
   Triangulation _mesh;
   std::vector<uint8_t> _removed;

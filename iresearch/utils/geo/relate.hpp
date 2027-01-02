@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,20 +74,19 @@ enum class Relation : uint8_t {
 };
 
 constexpr Relation Mirrored(Relation relation) noexcept {
-  using enum Relation;
   switch (relation) {
-    case Contains:
-      return Within;
-    case Within:
-      return Contains;
-    case Covers:
-      return CoveredBy;
-    case CoveredBy:
-      return Covers;
-    case ContainsProperly:
-      return WithinProperly;
-    case WithinProperly:
-      return ContainsProperly;
+    case Relation::Contains:
+      return Relation::Within;
+    case Relation::Within:
+      return Relation::Contains;
+    case Relation::Covers:
+      return Relation::CoveredBy;
+    case Relation::CoveredBy:
+      return Relation::Covers;
+    case Relation::ContainsProperly:
+      return Relation::WithinProperly;
+    case Relation::WithinProperly:
+      return Relation::ContainsProperly;
     default:
       return relation;
   }
@@ -100,17 +100,16 @@ class PointPlaces {
           return static_cast<uint8_t>(
             ((1U << static_cast<uint8_t>(locations)) | ...));
         };
-        using enum Relation;
         switch (of_area_and_point) {
-          case Disjoint:
+          case Relation::Disjoint:
             return kBits(Location::Exterior);
-          case Touches:
+          case Relation::Touches:
             return kBits(Location::Boundary);
-          case Contains:
-          case ContainsProperly:
+          case Relation::Contains:
+          case Relation::ContainsProperly:
             return kBits(Location::Interior);
-          case Intersects:
-          case Covers:
+          case Relation::Intersects:
+          case Relation::Covers:
             return kBits(Location::Interior, Location::Boundary);
           default:
             return uint8_t{0};

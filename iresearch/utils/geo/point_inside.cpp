@@ -13,6 +13,7 @@
 #include "iresearch/utils/geo/point_inside.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <span>
 

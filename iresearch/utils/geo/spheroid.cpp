@@ -26,6 +26,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/precise.hpp"
 
 namespace irs::geo {
 namespace {
@@ -191,25 +192,11 @@ double SurfaceLength(double expansion, double arc, const Turn& from,
          (arc + SeriesBetween<true, Spheroid::kOrder>(from, to, series));
 }
 
-struct ExactSum {
-  double value;
-  double error;
-};
-
-ExactSum AddExactly(double left, double right) noexcept {
-  const auto sum = left + right;
-  const auto left_part = sum - right;
-  const auto right_part = sum - left_part;
-  return {sum,
-          sum != 0 ? 0 - ((left_part - left) + (right_part - right)) : sum};
-}
-
-ExactSum TurnBetween(double from, double to) noexcept {
-  const auto rough = AddExactly(Wrapped(-from), Wrapped(to));
-  auto turn = AddExactly(Wrapped(rough.value), rough.error);
-  if (turn.value == 0 || std::abs(turn.value) == kEastmost) {
-    turn.value =
-      std::copysign(turn.value, turn.error == 0 ? to - from : -turn.error);
+Precise TurnBetween(double from, double to) noexcept {
+  const auto rough = Precise::Sum(Wrapped(-from), Wrapped(to));
+  auto turn = Precise::Sum(Wrapped(rough.high), rough.low);
+  if (turn.high == 0 || std::abs(turn.high) == kEastmost) {
+    turn.high = std::copysign(turn.high, turn.low == 0 ? to - from : -turn.low);
   }
   return turn;
 }
@@ -221,10 +208,10 @@ double Rounded(double degrees) noexcept {
   return std::copysign(rest > 0 ? kNearZero - rest : size, degrees);
 }
 
-Turn OfTurn(const ExactSum& turn) noexcept {
-  SDB_ASSERT(!(turn.value < 0) && !(turn.value > kEastmost));
-  const auto quarters = std::rint(turn.value / 90);
-  const auto rest = Rounded(turn.value - quarters * 90 + turn.error);
+Turn OfTurn(const Precise& turn) noexcept {
+  SDB_ASSERT(!(turn.high < 0) && !(turn.high > kEastmost));
+  const auto quarters = std::rint(turn.high / 90);
+  const auto rest = Rounded(turn.high - quarters * 90 + turn.low);
   const auto [sin, cos] = Turn{rest * kRadian};
   if (quarters == 1) {
     return {cos, 0 - sin};
@@ -612,8 +599,8 @@ struct Spheroid::Places {
     stretches[at] = place.stretch;
   }
   IRS_FORCE_INLINE Position At(size_t at) const noexcept {
-    return {longitudes[at], latitudes[at], {sines[at], cosines[at]},
-            stretches[at]};
+    return {
+      longitudes[at], latitudes[at], {sines[at], cosines[at]}, stretches[at]};
   }
 
   std::array<double, kAtOnce + 1> longitudes;
@@ -624,10 +611,9 @@ struct Spheroid::Places {
 };
 
 template<typename FromAt, typename ToAt>
-IRS_FORCE_INLINE void Spheroid::Measure(size_t count, const FromAt& from_at,
-                                        const ToAt& to_at,
-                                        double* __restrict lengths)
-  const noexcept {
+IRS_FORCE_INLINE void Spheroid::Measure(
+  size_t count, const FromAt& from_at, const ToAt& to_at,
+  double* __restrict lengths) const noexcept {
   constexpr double kMostDegrees = 1;
   constexpr double kNearDegrees = 1.01 * kShortChord / kRadian;
   const auto spheroid = *this;
@@ -656,9 +642,8 @@ IRS_FORCE_INLINE void Spheroid::Measure(size_t count, const FromAt& from_at,
   std::array<double, kAtOnce> estimates;
   std::array<double, kAtOnce> doubts;
   for (size_t at = 0; at != count; ++at) {
-    const auto [length, doubt] =
-      spheroid.Estimated(from_at(at).reduced, to_at(at).reduced,
-                         degrees[at] * kRadian);
+    const auto [length, doubt] = spheroid.Estimated(
+      from_at(at).reduced, to_at(at).reduced, degrees[at] * kRadian);
     estimates[at] = length;
     doubts[at] = doubt;
   }
@@ -723,10 +708,10 @@ void Spheroid::Distances(std::span<const Point> from, std::span<const Point> to,
 Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
                                      bool with_area) const noexcept {
   auto turn = TurnBetween(from.longitude, to.longitude);
-  const auto eastward = turn.value;
-  const auto east = std::signbit(turn.value) ? -1.0 : 1.0;
-  turn.value *= east;
-  turn.error *= east;
+  const auto eastward = turn.high;
+  const auto east = std::signbit(turn.high) ? -1.0 : 1.0;
+  turn.high *= east;
+  turn.low *= east;
 
   const bool swapped =
     std::abs(from.latitude) < std::abs(to.latitude) || std::isnan(to.latitude);
@@ -739,7 +724,7 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
     .first_stretch = high.stretch,
     .second = {low.reduced.sin * north, low.reduced.cos},
     .second_stretch = low.stretch,
-    .longitude = turn.value * kRadian,
+    .longitude = turn.high * kRadian,
     .turn = OfTurn(turn),
   };
   if (ends.first.cos < -ends.first.sin) {
@@ -769,7 +754,7 @@ Spheroid::Geodesic Spheroid::Connect(const Position& from, const Position& to,
       length = 0;
     }
   } else if (ends.first.sin == 0 &&
-             (kEastmost - turn.value) - turn.error >= _f * kEastmost) {
+             (kEastmost - turn.high) - turn.low >= _f * kEastmost) {
     start = {1, 0};
     end = {1, 0};
     length = _a * ends.longitude;

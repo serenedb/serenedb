@@ -89,15 +89,14 @@ class PlaneResult {
 
   template<typename Sink>
   void WritePolygons(Sink& sink, Grouping grouping) const {
-    using enum duckdb::GeometryType;
     const auto polygons = static_cast<uint32_t>(_ring_counts.size());
     const bool multi = IsMulti(grouping, polygons);
     if (multi) {
-      sink.Begin({MULTIPOLYGON, Axes()}, polygons);
+      sink.Begin({duckdb::GeometryType::MULTIPOLYGON, Axes()}, polygons);
     }
     uint32_t ring = 0;
     for (const auto rings : _ring_counts) {
-      sink.Begin({POLYGON, Axes()}, rings);
+      sink.Begin({duckdb::GeometryType::POLYGON, Axes()}, rings);
       for (const auto end = ring + rings; ring != end; ++ring) {
         const auto& line = _rings.Lines()[ring];
         sink.Part(VerticesOf(_rings, line.first, line.size));
@@ -111,15 +110,14 @@ class PlaneResult {
 
   template<typename Sink>
   void WriteLines(Sink& sink, Grouping grouping) const {
-    using enum duckdb::GeometryType;
     const auto lines = static_cast<uint32_t>(_lines.Lines().size());
     const bool multi = IsMulti(grouping, lines);
     if (multi) {
-      sink.Begin({MULTILINESTRING, Axes()}, lines);
+      sink.Begin({duckdb::GeometryType::MULTILINESTRING, Axes()}, lines);
     }
     for (const auto& line : _lines.Lines()) {
       if (!multi) {
-        sink.Begin({LINESTRING, Axes()}, 1);
+        sink.Begin({duckdb::GeometryType::LINESTRING, Axes()}, 1);
       }
       sink.Part(VerticesOf(_lines, line.first, line.size));
       if (!multi) {
@@ -133,16 +131,15 @@ class PlaneResult {
 
   template<typename Sink>
   void WritePoints(Sink& sink, Grouping grouping) const {
-    using enum duckdb::GeometryType;
     const auto points = _points.VertexCount();
     if (IsMulti(grouping, points)) {
-      sink.Begin({MULTIPOINT, Axes()}, points);
+      sink.Begin({duckdb::GeometryType::MULTIPOINT, Axes()}, points);
       sink.Part(VerticesOf(_points, 0, points));
       sink.End();
       return;
     }
     for (uint32_t at = 0; at != points; ++at) {
-      sink.Begin({POINT, Axes()}, 1);
+      sink.Begin({duckdb::GeometryType::POINT, Axes()}, 1);
       sink.Part(VerticesOf(_points, at, 1));
       sink.End();
     }

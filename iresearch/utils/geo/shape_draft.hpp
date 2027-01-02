@@ -20,8 +20,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/columns.hpp"
 
 namespace irs::geo {
@@ -50,11 +52,12 @@ class ShapeDraft {
   duckdb::idx_t RunSize() const noexcept { return _vertices.size() - _run; }
 
   void EndRun() {
-    using enum duckdb::GeometryType;
     const auto size = static_cast<uint32_t>(RunSize());
     auto& shape = _steps[_open.back()];
-    shape.count += shape.type == MULTIPOINT ? size : 1;
-    _steps.push_back({.count = size, .type = INVALID, .move = Move::Run});
+    shape.count += shape.type == duckdb::GeometryType::MULTIPOINT ? size : 1;
+    _steps.push_back({.count = size,
+                      .type = duckdb::GeometryType::INVALID,
+                      .move = Move::Run});
     _run = _vertices.size();
   }
 

@@ -25,10 +25,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/geo/overlay.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 namespace {
@@ -153,9 +156,10 @@ bool Reach::CoversEdge(const PlaneShape& from, const Point& start,
         }
       }
     });
-  absl::c_sort(_spans, [](const Span& left, const Span& right) {
-    return left.first < right.first;
-  });
+  ordering::UnstableSort(std::span{_spans},
+                         [](const Span& left, const Span& right) {
+                           return left.first < right.first;
+                         });
   double covered = 0;
   const auto is_gap = [&](double until) {
     return until - covered > kSmallestGap &&

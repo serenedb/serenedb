@@ -16,9 +16,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <utility>
 
 #include "iresearch/utils/containers/sort_unique.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/element_sink.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 

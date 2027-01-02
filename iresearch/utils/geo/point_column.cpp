@@ -20,12 +20,36 @@
 
 #include "iresearch/utils/geo/point_column.hpp"
 
+#include <cstdint>
 #include <limits>
 
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace irs::geo {
+namespace {
+
+struct OnlyPoint {
+  void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
+    is_point = is_first && shape.type == duckdb::GeometryType::POINT;
+    is_first = false;
+  }
+
+  void Part(const Vertices& vertices) noexcept {
+    if (is_point && !vertices.IsEmpty(0)) {
+      at = {vertices.X(0), vertices.Y(0)};
+    }
+  }
+
+  void End() noexcept {}
+
+  Point at{std::numeric_limits<double>::quiet_NaN(),
+           std::numeric_limits<double>::quiet_NaN()};
+  bool is_first = true;
+  bool is_point = false;
+};
+
+}  // namespace
 
 PointColumn::PointColumn(const duckdb::Vector& rows, duckdb::idx_t count)
   : _rows{rows} {
@@ -61,10 +85,14 @@ void PointColumn::ReadConstant() {
 
 void PointColumn::Decode(duckdb::idx_t count) {
   for (duckdb::idx_t row = 0; row != count; ++row) {
+    OnlyPoint found;
     const bool valid = _rows.IsValid(row);
-    if (valid && !GeometryRow{_rows, row}.IsPoint()) {
-      _decoded.reset();
-      return;
+    if (valid) {
+      _rows.Read(row, found);
+      if (!found.is_point) {
+        _decoded.reset();
+        return;
+      }
     }
     if (!_decoded) {
       _decoded.emplace(count);
@@ -73,12 +101,9 @@ void PointColumn::Decode(duckdb::idx_t count) {
       _decoded->validity.SetInvalid(row);
       continue;
     }
-    const auto point = PointOf({_rows, row});
     auto* const at = _decoded->coordinates.get() + row;
-    at[0] =
-      point.empty ? std::numeric_limits<double>::quiet_NaN() : point.at[0];
-    at[count] =
-      point.empty ? std::numeric_limits<double>::quiet_NaN() : point.at[1];
+    at[0] = found.at.x;
+    at[count] = found.at.y;
   }
   if (_decoded) {
     _xs = _decoded->coordinates.get();

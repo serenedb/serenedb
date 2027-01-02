@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
+#include <span>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/element_sink.hpp"

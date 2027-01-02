@@ -563,8 +563,9 @@ TEST(PlaneTest, HullsHoldTheirPoints) {
     if (hull.size() < 4) {
       ASSERT_LT(hull.size(), 3);
       for (const auto& point : points) {
-        EXPECT_EQ(irs::geo::GapToEdge(point, hull.front().at, hull.back().at),
-                  0);
+        EXPECT_EQ(
+          (irs::geo::EdgeFoot{point, hull.front().at, hull.back().at}.Gap()),
+          0);
       }
       continue;
     }

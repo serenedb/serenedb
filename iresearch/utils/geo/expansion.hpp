@@ -73,25 +73,30 @@ class Expansion {
     Append(total);
   }
 
-  Expansion<2 * Capacity> Scaled(double factor) const noexcept {
-    Expansion<2 * Capacity> result;
-    if (_size == 0) {
-      return result;
+  void SetProduct(std::span<const double> terms, double factor) noexcept {
+    _size = 0;
+    if (terms.empty()) {
+      return;
     }
     const auto product_of = [factor](double term) {
       const auto product = term * factor;
       return Precise{product, std::fma(term, factor, -product)};
     };
-    auto total = product_of(_terms[0]);
-    result.Append(total.low);
-    for (const auto term : Terms().subspan(1)) {
+    auto total = product_of(terms[0]);
+    Append(total.low);
+    for (const auto term : terms.subspan(1)) {
       const auto product = product_of(term);
       const auto low = Precise::Sum(total.high, product.low);
-      result.Append(low.low);
+      Append(low.low);
       total = Precise::Ordered(product.high, low.high);
-      result.Append(total.low);
+      Append(total.low);
     }
-    result.Append(total.high);
+    Append(total.high);
+  }
+
+  Expansion<2 * Capacity> Scaled(double factor) const noexcept {
+    Expansion<2 * Capacity> result;
+    result.SetProduct(Terms(), factor);
     return result;
   }
 
@@ -104,9 +109,6 @@ class Expansion {
   }
 
  private:
-  template<size_t>
-  friend class Expansion;
-
   void Append(double term) noexcept {
     _terms[_size] = term;
     _size += term != 0;

@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -99,7 +100,7 @@ void AddEdgesOf(const Triangulation& mesh, const Sites& sites,
 }
 
 void DelaunayTriangles(DataChunk& args, ExpressionState&, Vector& result) {
-  static constexpr const char* kName = "ST_DelaunayTriangles";
+  static constexpr std::string_view kName = "ST_DelaunayTriangles";
   constexpr int32_t kEdges = 1;
   constexpr int32_t kTin = 2;
   ShapeWriter writer{StringVector::GetStringHeap(result)};
@@ -148,7 +149,7 @@ void DelaunayTriangles(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 template<typename Add, typename Write>
-void EvaluateVoronoi(DataChunk& args, Vector& result, const char* function,
+void EvaluateVoronoi(DataChunk& args, Vector& result, std::string_view function,
                      Add&& add, Write&& write) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   const irs::geo::Argument<GeometryRow> rows{args.data[0]};
@@ -244,7 +245,7 @@ void TrianglesOfPolygons(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
-  static constexpr const char* kName = "ST_ConcaveHull";
+  static constexpr std::string_view kName = "ST_ConcaveHull";
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::ConcaveHull hull{kName};
   irs::geo::ConvexHull convex_hull;
@@ -280,7 +281,7 @@ void ConcaveHulls(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void PolygonHulls(DataChunk& args, ExpressionState&, Vector& result) {
-  static constexpr const char* kName = "ST_SimplifyPolygonHull";
+  static constexpr std::string_view kName = "ST_SimplifyPolygonHull";
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   irs::geo::PolygonHull hull;
   PlaneShape shape{Heights::Keep};
@@ -341,7 +342,7 @@ class PointGenerator {
     return _writer.Finish();
   }
 
-  static constexpr const char* kName = "ST_GeneratePoints";
+  static constexpr std::string_view kName = "ST_GeneratePoints";
 
  private:
   ShapeWriter _writer;

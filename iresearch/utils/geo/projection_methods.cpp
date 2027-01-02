@@ -16,6 +16,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cmath>
+#include <iterator>
 #include <numbers>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -146,9 +147,9 @@ std::string_view FlawOf(const ProjectionSpec& spec) noexcept {
   if (spec.scale == 0) {
     return "the scale factor of a projection can't be 0";
   }
-  for (const auto latitude : {spec.latitude, spec.first_parallel,
-                              spec.second_parallel,
-                              spec.true_scale.value_or(0)}) {
+  for (const auto latitude :
+       {spec.latitude, spec.first_parallel, spec.second_parallel,
+        spec.true_scale.value_or(0)}) {
     if (!(std::abs(latitude) <= kPole)) {
       return "a latitude of a projection lies between -90 and 90 degrees";
     }

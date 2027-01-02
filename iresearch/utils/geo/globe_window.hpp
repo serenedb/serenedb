@@ -110,7 +110,6 @@ class GlobeWindow {
     if (_parts.empty()) {
       return;
     }
-    using enum duckdb::GeometryType;
     const auto axes = AxesOf(shape);
     const auto part_of = [&](const Part& part) {
       return Vertices{{duckdb::const_data_ptr_cast(_xs.data() + part.first),
@@ -123,7 +122,8 @@ class GlobeWindow {
                       part.size};
     };
     if (_role == Role::Shell) {
-      sink.Begin({POLYGON, axes}, static_cast<uint32_t>(_parts.size()));
+      sink.Begin({duckdb::GeometryType::POLYGON, axes},
+                 static_cast<uint32_t>(_parts.size()));
       for (const auto& part : _parts) {
         sink.Part(part_of(part));
       }
@@ -131,7 +131,9 @@ class GlobeWindow {
     }
     for (const auto& part : _parts) {
       const bool is_line = _role == Role::Line;
-      sink.Begin({is_line ? LINESTRING : MULTIPOINT, axes},
+      sink.Begin({is_line ? duckdb::GeometryType::LINESTRING
+                          : duckdb::GeometryType::MULTIPOINT,
+                  axes},
                  is_line ? 1 : part.size);
       sink.Part(part_of(part));
       sink.End();

@@ -22,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -73,7 +74,7 @@ void BoxBound(DataChunk& args, ExpressionState&, Vector& result) {
                                  });
 }
 
-Vertex RequirePoint(const GeometryRow& row, const char* function) {
+Vertex RequirePoint(const GeometryRow& row, std::string_view function) {
   if (!row.IsPoint()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, " takes only points"));
@@ -83,11 +84,12 @@ Vertex RequirePoint(const GeometryRow& row, const char* function) {
 
 template<size_t Axes>
 void MakeBox(DataChunk& args, ExpressionState&, Vector& result) {
-  constexpr const char* kName = Axes == 2 ? "ST_MakeBox2D" : "ST_3DMakeBox";
+  constexpr std::string_view kName =
+    Axes == 2 ? "ST_MakeBox2D" : "ST_3DMakeBox";
   Evaluate<BoxRow<Axes>, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
-    [](const GeometryRow& low,
-       const GeometryRow& high) -> std::optional<BoxRow<Axes>> {
+    [&](const GeometryRow& low,
+        const GeometryRow& high) -> std::optional<BoxRow<Axes>> {
       const auto from = RequirePoint(low, kName);
       const auto to = RequirePoint(high, kName);
       if (from.empty || to.empty) {

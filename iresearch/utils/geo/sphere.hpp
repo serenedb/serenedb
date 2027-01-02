@@ -107,7 +107,7 @@ class SphereBox {
   void AddPoints(const Vertices& vertices) noexcept;
   void AddLine(const Vertices& vertices) noexcept;
   void Add(Longitudes longitudes, double south, double north) noexcept;
-  void AddHeights(const Vertices& vertices, duckdb::idx_t vertex) noexcept;
+  void AddHeights(const Vertices& vertices) noexcept;
 
   duckdb::GeometryExtent _extent = duckdb::GeometryExtent::Empty();
   uint32_t _vertices = 0;

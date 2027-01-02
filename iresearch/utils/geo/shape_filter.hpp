@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -62,12 +63,11 @@ class ShapeFilter {
   };
 
   static constexpr duckdb::idx_t MinimumOf(duckdb::GeometryType type) noexcept {
-    using enum duckdb::GeometryType;
     switch (type) {
-      case LINESTRING:
-      case MULTILINESTRING:
+      case duckdb::GeometryType::LINESTRING:
+      case duckdb::GeometryType::MULTILINESTRING:
         return 2;
-      case POLYGON:
+      case duckdb::GeometryType::POLYGON:
         return 4;
       default:
         return 0;
@@ -82,17 +82,16 @@ class ShapeFilter {
     }
 
     void Part(const Vertices& vertices) {
-      using enum duckdb::GeometryType;
       auto& node = into._nodes[into._open.back()];
       const auto type = node.shape.type;
-      const bool point = type == POINT;
+      const bool point = type == duckdb::GeometryType::POINT;
       const auto count = vertices.size();
       node.was_empty &= count == 0 || (point && vertices.IsEmpty(0));
       if (node.dropped) {
         return;
       }
       auto& kept = into._vertices;
-      if (count == 0 && type == MULTILINESTRING &&
+      if (count == 0 && type == duckdb::GeometryType::MULTILINESTRING &&
           empty_members == EmptyMembers::Keep) {
         into._ends.push_back(kept.size());
         ++node.runs;
@@ -104,7 +103,7 @@ class ShapeFilter {
       const auto size = kept.size() - first;
       if (size == 0 || size < MinimumOf(type)) {
         kept.Resize(first);
-        node.dropped = type == POLYGON && node.runs == 0;
+        node.dropped = type == duckdb::GeometryType::POLYGON && node.runs == 0;
         return;
       }
       into._ends.push_back(kept.size());
@@ -112,7 +111,9 @@ class ShapeFilter {
       if (point && vertices.IsEmpty(0)) {
         return;
       }
-      node.parts += type == MULTIPOINT ? static_cast<uint32_t>(size) : 1;
+      node.parts += type == duckdb::GeometryType::MULTIPOINT
+                      ? static_cast<uint32_t>(size)
+                      : 1;
       into._has_vertices = true;
     }
 

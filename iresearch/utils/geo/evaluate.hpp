@@ -22,6 +22,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <type_traits>

@@ -77,10 +77,10 @@ void OffsetCurves::Reset(const BufferStyle& style, double distance,
   _distance = std::abs(distance);
   _quantum =
     kQuarterTurn / std::clamp(style.quadrant_segments, 1, kMostSegments);
-  _closing_factor = style.join == LineJoin::Round &&
-                        style.quadrant_segments >= kManySegments
-                      ? kLongClosing
-                      : 1;
+  _closing_factor =
+    style.join == LineJoin::Round && style.quadrant_segments >= kManySegments
+      ? kLongClosing
+      : 1;
   _is_exact = is_exact;
   _curve.clear();
   _has_flat_ends = false;
@@ -112,12 +112,12 @@ bool OffsetCurves::Drop(std::span<const Point> line, double tolerance,
       _style.join == LineJoin::Round || length < kTiny * _distance;
     const auto most =
       may_turn ? tolerance : std::min(tolerance, kMostTurn * length);
-    if (!(GapToEdge(line[at], line[from], line[to]) < most)) {
+    if (!(EdgeFoot{line[at], line[from], line[to]}.Gap() < most)) {
       return false;
     }
     const auto step = std::max<size_t>((to - from) / kSamples, 1);
     for (auto sample = from; sample < to; sample += step) {
-      if (!(GapToEdge(line[sample], line[from], line[at]) < most)) {
+      if (!(EdgeFoot{line[sample], line[from], line[at]}.Gap() < most)) {
         return false;
       }
     }
@@ -330,7 +330,7 @@ void OffsetCurves::JoinMitre() {
   if (std::abs(tip.x) <= kLargestCoordinate &&
       std::abs(tip.y) <= kLargestCoordinate && Gap(tip, _corner) <= limit) {
     Add(tip);
-  } else if (GapToEdge(_corner, _incoming.to, _outgoing.from) >= limit) {
+  } else if (EdgeFoot{_corner, _incoming.to, _outgoing.from}.Gap() >= limit) {
     JoinBevel();
   } else {
     JoinLimitedMitre(limit);

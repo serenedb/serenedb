@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -303,7 +304,7 @@ double TopologySimplifier::Pocket::GapTo(const Point& point) const noexcept {
   Point from{xs[size - 1], ys[size - 1]};
   for (uint32_t at = 0; at != size; ++at) {
     const Point to{xs[at], ys[at]};
-    least = std::min(least, GapToEdge(point, from, to));
+    least = std::min(least, EdgeFoot{point, from, to}.Gap());
     from = to;
   }
   return least;
@@ -422,7 +423,7 @@ void TopologySimplifier::DropRingStart(uint32_t path) {
   const auto from = At(before);
   const auto to = At(next);
   const auto at = At(own.first);
-  if (GapToEdge(at, from, to) > _tolerance) {
+  if (EdgeFoot{at, from, to}.Gap() > _tolerance) {
     return;
   }
   if (Side(from, to, at) != 0) {

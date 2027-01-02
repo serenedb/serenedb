@@ -14,7 +14,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <limits>
+#include <utility>
 
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/geo/hilbert_order.hpp"

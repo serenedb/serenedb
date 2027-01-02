@@ -21,6 +21,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <string_view>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
@@ -40,12 +41,12 @@ using irs::geo::Turn;
 using irs::geo::Vertex;
 using std::numbers::pi;
 
-[[noreturn]] IRS_NO_INLINE void ThrowNoPoint(const char* function) {
+[[noreturn]] IRS_NO_INLINE void ThrowNoPoint(std::string_view function) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG(function, " takes only points"));
 }
 
-Vertex RequirePoint(const GeometryRow& row, const char* function) {
+Vertex RequirePoint(const GeometryRow& row, std::string_view function) {
   if (!row.IsPoint()) {
     ThrowNoPoint(function);
   }
@@ -69,7 +70,7 @@ std::optional<double> AzimuthOf(const Heading& heading) noexcept {
 
 template<typename Azimuth>
 void Azimuths(DataChunk& args, Vector& result, Azimuth&& azimuth) {
-  constexpr const char* kName = "ST_Azimuth";
+  constexpr std::string_view kName = "ST_Azimuth";
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left,
@@ -111,7 +112,7 @@ Heading HeadingOf(const Vertex& from, const Vertex& to) noexcept {
   return {to.at[0] - from.at[0], to.at[1] - from.at[1]};
 }
 
-constexpr const char* kAngle = "ST_Angle";
+constexpr std::string_view kAngle = "ST_Angle";
 
 std::optional<double> AngleOf(const Vertex& from, const Vertex& to,
                               const Vertex& other_from,
@@ -190,7 +191,7 @@ string_t Write(ShapeWriter& writer, const Vertex& vertex) {
   return writer.Finish();
 }
 
-constexpr const char* kProject = "ST_Project";
+constexpr std::string_view kProject = "ST_Project";
 
 void ProjectOnPlane(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};

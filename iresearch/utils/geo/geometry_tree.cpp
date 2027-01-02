@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <cstdint>
 
 #include "iresearch/utils/containers/small_vector.hpp"
 

@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "iresearch/utils/geo/area_locator.hpp"
@@ -36,6 +37,22 @@ struct LeafPair {
   EdgeTreeParts::Node left;
   EdgeTreeParts::Node right;
 };
+
+template<typename Shape, typename Holds>
+std::optional<uint32_t> FindCorner(const Shape& shape, Holds&& holds) {
+  for (const auto& run : shape.Runs()) {
+    if (run.role == Role::Hole) {
+      continue;
+    }
+    const auto corners = run.role == Role::Point ? run.size : 1;
+    for (auto at = run.first; at != run.first + corners; ++at) {
+      if (holds(shape.At(at))) {
+        return at;
+      }
+    }
+  }
+  return std::nullopt;
+}
 
 template<typename Shape, typename OnLeaf>
 bool AnyLeaf(const Shape& shape, OnLeaf&& on_leaf) {
@@ -51,7 +68,7 @@ bool AnyLeaf(const Shape& shape, OnLeaf&& on_leaf) {
 
 template<typename Shape, typename Closest>
 void VisitLeafPairs(const Shape& left, const Shape& right,
-                        std::vector<LeafPair>& pairs, Closest& closest) {
+                    std::vector<LeafPair>& pairs, Closest& closest) {
   using Leaf = EdgeTreeParts::Leaf;
   using Node = EdgeTreeParts::Node;
   constexpr uint64_t kFewPairs = 256;
@@ -97,8 +114,8 @@ void VisitLeafPairs(const Shape& left, const Shape& right,
       continue;
     }
     const bool may_cross =
-      pair.bound == 0 && left_tree.BoxOf(pair.left)
-                             .SquaredDistance(right_tree.BoxOf(pair.right)) == 0;
+      pair.bound == 0 && left_tree.BoxOf(pair.left).SquaredDistance(
+                           right_tree.BoxOf(pair.right)) == 0;
     if (closest.Look(left_tree.LeafOf(pair.left), right_tree.LeafOf(pair.right),
                      may_cross)) {
       break;

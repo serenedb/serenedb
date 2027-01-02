@@ -18,8 +18,10 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -64,7 +66,7 @@ void ConcaveHull::Offer(uint32_t triangle) {
   }
   if (open == 1 && !IsOnBorder(Triangulation::Before(border))) {
     _queue.push_back({LengthOf(border), AreaOf(triangle), triangle});
-    absl::c_push_heap(_queue);
+    absl::c_push_heap(_queue, IsSmaller);
   }
 }
 
@@ -82,7 +84,7 @@ void ConcaveHull::Remove(uint32_t triangle) {
 
 void ConcaveHull::Shrink(double target) {
   while (!_queue.empty() && _queue.front().size >= target) {
-    absl::c_pop_heap(_queue);
+    absl::c_pop_heap(_queue, IsSmaller);
     const auto triangle = _queue.back().triangle;
     _queue.pop_back();
     const auto first = 3 * triangle;
@@ -110,9 +112,10 @@ void ConcaveHull::OpenHoles(double target) {
       _seeds.push_back({longest, AreaOf(triangle), triangle});
     }
   }
-  absl::c_sort(_seeds, [](const Candidate& left, const Candidate& right) {
-    return right < left;
-  });
+  ordering::UnstableSort(std::span{_seeds},
+                         [](const Candidate& left, const Candidate& right) {
+                           return IsSmaller(right, left);
+                         });
   for (const auto& seed : _seeds) {
     if (is_inside(seed.triangle)) {
       _queue.clear();
@@ -226,9 +229,10 @@ void ConcaveHull::OpenGaps(double target) {
       _seeds.push_back({longest, AreaOf(triangle), triangle});
     }
   }
-  absl::c_sort(_seeds, [](const Candidate& left, const Candidate& right) {
-    return right < left;
-  });
+  ordering::UnstableSort(std::span{_seeds},
+                         [](const Candidate& left, const Candidate& right) {
+                           return IsSmaller(right, left);
+                         });
   for (const auto& seed : _seeds) {
     if (IsInsideGap(seed.triangle)) {
       _removed[seed.triangle] = 1;

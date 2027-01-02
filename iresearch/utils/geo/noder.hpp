@@ -2,26 +2,21 @@
 /// DISCLAIMER
 ///
 /// Copyright 2026 SereneDB GmbH, Berlin, Germany
+/// Copyright 2016 Vivid Solutions, and others
+/// Copyright 2019-2020 Martin Davis
 ///
-/// Licensed under the Apache License, Version 2.0 (the "License");
-/// you may not use this file except in compliance with the License.
-/// You may obtain a copy of the License at
-///
-///     http://www.apache.org/licenses/LICENSE-2.0
-///
-/// Unless required by applicable law or agreed to in writing, software
-/// distributed under the License is distributed on an "AS IS" BASIS,
-/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-/// See the License for the specific language governing permissions and
-/// limitations under the License.
+/// Ported from the JTS Topology Suite, licensed under the Eclipse Distribution
+/// License 1.0, the text of which is in resources/licenses/jts/LICENSE
 ///
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 #include <vector>
 
@@ -73,7 +68,9 @@ bool TryNodings(double grid_size, const Box& bounds, Try&& try_noding) {
       return true;
     }
   }
-  const auto digits = static_cast<int>(std::log10(bounds.Magnitude()) + 1);
+  constexpr double kLeast = std::numeric_limits<double>::min();
+  const auto size = std::max(bounds.Magnitude(), kLeast);
+  const auto digits = static_cast<int>(std::log10(size) + 1);
   return try_noding(Noding{.kind = Noding::Kind::Grid,
                            .size = std::pow(10.0, digits - kSafeDigits)});
 }
@@ -83,11 +80,9 @@ class Noder {
   bool Split(const LineSet& lines, const Noding& noding, LineSet& pieces);
 
  private:
-  enum Mark : uint8_t {
-    kShared = 1,
-    kNode = 2,
-    kStops = 4,
-  };
+  static constexpr uint8_t kShared = 1;
+  static constexpr uint8_t kNode = 2;
+  static constexpr uint8_t kStops = 4;
 
   struct Stop {
     Point at;

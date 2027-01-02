@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
@@ -30,14 +32,14 @@ namespace irs::geo {
 
 class GlobeOverlay {
  public:
-  explicit GlobeOverlay(const char* function)
+  explicit GlobeOverlay(std::string_view function)
     : _function{function}, _overlay{function} {}
 
   duckdb::string_t Intersect(const GeometryRow& left, const GeometryRow& right,
                              ShapeWriter& writer);
 
  private:
-  const char* _function;
+  std::string_view _function;
   Overlay _overlay;
   GlobeShape _left;
   GlobeShape _right;

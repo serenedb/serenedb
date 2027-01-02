@@ -24,8 +24,11 @@
 
 #include <algorithm>
 #include <compare>
+#include <cstdint>
+#include <span>
 
 #include "iresearch/utils/geo/orientation.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace irs::geo {
@@ -232,9 +235,10 @@ void Normalizer::Write(const GeometryTree::Node& node, ShapeWriter& writer) {
   parts.reserve(node.parts);
   _tree.ForEachMember(
     node, [&](const Member& member) { parts.push_back(PartOf(member)); });
-  absl::c_stable_sort(parts, [](const string_t& left, const string_t& right) {
-    return PartComparison{left, right}.Compare() > 0;
-  });
+  ordering::UnstableSort(std::span{parts},
+                         [](const string_t& left, const string_t& right) {
+                           return PartComparison{left, right}.Compare() > 0;
+                         });
   writer.Begin(node.shape, static_cast<uint32_t>(parts.size()));
   for (const auto& part : parts) {
     writer.Append(part);
@@ -286,10 +290,10 @@ void Normalizer::WritePolygon(const GeometryTree::Node& node,
     rings.push_back(_rings[at].View());
   }
   if (!rings.empty()) {
-    std::stable_sort(rings.begin() + 1, rings.end(),
-                     [](const Vertices& left, const Vertices& right) {
-                       return CompareVertices(left, right) > 0;
-                     });
+    ordering::UnstableSort(std::span{rings}.subspan(1),
+                           [](const Vertices& left, const Vertices& right) {
+                             return CompareVertices(left, right) > 0;
+                           });
   }
   writer.Begin(node.shape, static_cast<uint32_t>(rings.size()));
   for (const auto& ring : rings) {

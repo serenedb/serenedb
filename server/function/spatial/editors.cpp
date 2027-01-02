@@ -29,6 +29,7 @@
 #include <compare>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -302,7 +303,7 @@ Matrix Scaled(double x, double y, double z) noexcept {
   return {.rows = {{{x, 0, 0}, {0, y, 0}, {0, 0, z}}}, .offset = {0, 0, 0}};
 }
 
-Vertex RequirePoint(const GeometryRow& row, const char* function) {
+Vertex RequirePoint(const GeometryRow& row, std::string_view function) {
   if (!row.IsPoint()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(function, " takes a point there"));
@@ -704,7 +705,7 @@ class LineEditor {
   explicit LineEditor(Vector& result)
     : _writer{StringVector::GetStringHeap(result)} {}
 
-  const Vertices& Read(const GeometryRow& row, const char* function) {
+  const Vertices& Read(const GeometryRow& row, std::string_view function) {
     _axes = row.Shape().vertex;
     if (row.Shape().type != LINESTRING) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1006,10 +1007,10 @@ ScalarFunction OfGeometry(std::span<const GeoParameter> more,
                          GeoTypes::PropagateCRS);
 }
 
-ScalarFunction WithDoubles(std::initializer_list<const char*> names,
+ScalarFunction WithDoubles(std::initializer_list<std::string_view> names,
                            scalar_function_t execute) {
   std::vector<GeoParameter> more;
-  for (const auto* name : names) {
+  for (const auto name : names) {
     more.push_back({name, LogicalType::DOUBLE});
   }
   return OfGeometry(more, execute);
@@ -1023,17 +1024,19 @@ ScalarFunctionSet Overloads(std::initializer_list<ScalarFunction> functions) {
   return set;
 }
 
-GeoParameter OfPoint(const char* name) {
+GeoParameter OfPoint(std::string_view name) {
   return {name, LogicalType::GEOMETRY()};
 }
 
-GeoParameter OfInteger(const char* name) {
+GeoParameter OfInteger(std::string_view name) {
   return {name, LogicalType::INTEGER};
 }
 
-GeoParameter OfDouble(const char* name) { return {name, LogicalType::DOUBLE}; }
+GeoParameter OfDouble(std::string_view name) {
+  return {name, LogicalType::DOUBLE};
+}
 
-GeoParameter OfDouble(const char* name, double value) {
+GeoParameter OfDouble(std::string_view name, double value) {
   return {name, LogicalType::DOUBLE, Value::DOUBLE(value)};
 }
 

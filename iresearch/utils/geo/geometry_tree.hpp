@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -110,26 +111,27 @@ inline std::span<const Vertices> RunsOf(const GeometryTree& tree,
 
 template<typename OnMember>
 void GeometryTree::ForEachMember(const Node& node, OnMember&& on_member) const {
-  using enum duckdb::GeometryType;
   switch (node.Type()) {
-    case MULTIPOINT:
+    case duckdb::GeometryType::MULTIPOINT:
       for (const auto& run : RunsOf(node)) {
         for (duckdb::idx_t at = 0; at != run.size(); ++at) {
-          on_member(Member{.node = nullptr,
-                           .shape = {POINT, node.shape.vertex},
-                           .vertices = Slice(run, at, 1)});
+          on_member(
+            Member{.node = nullptr,
+                   .shape = {duckdb::GeometryType::POINT, node.shape.vertex},
+                   .vertices = Slice(run, at, 1)});
         }
       }
       break;
-    case MULTILINESTRING:
+    case duckdb::GeometryType::MULTILINESTRING:
       for (const auto& run : RunsOf(node)) {
-        on_member(Member{.node = nullptr,
-                         .shape = {LINESTRING, node.shape.vertex},
-                         .vertices = run});
+        on_member(
+          Member{.node = nullptr,
+                 .shape = {duckdb::GeometryType::LINESTRING, node.shape.vertex},
+                 .vertices = run});
       }
       break;
-    case MULTIPOLYGON:
-    case GEOMETRYCOLLECTION:
+    case duckdb::GeometryType::MULTIPOLYGON:
+    case duckdb::GeometryType::GEOMETRYCOLLECTION:
       ForEachChild(node, [&](const Node& child) {
         on_member(Member{.node = &child, .shape = child.shape});
       });

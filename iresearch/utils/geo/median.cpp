@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/geo/median.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <limits>
@@ -48,10 +49,10 @@ void Median::Part(const Vertices& vertices) {
       continue;
     }
     const auto weight = vertices.Has(3) ? vertices.At(3, at) : 1;
-    if (weight < 0) {
+    if (!(weight >= 0)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ST_GeometricMedian takes no negative weights, not ", weight));
+        ERR_MSG("ST_GeometricMedian takes weights from 0 on, not ", weight));
     }
     if (weight > 0) {
       _places.push_back({{vertices.X(at), vertices.Y(at),

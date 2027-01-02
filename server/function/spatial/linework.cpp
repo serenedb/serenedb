@@ -403,7 +403,7 @@ class PointSplitter {
       if (*point == from) {
         continue;
       }
-      const auto part = irs::geo::PartAlong(from, to, *point);
+      const auto part = irs::geo::EdgeFoot{*point, from, to}.Part();
       const Point nearest{from.x + part * (to.x - from.x),
                           from.y + part * (to.y - from.y)};
       if (*point == nearest || *point == to) {
@@ -604,7 +604,8 @@ class SnapSink {
           break;
         }
         const auto gap =
-          irs::geo::GapToEdge(At(target), At(_line[at]), At(_line[at + 1]));
+          irs::geo::EdgeFoot{At(target), At(_line[at]), At(_line[at + 1])}
+            .Gap();
         if (gap < least) {
           least = gap;
           nearest = at;
@@ -619,7 +620,7 @@ class SnapSink {
   void Insert(const Columns::Values& target, size_t edge) {
     const auto place = At(target);
     const auto part =
-      irs::geo::PartAlong(At(_line[edge]), At(_line[edge + 1]), place);
+      irs::geo::EdgeFoot{place, At(_line[edge]), At(_line[edge + 1])}.Part();
     auto added = _line[edge];
     for (const auto axis : {2, 3}) {
       added[axis] = std::lerp(added[axis], _line[edge + 1][axis], part);
@@ -639,8 +640,8 @@ class SnapSink {
     const auto at = At(_line[vertex]);
     const auto before = At(_line[is_end ? last - 1 : vertex - 1]);
     const auto after = At(_line[is_end ? 1 : vertex + 1]);
-    const bool comes_after = irs::geo::GapToEdge(at, before, place) <=
-                             irs::geo::GapToEdge(at, place, after);
+    const bool comes_after = irs::geo::EdgeFoot{at, before, place}.Gap() <=
+                             irs::geo::EdgeFoot{at, place, after}.Gap();
     if (!is_end) {
       _line.insert(_line.begin() + vertex + comes_after, added);
     } else if (comes_after) {
@@ -853,7 +854,9 @@ void ReducePrecision(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-GeoParameter Shape(const char* name) { return {name, LogicalType::GEOMETRY()}; }
+GeoParameter Shape(std::string_view name) {
+  return {name, LogicalType::GEOMETRY()};
+}
 
 template<size_t Count>
 ScalarFunction OfShapes(const std::array<GeoParameter, Count>& parameters,

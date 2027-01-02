@@ -25,8 +25,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/find.hpp"
@@ -478,8 +480,9 @@ std::string Reader::MakeFigure() {
   }
   return _radius > 0 && _flattening >= 0 && _flattening < 1
            ? std::string{}
-           : absl::StrCat("a radius of ", _radius, " and a flattening of ",
-                          _flattening, " make no ellipsoid");
+           : absl::StrCat("a radius of ", WriteNumber(_radius),
+                          " and a flattening of ", WriteNumber(_flattening),
+                          " make no ellipsoid");
 }
 
 std::string Reader::TakeNumber(const Word& word) {
@@ -762,11 +765,12 @@ class Writer {
   std::string Write(const ProjectionSpec& spec) {
     if (spec.kind == Kind::Mercator && spec.flattening == 0 &&
         spec.datum.flattening != 0) {
-      return absl::StrCat(
-        "+proj=merc +a=", WriteNumber(spec.radius), " +b=", WriteNumber(spec.radius),
-        " +lat_ts=0 +lon_0=", WriteNumber(spec.longitude),
-        " +x_0=", WriteNumber(spec.easting), " +y_0=", WriteNumber(spec.northing),
-        " +k=1 +units=m +nadgrids=@null +wktext +no_defs");
+      return absl::StrCat("+proj=merc +a=", WriteNumber(spec.radius),
+                          " +b=", WriteNumber(spec.radius),
+                          " +lat_ts=0 +lon_0=", WriteNumber(spec.longitude),
+                          " +x_0=", WriteNumber(spec.easting),
+                          " +y_0=", WriteNumber(spec.northing),
+                          " +k=1 +units=m +nadgrids=@null +wktext +no_defs");
     }
     Projection(spec);
     Datum(spec);
@@ -794,7 +798,9 @@ class Writer {
     Add(name);
     absl::StrAppend(&_text, "=", value);
   }
-  void Add(std::string_view name, double value) { Add(name, WriteNumber(value)); }
+  void Add(std::string_view name, double value) {
+    Add(name, WriteNumber(value));
+  }
 
   void Origin(const ProjectionSpec& spec) {
     Add("lat_0", spec.latitude);
@@ -1047,8 +1053,9 @@ void Writer::Datum(const ProjectionSpec& spec) {
   }
   std::string values;
   for (const auto value : shift->values) {
-    absl::StrAppend(&values, values.empty() ? "" : ",",
-                    WriteNumber(shift->is_inverse && value != 0 ? -value : value));
+    absl::StrAppend(
+      &values, values.empty() ? "" : ",",
+      WriteNumber(shift->is_inverse && value != 0 ? -value : value));
   }
   Add("towgs84", values);
 }

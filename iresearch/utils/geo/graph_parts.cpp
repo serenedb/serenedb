@@ -27,6 +27,8 @@
 #include <optional>
 #include <utility>
 
+#include "iresearch/utils/sort/unstable_sort.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -126,9 +128,9 @@ void GraphParts::Find(const LineGraph& graph) {
     }
     _parts.push_back(part);
   }
-  absl::c_sort(_parts, [](const Part& left, const Part& right) {
-    return left.west < right.west;
-  });
+  ordering::UnstableSort(
+    std::span{_parts},
+    [](const Part& left, const Part& right) { return left.west < right.west; });
 }
 
 uint32_t GraphParts::Around(const Part& part) {

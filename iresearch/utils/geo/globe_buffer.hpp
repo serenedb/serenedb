@@ -22,6 +22,7 @@
 
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/string_heap.hpp"
@@ -39,7 +40,7 @@ namespace irs::geo {
 
 class GlobeBuffer {
  public:
-  explicit GlobeBuffer(const char* function)
+  explicit GlobeBuffer(std::string_view function)
     : _function{function}, _overlay{function} {}
 
   duckdb::string_t Compute(const GeometryRow& row, double radius,
@@ -77,7 +78,7 @@ class GlobeBuffer {
   double InPlane(double radius) const noexcept;
   bool Grows(Role role) const noexcept;
 
-  const char* _function;
+  std::string_view _function;
   const Spheroid* _spheroid = nullptr;
   double _radius = 0;
   BufferStyle _style;

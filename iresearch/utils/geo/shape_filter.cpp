@@ -20,6 +20,8 @@
 
 #include "iresearch/utils/geo/shape_filter.hpp"
 
+#include <cstdint>
+
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace irs::geo {

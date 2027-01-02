@@ -33,7 +33,7 @@ struct Cone {
     double turn;
   };
 
-  IRS_FORCE_INLINE Place Around(double radius, double turn) const noexcept {
+  IRS_FORCE_INLINE Point Around(double radius, double turn) const noexcept {
     const Turn across{constant * turn};
     return {radius * across.sin, origin - radius * across.cos};
   }
@@ -71,11 +71,11 @@ class LambertConic {
     _cone.origin = Radius(spec.latitude * kRadian);
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return _cone.Around(Radius(latitude), turn);
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto [radius, turn] = _cone.At(x, y);
     const auto constant = _cone.constant;
     const auto tan = HyperbolicSine(-Logarithm(radius / _scale) / constant);
@@ -119,11 +119,11 @@ class AlbersConic {
     _cone.origin = Radius(spec.latitude * kRadian);
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return _cone.Around(Radius(latitude), turn);
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto [radius, turn] = _cone.At(x, y);
     const auto constant = _cone.constant;
     const auto sin = (_size - Square(radius * constant)) /
@@ -163,11 +163,11 @@ class EquidistantConic {
     _cone.origin = _apex - _arc.To(spec.latitude * kRadian);
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     return _cone.Around(_apex - _arc.To(latitude), turn);
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
     const auto [radius, turn] = _cone.At(x, y);
     return {turn, _arc.Latitude(_apex - radius)};
   }
@@ -192,14 +192,14 @@ class LambertNearConformal {
     _cube = 1 / (6 * figure.MeridianRadius(at.sin) * normal);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const auto s = _arc.To(latitude) - _middle;
     const auto place =
       _cone.Around(_cone.origin - s * (1 + s * s * _cube), turn);
     return {_scale * place.x, _scale * place.y};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     x /= _scale;
     y /= _scale;
     const auto angle = std::atan2(x, _cone.origin - y);
@@ -225,7 +225,7 @@ class Polyconic {
       _arc{spec.flattening},
       _origin{_arc.To(spec.latitude * kRadian)} {}
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     if (std::abs(latitude) <= kEquator) {
       return {turn, -_origin};
     }
@@ -237,7 +237,7 @@ class Polyconic {
             _arc.To(latitude, at) - _origin + radius * (1 - across.cos)};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     y += _origin;
     if (std::abs(y) <= kEquator) {
       return {x, 0};
@@ -292,7 +292,7 @@ class Bonne {
     _apex = _radius + _arc.To(parallel);
   }
 
-  Place Forward(double turn, double latitude) const noexcept {
+  Point Forward(double turn, double latitude) const noexcept {
     const Turn at{latitude};
     const auto radius = _apex - _arc.To(latitude, at);
     if (std::abs(radius) <= kPole) {
@@ -302,7 +302,7 @@ class Bonne {
     return {radius * across.sin, _radius - radius * across.cos};
   }
 
-  Place Inverse(double x, double y) const noexcept {
+  Point Inverse(double x, double y) const noexcept {
     const auto down = _radius - y;
     const auto radius = std::copysign(std::sqrt(x * x + down * down), _side);
     const auto latitude = _arc.Latitude(_apex - radius);
@@ -345,12 +345,12 @@ class KrovakCone {
               std::pow(std::tan(pseudo_parallel / 2 + kQuarterPi), _cone);
   }
 
-  IRS_FORCE_INLINE Place Forward(double turn, double latitude) const noexcept {
+  IRS_FORCE_INLINE Point Forward(double turn, double latitude) const noexcept {
     const auto [toward, x, y] = _sphere.See(_axis, -turn, latitude);
     const auto tan = y / std::sqrt(x * x + toward * toward);
     const auto radius = _radius * Exponential(-_cone * HyperbolicArcsine(tan));
     const Turn angle{Arctangent(x, toward) * _cone};
-    Place place{radius * angle.cos, radius * angle.sin};
+    Point place{radius * angle.cos, radius * angle.sin};
     if constexpr (IsModified) {
       const auto change = Change(place);
       place = {place.x - change.x, place.y - change.y};
@@ -358,8 +358,8 @@ class KrovakCone {
     return {-place.y, -place.x};
   }
 
-  IRS_FORCE_INLINE Place Inverse(double x, double y) const noexcept {
-    const Place given{-y, -x};
+  IRS_FORCE_INLINE Point Inverse(double x, double y) const noexcept {
+    const Point given{-y, -x};
     auto place = given;
     if constexpr (IsModified) {
       constexpr int kSteps = 4;
@@ -381,7 +381,7 @@ class KrovakCone {
   }
 
  private:
-  IRS_FORCE_INLINE Place Change(const Place& place) const noexcept {
+  IRS_FORCE_INLINE Point Change(const Point& place) const noexcept {
     constexpr double c1 = 2.946529277E-02;
     constexpr double c2 = 2.515965696E-02;
     constexpr double c3 = 1.193845912E-07;

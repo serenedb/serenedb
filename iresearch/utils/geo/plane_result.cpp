@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "iresearch/utils/geo/measures.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
 
 namespace irs::geo {
 
@@ -60,12 +61,13 @@ void PlaneResult::OrderByEast() {
     ring += rings;
   }
   const auto is_before = [](const Polygon& left, const Polygon& right) {
-    return left.east > right.east;
+    return left.east != right.east ? left.east > right.east
+                                   : left.first < right.first;
   };
   if (absl::c_is_sorted(polygons, is_before)) {
     return;
   }
-  absl::c_stable_sort(polygons, is_before);
+  ordering::UnstableSort(std::span{polygons}, is_before);
   LineSet ordered;
   ordered.Clear(HasZ());
   _ring_counts.clear();

@@ -33,6 +33,7 @@ enum class Measure : uint8_t {
   Area,
   Length,
   Perimeter,
+  Outline,
 };
 
 double SignedRingArea(const Vertices& ring) noexcept;

@@ -46,7 +46,7 @@
 namespace duckdb {
 
 struct GeoParameter {
-  const char* name;
+  std::string_view name;
   LogicalType type;
   std::optional<Value> value = std::nullopt;
 };

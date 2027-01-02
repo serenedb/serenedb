@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <optional>
 
 #include "iresearch/utils/geo/plane.hpp"

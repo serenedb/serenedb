@@ -117,9 +117,9 @@ void CoverageCleaner::FindParents(uint32_t face) {
   _rows.ForEachLeaf(
     _open, [&](const Box& box) { return box.Covers(place->at); },
     [&](const EdgeTree::Leaf& leaf) {
-      const auto found = _locators[leaf.run].Locate(
-        _coverage->RunsOf(leaf.run), shape.Xs(), shape.Ys(),
-        _row_boxes[leaf.run], place->at);
+      const auto found =
+        _locators[leaf.run].Locate(_coverage->RunsOf(leaf.run), shape.Xs(),
+                                   shape.Ys(), _row_boxes[leaf.run], place->at);
       if (found.Merged() != Location::Exterior) {
         _parents.push_back(leaf.run);
       }
@@ -180,11 +180,10 @@ uint32_t CoverageCleaner::PickNeighbor(uint32_t face) {
       _shares.push_back({row, at});
     }
   }
-  ordering::UnstableSort(std::span{_shares},
-                         [](const Share& left, const Share& right) {
-                           return std::tie(left.row, left.border) <
-                                  std::tie(right.row, right.border);
-                         });
+  ordering::UnstableSort(std::span{_shares}, [](const Share& left,
+                                                const Share& right) {
+    return std::tie(left.row, left.border) < std::tie(right.row, right.border);
+  });
   auto best = kNone;
   double most = 0;
   for (size_t at = 0; at != _shares.size();) {
@@ -216,11 +215,10 @@ void CoverageCleaner::CollectBorders() {
       _owned.push_back({row, half});
     }
   }
-  ordering::UnstableSort(std::span{_owned},
-                         [](const OwnedHalf& left, const OwnedHalf& right) {
-                           return std::tie(left.row, left.half) <
-                                  std::tie(right.row, right.half);
-                         });
+  ordering::UnstableSort(
+    std::span{_owned}, [](const OwnedHalf& left, const OwnedHalf& right) {
+      return std::tie(left.row, left.half) < std::tie(right.row, right.half);
+    });
 }
 
 void CoverageCleaner::Clean(const Coverage& coverage, double max_gap,

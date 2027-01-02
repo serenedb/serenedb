@@ -51,8 +51,6 @@ Returns the amount of the first sale using the `first()` aggregate function:
 
 Aggregates are functions that _combine_ multiple rows into a single value. Aggregates are different from scalar functions and window functions because they change the cardinality of the result. As such, aggregates can only be used in the `SELECT` and `HAVING` clauses of a SQL query.
 
-When an aggregate compares a value using a collation, it evaluates that argument once per input row. For example, `min(nextval('step')::TEXT COLLATE NOCASE)` advances the sequence once for each row.
-
 ### `DISTINCT` Clause in Aggregate Functions
 
 When the `DISTINCT` clause is provided, only distinct values are considered in the computation of the aggregate. This is typically used in combination with the `count` aggregate to get the number of distinct elements; but it can be used together with any aggregate function in the system.
@@ -311,6 +309,8 @@ Returns a `LIST` containing the `arg` values for the "top" `n` rows ordered by `
 #### `min(arg)`
 
 Returns the minimum value present in `arg`. This function is [unaffected by distinctness](#distinct-clause-in-aggregate-functions).
+
+`min` and `max` evaluate their argument once per input row, even when a collation determines the order. For example, `min(nextval('step')::TEXT COLLATE NOCASE)` advances the sequence once per row.
 
 <SqlLogicTest id="reference/sql/functions/aggregates/min" />
 

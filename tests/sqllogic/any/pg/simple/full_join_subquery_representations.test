@@ -28,6 +28,21 @@ pid	mid
 NULL	30
 
 query
+SELECT p.id AS pid, q.id AS mid
+FROM periods p LEFT JOIN LATERAL (
+  SELECT m.id, m.n FROM parts m WHERE p.duration = interval '30 days'
+) q ON EXTRACT(month FROM p.duration) = q.n
+ORDER BY 1, 2;
+----
+pid	mid
+1	10
+2	20
+3	10
+4	NULL
+5	NULL
+6	NULL
+
+query
 SELECT p.id AS pid, m.id AS mid
 FROM parts m FULL JOIN periods p
   ON p.grp = m.grp AND (SELECT EXTRACT(day FROM p.duration) = m.n)

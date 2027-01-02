@@ -62,7 +62,7 @@ void GlobalUserSettings::Set(uint32_t index, Value value) {
   absl::MutexLock lock{_mutex};
   auto& used = _used[index];
   const auto same = absl::c_find_if(used, [&](const StoredSetting& before) {
-    return Value::NotDistinctFrom(before.value, typed.value);
+    return before.value.HasSameData(typed.value);
   });
   Publish(index,
           same != used.end() ? *same : used.emplace_front(std::move(typed)));

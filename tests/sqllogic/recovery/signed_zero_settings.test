@@ -1,0 +1,100 @@
+statement ok
+SET GLOBAL sdb_ann_rescore_width = '0';
+
+
+query
+SELECT degrees(atan2(current_setting('sdb_ann_rescore_width')::FLOAT8, -1)) AS angle;
+----
+angle
+180
+
+
+statement ok
+SET GLOBAL sdb_ann_rescore_width = '-0';
+
+
+query
+SELECT degrees(atan2(current_setting('sdb_ann_rescore_width')::FLOAT8, -1)) AS angle;
+----
+angle
+-180
+
+
+statement ok
+SET GLOBAL sdb_ann_rescore_width = '0';
+
+
+query
+SELECT signbit(current_setting('sdb_ann_rescore_width')::FLOAT8) AS negative;
+----
+negative
+f
+
+
+statement ok
+RESET GLOBAL sdb_ann_rescore_width;
+
+
+statement ok
+ALTER ROLE CURRENT_USER SET http_retry_backoff = '-0';
+
+
+connection fresh
+query
+SELECT signbit(current_setting('http_retry_backoff')::REAL) AS negative;
+----
+negative
+t
+
+
+connection fresh
+statement ok
+SET SESSION http_retry_backoff = '0';
+
+
+connection fresh
+query
+SELECT signbit(current_setting('http_retry_backoff')::REAL) AS negative;
+----
+negative
+f
+
+
+connection fresh
+statement ok
+RESET http_retry_backoff;
+
+
+connection fresh
+statement ok
+RESET http_retry_backoff;
+
+
+connection fresh
+query
+SELECT signbit(current_setting('http_retry_backoff')::REAL) AS negative;
+----
+negative
+t
+
+
+connection fresh
+statement ok
+SET SESSION http_retry_backoff = '0';
+
+
+connection fresh
+statement ok
+RESET ALL;
+
+
+connection fresh
+query
+SELECT signbit(current_setting('http_retry_backoff')::REAL) AS negative;
+----
+negative
+t
+
+
+statement ok
+ALTER ROLE CURRENT_USER RESET http_retry_backoff;

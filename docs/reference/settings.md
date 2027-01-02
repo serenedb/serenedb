@@ -68,6 +68,8 @@ A query can change a setting with `set_config(name, value, is_local)`, which act
 
 A setting whose default is `NULL` reads as an empty text until it is set.
 
+For floating-point settings, `SET` and `RESET` preserve the sign of zero. If a role's default is `-0`, `RESET` restores `-0` even when the session value is `0`.
+
 The `pg_settings` view lists the settings with their values. Its `context` column tells [who may change a setting](#who-may-change-and-read-settings):
 
 <SqlLogicTest id="reference/settings/pg_settings" />

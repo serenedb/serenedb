@@ -24,6 +24,9 @@
 #include "server/function/binder.hpp"
 #include "server/function/window_function.hpp"
 #include "server/parser/expression_map.hpp"
+#include "server/planner/expression/cast.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression/window.hpp"
 #include "server/planner/expression/window_bounds.hpp"
@@ -104,27 +107,59 @@ bool HasDegenerateFrame(ClientContext& client, BoundWindowExpression& wexpr) {
   return uses_frame && wfunc.window_enum != ExpressionType::WINDOW_FILL;
 }
 
+bool HasRangeOffset(const BoundWindowExpression& window) {
+  const auto is_offset = [](WindowBoundary boundary) {
+    return boundary == WindowBoundary::EXPR_PRECEDING_RANGE ||
+           boundary == WindowBoundary::EXPR_FOLLOWING_RANGE;
+  };
+  return is_offset(window.WindowStart()) || is_offset(window.WindowEnd());
+}
+
 std::vector<std::unique_ptr<Expression>> TakeVolatileKeys(LogicalWindow& op,
-                                                          idx_t input_width) {
+                                                          idx_t first_column) {
   std::vector<std::unique_ptr<Expression>> keys;
+  expression_map_t<idx_t> columns;
   const auto take = [&](std::unique_ptr<Expression>& key) {
     if (!key->IsVolatile()) {
       return;
     }
-    const auto same = absl::c_find_if(
-      keys, [&](const auto& other) { return other->Equals(*key); });
-    auto column = std::make_unique<BoundReferenceExpression>(
-      key->GetReturnType(), input_width + (same - keys.begin()));
-    if (same == keys.end()) {
-      keys.push_back(std::move(key));
+    const auto [known, is_new] =
+      columns.try_emplace(ExpressionKey{*key}, first_column + keys.size());
+    auto taken = std::exchange(key, std::make_unique<BoundReferenceExpression>(
+                                      key->GetReturnType(), known->second));
+    if (is_new) {
+      keys.push_back(std::move(taken));
     }
-    key = std::move(column);
+  };
+  const auto read_taken = [&](this const auto& self,
+                              std::unique_ptr<Expression>& expr) -> void {
+    if (const auto known = columns.find(ExpressionKey{*expr});
+        known != columns.end()) {
+      expr = std::make_unique<BoundReferenceExpression>(expr->GetReturnType(),
+                                                        known->second);
+    } else {
+      ExpressionIterator::EnumerateChildren(*expr, self);
+    }
   };
   for (const auto& expression : op.expressions) {
     auto& window = downCast<BoundWindowExpression>(*expression);
     absl::c_for_each(window.PartitionsMutable(), take);
+    const bool has_range = HasRangeOffset(window);
     for (auto& order : window.OrderByMutable()) {
-      take(order.expression);
+      auto* key = &order.expression;
+      while (has_range && BoundCastExpression::IsCast(**key)) {
+        key = &BoundCastExpression::ChildMutable(
+          downCast<BoundFunctionExpression>(**key));
+      }
+      take(*key);
+    }
+    if (has_range && !columns.empty()) {
+      for (auto* limit :
+           {&window.StartExprMutable(), &window.EndExprMutable()}) {
+        if (*limit) {
+          read_taken(*limit);
+        }
+      }
     }
   }
   return keys;
@@ -149,7 +184,11 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   auto types = op.types;
   const auto input_width = types.size() - op.expressions.size();
   types.resize(input_width);
-  auto keys = TakeVolatileKeys(op, input_width);
+
+  const bool has_volatile = absl::c_any_of(
+    op.expressions, [](const auto& window) { return window->IsVolatile(); });
+  auto keys = has_volatile ? TakeVolatileKeys(op, input_width)
+                           : std::vector<std::unique_ptr<Expression>>{};
   if (!keys.empty()) {
     std::vector<std::unique_ptr<Expression>> select_list;
     select_list.reserve(input_width + keys.size());
@@ -182,7 +221,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   for (idx_t expr_idx = 0; expr_idx < op.expressions.size(); expr_idx++) {
     auto& wexpr = downCast<BoundWindowExpression>(*op.expressions[expr_idx]);
     const auto first_of = [&] {
-      return wexpr.IsVolatile()
+      return has_volatile && wexpr.IsVolatile()
                ? expr_idx
                : known_windows.try_emplace(ExpressionKey(wexpr), expr_idx)
                    .first->second;

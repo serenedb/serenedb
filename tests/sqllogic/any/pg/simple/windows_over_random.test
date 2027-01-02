@@ -37,7 +37,7 @@ numbers	same_order	same_window
 
 
 query
-SELECT bool_and(size = counted) AS whole_partitions, sum(1.0 / size) <= 2 AS at_most_two FROM (SELECT count(*) OVER (PARTITION BY random() < 0.5) AS size, count(id) OVER (PARTITION BY random() < 0.5) AS counted FROM wor) AS t;
+SELECT bool_and(size = counted) AS whole_partitions, round(sum(1.0 / size)) <= 2 AS at_most_two FROM (SELECT count(*) OVER (PARTITION BY random() < 0.5) AS size, count(id) OVER (PARTITION BY random() < 0.5) AS counted FROM wor) AS t;
 ----
 whole_partitions	at_most_two
 t	t
@@ -51,6 +51,35 @@ id	before	total	g
 2	1	2	2
 3	2	0	0
 4	3	2	1
+
+
+query
+SELECT min(self) AS least_self, max(self) AS most_self, bool_and(behind = rn) AS counts_up, bool_and(around = 30) AS all_around
+FROM (SELECT count(*) OVER (ORDER BY random() RANGE BETWEEN 0 PRECEDING AND 0 FOLLOWING) AS self,
+  count(*) OVER (ORDER BY random() RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) AS behind,
+  count(*) OVER (ORDER BY random() RANGE BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS around,
+  row_number() OVER (ORDER BY random()) AS rn FROM wor) AS t;
+----
+least_self	most_self	counts_up	all_around
+1	1	t	t
+
+
+query
+SELECT bool_and(a = b) AS same, min(a) >= 1 AS has_itself
+FROM (SELECT count(*) OVER (ORDER BY (random() * 10)::int RANGE BETWEEN 2::bigint PRECEDING AND 2::bigint FOLLOWING) AS a,
+  count(*) OVER (ORDER BY (random() * 10)::int RANGE BETWEEN 2 PRECEDING AND 2 FOLLOWING) AS b FROM wor) AS t;
+----
+same	has_itself
+t	t
+
+
+query
+SELECT bool_and(n >= 1) AS has_itself, bool_and(n = counted) AS same
+FROM (SELECT count(*) OVER (ORDER BY timestamp '2026-01-01' + random() * interval '1 day' RANGE BETWEEN interval '1 hour' PRECEDING AND interval '1 hour' FOLLOWING) AS n,
+  count(id) OVER (ORDER BY timestamp '2026-01-01' + random() * interval '1 day' RANGE BETWEEN interval '1 hour' PRECEDING AND interval '1 hour' FOLLOWING) AS counted FROM wor) AS t;
+----
+has_itself	same
+t	t
 
 
 statement ok

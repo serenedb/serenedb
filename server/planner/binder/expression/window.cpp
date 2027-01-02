@@ -217,13 +217,6 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   std::vector<std::unique_ptr<Expression>> bound_orders;
   for (auto& order : window.OrderByMutable()) {
     auto bound_order = BindChild(order.expression, depth, error);
-    if (is_range && !error && bound_order->IsVolatile()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("RANGE frames with an offset cannot be ordered by a volatile "
-                "expression"),
-        CURSOR_POS(error_context));
-    }
 
     // If the frame is a RANGE frame and the type is a time,
     // then we have to convert the time to a timestamp to avoid wrapping.

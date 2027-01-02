@@ -24,6 +24,8 @@ The `QUALIFY` clause keeps only the rows for which a condition on [window functi
 
 Without `QUALIFY`, such a filter needs a subquery or a [`WITH` clause](with.md) around the query, just as a filter on aggregates would without `HAVING`. The last of the examples below shows the `WITH` form.
 
+Filtering on a row number keeps the values computed by the inner query. For example, if it selects `price * 10 AS amount` and `row_number() OVER (ORDER BY price) AS rn`, the outer query's `WHERE rn = 1` returns the lowest price multiplied by ten as `amount`.
+
 `QUALIFY` filters on window *functions*. It does not need a `WINDOW` clause: that clause only saves writing the same window more than once.
 
 In a `SELECT` statement, `QUALIFY` comes after the `WINDOW` clause, if there is one, and before [`ORDER BY`](index.md#order-by).

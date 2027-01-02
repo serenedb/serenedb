@@ -1,0 +1,50 @@
+statement ok
+CREATE TABLE items(category INT, price INT);
+
+statement ok
+INSERT INTO items VALUES (1, 1), (2, 2), (1, 3), (1, NULL);
+
+statement ok
+SET disabled_optimizers = 'filter_pushdown';
+
+query
+SELECT amount, rn FROM (
+    SELECT price * 10 AS amount, row_number() OVER (ORDER BY price) AS rn
+    FROM items
+) ranked WHERE rn = 1;
+----
+amount	rn
+10	1
+
+query
+SELECT category, amount, rn FROM (
+    SELECT category, price * 10 AS amount,
+           row_number() OVER (PARTITION BY category ORDER BY price) AS rn
+    FROM items
+) ranked WHERE rn <= 2 ORDER BY category, rn;
+----
+category	amount	rn
+1	10	1
+1	30	2
+2	20	1
+
+query
+SELECT score, rn FROM (
+    SELECT row_number() OVER (ORDER BY price) * 10 AS score,
+           row_number() OVER (ORDER BY price) AS rn
+    FROM items
+) ranked WHERE rn < 3 ORDER BY rn;
+----
+score	rn
+10	1
+20	2
+
+query
+SELECT p, n FROM (
+    SELECT price AS p, row_number() OVER (ORDER BY price) AS n
+    FROM items
+) ranked WHERE n <= 2 ORDER BY n;
+----
+p	n
+1	1
+2	2

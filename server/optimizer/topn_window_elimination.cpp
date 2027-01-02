@@ -254,7 +254,6 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
   // Get bindings and types from filter to use in top-most operator later
   filter.ResolveOperatorTypes();
   const auto topmost_bindings = filter.GetColumnBindings();
-  filter.ResolveOperatorTypes();
   const auto topmost_types = filter.types;
   std::vector<ColumnBinding> new_bindings;
   if (!TraverseProjectionBindings(topmost_bindings, child, new_bindings)) {
@@ -789,17 +788,9 @@ bool TopNWindowElimination::TraverseProjectionBindings(
 
   // Traverse child projections to retrieve projections on window output
   while (op.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& projection = downCast<LogicalProjection>(op.get());
-
-    for (auto& new_binding : new_bindings) {
-      D_ASSERT(new_binding.table_index == projection.table_index);
-      VisitExpression(&projection.expressions[new_binding.column_index]);
-      if (column_references.size() != 1) {
-        column_references.clear();
-        return false;
-      }
-      new_binding = column_references.begin()->first;
-      column_references.clear();
+    const auto& projection = downCast<LogicalProjection>(op.get());
+    if (!projection.RebindToInput(new_bindings)) {
+      return false;
     }
     op = *op.get().children[0];
   }

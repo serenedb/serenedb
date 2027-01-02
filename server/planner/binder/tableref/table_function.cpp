@@ -673,9 +673,8 @@ CallArguments Binder::BindArguments(const Object& function,
         ERR_MSG("Table function \"", function.header.name,
                 "\" does not support lateral join column parameters - cannot "
                 "use column \"",
-                bound->GetName(),
-                "\" in this context.\nThe function only supports literals as "
-                "parameters."),
+                bound->GetName(), "\" in this context"),
+        ERR_DETAIL("The function only supports literals as parameters."),
         CURSOR_POS(location));
     }
     if (!name.empty()) {

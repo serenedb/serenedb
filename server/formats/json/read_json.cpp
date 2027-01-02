@@ -326,8 +326,8 @@ void JSONScan::StructureToColumns(
     } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-        ERR_MSG("json_read expected records, but got non-record JSON "
-                "instead.\n Try setting records='auto' or records='false'."));
+        ERR_MSG("json_read expected records, but got non-record JSON instead"),
+        ERR_HINT("Try setting records='auto' or records='false'."));
     }
   } else {
     D_ASSERT(options.record_type == JSONRecordType::VALUES);

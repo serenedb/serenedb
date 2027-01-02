@@ -661,15 +661,12 @@ void Binder::ExpandStarExpression(
             candidates.push_back(column.source.name.GetIdentifierName());
           }
         }
-        const auto candidate_message =
-          candidates.empty() ? std::string()
-                             : StringUtil::CandidatesErrorMessage(
-                                 candidates, regex_str, "Did you mean");
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-          ERR_MSG("No matching columns found that match regex \"", regex_str,
-                  "\"", candidates.empty() ? "" : "\n", candidate_message),
-          CURSOR_POS(*star));
+        const auto closest = StringUtil::ClosestNames(candidates, regex_str);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("No matching columns found that match regex \"",
+                                regex_str, "\""),
+                        ERR_HINT(StringUtil::DidYouMean(closest)),
+                        CURSOR_POS(*star));
       }
       star_list = std::move(new_list);
     } else if (val.type().id() == LogicalTypeId::LIST &&

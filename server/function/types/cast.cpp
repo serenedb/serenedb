@@ -187,7 +187,8 @@ void InputError(irs::pg::SqlErrorData&& error,
   if (!parameters.error_message) {
     irs::ThrowSqlError(std::move(error));
   }
-  duckdb::HandleCastError::AssignError(error.errmsg, parameters, error.errcode);
+  duckdb::HandleCastError::AssignError(error.errmsg, parameters, error.errcode,
+                                       error.errhint);
   if (!parameters.local_state) {
     return;
   }

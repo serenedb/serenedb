@@ -54,7 +54,9 @@ static LogicalType StructureStringToTypeArray(const JSONNode& arr,
                                               BindScalarFunctionInput& input) {
   if (arr.size != 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Too many values in array of JSON structure"));
+                    ERR_MSG("an array in a JSON structure must have exactly "
+                            "one element, not ",
+                            arr.size));
   }
   return LogicalType::LIST(StructureStringToType(*arr.First(), input));
 }

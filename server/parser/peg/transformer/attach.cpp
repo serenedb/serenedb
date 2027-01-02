@@ -125,11 +125,16 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
   if (options) {
     for (const auto& option : *options) {
       if (option.name == "format") {
-        if (option.expression || option.children.empty()) {
+        if (option.expression) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG("Unsupported parameter type for FORMAT: expected e.g. "
                     "FORMAT 'csv', 'parquet'"));
+        }
+        if (option.children.empty()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                          ERR_MSG("FORMAT requires a parameter, e.g. FORMAT "
+                                  "'csv', 'parquet'"));
         }
         info->format =
           absl::AsciiStrToLower(option.children[0].GetValue<std::string>());

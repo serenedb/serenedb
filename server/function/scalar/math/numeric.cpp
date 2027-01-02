@@ -1564,7 +1564,7 @@ struct FactorialOperator {
     for (TA i = 2; i <= left; i++) {
       if (!TryMultiplyOperator::Operation(ret, TR(i), ret)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("Value out of range"));
+                        ERR_MSG("factorial(", left, ") is out of range"));
       }
     }
     return ret;
@@ -1733,8 +1733,9 @@ struct BinomOperator {
       D_ASSERT(denominator == 1);
 
       if (!TryMultiplyOperator::Operation(ret, numerator, ret)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("Value out of range"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("binom(", left, ", ", right, ") is out of range"));
       }
     }
     return ret;

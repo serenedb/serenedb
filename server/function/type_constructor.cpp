@@ -66,7 +66,7 @@ std::string ToString(const FunctionParameter& parameter) {
 
 std::string CandidatesOf(const TypeConstructorSet& constructors,
                          std::span<const uint32_t> indexes) {
-  std::string text{"\n\tCandidate definitions:"};
+  std::string text{"Candidate definitions:"};
   for (const auto index : indexes) {
     const auto& signature = constructors.functions[index]->GetSignature();
     absl::StrAppend(
@@ -336,18 +336,17 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
       ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name),
               arguments.empty() ? " requires type parameters"
                                 : " does not accept type parameters ",
-              arguments.empty() ? std::string{} : ArgumentsOf(arguments),
-              CandidatesOf(*this, all)),
-      CURSOR_POS(location));
+              arguments.empty() ? std::string{} : ArgumentsOf(arguments)),
+      ERR_DETAIL(CandidatesOf(*this, all)), CURSOR_POS(location));
   }
   if (cheapest.size() > 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
       ERR_MSG("Could not choose a definition of type ",
               SQLQuotedIdentifier::ToString(name), " for the type parameters ",
-              ArgumentsOf(arguments),
-              ". In order to select one, please add explicit type casts.",
-              CandidatesOf(*this, cheapest)),
+              ArgumentsOf(arguments)),
+      ERR_DETAIL(CandidatesOf(*this, cheapest)),
+      ERR_HINT("In order to select one, please add explicit type casts."),
       CURSOR_POS(location));
   }
   const auto& constructor = *functions[cheapest.front()];

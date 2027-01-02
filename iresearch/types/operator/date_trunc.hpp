@@ -483,9 +483,9 @@ struct DateTrunc {
       case DatePartSpecifier::MICROSECONDS:
         return func(FixedOperator<1>());
       default:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Specifier type not implemented for DATETRUNC"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("unit \"", DatePartUnaryFunctionName(type),
+                                "\" not supported by date_trunc()"));
     }
   }
 };

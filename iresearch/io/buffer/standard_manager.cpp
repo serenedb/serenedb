@@ -147,8 +147,8 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
       ERR_CODE(ERRCODE_OUT_OF_MEMORY),
       ERR_MSG(failed, " block of size ",
               StringUtil::BytesToHumanReadableString(memory_delta), " (",
-              reservation.error().full->Usage(), ")", InMemoryWarning(),
-              irs::pg::kOutOfMemoryAdvice));
+              reservation.error().full->Usage(), ")"),
+      ERR_DETAIL(InMemoryWarning()), ERR_HINT(irs::pg::kOutOfMemoryAdvice));
   }
   return std::move(*reservation);
 }
@@ -497,10 +497,10 @@ void StandardBufferManager::RequireTemporaryDirectory() {
   if (temporary_directory.path.empty()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-      ERR_MSG(
-        "Out-of-memory: cannot write buffer because no temporary directory is "
-        "specified!\nTo enable temporary buffer eviction set a temporary "
-        "directory using SET temp_directory='/path/to/tmp.tmp'"));
+      ERR_MSG("Out-of-memory: cannot write buffer because no temporary "
+              "directory is specified!"),
+      ERR_HINT("To enable temporary buffer eviction set a temporary directory "
+               "using SET temp_directory='/path/to/tmp.tmp'"));
   }
   if (!temporary_directory.handle) {
     // temp directory has not been created yet: initialize it
@@ -806,11 +806,9 @@ const char* StandardBufferManager::InMemoryWarning() {
   if (HasTemporaryDirectory()) {
     return "";
   }
-  return "\nDatabase is launched in in-memory mode and no temporary directory "
-         "is specified."
-         "\nUnused blocks cannot be offloaded to disk."
-         "\n\nLaunch the database with a persistent storage back-end"
-         "\nOr run SET temp_directory='/path/to/tmp.tmp'";
+  return "No temporary directory is specified, so unused blocks cannot be "
+         "offloaded to disk until SET temp_directory='/path/to/tmp.tmp' names "
+         "one.";
 }
 
 Allocator& BufferAllocator::Get(ClientContext& context) {

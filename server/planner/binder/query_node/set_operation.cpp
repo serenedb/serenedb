@@ -32,6 +32,7 @@
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/subquery.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/body_error.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression_binder/order.hpp"
@@ -513,10 +514,15 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
     bind_state.sources = result.bound_children[0].sources;
     auto result_columns = result.bound_children[0].types.size();
     for (idx_t i = 1; i < result.bound_children.size(); ++i) {
-      if (result.bound_children[i].types.size() != result_columns) {
+      const auto& child = result.bound_children[i];
+      if (child.types.size() != result_columns) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("Set operations can only apply to expressions "
-                                "with the same number of result columns"));
+                                "with the same number of result columns"),
+                        ERR_DETAIL("The first query returns ", result_columns,
+                                   " column", result_columns == 1 ? "" : "s",
+                                   ", this one ", child.types.size(), "."),
+                        CURSOR_POS(OutputLocation(*child.plan, 0)));
       }
     }
 

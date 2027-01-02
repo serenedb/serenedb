@@ -1010,8 +1010,8 @@ static void SetSampleSize(SampleOptions& options, const Value& value,
     if (percent > 100) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TABLESAMPLE_ARGUMENT),
-        ERR_MSG("Sample sample_size ", absl::StrFormat("%f", percent),
-                " out of range, must be between 0 and 100"));
+        ERR_MSG("the sample percentage must be between 0 and 100, not ",
+                percent));
     }
     options.sample_size = Value::DOUBLE(percent);
     options.method = SampleMethod::SYSTEM_SAMPLE;

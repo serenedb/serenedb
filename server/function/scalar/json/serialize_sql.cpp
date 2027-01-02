@@ -149,7 +149,8 @@ void SerializePlanFunction(DataChunk& args, ExpressionState& state,
     [&](std::unique_ptr<SQLStatement>& statement,
         const SerializeOptions& options, const auto& write) {
       Planner planner(context);
-      planner.CreatePlan(std::move(statement));
+      constexpr bool kHasValues = false;
+      planner.CreatePlan(std::move(statement), {}, kHasValues);
       auto plan = std::move(planner.plan);
       if (!plan) {
         THROW_SQL_ERROR(

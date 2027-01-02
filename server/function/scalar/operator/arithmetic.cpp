@@ -1071,7 +1071,7 @@ void PrintOneSlash(std::string& expression) {
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
-    ERR_MSG("Division by zero in expression ", state.expr.ToString(),
+    ERR_MSG("Division by zero in expression ", expression,
             ". Use TRY(...) to return NULL for this expression."));
 }
 

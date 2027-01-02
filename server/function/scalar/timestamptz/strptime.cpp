@@ -264,8 +264,8 @@ struct ICUStrptime : public ICUDateFunc {
       // Convert parts to a TZ (default or parsed) if no offset was provided
       auto& zone = cache.ZoneOfText(tz);
       if (!zone.calendar) {
-        HandleCastError::AssignError(zone.error, parameters,
-                                     ERRCODE_INVALID_PARAMETER_VALUE);
+        HandleCastError::AssignError(zone.error->errmsg, parameters,
+                                     zone.error->errcode, zone.error->errhint);
         return std::nullopt;
       }
 

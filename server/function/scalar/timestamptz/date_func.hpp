@@ -115,7 +115,7 @@ struct ICUDateFunc : ICUHelpers {
       std::optional<TZCalendar> calendar;
       std::shared_ptr<const TimestampTzZone> zone;
       //! The resolution error for invalid time zone names
-      std::string error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
     };
 
     explicit CalendarCacheState(const BindData& info)

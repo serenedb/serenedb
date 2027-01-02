@@ -186,7 +186,7 @@ void dsdgen_internal_error(const char *message, const char *file, int line) {
 
 void dsdgen_out_of_memory(const char *file, int line) {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-	                ERR_MSG("dsdgen: malloc failed at ", file, ":", line, irs::pg::kOutOfMemoryAdvice));
+	                ERR_MSG("dsdgen: malloc failed at ", file, ":", line), ERR_HINT(irs::pg::kOutOfMemoryAdvice));
 }
 
 /*

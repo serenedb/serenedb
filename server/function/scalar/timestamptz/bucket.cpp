@@ -856,7 +856,7 @@ struct ICUBucket : public ICUDateFunc {
   static std::unique_ptr<BucketRewrite> ZonedTimeBucketRewrite(
     ClientContext& context, const BoundFunctionExpression& expr,
     interval_t width, std::string tz, timestamp_tz_t origin, bool has_origin) {
-    std::string error;
+    std::unique_ptr<irs::pg::SqlErrorData> error;
     if (!ICUHelpers::GetTimeZone(tz, &error) || !expr.BindInfo()) {
       return nullptr;
     }

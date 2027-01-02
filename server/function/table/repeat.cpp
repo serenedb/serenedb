@@ -51,9 +51,8 @@ static std::unique_ptr<FunctionData> RepeatBind(
   }
   auto repeat_count = inputs[1].GetValue<int64_t>();
   if (repeat_count < 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Repeat second parameter cannot be be less than 0"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Repeat second parameter cannot be less than 0"));
   }
   return std::make_unique<RepeatFunctionData>(std::vector{inputs[0]},
                                               NumericCast<idx_t>(repeat_count));

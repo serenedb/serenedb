@@ -140,7 +140,8 @@ class Creator {
     for (const auto& insert : inserts) {
       auto prepared = _system.Prepare(insert);
       if (prepared->HasError()) {
-        return absl::FailedPreconditionError(prepared->GetErrorObject().errmsg);
+        return absl::FailedPreconditionError(
+          irs::pg::MessageWithDetails(prepared->GetErrorObject()));
       }
     }
     return absl::OkStatus();

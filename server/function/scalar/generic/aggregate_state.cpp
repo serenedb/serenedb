@@ -346,7 +346,8 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
   if (!bound) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Could not re-bind exported aggregate ",
-                            function_name, ": ", error->errmsg));
+                            function_name, ": ", error->errmsg),
+                    ERR_DETAIL(error->errdetail), ERR_HINT(error->errhint));
   }
   return bound;
 }

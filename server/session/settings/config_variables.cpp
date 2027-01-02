@@ -375,11 +375,7 @@ void DefaultTablespaceSetting::OnSet(SettingCallbackInfo& info, Value& input) {
 
 void MaxWalSizeSetting::OnSet(SettingCallbackInfo&, Value& input) {
   const auto text = input.ToString();
-  uint64_t bytes = 0;
-  try {
-    bytes = RuntimeConfig::ParseMemoryLimit(text);
-  } catch (const irs::SqlError&) {
-  }
+  const auto bytes = RuntimeConfig::ParseMemoryLimit(Name, text);
   if (bytes == 0) {
     irs::ThrowInvalidSetting(Name, text);
   }
@@ -532,7 +528,7 @@ void TimeZoneSetting::OnSet(SettingCallbackInfo&, Value& input) {
   } else {
     zone = raw;
   }
-  std::string error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   if (!ICUHelpers::GetTimeZone(zone, &error)) {
     irs::ThrowInvalidSetting(Name, raw, error->errhint);
   }

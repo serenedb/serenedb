@@ -254,7 +254,8 @@ SettingLookupResult RuntimeConfig::TryGetCurrentSetting(std::string_view name,
   return {SettingScope::GLOBAL};
 }
 
-idx_t RuntimeConfig::ParseMemoryLimit(const std::string& text) {
+idx_t RuntimeConfig::ParseMemoryLimit(std::string_view name,
+                                      const std::string& text) {
   const auto trimmed = absl::StripAsciiWhitespace(text);
   if (trimmed.starts_with('-') || trimmed == "null" || trimmed == "none") {
     return std::numeric_limits<idx_t>::max();

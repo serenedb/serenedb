@@ -135,11 +135,13 @@ static std::unique_ptr<FunctionData> PropagateTypesInternal(
                 "Cannot call function ",
                 SQLQuotedIdentifier::ToString(bound_function.GetName()),
                 " with geometries of different coordinate reference systems "
-                "(CRS).\nFirst geometry type is in '",
-                crs.GetIdentifier(), "' which is not compatible with '",
-                type_crs.GetIdentifier(),
-                "'.\n * Use 'ST_SetCRS' to explicitly override the CRS of a "
-                "geometry expression, without performing a transformation.\n"));
+                "(CRS)"),
+              ERR_DETAIL("First geometry type is in '", crs.GetIdentifier(),
+                         "' which is not compatible with '",
+                         type_crs.GetIdentifier(), "'."),
+              ERR_HINT("Use 'ST_SetCRS' to explicitly override the CRS of a "
+                       "geometry expression, without performing a "
+                       "transformation."));
           }
         }
       }

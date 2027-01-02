@@ -248,10 +248,10 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(
             "\": schema mismatch in glob: column \"", global_column_name,
             "\" was read from the original file \"",
             multi_file_list.GetFirstFile().path,
-            "\", but could not be found in file \"", file_name,
-            "\".\nCandidate names: ", candidate_names,
-            "\nIf you are trying to read files with different schemas, try "
-            "setting union_by_name=True"));
+            "\", but could not be found in file \"", file_name, "\""),
+    ERR_DETAIL("Candidate names: ", candidate_names),
+    ERR_HINT("If you are trying to read files with different schemas, try "
+             "setting union_by_name=True"));
 }
 
 //! Check if a column is trivially mappable (i.e. the column is effectively

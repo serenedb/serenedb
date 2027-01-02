@@ -69,6 +69,8 @@ TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {
                !TaskScheduler::ShouldYield(mode));
       return result;
     }
+  } catch (const std::exception& error) {
+    executor.PushError(irs::pg::ToSqlError(error));
   } catch (...) {
     executor.PushError(irs::pg::ToSqlError(std::current_exception()));
   }

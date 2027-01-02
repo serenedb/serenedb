@@ -1001,18 +1001,18 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
       ERR_CODE(ERRCODE_GROUPING_ERROR),
       ERR_MSG("column ", name,
               " must appear in the GROUP BY clause or must be part of an "
-              "aggregate function.\n"
-              "GROUP BY ALL will only group entries in the SELECT list. Add it "
-              "to the SELECT list or GROUP BY this entry explicitly."),
+              "aggregate function"),
+      ERR_HINT("GROUP BY ALL will only group entries in the SELECT list. Add "
+               "it to the SELECT list or GROUP BY this entry explicitly."),
       CURSOR_POS(column.query_location));
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_GROUPING_ERROR),
     ERR_MSG("column ", name,
             " must appear in the GROUP BY clause or must be part of an "
-            "aggregate function.\n"
-            "Either add it to the GROUP BY list, or use ANY_VALUE(",
-            name, ") if the exact value of ", name, " is not important."),
+            "aggregate function"),
+    ERR_HINT("Either add it to the GROUP BY list, or use ANY_VALUE(", name,
+             ") if the exact value of ", name, " is not important."),
     CURSOR_POS(column.query_location));
 }
 

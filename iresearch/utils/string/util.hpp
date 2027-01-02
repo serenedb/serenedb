@@ -120,8 +120,12 @@ class StringUtil {
   static std::string CandidatesMessage(
     std::span<const std::string> candidates,
     std::string_view candidate = "Candidate bindings");
+  static std::string DidYouMean(std::span<const std::string> names);
 
-  //! CandidatesMessage with the n strings closest to target by edit distance
+  //! The n strings closest to target by edit distance
+  static std::vector<std::string> ClosestNames(
+    std::span<const std::string> strings, std::string_view target, idx_t n = 5);
+  //! CandidatesMessage with ClosestNames
   static std::string CandidatesErrorMessage(
     std::span<const std::string> strings, std::string_view target,
     std::string_view message_prefix, idx_t n = 5);

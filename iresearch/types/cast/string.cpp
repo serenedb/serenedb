@@ -346,7 +346,8 @@ struct TextToArray {
           HandleCastError::AssignError(
             absl::StrCat(
               MalformedNestedText(text, result.GetType()),
-              ", the size of the array must match the destination type"),
+              ok ? ", the size of the array must match the destination type"
+                 : ""),
             parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
         }
         validity.SetInvalid(row);

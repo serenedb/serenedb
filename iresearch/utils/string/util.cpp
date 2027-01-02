@@ -436,9 +436,14 @@ std::string StringUtil::CandidatesMessage(
                   }));
 }
 
-std::string StringUtil::CandidatesErrorMessage(
-  std::span<const std::string> strings, std::string_view target,
-  std::string_view message_prefix, idx_t n) {
+std::string StringUtil::DidYouMean(std::span<const std::string> names) {
+  return names.empty() ? std::string{}
+                       : absl::StrCat("Did you mean \"",
+                                      absl::StrJoin(names, "\", \""), "\"?");
+}
+
+std::vector<std::string> StringUtil::ClosestNames(
+  std::span<const std::string> strings, std::string_view target, idx_t n) {
   static constexpr idx_t kThreshold = 5;
   std::vector<std::pair<std::string, double>> scores;
   scores.reserve(strings.size());
@@ -453,9 +458,13 @@ std::string StringUtil::CandidatesErrorMessage(
       best = std::min(best, distance);
     }
   }
-  return CandidatesMessage(
-    TopNStrings(std::move(scores), n, -static_cast<double>(kThreshold)),
-    message_prefix);
+  return TopNStrings(std::move(scores), n, -static_cast<double>(kThreshold));
+}
+
+std::string StringUtil::CandidatesErrorMessage(
+  std::span<const std::string> strings, std::string_view target,
+  std::string_view message_prefix, idx_t n) {
+  return CandidatesMessage(ClosestNames(strings, target, n), message_prefix);
 }
 
 //! Converts a single JSON value to its string representation: scalars become

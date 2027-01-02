@@ -120,7 +120,8 @@ struct TimeBucket {
       width.months != 0 ? width.months : Interval::GetMicro(width);
     D_ASSERT(period <= 0);
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Period must be greater than 0"));
+                    ERR_MSG("the bucket width of time_bucket() must be greater "
+                            "than 0"));
   }
 
   template<typename T>

@@ -91,7 +91,8 @@ void WriteSqlError(HttpResponseWriter& writer,
     return;
   }
   const auto status = StatusOf(error.errcode);
-  WriteError(writer, status, ExceptionOf(error.errcode, status), error.errmsg);
+  WriteError(writer, status, ExceptionOf(error.errcode, status),
+             irs::pg::MessageWithDetails(error));
 }
 
 }  // namespace sdb::network::http::es

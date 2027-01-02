@@ -345,17 +345,16 @@ void ApplyUrl(std::string_view path, Raw& raw) {
   }
   TakeVersion(raw.route.kind, params);
   if (!params.empty()) {
-    auto supported = std::string{
-      "'s3_region', 's3_access_key_id', 's3_secret_access_key', "
-      "'s3_session_token',\n's3_endpoint', 's3_url_style', 's3_use_ssl', "
-      "'s3_requester_pays', 's3_sse_c_key', 's3_version_id'"};
-    if (raw.route.kind == Kind::Gcs) {
-      supported += ", 'gcs_user_project', 'gcs_generation'";
-    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Invalid query parameters found. Supported parameters are:\n",
-              supported));
+      ERR_MSG("Invalid query parameters found"),
+      ERR_DETAIL("Supported parameters are: 's3_region', 's3_access_key_id', "
+                 "'s3_secret_access_key', 's3_session_token', 's3_endpoint', "
+                 "'s3_url_style', 's3_use_ssl', 's3_requester_pays', "
+                 "'s3_sse_c_key', 's3_version_id'",
+                 raw.route.kind == Kind::Gcs
+                   ? ", 'gcs_user_project', 'gcs_generation'"
+                   : ""));
   }
 }
 

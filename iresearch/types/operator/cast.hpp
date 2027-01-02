@@ -224,7 +224,8 @@ struct Cast {
 
 struct HandleCastError {
   static void AssignError(std::string_view error_message,
-                          CastParameters& parameters, int errcode);
+                          CastParameters& parameters, int errcode,
+                          std::string_view hint = {});
   static void AssignError(std::string_view error_message,
                           std::string* error_message_ptr, int errcode,
                           optional_ptr<const Identifier> source_name = nullptr,

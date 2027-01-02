@@ -498,8 +498,9 @@ BoundStatement Binder::BindNode(MergeQueryNode& node,
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("WHEN NOT MATCHED (BY TARGET) cannot be combined with UPDATE "
                   "or DELETE actions - as there is no corresponding row in the "
-                  "target to update or delete.\nDid you mean to use WHEN "
-                  "MATCHED or WHEN NOT MATCHED BY SOURCE?"));
+                  "target to update or delete"),
+          ERR_HINT("Did you mean to use WHEN MATCHED or WHEN NOT MATCHED BY "
+                   "SOURCE?"));
       }
       bound.push_back(binder.BindMergeAction(*action, rows));
     }

@@ -26,6 +26,8 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <functional>
+#include <iterator>
 #include <string>
 
 #include "iresearch/types/cast/function_set.hpp"
@@ -234,10 +236,7 @@ std::string ClosestParameter(std::span<const SimpleFunction* const> functions,
       }
     }
   }
-  const auto closest = StringUtil::TopNJaroWinkler(names, name, 1);
-  return closest.empty()
-           ? std::string{}
-           : absl::StrCat("Did you mean \"", closest.front(), "\"?");
+  return StringUtil::DidYouMean(StringUtil::TopNJaroWinkler(names, name, 1));
 }
 
 std::string UnknownParameterHint(
@@ -565,27 +564,38 @@ irs::pg::SqlErrorData OverloadError(
   const Identifier& name, std::span<const SimpleFunction* const> functions,
   std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest) {
   const auto types = ToCallTypes(arguments);
-  if (cheapest.empty()) {
-    std::vector<std::string> candidates;
-    for (const auto* function : functions) {
-      if (IsInScope(function->GetSignature(), arguments)) {
-        candidates.push_back(function->ToString());
-      }
+  const auto call = Function::CallToString(name, types.positional, types.named);
+  std::vector<const SimpleFunction*> candidates;
+  if (!cheapest.empty()) {
+    for (const auto index : cheapest) {
+      candidates.push_back(functions[index]);
     }
-    return NoMatchingFunction(name, types, candidates,
-                              UnknownParameterHint(functions, arguments));
+    return SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
+      ERR_MSG("Could not choose a best candidate function for the function "
+              "call \"",
+              call, "\""),
+      ERR_DETAIL(CandidateList(candidates)),
+      ERR_HINT("In order to select one, please add explicit type casts."));
   }
-  auto text = absl::StrCat(
-    "Could not choose a best candidate function for the function call \"",
-    Function::CallToString(name, types.positional, types.named),
-    "\". In order to select one, please add explicit type "
-    "casts.\n\tCandidate functions:\n");
-  const auto add = [&](uint32_t index) {
-    absl::StrAppend(&text, "\t", functions[index]->ToString(), "\n");
+  absl::c_copy_if(functions, std::back_inserter(candidates),
+                  [&](const SimpleFunction* function) {
+                    return IsInScope(function->GetSignature(), arguments);
+                  });
+  const auto takes_one = [&](const SimpleFunction* function) {
+    return TakesOneOf(function->GetSignature(), arguments);
   };
-  absl::c_for_each(cheapest.subspan(1), add);
-  add(cheapest.front());
-  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION), ERR_MSG(text));
+  if (absl::c_any_of(candidates, takes_one)) {
+    std::erase_if(candidates, std::not_fn(takes_one));
+  }
+  const auto hint = UnknownParameterHint(functions, arguments);
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+    ERR_MSG("No function matches the given name and argument types '", call,
+            "'"),
+    ERR_DETAIL(candidates.empty() ? std::string{} : CandidateList(candidates)),
+    ERR_HINT("You might need to add explicit type casts.",
+             hint.empty() ? "" : " ", hint));
 }
 
 void ThrowUnknownParameter(const Identifier& name,
@@ -599,21 +609,20 @@ void ThrowUnknownParameter(const Identifier& name,
       }
     }
   }
-  const auto closest = ClosestParameter(functions, argument);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-    ERR_MSG("Invalid named parameter \"", argument, "\" for function ", name,
-            "\n", closest, closest.empty() ? "" : "\n",
-            parameters.empty()
-              ? "Function does not accept any named parameters."
-              : absl::StrCat("Candidates:\n",
-                             absl::StrJoin(
-                               parameters, "",
-                               [](std::string* out, const auto& each) {
-                                 absl::StrAppend(out, "    ", each.first, " ",
-                                                 each.second->ToString(), "\n");
-                               }))),
-    CURSOR_POS(location));
+    ERR_MSG("Invalid named parameter \"", argument, "\" for function ", name),
+    ERR_DETAIL(
+      parameters.empty()
+        ? "Function does not accept any named parameters."
+        : absl::StrCat("Candidates:",
+                       absl::StrJoin(parameters, "",
+                                     [](std::string* out, const auto& each) {
+                                       absl::StrAppend(out, "\n\t", each.first,
+                                                       " ",
+                                                       each.second->ToString());
+                                     }))),
+    ERR_HINT(ClosestParameter(functions, argument)), CURSOR_POS(location));
 }
 
 NamedPlaces::NamedPlaces(const FunctionSignature& signature, idx_t positional,

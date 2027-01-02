@@ -122,8 +122,7 @@ static std::unique_ptr<FunctionData> BindEnumFunction(
   auto& arguments = input.GetArguments();
   arguments[0]->RequireParameterValues();
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-                    ERR_MSG("This function needs an ENUM as an argument"));
+    ThrowNeedsEnum(input, *arguments[0]);
   }
   return nullptr;
 }
@@ -151,20 +150,15 @@ static std::unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(
         input.GetClientContext(), std::move(arguments[i]), type);
     }
   }
-  if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM &&
-      arguments[0]->GetReturnType() != LogicalType::SQLNULL) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-                    ERR_MSG("This function needs an ENUM as an argument"));
-  }
-  if (arguments[1]->GetReturnType().id() != LogicalTypeId::ENUM &&
-      arguments[1]->GetReturnType() != LogicalType::SQLNULL) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-                    ERR_MSG("This function needs an ENUM as an argument"));
+  for (const auto& argument : arguments) {
+    if (argument->GetReturnType().id() != LogicalTypeId::ENUM &&
+        argument->GetReturnType() != LogicalType::SQLNULL) {
+      ThrowNeedsEnum(input, *argument);
+    }
   }
   if (arguments[0]->GetReturnType() == LogicalType::SQLNULL &&
       arguments[1]->GetReturnType() == LogicalType::SQLNULL) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-                    ERR_MSG("This function needs an ENUM as an argument"));
+    ThrowNeedsEnum(input, *arguments[0]);
   }
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::ENUM &&
       arguments[1]->GetReturnType().id() == LogicalTypeId::ENUM &&

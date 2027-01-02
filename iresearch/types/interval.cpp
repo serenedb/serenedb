@@ -53,6 +53,14 @@ void AssignFieldOverflowErrorOrThrow(std::string_view input,
     error_message, ERRCODE_INTERVAL_FIELD_OVERFLOW);
 }
 
+void AssignUnitError(std::string_view input, std::string_view word,
+                     std::string* error_message) {
+  HandleCastError::AssignError(
+    absl::StrCat("Could not convert string '", input, "' to INTERVAL: \"", word,
+                 "\" is not a unit of time"),
+    error_message, ERRCODE_INVALID_DATETIME_FORMAT);
+}
+
 }  // namespace
 
 bool Interval::FromString(const std::string& str, interval_t& result) {
@@ -204,10 +212,7 @@ bool IntervalTryAddition(std::string_view input, T& target, int64_t value,
     case DatePartSpecifier::HOUR:
       return add.template operator()<DatePartSpecifier::HOUR>();
     default:
-      HandleCastError::AssignError(
-        absl::StrCat("extract specifier \"", specifier_str,
-                     "\" not supported for interval"),
-        error_message, ERRCODE_INVALID_DATETIME_FORMAT);
+      AssignUnitError(input, specifier_str, error_message);
       return false;
   }
   return true;
@@ -489,9 +494,7 @@ class IntervalReader {
     DatePartSpecifier unit;
     if (!TryGetDatePartSpecifier(word, unit)) {
       if (last == Field::NUMBER) {
-        HandleCastError::AssignError(
-          absl::StrCat("extract specifier \"", word, "\" not recognized"),
-          error_message, ERRCODE_INVALID_DATETIME_FORMAT);
+        AssignUnitError(input, word, error_message);
       }
       return false;
     }

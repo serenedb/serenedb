@@ -592,11 +592,11 @@ void SessionSettings::ThrowUnrecognized(duckdb::ClientContext& context,
       }
     }
   }
-  const auto candidates =
-    duckdb::StringUtil::CandidatesErrorMessage(visible, name, "Did you mean");
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                  ERR_MSG("unrecognized configuration parameter \"", name, "\"",
-                          candidates.empty() ? "" : "\n", candidates));
+  const auto closest = duckdb::StringUtil::ClosestNames(visible, name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    ERR_MSG("unrecognized configuration parameter \"", name, "\""),
+    ERR_HINT(duckdb::StringUtil::DidYouMean(closest)));
 }
 
 bool SessionSettings::MayChange(const catalog::RoleAccess& role,

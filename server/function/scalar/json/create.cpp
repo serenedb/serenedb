@@ -1455,9 +1455,9 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("COPY ... TO ... (FORMAT GEOJSON) requires a GEOMETRY column, "
-                "but none of the columns being written has type GEOMETRY.\n "
-                "Use GEOMETRY_COLUMN NULL to write features without a geometry "
-                "instead."));
+                "but none of the columns being written has type GEOMETRY"),
+        ERR_HINT("Use GEOMETRY_COLUMN NULL to write features without a "
+                 "geometry instead."));
     }
   }
 

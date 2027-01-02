@@ -114,10 +114,11 @@ void PEGTransformer::PivotEntryCheck(std::string_view type) const {
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("PIVOT statements with pivot elements extracted from the data "
               "cannot be used in ",
-              type, "s.\nIn order to use PIVOT in a ", type,
-              " the PIVOT values must be manually specified, e.g.:\n"
-              "PIVOT ... ON ",
-              pivot_on_data, " IN (val1, val2, ...)"));
+              type, "s"),
+      ERR_HINT("In order to use PIVOT in a ", type,
+               " the PIVOT values must be manually specified, e.g.: PIVOT ... "
+               "ON ",
+               pivot_on_data, " IN (val1, val2, ...)"));
   }
 }
 

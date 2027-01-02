@@ -109,8 +109,9 @@ struct ArrowVarcharData {
       ERR_MSG("Arrow Appender: The maximum total string size for regular "
               "string buffers is ",
               std::numeric_limits<int32_t>::max(), " but the offset of ", total,
-              " exceeds this.\n* SET arrow_large_buffer_size=true to use "
-              "large string buffers"));
+              " exceeds this"),
+      ERR_HINT("SET arrow_large_buffer_size=true to use large string "
+               "buffers."));
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,
@@ -178,9 +179,9 @@ struct ArrowVarcharToStringViewData {
       ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Arrow Appender: binary views can point to at most ",
               std::numeric_limits<int32_t>::max(),
-              " bytes, but the values of one array have ", total,
-              ".\n* SET arrow_output_version='1.0' to use regular binary "
-              "buffers"));
+              " bytes, but the values of one array have ", total),
+      ERR_HINT("SET arrow_output_version='1.0' to use regular binary "
+               "buffers."));
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,

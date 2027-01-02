@@ -1380,7 +1380,7 @@ void RenameViewColumn(const Object& view, ViewDefinition& definition,
       name, view.header.name,
       sdb::catalog::CaseHint(
         columns | std::views::transform(&sdb::catalog::ViewColumn::name),
-        name)));
+        name));
   }
   if (find(rename.new_name) != columns.end()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),

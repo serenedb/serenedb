@@ -302,10 +302,10 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
       if (bound_function.GetArguments().size() == 4) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG(
-            "Slice with steps has not been implemented for string types, you "
-            "can consider rewriting your query as follows:\n SELECT "
-            "array_to_string((str_split(string, '')[begin:end:step], '');"));
+          ERR_MSG("Slice with steps has not been implemented for string types"),
+          ERR_HINT("You can consider rewriting your query as follows: SELECT "
+                   "array_to_string(str_split(string, '')[begin:end:step], "
+                   "'');"));
       }
       if (arguments[0]->GetReturnType().IsJSONType()) {
         // This is needed to avoid producing invalid JSON

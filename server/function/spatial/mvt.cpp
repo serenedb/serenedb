@@ -879,9 +879,9 @@ struct ST_AsMVT {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG("ST_AsMVT: property column \"", name.GetIdentifierName(),
-                    "\" has unsupported type \"", type.ToString(),
-                    "\"\nOnly the following property types are supported: "
-                    "VARCHAR, FLOAT, DOUBLE, INTEGER, BIGINT, BOOLEAN"));
+                    "\" has unsupported type \"", type.ToString(), "\""),
+            ERR_DETAIL("Only the following property types are supported: "
+                       "VARCHAR, FLOAT, DOUBLE, INTEGER, BIGINT, BOOLEAN"));
         }
         result->tag_names.emplace_back(name);
       }

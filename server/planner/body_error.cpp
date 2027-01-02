@@ -22,7 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <utility>
+#include <functional>
+#include <memory>
 
 #include "server/catalog/names.hpp"
 
@@ -35,10 +36,10 @@ void ThrowInBody(const irs::SqlError& error, BodyName body) {
   if (error.Error().cursorpos > 0) {
     throw;
   }
-  auto data = error.Error();
-  absl::StrAppend(&data.context, data.context.empty() ? "" : "\n", body.noun,
+  auto data = std::make_unique<irs::pg::SqlErrorData>(error.Error());
+  absl::StrAppend(&data->context, data->context.empty() ? "" : "\n", body.noun,
                   " \"", body.name, "\"");
-  irs::ThrowSqlError(std::move(data));
+  irs::ThrowSqlError(data.release());
 }
 
 void ThrowAt(const irs::SqlError& error, QueryLocation location) {

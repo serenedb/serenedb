@@ -180,6 +180,7 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
     auto config = UploadConfig::Create(
       store->Policy(),
       duckdb::RuntimeConfig::ParseMemoryLimit(
+        duckdb::S3UploaderMaxFilesizeSetting::Name,
         Setting<duckdb::S3UploaderMaxFilesizeSetting>(opener)),
       Setting<duckdb::S3UploaderMaxPartsPerFileSetting>(opener));
     config.parts_in_flight = static_cast<uint32_t>(

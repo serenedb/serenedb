@@ -1121,7 +1121,8 @@ std::unique_ptr<duckdb::Expression> RewriteLambdaCall(
                                             std::move(children), error);
   if (!filtered) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(name, "(): ", error->errmsg));
+                    ERR_MSG(name, "(): ", error->errmsg),
+                    ERR_DETAIL(error->errdetail), ERR_HINT(error->errhint));
   }
   return filtered;
 }

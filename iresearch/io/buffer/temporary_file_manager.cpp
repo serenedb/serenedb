@@ -484,11 +484,11 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
               "space (",
               StringUtil::BytesToHumanReadableString(current_size_on_disk),
               ") exceeds the new limit (",
-              StringUtil::BytesToHumanReadableString(new_limit),
-              ")\nPlease increase the limit or destroy the buffers stored in "
-              "the temp directory by e.g removing temporary tables.\nTo get "
-              "usage information of the temp_directory, use 'CALL "
-              "sdb_temporary_files();'"));
+              StringUtil::BytesToHumanReadableString(new_limit), ")"),
+      ERR_HINT("Please increase the limit or destroy the buffers stored in "
+               "the temp directory by e.g removing temporary tables. To get "
+               "usage information of the temp_directory, use 'CALL "
+               "sdb_temporary_files();'"));
   }
   max_swap_space.store(new_limit, std::memory_order_relaxed);
   if (copies) {
@@ -509,17 +509,19 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
-    ERR_MSG(
-      "failed to offload data block of size ",
-      StringUtil::BytesToHumanReadableString(bytes), " (",
-      StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes()), "/",
-      StringUtil::BytesToHumanReadableString(
-        max_swap_space.load(std::memory_order_relaxed)),
-      " used).\nThis limit was set by the 'max_temp_directory_size' "
-      "setting.\nBy default, this setting utilizes the available disk space on "
-      "the drive where the 'temp_directory' is located.\nYou can adjust this "
-      "setting, by using (for example) SET max_temp_directory_size='10GiB'",
-      irs::pg::kOutOfMemoryAdvice));
+    ERR_MSG("failed to offload data block of size ",
+            StringUtil::BytesToHumanReadableString(bytes), " (",
+            StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes()),
+            "/",
+            StringUtil::BytesToHumanReadableString(
+              max_swap_space.load(std::memory_order_relaxed)),
+            " used)"),
+    ERR_DETAIL("This limit was set by the 'max_temp_directory_size' setting. "
+               "By default, this setting utilizes the available disk space on "
+               "the drive where the 'temp_directory' is located."),
+    ERR_HINT("You can adjust this setting, by using (for example) SET "
+             "max_temp_directory_size='10GiB'\n",
+             irs::pg::kOutOfMemoryAdvice));
 }
 
 bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {

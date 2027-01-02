@@ -416,7 +416,7 @@ irs::pg::SqlErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
   run.success = !error.errcode;
   if (!run.success) {
-    run.error = error.errmsg;
+    run.error = irs::pg::MessageWithDetails(error);
   }
   auto& scheduler = *JobScheduler::Instance();
   scheduler.AddToHistory(run);

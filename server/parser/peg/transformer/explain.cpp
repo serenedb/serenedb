@@ -123,8 +123,12 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
                name == "memory") {
       std::ignore = option.IsOn();
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("unrecognized EXPLAIN option \"", name, "\""));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("unrecognized EXPLAIN option \"", name, "\""),
+        ERR_HINT("The options are ANALYZE, BUFFERS, COSTS, FORMAT, "
+                 "GENERIC_PLAN, MEMORY, SERIALIZE, SETTINGS, SQL, SUMMARY, "
+                 "TIMING, VERBOSE and WAL."));
     }
   }
   if (!analyze) {

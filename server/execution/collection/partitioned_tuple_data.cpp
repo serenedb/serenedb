@@ -245,9 +245,9 @@ void PartitionedTupleData::FlushAppendState(
        partition_index++) {
     SDB_IF_FAILURE("in_place_combine_slice_flush") {
       if (skip_bits != 0 && partition_index == 1) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-          ERR_MSG("in_place_combine_slice_flush", irs::pg::kOutOfMemoryAdvice));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                        ERR_MSG("in_place_combine_slice_flush"),
+                        ERR_HINT(irs::pg::kOutOfMemoryAdvice));
       }
     }
     FinishAppend(state, partition_index);

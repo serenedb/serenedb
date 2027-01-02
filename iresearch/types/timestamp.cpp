@@ -262,8 +262,6 @@ TimestampCastResult Timestamp::TryConvertTimestamp(
       return TimestampCastResult::SUCCESS;
     }
   }
-  // We don't understand TZ without an extension, so fail if one was provided
-  // AND we were supposed to use it.
   if (use_offset) {
     return TimestampCastResult::ERROR_NON_UTC_TIMEZONE;
   }
@@ -283,9 +281,8 @@ std::string Timestamp::FormatError(std::string_view str) {
 
 std::string Timestamp::UnsupportedTimezoneError(std::string_view str) {
   return absl::StrCat("timestamp field value \"", str,
-                      "\" has a timestamp that is not UTC.\nUse the "
-                      "TIMESTAMPTZ type with the ICU extension loaded "
-                      "to handle non-UTC timestamps.");
+                      "\" has a timestamp that is not UTC. Use the TIMESTAMPTZ "
+                      "type to handle non-UTC timestamps.");
 }
 
 bool Timestamp::TryParseUTCOffset(const char* str, idx_t& pos, idx_t len,

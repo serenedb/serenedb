@@ -287,7 +287,8 @@ static void ParseParquetFooter(
   } else {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-      ERR_MSG("No magic bytes found at end of file '", file_path, "'"));
+      ERR_MSG("\"", file_path, "\" is not a Parquet file"),
+      ERR_DETAIL("The file does not end with \"PAR1\" or \"PARE\"."));
   }
 
   // read four-byte footer length from just before the end magic bytes

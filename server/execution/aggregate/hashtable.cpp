@@ -1204,8 +1204,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
             0) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-            ERR_MSG("failed to add groups to a table of ", capacity, " slots",
-                    irs::pg::kOutOfMemoryAdvice));
+            ERR_MSG("failed to add groups to a table of ", capacity, " slots"),
+            ERR_HINT(irs::pg::kOutOfMemoryAdvice));
         }
       }
       // Append everything that belongs to an empty group
@@ -1627,8 +1627,8 @@ void GroupedAggregateHashTable::PartitionChunks::Slice(
       SDB_IF_FAILURE("in_place_combine_slice_copy") {
         if (moved_chunks >= 2) {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-                          ERR_MSG("in_place_combine_slice_copy",
-                                  irs::pg::kOutOfMemoryAdvice));
+                          ERR_MSG("in_place_combine_slice_copy"),
+                          ERR_HINT(irs::pg::kOutOfMemoryAdvice));
         }
       }
       slices->AppendRows(append_state, iterator.GetChunkState(), kept_count);
@@ -1766,9 +1766,9 @@ bool GroupedAggregateHashTable::PartitionChunks::StartSlice() {
     }
     SDB_IF_FAILURE("in_place_combine_third_slice") {
       if (slice_idx >= 2) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-          ERR_MSG("in_place_combine_third_slice", irs::pg::kOutOfMemoryAdvice));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                        ERR_MSG("in_place_combine_third_slice"),
+                        ERR_HINT(irs::pg::kOutOfMemoryAdvice));
       }
     }
     ClearTable();

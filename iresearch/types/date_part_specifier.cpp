@@ -107,7 +107,12 @@ DatePartSpecifier GetDatePartSpecifier(std::string_view specifier) {
   if (!TryGetDatePartSpecifier(specifier, result)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("extract specifier \"", specifier, "\" not recognized"));
+      ERR_MSG("unit \"", specifier, "\" not recognized"),
+      ERR_HINT("The units are microseconds, milliseconds, second, minute, "
+               "hour, day, week, month, quarter, year, decade, century and "
+               "millennium; extract() also takes epoch, dow, isodow, doy, "
+               "isoyear, yearweek, era, julian, timezone, timezone_hour and "
+               "timezone_minute."));
   }
   return result;
 }

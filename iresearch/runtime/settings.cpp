@@ -94,7 +94,7 @@ void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo& info,
   }
 }
 
-uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,
+uint64_t AllocatorFlushThresholdSetting::Number(std::string_view name,
                                                 const Value& value) {
   const auto& text = StringValue::Get(value);
   idx_t bytes = 0;

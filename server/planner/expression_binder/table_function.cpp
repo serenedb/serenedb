@@ -73,9 +73,9 @@ BindResult TableFunctionBinder::BindColumnReference(
                       ERR_MSG("Table function \"", table_function_name,
                               "\" does not support lateral join column "
                               "parameters - cannot use column \"",
-                              result_name,
-                              "\" in this context.\nThe function only supports "
-                              "literals as parameters."),
+                              result_name, "\" in this context"),
+                      ERR_DETAIL("The function only supports literals as "
+                                 "parameters."),
                       CURSOR_POS(query_location));
     }
   }
@@ -109,10 +109,12 @@ BindResult TableFunctionBinder::BindColumnReference(
                     ERR_HINT("Compute the value in the query of the COPY and "
                              "use the name of its column."));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                  ERR_MSG("Referenced column \"", result_name,
-                          "\" not found in FROM clause!"),
-                  CURSOR_POS(query_location));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("Referenced column \"", result_name,
+            "\" not found in FROM clause!"),
+    ERR_HINT("Write a text argument in single quotes: '", result_name, "'."),
+    CURSOR_POS(query_location));
 }
 
 BindResult TableFunctionBinder::BindExpression(

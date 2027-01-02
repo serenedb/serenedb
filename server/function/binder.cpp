@@ -340,23 +340,21 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
                                      QueryLocation location) {
   static constexpr double kSimilar = 0.8;
   const auto lower = absl::AsciiStrToLower(name.GetIdentifierName());
-  std::vector<std::pair<std::string, double>> scores;
+  std::vector<std::pair<std::string, double>> similar;
   for (const auto option : options.GetNames()) {
     const auto score =
       irs::JaroSimilarity(irs::JaroMetric::JaroWinkler,
                           irs::TextUnit::Character, option, lower, kSimilar);
     if (score >= kSimilar) {
-      scores.emplace_back(option, score);
+      similar.emplace_back(option, score);
     }
   }
+  const auto closest = StringUtil::TopNStrings(std::move(similar), 3);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
     ERR_MSG("Invalid named parameter ", SQLQuotedIdentifier::ToString(name),
-            " for function ", function.GetName(),
-            StringUtil::CandidatesMessage(
-              StringUtil::TopNStrings(std::move(scores), 3, kSimilar),
-              "Did you mean")),
-    CURSOR_POS(location));
+            " for function ", function.GetName()),
+    ERR_HINT(StringUtil::DidYouMean(closest)), CURSOR_POS(location));
 }
 
 NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
@@ -612,19 +610,26 @@ void TemplateTypes::ThrowDiffers(const Template& bound,
                             : LogicalType::NormalizeType(type).ToString();
   };
   const auto& steps = bound.steps;
-  auto inferred = absl::StrCat(" - '", steps.front().ToString(),
-                               "', from first occurrence\n");
+  auto inferred = absl::StrCat("In ", _function.ToString(), ", ", bound.name,
+                               " is ", name_of(steps.front()));
   for (idx_t i = 2; i < steps.size(); i += 2) {
-    absl::StrAppend(&inferred, " - '", steps[i].ToString(), "', by promoting '",
-                    steps[i - 2].ToString(), "' + '", steps[i - 1].ToString(),
-                    "'\n");
+    const auto before = name_of(steps[i - 2]);
+    const auto after = name_of(steps[i]);
+    if (before != after) {
+      absl::StrAppend(&inferred, ", then ", after, " for ", before, " and ",
+                      name_of(steps[i - 1]));
+    }
   }
+  const auto& name = _function.GetName();
+  const auto what =
+    name == "list_value"
+      ? std::string{"list elements"}
+      : absl::StrCat("arguments of ", name.GetIdentifierName(), "()");
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-    ERR_MSG("Cannot deduce template type '", bound.name, "' in function: '",
-            _function.ToString(), "'\nType '", bound.name,
-            "' was inferred to be:\n", inferred, " - '", given.ToString(),
-            "', which is incompatible with previously inferred type!"),
+    ERR_MSG(what, " have different types: ", name_of(steps.back()), " and ",
+            name_of(given)),
+    ERR_DETAIL(inferred, "; it can't be ", name_of(given), " too."),
     CURSOR_POS(argument.GetQueryLocation()));
 }
 

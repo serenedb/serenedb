@@ -134,8 +134,8 @@ class RemoteFileWriter final : public FileWriter {
           if (appender->Size() > 0) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-              ERR_MSG("Injected failure to get an external file cache block",
-                      irs::pg::kOutOfMemoryAdvice));
+              ERR_MSG("Injected failure to get an external file cache block"),
+              ERR_HINT(irs::pg::kOutOfMemoryAdvice));
           }
         }
         window = appender->Window();

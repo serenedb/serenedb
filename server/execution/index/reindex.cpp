@@ -428,7 +428,8 @@ class Refresh final {
         ERR_MSG("reindex \"", _index->header.name,
                 "\": removing dead rows by key failed, falling back to a "
                 "rescan: ",
-                error.Message())));
+                error.Message()),
+        ERR_DETAIL(error.Error().errdetail), ERR_HINT(error.Error().errhint)));
       rows.clear();
       return false;
     }
@@ -582,7 +583,7 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   } catch (const std::exception& ex) {
     auto error = irs::pg::ToSqlError(ex);
     ConnectionContext::Get(context).NameTimeout(error);
-    run.error = std::move(error.errmsg);
+    run.error = irs::pg::MessageWithDetails(error);
     Record(std::move(run));
     throw;
   }

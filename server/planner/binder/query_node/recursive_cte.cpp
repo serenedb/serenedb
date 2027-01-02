@@ -31,6 +31,7 @@
 #include "server/parser/expression_map.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/body_error.hpp"
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -158,10 +159,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           ExpressionClass::BOUND_COLUMN_REF) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG(
-            "'", expr->ToString(),
-            "' can't be used in the USING KEY clause.\nIt has to be either a "
-            "column name as a key or a direct call to an aggregate function."),
+          ERR_MSG("'", expr->ToString(),
+                  "' can't be used in the USING KEY clause"),
+          ERR_DETAIL("It has to be either a column name as a key or a direct "
+                     "call to an aggregate function."),
           CURSOR_POS(*expr));
       }
       auto& bound_ref = downCast<BoundColumnRefExpression>(*bound_expr);
@@ -173,7 +174,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           ERR_MSG("Column ",
                   SQLQuotedIdentifier::ToString(result.names[column_index]),
                   " cannot be used as both key and aggregate in USING KEY "
-                  "clause.\nTry using an alias for the aggregation."),
+                  "clause"),
+          ERR_HINT("Try using an alias for the aggregation."),
           CURSOR_POS(*expr));
       }
       if (!key_references.insert(column_index).second) {
@@ -214,10 +216,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           found.function->header.kind != sdb::catalog::Kind::Aggregate) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG(
-            "'", expr->ToString(),
-            "' can't be used in the USING KEY clause.\nIt has to be either a "
-            "column name as a key or a direct call to an aggregate function."),
+          ERR_MSG("'", expr->ToString(),
+                  "' can't be used in the USING KEY clause"),
+          ERR_DETAIL("It has to be either a column name as a key or a direct "
+                     "call to an aggregate function."),
           CURSOR_POS(*expr));
       }
       if (auto recorder = GetRecorder()) {
@@ -302,8 +304,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Column ",
                   SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
-                  " referenced multiple times in USING KEY clause.\nTry using "
-                  "an alias for one of the aggregates."),
+                  " referenced multiple times in USING KEY clause"),
+          ERR_HINT("Try using an alias for one of the aggregates."),
           CURSOR_POS(func_expr));
       }
 
@@ -313,7 +315,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
           ERR_MSG("Column ",
                   SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
                   " cannot be used as both key and aggregate in USING KEY "
-                  "clause.\nTry using an alias for the aggregation."),
+                  "clause"),
+          ERR_HINT("Try using an alias for the aggregation."),
           CURSOR_POS(func_expr));
       }
 
@@ -321,10 +324,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     } else {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG(
-          "'", expr->ToString(),
-          "' can't be used in the USING KEY clause.\nIt has to be either a "
-          "column name as a key or a direct call to an aggregate function."),
+        ERR_MSG("'", expr->ToString(),
+                "' can't be used in the USING KEY clause"),
+        ERR_DETAIL("It has to be either a column name as a key or a direct "
+                   "call to an aggregate function."),
         CURSOR_POS(*expr));
     }
   }
@@ -385,7 +388,11 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   if (left.types.size() != right.types.size()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Set operations can only apply to expressions with "
-                            "the same number of result columns"));
+                            "the same number of result columns"),
+                    ERR_DETAIL("The first query returns ", left.types.size(),
+                               " column", left.types.size() == 1 ? "" : "s",
+                               ", this one ", right.types.size(), "."),
+                    CURSOR_POS(OutputLocation(*right.plan, 0)));
   }
 
   if (!statement.modifiers.empty()) {

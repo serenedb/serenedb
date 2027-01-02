@@ -410,7 +410,7 @@ std::string DuckDBRejectsName(const Value& value, const Identifier& key,
   }
   if (sdb::pg::RequiresQuotes(table_name)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("rejects_scan option: ", table_name,
+                    ERR_MSG(key, " option: ", table_name,
                             " requires quotes to be used as an identifier"));
   }
   return table_name;

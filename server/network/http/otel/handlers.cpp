@@ -169,7 +169,7 @@ struct InsertOutcome {
 // https://opentelemetry.io/docs/specs/otlp/#failures-1
 InsertOutcome Failed(const irs::pg::SqlErrorData& error) {
   const auto errcode = error.errcode;
-  const auto& message = error.errmsg;
+  const auto message = irs::pg::MessageWithDetails(error);
   if (errcode == ERRCODE_UNDEFINED_TABLE) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
             absl::StrCat("the OpenTelemetry schema is missing: ", message)};

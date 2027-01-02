@@ -737,9 +737,9 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
                                   ExpressionClass::LAMBDA) {
       return BIND_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
-        ERR_MSG("No function matches the given name and argument types: '",
-                function.ToString(),
-                "'. You might need to add explicit type casts."),
+        ERR_MSG("No function matches the given name and argument types '",
+                function.ToString(), "'"),
+        ERR_HINT("You might need to add explicit type casts."),
         CURSOR_POS(function));
     }
   }

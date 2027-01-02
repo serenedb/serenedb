@@ -159,10 +159,14 @@ struct MakeTimestampOperator {
   static RESULT_TYPE Operation(T value) {
     const auto result = RESULT_TYPE(value);
     if (!result.IsFinite()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("Timestamp microseconds out of range: ", value));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Timestamp ",
+                std::is_same_v<RESULT_TYPE, timestamp_ns_t> ? "nanoseconds"
+                                                            : "microseconds",
+                " out of range: ", value));
     }
-    return RESULT_TYPE(value);
+    return result;
   }
 };
 

@@ -46,7 +46,8 @@ struct ICUTimeBucket : public ICUDateFunc {
                   : "Month intervals cannot have day or time component"));
     }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Period must be greater than 0"));
+                    ERR_MSG("the bucket width of time_bucket() must be greater "
+                            "than 0"));
   }
 
   static inline timestamp_tz_t WidthConvertibleToDaysCommon(

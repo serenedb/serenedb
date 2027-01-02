@@ -264,7 +264,8 @@ static idx_t CheckSizeArg(const Identifier& name, idx_t size) {
 
 static idx_t ParseBytesArg(const Identifier& name, const Value& arg) {
   if (arg.type().id() == LogicalTypeId::VARCHAR) {
-    return CheckSizeArg(name, RuntimeConfig::ParseMemoryLimit(arg.ToString()));
+    return CheckSizeArg(name, RuntimeConfig::ParseMemoryLimit(
+                                name.GetIdentifierName(), arg.ToString()));
   }
   auto cast_arg = arg.DefaultTryCastAs(LogicalType::UBIGINT);
   if (!cast_arg) {

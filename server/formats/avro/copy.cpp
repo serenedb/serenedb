@@ -299,11 +299,10 @@ struct JSONSchemaGenerator {
  private:
   void VerifyAvroName(const std::string& name) {
     if (!IsAvroIdentifier(name)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_NAME),
-        ERR_MSG("'", name,
-                "' is not a valid Avro identifier\nThe identifier has to match "
-                "the regex: [A-Za-z_][A-Za-z0-9_]*"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+                      ERR_MSG("'", name, "' is not a valid Avro identifier"),
+                      ERR_DETAIL("The identifier has to match the regex: "
+                                 "[A-Za-z_][A-Za-z0-9_]*"));
     }
   }
 

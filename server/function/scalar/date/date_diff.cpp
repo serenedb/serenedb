@@ -98,7 +98,7 @@ int64_t MonthNumber(timestamp_t timestamp) {
 // function from T-SQL
 // https://docs.microsoft.com/en-us/sql/t-sql/functions/datediff-transact-sql?view=sql-server-ver15
 struct DateDiff {
-  static constexpr auto NAME = "DATEDIFF";
+  static constexpr auto NAME = "date_diff";
 
   template<DatePartSpecifier PART>
   static constexpr bool CountsInstants() {
@@ -179,7 +179,7 @@ struct DateDiff {
 };
 
 struct DateSub {
-  static constexpr auto NAME = "DATESUB";
+  static constexpr auto NAME = "date_sub";
 
   template<DatePartSpecifier PART>
   static constexpr bool CountsInstants() {
@@ -328,9 +328,9 @@ auto VisitCountedPart(DatePartSpecifier part, Visitor&& visit) {
     case HOUR:
       return visit(std::integral_constant<DatePartSpecifier, HOUR>());
     default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Specifier type not implemented for ", Counter::NAME));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("unit \"", DatePartUnaryFunctionName(part),
+                              "\" not supported by ", Counter::NAME, "()"));
   }
 }
 

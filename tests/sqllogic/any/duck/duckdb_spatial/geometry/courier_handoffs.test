@@ -1,0 +1,29 @@
+onlyif duckdb
+statement ok
+LOAD spatial;
+
+statement ok
+CREATE VIEW courier AS
+SELECT 'GEOMETRYCOLLECTION ZM (POINT ZM EMPTY, LINESTRING ZM (0 0 0 0, 8 0 4 8), LINESTRING ZM EMPTY, POINT ZM (8 2 5 4))'::GEOMETRY AS route;
+
+query
+SELECT ST_AsText(ST_LocateAlong(route, 4)) AS handoff,
+       ST_AsText(ST_LocateBetween(route, 2, 6)) AS transit
+FROM courier;
+----
+handoff	transit
+MULTIPOINT ZM (4 0 2 4, 8 2 5 4)	GEOMETRYCOLLECTION ZM (LINESTRING ZM (2 0 1 2, 6 0 3 6), POINT ZM (8 2 5 4))
+
+onlyif serenedb
+query
+SELECT ST_AsText(ST_LocateBetween(route, 6, 2)) AS transit FROM courier;
+----
+transit
+GEOMETRYCOLLECTION ZM (LINESTRING ZM (2 0 1 2, 6 0 3 6), POINT ZM (8 2 5 4))
+
+onlyif duckdb
+query
+SELECT ST_AsText(ST_LocateBetween(route, 6, 2)) AS transit FROM courier;
+----
+transit
+GEOMETRYCOLLECTION ZM EMPTY

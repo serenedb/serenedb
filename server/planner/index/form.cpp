@@ -57,8 +57,8 @@
 #include "server/planner/index/expression.hpp"
 #include "server/planner/index/options.hpp"
 #include "server/planner/index/view_fast_path.hpp"
-#include "server/session/settings/config_variable_names.hpp"
 #include "server/storage/index_terms.hpp"
+#include "server/storage/store_options.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -325,7 +325,7 @@ class FormBuilder final {
       _form.query_number = view->query_number;
     }
     _form.pk = RowKeyOf(_index.options, KeyOfRows(), _table);
-    if (const auto it = _index.options.find(kOptimizeTopKSetting);
+    if (const auto it = _index.options.find(search::kOptimizeTopKOption);
         it != _index.options.end() && !it->second.IsNull()) {
       _form.top_k_scorer =
         search::ParseScorerExpression(&_context, it->second.ToString());

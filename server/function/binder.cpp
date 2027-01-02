@@ -823,6 +823,10 @@ bool IsPlainText(const LogicalType& type) {
   return type.id() == LogicalTypeId::VARCHAR && !type.IsNamed();
 }
 
+bool IsText(const LogicalType& type) {
+  return type.id() == LogicalTypeId::VARCHAR && !type.Base().IsNamed();
+}
+
 void MergeCollation(auto& into, std::string_view collation) {
   if (into.empty()) {
     into = collation;
@@ -844,6 +848,10 @@ const LogicalType* CollatedElementOf(const LogicalType& type) {
 
 void ExtractCollations(const LogicalType& source, const LogicalType& target,
                        Collations& collations) {
+  if (source.HasBase() || target.HasBase()) {
+    ExtractCollations(source.Base(), target.Base(), collations);
+    return;
+  }
   if (source.IsNamed() || target.IsNamed()) {
     return;
   }
@@ -886,14 +894,16 @@ void ExtractCollations(const LogicalType& source, const LogicalType& target,
 
 LogicalType WithCollations(const LogicalType& type,
                            const Collations& collations) {
+  if (IsText(type)) {
+    return collations.collation.empty() ||
+               !StringType::GetCollation(type).empty()
+             ? type
+             : LogicalType::VARCHAR_COLLATION(type, collations.collation);
+  }
   if (type.IsNamed()) {
     return type;
   }
   switch (type.id()) {
-    case LogicalTypeId::VARCHAR:
-      return collations.collation.empty()
-               ? type
-               : LogicalType::VARCHAR_COLLATION(collations.collation);
     case LogicalTypeId::LIST:
       return LogicalType::LIST(
         WithCollations(ListType::GetChildType(type), collations));
@@ -936,7 +946,7 @@ void PropagateCollation(
   std::string_view collation;
   for (const auto& argument : arguments) {
     const auto& type = argument->GetReturnType();
-    if (IsPlainText(type)) {
+    if (IsText(type)) {
       MergeCollation(collation, StringType::GetCollation(type));
     }
   }
@@ -1272,6 +1282,19 @@ FunctionBinder::WithNames(std::span<const FunctionArgument> arguments,
     named.emplace_back(argument.GetName(), std::move(value));
   }
   return named;
+}
+
+LogicalType FunctionBinder::KeepCollations(const LogicalType& from,
+                                           const LogicalType& to) {
+  if (from.id() != to.id() ||
+      !TypeVisitor::Contains(from, [](const LogicalType& part) {
+        return !StringType::GetCollation(part).empty();
+      })) {
+    return to;
+  }
+  Collations collations;
+  ExtractCollations(from, to, collations);
+  return WithCollations(to, collations);
 }
 
 void FunctionBinder::DropDomain(ClientContext& context,

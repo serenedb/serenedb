@@ -27,6 +27,7 @@
 #include <cmath>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/sort/order_type.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/formats/values/serialize.hpp"
@@ -123,8 +124,8 @@ bool AppendOrder(std::string& out, const SqlOrder& order) {
     return false;
   }
   absl::StrAppend(&out, order.column, text ? " COLLATE \"C\"" : "",
-                  order.descending ? " DESC" : " ASC",
-                  order.nulls_first ? " NULLS FIRST" : " NULLS LAST");
+                  duckdb::OrderSuffix(order.direction),
+                  duckdb::OrderSuffix(order.nulls));
   return true;
 }
 

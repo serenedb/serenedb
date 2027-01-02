@@ -30,8 +30,6 @@
 
 namespace sdb::remote {
 
-bool PartitionsByColumns(const duckdb::IcebergPartitionSpec& spec,
-                         const duckdb::IcebergTableSchema& schema);
 std::unique_ptr<catalog::FileLayout> LayoutOf(
   duckdb::ClientContext& context, const duckdb::IcebergTableMetadata& metadata,
   bool row_ids);

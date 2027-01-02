@@ -65,10 +65,6 @@ class BufferManager {
   virtual BufferHandle Pin(std::shared_ptr<BlockHandle>& handle) = 0;
   virtual BufferHandle Pin(const QueryContext& context,
                            std::shared_ptr<BlockHandle>& handle) = 0;
-  //! Pre-fetch a series of blocks.
-  //! Using this function is a performance suggestion.
-  virtual void Prefetch(QueryContext context,
-                        std::vector<std::shared_ptr<BlockHandle>>& handles) = 0;
   //! Unpin a pin of block memory.
   virtual void Unpin(BlockMemory& memory) = 0;
   //! Registers an unloaded block of [block_size] bytes, without a header, which

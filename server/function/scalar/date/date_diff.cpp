@@ -26,6 +26,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -45,50 +46,18 @@ namespace duckdb {
 namespace {
 
 constexpr int64_t MonthsPerPart(DatePartSpecifier part) {
-  switch (part) {
-    case DatePartSpecifier::MONTH:
-      return 1;
-    case DatePartSpecifier::QUARTER:
-      return Interval::MONTHS_PER_QUARTER;
-    case DatePartSpecifier::YEAR:
-    case DatePartSpecifier::ISOYEAR:
-      return Interval::MONTHS_PER_YEAR;
-    case DatePartSpecifier::DECADE:
-      return Interval::MONTHS_PER_DECADE;
-    case DatePartSpecifier::CENTURY:
-      return Interval::MONTHS_PER_CENTURY;
-    case DatePartSpecifier::MILLENNIUM:
-      return Interval::MONTHS_PER_MILLENIUM;
-    default:
-      return 0;
+  if (part == DatePartSpecifier::ISOYEAR) {
+    return Interval::MONTHS_PER_YEAR;
   }
+  const auto unit = DateTrunc::UnitOf(part);
+  return unit && unit->unit == DateTruncUnit::Unit::MONTHS ? unit->width : 0;
 }
 
 constexpr int64_t MicrosPerPart(DatePartSpecifier part) {
-  switch (part) {
-    case DatePartSpecifier::MICROSECONDS:
-      return 1;
-    case DatePartSpecifier::MILLISECONDS:
-      return Interval::MICROS_PER_MSEC;
-    case DatePartSpecifier::SECOND:
-    case DatePartSpecifier::EPOCH:
-      return Interval::MICROS_PER_SEC;
-    case DatePartSpecifier::MINUTE:
-      return Interval::MICROS_PER_MINUTE;
-    case DatePartSpecifier::HOUR:
-      return Interval::MICROS_PER_HOUR;
-    case DatePartSpecifier::DAY:
-    case DatePartSpecifier::DOW:
-    case DatePartSpecifier::ISODOW:
-    case DatePartSpecifier::DOY:
-    case DatePartSpecifier::JULIAN_DAY:
-      return Interval::MICROS_PER_DAY;
-    case DatePartSpecifier::WEEK:
-    case DatePartSpecifier::YEARWEEK:
-      return Interval::MICROS_PER_WEEK;
-    default:
-      return 0;
-  }
+  const auto unit = DateTrunc::UnitOf(part);
+  return unit && unit->unit != DateTruncUnit::Unit::MONTHS
+           ? unit->InMicros().width
+           : 0;
 }
 
 int64_t Subtract(int64_t end, int64_t start) {

@@ -5,7 +5,7 @@
 control substitution on
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-RESET sdb_faults;
+RESET GLOBAL sdb_faults;
 
 statement ok
 CREATE TABLE ddc (a INT);
@@ -35,7 +35,7 @@ DROP TABLE ddc;
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_validated';
+SET GLOBAL sdb_faults = 'search_commit_validated';
 
 connection writer
 statement async error
@@ -46,7 +46,7 @@ db error: ERROR: could not serialize access due to concurrent update of "ddc"
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_validated:parked';
+SET GLOBAL sdb_faults = '-search_commit_validated:parked';
 
 connection dropper
 statement ok
@@ -54,7 +54,7 @@ COMMIT;
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_validated:release';
+SET GLOBAL sdb_faults = 'search_commit_validated:release';
 
 wait
 
@@ -85,7 +85,7 @@ INSERT INTO ddc_db.public.ddc_far VALUES (1);
 
 connection default
 statement ok
-SET sdb_faults = 'pause_after_layout_claim';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim';
 
 connection dropper
 statement async ok
@@ -93,11 +93,11 @@ DROP DATABASE ddc_db;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_after_layout_claim:parked';
+SET GLOBAL sdb_faults = '-pause_after_layout_claim:parked';
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_validated';
+SET GLOBAL sdb_faults = 'search_commit_validated';
 
 connection writer
 statement async error
@@ -108,11 +108,11 @@ db error: ERROR: could not serialize access due to concurrent update of "ddc_far
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-search_commit_validated:parked';
+SET GLOBAL sdb_faults = '-search_commit_validated:parked';
 
 connection default
 statement ok
-SET sdb_faults = 'pause_after_layout_claim:release';
+SET GLOBAL sdb_faults = 'pause_after_layout_claim:release';
 
 connection default
 query ok retry 40 backoff 250ms
@@ -123,7 +123,7 @@ n
 
 connection default
 statement ok
-SET sdb_faults = 'search_commit_validated:release';
+SET GLOBAL sdb_faults = 'search_commit_validated:release';
 
 wait
 
@@ -151,7 +151,7 @@ VACUUM (FLUSH_TABLE) ddc_merged;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish';
 
 connection compactor
 statement async ok
@@ -159,7 +159,7 @@ VACUUM (COMPACT_TABLE) ddc_merged;
 
 connection default
 statement ok retry 40 backoff 250ms
-SET sdb_faults = '-pause_search_compact_before_publish:parked';
+SET GLOBAL sdb_faults = '-pause_search_compact_before_publish:parked';
 
 connection dropper
 statement ok
@@ -167,7 +167,7 @@ DROP TABLE ddc_merged;
 
 connection default
 statement ok
-SET sdb_faults = 'pause_search_compact_before_publish:release';
+SET GLOBAL sdb_faults = 'pause_search_compact_before_publish:release';
 
 wait
 
@@ -177,7 +177,7 @@ INSERT INTO ddc_kept VALUES (2);
 
 connection default
 statement ok
-SET sdb_faults = 'crash_on_packet';
+SET GLOBAL sdb_faults = 'crash_on_packet';
 
 connection default
 statement error connection closed

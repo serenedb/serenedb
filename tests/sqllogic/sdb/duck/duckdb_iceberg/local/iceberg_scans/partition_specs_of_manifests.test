@@ -1,0 +1,88 @@
+control substitution on
+
+
+statement ok
+COPY (SELECT 5::INTEGER AS x, 1::INTEGER AS id) TO '${__TEST_DIR__}/row.parquet' (FORMAT parquet, FIELD_IDS {x: 1, id: 2});
+
+statement ok
+COPY (
+  SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+         {content: 0::INTEGER, file_path: '${__TEST_DIR__}/row.parquet', file_format: 'PARQUET', partition: {x: 5::INTEGER},
+          record_count: 1::BIGINT, file_size_in_bytes: 1000::BIGINT} AS data_file
+) TO '${__TEST_DIR__}/data.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'data'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, x: 1000}, record_count: 103, file_size_in_bytes: 104}}
+);
+
+foreach table,spec whole,0 unknown_spec,7 more_summaries,0
+
+statement ok
+COPY (
+  SELECT '${__TEST_DIR__}/data.avro' AS manifest_path, 1000::BIGINT AS manifest_length, ${spec}::INTEGER AS partition_spec_id,
+         0::INTEGER AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id,
+         CASE WHEN '${table}' = 'more_summaries'
+              THEN [{contains_null: false, lower_bound: unhex('05000000'), upper_bound: unhex('05000000')},
+                    {contains_null: true, lower_bound: unhex('06000000'), upper_bound: unhex('06000000')}]
+              ELSE [{contains_null: false, lower_bound: unhex('05000000'), upper_bound: unhex('05000000')}] END AS partitions
+) TO '${__TEST_DIR__}/list_${table}.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515,
+             min_sequence_number: 516, added_snapshot_id: 503,
+             partitions: {__duckdb_field_id: 507,
+                          list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}}
+);
+
+statement ok
+COPY (
+  SELECT to_json({
+    'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+    'last-sequence-number': 1, 'last-updated-ms': 1700000000000, 'last-column-id': 2, 'current-schema-id': 0,
+    'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+      {'id': 1, 'name': 'x', 'required': false, 'type': 'int'},
+      {'id': 2, 'name': 'id', 'required': false, 'type': 'int'}]}],
+    'default-spec-id': 0,
+    'partition-specs': [{'spec-id': 0, 'fields': [{'source-id': 1, 'field-id': 1000, 'name': 'x', 'transform': 'identity'}]}],
+    'last-partition-id': 1000, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+    'current-snapshot-id': 1,
+    'snapshots': [{'snapshot-id': 1, 'sequence-number': 1, 'timestamp-ms': 1700000000000, 'schema-id': 0,
+                   'manifest-list': '${__TEST_DIR__}/list_${table}.avro', 'summary': {'operation': 'append'}}]
+  })::TEXT::BLOB
+) TO '${__TEST_DIR__}/${table}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT x, id FROM iceberg_scan('${__TEST_DIR__}/whole.metadata.json') WHERE x = 5;
+----
+x	id
+5	1
+
+query
+SELECT partition_spec_id, partition_field_id, partition_field_name, partition_source_columns, lower_bound, upper_bound, contains_null
+FROM iceberg_partition_stats('${__TEST_DIR__}/whole.metadata.json');
+----
+partition_spec_id	partition_field_id	partition_field_name	partition_source_columns	lower_bound	upper_bound	contains_null
+0	1000	x	{x}	5	5	f
+
+foreach function iceberg_scan iceberg_metadata iceberg_column_stats iceberg_partition_stats
+
+statement error
+SELECT * FROM ${function}('${__TEST_DIR__}/unknown_spec.metadata.json');
+----
+db error: ERROR: Manifest <slt:ignore>/data.avro references 'partition_spec_id' 7 which doesn't exist
+
+
+endloop
+
+foreach function iceberg_scan iceberg_partition_stats
+
+statement error
+SELECT * FROM ${function}('${__TEST_DIR__}/more_summaries.metadata.json');
+----
+db error: ERROR: Manifest has 2 'field_summary' entries but the referenced partition spec has 1 fields
+
+
+endloop

@@ -323,15 +323,12 @@ class Extractor {
           Pieces(re->sub()[i], depth + 1, pieces);
         }
         return;
-      case re2::kRegexpLiteral: {
-        const auto rune = re->rune();
-        AppendLiteral({&rune, 1}, fold, pieces);
+      case re2::kRegexpLiteral:
+      case re2::kRegexpLiteralString: {
+        re2::Rune single;
+        AppendLiteral(LiteralRunes(*re, single), fold, pieces);
         return;
       }
-      case re2::kRegexpLiteralString:
-        AppendLiteral({re->runes(), static_cast<size_t>(re->nrunes())}, fold,
-                      pieces);
-        return;
       default:
         pieces.push_back(Analyze(re, depth));
         return;
@@ -737,12 +734,11 @@ class LikeShape {
       case re2::kRegexpEndText:
         _end = true;
         return true;
-      case re2::kRegexpLiteral: {
-        const auto rune = re->rune();
-        return Literal(re, {&rune, 1});
+      case re2::kRegexpLiteral:
+      case re2::kRegexpLiteralString: {
+        re2::Rune single;
+        return Literal(re, LiteralRunes(*re, single));
       }
-      case re2::kRegexpLiteralString:
-        return Literal(re, {re->runes(), static_cast<size_t>(re->nrunes())});
       case re2::kRegexpAnyChar:
         return Wildcard(Unit::One, true);
       case re2::kRegexpCharClass:

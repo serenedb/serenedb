@@ -60,16 +60,16 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
 static std::unique_ptr<Expression> TypeParametersInside(
   ClientContext& context, std::unique_ptr<Expression> expr,
   const LogicalType& type) {
-  if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+  const bool is_row = StructType::IsStruct(type);
+  if ((!is_row && type.id() != LogicalTypeId::LIST) ||
+      expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return expr;
   }
+  const std::string_view constructor_name = is_row ? "row" : "list_value";
   auto& constructor = downCast<BoundFunctionExpression>(*expr);
   auto& parts = constructor.GetChildrenMutable();
-  const auto& name = constructor.Function().GetName();
-  const bool is_row = name == "row" && StructType::IsStruct(type) &&
-                      StructType::GetChildTypes(type).size() == parts.size();
-  const bool is_list = name == "list_value" && type.id() == LogicalTypeId::LIST;
-  if ((!is_row && !is_list) ||
+  if (constructor.Function().GetName() != constructor_name ||
+      (is_row && StructType::GetChildTypes(type).size() != parts.size()) ||
       absl::c_none_of(parts,
                       [](const auto& part) {
                         return BoundParameterExpression::IsUntyped(*part);
@@ -85,8 +85,8 @@ static std::unique_ptr<Expression> TypeParametersInside(
                : ListType::GetChildType(type));
     }
   }
-  auto typed = BindBuiltinScalarFunction(context, is_row ? "row" : "list_value",
-                                         std::move(parts));
+  auto typed =
+    BindBuiltinScalarFunction(context, constructor_name, std::move(parts));
   typed->SetQueryLocation(expr->GetQueryLocation());
   return typed;
 }

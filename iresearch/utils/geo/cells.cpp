@@ -26,6 +26,7 @@
 #include <s2/s2cell.h>
 #include <s2/s2closest_edge_query.h>
 #include <s2/s2latlng_rect.h>
+#include <s2/s2metrics.h>
 #include <s2/s2shape_index_buffered_region.h>
 
 #include <algorithm>
@@ -40,6 +41,7 @@
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/cell_coverer.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
+#include "iresearch/utils/geo/globe_distance.hpp"
 #include "iresearch/utils/geo/nearest_edge.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
@@ -526,30 +528,6 @@ class DistanceToPlace {
                     Of(bounds.center()) - bounds.GetRadius().radians());
   }
 
-  double Farthest(const S2LatLngRect& rows) {
-    const auto bounds = rows.GetCapBound();
-    return Of(bounds.center()) + bounds.GetRadius().radians();
-  }
-
-  bool Surrounds(const S2LatLngRect& rows, double margin) {
-    constexpr double kSlack = 1e-13;
-    if (_place.point || !_place.shape->HasAreas()) {
-      return false;
-    }
-    const auto bounds = rows.GetCapBound();
-    if (!_place.shape->Contains(bounds.center())) {
-      return false;
-    }
-    if (!_edges) {
-      _edges.emplace(&_place.shape->Index());
-      _edges->mutable_options()->set_include_interiors(false);
-    }
-    S2ClosestEdgeQuery::PointTarget target{bounds.center()};
-    return _edges->GetDistance(&target).radians() >
-           bounds.GetRadius().radians() + margin + kSlack;
-  }
-
- private:
   double Of(const S2Point& point) {
     if (_place.point) {
       return point.Angle(*_place.point);
@@ -558,6 +536,20 @@ class DistanceToPlace {
     return Query().GetDistance(&target).radians();
   }
 
+  bool Surrounds(const S2Point& middle, double around) {
+    constexpr double kSlack = 1e-13;
+    if (!_place.shape->HasAreas() || !_place.shape->Contains(middle)) {
+      return false;
+    }
+    if (!_edges) {
+      _edges.emplace(&_place.shape->Index());
+      _edges->mutable_options()->set_include_interiors(false);
+    }
+    S2ClosestEdgeQuery::PointTarget target{middle};
+    return _edges->GetDistance(&target).radians() > around + kSlack;
+  }
+
+ private:
   S2ClosestEdgeQuery& Query() {
     if (!_query) {
       _query.emplace(&_place.shape->Index());
@@ -571,6 +563,97 @@ class DistanceToPlace {
   std::optional<S2ClosestEdgeQuery> _edges;
 };
 
+class KnownReach {
+ public:
+  KnownReach(const GlobePlace& place, const GlobeReach& reach) noexcept
+    : _place{place},
+      _reach{reach},
+      _farthest{std::sqrt(reach.possible_gap)},
+      _certain{std::sqrt(reach.certain_gap)},
+      _anywhere{place} {}
+
+  bool DecidesPoints(double around) const noexcept {
+    return _reach.certain > around ||
+           (!_place.point && _place.shape->HasAreas());
+  }
+
+  CellPlace Locate(const S2Point& middle, double around) {
+    if (_place.point) {
+      const auto gap = std::sqrt((middle - *_place.point).Norm2());
+      return gap - around > _farthest ? CellPlace::Outside
+                                      : InsideIf(gap + around <= _certain);
+    }
+    const auto* const portrait = _place.shape->Drawn();
+    if (!portrait || !GlobeDrawing::Shows(portrait->frame, middle)) {
+      const auto away = _anywhere.Of(middle);
+      return away - around > _reach.possible
+               ? CellPlace::Outside
+               : InsideIf(away + around <= _reach.certain ||
+                          _anywhere.Surrounds(middle, around));
+    }
+    const auto is_near =
+      _distance.IsNear(*_place.shape, middle, _reach, around);
+    return is_near == std::optional{false}
+             ? CellPlace::Outside
+             : InsideIf(is_near == std::optional{true});
+  }
+
+  CellPlace Locate(const S2Cap& around, double margin) {
+    return Locate(around.center(), around.GetRadius().radians() + margin);
+  }
+
+ private:
+  const GlobePlace& _place;
+  const GlobeReach& _reach;
+  double _farthest;
+  double _certain;
+  GlobeDistance _distance;
+  DistanceToPlace _anywhere;
+};
+
+constexpr double kSlackOnGlobe = 1e-14;
+
+double AroundKeyOnGlobe() noexcept {
+  return S2::kMaxDiag.GetValue(S2CellId::kMaxLevel);
+}
+
+double WidthOnGlobe(const Box& rows) noexcept {
+  return S1Angle::Degrees(
+           std::hypot(rows.high.x - rows.low.x, rows.high.y - rows.low.y))
+    .radians();
+}
+
+template<typename LocateAround>
+void LocateKeysOfMap(CellRegion& region, std::span<const S2CellId> keys,
+                     CellPlace* places, LocateAround&& locate) {
+  constexpr size_t kAtOnce = 64;
+  std::array<Point, kAtOnce> corners;
+  std::array<double, kAtOnce> widths;
+  std::array<S2Point, kAtOnce> points;
+  while (!keys.empty()) {
+    const auto count = std::min(keys.size(), kAtOnce);
+    bool are_leaves = true;
+    for (size_t at = 0; at != count; ++at) {
+      const auto box = PlaneCells::BoxOf(keys[at]);
+      are_leaves &= keys[at].is_leaf() && box.IsFinite();
+      corners[at] = box.low;
+      widths[at] = WidthOnGlobe(box) + kSlackOnGlobe;
+    }
+    if (!are_leaves) {
+      for (size_t at = 0; at != count; ++at) {
+        places[at] = region.Locate(keys[at]);
+      }
+    } else {
+      PointsAt(std::span{corners}.first(count), points.data());
+      for (size_t at = 0; at != count; ++at) {
+        places[at] = locate(points[at], widths[at]);
+      }
+    }
+    keys = keys.subspan(count);
+    places += count;
+  }
+}
+
 std::optional<Box> LonLatOf(S2CellId cell) noexcept {
   const auto box = PlaneCells::BoxOf(cell);
   const Box rows{{std::max(box.low.x, -180.0), std::max(box.low.y, -90.0)},
@@ -583,7 +666,6 @@ std::optional<Box> LonLatOf(S2CellId cell) noexcept {
 class DiscRegion final : public CellRegion {
  public:
   static constexpr double kFarthest = 1.5;
-  static constexpr double kSlack = 1e-14;
 
   DiscRegion(const Boxes& bounds, const S2Point& middle,
              const GlobeReach& reach, double bulge)
@@ -611,7 +693,7 @@ class DiscRegion final : public CellRegion {
     if (gap > _farthest * _farthest) {
       return CellPlace::Outside;
     }
-    if (std::sqrt(gap) + WidthOf(*rows) + kSlack <= _certain) {
+    if (std::sqrt(gap) + WidthOnGlobe(*rows) + kSlackOnGlobe <= _certain) {
       return CellPlace::Inside;
     }
     if (cell.is_leaf() || SurroundsOpposite(*rows)) {
@@ -629,33 +711,12 @@ class DiscRegion final : public CellRegion {
   }
 
   void LocateKeys(std::span<const S2CellId> keys, CellPlace* places) final {
-    constexpr size_t kAtOnce = 64;
-    std::array<Point, kAtOnce> corners;
-    std::array<double, kAtOnce> widths;
-    std::array<S2Point, kAtOnce> points;
-    while (!keys.empty()) {
-      const auto count = std::min(keys.size(), kAtOnce);
-      bool are_leaves = true;
-      for (size_t at = 0; at != count; ++at) {
-        const auto box = PlaneCells::BoxOf(keys[at]);
-        are_leaves &= keys[at].is_leaf() && box.IsFinite();
-        corners[at] = box.low;
-        widths[at] = WidthOf(box) + kSlack;
-      }
-      if (!are_leaves) {
-        CellRegion::LocateKeys(keys.first(count), places);
-      } else {
-        PointsAt(std::span{corners}.first(count), points.data());
-        for (size_t at = 0; at != count; ++at) {
-          const auto gap = std::sqrt((points[at] - _middle).Norm2());
-          places[at] = gap - widths[at] > _farthest  ? CellPlace::Outside
-                       : gap + widths[at] > _certain ? CellPlace::Unsure
-                                                     : CellPlace::Inside;
-        }
-      }
-      keys = keys.subspan(count);
-      places += count;
-    }
+    LocateKeysOfMap(
+      *this, keys, places, [&](const S2Point& point, double around) {
+        const auto gap = std::sqrt((point - _middle).Norm2());
+        return gap - around > _farthest ? CellPlace::Outside
+                                        : InsideIf(gap + around <= _certain);
+      });
   }
 
   double DistanceTo(S2CellId cell) final {
@@ -669,11 +730,6 @@ class DiscRegion final : public CellRegion {
  private:
   static double Radians(double degrees) noexcept {
     return S1Angle::Degrees(degrees).radians();
-  }
-
-  static double WidthOf(const Box& rows) noexcept {
-    return Radians(
-      std::hypot(rows.high.x - rows.low.x, rows.high.y - rows.low.y));
   }
 
   bool SurroundsOpposite(const Box& rows) const noexcept {
@@ -732,22 +788,30 @@ class MapRegion final : public CellRegion {
     : _bounds{bounds},
       _around{around},
       _distance{place},
-      _reach{reach},
+      _known{place, reach.reach},
       _bulge{bulge} {}
 
-  Effort WorthwhileEffort() const noexcept final { return OnGlobe(true); }
+  Effort WorthwhileEffort() const noexcept final {
+    constexpr double kWidthOfKey = 2e-8;
+    auto effort = OnGlobe(true);
+    effort.decides_keys = _known.DecidesPoints(kWidthOfKey + _bulge);
+    return effort;
+  }
 
   CellPlace Locate(S2CellId cell) final {
     if (!MeetsAny(_bounds, PlaneCells::BoxOf(cell))) {
       return CellPlace::Outside;
     }
     const auto rows = RowsOf(cell);
-    if (!rows || DistanceTo(*rows) > _reach.farthest.radians()) {
-      return CellPlace::Outside;
-    }
-    return InsideIf(!cell.is_leaf() && (_distance.Farthest(*rows) + _bulge <=
-                                          _reach.reach.certain ||
-                                        _distance.Surrounds(*rows, _bulge)));
+    return rows ? _known.Locate(rows->GetCapBound(), _bulge)
+                : CellPlace::Outside;
+  }
+
+  void LocateKeys(std::span<const S2CellId> keys, CellPlace* places) final {
+    LocateKeysOfMap(*this, keys, places,
+                    [&](const S2Point& point, double around) {
+                      return _known.Locate(point, around + _bulge);
+                    });
   }
 
   double DistanceTo(S2CellId cell) final {
@@ -771,7 +835,7 @@ class MapRegion final : public CellRegion {
   const Boxes& _bounds;
   const S2Cap& _around;
   DistanceToPlace _distance;
-  const ReachAround& _reach;
+  KnownReach _known;
   double _bulge;
 };
 
@@ -863,16 +927,18 @@ class FaceEdges {
 class FaceRegion final : public CellRegion {
  public:
   FaceRegion(const GlobePlace& place, const FaceEdges& edges,
-             const S2Region* surroundings, bool points_only)
+             const S2Region* surroundings, const GlobeReach& reach,
+             bool points_only)
     : _shape{*place.shape},
       _edges{edges},
       _surroundings{surroundings ? surroundings->Clone() : nullptr},
       _distance{place},
+      _known{place, reach},
       _points_only{points_only} {}
 
   Effort WorthwhileEffort() const noexcept final {
     auto effort = OnGlobe(_points_only && (_surroundings || _shape.HasAreas()));
-    effort.decides_keys = !_surroundings;
+    effort.decides_keys = true;
     return effort;
   }
 
@@ -884,8 +950,11 @@ class FaceRegion final : public CellRegion {
       return _shape.Contains(cell.ToPoint()) ? CellPlace::Inside
                                              : CellPlace::Outside;
     }
-    return InsideIf(_surroundings && !cell.is_leaf() &&
-                    _surroundings->Contains(S2Cell{cell}));
+    if (!_surroundings) {
+      return CellPlace::Unsure;
+    }
+    return cell.is_leaf() ? _known.Locate(cell.ToPoint(), AroundKeyOnGlobe())
+                          : InsideIf(_surroundings->Contains(S2Cell{cell}));
   }
 
   double DistanceTo(S2CellId cell) final {
@@ -898,17 +967,20 @@ class FaceRegion final : public CellRegion {
   std::unique_ptr<S2Region> _surroundings;
   std::vector<EdgeTree::Node> _open;
   DistanceToPlace _distance;
+  KnownReach _known;
   bool _points_only;
 };
 
 class FaceSearch final : public CellSearch {
  public:
   FaceSearch(const Asked& asked, GlobePlace place, FaceEdges edges,
-             std::unique_ptr<const S2Region> surroundings)
+             std::unique_ptr<const S2Region> surroundings,
+             const GlobeReach& reach)
     : CellSearch{asked, {Mark::Anywhere}},
       _place{std::move(place)},
       _edges{std::move(edges)},
-      _surroundings{std::move(surroundings)} {
+      _surroundings{std::move(surroundings)},
+      _reach{reach} {
     _place.shape->PrepareToShare();
   }
 
@@ -916,37 +988,45 @@ class FaceSearch final : public CellSearch {
 
   std::unique_ptr<CellRegion> Open(bool points_only) const final {
     return std::make_unique<FaceRegion>(_place, _edges, _surroundings.get(),
-                                        points_only);
+                                        _reach, points_only);
   }
 
  private:
   GlobePlace _place;
   FaceEdges _edges;
   std::unique_ptr<const S2Region> _surroundings;
+  GlobeReach _reach;
 };
 
 class GlobeRegion final : public CellRegion {
  public:
   GlobeRegion(const GlobePlace& place, const S2Region& region,
-              const S2Region& certain, const S2Cap& bounds, bool points_only)
+              const S2Region& certain, const S2Cap& bounds,
+              const GlobeReach& reach, bool points_only)
     : _place{place},
       _region{region.Clone()},
       _certain{certain.Clone()},
       _bounds{bounds},
       _distance{place},
+      _known{place, reach},
       _points_only{points_only} {}
 
   Effort WorthwhileEffort() const noexcept final {
-    return OnGlobe(_points_only);
+    auto effort = OnGlobe(_points_only);
+    effort.decides_keys = _known.DecidesPoints(AroundKeyOnGlobe());
+    return effort;
   }
 
   CellPlace Locate(S2CellId id) final {
+    if (id.is_leaf()) {
+      return _known.Locate(id.ToPoint(), AroundKeyOnGlobe());
+    }
     const S2Cell cell{id};
     if (!_bounds.MayIntersect(cell) ||
         !(_place.point || _region->MayIntersect(cell))) {
       return CellPlace::Outside;
     }
-    return InsideIf(!id.is_leaf() && _certain->Contains(cell));
+    return InsideIf(_certain->Contains(cell));
   }
 
   double DistanceTo(S2CellId cell) final {
@@ -959,6 +1039,7 @@ class GlobeRegion final : public CellRegion {
   std::unique_ptr<S2Region> _certain;
   const S2Cap& _bounds;
   DistanceToPlace _distance;
+  KnownReach _known;
   bool _points_only;
 };
 
@@ -969,7 +1050,8 @@ class GlobeSearch final : public CellSearch {
       _place{std::move(place)},
       _region{_place.Within(reach.farthest)},
       _certain{_place.Within(Angle(reach.reach.certain))},
-      _bounds{_region->GetCapBound()} {
+      _bounds{_region->GetCapBound()},
+      _reach{reach.reach} {
     _place.shape->PrepareToShare();
     _place.shape->Index().ForceBuild();
   }
@@ -982,7 +1064,7 @@ class GlobeSearch final : public CellSearch {
 
   std::unique_ptr<CellRegion> Open(bool points_only) const final {
     return std::make_unique<GlobeRegion>(_place, *_region, *_certain, _bounds,
-                                         points_only);
+                                         _reach, points_only);
   }
 
  private:
@@ -990,6 +1072,7 @@ class GlobeSearch final : public CellSearch {
   std::unique_ptr<const S2Region> _region;
   std::unique_ptr<const S2Region> _certain;
   S2Cap _bounds;
+  GlobeReach _reach;
 };
 
 constexpr double kMostDegrees = 0.5;
@@ -1629,8 +1712,9 @@ CellSearch::ptr CellSearch::OnGlobe(
       auto surroundings = reach.farthest.radians() > kFewMetres
                             ? place.Within(Angle(reach.reach.certain))
                             : nullptr;
-      auto search = std::make_unique<FaceSearch>(
-        asked, std::move(place), *std::move(edges), std::move(surroundings));
+      auto search =
+        std::make_unique<FaceSearch>(asked, std::move(place), *std::move(edges),
+                                     std::move(surroundings), reach.reach);
       const auto cells = search->Around();
       return Begin(std::move(search), cells);
     }

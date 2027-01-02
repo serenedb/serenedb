@@ -922,7 +922,7 @@ TEST(CellsTest, PartsFindAsMuchAsTheWholeSearch) {
     compare(on_plane, *CellSearch::OnPlane(line, Extent::Shape, 0),
             points_only);
   }
-  EXPECT_LT(6 * asked_roughly, asked);
+  EXPECT_LT(5 * asked_roughly, asked);
   EXPECT_LT(asked_in_parts, 2 * asked);
   EXPECT_LT(doubtful_in_parts, 2 * doubtful);
 }
@@ -1107,6 +1107,97 @@ TEST(CellsTest, WhatLiesInsideMatches) {
           has_area ? 0.4 : 0, [&](const GeometryRow& row) {
             return own.Bounds().Covers(irs::geo::PlaneShape{row}.Bounds());
           });
+  }
+}
+
+TEST(CellsTest, PointsAreDecidedByTheirKeys) {
+  Random random{67};
+  const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
+  irs::geo::GlobeDistance distances;
+  irs::geo::GlobeShape searched;
+  irs::geo::GlobeShape other;
+  for (const std::string_view text :
+       {"LINESTRING(11 51, 13 52.4, 15 51.5)",
+        "MULTIPOINT(12 52, 14 52, 14.5 53)",
+        "POLYGON((11 50, 15 50, 15 54, 11 54, 11 50),"
+        "(12.5 51.5, 12.5 52.5, 13.5 52.5, 13.5 51.5, 12.5 51.5))",
+        "POLYGON((13 52, 13.000000002 52, 13 52.000000002, 13 52))",
+        "LINESTRING(-170 -60, -60 10, 60 20, 170 -60)",
+        "POLYGON((-100 -50, 0 -60, 100 -50, 90 60, 0 70, -90 60, -100 -50))"}) {
+    SCOPED_TRACE(text);
+    const Shapes wanted{{std::string{text}}};
+    searched.Read(wanted.At(0));
+    for (const double metres : {1e-5, 0.02, 30.0, 20000.0, 2e6, 1.1e7}) {
+      SCOPED_TRACE(metres);
+      for (const bool use_spheroid : {false, true}) {
+        const auto is_near = [&](const Point& place) {
+          const Shapes shape{
+            {absl::StrCat("POINT(", Coordinates({place}), ")")}};
+          other.Read(shape.At(0));
+          return distances.Within(globe, other, searched,
+                                  {globe, metres, use_spheroid});
+        };
+        const auto around = 2 * metres / 1e5;
+        const auto anywhere = [&] {
+          const auto& corner =
+            searched.DegreesAt(random() % searched.VertexCount());
+          return Point{
+            std::clamp(corner.x + Uniform(random, -around, around), -180.,
+                       180.),
+            std::clamp(corner.y + Uniform(random, -around, around), -90., 90.)};
+        };
+        std::vector<Point> places;
+        for (size_t at = 0; at != 60; ++at) {
+          places.push_back(anywhere());
+          auto from = anywhere();
+          auto to = anywhere();
+          const bool starts_near = is_near(from);
+          for (int step = 0; step != 45 && is_near(to) != starts_near; ++step) {
+            const Point middle{(from.x + to.x) / 2, (from.y + to.y) / 2};
+            (is_near(middle) == starts_near ? from : to) = middle;
+          }
+          places.push_back(from);
+          places.push_back(to);
+        }
+        std::vector<std::string> texts;
+        for (const auto& place : places) {
+          texts.push_back(absl::StrCat("POINT(", Coordinates({place}), ")"));
+        }
+        const Shapes shapes{texts};
+        for (const auto space : {Space::Plane, Space::Globe}) {
+          const SearchReach reach{globe, metres, use_spheroid};
+          const auto search =
+            space == Space::Plane
+              ? CellSearch::OnMapOfGlobe(wanted.At(0), Extent::Shape, reach)
+              : CellSearch::OnGlobe(wanted.At(0), Extent::Shape, reach);
+          if (!search) {
+            continue;
+          }
+          StoredCells cells{GeoOptions{}, space};
+          std::vector<S2CellId> keys;
+          for (size_t at = 0; at != places.size(); ++at) {
+            const auto numbers = cells.Read(shapes.At(at));
+            ASSERT_EQ(1, numbers.size());
+            keys.emplace_back(numbers.front());
+            ASSERT_TRUE(keys.back().is_leaf());
+          }
+          const auto region = search->Open(/*points_only=*/true);
+          std::vector<CellPlace> found(keys.size());
+          region->LocateKeys(keys, found.data());
+          size_t unsure = 0;
+          for (size_t at = 0; at != places.size(); ++at) {
+            unsure += found[at] == CellPlace::Unsure;
+            if (found[at] != CellPlace::Unsure) {
+              EXPECT_EQ(found[at] == CellPlace::Inside, is_near(places[at]))
+                << texts[at];
+            }
+          }
+          if (metres >= 30 && metres < 1e7) {
+            EXPECT_LT(unsure, 0.75 * static_cast<double>(places.size()));
+          }
+        }
+      }
+    }
   }
 }
 

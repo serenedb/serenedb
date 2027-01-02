@@ -86,16 +86,21 @@ class NearestRows {
     }
   }
 
-  std::vector<irs::doc_id_t> Docs() const {
-    std::vector<irs::doc_id_t> docs;
-    const auto farthest = Farthest();
+  FoundNearest Found() && {
+    std::erase_if(_rows, [farthest = Farthest()](const Row& row) {
+      return !(row.distance <= farthest);
+    });
+    irs::ordering::UnstableSort(
+      std::span{_rows},
+      [](const Row& left, const Row& right) { return left.doc < right.doc; });
+    FoundNearest found;
+    found.docs.reserve(_rows.size());
+    found.distances.reserve(_rows.size());
     for (const auto& row : _rows) {
-      if (row.distance <= farthest) {
-        docs.push_back(row.doc);
-      }
+      found.docs.push_back(row.doc);
+      found.distances.push_back(row.distance);
     }
-    irs::ordering::UnstableSort(std::span{docs});
-    return docs;
+    return found;
   }
 
  private:
@@ -180,7 +185,7 @@ class NearestSearch {
     return !_costs.PrefersScan(_costs.Passing());
   }
 
-  std::optional<std::vector<irs::doc_id_t>> Run(const irs::TermReader& reader) {
+  std::optional<FoundNearest> Run(const irs::TermReader& reader) {
     double least = 0;
     const auto add = [&](irs::doc_id_t doc) {
       if (_points_only || _seen.insert(doc).second) {
@@ -217,8 +222,11 @@ class NearestSearch {
       [&](const irs::geo::NumberRange& range) {
         lists.ReadKeys(range, [&](std::span<const S2CellId> keys,
                                   std::span<const irs::PostingMeta> postings) {
+          const bool takes_all =
+            !_points_only && std::isinf(_nearest.Farthest());
           for (size_t at = 0; at != keys.size(); ++at) {
-            const auto distance = region->DistanceTo(keys[at]) * _spec.unit;
+            const auto distance =
+              takes_all ? 0 : region->DistanceTo(keys[at]) * _spec.unit;
             if (_nearest.Wants(distance)) {
               least = _points_only ? distance : 0;
               take(postings[at]);
@@ -239,7 +247,7 @@ class NearestSearch {
     if (!std::isfinite(_nearest.Farthest())) {
       return std::nullopt;
     }
-    return _nearest.Docs();
+    return std::move(_nearest).Found();
   }
 
  private:
@@ -317,7 +325,9 @@ class NearestSearch {
   const NearestSpec& _spec;
   const irs::SegmentView& _segment;
   const irs::QueryBuilder& _where;
+  irs::doc_id_t _narrowed_to = irs::doc_limits::kInvalid;
   const bool _points_only;
+  bool _gives_up = false;
   ColFilterVerify _verify;
   irs::detail::TableFilter* _table;
   irs::ColumnReader::PointReader _shapes;
@@ -329,8 +339,6 @@ class NearestSearch {
   Costs _costs;
   double _asked = 0;
   double _passed = 0;
-  bool _gives_up = false;
-  irs::doc_id_t _narrowed_to = irs::doc_limits::kInvalid;
   std::vector<Found> _found;
   std::vector<irs::doc_id_t> _docs;
   irs::containers::FlatHashSet<irs::doc_id_t> _seen;
@@ -382,13 +390,39 @@ void BeginNearest(ScanGlobalState& g) {
   g.splittable = g.splittable && !never_scans;
 }
 
+void WriteDistances(const ScanGlobalState& g, uint32_t seg,
+                    std::span<const irs::doc_id_t> docs,
+                    duckdb::DataChunk& output) {
+  if (!g.nearest ||
+      g.distance_output_idx == duckdb::DConstants::INVALID_INDEX) {
+    return;
+  }
+  const auto& found = g.segments[seg].nearest.found;
+  if (!found) {
+    return;
+  }
+  auto& out = output.data[g.distance_output_idx];
+  out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
+  duckdb::FlatVector::ValidityMutable(out).Reset();
+  auto* const distances = duckdb::FlatVector::GetDataMutable<double>(out);
+  auto at =
+    absl::c_lower_bound(found->docs, docs.front()) - found->docs.begin();
+  for (size_t row = 0; row != docs.size(); ++row) {
+    while (found->docs[at] != docs[row]) {
+      ++at;
+    }
+    distances[row] = found->distances[at];
+  }
+}
+
 irs::docs::Root::ptr MakeNearestRoot(ScanGlobalState& g, ScanLocalState& l,
                                      uint32_t seg,
                                      const irs::QueryBuilder& where) {
   auto& nearest = g.segments[seg].nearest;
   nearest.search.Call([&] { Search(g, l, seg, where, nearest); });
   using Listed = irs::docs::Listed<std::span<const irs::doc_id_t>>;
-  return nearest.found ? std::make_unique<Listed>(*nearest.found) : nullptr;
+  return nearest.found ? std::make_unique<Listed>(nearest.found->docs)
+                       : nullptr;
 }
 
 }  // namespace sdb::connector

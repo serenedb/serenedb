@@ -460,10 +460,12 @@ template<GeometryType Wanted>
 ScalarFunctionSet ShapeOfText() {
   const auto geometry = LogicalType::GEOMETRY();
   return Overloads({
-    MakeGeoFunction(kNoAxes, {Text("text")}, geometry, ShapeFrom<&ShapeInput::FromText, Wanted>,
+    MakeGeoFunction(kNoAxes, {Text("text")}, geometry,
+                    ShapeFrom<&ShapeInput::FromText, Wanted>,
                     {.bind = BindSridOfInput}),
     MakeGeoFunction(kNoAxes, {Text("text"), Integer("srid")}, geometry,
-                    ShapeFrom<&ShapeInput::FromText, Wanted>, {.bind = BindSrid}),
+                    ShapeFrom<&ShapeInput::FromText, Wanted>,
+                    {.bind = BindSrid}),
   });
 }
 
@@ -499,12 +501,14 @@ ScalarFunctionSet StGeomfromtextFun::GetFunctions() {
 
 ScalarFunction StGeomfromewktFun::GetFunction() {
   return MakeGeoFunction(kNoAxes, {Text("text")}, LogicalType::GEOMETRY(),
-                         ShapeFrom<&ShapeInput::FromText>, {.bind = BindSridOfInput});
+                         ShapeFrom<&ShapeInput::FromText>,
+                         {.bind = BindSridOfInput});
 }
 
 ScalarFunction StGeogfromtextFun::GetFunction() {
   return MakeGeoFunction(kNoAxes, {Text("text")}, LogicalType::GEOGRAPHY(),
-                         ShapeFrom<&ShapeInput::FromText>, {.bind = BindSridOfInput});
+                         ShapeFrom<&ShapeInput::FromText>,
+                         {.bind = BindSridOfInput});
 }
 
 ScalarFunctionSet StPointfromtextFun::GetFunctions() {

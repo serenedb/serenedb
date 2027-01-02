@@ -118,9 +118,9 @@ class GeometryTextParser {
  private:
   IRS_NO_INLINE bool SetError(std::string_view message) {
     const auto at = static_cast<idx_t>(pos - beg);
-    error = {absl::StrCat("Failed to parse geometry: ", message, " at offset ",
-                          at),
-             at};
+    error = {
+      absl::StrCat("Failed to parse geometry: ", message, " at offset ", at),
+      at};
     return false;
   }
 
@@ -379,9 +379,7 @@ class GeometryTextParser {
     return pos == end || *pos == ',' || *pos == ')';
   }
 
-  bool ReadEnd() {
-    return pos == end || SetError("Unexpected trailing text");
-  }
+  bool ReadEnd() { return pos == end || SetError("Unexpected trailing text"); }
 
   bool TryMatch(char c) {
     if (pos == end || *pos != c) {
@@ -874,10 +872,9 @@ std::optional<ParsedShape> Geometry::FromText(const string_t& text,
   }
   ParsedShape result;
   const auto rest = parser.Rest();
-  const bool is_read =
-    rest.starts_with('0')
-      ? ReadDigits(text.AsView(), rest, heap, result, error)
-      : parser.Parse(heap.GetAllocator(), result.shape);
+  const bool is_read = rest.starts_with('0')
+                         ? ReadDigits(text.AsView(), rest, heap, result, error)
+                         : parser.Parse(heap.GetAllocator(), result.shape);
   if (!is_read) {
     return std::nullopt;
   }

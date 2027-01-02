@@ -165,37 +165,6 @@ RoundedDigits RoundDigits(const number_text_float::Digits& shortest,
   return digits;
 }
 
-uint64_t EightDigits(uint64_t value) {
-  const auto thousands = (value * 109951163) >> 40;
-  const auto fours = thousands + ((value - 10000 * thousands) << 32);
-  const auto hundreds = ((fours * 10486) >> 20) & 0x0000007F0000007F;
-  const auto twos = hundreds + ((fours - 100 * hundreds) << 16);
-  const auto tens = ((twos * 103) >> 10) & 0x000F000F000F000F;
-  return tens + ((twos - 10 * tens) << 8) + 0x3030303030303030;
-}
-
-char* WriteFewDecimals(double magnitude, int decimals, char* out) {
-  constexpr double BELOW = 1e8;
-  constexpr uint64_t PARTS = 10000000;
-  if (!(magnitude < BELOW)) {
-    return nullptr;
-  }
-  const auto parts = static_cast<uint64_t>(magnitude * PARTS + 0.5);
-  if (static_cast<double>(parts) / PARTS != magnitude) {
-    return nullptr;
-  }
-  const auto whole = parts / PARTS;
-  const auto text = EightDigits(parts - whole * PARTS);
-  const auto written = 7 - std::countl_zero(text ^ 0x3030303030303030) / 8;
-  if (written > decimals) {
-    return nullptr;
-  }
-  out = NumberText::Default::WriteUnsigned(whole, out);
-  absl::little_endian::Store64(out, text);
-  *out = '.';
-  return out + 1 + written;
-}
-
 char* WriteDigits(char* out, const RoundedDigits& digits, int from, int to) {
   memcpy(out, digits.text.data() + from, MOST_DIGITS);
   return out + (to - from);
@@ -203,7 +172,7 @@ char* WriteDigits(char* out, const RoundedDigits& digits, int from, int to) {
 
 }  // namespace
 
-char* NumberText::WriteRounded(double value, int decimals, char* out) {
+char* NumberText::WriteAnyRounded(double value, int decimals, char* out) {
   constexpr double FIXED_ABOVE = 1e-8;
   constexpr double FIXED_BELOW = 1e15;
   if (!std::isfinite(value)) [[unlikely]] {
@@ -215,10 +184,6 @@ char* NumberText::WriteRounded(double value, int decimals, char* out) {
   if (magnitude < FIXED_BELOW &&
       static_cast<double>(static_cast<uint64_t>(magnitude)) == magnitude) {
     return WriteUnsigned(static_cast<uint64_t>(magnitude), out + (value < 0));
-  }
-  if (char* const end =
-        WriteFewDecimals(magnitude, decimals, out + (value < 0))) {
-    return end;
   }
   const bool fixed = magnitude > FIXED_ABOVE && magnitude < FIXED_BELOW;
   const auto shortest =

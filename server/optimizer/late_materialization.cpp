@@ -326,6 +326,7 @@ bool LateMaterialization::TryLookupJoin(
   std::unique_ptr<LogicalOperator>& op, LogicalGet& get,
   const std::vector<std::reference_wrapper<LogicalOperator>>& source_operators,
   const column_binding_set_t& required_columns,
+  std::span<const idx_t> computed_columns,
   const TableFunctionLookupInfo& info) {
   const auto column_count = info.fetchable.size();
   std::vector<bool> fetched(column_count);
@@ -375,6 +376,28 @@ bool LateMaterialization::TryLookupJoin(
   auto source_index = source->table_index;
   auto final_proj_list = ConstructFinalProjection(
     *source, source->GetColumnIds().size(), source_operators);
+  const auto rhs_table_index = optimizer.binder.GenerateTableIndex();
+  std::vector<ColumnBinding> computed;
+  if (!computed_columns.empty()) {
+    const auto& projection =
+      downCast<LogicalProjection>(source_operators[0].get());
+    for (idx_t i = 0; i != final_proj_list.size(); ++i) {
+      auto& expr = final_proj_list[i];
+      const auto& source_expr = *projection.expressions[i];
+      const auto column = absl::c_find_if(computed_columns, [&](idx_t at) {
+        return source_expr.Equals(*projection.expressions[at]);
+      });
+      if (column == computed_columns.end() ||
+          expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+        continue;
+      }
+      const ProjectionIndex index{*column};
+      computed.emplace_back(projection.table_index, index);
+      expr = std::make_unique<BoundColumnRefExpression>(
+        expr->GetAlias(), expr->GetReturnType(),
+        ColumnBinding{rhs_table_index, index});
+    }
+  }
   if (source_operators.empty() && !get.projection_ids.empty()) {
     for (idx_t i = 0; i < final_proj_list.size(); i++) {
       if (!absl::c_linear_search(get.projection_ids, ProjectionIndex(i))) {
@@ -415,8 +438,14 @@ bool LateMaterialization::TryLookupJoin(
   indexes.append_range(carried);
 
   auto rhs_bindings = ConstructRHS(op, indexes);
+  if (!computed.empty()) {
+    auto& top_n = downCast<LogicalTopN>(*op);
+    if (top_n.HasProjectionMap()) {
+      LogicalOperator::KeepBindings(top_n.projection_map, *top_n.children[0],
+                                    computed);
+    }
+  }
   auto final_index = rhs_bindings[0].table_index;
-  auto rhs_table_index = optimizer.binder.GenerateTableIndex();
   for (auto& rhs_binding : rhs_bindings) {
     rhs_binding.table_index = rhs_table_index;
   }
@@ -488,6 +517,7 @@ bool LateMaterialization::TryLateMaterialization(
 
   // visit the expressions for each operator in the chain
   std::vector<std::reference_wrapper<LogicalOperator>> source_operators;
+  std::vector<idx_t> computed_columns;
   bool filters_rows = false;
 
   column_references.clear();
@@ -515,6 +545,9 @@ bool LateMaterialization::TryLateMaterialization(
           if (column_binding.table_index == proj.table_index) {
             referenced_columns.insert(column_binding.column_index);
           }
+        }
+        if (&proj == op->children[0].get()) {
+          computed_columns.assign_range(referenced_columns);
         }
         // clear the list of referenced expressions and visit those columns
         column_references.clear();
@@ -556,7 +589,8 @@ bool LateMaterialization::TryLateMaterialization(
   }
   if (supports_lookup && row_count <= lookup_max_row_count &&
       (unfiltered_lookup || filters_rows || lookup_info.filters_rows) &&
-      TryLookupJoin(op, get, source_operators, required_columns, lookup_info)) {
+      TryLookupJoin(op, get, source_operators, required_columns,
+                    computed_columns, lookup_info)) {
     return true;
   }
   if (!semi_join || required_columns.size() >= get.GetColumnIds().size()) {
@@ -800,7 +834,7 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(
         child = Optimize(std::move(child));
       });
   }
-  LogicalProjection::TryInlineChild(*op, final_projections);
+  has_inlined |= LogicalProjection::TryInlineChild(*op, final_projections);
   return op;
 }
 

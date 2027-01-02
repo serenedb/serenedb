@@ -156,6 +156,23 @@ struct GlobeNearest {
   double meters;
 };
 
+struct GlobePlaces {
+  void Clear() noexcept {
+    left.clear();
+    right.clear();
+  }
+  void Add(const Point& on_left, const Point& on_right) {
+    left.push_back(on_left);
+    right.push_back(on_right);
+  }
+  size_t Count() const noexcept { return left.size(); }
+
+  GlobeNearest Nearest(const Globe& globe, bool use_spheroid) const noexcept;
+
+  std::vector<Point> left;
+  std::vector<Point> right;
+};
+
 class SpheroidGap {
  public:
   struct Slopes {
@@ -169,6 +186,11 @@ class SpheroidGap {
     double along = 0;
   };
 
+  struct Step {
+    Slopes slopes;
+    double steepest;
+  };
+
   struct Estimate {
     double gap;
     double doubt;
@@ -177,10 +199,10 @@ class SpheroidGap {
   explicit SpheroidGap(double flattening) noexcept;
 
   Slopes SlopesAt(double gap) const noexcept;
+  double SteepestUpTo(double gap) const noexcept;
 
   Estimate Of(double gap, const Slopes& slopes, double from_z,
               double to_z) const noexcept {
-    constexpr double kOfPlaces = 2e-20;
     return {
       .gap = gap + gap * _excess - slopes.Change(from_z, to_z),
       .doubt = gap * _doubt + kOfPlaces,
@@ -191,6 +213,9 @@ class SpheroidGap {
   double WidestOf(double gap) const noexcept { return gap * _widest; }
 
  private:
+  static constexpr double kOfPlaces = 2e-20;
+
+  const Step* _steps;
   double _flattening;
   double _excess;
   double _doubt;
@@ -252,6 +277,9 @@ class GlobeDistance {
                                       const GlobeShape& left,
                                       const GlobeShape& right,
                                       bool use_spheroid);
+  bool AddNearest(const Globe& globe, const GlobeShape& left,
+                  const GlobeShape& right, bool use_spheroid,
+                  GlobePlaces& places);
   double GapBetween(const GlobeShape& left, const GlobeShape& right,
                     double limit);
 
@@ -262,7 +290,7 @@ class GlobeDistance {
               const GlobeShape& covered);
 
   std::optional<bool> IsNear(const GlobeShape& shape, const S2Point& point,
-                             const GlobeReach& reach);
+                             const GlobeReach& reach, double around = 0);
 
  private:
   struct SeenTogether {
@@ -275,6 +303,7 @@ class GlobeDistance {
     const PlaneShape& shape;
     Point point;
     double stretch;
+    double around = 0;
   };
 
   std::optional<bool> IsNear(const SeenPoint& seen, const GlobeReach& reach);
@@ -285,11 +314,12 @@ class GlobeDistance {
                                 const GlobeReach& reach);
   std::optional<SeenTogether> See(const GlobeShape& left,
                                   const GlobeShape& right);
-  GlobeNearest NearestOfKept(const Globe& globe, const GlobeShape& left,
-                             const GlobeShape& right, bool use_spheroid) const;
+  void AddKept(const GlobeShape& left, const GlobeShape& right,
+               GlobePlaces& places) const;
 
   std::vector<LeafPair> _pairs;
   std::vector<GlobePair> _near;
+  GlobePlaces _places;
   GlobeDrawing _drawing;
   PlaneDistance _in_plane;
   NearestEdge _nearest_edge;

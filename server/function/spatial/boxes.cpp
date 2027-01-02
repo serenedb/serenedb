@@ -311,9 +311,7 @@ void BoxDistance(DataChunk& args, ExpressionState&, Vector& result) {
         const auto& right = boxes.right.ranges[axis];
         return std::max({0.0, right.min - left.max, left.min - right.max});
       };
-      const auto dx = gap(0);
-      const auto dy = gap(1);
-      const auto distance = std::sqrt(dx * dx + dy * dy);
+      const auto distance = irs::geo::LengthOf({gap(0), gap(1)});
       return std::isinf(distance) ? std::nullopt : std::optional{distance};
     });
 }

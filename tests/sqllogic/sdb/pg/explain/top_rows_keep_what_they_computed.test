@@ -1,0 +1,85 @@
+# A LIMIT with an ORDER BY reads the other columns only for the rows it keeps,
+# and what it has computed to sort them isn't computed again above it.
+
+statement ok
+CREATE TABLE notes (id INTEGER, name TEXT, body TEXT, amount INTEGER);
+
+statement ok
+INSERT INTO notes SELECT i, 'n' || i, repeat('x', i % 97) || i, i % 1000 FROM range(20000) t(i);
+
+query
+EXPLAIN (FORMAT compact) SELECT id, length(body) AS size FROM notes ORDER BY size DESC, id LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: size DESC, id ASC
+  IRESEARCH_SCAN (est=20000) Table: notes; Projections: id, length(body)
+
+query
+SELECT id, length(body) AS size FROM notes ORDER BY size DESC, id LIMIT 3;
+----
+id	size
+10087	101
+10184	101
+10281	101
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM notes ORDER BY reverse(body), id LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: #1 ASC, id ASC
+  PROJECTION (est=20000) Projections: id, reverse(body)
+    IRESEARCH_SCAN (est=20000) Table: notes; Projections: id, body
+
+query
+SELECT id FROM notes ORDER BY reverse(body), id LIMIT 3;
+----
+id
+0
+10000
+11000
+
+query
+EXPLAIN (FORMAT compact) SELECT name, amount * 2 AS twice, amount * 2 AS again, md5(body) AS digest FROM notes ORDER BY amount * 2 DESC, name LIMIT 2;
+----
+QUERY PLAN
+PROJECTION (est=20000) Projections: name, twice, again, digest
+  LOOKUP_JOIN (est=2) Key: rowid
+    TOP_N (est=2) Top: 2; Order By: again DESC, name ASC
+      PROJECTION (est=20000) Projections: name, twice, rowid
+        IRESEARCH_SCAN (est=20000) Table: notes; Projections: name, amount, rowid
+    IRESEARCH_SCAN (est=2) Index: notes; Projections: body
+
+query
+SELECT name, amount * 2 AS twice, amount * 2 AS again, md5(body) AS digest FROM notes ORDER BY amount * 2 DESC, name LIMIT 2;
+----
+name	twice	again	digest
+n10999	1998	1998	f532e7e4c0fc7ec223dadc297d53fcba
+n11999	1998	1998	1ff793ba8046b1420c8d9037d5d7f110
+
+query
+EXPLAIN (FORMAT compact) SELECT id, size, name FROM (SELECT id, length(body) + 1 AS size, name FROM notes) s ORDER BY size + 1 DESC, id LIMIT 2;
+----
+QUERY PLAN
+PROJECTION (est=2) Projections: id, size, name
+  LOOKUP_JOIN (est=2) Key: rowid
+    TOP_N (est=2) Top: 2; Order By: #1 DESC, id ASC
+      PROJECTION (est=20000) Projections: id, (size + 1), rowid, body
+        PROJECTION (est=20000) Projections: id, size, rowid, body
+          IRESEARCH_SCAN (est=20000) Table: notes; Projections: id, body, rowid
+    IRESEARCH_SCAN (est=2) Index: notes; Projections: name
+
+query
+SELECT id, size, name FROM (SELECT id, length(body) + 1 AS size, name FROM notes) s ORDER BY size + 1 DESC, id LIMIT 2;
+----
+id	size	name
+10087	102	n10087
+10184	102	n10184
+
+query
+SELECT id, size FROM (SELECT id, length(body) AS size FROM notes WHERE amount < 5 ORDER BY size DESC, id LIMIT 4) s ORDER BY id;
+----
+id	size
+3004	98
+16002	99
+16003	100
+16004	101

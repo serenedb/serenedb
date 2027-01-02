@@ -144,8 +144,12 @@ class CoordinateReferenceSystem {
                                CoordinateReferenceSystem& result);
 
  private:
+  uint32_t srid = 0;
+
   //! The type of the coordinate reference system
   CoordinateReferenceSystemType type = CoordinateReferenceSystemType::INVALID;
+
+  bool has_code = false;
 
   //! The text definition of the coordinate reference system
   //! E.g. "AUTH:CODE", or a PROJJSON or WKT2 string
@@ -155,10 +159,6 @@ class CoordinateReferenceSystem {
   //! This can usually be derived from the text definition, but is cached here
   //! for convenience
   std::string identifier;
-
-  uint32_t srid = 0;
-
-  bool has_code = false;
 };
 
 }  // namespace duckdb

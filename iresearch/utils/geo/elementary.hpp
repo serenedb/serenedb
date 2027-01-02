@@ -89,7 +89,7 @@ struct Turn {
 
   IRS_FORCE_INLINE static Turn OfDegrees(double degrees) noexcept {
     constexpr double kQuarter = 90;
-    const detail::Nearest quarters{degrees / kQuarter};
+    const detail::Nearest quarters{degrees * (1 / kQuarter)};
     return Beyond(quarters, (degrees - quarters.whole * kQuarter) * kRadian);
   }
 

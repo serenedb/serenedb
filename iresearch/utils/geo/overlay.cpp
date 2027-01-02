@@ -30,19 +30,6 @@
 namespace irs::geo {
 namespace {
 
-Box Grown(const Box& box, const Noding& noding) noexcept {
-  const auto width = box.high.x - box.low.x;
-  const auto height = box.high.y - box.low.y;
-  const auto by = [&] {
-    if (noding.kind == Noding::Kind::Grid) {
-      return 3 * noding.size;
-    }
-    const auto least = std::min(width, height);
-    return 0.1 * (least > 0 ? least : std::max(width, height));
-  }();
-  return box.Grown(by);
-}
-
 bool Covers(const PlaneShape& shape, const Point& point) {
   if (shape.HasAreas()) {
     return shape.Locate(point) != Location::Exterior;
@@ -148,9 +135,10 @@ void EdgeOverlay::FindClip(OverlayKind kind, const Noding& noding) {
       (kind != OverlayKind::Intersection && kind != OverlayKind::Difference)) {
     return;
   }
-  auto target = Grown(_shapes[0]->Bounds(), noding);
+  const auto moved = 3 * noding.size;
+  auto target = _shapes[0]->Bounds().Grown(moved);
   if (kind == OverlayKind::Intersection) {
-    const auto other = Grown(_shapes[1]->Bounds(), noding);
+    const auto other = _shapes[1]->Bounds().Grown(moved);
     target = {{std::max(target.low.x, other.low.x),
                std::max(target.low.y, other.low.y)},
               {std::min(target.high.x, other.high.x),
@@ -172,7 +160,7 @@ void EdgeOverlay::FindClip(OverlayKind kind, const Noding& noding) {
       }
     }
   }
-  _reach = Grown(*_clip, noding);
+  _reach = _clip->Grown(moved);
 }
 
 LineSource EdgeOverlay::SourceOf(const PlaneShape& shape, uint32_t at,

@@ -92,6 +92,6 @@ EXPLAIN (FORMAT compact) SELECT i FROM grid ORDER BY ST_DistanceSpheroid(gg, 'PO
 QUERY PLAN
 LOOKUP_JOIN (est=3) Key: rowid
   TOP_N (est=3) Top: 3; Order By: #0 ASC
-    PROJECTION (est=90000) Projections: st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY), rowid, gg
-      IRESEARCH_SCAN (est=90000) Table: grid; Nearest: 3 by st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY); Projections: gg, rowid
+    PROJECTION (est=90000) Projections: COALESCE(sdb_inverted_index_distance, st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY)), rowid
+      IRESEARCH_SCAN (est=90000) Table: grid; Nearest: 3 by st_distancespheroid(gg, 'POINT(20 20)'::GEOGRAPHY); Projections: gg (x, y), sdb_inverted_index_distance, rowid
   IRESEARCH_SCAN (est=3) Index: grid; Projections: i

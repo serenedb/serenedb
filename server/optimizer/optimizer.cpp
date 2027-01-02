@@ -518,16 +518,17 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // try to use late materialization
+  bool removed_expressions = false;
   RunOptimizer(OptimizerType::LATE_MATERIALIZATION, [&] {
     LateMaterialization late_materialization(*this);
     plan = late_materialization.Optimize(std::move(plan));
+    removed_expressions = late_materialization.MayLeaveUnread();
   });
 
   // perform statistics propagation
   // DML CTEs can invalidate the table statistics captured during planning.
   column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
   bool propagated_statistics = false;
-  bool removed_expressions = false;
   bool emptied_operators = false;
   if (!CTEContainsDML(*plan)) {
     RunOptimizer(OptimizerType::STATISTICS_PROPAGATION, [&] {
@@ -535,7 +536,7 @@ void Optimizer::RunBuiltInOptimizers() {
       propagator.PropagateStatistics(plan);
       statistics_map = propagator.GetStatisticsMap();
       propagated_statistics = true;
-      removed_expressions = propagator.HasRemovedExpressions();
+      removed_expressions |= propagator.HasRemovedExpressions();
       emptied_operators = propagator.HasEmptiedOperators();
     });
   }

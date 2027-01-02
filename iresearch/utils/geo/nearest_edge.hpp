@@ -34,36 +34,37 @@
 namespace irs::geo {
 
 struct EdgeGap {
-  double squared = std::numeric_limits<double>::infinity();
+  double measure = std::numeric_limits<double>::infinity();
   Point from{};
   Point to{};
 };
 
 class NearestEdge {
  public:
-  template<typename GapOf>
+  template<bool AnySize = false, typename GapOf>
   EdgeGap Find(const PlaneShape& shape, const Point& point, double limit,
                double enough, GapOf&& gap_of) {
-    EdgeGap nearest{.squared = limit};
+    EdgeGap nearest{.measure = limit};
     const auto& tree = shape.Tree();
     if (tree.IsEmpty()) {
       return nearest;
     }
-    const auto box = Box::Of(point, point);
+    const auto bound_of = [&, box = Box::Of(point, point)](
+                            const EdgeTree::Node& node) IRS_FORCE_INLINE {
+      return MeasureOf<AnySize>(tree.BoxOf(node).GapsTo(box));
+    };
     _open.clear();
-    _open.push_back(
-      {tree.BoxOf(tree.Root()).SquaredDistance(box), tree.Root()});
+    _open.push_back({bound_of(tree.Root()), tree.Root()});
     while (!_open.empty()) {
       const auto [bound, node] = _open.back();
       _open.pop_back();
-      if (bound >= nearest.squared) {
+      if (bound >= nearest.measure) {
         continue;
       }
       if (node.level != 0) {
         const auto first = _open.size();
         tree.ForEachChild(node, [&](const EdgeTree::Node& child) {
-          const auto gap = tree.BoxOf(child).SquaredDistance(box);
-          if (gap < nearest.squared) {
+          if (const auto gap = bound_of(child); gap < nearest.measure) {
             _open.push_back({gap, child});
           }
         });
@@ -78,24 +79,25 @@ class NearestEdge {
       for (auto edge = leaf.first; edge != leaf.first + leaf.edges; ++edge) {
         const auto from = shape.At(edge);
         const auto to = shape.At(edge + next);
-        if (const auto gap = gap_of(from, to); gap < nearest.squared) {
-          nearest = {.squared = gap, .from = from, .to = to};
+        if (const auto gap = gap_of(from, to); gap < nearest.measure) {
+          nearest = {.measure = gap, .from = from, .to = to};
         }
       }
-      if (nearest.squared <= enough) {
+      if (nearest.measure <= enough) {
         return nearest;
       }
     }
     return nearest;
   }
 
+  template<bool AnySize = false>
   EdgeGap Find(const PlaneShape& shape, const Point& point,
                double limit = std::numeric_limits<double>::infinity(),
                double enough = 0) {
-    return Find(shape, point, limit, enough,
-                [&](const Point& from, const Point& to) {
-                  return SquaredGap(point, from, to);
-                });
+    return Find<AnySize>(shape, point, limit, enough,
+                         [&](const Point& from, const Point& to) {
+                           return MeasureOf<AnySize>(point, from, to);
+                         });
   }
 
  private:

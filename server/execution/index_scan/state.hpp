@@ -516,6 +516,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<FetchedCopy> fetched_copy;
   duckdb::idx_t score_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t explain_output_idx = duckdb::DConstants::INVALID_INDEX;
+  duckdb::idx_t distance_output_idx = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t tableoid_output_idx = duckdb::DConstants::INVALID_INDEX;
   int64_t tableoid_value = 0;
   duckdb::idx_t generated_pk_output_idx = duckdb::DConstants::INVALID_INDEX;

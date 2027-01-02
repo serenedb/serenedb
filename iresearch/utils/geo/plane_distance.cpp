@@ -29,7 +29,6 @@
 #include <tuple>
 #include <utility>
 
-#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
@@ -40,35 +39,57 @@ constexpr double kInfinity = std::numeric_limits<double>::infinity();
 
 constexpr double kLeastCoordinate = 1 / kLargestCoordinate;
 
-bool HasUsualSize(double magnitude) noexcept {
-  return magnitude == 0 || !std::isfinite(magnitude) ||
-         (magnitude >= kLeastCoordinate && magnitude <= kLargestCoordinate);
-}
-
 struct Foot {
   double distance;
   Point at;
 };
 
+template<bool AnySize>
 Foot FootOf(const Point& point, const Point& from, const Point& to) noexcept {
-  const EdgeFoot foot{point, from, to};
-  return foot.IsInside() && Side(from, to, point) == 0
-           ? Foot{0, point}
-           : Foot{std::sqrt(SquaredGap(point, from, to)), foot.At()};
+  const auto foot =
+    AnySize ? FootFromNearerEnd(point, from, to) : EdgeFoot{point, from, to};
+  if (foot.IsInside() && Side(from, to, point) == 0) {
+    return {0, point};
+  }
+  return {AnySize ? foot.Gap() : std::sqrt(SquaredGap(point, from, to)),
+          foot.At()};
 }
 
 struct Candidate {
-  double squared;
+  double measure;
   uint32_t vertex;
   uint32_t edge;
 };
+
+Candidate NearestOfAnySize(const PlaneShape& vertices,
+                           const EdgeTree::Leaf& vertex_leaf,
+                           const PlaneShape& edges,
+                           const EdgeTree::Leaf& edge_leaf,
+                           double limit) noexcept {
+  Candidate nearest{.measure = limit, .vertex = 0, .edge = 0};
+  const auto next = edge_leaf.connected ? 1U : 0U;
+  const auto end =
+    vertex_leaf.first + vertex_leaf.edges + (vertex_leaf.connected ? 1 : 0);
+  for (auto vertex = vertex_leaf.first; vertex != end; ++vertex) {
+    const auto point = vertices.At(vertex);
+    for (uint32_t at = 0; at != edge_leaf.edges; ++at) {
+      const auto edge = edge_leaf.first + at;
+      const auto gap =
+        MeasureOf<true>(point, edges.At(edge), edges.At(edge + next));
+      if (gap < nearest.measure) {
+        nearest = {.measure = gap, .vertex = vertex, .edge = edge};
+      }
+    }
+  }
+  return nearest;
+}
 
 Candidate NearestVertex(const PlaneShape& vertices,
                         const EdgeTree::Leaf& vertex_leaf,
                         const PlaneShape& edges,
                         const EdgeTree::Leaf& edge_leaf,
                         double limit) noexcept {
-  Candidate nearest{.squared = limit, .vertex = 0, .edge = 0};
+  Candidate nearest{.measure = limit, .vertex = 0, .edge = 0};
   const auto count = edge_leaf.edges;
   const auto next = edge_leaf.connected ? 1U : 0U;
   const auto* __restrict xs = edges.Xs() + edge_leaf.first;
@@ -102,7 +123,7 @@ Candidate NearestVertex(const PlaneShape& vertices,
     lengths[edge] = dxs[edge] * dxs[edge] + dys[edge] * dys[edge];
   }
   for (uint32_t at = 0; at != vertex_count; ++at) {
-    if (!(bounds[at] < nearest.squared)) {
+    if (!(bounds[at] < nearest.measure)) {
       continue;
     }
     const auto x = vertex_xs[at];
@@ -120,8 +141,8 @@ Candidate NearestVertex(const PlaneShape& vertices,
       squared[edge] = along > 0 && along < lengths[edge] ? to_line : to_end;
     }
     for (uint32_t edge = 0; edge != count; ++edge) {
-      if (squared[edge] < nearest.squared) {
-        nearest = {.squared = squared[edge],
+      if (squared[edge] < nearest.measure) {
+        nearest = {.measure = squared[edge],
                    .vertex = vertex_leaf.first + at,
                    .edge = edge_leaf.first + edge};
       }
@@ -170,40 +191,30 @@ bool FindInside(const PlaneShape& areas, const PlaneShape& other,
   return true;
 }
 
-double SquaredLimit(double farthest) noexcept {
+template<bool AnySize>
+double LimitOf(double farthest) noexcept {
   if (!(farthest > 0)) {
     return kInfinity;
   }
   const auto wide = farthest * (1 + 1e-12);
-  return std::max(wide * wide, std::numeric_limits<double>::min());
+  return AnySize ? wide
+                 : std::max(wide * wide, std::numeric_limits<double>::min());
 }
 
-template<typename Measure>
-Nearest InUsualSize(const PlaneShape& left, const PlaneShape& right,
-                    Measure&& measure) {
-  const auto magnitude =
-    std::max(left.Bounds().Magnitude(), right.Bounds().Magnitude());
-  if (HasUsualSize(magnitude)) [[likely]] {
-    return measure(left, right, 1.0);
+template<typename Find>
+Nearest FindOfAnySize(const PlaneShape& left, const PlaneShape& right,
+                      Find&& find) {
+  if (!AreHuge(left, right)) [[likely]] {
+    const Nearest found = find.template operator()<false>();
+    if (!(found.distance < kLeastCoordinate) || found.left == found.right)
+      [[likely]] {
+      return found;
+    }
   }
-  constexpr int kMost = std::numeric_limits<double>::max_exponent - 1;
-  const auto factor = std::ldexp(1.0, std::min(-std::ilogb(magnitude), kMost));
-  const auto scaled = [&](const PlaneShape& shape) {
-    PlaneShape copy;
-    const auto* const part = &shape;
-    copy.Append({&part, 1}, Serial);
-    copy.Scale(factor);
-    return copy;
-  };
-  auto nearest = measure(scaled(left), scaled(right), factor);
-  const auto restored = [&](const Point& at) {
-    return Point{at.x / factor, at.y / factor};
-  };
-  return {.distance = nearest.distance / factor,
-          .left = restored(nearest.left),
-          .right = restored(nearest.right)};
+  return find.template operator()<true>();
 }
 
+template<bool AnySize>
 class Closest {
  public:
   Closest(const PlaneShape& left, const PlaneShape& right, double enough,
@@ -212,10 +223,10 @@ class Closest {
       _right{right},
       _nearest{nearest},
       _enough{enough},
-      _limit{SquaredLimit(farthest)} {}
+      _limit{LimitOf<AnySize>(farthest)} {}
 
   static double Bound(const Box& left, const Box& right) noexcept {
-    return left.SquaredDistance(right);
+    return MeasureOf<AnySize>(left.GapsTo(right));
   }
 
   double Limit() const noexcept { return _limit; }
@@ -230,28 +241,38 @@ class Closest {
         FindCrossing(_left, left, _right, right, _nearest)) {
       return true;
     }
-    Use(NearestVertex(_left, left, _right, right, _limit), right,
-        /*vertex_is_left=*/true);
+    Use(NearestTo(_left, left, _right, right), right, /*vertex_is_left=*/true);
     if (left.connected) {
-      Use(NearestVertex(_right, right, _left, left, _limit), left,
+      Use(NearestTo(_right, right, _left, left), left,
           /*vertex_is_left=*/false);
     }
     return _nearest.distance <= _enough;
   }
 
  private:
+  Candidate NearestTo(const PlaneShape& vertices,
+                      const EdgeTree::Leaf& vertex_leaf,
+                      const PlaneShape& edges,
+                      const EdgeTree::Leaf& edge_leaf) const noexcept {
+    if constexpr (AnySize) {
+      return NearestOfAnySize(vertices, vertex_leaf, edges, edge_leaf, _limit);
+    } else {
+      return NearestVertex(vertices, vertex_leaf, edges, edge_leaf, _limit);
+    }
+  }
+
   void Use(const Candidate& candidate, const EdgeTree::Leaf& edges,
            bool vertex_is_left) noexcept {
-    if (!(candidate.squared < _limit)) {
+    if (!(candidate.measure < _limit)) {
       return;
     }
-    _limit = candidate.squared;
+    _limit = candidate.measure;
     const auto& vertices = vertex_is_left ? _left : _right;
     const auto& other = vertex_is_left ? _right : _left;
     const auto point = vertices.At(candidate.vertex);
     const auto foot =
-      FootOf(point, other.At(candidate.edge),
-             other.At(candidate.edge + (edges.connected ? 1 : 0)));
+      FootOf<AnySize>(point, other.At(candidate.edge),
+                      other.At(candidate.edge + (edges.connected ? 1 : 0)));
     _nearest = {.distance = foot.distance,
                 .left = vertex_is_left ? point : foot.at,
                 .right = vertex_is_left ? foot.at : point};
@@ -267,16 +288,17 @@ class Closest {
   double _limit;
 };
 
+template<bool AnySize>
 class MostApart {
  public:
   MostApart(const PlaneShape& left, const PlaneShape& right) noexcept
     : _left{left}, _right{right} {}
 
   static double Bound(const Box& left, const Box& right) noexcept {
-    return -left.SquaredReach(right);
+    return -MeasureOf<AnySize>(left.ReachTo(right));
   }
 
-  double Limit() const noexcept { return std::nextafter(-_squared, kInfinity); }
+  double Limit() const noexcept { return std::nextafter(-_measure, kInfinity); }
 
   static bool MayCross() noexcept { return false; }
 
@@ -295,22 +317,22 @@ class MostApart {
     const auto* __restrict ys = _right.Ys();
     for (; left != left_end; ++left) {
       const auto [x, y] = _left.At(left);
-      const auto squared = [&](uint32_t at) {
-        return (x - xs[at]) * (x - xs[at]) + (y - ys[at]) * (y - ys[at]);
+      const auto measure = [&](uint32_t at) {
+        return MeasureOf<AnySize>({x - xs[at], y - ys[at]});
       };
       auto most = -1.0;
       for (auto at = right; at != right_end; ++at) {
-        most = std::max(most, squared(at));
+        most = std::max(most, measure(at));
       }
-      if (most < 0 || most < _squared) {
+      if (most < 0 || most < _measure) {
         continue;
       }
       auto at = right;
-      while (at + 1 != right_end && !(squared(at) >= most)) {
+      while (at + 1 != right_end && !(measure(at) >= most)) {
         ++at;
       }
-      if (most > _squared || std::tie(left, at) < std::tie(_from, _to)) {
-        _squared = most;
+      if (most > _measure || std::tie(left, at) < std::tie(_from, _to)) {
+        _measure = most;
         _from = left;
         _to = at;
       }
@@ -318,7 +340,7 @@ class MostApart {
   }
 
   Nearest Found() const noexcept {
-    if (_squared < 0) {
+    if (_measure < 0) {
       return {};
     }
     const auto from = _left.At(_from);
@@ -331,7 +353,7 @@ class MostApart {
  private:
   const PlaneShape& _left;
   const PlaneShape& _right;
-  double _squared = -1;
+  double _measure = -1;
   uint32_t _from = 0;
   uint32_t _to = 0;
 };
@@ -343,24 +365,23 @@ Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
   if (left.IsEmpty() || right.IsEmpty()) {
     return {};
   }
-  return InUsualSize(
-    left, right,
-    [&](const PlaneShape& own, const PlaneShape& other, double factor) {
-      Nearest nearest;
-      if (FindInside(own, other, nearest) || FindInside(other, own, nearest)) {
-        return nearest;
-      }
-      Closest closest{own, other, enough * factor, farthest * factor, nearest};
-      VisitLeafPairs(own, other, _pairs, closest);
-      return nearest;
-    });
+  Nearest inside;
+  if (FindInside(left, right, inside) || FindInside(right, left, inside)) {
+    return inside;
+  }
+  return FindOfAnySize(left, right, [&]<bool AnySize> {
+    Nearest nearest;
+    Closest<AnySize> closest{left, right, enough, farthest, nearest};
+    VisitLeafPairs(left, right, _pairs, closest);
+    return nearest;
+  });
 }
 
 DistanceToPoint::DistanceToPoint(const Point& point, double enough,
                                  double farthest) noexcept
   : _point{point},
     _enough{enough * enough * (1 - 1e-12)},
-    _farthest{SquaredLimit(farthest)},
+    _farthest{LimitOf</*AnySize=*/false>(farthest)},
     _limit{_farthest} {}
 
 void DistanceToPoint::Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
@@ -510,7 +531,9 @@ void DistanceToPoint::ReadPrepared(const PlaneShape& shape,
     _is_met = true;
     return;
   }
-  _is_plain &= shape.Bounds().Magnitude() <= kLargestCoordinate;
+  auto both = shape.Bounds();
+  both.Add(_point);
+  _is_plain &= both.Magnitude() <= kLargestCoordinate;
   const auto [squared, from, to] = edges.Find(shape, _point, _limit, _enough);
   Add(from, to, squared);
 }
@@ -536,7 +559,7 @@ std::optional<double> DistanceToPoint::Found() noexcept {
   if (_limit < unsure * unsure || size < kLeastCoordinate) {
     return std::nullopt;
   }
-  return FootOf(_point, _from, _to).distance;
+  return FootOf</*AnySize=*/false>(_point, _from, _to).distance;
 }
 
 Nearest PlaneDistance::Farthest(const PlaneShape& left,
@@ -544,19 +567,18 @@ Nearest PlaneDistance::Farthest(const PlaneShape& left,
   if (left.IsEmpty() || right.IsEmpty()) {
     return {};
   }
-  return InUsualSize(
-    left, right, [&](const PlaneShape& own, const PlaneShape& other, double) {
-      constexpr uint64_t kPairsPerVertex = 8;
-      const uint64_t vertices = own.VertexCount();
-      const uint64_t others = other.VertexCount();
-      MostApart apart{own, other};
-      if (vertices * others <= kPairsPerVertex * (vertices + others)) {
-        apart.Look(0, own.VertexCount(), 0, other.VertexCount());
-      } else {
-        VisitLeafPairs(own, other, _pairs, apart);
-      }
-      return apart.Found();
-    });
+  return FindOfAnySize(left, right, [&]<bool AnySize> {
+    constexpr uint64_t kPairsPerVertex = 8;
+    const uint64_t vertices = left.VertexCount();
+    const uint64_t others = right.VertexCount();
+    MostApart<AnySize> apart{left, right};
+    if (vertices * others <= kPairsPerVertex * (vertices + others)) {
+      apart.Look(0, left.VertexCount(), 0, right.VertexCount());
+    } else {
+      VisitLeafPairs(left, right, _pairs, apart);
+    }
+    return apart.Found();
+  });
 }
 
 void ThrowNegativeDistance() {

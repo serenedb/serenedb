@@ -237,6 +237,7 @@ struct ViewSpec {
 struct PushedOutput {
   irs::ScanColumn output;
   std::string name;
+  bool skips_measured = false;
 
   bool operator==(const PushedOutput&) const = default;
 };
@@ -248,6 +249,10 @@ struct ScanColumns {
 
   irs::ScanColumn Output(duckdb::idx_t column) const {
     return column < pushed.size() ? pushed[column].output : irs::ScanColumn{};
+  }
+
+  bool SkipsMeasured(duckdb::idx_t column) const {
+    return column < pushed.size() && pushed[column].skips_measured;
   }
 };
 

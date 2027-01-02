@@ -215,9 +215,9 @@ struct TileData final : FunctionData {
 
   std::string name = "default";
   int32_t extent = kExtent;
+  uint32_t key_count = 0;
   FeatureColumns columns;
   std::vector<uint32_t> keys;
-  uint32_t key_count = 0;
 };
 
 std::unique_ptr<FunctionData> BindTile(BindAggregateFunctionInput& input) {

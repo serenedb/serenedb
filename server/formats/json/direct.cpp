@@ -1253,8 +1253,7 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
     case JsonShape::OBJECT: {
       const auto* const text = value.raw_json_token().data();
       auto& heap = StringVector::GetStringHeap(*state.target);
-      auto parsed =
-        state.shapes->FromPlainGeoJson({text, document_end}, heap);
+      auto parsed = state.shapes->FromPlainGeoJson({text, document_end}, heap);
       if (!parsed) {
         const auto* root = parser.ParseValue(value, text, document_end);
         if (!root) {

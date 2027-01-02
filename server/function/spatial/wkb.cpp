@@ -239,7 +239,8 @@ template<GeometryType Wanted>
 ScalarFunction ShapeOfWkb(std::vector<GeoParameter> parameters,
                           bind_scalar_function_t bind) {
   return MakeGeoFunction(
-    kNoAxes, std::move(parameters), LogicalType::GEOMETRY(), ShapeFrom<&ShapeInput::FromBinary, Wanted>,
+    kNoAxes, std::move(parameters), LogicalType::GEOMETRY(),
+    ShapeFrom<&ShapeInput::FromBinary, Wanted>,
     {.bind = bind,
      .statistics = Wanted == INVALID ? StatisticsOfWkb : nullptr});
 }
@@ -278,7 +279,8 @@ ScalarFunction StGeomfromewkbFun::GetFunction() {
 ScalarFunction StGeogfromwkbFun::GetFunction() {
   return MakeGeoFunction(
     kNoAxes, {{"wkb", LogicalType::BLOB}}, LogicalType::GEOGRAPHY(),
-    ShapeFrom<&ShapeInput::FromBinary>, {.bind = BindSridOfInput, .statistics = StatisticsOfWkb});
+    ShapeFrom<&ShapeInput::FromBinary>,
+    {.bind = BindSridOfInput, .statistics = StatisticsOfWkb});
 }
 
 ScalarFunctionSet StPointfromwkbFun::GetFunctions() {

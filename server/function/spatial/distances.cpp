@@ -18,10 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
+#include <span>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -31,6 +36,7 @@
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
@@ -312,20 +318,84 @@ std::optional<double> MetersBetween(GlobeState& own,
   return nearest ? std::optional{nearest->meters} : std::nullopt;
 }
 
+class NearestPlaces {
+ public:
+  bool Add(GlobeState& own, const Globe& globe, const GeometryRow& left_row,
+           const GeometryRow& right_row, bool use_spheroid) {
+    if (left_row.IsPoint() && right_row.IsPoint()) {
+      const auto left = PointOf(left_row);
+      const auto right = PointOf(right_row);
+      if (left.empty || right.empty) {
+        return false;
+      }
+      _places.Add(left.Place(), right.Place());
+    } else if (!own.distance.AddNearest(globe, own.left.Of(left_row),
+                                        own.right.Of(right_row), use_spheroid,
+                                        _places)) {
+      return false;
+    }
+    _ends[_rows++] = _places.Count();
+    return true;
+  }
+
+  template<auto Finish>
+  void Measure(const Globe& globe, bool use_spheroid, Vector& result) {
+    if (_rows == 0) {
+      return;
+    }
+    _meters.resize(_places.Count());
+    std::span<const irs::geo::Point> from{_places.left};
+    std::span<const irs::geo::Point> to{_places.right};
+    const auto is_one = [](std::span<const irs::geo::Point> places) {
+      return absl::c_all_of(places, [&](const irs::geo::Point& place) {
+        return place == places.front();
+      });
+    };
+    if (is_one(to)) {
+      std::swap(from, to);
+    }
+    if (is_one(from)) {
+      from = from.first(1);
+    }
+    globe.Distances(from, to, use_spheroid, _meters.data());
+    const auto& valid = result.BufferMutable().GetValidityMask();
+    auto* const out = FlatVector::GetDataMutableUnsafe<double>(result);
+    size_t place = 0;
+    for (idx_t row = 0, measured = 0; measured != _rows; ++row) {
+      if (!valid.RowIsValid(row)) {
+        continue;
+      }
+      auto least = std::numeric_limits<double>::infinity();
+      for (const auto end = _ends[measured++]; place != end; ++place) {
+        least = std::min(least, _meters[place]);
+      }
+      out[row] = Finish(least);
+    }
+  }
+
+ private:
+  irs::geo::GlobePlaces _places;
+  irs::ScratchVector<double> _meters;
+  std::array<size_t, STANDARD_VECTOR_SIZE> _ends;
+  size_t _rows = 0;
+};
+
 template<auto Finish>
 void MeasureOnGlobe(DataChunk& args, ExpressionState& state, Vector& result,
                     const Globe& globe, bool use_spheroid) {
   if (EvaluatePointsOnGlobe(args, result, globe, use_spheroid, Finish)) {
     return;
   }
-  irs::geo::GlobeMeter meter{globe};
   auto& own = BeginChunk<GlobeState>(args, state);
+  NearestPlaces nearest;
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right) {
-      return MetersBetween(own, meter, left, right, use_spheroid)
-        .transform(Finish);
+      return nearest.Add(own, globe, left, right, use_spheroid)
+               ? std::optional{0.0}
+               : std::nullopt;
     });
+  nearest.Measure<Finish>(globe, use_spheroid, result);
 }
 
 void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {

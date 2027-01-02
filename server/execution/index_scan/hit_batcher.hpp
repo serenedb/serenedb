@@ -58,7 +58,8 @@ class HitBatcher {
   void BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
-                    std::span<const ColFilterSpec> filters = {});
+                    std::span<const ColFilterSpec> filters = {},
+                    bool is_measured = false);
 
   void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
                      uint64_t last, std::vector<duckdb::FileRange>& out) const;

@@ -60,7 +60,8 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     return;
   }
   const auto span = g.UnitSpan(l.unit);
-  const auto begin_segment = [&](std::span<const irs::ColFilterSpec> filters) {
+  const auto begin_segment = [&](std::span<const irs::ColFilterSpec> filters,
+                                 bool is_measured = false) {
     if (resume) {
       return;
     }
@@ -72,7 +73,7 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     }
     SDB_ASSERT(l.hit_batcher->Empty());
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
-                                &l.filter_states, filters);
+                                &l.filter_states, filters, is_measured);
   };
   if constexpr (Scored) {
     begin_segment(l.seg_cls.active);
@@ -85,7 +86,7 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
   } else {
     l.root = g.nearest ? MakeNearestRoot(g, l, seg_idx, seg_query) : nullptr;
     if (l.root) {
-      begin_segment({});
+      begin_segment({}, /*is_measured=*/true);
     } else {
       begin_segment(l.seg_cls.active);
       l.root = irs::docs::MakeRoot(seg_query, {.span = span});

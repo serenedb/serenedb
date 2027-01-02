@@ -72,17 +72,47 @@ inline double SquareWithin(double distance) noexcept {
   return square;
 }
 
+template<typename P, typename F>
+IRS_FORCE_INLINE constexpr P EachAxis(F&& of_axis) noexcept {
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return P{of_axis(P::kAxes[I])...};
+  }(std::make_index_sequence<P::kAxes.size()>{});
+}
+
+template<typename P, typename F>
+IRS_FORCE_INLINE constexpr double SumOfAxes(F&& of_axis) noexcept {
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return (of_axis(P::kAxes[I]) + ...);
+  }(std::make_index_sequence<P::kAxes.size()>{});
+}
+
+template<typename P, typename F>
+IRS_FORCE_INLINE constexpr bool AllAxes(F&& of_axis) noexcept {
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return (of_axis(P::kAxes[I]) && ...);
+  }(std::make_index_sequence<P::kAxes.size()>{});
+}
+
+template<typename P>
+IRS_FORCE_INLINE constexpr double SquaredLength(const P& way) noexcept {
+  return SumOfAxes<P>([&](auto axis) { return way.*axis * way.*axis; });
+}
+
 inline double SquaredGap(const Point& left, const Point& right) noexcept {
   const auto dx = left.x - right.x;
   const auto dy = left.y - right.y;
   return dx * dx + dy * dy;
 }
 
-inline double GapBetween(const Point& left, const Point& right) noexcept {
-  const auto squared = SquaredGap(left, right);
+inline double LengthOf(const Point& way) noexcept {
+  const auto squared = SquaredLength(way);
   return squared > kLeastSquared && squared < kMostSquared
            ? std::sqrt(squared)
-           : std::hypot(left.x - right.x, left.y - right.y);
+           : std::hypot(way.x, way.y);
+}
+
+inline double GapBetween(const Point& left, const Point& right) noexcept {
+  return LengthOf({left.x - right.x, left.y - right.y});
 }
 
 class EdgeFoot {
@@ -154,25 +184,23 @@ inline double SquaredGap(const Point& point, const Point& from,
   return across * across / length;
 }
 
-template<typename P, typename F>
-IRS_FORCE_INLINE constexpr P EachAxis(F&& of_axis) noexcept {
-  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return P{of_axis(P::kAxes[I])...};
-  }(std::make_index_sequence<P::kAxes.size()>{});
+inline EdgeFoot FootFromNearerEnd(const Point& point, const Point& from,
+                                  const Point& to) noexcept {
+  return GapBetween(point, to) < GapBetween(point, from)
+           ? EdgeFoot{point, to, from}
+           : EdgeFoot{point, from, to};
 }
 
-template<typename P, typename F>
-IRS_FORCE_INLINE constexpr double SumOfAxes(F&& of_axis) noexcept {
-  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return (of_axis(P::kAxes[I]) + ...);
-  }(std::make_index_sequence<P::kAxes.size()>{});
+template<bool AnySize>
+IRS_FORCE_INLINE double MeasureOf(const Point& way) noexcept {
+  return AnySize ? LengthOf(way) : SquaredLength(way);
 }
 
-template<typename P, typename F>
-IRS_FORCE_INLINE constexpr bool AllAxes(F&& of_axis) noexcept {
-  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return (of_axis(P::kAxes[I]) && ...);
-  }(std::make_index_sequence<P::kAxes.size()>{});
+template<bool AnySize>
+IRS_FORCE_INLINE double MeasureOf(const Point& point, const Point& from,
+                                  const Point& to) noexcept {
+  return AnySize ? FootFromNearerEnd(point, from, to).Gap()
+                 : SquaredGap(point, from, to);
 }
 
 template<typename P>
@@ -249,20 +277,25 @@ struct AxisBox {
     return SumOfAxes<P>([&](auto axis) { return high.*axis - low.*axis; });
   }
 
-  constexpr double SquaredDistance(const AxisBox& box) const noexcept {
-    return SumOfAxes<P>([&](auto axis) {
-      const auto apart =
-        std::max({0.0, box.low.*axis - high.*axis, low.*axis - box.high.*axis});
-      return apart * apart;
+  constexpr P GapsTo(const AxisBox& box) const noexcept {
+    return EachAxis<P>([&](auto axis) {
+      return std::max(
+        {0.0, box.low.*axis - high.*axis, low.*axis - box.high.*axis});
     });
   }
 
-  constexpr double SquaredReach(const AxisBox& box) const noexcept {
-    return SumOfAxes<P>([&](auto axis) {
-      const auto reach =
-        std::max(high.*axis - box.low.*axis, box.high.*axis - low.*axis);
-      return reach * reach;
+  constexpr P ReachTo(const AxisBox& box) const noexcept {
+    return EachAxis<P>([&](auto axis) {
+      return std::max(high.*axis - box.low.*axis, box.high.*axis - low.*axis);
     });
+  }
+
+  constexpr double SquaredDistance(const AxisBox& box) const noexcept {
+    return SquaredLength(GapsTo(box));
+  }
+
+  constexpr double SquaredReach(const AxisBox& box) const noexcept {
+    return SquaredLength(ReachTo(box));
   }
 
   P low;

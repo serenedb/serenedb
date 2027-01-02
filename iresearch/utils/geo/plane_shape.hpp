@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -96,7 +97,6 @@ class PlaneShape {
     return {_xs[vertex], _ys[vertex]};
   }
   const double* Zs() const noexcept { return _has_z ? _zs.data() : nullptr; }
-  void Scale(double factor) noexcept;
   double ZAt(uint32_t vertex) const noexcept {
     return _has_z ? _zs[vertex] : std::numeric_limits<double>::quiet_NaN();
   }
@@ -169,6 +169,12 @@ class PlaneShape {
   bool _keeps_z = false;
   bool _spans_unknown = false;
 };
+
+inline bool AreHuge(const PlaneShape& left, const PlaneShape& right) noexcept {
+  const auto magnitude =
+    std::max(left.Bounds().Magnitude(), right.Bounds().Magnitude());
+  return magnitude > kLargestCoordinate && std::isfinite(magnitude);
+}
 
 struct RingsWithInside {
   void Begin(duckdb::GeometryShape kind, uint32_t parts) {

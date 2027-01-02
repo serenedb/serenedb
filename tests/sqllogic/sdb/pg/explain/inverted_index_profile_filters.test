@@ -240,8 +240,8 @@ RESULT_COLLECTOR (rows=0)
         Index Filter Prepare: Segments: 1 of 1
           Geo {Field: CAST(pt AS geography)(geography); Predicate: (st_distance_centroid(CAST(pt AS geography), 'POINT(37.5 55.2)'::GEOGRAPHY) < 5000); Verify: false; Estimated Matches: 111}
         Index Filter Execute: Rows: 111
-          count::BooleanBitset {Plans: 1; Calls: 2; Rows: 111}
-        Column Filter: Rows: 111; Rows Removed: 0
+          count::WholeCount {Plans: 1; Calls: 2; Rows: 111}
+        Column Filter: Rows: 111; Rows Removed: 0; Rows Certain: 111
           Geo {Field: CAST(pt AS geography)(geography); Predicate: (st_distance_centroid(CAST(pt AS geography), 'POINT(37.5 55.2)'::GEOGRAPHY) < 5000); Verify: table filter}
 
 

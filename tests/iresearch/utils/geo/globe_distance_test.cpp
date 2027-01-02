@@ -150,7 +150,8 @@ TEST(GlobeDistanceTests, NearestEdgesAreThoseOfS2) {
         std::tuple{Point{179.9, 10}, 0.5, 0.3, 120},
         std::tuple{Point{10, 44.5}, 9.0, 5.0, 300},
         std::tuple{Point{0, 80}, 9.0, 0.9, 40},
-        std::tuple{Point{0, 0}, 80.0, 9.0, 200}}) {
+        std::tuple{Point{0, 0}, 80.0, 9.0, 200},
+        std::tuple{Point{0, 0}, 30.0, 50.0, 4}}) {
     std::vector<std::string> texts;
     for (size_t at = 0; at != kShapes; ++at) {
       const Point own{middle.x + Uniform(random, -spread, spread),
@@ -213,6 +214,43 @@ double NearestByHand(const irs::geo::Globe& globe, const GlobeShape& left,
   look(left, right);
   look(right, left);
   return nearest;
+}
+
+TEST(GlobeDistanceTests, LongEdgesAreSeenFromEverywhere) {
+  Random random{19};
+  GlobeDistance distances;
+  for (int i = 0; i != 3000; ++i) {
+    const auto place = [&] {
+      return Point{
+        Uniform(random, -180, 180),
+        S1Angle::Radians(std::asin(Uniform(random, -1, 1))).degrees()};
+    };
+    std::vector<Point> corners(2 + random() % 20);
+    for (auto& corner : corners) {
+      corner = place();
+    }
+    const Shapes shapes{
+      {absl::StrCat("POINT(", Coordinates({place()}), ")"),
+       absl::StrCat("LINESTRING(", Coordinates(corners), ")")}};
+    GlobeShape point;
+    GlobeShape line;
+    point.Read(shapes.At(0));
+    line.Read(shapes.At(1));
+    const auto expected = NearestByHand(kEarth, point, line);
+    const auto nearest = distances.Between(kEarth, point, line, true);
+    ASSERT_TRUE(nearest);
+    ASSERT_NEAR(nearest->meters, expected, 1e-7 + 1e-12 * expected)
+      << shapes.Text(0) << " " << shapes.Text(1);
+    for (const double part : {0.999999, 1.000001, 1.5}) {
+      const auto distance = expected * part;
+      ASSERT_EQ(distances.Within(kEarth, point, line, {kEarth, distance, true}),
+                part > 1)
+        << distance << " " << shapes.Text(0) << " " << shapes.Text(1);
+      ASSERT_EQ(distances.Within(kEarth, line, point, {kEarth, distance, true}),
+                part > 1)
+        << distance << " " << shapes.Text(0) << " " << shapes.Text(1);
+    }
+  }
 }
 
 TEST(GlobeDistanceTests, NearestPlacesAreThoseOnTheSpheroid) {

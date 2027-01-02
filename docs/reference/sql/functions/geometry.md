@@ -269,7 +269,7 @@ Creates a geometry from Well-Known Binary (WKB) representation. WKB whose parts 
 
 #### `ST_GeomFromGeoJSON(geojson)` {#st_geomfromgeojson-function}
 
-Creates a geometry from a GeoJSON object, in EPSG:4326 unless it names another coordinate reference system. A cast of `JSON` to `GEOMETRY` reads the same. A line with a single position, and a ring that isn't closed or has fewer than four positions, is an error, as in WKT.
+Creates a geometry from a GeoJSON object, in EPSG:4326 unless it names another coordinate reference system. In a column, whose rows all have one system, that is an error. A cast of `JSON` to `GEOMETRY` reads the same. A line with a single position, and a ring that isn't closed or has fewer than four positions, is an error, as in WKT.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromgeojson" />
 
@@ -1806,7 +1806,7 @@ As an aggregate, returns the rows of a group as one layer of a Mapbox Vector Til
 | `name` | The name of the layer | `default` |
 | `extent` | The number of cells of the tile in each direction, the same as for `ST_AsMVTGeom` | `4096` |
 | `geom_name` | The geometry column | the first one |
-| `feature_id_name` | An integer column with the ids of the features. A `NULL` or negative one leaves the feature without an id | no ids |
+| `feature_id_name` | A column with the ids of the features, of any integer type, signed or not. A `NULL` or negative one leaves the feature without an id | no ids |
 
 Integers, floating-point numbers, booleans and text keep their type as properties, and other types become text. Each key of a `JSON` object is a property of its own, unless its value is an object, an array or `null`. A row whose geometry is `NULL` or empty is left out, and a group without features gives an empty `BYTEA`. Concatenate the layers of a tile with `||`.
 

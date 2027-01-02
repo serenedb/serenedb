@@ -22,8 +22,11 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <optional>
+
 #include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/column_id.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/optimizer/scalar_fn_pushdown.hpp"
 #include "server/optimizer/search/plan_index.hpp"
@@ -49,14 +52,15 @@ using duckdb::GeometryAxes;
 using duckdb::LogicalOperator;
 using irs::utils::downCast;
 
-using OnColumn = absl::FunctionRef<void(const Expression&, GeometryAxes)>;
+using OnColumn = absl::FunctionRef<void(const Expression&, GeometryAxes,
+                                        const Expression* unless)>;
 
 void VisitColumns(const Expression& expression, GeometryAxes axes,
-                  OnColumn on_column) {
+                  OnColumn on_column, const Expression* unless = nullptr) {
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_COLUMN_REF:
     case ExpressionClass::BOUND_REF:
-      on_column(expression, axes);
+      on_column(expression, axes, unless);
       return;
     case ExpressionClass::BOUND_AGGREGATE: {
       const auto& aggregate =
@@ -68,7 +72,7 @@ void VisitColumns(const Expression& expression, GeometryAxes axes,
       duckdb::ExpressionIterator::EnumerateChildren(
         expression, [&](const Expression& child) {
           VisitColumns(child, &child == filter ? GeometryAxes{} : read,
-                       on_column);
+                       on_column, unless);
         });
       return;
     }
@@ -87,9 +91,17 @@ void VisitColumns(const Expression& expression, GeometryAxes axes,
              ? GeometryAxes::None()
              : GeometryAxes{};
   }();
+  const Expression* given = nullptr;
   duckdb::ExpressionIterator::EnumerateChildren(
-    expression,
-    [&](const Expression& child) { VisitColumns(child, read, on_column); });
+    expression, [&](const Expression& child) {
+      VisitColumns(child, read, on_column, given ? given : unless);
+      if (expression.GetExpressionType() ==
+            duckdb::ExpressionType::OPERATOR_COALESCE &&
+          !given &&
+          child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+        given = &child;
+      }
+    });
 }
 
 class ReadAxesPlanner {
@@ -159,16 +171,41 @@ class ReadAxesPlanner {
     }
   }
 
-  void Add(duckdb::ColumnBinding column, GeometryAxes axes) {
-    const auto [read, added] = _read.try_emplace(column, axes);
-    if (!added) {
-      read->second |= axes;
+  struct Read {
+    GeometryAxes axes;
+    std::optional<duckdb::ColumnBinding> unless;
+  };
+
+  void Add(duckdb::ColumnBinding column, GeometryAxes axes,
+           std::optional<duckdb::ColumnBinding> unless = std::nullopt) {
+    const auto [at, added] = _read.try_emplace(column, axes, unless);
+    if (added) {
+      return;
+    }
+    auto& read = at->second;
+    read.axes |= axes;
+    if (read.unless != unless) {
+      read.unless.reset();
     }
   }
 
   GeometryAxes AxesOf(duckdb::ColumnBinding column) const {
     const auto* read = irs::FindIn(_read, column);
-    return read ? *read : GeometryAxes{};
+    return read ? read->axes : GeometryAxes{};
+  }
+
+  bool IsReadUnlessMeasured(const duckdb::LogicalGet& get,
+                            const connector::ScanColumns& columns,
+                            duckdb::ColumnBinding column) const {
+    const auto* read = irs::FindIn(_read, column);
+    if (!read || !read->unless ||
+        read->unless->table_index != get.table_index) {
+      return false;
+    }
+    const auto given =
+      get.GetColumnIds()[read->unless->column_index].GetPrimaryIndex();
+    return given < columns.ids.size() &&
+           columns.ids[given] == connector::kInvertedIndexDistanceId;
   }
 
   void Visit(const duckdb::SpatialJoinConditions& conditions) {
@@ -187,9 +224,15 @@ class ReadAxesPlanner {
   }
 
   void Visit(const Expression& expression, GeometryAxes axes) {
+    const auto binding_of = [](const Expression& column) {
+      return downCast<duckdb::BoundColumnRefExpression>(column).Binding();
+    };
     VisitColumns(
-      expression, axes, [&](const Expression& column, GeometryAxes read) {
-        Add(downCast<duckdb::BoundColumnRefExpression>(column).Binding(), read);
+      expression, axes,
+      [&](const Expression& column, GeometryAxes read,
+          const Expression* unless) {
+        Add(binding_of(column), read,
+            unless ? std::optional{binding_of(*unless)} : std::nullopt);
       });
   }
 
@@ -202,18 +245,23 @@ class ReadAxesPlanner {
           !duckdb::GeoType::IsGeo(columns.types[column])) {
         continue;
       }
-      const auto axes = AxesOf({get.table_index, duckdb::ProjectionIndex{at}});
-      if (axes == GeometryAxes{} && column >= columns.pushed.size()) {
+      const duckdb::ColumnBinding binding{get.table_index,
+                                          duckdb::ProjectionIndex{at}};
+      const auto axes = AxesOf(binding);
+      const bool skips_measured = IsReadUnlessMeasured(get, columns, binding);
+      if (axes == GeometryAxes{} && !skips_measured &&
+          column >= columns.pushed.size()) {
         continue;
       }
       if (columns.pushed.size() <= column) {
         columns.pushed.resize(columns.ids.size());
       }
       columns.pushed[column].output = irs::ScanColumn{axes};
+      columns.pushed[column].skips_measured = skips_measured;
     }
   }
 
-  duckdb::column_binding_map_t<GeometryAxes> _read;
+  duckdb::column_binding_map_t<Read> _read;
 };
 
 }  // namespace
@@ -221,7 +269,9 @@ class ReadAxesPlanner {
 GeometryAxes AxesReadBy(const Expression& filter) {
   auto axes = GeometryAxes::None();
   VisitColumns(filter, GeometryAxes{},
-               [&](const Expression&, GeometryAxes read) { axes |= read; });
+               [&](const Expression&, GeometryAxes read, const Expression*) {
+                 axes |= read;
+               });
   return axes;
 }
 

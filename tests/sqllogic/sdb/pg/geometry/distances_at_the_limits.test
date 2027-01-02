@@ -32,6 +32,76 @@ SELECT ST_DWithin('POINT(0 0)', 'POINT(1e200 0)', 1e201) AS within, ST_DWithin('
 within	not_within	lines	lines_not	farthest	part
 t	f	t	f	3e+200	0.25
 
+# --- Huge corners beside ordinary ones ---
+
+query
+SELECT ST_Distance(line, 'POINT(5 3)') AS from_line, ST_Distance('POINT(5 3)', ST_Reverse(line)) AS reversed, ST_Distance(line, 'LINESTRING(5 3, 9 4)') AS lines, ST_DWithin(line, 'POINT(5 3)', 2) AS not_within, ST_DWithin(line, 'POINT(5 3)', 3) AS within,
+       ST_AsText(ST_ClosestPoint(line, 'POINT(5 3)')) AS nearest, ST_MaxDistance(line, 'POINT(5 3)') AS farthest
+FROM (SELECT 'LINESTRING(0 0, 1e200 0)'::GEOMETRY AS line);
+----
+from_line	reversed	lines	not_within	within	nearest	farthest
+3	3	3	f	t	POINT(5 0)	1e+200
+
+query
+SELECT ST_Distance(area, 'POINT(-36 83)') AS beside, ST_Distance(area, 'LINESTRING(-36 83, -40 83)') AS line_beside, ST_Distance(area, 'POINT(5 5)') AS inside, ST_Distance(area, 'LINESTRING(-36 83, 5 83)') AS crossing
+FROM (SELECT 'POLYGON((-1 -9, 1e200 -9, 1e200 1e200, -1 1e200, -1 -9))'::GEOMETRY AS area);
+----
+beside	line_beside	inside	crossing
+35	35	0	0
+
+query
+SELECT ST_Distance('POINT(1e200 1e200)', line) AS far_point, ST_Distance(line, 'POINT(1e200 1e200)') AS swapped, ST_MaxDistance('LINESTRING(1e200 0, 1e200 3)', 'POINT(1e200 -1)') AS farthest, ST_Distance('LINESTRING(1e200 0, 1e200 3)', 'POINT(1e200 -1)') AS nearest,
+       ST_Distance('LINESTRING(1 3e-200, 2 3e-200)', 'POINT(1 1e-200)') AS tiny_gap
+FROM (SELECT 'LINESTRING(-49 -281, 951 719)'::GEOMETRY AS line);
+----
+far_point	swapped	farthest	nearest	tiny_gap
+1.414213562373095e+200	1.414213562373095e+200	4	1	2e-200
+
+query
+SELECT ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS distance, shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY AS of_boxes, ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS hausdorff, ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS frechet
+FROM (VALUES (1, 'LINESTRING(0 0, 1e200 0)'::GEOMETRY), (2, 'POINT(3e200 4e200)')) shapes(id, shape) ORDER BY id;
+----
+distance	of_boxes	hausdorff	frechet
+93.03762679690406	93.03762679690406	1e+200	1e+200
+4.9999999999999995e+200	4.9999999999999995e+200	4.9999999999999995e+200	4.9999999999999995e+200
+
+# --- What statistics promise about a distance, the function keeps ---
+
+statement ok
+CREATE TABLE far_shapes AS SELECT * FROM (VALUES (1, 'POINT(1e200 1e200)'::GEOMETRY), (2, 'LINESTRING(0 0, 1e200 1e200)'), (3, 'POINT Z (1e200 1e200 5)'), (4, 'POINT(1.7e308 -1.7e308)'), (5, 'POINT(3 3)'), (6, ST_Point('infinity', 1)), (7, 'POINT EMPTY'), (8, NULL)) shapes(id, shape);
+
+control substitution on
+
+foreach one 1 2 3 4 5 6 7 8
+
+statement ok
+CREATE TABLE far_shape_${one} AS SELECT shape FROM far_shapes, range(3) WHERE id = ${one};
+
+statement ok
+CREATE TABLE its_distances_${one} AS SELECT ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS near, shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY AS of_boxes, ST_MaxDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS farthest, ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS hausdorff, ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))') AS frechet, ST_3DDistance(shape, 'POINT Z (-124 40 7)') AS in_space FROM far_shape_${one};
+
+query
+SELECT ROW(count(*) FILTER (WHERE near > 5), count(*) FILTER (WHERE near <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_Distance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS near,
+       ROW(count(*) FILTER (WHERE of_boxes > 5), count(*) FILTER (WHERE of_boxes <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (shape <#> 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))'::GEOMETRY) <= 1e250))) AS of_boxes,
+       ROW(count(*) FILTER (WHERE farthest > 5), count(*) FILTER (WHERE farthest <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_MaxDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_MaxDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS farthest,
+       ROW(count(*) FILTER (WHERE hausdorff > 5), count(*) FILTER (WHERE hausdorff <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_HausdorffDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS hausdorff,
+       ROW(count(*) FILTER (WHERE frechet > 5), count(*) FILTER (WHERE frechet <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_FrechetDistance(shape, 'POLYGON((-124 40, -84 40, -84 80, -124 80, -124 40))')) <= 1e250))) AS frechet,
+       ROW(count(*) FILTER (WHERE in_space > 5), count(*) FILTER (WHERE in_space <= 1e250)) = (SELECT ROW((SELECT count(*) FROM far_shape_${one} WHERE (ST_3DDistance(shape, 'POINT Z (-124 40 7)')) > 5), (SELECT count(*) FROM far_shape_${one} WHERE (ST_3DDistance(shape, 'POINT Z (-124 40 7)')) <= 1e250))) AS in_space
+FROM its_distances_${one};
+----
+near	of_boxes	farthest	hausdorff	frechet	in_space
+t	t	t	t	t	t
+
+statement ok
+DROP TABLE its_distances_${one};
+
+statement ok
+DROP TABLE far_shape_${one};
+
+endloop
+
+control substitution off
+
 # --- The order of two shapes makes no difference ---
 
 query

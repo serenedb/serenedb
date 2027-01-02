@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/index/field_meta.hpp"
@@ -33,6 +34,7 @@
 #include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace sdb::connector {
@@ -54,12 +56,21 @@ struct NearestSpec {
   bool keeps_ties = false;
 };
 
+struct FoundNearest {
+  std::vector<irs::doc_id_t> docs;
+  std::vector<double> distances;
+};
+
 struct NearestDocs {
   irs::BlockingOnce search;
-  std::optional<std::vector<irs::doc_id_t>> found;
+  std::optional<FoundNearest> found;
 };
 
 void BeginNearest(ScanGlobalState& g);
+
+void WriteDistances(const ScanGlobalState& g, uint32_t seg,
+                    std::span<const irs::doc_id_t> docs,
+                    duckdb::DataChunk& output);
 
 irs::docs::Root::ptr MakeNearestRoot(ScanGlobalState& g, ScanLocalState& l,
                                      uint32_t seg,

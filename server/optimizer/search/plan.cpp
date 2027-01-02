@@ -2066,6 +2066,26 @@ void ReplaceProjected(std::unique_ptr<duckdb::Expression>& expr,
     });
 }
 
+bool TakeKnownDistance(std::unique_ptr<duckdb::Expression>& expr,
+                       const duckdb::Expression& distance,
+                       const duckdb::Expression& known) {
+  if (expr->Equals(distance)) {
+    auto taken = std::make_unique<duckdb::BoundOperatorExpression>(
+      duckdb::ExpressionType::OPERATOR_COALESCE, distance.GetReturnType());
+    taken->SetAlias(expr->GetAlias());
+    taken->GetChildrenMutable().push_back(known.Copy());
+    taken->GetChildrenMutable().push_back(std::move(expr));
+    expr = std::move(taken);
+    return true;
+  }
+  bool has_taken = false;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
+      has_taken |= TakeKnownDistance(child, distance, known);
+    });
+  return has_taken;
+}
+
 bool MayKeepNearest(duckdb::LogicalGet& get,
                     const connector::ScanBindData& bind) {
   return !bind.search.nearest && !bind.score.text && !bind.score.vector &&
@@ -2084,10 +2104,12 @@ void ClaimNearest(duckdb::ClientContext& context, duckdb::LogicalTopN& topn) {
     return;
   }
   auto distance = order.expression->Copy();
+  duckdb::LogicalOperator* above = &topn;
   auto* op = topn.children[0].get();
   while (op->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
     ReplaceProjected(distance,
                      irs::utils::downCast<duckdb::LogicalProjection>(*op));
+    above = op;
     op = op->children[0].get();
   }
   auto* bind = SearchBindOf(*op);
@@ -2106,6 +2128,26 @@ void ClaimNearest(duckdb::ClientContext& context, duckdb::LogicalTopN& topn) {
                              getters.getter, context, getters.expr_getter);
     return bind->search.nearest != nullptr;
   });
+  if (!bind->search.nearest) {
+    return;
+  }
+  if (above == &topn && !topn.HasProjectionMap()) {
+    for (duckdb::idx_t column = 0; column != get.GetColumnBindings().size();
+         ++column) {
+      topn.projection_map.emplace_back(column);
+    }
+  }
+  const duckdb::BoundColumnRefExpression known{
+    duckdb::Identifier{connector::kDistanceName},
+    duckdb::LogicalType::DOUBLE,
+    {get.table_index,
+     duckdb::ProjectionIndex{scan.Ensure(connector::kInvertedIndexDistanceId,
+                                         duckdb::LogicalType::DOUBLE,
+                                         connector::kDistanceName)}}};
+  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
+    *above, [&](std::unique_ptr<duckdb::Expression>* expr) {
+      TakeKnownDistance(*expr, *distance, known);
+    });
 }
 
 void IResearchPushdownComplexFilter(

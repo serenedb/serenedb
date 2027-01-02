@@ -267,11 +267,25 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     idx_t next_count;
     state->intermediate_chunk.Reset();
     for (idx_t child = 0; child < expr.GetChildren().size(); child++) {
+      const bool takes_all = current_sel == sel;
+      if (takes_all && child + 1 == expr.GetChildren().size()) {
+        Execute(*expr.GetChildren()[child], state->child_states[child].get(),
+                sel, count, result);
+        return;
+      }
       auto& vector_to_check = state->intermediate_chunk.data[child];
       Execute(*expr.GetChildren()[child], state->child_states[child].get(),
               current_sel, remaining_count, vector_to_check);
 
       auto entries = vector_to_check.Validity();
+      if (takes_all && entries.CannotHaveNull()) {
+        result.Reference(vector_to_check);
+        return;
+      }
+      if (vector_to_check.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+          !entries.IsValid(0)) {
+        continue;
+      }
       idx_t result_count = 0;
       next_count = 0;
       for (idx_t i = 0; i < remaining_count; i++) {

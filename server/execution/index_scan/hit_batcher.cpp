@@ -65,7 +65,8 @@ HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
                               ColFilterStateCache* states,
-                              std::span<const ColFilterSpec> filters) {
+                              std::span<const ColFilterSpec> filters,
+                              bool is_measured) {
   SDB_ASSERT(Empty(), "drain the batcher before switching segments");
   SDB_ASSERT(filters.empty() || states,
              "bound filters need the worker's state cache");
@@ -142,7 +143,9 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
   for (size_t i = 0; i < _projections.size(); ++i) {
     const auto& p = _projections[i];
-    const auto* r = segment.Column(static_cast<irs::field_id>(p.column_id));
+    const auto* r = is_measured && p.skips_measured
+                      ? nullptr
+                      : segment.Column(static_cast<irs::field_id>(p.column_id));
     if (!r) {
       _absent.push_back(p.output_slot);
       continue;

@@ -492,22 +492,22 @@ IRS_FORCE_INLINE Spheroid::Estimate Spheroid::Estimated(
                          double per) IRS_FORCE_INLINE {
     return (arc.along - equator * equator * arc.angle.cos) * per;
   };
-  const auto nearly = [&] IRS_FORCE_INLINE {
-    const GreatArc arc{from, to, turn};
-    const auto per = 1 / (arc.angle.sin + kTiny);
-    const auto equator = arc.across * per;
+  const GreatArc first{from, to, turn};
+  const auto further = [&] IRS_FORCE_INLINE {
+    const auto per = 1 / (first.angle.sin + kTiny);
+    const auto equator = first.across * per;
     const auto polar = 1 - equator * equator;
     const auto k2 = _ep2 * polar;
     const auto expansion = k2 * (0.25 - k2 * 0.125);
     const auto wave =
-      _c3[4] * _ep2 / 2 * arc.angle.sin * (polar * arc.angle.cos - sines);
+      _c3[4] * _ep2 / 2 * first.angle.sin * (polar * first.angle.cos - sines);
     const auto excess =
-      _f * equator * (1 + _a3[4] * expansion) * (arc.length + wave);
-    return turn + excess / (1 - _f * (equator * equator +
-                                      arc.length * change(arc, equator, per)));
+      _f * equator * (1 + _a3[4] * expansion) * (first.length + wave);
+    return excess / (1 - _f * (equator * equator +
+                               first.length * change(first, equator, per)));
   }();
 
-  const GreatArc arc{from, to, nearly};
+  const auto arc = first.Further(further);
   const auto per = 1 / (arc.angle.sin + kTiny);
   const auto equator = arc.across * per;
   const auto polar = std::max(1 - equator * equator, 0.0);
@@ -531,7 +531,7 @@ IRS_FORCE_INLINE Spheroid::Estimate Spheroid::Estimated(
                   e2 * HighestFirst<4>(&_c3[5], expansion),
                   e3 * HighestFirst<3>(&_c3[9], expansion),
                   e4 * HighestFirst<2>(&_c3[12], expansion), e5 * _c3[14]}));
-  const auto miss = nearly - excess - turn;
+  const auto miss = further - excess;
 
   constexpr std::array kScale = {1.0, 1.0 / 4, 1.0 / 64, 1.0 / 256};
   constexpr std::array kFirst = {-1.0 / 2, 3.0 / 16, -1.0 / 32};
@@ -551,7 +551,9 @@ IRS_FORCE_INLINE Spheroid::Estimate Spheroid::Estimated(
   const auto by_turn = change(arc, equator, per);
   return {
     .length = _b * length - _a * miss * (equator - by_turn * miss / 2),
-    .doubt = miss * miss * (1 + std::abs(by_turn)),
+    .doubt = std::abs(further) <= GreatArc::kLittle
+               ? miss * miss * (1 + std::abs(by_turn))
+               : std::numeric_limits<double>::infinity(),
   };
 }
 
@@ -590,6 +592,16 @@ double Spheroid::Distance(const Position& from,
                           : Connect(from, to, /*with_area=*/false).length;
 }
 
+namespace {
+
+IRS_FORCE_INLINE bool MayBeShort(double degrees, double north) noexcept {
+  constexpr double kMostDegrees = 1;
+  constexpr double kNearDegrees = 1.01 * kShortChord / kRadian;
+  return std::max(degrees / kMostDegrees, std::abs(north) / kNearDegrees) <= 1;
+}
+
+}  // namespace
+
 struct Spheroid::Places {
   IRS_FORCE_INLINE void Set(size_t at, const Position& place) noexcept {
     longitudes[at] = place.longitude;
@@ -612,29 +624,17 @@ struct Spheroid::Places {
 
 template<typename FromAt, typename ToAt>
 IRS_FORCE_INLINE void Spheroid::Measure(
-  size_t count, const FromAt& from_at, const ToAt& to_at,
+  size_t count, const double* __restrict degrees, bool has_near,
+  const FromAt& from_at, const ToAt& to_at,
   double* __restrict lengths) const noexcept {
-  constexpr double kMostDegrees = 1;
-  constexpr double kNearDegrees = 1.01 * kShortChord / kRadian;
   const auto spheroid = *this;
-  std::array<double, kAtOnce> degrees;
-  size_t near = 0;
-  for (size_t at = 0; at != count; ++at) {
-    const Position from = from_at(at);
-    const Position to = to_at(at);
-    degrees[at] = DegreesBetween(from, to);
-    near += std::max(degrees[at] / kMostDegrees,
-                     std::abs(from.latitude - to.latitude) / kNearDegrees) <= 1;
-  }
   std::array<bool, kAtOnce> are_short;
   size_t shorts = 0;
-  if (near != 0) {
-    for (size_t at = 0; at != count; ++at) {
-      const auto chord = spheroid.Across(from_at(at), to_at(at), degrees[at]);
-      lengths[at] = chord.length;
-      are_short[at] = chord.is_short;
-      shorts += chord.is_short;
-    }
+  for (size_t at = 0; has_near && at != count; ++at) {
+    const auto chord = spheroid.Across(from_at(at), to_at(at), degrees[at]);
+    lengths[at] = chord.length;
+    are_short[at] = chord.is_short;
+    shorts += chord.is_short;
   }
   if (shorts == count) {
     return;
@@ -661,15 +661,42 @@ void Spheroid::Lengths(const double* __restrict xs, const double* __restrict ys,
                        size_t edges,
                        double* __restrict lengths) const noexcept {
   const auto spheroid = *this;
-  Places places;
+  std::array<double, kAtOnce> degrees;
   while (edges != 0) {
     const auto count = std::min(edges, kAtOnce);
-    for (size_t at = 0; at != count + 1; ++at) {
-      places.Set(at, spheroid.At(xs[at], ys[at]));
+    size_t near = 0;
+    for (size_t at = 0; at != count; ++at) {
+      degrees[at] = DegreesBetween(xs[at], xs[at + 1]);
+      near += MayBeShort(degrees[at], ys[at] - ys[at + 1]);
     }
-    Measure(
-      count, [&](size_t at) IRS_FORCE_INLINE { return places.At(at); },
-      [&](size_t at) IRS_FORCE_INLINE { return places.At(at + 1); }, lengths);
+    if (near == 0) {
+      std::array<double, kAtOnce> doubts;
+      auto from = spheroid.At(xs[0], ys[0]);
+      for (size_t at = 0; at != count; ++at) {
+        const auto to = spheroid.At(xs[at + 1], ys[at + 1]);
+        const auto [length, doubt] =
+          spheroid.Estimated(from.reduced, to.reduced, degrees[at] * kRadian);
+        lengths[at] = length;
+        doubts[at] = doubt;
+        from = to;
+      }
+      for (size_t at = 0; at != count; ++at) {
+        if (!(doubts[at] < kCertain)) {
+          lengths[at] = Connect(At(xs[at], ys[at]), At(xs[at + 1], ys[at + 1]),
+                                /*with_area=*/false)
+                          .length;
+        }
+      }
+    } else {
+      Places places;
+      for (size_t at = 0; at != count + 1; ++at) {
+        places.Set(at, spheroid.At(xs[at], ys[at]));
+      }
+      Measure(
+        count, degrees.data(), /*has_near=*/true,
+        [&](size_t at) IRS_FORCE_INLINE { return places.At(at); },
+        [&](size_t at) IRS_FORCE_INLINE { return places.At(at + 1); }, lengths);
+    }
     xs += count;
     ys += count;
     lengths += count;
@@ -684,24 +711,32 @@ void Spheroid::Distances(std::span<const Point> from, std::span<const Point> to,
   const auto start = At(from[0].x, from[0].y);
   Places starts;
   Places ends;
+  std::array<double, kAtOnce> degrees;
   for (size_t begin = 0; begin < to.size(); begin += kAtOnce) {
     const auto count = std::min(kAtOnce, to.size() - begin);
     for (size_t at = 0; at != count; ++at) {
       ends.Set(at, spheroid.At(to[begin + at].x, to[begin + at].y));
     }
     const auto end_at = [&](size_t at) IRS_FORCE_INLINE { return ends.At(at); };
+    const auto measure = [&](const auto& start_at) IRS_FORCE_INLINE {
+      size_t near = 0;
+      for (size_t at = 0; at != count; ++at) {
+        const Position own = start_at(at);
+        const Position other = end_at(at);
+        degrees[at] = DegreesBetween(own, other);
+        near += MayBeShort(degrees[at], own.latitude - other.latitude);
+      }
+      Measure(count, degrees.data(), near != 0, start_at, end_at,
+              lengths + begin);
+    };
     if (from.size() == 1) {
-      Measure(
-        count, [&](size_t) IRS_FORCE_INLINE { return start; }, end_at,
-        lengths + begin);
+      measure([&](size_t) IRS_FORCE_INLINE { return start; });
       continue;
     }
     for (size_t at = 0; at != count; ++at) {
       starts.Set(at, spheroid.At(from[begin + at].x, from[begin + at].y));
     }
-    Measure(
-      count, [&](size_t at) IRS_FORCE_INLINE { return starts.At(at); }, end_at,
-      lengths + begin);
+    measure([&](size_t at) IRS_FORCE_INLINE { return starts.At(at); });
   }
 }
 

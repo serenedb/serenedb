@@ -157,22 +157,6 @@ void PlaneShape::Resize(uint32_t vertices) {
   }
 }
 
-void PlaneShape::Scale(double factor) noexcept {
-  const auto scale = [&](Box& box) {
-    box = {{factor * box.low.x, factor * box.low.y},
-           {factor * box.high.x, factor * box.high.y}};
-  };
-  for (auto* const column : {&_xs, &_ys}) {
-    for (auto& number : *column) {
-      number *= factor;
-    }
-  }
-  scale(_bounds);
-  for (auto& run : _runs) {
-    scale(run.box);
-  }
-}
-
 void PlaneShape::DropRepeated(uint32_t first) {
   const auto* __restrict xs = _xs.data() + first;
   const auto* __restrict ys = _ys.data() + first;

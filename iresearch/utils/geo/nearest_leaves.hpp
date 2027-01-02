@@ -54,12 +54,13 @@ std::optional<uint32_t> FindCorner(const Shape& shape, Holds&& holds) {
   return std::nullopt;
 }
 
-template<typename Shape, typename OnLeaf>
+template<uint32_t AtOnce, typename Shape, typename OnLeaf>
 bool AnyLeaf(const Shape& shape, OnLeaf&& on_leaf) {
   const auto runs = shape.Runs();
   for (uint32_t at = 0; at != runs.size(); ++at) {
     const auto& run = runs[at];
-    if (AnyLeafOf(at, run.first, run.size, run.role != Role::Point, on_leaf)) {
+    if (AnyLeafOf<AtOnce>(at, run.first, run.size, run.role != Role::Point,
+                          on_leaf)) {
       return true;
     }
   }
@@ -74,8 +75,15 @@ void VisitLeafPairs(const Shape& left, const Shape& right,
   constexpr uint64_t kFewPairs = 256;
   if (uint64_t{left.VertexCount()} * right.VertexCount() <= kFewPairs) {
     const bool may_cross = closest.MayCross();
-    AnyLeaf(left, [&](const Leaf& own) {
-      return AnyLeaf(right, [&](const Leaf& other) {
+    constexpr auto kAtOnce = [] {
+      if constexpr (requires { Closest::kEdgesAtOnce; }) {
+        return Closest::kEdgesAtOnce;
+      } else {
+        return EdgeTreeParts::kFanout;
+      }
+    }();
+    AnyLeaf<kAtOnce>(left, [&](const Leaf& own) {
+      return AnyLeaf<kAtOnce>(right, [&](const Leaf& other) {
         return closest.Look(own, other, may_cross);
       });
     });

@@ -497,12 +497,12 @@ class ShapefileReader final : public RowReader {
   }
 
   ShapefileScan& _scan;
-  bool _reads_shapes;
   uint64_t _row = 0;
   uint64_t _end = 0;
   uint32_t _first = 0;
   uint32_t _count = 0;
   uint32_t _known = 0;
+  bool _reads_shapes;
   std::vector<uint32_t> _rows;
   std::vector<uint32_t> _mapped;
   std::span<const uint32_t> _wanted;

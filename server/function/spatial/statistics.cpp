@@ -130,8 +130,8 @@ Gaps OnPlane(const GeometryExtent& left, const GeometryExtent& right) noexcept {
   const auto box = BoxOf(left);
   const auto other = BoxOf(right);
   return {
-    std::sqrt(box.SquaredDistance(other)) * (1 - kRounding),
-    std::sqrt(box.SquaredReach(other)) * (1 + kRounding),
+    irs::geo::LengthOf(box.GapsTo(other)) * (1 - kRounding),
+    irs::geo::LengthOf(box.ReachTo(other)) * (1 + kRounding),
   };
 }
 
@@ -293,8 +293,10 @@ std::unique_ptr<BaseStatistics> DistanceStatistics(
     on_globe ? OnGlobe(downCast<GlobeData>(*input.bind_data).globe, from, to)
              : OnPlane(from, to);
   NumericStats::SetMin(result, gaps.least);
-  if (rule.is_flat) {
+  if (rule.is_flat && std::isfinite(gaps.most)) {
     NumericStats::SetMax(result, gaps.most);
+  } else {
+    result.Set(StatsInfo::CAN_HAVE_NULL_VALUES);
   }
   return result.ToUnique();
 }

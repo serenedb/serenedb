@@ -56,15 +56,15 @@ struct EdgeTreeParts {
   };
 };
 
-template<typename OnLeaf>
+template<uint32_t AtOnce = EdgeTreeParts::kFanout, typename OnLeaf>
 bool AnyLeafOf(uint32_t run, uint32_t first, uint32_t size, bool connected,
                OnLeaf&& on_leaf) {
   const auto edges = connected ? size - 1 : size;
-  for (uint32_t edge = 0; edge < edges; edge += EdgeTreeParts::kFanout) {
+  for (uint32_t edge = 0; edge < edges; edge += AtOnce) {
     if (on_leaf(EdgeTreeParts::Leaf{
           .first = first + edge,
           .run = run,
-          .edges = std::min(EdgeTreeParts::kFanout, edges - edge),
+          .edges = std::min(AtOnce, edges - edge),
           .connected = connected,
         })) {
       return true;

@@ -20,7 +20,6 @@
 
 #include "iresearch/utils/geo/sphere.hpp"
 
-
 #include <algorithm>
 #include <cmath>
 #include <limits>

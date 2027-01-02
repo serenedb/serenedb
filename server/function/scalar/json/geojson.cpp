@@ -147,10 +147,9 @@ ScalarFunctionSet JSONFunctions::GetGeomFromGeoJSONFunction() {
   ScalarFunctionSet set("st_geomfromgeojson");
   for (const auto& type :
        {LogicalType{LogicalType::VARCHAR}, LogicalType::JSON()}) {
-    set.AddFunction(MakeGeoFunction(kNoAxes, {{"geojson", type}},
-                                    LogicalType::GEOMETRY(),
-                                    ShapeFrom<&ShapeInput::FromGeoJson>,
-                                    {.bind = BindGeometryFromGeoJSON}));
+    set.AddFunction(MakeGeoFunction(
+      kNoAxes, {{"geojson", type}}, LogicalType::GEOMETRY(),
+      ShapeFrom<&ShapeInput::FromGeoJson>, {.bind = BindGeometryFromGeoJSON}));
   }
   return set;
 }

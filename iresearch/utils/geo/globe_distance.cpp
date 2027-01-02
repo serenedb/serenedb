@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/geo/globe_distance.hpp"
 
+#include <absl/algorithm/container.h>
 #include <s2/s2edge_crosser.h>
 #include <s2/s2edge_crossings.h>
 #include <s2/s2edge_distances.h>
@@ -33,6 +34,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <span>
 
 #include "iresearch/utils/geo/elementary.hpp"
 #include "iresearch/utils/geo/globe_covers.hpp"
@@ -44,17 +46,52 @@ constexpr double kReachSlack = 1e-9;
 constexpr double kDrawingSlack = 1e-13;
 
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
-constexpr double kFarther = 3;
-
-double SineOf(double gap) noexcept {
-  const auto squared = gap - gap * gap / 4;
-  return gap <= 2 ? squared : gap < 4 ? 2 - squared : gap == 4 ? 2 : kFarther;
-}
+constexpr uint32_t kMostEdges = 2 * EdgeTreeParts::kFanout;
+constexpr size_t kMostCorners = kMostEdges + 1;
 
 double GapOf(double sine) noexcept {
-  return sine <= 1 ? 2 * sine / (1 + std::sqrt(1 - sine))
-                   : 2 + 2 * std::sqrt(sine - 1);
+  return 2 * sine / (1 + std::sqrt(std::max(1 - sine, 0.0)));
 }
+
+struct SlopeTable {
+  static constexpr double kFarthest = 3.9;
+  static constexpr size_t kSteps = 512;
+  static constexpr double kStepsPerGap = kSteps / kFarthest;
+
+  static const SlopeTable& Get() {
+    static const SlopeTable kTable;
+    return kTable;
+  }
+
+  static SpheroidGap::Slopes SlopesAt(double gap) noexcept {
+    constexpr double kLeast = 1e-10;
+    const auto sine = std::sqrt(std::min(gap / 4, 1.0));
+    const auto cos = std::max(std::sqrt(1 - sine * sine), kLeast);
+    const auto angle_by_sine = sine > kLeast ? std::asin(sine) / sine : 1;
+    return {
+      .across = cos * (3 * cos + angle_by_sine),
+      .along = (3 - angle_by_sine / cos) / 4,
+    };
+  }
+
+  SlopeTable() noexcept {
+    constexpr double kRounding = 1e-3;
+    double steepest = 0;
+    for (size_t at = 0; at != steps.size(); ++at) {
+      const auto gap = static_cast<double>(at) / kStepsPerGap;
+      steps[at].slopes = SlopesAt(gap);
+      if (at != 0) {
+        const auto before =
+          (gap - 1 / kStepsPerGap) * steps[at - 1].slopes.along;
+        const auto along = gap * steps[at].slopes.along;
+        steepest = std::max(steepest, (before - along) * kStepsPerGap);
+      }
+      steps[at].steepest = steepest + kRounding;
+    }
+  }
+
+  std::array<SpheroidGap::Step, kSteps + 2> steps;
+};
 
 struct Foot {
   Foot(const S2Point& point, const S2Point& from, const S2Point& to) noexcept {
@@ -87,6 +124,15 @@ class LeastOnSphere {
     return _limit == 0;
   }
 
+  bool TakeCorners(GlobePair pair, std::span<const double> gaps, double least,
+                   double, const double*,
+                   std::vector<GlobePair>& kept) noexcept {
+    pair.gap = least;
+    pair.edge +=
+      static_cast<uint32_t>(absl::c_find(gaps, least) - gaps.begin());
+    return Take(pair, 0, 0, kept);
+  }
+
  private:
   double _limit;
 };
@@ -103,8 +149,55 @@ class LeastOnSpheroid {
 
   bool Take(GlobePair pair, double from_z, double to_z,
             std::vector<GlobePair>& kept) {
-    const auto [gap, doubt] =
-      _gap.Of(pair.gap, _gap.SlopesAt(pair.gap), from_z, to_z);
+    return Keep(pair, _gap.Of(pair.gap, _gap.SlopesAt(pair.gap), from_z, to_z),
+                kept);
+  }
+
+  bool TakeCorners(GlobePair pair, std::span<const double> gaps, double least,
+                   double from_z, const double* zs,
+                   std::vector<GlobePair>& kept) {
+    const auto first = pair.edge;
+    const auto slopes = _gap.SlopesAt(least);
+    const auto take = [&](uint32_t at, const SpheroidGap::Slopes& own) {
+      pair.gap = gaps[at];
+      pair.edge = first + at;
+      return Keep(pair, _gap.Of(pair.gap, own, from_z, zs[at]), kept);
+    };
+    const auto corners_where = [&](auto&& holds) {
+      uint32_t found = 0;
+      for (size_t at = 0; at != gaps.size(); ++at) {
+        const bool is_one = holds(at);
+        found |= uint32_t{is_one} << at;
+      }
+      return found;
+    };
+    const auto nearest = static_cast<uint32_t>(std::countr_zero(
+      corners_where([&](size_t at) { return gaps[at] == least; })));
+    if (take(nearest, slopes)) {
+      return true;
+    }
+    const auto steepest = _gap.SteepestUpTo(_widest);
+    auto rest = corners_where([&](size_t at) {
+      const SpheroidGap::Slopes own{
+        .across = slopes.across,
+        .along = slopes.along - steepest * (gaps[at] - least),
+      };
+      const auto [gap, doubt] = _gap.Of(gaps[at], own, from_z, zs[at]);
+      return (gaps[at] < _widest) & (gap - doubt <= _limit);
+    });
+    for (rest &= ~(uint32_t{1} << nearest); rest != 0; rest &= rest - 1) {
+      const auto at = static_cast<uint32_t>(std::countr_zero(rest));
+      if (take(at, _gap.SlopesAt(gaps[at]))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  bool Keep(GlobePair pair, const SpheroidGap::Estimate& estimate,
+            std::vector<GlobePair>& kept) {
+    const auto [gap, doubt] = estimate;
     pair.least = gap - doubt;
     if (pair.least > _limit) {
       return false;
@@ -123,7 +216,6 @@ class LeastOnSpheroid {
     return pair.gap == 0;
   }
 
- private:
   SpheroidGap _gap;
   double _limit = kInfinity;
   double _widest = kInfinity;
@@ -150,6 +242,19 @@ class AnyWithin {
     return holds.value_or(false);
   }
 
+  bool TakeCorners(GlobePair pair, std::span<const double> gaps, double,
+                   double from_z, const double* zs,
+                   std::vector<GlobePair>& kept) {
+    for (size_t at = 0; at != gaps.size(); ++at) {
+      pair.gap = gaps[at];
+      if (pair.gap < _limit && Take(pair, from_z, zs[at], kept)) {
+        return true;
+      }
+      ++pair.edge;
+    }
+    return false;
+  }
+
  private:
   const GlobeReach& _reach;
   double _limit;
@@ -160,11 +265,12 @@ class Closest {
  public:
   using Leaf = EdgeTreeParts::Leaf;
 
+  static constexpr uint32_t kEdgesAtOnce = kMostEdges;
+
   Closest(const GlobeShape& left, const GlobeShape& right, Wanted wanted,
           std::vector<GlobePair>& kept) noexcept
     : _left{left}, _right{right}, _wanted{wanted}, _kept{kept} {
     _kept.clear();
-    SetLimits();
   }
 
   double Bound(const SpaceBox& left, const SpaceBox& right) const noexcept {
@@ -178,12 +284,17 @@ class Closest {
   }
 
   bool Look(const Leaf& left, const Leaf& right, bool may_cross) {
+    auto least = kInfinity;
     _is_enough =
       (may_cross && left.connected && right.connected &&
        FindCrossing(left, right)) ||
-      LookFrom(_left, left, _right, right, /*corner_is_left=*/true) ||
+      LookFrom</*WithCorners=*/true>(_left, left, _right, right,
+                                     /*corner_is_left=*/true, least) ||
       (left.connected &&
-       LookFrom(_right, right, _left, left, /*corner_is_left=*/false));
+       FootReach::MayHoldAny(_wanted.WidestGap(), least,
+                             LongestEdge(_left, left)) &&
+       LookFrom</*WithCorners=*/false>(_right, right, _left, left,
+                                       /*corner_is_left=*/false, least));
     return _is_enough;
   }
 
@@ -202,67 +313,106 @@ class Closest {
     return bounds;
   }
 
-  void SetLimits() noexcept {
-    _widest_gap = _wanted.WidestGap();
-    _widest_sine = SineOf(_widest_gap);
+  struct FootReach {
+    static constexpr double kSlack = 1 + 1e-6;
+    static constexpr double kBulge = 0.25;
+
+    static bool MayHoldAny(double gap, double least, double longest) noexcept {
+      const auto bulge = kBulge * longest;
+      const auto farthest = gap + bulge * (1 + gap + bulge);
+      return least - longest / 4 <= farthest * kSlack;
+    }
+
+    explicit FootReach(double gap) noexcept
+      : gap{gap}, chord{2 * std::sqrt(gap)} {}
+
+    bool MayHold(double from, double to, double length) const noexcept {
+      const auto along = from + length - to;
+      const auto ahead = 2 * along - from * length;
+      const auto back = 2 * (to + length - from) - to * length;
+      const auto bulge = kBulge * length;
+      const auto farthest = gap + bulge * (chord + bulge);
+      return (std::min(ahead, back) > 0) & (4 * length * from - along * along <=
+                                            4 * length * farthest * kSlack);
+    }
+
+    double gap;
+    double chord;
+  };
+
+  static double LongestEdge(const GlobeShape& edges, const Leaf& leaf) {
+    const auto* const end = edges.Points().data() + leaf.first;
+    double longest = 0;
+    for (uint32_t edge = 0; edge != leaf.edges; ++edge) {
+      longest = std::max(longest, (end[edge + 1] - end[edge]).Norm2());
+    }
+    return longest;
   }
 
-  bool Take(const GlobePair& pair, double from_z, double to_z) {
-    const bool is_enough = _wanted.Take(pair, from_z, to_z, _kept);
-    SetLimits();
-    return is_enough;
-  }
-
+  template<bool WithCorners>
   bool LookFrom(const GlobeShape& corners, const Leaf& corner_leaf,
                 const GlobeShape& edges, const Leaf& edge_leaf,
-                bool corner_is_left) {
+                bool corner_is_left, double& least_of_all) {
     const auto count = edge_leaf.edges;
     const auto ends = count + (edge_leaf.connected ? 1 : 0);
+    const auto& run = edges.Runs()[edge_leaf.run];
+    const bool is_last =
+      run.role == Role::Line && edge_leaf.first + ends == run.first + run.size;
+    const auto own = is_last ? ends : count;
     const auto* const end = edges.Points().data() + edge_leaf.first;
-    std::array<double, EdgeTreeParts::kFanout> lengths;
+    std::array<double, kMostEdges> lengths;
+    double longest = 0;
     for (uint32_t edge = 0; edge + 1 < ends; ++edge) {
       lengths[edge] = (end[edge + 1] - end[edge]).Norm2();
+      longest = std::max(longest, lengths[edge]);
+    }
+    std::array<double, kMostCorners> zs;
+    for (uint32_t at = 0; at != own; ++at) {
+      zs[at] = end[at].z();
     }
     const auto last =
       corner_leaf.first + corner_leaf.edges + (corner_leaf.connected ? 1 : 0);
     for (auto corner = corner_leaf.first; corner != last; ++corner) {
       const auto& point = corners.At(corner);
       GlobePair pair{.corner = corner, .corner_is_left = corner_is_left};
-      std::array<double, EdgeTreeParts::kFanout + 1> gaps;
+      std::array<double, kMostCorners> gaps;
       for (uint32_t at = 0; at != ends; ++at) {
         gaps[at] = (point - end[at]).Norm2();
       }
-      for (uint32_t at = 0; at != ends; ++at) {
-        if (gaps[at] < _widest_gap) {
-          pair.gap = gaps[at];
-          pair.edge = edge_leaf.first + at;
-          if (Take(pair, point.z(), end[at].z())) {
-            return true;
-          }
+      auto least = gaps[0];
+      for (uint32_t at = 1; at != own; ++at) {
+        least = std::min(least, gaps[at]);
+      }
+      if constexpr (WithCorners) {
+        pair.edge = edge_leaf.first;
+        if (least < _wanted.WidestGap() &&
+            _wanted.TakeCorners(pair, {gaps.data(), own}, least, point.z(),
+                                zs.data(), _kept)) {
+          return true;
         }
       }
-      if (!edge_leaf.connected) {
+      least = std::min(least, gaps[ends - 1]);
+      least_of_all = std::min(least_of_all, least);
+      if (!edge_leaf.connected ||
+          !FootReach::MayHoldAny(_wanted.WidestGap(), least, longest)) {
         continue;
       }
       uint32_t inside = 0;
+      const FootReach reach{_wanted.WidestGap()};
       for (uint32_t edge = 0; edge != count; ++edge) {
-        const auto from = gaps[edge];
-        const auto to = gaps[edge + 1];
-        const auto length = lengths[edge];
-        const auto ahead = 2 * (from + length - to) - from * length;
-        const auto back = 2 * (to + length - from) - to * length;
-        inside |= uint32_t{std::min(ahead, back) > 0} << edge;
+        inside |=
+          uint32_t{reach.MayHold(gaps[edge], gaps[edge + 1], lengths[edge])}
+          << edge;
       }
       pair.in_edge = true;
       for (; inside != 0; inside &= inside - 1) {
         const auto edge = static_cast<uint32_t>(std::countr_zero(inside));
         const Foot foot{point, end[edge], end[edge + 1]};
-        if (foot.sine < _widest_sine) {
-          pair.gap = GapOf(foot.sine);
-          pair.edge = edge_leaf.first + edge;
-          if (Take(pair, point.z(), foot.z)) {
-            return true;
-          }
+        pair.gap = GapOf(foot.sine);
+        pair.edge = edge_leaf.first + edge;
+        if (pair.gap < _wanted.WidestGap() &&
+            _wanted.Take(pair, point.z(), foot.z, _kept)) {
+          return true;
         }
       }
     }
@@ -288,8 +438,6 @@ class Closest {
   const GlobeShape& _right;
   Wanted _wanted;
   std::vector<GlobePair>& _kept;
-  double _widest_gap;
-  double _widest_sine;
   std::optional<GlobeCrossing> _crossing;
   bool _is_enough = false;
 };
@@ -309,37 +457,51 @@ std::optional<Point> FindInside(const GlobeShape& areas,
 
 }  // namespace
 
-SpheroidGap::SpheroidGap(double flattening) noexcept : _flattening{flattening} {
-  constexpr double kOfSeries = 2e-6;
+SpheroidGap::SpheroidGap(double flattening) noexcept
+  : _steps{SlopeTable::Get().steps.data()}, _flattening{flattening} {
+  constexpr double kOfTable = 6e-5;
   constexpr double kRounding = 1e-9;
   const auto second = Square(flattening);
   const auto polar2 = Square(1 - flattening);
   _excess = 2.2 * second;
   _doubt =
-    second * (4.4 + 2.6 * second / polar2) + kOfSeries * flattening + kRounding;
+    second * (4.4 + 2.6 * second / polar2) + kOfTable * flattening + kRounding;
   _widest = 1 / Square(polar2);
 }
 
 SpheroidGap::Slopes SpheroidGap::SlopesAt(double gap) const noexcept {
-  constexpr double kLeast = 1e-20;
-  constexpr std::array kAngleBySine = {
-    1.570795579, -0.999903565, 0.78329788,  -0.648626993,
-    0.509054596, -0.323932017, 0.135951283, -0.026637151,
-  };
-  const auto up = gap / 4;
-  const auto cos = std::sqrt(std::max(1 - up, kLeast));
-  const auto angle_by_sine = Polynomial(cos, kAngleBySine);
+  const auto slopes = [&] {
+    if (gap > SlopeTable::kFarthest) [[unlikely]] {
+      return SlopeTable::SlopesAt(gap);
+    }
+    const auto place = gap * SlopeTable::kStepsPerGap;
+    const auto step = static_cast<uint32_t>(place);
+    const auto part = place - step;
+    const auto& from = _steps[step].slopes;
+    const auto& to = _steps[step + 1].slopes;
+    return Slopes{
+      .across = from.across + part * (to.across - from.across),
+      .along = from.along + part * (to.along - from.along),
+    };
+  }();
   return {
-    .across = _flattening * cos * (3 * cos + angle_by_sine),
-    .along = _flattening * up * (3 - angle_by_sine / cos),
+    .across = _flattening * slopes.across,
+    .along = _flattening * gap * slopes.along,
   };
+}
+
+double SpheroidGap::SteepestUpTo(double gap) const noexcept {
+  const auto step = static_cast<uint32_t>(std::min(gap, SlopeTable::kFarthest) *
+                                          SlopeTable::kStepsPerGap);
+  constexpr double kAnywhere = 1e9;
+  return _flattening *
+         (gap > SlopeTable::kFarthest ? kAnywhere : _steps[step + 1].steepest);
 }
 
 double SpheroidGap::Bound(const SpaceBox& left,
                           const SpaceBox& right) const noexcept {
-  constexpr double kFar = 3;
   const auto gap = left.SquaredDistance(right);
-  if (gap > kFar) {
+  if (gap > SlopeTable::kFarthest) {
     return gap / _widest;
   }
   const auto apart =
@@ -478,52 +640,51 @@ double GlobeDistance::GapBetween(const GlobeShape& left,
   return _near.empty() ? kInfinity : _near.front().gap;
 }
 
-GlobeNearest GlobeDistance::NearestOfKept(const Globe& globe,
-                                          const GlobeShape& left,
-                                          const GlobeShape& right,
-                                          bool use_spheroid) const {
+GlobeNearest GlobePlaces::Nearest(const Globe& globe,
+                                  bool use_spheroid) const noexcept {
   constexpr size_t kAtOnce = 64;
-  std::array<Point, kAtOnce> from;
-  std::array<Point, kAtOnce> to;
   std::array<double, kAtOnce> meters;
   GlobeNearest nearest{.left = {}, .right = {}, .meters = kInfinity};
-  for (std::span near{_near}; !near.empty();) {
-    const auto count = std::min(near.size(), kAtOnce);
-    for (size_t at = 0; at != count; ++at) {
-      const auto& pair = near[at];
-      const auto& corners = pair.corner_is_left ? left : right;
-      const auto& edges = pair.corner_is_left ? right : left;
-      const auto corner = corners.DegreesAt(pair.corner);
-      const auto foot =
-        pair.in_edge
-          ? DegreesOf(S2::Project(corners.At(pair.corner), edges.At(pair.edge),
-                                  edges.At(pair.edge + 1)))
-          : edges.DegreesAt(pair.edge);
-      from[at] = pair.corner_is_left ? corner : foot;
-      to[at] = pair.corner_is_left ? foot : corner;
-    }
-    globe.Distances({from.data(), count}, {to.data(), count}, use_spheroid,
+  for (size_t begin = 0; begin < Count(); begin += kAtOnce) {
+    const auto count = std::min(Count() - begin, kAtOnce);
+    globe.Distances(std::span{left}.subspan(begin, count),
+                    std::span{right}.subspan(begin, count), use_spheroid,
                     meters.data());
     for (size_t at = 0; at != count; ++at) {
       if (meters[at] < nearest.meters) {
-        nearest = {from[at], to[at], meters[at]};
+        nearest = {left[begin + at], right[begin + at], meters[at]};
       }
     }
-    near = near.subspan(count);
   }
   return nearest;
 }
 
-std::optional<GlobeNearest> GlobeDistance::Between(const Globe& globe,
-                                                   const GlobeShape& left,
-                                                   const GlobeShape& right,
-                                                   bool use_spheroid) {
-  const auto touch = [](const Point& degrees) {
-    return GlobeNearest{degrees, degrees, 0};
-  };
-  if (left.IsEmpty() || right.IsEmpty()) {
-    return std::nullopt;
+void GlobeDistance::AddKept(const GlobeShape& left, const GlobeShape& right,
+                            GlobePlaces& places) const {
+  for (const auto& pair : _near) {
+    const auto& corners = pair.corner_is_left ? left : right;
+    const auto& edges = pair.corner_is_left ? right : left;
+    const auto corner = corners.DegreesAt(pair.corner);
+    const auto foot =
+      pair.in_edge
+        ? DegreesOf(S2::Project(corners.At(pair.corner), edges.At(pair.edge),
+                                edges.At(pair.edge + 1)))
+        : edges.DegreesAt(pair.edge);
+    places.Add(pair.corner_is_left ? corner : foot,
+               pair.corner_is_left ? foot : corner);
   }
+}
+
+bool GlobeDistance::AddNearest(const Globe& globe, const GlobeShape& left,
+                               const GlobeShape& right, bool use_spheroid,
+                               GlobePlaces& places) {
+  if (left.IsEmpty() || right.IsEmpty()) {
+    return false;
+  }
+  const auto touch = [&](const Point& degrees) {
+    places.Add(degrees, degrees);
+    return true;
+  };
   if (const auto inside = FindInside(left, right)) {
     return touch(*inside);
   }
@@ -538,12 +699,26 @@ std::optional<GlobeNearest> GlobeDistance::Between(const Globe& globe,
         left.At(crossing->left), left.At(crossing->left + 1),
         right.At(crossing->right), right.At(crossing->right + 1))));
     }
-    return NearestOfKept(globe, left, right, use_spheroid);
+    std::erase_if(_near, [&](const GlobePair& pair) {
+      return pair.least > closest.Limit();
+    });
+    AddKept(left, right, places);
+    return true;
   };
   const auto flattening = globe.OfSpheroid().Flattening();
   return use_spheroid && flattening != 0
            ? find(LeastOnSpheroid{SpheroidGap{flattening}})
            : find(LeastOnSphere{kInfinity});
+}
+
+std::optional<GlobeNearest> GlobeDistance::Between(const Globe& globe,
+                                                   const GlobeShape& left,
+                                                   const GlobeShape& right,
+                                                   bool use_spheroid) {
+  _places.Clear();
+  return AddNearest(globe, left, right, use_spheroid, _places)
+           ? std::optional{_places.Nearest(globe, use_spheroid)}
+           : std::nullopt;
 }
 
 GlobeReach::GlobeReach(const Globe& globe, double distance, bool use_spheroid,
@@ -581,25 +756,32 @@ GlobeReach::GlobeReach(const Globe& globe, double distance, bool use_spheroid,
 
 std::optional<bool> GlobeDistance::IsNear(const SeenPoint& seen,
                                           const GlobeReach& reach) {
+  const auto certain = reach.certain - seen.around;
+  const auto find = [&](double farthest, double enough) {
+    return _nearest_edge.Find(seen.shape, seen.point, farthest, enough).measure;
+  };
   if (seen.shape.HasAreas() &&
       seen.shape.Locate(seen.point) != Location::Exterior) {
-    return true;
+    const auto to_edge = Square(certain * seen.stretch);
+    return certain >= 0 || find(to_edge, std::nextafter(to_edge, 0)) >= to_edge
+             ? std::optional{true}
+             : std::nullopt;
   }
-  const auto certain = reach.certain * reach.certain;
-  const auto stretched = reach.possible * seen.stretch;
-  const auto possible = stretched * stretched;
-  const auto gap =
-    _nearest_edge.Find(seen.shape, seen.point, possible, certain).squared;
+  const auto possible = Square((reach.possible + seen.around) * seen.stretch);
+  const auto enough = Square(std::max(certain, 0.0));
+  const auto gap = find(possible, enough);
   if (gap >= possible) {
     return false;
   }
-  return gap <= certain ? std::optional{true} : std::nullopt;
+  return certain >= 0 && gap <= enough ? std::optional{true} : std::nullopt;
 }
 
 std::optional<bool> GlobeDistance::IsNear(const GlobeShape& shape,
                                           const S2Point& point,
-                                          const GlobeReach& reach) {
+                                          const GlobeReach& reach,
+                                          double around) {
   if (shape.IsPoint()) {
+    SDB_ASSERT(around == 0);
     return reach.Holds(shape.At(0), point);
   }
   const auto* const portrait = shape.Drawn();
@@ -610,7 +792,8 @@ std::optional<bool> GlobeDistance::IsNear(const GlobeShape& shape,
   if (!GlobeDrawing::Shows(frame, point)) {
     const auto radius = std::acos(1 / std::sqrt(drawing.LargestStretch()));
     const auto away = frame.Center().Angle(point);
-    return away - radius > reach.possible ? std::optional{false} : std::nullopt;
+    return away - radius - around > reach.possible ? std::optional{false}
+                                                   : std::nullopt;
   }
   const auto place = frame.PlaceOf(point);
   return IsNear(
@@ -619,6 +802,7 @@ std::optional<bool> GlobeDistance::IsNear(const GlobeShape& shape,
       .point = place,
       .stretch = std::max(drawing.LargestStretch(),
                           1 + place.x * place.x + place.y * place.y),
+      .around = around,
     },
     reach);
 }
@@ -719,11 +903,13 @@ bool GlobeDistance::Within(const Globe& globe, const GlobeShape& left,
   }
   Closest closest{left, right, AnyWithin{reach}, _near};
   VisitLeafPairs(left, right, _pairs, closest);
-  return closest.IsEnough() ||
-         (!_near.empty() &&
-          Globe::Rounded(
-            NearestOfKept(globe, left, right, reach.use_spheroid).meters) <=
-            reach.distance);
+  if (closest.IsEnough() || _near.empty()) {
+    return closest.IsEnough();
+  }
+  _places.Clear();
+  AddKept(left, right, _places);
+  return Globe::Rounded(_places.Nearest(globe, reach.use_spheroid).meters) <=
+         reach.distance;
 }
 
 }  // namespace irs::geo

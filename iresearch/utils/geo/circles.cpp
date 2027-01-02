@@ -35,6 +35,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/point_inside.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs::geo {
 namespace {
@@ -228,7 +229,7 @@ void Circles::Try(const Point& center) {
 void Circles::TryInside(const Point& center) {
   const auto known = std::max(_farthest, 0.0);
   const auto edge = _edges.Find(*_obstacles, center, kInfinity, known * known);
-  if (const auto gap = std::sqrt(edge.squared); gap > _farthest) {
+  if (const auto gap = std::sqrt(edge.measure); gap > _farthest) {
     Keep(center, EdgeFoot{center, edge.from, edge.to}.At(), gap);
   }
 }
@@ -239,13 +240,13 @@ void Circles::Push(const Point& center, double half) {
   const bool is_own = _obstacles == _region;
   if (is_outside && !is_own) {
     const auto beside = _edges.Find(*_region, center, reach * reach);
-    if (beside.squared >= reach * reach) {
+    if (beside.measure >= reach * reach) {
       return;
     }
     TryInside(EdgeFoot{center, beside.from, beside.to}.At());
   }
   const auto edge = _edges.Find(*_obstacles, center);
-  const auto gap = std::sqrt(edge.squared);
+  const auto gap = std::sqrt(edge.measure);
   if (!is_outside && gap > _farthest) {
     Keep(center, EdgeFoot{center, edge.from, edge.to}.At(), gap);
   }
@@ -524,8 +525,8 @@ std::optional<Clearance> ClearanceOf(const PlaneShape& shape) {
                : at_to ? SquaredGap(point, from)
                        : SquaredGap(point, from, to);
       });
-    if (found.squared < least) {
-      least = found.squared;
+    if (found.measure < least) {
+      least = found.measure;
       const auto foot = point == found.from ? found.to
                         : point == found.to
                           ? found.from
@@ -656,20 +657,24 @@ std::optional<double> HausdorffDistance(const PlaneShape& left,
   if (left.IsEmpty() || right.IsEmpty()) {
     return std::nullopt;
   }
-  NearestEdge edges;
-  double most = 0;
-  uint32_t places = 0;
-  for (const bool is_left : {true, false}) {
-    const auto& from = is_left ? left : right;
-    const auto& to = is_left ? right : left;
-    ForEachPlace(from, fraction, [&](const Point& point) {
-      most = std::max(most, edges.Find(to, point, kInfinity, most).squared);
-      if (++places % kPlacesPerCheck == 0) {
-        context.InterruptCheck();
-      }
-    });
-  }
-  return std::isinf(most) ? std::nullopt : std::optional{std::sqrt(most)};
+  const auto distance = Resolve(AreHuge(left, right), [&]<bool AnySize> {
+    NearestEdge edges;
+    double most = 0;
+    uint32_t places = 0;
+    for (const bool is_left : {true, false}) {
+      const auto& from = is_left ? left : right;
+      const auto& to = is_left ? right : left;
+      ForEachPlace(from, fraction, [&](const Point& point) {
+        most = std::max(
+          most, edges.Find<AnySize>(to, point, kInfinity, most).measure);
+        if (++places % kPlacesPerCheck == 0) {
+          context.InterruptCheck();
+        }
+      });
+    }
+    return AnySize ? most : std::sqrt(most);
+  });
+  return std::isinf(distance) ? std::nullopt : std::optional{distance};
 }
 
 std::optional<double> FrechetDistance(const PlaneShape& left,
@@ -678,24 +683,28 @@ std::optional<double> FrechetDistance(const PlaneShape& left,
   std::vector<Point> columns;
   ForEachPlace(right, fraction,
                [&](const Point& point) { columns.push_back(point); });
-  if (columns.empty()) {
+  if (columns.empty() || left.IsEmpty()) {
     return std::nullopt;
   }
-  std::vector<double> before(columns.size(), kInfinity);
-  std::vector<double> row(columns.size());
-  bool is_first = true;
-  ForEachPlace(left, fraction, [&](const Point& point) {
-    for (size_t at = 0; at != columns.size(); ++at) {
-      const auto gap = SquaredGap(point, columns[at]);
-      const auto reached =
-        at == 0 ? (is_first ? 0 : before[0])
-                : std::min({before[at], before[at - 1], row[at - 1]});
-      row[at] = std::max(gap, reached);
-    }
-    is_first = false;
-    before.swap(row);
+  const auto distance = Resolve(AreHuge(left, right), [&]<bool AnySize> {
+    std::vector<double> before(columns.size(), kInfinity);
+    std::vector<double> row(columns.size());
+    bool is_first = true;
+    ForEachPlace(left, fraction, [&](const Point& point) {
+      for (size_t at = 0; at != columns.size(); ++at) {
+        const auto gap = MeasureOf<AnySize>(
+          {point.x - columns[at].x, point.y - columns[at].y});
+        const auto reached =
+          at == 0 ? (is_first ? 0 : before[0])
+                  : std::min({before[at], before[at - 1], row[at - 1]});
+        row[at] = std::max(gap, reached);
+      }
+      is_first = false;
+      before.swap(row);
+    });
+    return AnySize ? before.back() : std::sqrt(before.back());
   });
-  return is_first ? std::nullopt : std::optional{std::sqrt(before.back())};
+  return std::isinf(distance) ? std::nullopt : std::optional{distance};
 }
 
 }  // namespace irs::geo

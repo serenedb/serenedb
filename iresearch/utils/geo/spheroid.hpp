@@ -27,25 +27,62 @@
 
 namespace irs::geo {
 
-struct GreatArc {
+class GreatArc {
+ public:
+  static constexpr double kLittle = 0.02;
+
   IRS_FORCE_INLINE GreatArc(const Turn& from, const Turn& to,
-                            double radians) noexcept {
-    const Turn turn{radians};
+                            double radians) noexcept
+    : _turn{radians} {
     const bool is_lower = std::abs(from.sin) < std::abs(to.sin);
     const Turn high{is_lower ? to.sin : from.sin, is_lower ? to.cos : from.cos};
     const Turn low{is_lower ? from.sin : to.sin, is_lower ? from.cos : to.cos};
-    const auto aside = low.cos * turn.sin;
-    const auto up = high.cos * low.sin - high.sin * low.cos * turn.cos;
-    across = high.cos * aside;
-    along = high.cos * low.cos * turn.cos;
-    angle = {std::sqrt(aside * aside + up * up), high.sin * low.sin + along};
+    _low_cos = low.cos;
+    _high_cos = high.cos;
+    _rise = high.cos * low.sin;
+    _fall = high.sin * low.cos;
+    _sines = high.sin * low.sin;
+    Settle();
     length = Arctangent(angle.sin, angle.cos);
+  }
+
+  IRS_FORCE_INLINE GreatArc Further(double radians) const noexcept {
+    constexpr std::array kSine = {-1.0 / 6, 1.0 / 120, -1.0 / 5040};
+    constexpr std::array kCosine = {-1.0 / 2, 1.0 / 24, -1.0 / 720};
+    constexpr std::array kArcsine = {1.0 / 6, 3.0 / 40, 5.0 / 112};
+    const auto squared = radians * radians;
+    const auto sin = radians + radians * squared * Polynomial(squared, kSine);
+    const auto less = squared * Polynomial(squared, kCosine);
+    auto arc = *this;
+    arc._turn = {_turn.sin + (_turn.sin * less + _turn.cos * sin),
+                 _turn.cos + (_turn.cos * less - _turn.sin * sin)};
+    arc.Settle();
+    const auto apart = arc.angle.sin * angle.cos - arc.angle.cos * angle.sin;
+    const auto apart2 = apart * apart;
+    arc.length += apart + apart * apart2 * Polynomial(apart2, kArcsine);
+    return arc;
   }
 
   Turn angle;
   double length;
   double across;
   double along;
+
+ private:
+  IRS_FORCE_INLINE void Settle() noexcept {
+    const auto aside = _low_cos * _turn.sin;
+    const auto up = _rise - _fall * _turn.cos;
+    across = _high_cos * aside;
+    along = _high_cos * _low_cos * _turn.cos;
+    angle = {std::sqrt(aside * aside + up * up), _sines + along};
+  }
+
+  Turn _turn;
+  double _low_cos;
+  double _high_cos;
+  double _rise;
+  double _fall;
+  double _sines;
 };
 
 class Spheroid {
@@ -158,7 +195,8 @@ class Spheroid {
   Estimate Estimated(const Turn& from, const Turn& to,
                      double turn) const noexcept;
   template<typename FromAt, typename ToAt>
-  void Measure(size_t count, const FromAt& from_at, const ToAt& to_at,
+  void Measure(size_t count, const double* degrees, bool has_near,
+               const FromAt& from_at, const ToAt& to_at,
                double* lengths) const noexcept;
   void C4(double expansion, Series& series) const noexcept;
   double ReducedLength(const Ends& ends, const Arc& arc) const noexcept;

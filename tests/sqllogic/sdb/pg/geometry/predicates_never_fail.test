@@ -34,7 +34,7 @@ SELECT count(ST_Distance(a.geom, b.geom)) AS distances, count(ST_MaxDistance(a.g
 FROM odd a, odd b
 ----
 distances	farthest	within	overlaps	of_boxes	on_left	covers	same	in_space
-324	324	729	729	295	729	729	729	729
+324	324	729	729	327	729	729	729	729
 
 
 query

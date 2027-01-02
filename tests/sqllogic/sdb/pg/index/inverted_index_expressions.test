@@ -2175,7 +2175,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM ivf_e_idx ORDER BY array_value(z, y, x) 
 QUERY PLAN
 LOOKUP_JOIN (est=2) Key: rowid
   TOP_N (est=2) Top: 2; Order By: #0 ASC
-    PROJECTION (est=4) Projections: (array_value(z, y, x) <-> [1, 2, 3]), rowid, z, y, x
+    PROJECTION (est=4) Projections: (array_value(z, y, x) <-> [1, 2, 3]), rowid
       IRESEARCH_SCAN (est=4) Index: ivf_e_idx; Lookup: search; Projections: z, y, x, rowid
   IRESEARCH_SCAN (est=2) Index: ivf_e_idx; Lookup: search; Projections: id
 

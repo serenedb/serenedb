@@ -193,3 +193,10 @@ FULL JOIN range(30000, 130000) r(k) ON coalesce(l.k, -1) = r.k
 WHERE coalesce(l.k, -1, r.k) BETWEEN 34999 AND 36000;
 ----
 logical_opt	<REGEX>:.*FILTER.*COMPARISON_JOIN.*FILTER.*FILTER.*
+
+query
+SELECT t4.id, t5.id FROM t4 FULL JOIN t5 ON t4.id > t5.id
+WHERE coalesce(t4.id, t5.id) = 2;
+----
+2	1
+2	1

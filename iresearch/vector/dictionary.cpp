@@ -14,6 +14,7 @@
 #include <algorithm>
 
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -192,42 +193,50 @@ DictionaryVector::CreateReusableGlobalDictionary(const LogicalType& type,
   return entry;
 }
 
-static void HashNewValues(const Vector& values, Vector& hashes,
-                          std::span<const sel_t> used) {
-  const auto* const known = FlatVector::GetData<hash_t>(hashes);
+static idx_t HashNewValues(const Vector& values, Vector& hashes,
+                           std::span<const sel_t> used) {
+  auto* const known = FlatVector::GetDataMutable<hash_t>(hashes);
   SelectionVector new_values(used.size());
   idx_t count = 0;
   for (const auto value : used) {
-    new_values.set_index(count, value);
-    count += known[value] == 0;
+    if (known[value] == 0) {
+      known[value] = 1;
+      new_values.set_index(count++, value);
+    }
   }
   if (count != 0) {
     VectorOperations::Hash(values, hashes, new_values, count);
   }
+  return count;
 }
 
 const hash_t* DictionaryVector::GetCachedHashes(const Vector& input,
                                                 std::span<const sel_t> used) {
+  static constexpr idx_t kTogetherPerSingle = 3;
   D_ASSERT(CanCacheHashes(input));
 
   const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
+  const auto dictionary_size = DictionarySize(input).GetIndex();
+  const auto windows = entry.row_count / STANDARD_VECTOR_SIZE + 1;
   absl::MutexLock guard(entry.cached_hashes_lock);
   auto& hashes = entry.cached_hashes;
   if (!hashes) {
-    const auto dictionary_size = DictionarySize(input).GetIndex();
     hashes = std::make_unique<Vector>(LogicalType::HASH, dictionary_size);
-    entry.has_all_hashes =
-      used.empty() || entry.row_count == 0 ||
-      used.size() * entry.row_count >= dictionary_size * STANDARD_VECTOR_SIZE;
+    entry.has_all_hashes = used.empty() || entry.row_count == 0 ||
+                           used.size() * windows >= dictionary_size;
     if (entry.has_all_hashes) {
       VectorOperations::Hash(entry.data, *hashes);
     } else {
       std::fill_n(FlatVector::GetDataMutable<hash_t>(*hashes), dictionary_size,
                   hash_t{0});
+      HashNewValues(entry.data, *hashes, used);
     }
-  }
-  if (!entry.has_all_hashes) {
-    HashNewValues(entry.data, *hashes, used);
+  } else if (!entry.has_all_hashes) {
+    const auto new_values = HashNewValues(entry.data, *hashes, used);
+    if (new_values * windows * kTogetherPerSingle >= dictionary_size) {
+      HashNewValues(entry.data, *hashes, irs::Indexes<sel_t>(dictionary_size));
+      entry.has_all_hashes = true;
+    }
   }
   return FlatVector::GetData<hash_t>(*hashes);
 }

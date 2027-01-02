@@ -505,7 +505,13 @@ bool InMemory(const ScanGlobalState& g, uint32_t seg, uint64_t row) {
   return !has_filter && is_resident(g.Bind().scan_order->column);
 }
 
-constexpr uint32_t kThreadsToFindBound = 16;
+uint32_t Trial(const char* name, uint32_t otherwise) {
+  const char* value = std::getenv(name);
+  return value ? static_cast<uint32_t>(std::atoi(value)) : otherwise;
+}
+
+const uint32_t kThreadsToFindBound = Trial("SDB_FIRST", 16);
+const uint32_t kLooks = Trial("SDB_BACK", 1);
 
 bool FindsBoundFirst(const ScanGlobalState& g,
                      std::span<const duckdb::RowGroupOrderKey> keys) {
@@ -976,7 +982,7 @@ void StartMoreThreads(ScanGlobalState& g, ScanLocalState& l) {
   auto& held = g.held_threads;
   if (!l.is_back) {
     l.is_back = std::exchange(l.has_begun, true) ||
-                InMemory(g, l.unit.seg, l.unit.rows.begin);
+                (kLooks && InMemory(g, l.unit.seg, l.unit.rows.begin));
     held.back.fetch_add(l.is_back, std::memory_order_relaxed);
   }
   auto started = held.started.load(std::memory_order_relaxed);

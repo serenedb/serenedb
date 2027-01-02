@@ -13,6 +13,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/string/fixed_string.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -50,17 +52,26 @@ struct BitXorOperation : public ReduceAggregate<BitXor> {
 struct BitStringState {
   using STATE_TYPE = ReduceState<string_t>::STATE_TYPE;
 
-  void Keep(string_t kept, ArenaAllocator& allocator) {
-    value = allocator.CopyString(kept);
-    owns_value = true;
-  }
-
   string_t value;
   bool is_set;
-  bool owns_value;
+  ArenaString buffer;
 };
 
-struct BitStringBitwiseOperation {
+template<typename OPERATION, irs::utils::detail::FixedString VERB>
+struct BitStringOperation {
+  template<typename STATE>
+  static void Add(STATE& state, const string_t& bits,
+                  ArenaAllocator& allocator) {
+    if (!state.is_set) {
+      state.value = state.buffer.Keep(allocator, bits);
+      state.is_set = true;
+      return;
+    }
+    auto result = state.buffer.Room(allocator, state.value.GetSize());
+    Bit::Bitwise<OPERATION, VERB>(bits, state.value, result);
+    state.value = result;
+  }
+
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
@@ -70,30 +81,15 @@ struct BitStringBitwiseOperation {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
-    if (!state.is_set) {
-      state.Keep(input, unary_input.input.allocator);
-      state.is_set = true;
-    } else {
-      OP::template Execute<INPUT_TYPE>(state, input);
-    }
+    Add(state, input, unary_input.input.allocator);
   }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
                       AggregateInputData& aggr_input_data) {
-    if (!source.is_set) {
-      // source is NULL, nothing to do.
-      return;
+    if (source.is_set) {
+      Add(target, source.value, aggr_input_data.allocator);
     }
-    if (!target.is_set) {
-      target.Keep(source.value, aggr_input_data.allocator);
-      target.is_set = true;
-      return;
-    }
-    if (!target.owns_value) {
-      target.Keep(target.value, aggr_input_data.allocator);
-    }
-    OP::template Execute<string_t>(target, source.value);
   }
 
   template<typename T, typename STATE>
@@ -109,26 +105,11 @@ struct BitStringBitwiseOperation {
   static bool IgnoreNull() { return true; }
 };
 
-struct BitStringAndOperation : public BitStringBitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::Bitwise<std::bit_and<>, "AND">(input, state.value, state.value);
-  }
-};
+using BitStringAndOperation = BitStringOperation<std::bit_and<>, "AND">;
+using BitStringOrOperation = BitStringOperation<std::bit_or<>, "OR">;
 
-struct BitStringOrOperation : public BitStringBitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::Bitwise<std::bit_or<>, "OR">(input, state.value, state.value);
-  }
-};
-
-struct BitStringXorOperation : public BitStringBitwiseOperation {
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    Bit::Bitwise<std::bit_xor<>, "XOR">(input, state.value, state.value);
-  }
-
+struct BitStringXorOperation
+  : public BitStringOperation<std::bit_xor<>, "XOR"> {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {

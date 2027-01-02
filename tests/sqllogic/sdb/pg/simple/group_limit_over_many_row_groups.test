@@ -133,10 +133,10 @@ QUERY PLAN
 RESULT_COLLECTOR (rows=0)
   EXPLAIN_ANALYZE (rows=0)
     STREAMING_LIMIT (est=3, rows=3) Limit: 3
-      PROJECTION (est=7, rows=7) Projections: CAST(#0 AS BIGINT)
-        PERFECT_HASH_GROUP_BY (est=7, rows=7) Groups: #0; Group Limit: 3
-          PROJECTION (est=8000000, rows=2048) Projections: CAST(v AS TINYINT)
-            TABLE_SCAN (est=8000000, rows=2048) Table: many_groups; Projections: v
+      PROJECTION (est=7, rows=3) Projections: CAST(#0 AS BIGINT)
+        PERFECT_HASH_GROUP_BY (est=7, rows=3) Groups: #0; Group Limit: 3
+          PROJECTION (est=8000000, rows=3) Projections: CAST(v AS TINYINT)
+            TABLE_SCAN (est=8000000, rows=3) Table: many_groups; Projections: v
               Index Filter Prepare: Segments: 1 of 1
 
 

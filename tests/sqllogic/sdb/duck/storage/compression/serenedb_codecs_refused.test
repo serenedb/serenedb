@@ -10,7 +10,7 @@ db error: ERROR: invalid compression method "dict_lz4"
 HINT: Use default or compact.
 
 
-statement error syntax error at or near "\("
+statement error invalid compression method "zstd"
 CREATE TABLE t (s VARCHAR USING COMPRESSION zstd(compression_level = 3));
 
 statement error invalid compression method "zstd"
@@ -25,8 +25,12 @@ ALTER TABLE t ADD COLUMN u VARCHAR USING COMPRESSION lz4;
 statement error invalid compression method "dict_zstd"
 ALTER TABLE t ALTER COLUMN s SET COMPRESSION dict_zstd;
 
-statement error syntax error at or near "\("
+statement error
 ALTER TABLE t ALTER COLUMN s SET COMPRESSION zstd(compression_level = 3);
+----
+db error: ERROR: invalid compression method "zstd"
+HINT: Use default or compact.
+
 
 statement error column "rowid" of relation "t" does not exist
 ALTER TABLE t ALTER COLUMN rowid SET COMPRESSION compact;

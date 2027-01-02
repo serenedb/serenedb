@@ -1590,7 +1590,10 @@ static PartitionedTupleData& AbandonedData(ClientContext& context,
 
 static void AbandonHTData(ClientContext& context, GroupedAggregateHashTable& ht,
                           PartitionedTupleData& abandoned_data) {
-  ht.StopSharingBlocks();
+  static const bool keeps_sharing = std::getenv("SIX_NOSTOP") != nullptr;
+  if (!keeps_sharing) {
+    ht.StopSharingBlocks();
+  }
   auto data = ht.AcquirePartitionedData();
   absl::Cleanup destroy = [&] {
     GroupedAggregateHashTable::DestroyStates(*data);

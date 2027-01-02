@@ -477,14 +477,13 @@ bool BufferPool::TryEvict(EvictionRequest& request,
 }
 
 idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
-  static constexpr idx_t UNCOUNTED =
-    SharedCounter::kSlots * SharedCounter::kBatch;
   static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
   const auto client = context.GetClientContext();
   const std::array<const SharedBudget*, 2> budgets{
     client ? &client->memory->budget : &root, &root};
   if (absl::c_all_of(budgets, [&](const SharedBudget* budget) {
-        return budget->Estimate() + UNCOUNTED + bytes <= budget->Limit();
+        return budget->Estimate() + budget->MostUncounted() + bytes <=
+               budget->Limit();
       })) {
     return 0;
   }

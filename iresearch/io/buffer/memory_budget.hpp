@@ -40,7 +40,7 @@ struct SharedCounter {
   static constexpr int64_t kBatch = 32 * 1024;
 
   static idx_t SlotIndex() noexcept;
-  void Add(int64_t delta, idx_t slot) noexcept;
+  void Add(int64_t delta, idx_t slot, int64_t batch = kBatch) noexcept;
   idx_t Get(bool flush) const noexcept;
 
   struct ABSL_CACHELINE_ALIGNED Slot {
@@ -75,12 +75,16 @@ class SharedBudget {
 
   idx_t Used() const noexcept { return _reserved.Get(true); }
   idx_t Estimate() const noexcept { return _reserved.Get(false); }
+  idx_t MostUncounted() const noexcept {
+    return SharedCounter::kSlots * static_cast<idx_t>(Batch());
+  }
   idx_t Limit() const noexcept { return _limit.load(); }
   [[nodiscard]] idx_t TrySetLimit(idx_t bytes) noexcept;
   void SetLimit(idx_t bytes) noexcept { _limit.store(bytes); }
   std::string Usage() const;
 
  private:
+  int64_t Batch() const noexcept;
   idx_t Take(idx_t bytes, idx_t slot) noexcept;
   void Release(idx_t bytes, idx_t slot, const SharedBudget* stop) noexcept;
 

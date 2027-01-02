@@ -148,9 +148,4 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
   return result;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformImportStatement(
-  PEGTransformer& transformer, std::string directory) {
-  return std::make_unique<ImportStatement>(std::move(directory));
-}
-
 }  // namespace duckdb

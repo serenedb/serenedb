@@ -1,4 +1,4 @@
-UseStatement <- 'USE' UseTarget
+UseStatement <- 'USE' target:UseTarget
 UseTarget <- UseSchema / UsePlace
 UseSchema <- CatalogQualification ReservedSchemaName DotIdentifier*
 UsePlace <- CatalogName / StringLiteral

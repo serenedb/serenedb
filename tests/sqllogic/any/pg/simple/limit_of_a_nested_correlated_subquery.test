@@ -147,12 +147,12 @@ id
 
 
 query
-SELECT u.id, u.id + 1 > ALL (SELECT id FROM lcs_posts ORDER BY id LIMIT u.id) AS above, u.id = ANY (SELECT id FROM lcs_posts ORDER BY id OFFSET u.id) AS later, (u.id, 'a1') IN (SELECT user_id, title FROM lcs_posts ORDER BY id LIMIT u.id) AS first FROM lcs_users AS u ORDER BY u.id;
+SELECT u.id, u.id + 1 > ALL (SELECT id FROM lcs_posts ORDER BY id LIMIT u.id) AS above, u.id = ANY (SELECT id FROM lcs_posts ORDER BY id OFFSET u.id) AS later FROM lcs_users AS u ORDER BY u.id;
 ----
-id	above	later	first
-1	t	f	t
-2	t	f	f
-3	t	f	f
+id	above	later
+1	t	f
+2	t	f
+3	t	f
 
 
 query

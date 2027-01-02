@@ -76,9 +76,7 @@ class BinSet {
  public:
   static constexpr size_t kBits = 64;
 
-  void Add(size_t bin) {
-    _words[bin / kBits] |= uint64_t{1} << (bin % kBits);
-  }
+  void Add(size_t bin) { _words[bin / kBits] |= uint64_t{1} << (bin % kBits); }
   void SetWord(size_t first_bin, uint64_t bits) {
     _words[first_bin / kBits] = bits;
   }

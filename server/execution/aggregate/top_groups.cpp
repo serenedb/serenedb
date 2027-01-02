@@ -209,9 +209,9 @@ bool TopGroups::PassesEnough(size_t look) const {
 
 bool TopGroups::LooksOn(size_t look) const {
   const auto& seen = _sampler->Seen(look);
-  return seen.read_rows == 0 || (seen.read_rows < _most_read_per_look &&
-                                 seen.rows < _sampler->RowsPerLook() &&
-                                 PassesEnough(look));
+  return seen.read_rows == 0 ||
+         (seen.read_rows < _most_read_per_look &&
+          seen.rows < _sampler->RowsPerLook() && PassesEnough(look));
 }
 
 bool TopGroups::CountsFirst(duckdb::ClientContext& context) {

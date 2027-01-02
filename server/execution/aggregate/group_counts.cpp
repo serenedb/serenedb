@@ -346,10 +346,10 @@ GroupCounts::GroupCounts(duckdb::ClientContext& context, const GroupKeys& keys,
     _keys{keys},
     _limit{limit},
     _threads{threads},
-    _held{threads *
-          (duckdb::BufferManager::GetBufferManager(context)
-             .GetBlockAllocSize() +
-           HashRun::kBins * sizeof(uint32_t))},
+    _held{
+      threads *
+      (duckdb::BufferManager::GetBufferManager(context).GetBlockAllocSize() +
+       HashRun::kBins * sizeof(uint32_t))},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
     _writers(threads),
     _readers(threads),
@@ -515,8 +515,8 @@ void GroupCounts::PlanPasses(uint64_t rows) {
   _memory->SetMinimumReservation(_held + bytes / kMostPasses);
   _memory->SetRemainingSizeAndUpdateReservation(_context, _held + bytes);
   const size_t room = _memory->GetReservation() - _held;
-  _passes = std::min({std::bit_ceil(math::DivCeil64(bytes, room)), kMostPasses,
-                      _parts});
+  _passes = std::min(
+    {std::bit_ceil(math::DivCeil64(bytes, room)), kMostPasses, _parts});
   _parts /= _passes;
 }
 

@@ -75,6 +75,24 @@ groups	total
 
 endloop
 
+# A LIMIT without an order begins with a small table, the last phase doesn't cut its partitions by that size
+
+statement ok
+SET threads = 2
+
+foreach limit 64MB 72MB 80MB 96MB
+
+statement ok
+SET memory_limit = '${limit}'
+
+query
+SELECT count(*) AS groups, bool_and(v % 1000003 = 0) AS whole FROM (SELECT DISTINCT v FROM beyond LIMIT 900000)
+----
+groups	whole
+900000	t
+
+endloop
+
 # The different values of two threads just fit into memory, a second copy of them wouldn't
 
 statement ok
